@@ -26,8 +26,9 @@ CREATE TABLE processing_identity_work (
   batch_id uuid NOT NULL REFERENCES capture_batch(id) ON DELETE RESTRICT,
   lineage_id uuid NOT NULL REFERENCES processing_job(id) ON DELETE RESTRICT,
   attempt_id uuid NOT NULL REFERENCES processing_attempt(id) ON DELETE RESTRICT,
-  -- The lot's identity revision the work was published against.
+  -- The lot's identity revision and Capture binding the work was published against.
   base_revision bigint NOT NULL CHECK (base_revision >= 1),
+  binding jsonb NOT NULL,
   recorded_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX processing_identity_work_lot ON processing_identity_work(lot_id, recorded_at);

@@ -290,6 +290,9 @@ test('an unresolved identification asks the operator, searches nothing, and star
   assert.equal(question.kind, 'unresolved')
   const held = match.lots.find((item) => item.lot_id === lot.id)!
   assert.deepEqual(held.waits, ['research', 'images'])
+  // Check again waits for the answer rather than searching the question away.
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
+  assert.equal(checked.status, 409, JSON.stringify(checked.value))
   assert.deepEqual(
     (await stages(fixture, lot.id)).map((row) => row.stage),
     ['research'],
@@ -625,6 +628,18 @@ test('a match note alias found in full mode searches again, and a new candidate 
     await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
     'queued',
   )
+  // The candidate came from Research's note: once that note's proposal is stale, the question
+  // can't be answered from it.
+  const asked = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  await fixture.db.pool.query(
+    "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')",
+    [noted.id],
+  )
+  const stale = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
+    expected_question_revision: asked.revision,
+    steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
+  })
+  assert.equal((stale.value as { code: string }).code, 'match_waiting')
   // The held lot's Research stops: it can't publish until its mode arrives.
   const refused = await propose(fixture, token, {
     ...amendment(session.input, {}),

@@ -121,19 +121,21 @@ function identityOf(key: MatchKeyDto) {
   }
 }
 
-/** Keys without repeats, in first-seen order, within the search's bound. */
-export function distinctKeys(keys: readonly MatchKeyDto[]) {
+/**
+ * Keys without repeats, within the search's bound: strong keys first in first-seen order, then
+ * the weak ones, so a batch code never crowds out a key that could find the Part.
+ */
+export function distinctKeys(keys: readonly MatchKeyDto[], bound = MAX_MATCH_KEYS) {
   const seen = new Set<string>()
-  const kept: MatchKeyDto[] = []
+  const unique: MatchKeyDto[] = []
   for (const key of keys) {
     const id = identityOf(key)
-    if (seen.has(id) || kept.length >= MAX_MATCH_KEYS) {
-      continue
+    if (!seen.has(id)) {
+      seen.add(id)
+      unique.push(key)
     }
-    seen.add(id)
-    kept.push(key)
   }
-  return kept
+  return [...unique.filter(strongKey), ...unique.filter((key) => !strongKey(key))].slice(0, bound)
 }
 
 /** Keys from one of an Examine identity's ranked candidates. */

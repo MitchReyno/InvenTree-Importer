@@ -73,9 +73,11 @@ export async function matchGate(
   if (await identityWorkPending(client, lotId)) {
     return { allowed: false, reason: 'searching' }
   }
-  // The amendments merged into the lot's identity are current, or its work rests on stale ones.
-  const amendments = decodeIdentity(row).amendments ?? []
-  if (amendments.length && !(await pinnedIdentityCurrent(client, amendments))) {
+  // Research's proposals merged into the lot's identity, or whose notes gave Match keys, are
+  // current, or its outcome rests on stale ones.
+  const identity = decodeIdentity(row)
+  const research = [...(identity.amendments ?? []), ...(identity.notes ?? [])]
+  if (research.length && !(await pinnedIdentityCurrent(client, research))) {
     return { allowed: false, reason: 'held' }
   }
   const binding = await currentBinding(client, lotId)

@@ -22,6 +22,7 @@ import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
+import { identitySources } from './identity.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
 import { processingMatchAnswers, processingMatchQuestions } from './schema.ts'
@@ -137,11 +138,10 @@ async function requireAnswerable(
   }
   // Asked of an Examine identity no longer current (its lot regrouped, say): the next identity
   // is searched again before anything is decided for the lot.
+  // Every proposal the identity rests on, Research's amendments and notes included, since they
+  // supplied keys the question's candidates were found by.
   const identity = decodeIdentity(row!)
-  if (
-    identity.kind === 'examine' &&
-    !(await pinnedIdentityCurrent(client, [identity.proposal_id]))
-  ) {
+  if (!(await pinnedIdentityCurrent(client, identitySources(identity)))) {
     fail('match_waiting', 409)
   }
   // Capture has bound the lot otherwise since the question was asked: the Match sweep searches it

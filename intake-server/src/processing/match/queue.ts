@@ -176,8 +176,10 @@ export async function queueOutcomeStages(
     const live = job !== undefined && !ENDED.has(job.attemptState)
     const mode = stageModeOf(outcome, stage)
     if (outcome[stage].mode === 'skipped') {
-      const unstarted = job?.attemptState === 'queued' && (job.turnCount ?? '0') === '0'
-      if (job && unstarted) {
+      // The stage has nothing left to do: work that hasn't started is superseded, and so is a
+      // session that has run (an identify session whose decision skips Research), its
+      // amendments kept; a turn still running settles as superseded and keeps its slot till then.
+      if (live) {
         await supersedeJobAttempts(client, job.jobId)
       }
       continue

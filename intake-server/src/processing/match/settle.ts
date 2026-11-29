@@ -106,6 +106,8 @@ export async function standingOf(
             kind: question.kind,
             covered: questionCoveredOf(content),
             identity: await requestIdentity(client, row.lotId, question.generation),
+            fromAmendment:
+              (await requestReason(client, row.lotId, question.generation)) === 'amendment',
           },
         }
       : {}),
@@ -119,6 +121,15 @@ async function requestIdentity(client: PoolClient, lotId: string, generation: bi
     [lotId, generation.toString()],
   )
   return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).identity : undefined
+}
+
+/** Why a request of the lot was made. */
+async function requestReason(client: PoolClient, lotId: string, generation: bigint) {
+  const rows = await client.query<{ request_bytes: Buffer }>(
+    'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
+    [lotId, generation.toString()],
+  )
+  return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).reason : undefined
 }
 
 /** Closes the lot's open question, if any: answered, or superseded by a newer one. */

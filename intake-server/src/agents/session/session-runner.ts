@@ -3,7 +3,7 @@ import { retainSessionFailure } from '#/agents/failures.ts'
 import type { AgentSelectionDto, SessionFailureDto } from '@invimport/contracts'
 import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
 import { matchGate } from '#/processing/match/gate.ts'
-import { continuationOwed, takeContinuation } from '#/processing/match/modes.ts'
+import { continuationOwed, markModesContinued } from '#/processing/match/modes.ts'
 import { supersedeJobAttempts } from '#/processing/jobs.ts'
 import { join } from 'node:path'
 import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
@@ -1020,6 +1020,8 @@ export async function runSessionTurn(
       if (!(await claimSessionSlot(client, config, attemptId, deps.turnCapacity))) {
         return undefined
       }
+      // A mode this attempt acknowledged gets its turn now: no continuation is owed after it.
+      await markModesContinued(client, attemptId)
       const state = await setSessionState(client, attemptId, row.jobId, 'running', ['queued'], {
         countTurn: true,
       })
@@ -1361,7 +1363,7 @@ export async function runSessionTurn(
           next = 'queued'
         } else if (await openQuestions(client, current.jobId)) {
           next = 'waiting_input'
-        } else if (live && (await takeContinuation(client, attemptId))) {
+        } else if (live && (await continuationOwed(client, attemptId))) {
           // A mode this turn acknowledged unlocks work the session hasn't done: it continues
           // once, in the new mode, with no further message.
           next = 'queued'

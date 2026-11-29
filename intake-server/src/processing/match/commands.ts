@@ -113,16 +113,23 @@ async function identityNow(
   return { identity, keys: await keysOfIdentity(client, identity), changed: true }
 }
 
-/** Whether the lot's open question is a replacing amendment's. */
+/** Whether the lot's open question is an amendment's, opened with no search. */
 async function openConflict(client: PoolClient, row: MatchRow) {
   if (!row.questionId) {
     return false
   }
-  const rows = await client.query<{ kind: string }>(
-    "SELECT kind FROM public.processing_match_question WHERE id=$1 AND state='open'",
+  const rows = await client.query<{ kind: string; request_bytes: Buffer | null }>(
+    `SELECT q.kind, s.request_bytes FROM public.processing_match_question q
+     LEFT JOIN public.processing_match_search s ON s.lot_id=q.lot_id AND s.generation=q.generation
+     WHERE q.id=$1 AND q.state='open'`,
     [row.questionId],
   )
-  return rows.rows[0]?.kind === 'conflict'
+  const found = rows.rows[0]
+  if (!found) {
+    return false
+  }
+  const reason = found.request_bytes ? decodeRequest(found.request_bytes).reason : undefined
+  return found.kind === 'conflict' || reason === 'amendment'
 }
 
 /**
@@ -156,7 +163,7 @@ export async function checkMatches(
         if (!now) {
           fail('match_not_searchable', 409)
         }
-        // A replacing amendment's question waits for its answer: Check again searches nothing.
+        // An amendment's question waits for its answer: Check again searches nothing.
         if (row && (await openConflict(client, row))) {
           if (several) {
             continue

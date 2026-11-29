@@ -104,7 +104,11 @@ function mergedMpn(proposals: IdentityProposals) {
  * The keys a lot's identity offers Match: its base's (Examine's identity, or the operator's
  * confirmed identifiers given), each applied amendment's and each match note's.
  */
-export function identityKeys(proposals: IdentityProposals, operatorKeys: readonly MatchKeyDto[]) {
+export function identityKeys(
+  proposals: IdentityProposals,
+  operatorKeys: readonly MatchKeyDto[],
+  bound?: number,
+) {
   const maker = makerOf(proposals)
   const keys: MatchKeyDto[] = proposals.base ? examineKeys(proposals.base) : [...operatorKeys]
   for (const amendment of proposals.amendments) {
@@ -119,7 +123,7 @@ export function identityKeys(proposals: IdentityProposals, operatorKeys: readonl
   if (mpn && maker) {
     keys.push({ kind: 'mpn', mpn, manufacturer: maker })
   }
-  return distinctKeys(keys)
+  return distinctKeys(keys, bound)
 }
 
 /** The keys of an identity read from the database, with an operator lot's keys given. */
@@ -299,4 +303,13 @@ export function withNote(identity: MatchIdentityDto, proposalId: string): MatchI
 /** The capture lot as the snapshot has it. */
 export function snapshotLot(snapshot: CaptureSnapshotDto, lotId: string) {
   return snapshot.lots.find((lot) => lot.id === lotId)
+}
+
+/** Every proposal a lot's identity rests on: Examine's base, the amendments and noted proposals. */
+export function identitySources(identity: MatchIdentityDto) {
+  return [
+    ...(identity.kind === 'examine' ? [identity.proposal_id] : []),
+    ...(identity.amendments ?? []),
+    ...(identity.notes ?? []),
+  ]
 }

@@ -106,6 +106,7 @@ export const processingIdentityWork = pgTable('processing_identity_work', {
   lineageId: uuid('lineage_id').notNull(),
   attemptId: uuid('attempt_id').notNull(),
   baseRevision: bigint('base_revision', { mode: 'bigint' }).notNull(),
+  binding: jsonb().$type<MatchBindingDto>().notNull(),
   recordedAt: timestamp('recorded_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
 })
 

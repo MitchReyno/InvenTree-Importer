@@ -31,7 +31,8 @@ import {
   withAmendment,
   withNote,
 } from './identity.ts'
-import { operatorKeys, researchNoteKeys, searchable } from './keys.ts'
+import { MAX_MATCH_KEYS } from '@invimport/contracts'
+import { operatorKeys, researchNoteKeys, searchable, strongKey } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode } from './modes.ts'
@@ -169,6 +170,17 @@ export async function recordIdentityWork(
       "This lot's identity already holds as many amendments as it can; publish research/1 instead.",
     )
   }
+  // Every strong key must reach the search: an update past the bound is refused, not cut short.
+  const identity = decodeIdentity(row)
+  const next =
+    kind === 'amendment' ? withAmendment(identity, proposalId) : withNote(identity, proposalId)
+  const strong = (await strongKeysOf(client, next, proposal, proposalId)).length
+  if (strong > MAX_MATCH_KEYS) {
+    throw new ToolRefusal(
+      'capacity_reached',
+      `The lot's identity would carry ${strong} search keys, more than Match searches with (${MAX_MATCH_KEYS}). Publish fewer aliases or notes.`,
+    )
+  }
   const known = await knownRevisions(client, publisher, lotId)
   if (known.size && !known.has(row.identityRevision)) {
     throw new ToolRefusal(
@@ -177,16 +189,45 @@ export async function recordIdentityWork(
     )
   }
   await executeDatabaseQuery(
-    queryDatabase(client).insert(processingIdentityWork).values({
-      proposalId,
-      kind,
-      lotId,
-      batchId: publisher.batchId,
-      lineageId: publisher.lineageId,
-      attemptId: publisher.attemptId,
-      baseRevision: row.identityRevision,
-    }),
+    queryDatabase(client)
+      .insert(processingIdentityWork)
+      .values({
+        proposalId,
+        kind,
+        lotId,
+        batchId: publisher.batchId,
+        lineageId: publisher.lineageId,
+        attemptId: publisher.attemptId,
+        baseRevision: row.identityRevision,
+        binding: await currentBinding(client, lotId),
+      }),
   )
+}
+
+/**
+ * The strong keys an identity with this proposal added would search with, the proposal read
+ * from what is being published (it isn't committed yet, so it is substituted for its id).
+ */
+async function strongKeysOf(
+  client: PoolClient,
+  identity: MatchIdentityDto,
+  proposal: RetainedSessionProposalDto,
+  proposalId: string,
+) {
+  const without: MatchIdentityDto = {
+    ...identity,
+    ...(identity.amendments
+      ? { amendments: identity.amendments.filter((id) => id !== proposalId) }
+      : {}),
+    ...(identity.notes ? { notes: identity.notes.filter((id) => id !== proposalId) } : {}),
+  }
+  const proposals = await identityProposals(client, without)
+  if (proposal.schema_version === 'research-identity/1') {
+    proposals.amendments.push({ id: proposalId, value: proposal })
+  } else if (proposal.schema_version === 'research/1') {
+    proposals.notes.push({ id: proposalId, value: proposal })
+  }
+  return identityKeys(proposals, [], Number.POSITIVE_INFINITY).filter(strongKey)
 }
 
 async function settleWork(
@@ -454,7 +495,8 @@ async function stillBuildsOn(client: PoolClient, row: MatchRow, work: WorkRow) {
   }
   // Capture rebound the lot since Match last saw it: what the work identified may be another
   // Part's now, so it waits for no one and is superseded.
-  if (!sameBinding(await currentBinding(client, row.lotId), row.binding)) {
+  const binding = await currentBinding(client, row.lotId)
+  if (!sameBinding(binding, row.binding) || !sameBinding(binding, work.binding)) {
     return false
   }
   // The work itself, and everything the identity rests on, must still be current: a note it
@@ -486,6 +528,8 @@ export async function applyIdentityWork(
   }
   const capture = await lockCaptureForInputSettlement(client, config, work.batchId)
   const snapshot = capture.snapshot
+  // The lot row with the other Capture heads, before any job lock a notice takes.
+  await client.query('SELECT 1 FROM public.capture_lot WHERE id=$1 FOR UPDATE', [work.lotId])
   const row = await lockMatch(client, work.lotId)
   const settled = await executeDatabaseQuery(
     queryDatabase(client)
