@@ -6,7 +6,8 @@ import { QuestionStepId, QuestionStepValue, QuestionSteps, QuestionTitle } from 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
-const keyText = Type.String({ minLength: 1, maxLength: 100, pattern: '^[^\\x00-\\x1f\\x7f]*$' })
+/** As long as the identity text it comes from, so no key is cut short; a search sends at most 100. */
+const keyText = Type.String({ minLength: 1, maxLength: 256, pattern: '^[^\\x00-\\x1f\\x7f]*$' })
 const label = Type.String({ minLength: 1, maxLength: 256 })
 const shown = Type.String({ minLength: 1, maxLength: 512 })
 

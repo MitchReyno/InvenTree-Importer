@@ -187,7 +187,8 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **New Part on a lot with no Part** gives it a draft of its own, as from an existing Part.
 - **Start counts the whole request against the job limit** before queueing anything.
 - **Restarting work sealed without Match:** on a `/7` batch, Start fresh and replacement refuse a Research or Images attempt whose input has no Match outcome sealed (an earlier input's, or a `/7` one queued before Match had an outcome), so it goes through Match first.
-- **Keys are never dropped:** the key bound (`MAX_MATCH_KEYS`, 40) holds every strong key a valid Examine identity can carry.
+- **Keys are never dropped:** the key bound (`MAX_MATCH_KEYS`, 40) holds every strong key a valid Examine identity can carry, and key text runs to 256 characters, as identity text does. A key longer than InvenTree's 100-character filter makes the search unavailable rather than skipped.
+- **Sealed `/7` work on a lot Match has never seen** (queued before Match) neither starts nor holds a slot place; Check again searches the lot and queues its stages afresh.
 - **MPNs are found in any case:** besides the exact MPN filter, Match reads InvenTree's manufacturer-Part search (case-insensitive) with the compact MPN and keeps the rows whose MPN compares equal; a search matching more than 500 rows makes the result unavailable.
 - **Every strong key of an Examine candidate is searched:** an MPN and a type with its maker both.
 - **The candidate cap counts live Parts:** Parts gone since they were listed don't use up the five places.
@@ -217,6 +218,8 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Earlier-run links** name the run's batch (`batch_id` on a readable hit) so the link opens that batch's Changes › Added.
 - **No identify mode yet:** the canvas row "Research identifying · Images waits" isn't shown until PR-D seals identify mode.
 - **Batch Check again** sends every lot with a Match row, so one whose Examine identity is stale refuses the whole command; its row action and the other lots' still work (should-fix from review round 6).
+- **MPNs with internal whitespace** stored that way in InvenTree aren't found when the lot's MPN has none (the searches send the compact text; should-fix from review round 10).
+- **Images proposals after a mode change:** an outcome that changes Images' mode without changing the binding tells the session, but the Images step's currentness read doesn't yet compare a proposal's sealed Match revision and mode (should-fix from review round 10).
 - **Competing lots' bindings:** another batch's lot is quoted from its latest request, so one moved to another draft is quoted under its old identifiers until its own drift search runs (should-fix from review round 8; it can ask a needless question, never start stale work).
 - **Competing lots' identities** are skipped when stale-marked, but not by the identity-basis backstop (should-fix from review round 4).
 - **Not covered by tests here:** the wake sweep's 50-row limit with 50 held sessions ahead (its Match filter is tested with held sessions ahead of runnable ones); New Part rolled back at the job limit is tested by sealing an attempt under an outcome no longer in force rather than by filling a batch to 100 jobs, and the Start limit by filling a batch with placeholder jobs; and more than 200 questions; the pinned API's over-bound category (only the fake's), a stock read status for an effects-plan (`executor_supported_effect`) hit, cross-actor and rotated-context hits beyond the generic line, and the Review view of two lots sharing an existing Part (the PG test checks the shared subject only).

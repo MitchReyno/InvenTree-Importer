@@ -10,7 +10,7 @@ import { processingMatches } from './schema.ts'
  * or the stage's current attempt was sealed under another outcome or binding. Such a session waits at its claim, so queue scans pass over it.
  */
 export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
-  return sql`EXISTS (${db
+  return sql`(${unseenSealed()} OR EXISTS (${db
     .select({ lotId: processingMatches.lotId })
     .from(processingMatches)
     .where(
@@ -36,5 +36,14 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
                           OR (m.sealed->'binding') IS DISTINCT FROM public.processing_match_binding(${processingMatches.lotId})))`,
         ),
       ),
-    )})`
+    )}))`
+}
+
+/** `/7` work sealed for Match on a lot Match has never seen, which waits at its claim. */
+function unseenSealed(): SQL {
+  return sql`(NOT EXISTS (SELECT 1 FROM public.processing_match pm WHERE pm.lot_id=${processingJobs.subjectId})
+    AND EXISTS (SELECT 1 FROM public.processing_attempt a
+                JOIN public.processing_input i ON i.id=a.input_id
+                WHERE a.id=${processingJobs.currentAttemptId}
+                  AND convert_from(i.manifest_bytes,'UTF8')::jsonb ? 'match'))`
 }

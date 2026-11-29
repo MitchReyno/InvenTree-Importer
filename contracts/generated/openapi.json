@@ -186956,13 +186956,13 @@
                                       },
                                       "mpn": {
                                         "minLength": 1,
-                                        "maxLength": 100,
+                                        "maxLength": 256,
                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                         "type": "string"
                                       },
                                       "manufacturer": {
                                         "minLength": 1,
-                                        "maxLength": 100,
+                                        "maxLength": 256,
                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                         "type": "string"
                                       },
@@ -186988,13 +186988,13 @@
                                       },
                                       "type": {
                                         "minLength": 1,
-                                        "maxLength": 100,
+                                        "maxLength": 256,
                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                         "type": "string"
                                       },
                                       "manufacturer": {
                                         "minLength": 1,
-                                        "maxLength": 100,
+                                        "maxLength": 256,
                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                         "type": "string"
                                       }
@@ -187032,7 +187032,7 @@
                                       },
                                       "ipn": {
                                         "minLength": 1,
-                                        "maxLength": 100,
+                                        "maxLength": 256,
                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                         "type": "string"
                                       }
@@ -187052,13 +187052,13 @@
                                       },
                                       "sku": {
                                         "minLength": 1,
-                                        "maxLength": 100,
+                                        "maxLength": 256,
                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                         "type": "string"
                                       },
                                       "supplier": {
                                         "minLength": 1,
-                                        "maxLength": 100,
+                                        "maxLength": 256,
                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                         "type": "string"
                                       },
@@ -187083,7 +187083,7 @@
                                       },
                                       "batch_code": {
                                         "minLength": 1,
-                                        "maxLength": 100,
+                                        "maxLength": 256,
                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                         "type": "string"
                                       }
@@ -187210,13 +187210,13 @@
                                                     },
                                                     "mpn": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
                                                     "manufacturer": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
@@ -187242,13 +187242,13 @@
                                                     },
                                                     "type": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
                                                     "manufacturer": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     }
@@ -187286,7 +187286,7 @@
                                                     },
                                                     "ipn": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     }
@@ -187306,13 +187306,13 @@
                                                     },
                                                     "sku": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
                                                     "supplier": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
@@ -187337,7 +187337,7 @@
                                                     },
                                                     "batch_code": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     }
@@ -187490,7 +187490,7 @@
                                             },
                                             "batch": {
                                               "minLength": 1,
-                                              "maxLength": 100,
+                                              "maxLength": 256,
                                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                               "type": "string"
                                             },
@@ -187573,13 +187573,13 @@
                                                     },
                                                     "mpn": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
                                                     "manufacturer": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
@@ -187605,13 +187605,13 @@
                                                     },
                                                     "type": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
                                                     "manufacturer": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     }
@@ -187649,7 +187649,7 @@
                                                     },
                                                     "ipn": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     }
@@ -187669,13 +187669,13 @@
                                                     },
                                                     "sku": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
                                                     "supplier": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     },
@@ -187700,7 +187700,7 @@
                                                     },
                                                     "batch_code": {
                                                       "minLength": 1,
-                                                      "maxLength": 100,
+                                                      "maxLength": 256,
                                                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                       "type": "string"
                                                     }
@@ -221813,13 +221813,13 @@
                                           },
                                           "mpn": {
                                             "minLength": 1,
-                                            "maxLength": 100,
+                                            "maxLength": 256,
                                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                             "type": "string"
                                           },
                                           "manufacturer": {
                                             "minLength": 1,
-                                            "maxLength": 100,
+                                            "maxLength": 256,
                                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                             "type": "string"
                                           },
@@ -221845,13 +221845,13 @@
                                           },
                                           "type": {
                                             "minLength": 1,
-                                            "maxLength": 100,
+                                            "maxLength": 256,
                                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                             "type": "string"
                                           },
                                           "manufacturer": {
                                             "minLength": 1,
-                                            "maxLength": 100,
+                                            "maxLength": 256,
                                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                             "type": "string"
                                           }
@@ -221889,7 +221889,7 @@
                                           },
                                           "ipn": {
                                             "minLength": 1,
-                                            "maxLength": 100,
+                                            "maxLength": 256,
                                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                             "type": "string"
                                           }
@@ -221909,13 +221909,13 @@
                                           },
                                           "sku": {
                                             "minLength": 1,
-                                            "maxLength": 100,
+                                            "maxLength": 256,
                                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                             "type": "string"
                                           },
                                           "supplier": {
                                             "minLength": 1,
-                                            "maxLength": 100,
+                                            "maxLength": 256,
                                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                             "type": "string"
                                           },
@@ -221940,7 +221940,7 @@
                                           },
                                           "batch_code": {
                                             "minLength": 1,
-                                            "maxLength": 100,
+                                            "maxLength": 256,
                                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                             "type": "string"
                                           }
@@ -222067,13 +222067,13 @@
                                                         },
                                                         "mpn": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
                                                         "manufacturer": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
@@ -222099,13 +222099,13 @@
                                                         },
                                                         "type": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
                                                         "manufacturer": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         }
@@ -222143,7 +222143,7 @@
                                                         },
                                                         "ipn": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         }
@@ -222163,13 +222163,13 @@
                                                         },
                                                         "sku": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
                                                         "supplier": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
@@ -222194,7 +222194,7 @@
                                                         },
                                                         "batch_code": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         }
@@ -222347,7 +222347,7 @@
                                                 },
                                                 "batch": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -222430,13 +222430,13 @@
                                                         },
                                                         "mpn": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
                                                         "manufacturer": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
@@ -222462,13 +222462,13 @@
                                                         },
                                                         "type": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
                                                         "manufacturer": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         }
@@ -222506,7 +222506,7 @@
                                                         },
                                                         "ipn": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         }
@@ -222526,13 +222526,13 @@
                                                         },
                                                         "sku": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
                                                         "supplier": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         },
@@ -222557,7 +222557,7 @@
                                                         },
                                                         "batch_code": {
                                                           "minLength": 1,
-                                                          "maxLength": 100,
+                                                          "maxLength": 256,
                                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                           "type": "string"
                                                         }
@@ -239018,13 +239018,13 @@
                                   },
                                   "mpn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -239050,13 +239050,13 @@
                                   },
                                   "type": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -239094,7 +239094,7 @@
                                   },
                                   "ipn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -239114,13 +239114,13 @@
                                   },
                                   "sku": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "supplier": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -239145,7 +239145,7 @@
                                   },
                                   "batch_code": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -239272,13 +239272,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -239304,13 +239304,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -239348,7 +239348,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -239368,13 +239368,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -239399,7 +239399,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -239552,7 +239552,7 @@
                                         },
                                         "batch": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -239635,13 +239635,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -239667,13 +239667,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -239711,7 +239711,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -239731,13 +239731,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -239762,7 +239762,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -250564,13 +250564,13 @@
                                         },
                                         "mpn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -250596,13 +250596,13 @@
                                         },
                                         "type": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -250640,7 +250640,7 @@
                                         },
                                         "ipn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -250660,13 +250660,13 @@
                                         },
                                         "sku": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "supplier": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -250691,7 +250691,7 @@
                                         },
                                         "batch_code": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -250818,13 +250818,13 @@
                                                       },
                                                       "mpn": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "manufacturer": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
@@ -250850,13 +250850,13 @@
                                                       },
                                                       "type": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "manufacturer": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       }
@@ -250894,7 +250894,7 @@
                                                       },
                                                       "ipn": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       }
@@ -250914,13 +250914,13 @@
                                                       },
                                                       "sku": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "supplier": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
@@ -250945,7 +250945,7 @@
                                                       },
                                                       "batch_code": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       }
@@ -251098,7 +251098,7 @@
                                               },
                                               "batch": {
                                                 "minLength": 1,
-                                                "maxLength": 100,
+                                                "maxLength": 256,
                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                 "type": "string"
                                               },
@@ -251181,13 +251181,13 @@
                                                       },
                                                       "mpn": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "manufacturer": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
@@ -251213,13 +251213,13 @@
                                                       },
                                                       "type": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "manufacturer": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       }
@@ -251257,7 +251257,7 @@
                                                       },
                                                       "ipn": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       }
@@ -251277,13 +251277,13 @@
                                                       },
                                                       "sku": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
                                                       "supplier": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
@@ -251308,7 +251308,7 @@
                                                       },
                                                       "batch_code": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       }
@@ -261983,13 +261983,13 @@
                                   },
                                   "mpn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -262015,13 +262015,13 @@
                                   },
                                   "type": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -262059,7 +262059,7 @@
                                   },
                                   "ipn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -262079,13 +262079,13 @@
                                   },
                                   "sku": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "supplier": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -262110,7 +262110,7 @@
                                   },
                                   "batch_code": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -262237,13 +262237,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -262269,13 +262269,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -262313,7 +262313,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -262333,13 +262333,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -262364,7 +262364,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -262517,7 +262517,7 @@
                                         },
                                         "batch": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -262600,13 +262600,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -262632,13 +262632,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -262676,7 +262676,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -262696,13 +262696,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -262727,7 +262727,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -273524,13 +273524,13 @@
                                   },
                                   "mpn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -273556,13 +273556,13 @@
                                   },
                                   "type": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -273600,7 +273600,7 @@
                                   },
                                   "ipn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -273620,13 +273620,13 @@
                                   },
                                   "sku": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "supplier": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -273651,7 +273651,7 @@
                                   },
                                   "batch_code": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -273778,13 +273778,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -273810,13 +273810,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -273854,7 +273854,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -273874,13 +273874,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -273905,7 +273905,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -274058,7 +274058,7 @@
                                         },
                                         "batch": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -274141,13 +274141,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -274173,13 +274173,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -274217,7 +274217,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -274237,13 +274237,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -274268,7 +274268,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -285715,13 +285715,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -285747,13 +285747,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -285791,7 +285791,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -285811,13 +285811,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -285842,7 +285842,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -285969,13 +285969,13 @@
                                                               },
                                                               "mpn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -286001,13 +286001,13 @@
                                                               },
                                                               "type": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -286045,7 +286045,7 @@
                                                               },
                                                               "ipn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -286065,13 +286065,13 @@
                                                               },
                                                               "sku": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "supplier": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -286096,7 +286096,7 @@
                                                               },
                                                               "batch_code": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -286249,7 +286249,7 @@
                                                       },
                                                       "batch": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
@@ -286332,13 +286332,13 @@
                                                               },
                                                               "mpn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -286364,13 +286364,13 @@
                                                               },
                                                               "type": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -286408,7 +286408,7 @@
                                                               },
                                                               "ipn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -286428,13 +286428,13 @@
                                                               },
                                                               "sku": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "supplier": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -286459,7 +286459,7 @@
                                                               },
                                                               "batch_code": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -297800,13 +297800,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -297832,13 +297832,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -297876,7 +297876,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -297896,13 +297896,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -297927,7 +297927,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -298054,13 +298054,13 @@
                                                               },
                                                               "mpn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -298086,13 +298086,13 @@
                                                               },
                                                               "type": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -298130,7 +298130,7 @@
                                                               },
                                                               "ipn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -298150,13 +298150,13 @@
                                                               },
                                                               "sku": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "supplier": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -298181,7 +298181,7 @@
                                                               },
                                                               "batch_code": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -298334,7 +298334,7 @@
                                                       },
                                                       "batch": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
@@ -298417,13 +298417,13 @@
                                                               },
                                                               "mpn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -298449,13 +298449,13 @@
                                                               },
                                                               "type": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -298493,7 +298493,7 @@
                                                               },
                                                               "ipn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -298513,13 +298513,13 @@
                                                               },
                                                               "sku": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "supplier": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -298544,7 +298544,7 @@
                                                               },
                                                               "batch_code": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -311379,13 +311379,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -311411,13 +311411,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -311455,7 +311455,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -311475,13 +311475,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -311506,7 +311506,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -311633,13 +311633,13 @@
                                                               },
                                                               "mpn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -311665,13 +311665,13 @@
                                                               },
                                                               "type": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -311709,7 +311709,7 @@
                                                               },
                                                               "ipn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -311729,13 +311729,13 @@
                                                               },
                                                               "sku": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "supplier": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -311760,7 +311760,7 @@
                                                               },
                                                               "batch_code": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -311913,7 +311913,7 @@
                                                       },
                                                       "batch": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
@@ -311996,13 +311996,13 @@
                                                               },
                                                               "mpn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -312028,13 +312028,13 @@
                                                               },
                                                               "type": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -312072,7 +312072,7 @@
                                                               },
                                                               "ipn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -312092,13 +312092,13 @@
                                                               },
                                                               "sku": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "supplier": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -312123,7 +312123,7 @@
                                                               },
                                                               "batch_code": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -323508,13 +323508,13 @@
                                                 },
                                                 "mpn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -323540,13 +323540,13 @@
                                                 },
                                                 "type": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "manufacturer": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -323584,7 +323584,7 @@
                                                 },
                                                 "ipn": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -323604,13 +323604,13 @@
                                                 },
                                                 "sku": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
                                                 "supplier": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 },
@@ -323635,7 +323635,7 @@
                                                 },
                                                 "batch_code": {
                                                   "minLength": 1,
-                                                  "maxLength": 100,
+                                                  "maxLength": 256,
                                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                   "type": "string"
                                                 }
@@ -323762,13 +323762,13 @@
                                                               },
                                                               "mpn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -323794,13 +323794,13 @@
                                                               },
                                                               "type": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -323838,7 +323838,7 @@
                                                               },
                                                               "ipn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -323858,13 +323858,13 @@
                                                               },
                                                               "sku": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "supplier": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -323889,7 +323889,7 @@
                                                               },
                                                               "batch_code": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -324042,7 +324042,7 @@
                                                       },
                                                       "batch": {
                                                         "minLength": 1,
-                                                        "maxLength": 100,
+                                                        "maxLength": 256,
                                                         "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                         "type": "string"
                                                       },
@@ -324125,13 +324125,13 @@
                                                               },
                                                               "mpn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -324157,13 +324157,13 @@
                                                               },
                                                               "type": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "manufacturer": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -324201,7 +324201,7 @@
                                                               },
                                                               "ipn": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -324221,13 +324221,13 @@
                                                               },
                                                               "sku": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
                                                               "supplier": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               },
@@ -324252,7 +324252,7 @@
                                                               },
                                                               "batch_code": {
                                                                 "minLength": 1,
-                                                                "maxLength": 100,
+                                                                "maxLength": 256,
                                                                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                                                 "type": "string"
                                                               }
@@ -326764,13 +326764,13 @@
               },
               "mpn": {
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 256,
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
               },
               "manufacturer": {
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 256,
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
               },
@@ -326796,13 +326796,13 @@
               },
               "type": {
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 256,
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
               },
               "manufacturer": {
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 256,
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
               }
@@ -326840,7 +326840,7 @@
               },
               "ipn": {
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 256,
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
               }
@@ -326860,13 +326860,13 @@
               },
               "sku": {
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 256,
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
               },
               "supplier": {
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 256,
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
               },
@@ -326891,7 +326891,7 @@
               },
               "batch_code": {
                 "minLength": 1,
-                "maxLength": 100,
+                "maxLength": 256,
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
               }
@@ -327032,13 +327032,13 @@
                             },
                             "mpn": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
                             "manufacturer": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
@@ -327064,13 +327064,13 @@
                             },
                             "type": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
                             "manufacturer": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             }
@@ -327108,7 +327108,7 @@
                             },
                             "ipn": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             }
@@ -327128,13 +327128,13 @@
                             },
                             "sku": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
                             "supplier": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
@@ -327159,7 +327159,7 @@
                             },
                             "batch_code": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             }
@@ -327312,7 +327312,7 @@
                     },
                     "batch": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
@@ -327395,13 +327395,13 @@
                             },
                             "mpn": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
                             "manufacturer": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
@@ -327427,13 +327427,13 @@
                             },
                             "type": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
                             "manufacturer": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             }
@@ -327471,7 +327471,7 @@
                             },
                             "ipn": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             }
@@ -327491,13 +327491,13 @@
                             },
                             "sku": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
                             "supplier": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             },
@@ -327522,7 +327522,7 @@
                             },
                             "batch_code": {
                               "minLength": 1,
-                              "maxLength": 100,
+                              "maxLength": 256,
                               "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                               "type": "string"
                             }
@@ -327698,13 +327698,13 @@
                     },
                     "mpn": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
                     "manufacturer": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
@@ -327730,13 +327730,13 @@
                     },
                     "type": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
                     "manufacturer": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     }
@@ -327774,7 +327774,7 @@
                     },
                     "ipn": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     }
@@ -327794,13 +327794,13 @@
                     },
                     "sku": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
                     "supplier": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
@@ -327825,7 +327825,7 @@
                     },
                     "batch_code": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     }
@@ -327952,13 +327952,13 @@
                                   },
                                   "mpn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -327984,13 +327984,13 @@
                                   },
                                   "type": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -328028,7 +328028,7 @@
                                   },
                                   "ipn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -328048,13 +328048,13 @@
                                   },
                                   "sku": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "supplier": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -328079,7 +328079,7 @@
                                   },
                                   "batch_code": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -328232,7 +328232,7 @@
                           },
                           "batch": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
@@ -328315,13 +328315,13 @@
                                   },
                                   "mpn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -328347,13 +328347,13 @@
                                   },
                                   "type": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -328391,7 +328391,7 @@
                                   },
                                   "ipn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -328411,13 +328411,13 @@
                                   },
                                   "sku": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "supplier": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -328442,7 +328442,7 @@
                                   },
                                   "batch_code": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -329037,13 +329037,13 @@
                     },
                     "mpn": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
                     "manufacturer": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
@@ -329069,13 +329069,13 @@
                     },
                     "type": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
                     "manufacturer": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     }
@@ -329113,7 +329113,7 @@
                     },
                     "ipn": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     }
@@ -329133,13 +329133,13 @@
                     },
                     "sku": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
                     "supplier": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     },
@@ -329164,7 +329164,7 @@
                     },
                     "batch_code": {
                       "minLength": 1,
-                      "maxLength": 100,
+                      "maxLength": 256,
                       "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                       "type": "string"
                     }
@@ -329268,13 +329268,13 @@
                                   },
                                   "mpn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -329300,13 +329300,13 @@
                                   },
                                   "type": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -329344,7 +329344,7 @@
                                   },
                                   "ipn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -329364,13 +329364,13 @@
                                   },
                                   "sku": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "supplier": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -329395,7 +329395,7 @@
                                   },
                                   "batch_code": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -329548,7 +329548,7 @@
                           },
                           "batch": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
@@ -329631,13 +329631,13 @@
                                   },
                                   "mpn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -329663,13 +329663,13 @@
                                   },
                                   "type": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "manufacturer": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -329707,7 +329707,7 @@
                                   },
                                   "ipn": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -329727,13 +329727,13 @@
                                   },
                                   "sku": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
                                   "supplier": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   },
@@ -329758,7 +329758,7 @@
                                   },
                                   "batch_code": {
                                     "minLength": 1,
-                                    "maxLength": 100,
+                                    "maxLength": 256,
                                     "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                     "type": "string"
                                   }
@@ -330138,13 +330138,13 @@
                           },
                           "mpn": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
                           "manufacturer": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
@@ -330170,13 +330170,13 @@
                           },
                           "type": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
                           "manufacturer": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           }
@@ -330214,7 +330214,7 @@
                           },
                           "ipn": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           }
@@ -330234,13 +330234,13 @@
                           },
                           "sku": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
                           "supplier": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
@@ -330265,7 +330265,7 @@
                           },
                           "batch_code": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           }
@@ -330392,13 +330392,13 @@
                                         },
                                         "mpn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -330424,13 +330424,13 @@
                                         },
                                         "type": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -330468,7 +330468,7 @@
                                         },
                                         "ipn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -330488,13 +330488,13 @@
                                         },
                                         "sku": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "supplier": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -330519,7 +330519,7 @@
                                         },
                                         "batch_code": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -330672,7 +330672,7 @@
                                 },
                                 "batch": {
                                   "minLength": 1,
-                                  "maxLength": 100,
+                                  "maxLength": 256,
                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                   "type": "string"
                                 },
@@ -330755,13 +330755,13 @@
                                         },
                                         "mpn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -330787,13 +330787,13 @@
                                         },
                                         "type": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -330831,7 +330831,7 @@
                                         },
                                         "ipn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -330851,13 +330851,13 @@
                                         },
                                         "sku": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "supplier": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -330882,7 +330882,7 @@
                                         },
                                         "batch_code": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -331481,13 +331481,13 @@
                           },
                           "mpn": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
                           "manufacturer": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
@@ -331513,13 +331513,13 @@
                           },
                           "type": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
                           "manufacturer": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           }
@@ -331557,7 +331557,7 @@
                           },
                           "ipn": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           }
@@ -331577,13 +331577,13 @@
                           },
                           "sku": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
                           "supplier": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           },
@@ -331608,7 +331608,7 @@
                           },
                           "batch_code": {
                             "minLength": 1,
-                            "maxLength": 100,
+                            "maxLength": 256,
                             "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                             "type": "string"
                           }
@@ -331712,13 +331712,13 @@
                                         },
                                         "mpn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -331744,13 +331744,13 @@
                                         },
                                         "type": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -331788,7 +331788,7 @@
                                         },
                                         "ipn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -331808,13 +331808,13 @@
                                         },
                                         "sku": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "supplier": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -331839,7 +331839,7 @@
                                         },
                                         "batch_code": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -331992,7 +331992,7 @@
                                 },
                                 "batch": {
                                   "minLength": 1,
-                                  "maxLength": 100,
+                                  "maxLength": 256,
                                   "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                   "type": "string"
                                 },
@@ -332075,13 +332075,13 @@
                                         },
                                         "mpn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -332107,13 +332107,13 @@
                                         },
                                         "type": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "manufacturer": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -332151,7 +332151,7 @@
                                         },
                                         "ipn": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }
@@ -332171,13 +332171,13 @@
                                         },
                                         "sku": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
                                         "supplier": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         },
@@ -332202,7 +332202,7 @@
                                         },
                                         "batch_code": {
                                           "minLength": 1,
-                                          "maxLength": 100,
+                                          "maxLength": 256,
                                           "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                                           "type": "string"
                                         }

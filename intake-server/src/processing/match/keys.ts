@@ -2,7 +2,8 @@ import { MAX_MATCH_KEYS } from '@invimport/contracts'
 import type { CaptureSnapshotDto, ExamineIdentityV1Dto, MatchKeyDto } from '@invimport/contracts'
 
 /** A lot's identity carries at most this many keys into a search. */
-const KEY_MAX_CHARACTERS = 100
+/** The longest identity text Examine or a draft can give, so no key is dropped as too long. */
+const KEY_MAX_CHARACTERS = 256
 
 /**
  * How Match compares part numbers: case and whitespace are ignored, punctuation is kept, since

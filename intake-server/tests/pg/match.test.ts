@@ -1632,3 +1632,20 @@ test('an operator lot that gains evidence waits for Examine instead of its old d
   )
   assert.deepEqual(gate, { allowed: false, reason: 'binding_changed' })
 })
+
+test('sealed /7 work for a lot Match has never seen waits for Check again', async (t) => {
+  const { fixture } = await matchFixture(t)
+  const capture = await fixture.seedCapture()
+  const lot = capture.packetA
+  const sealed = { outcome: null, mode: { stage: 'research' as const, mode: 'full' as const } }
+  await requeueLot(fixture, capture.batch.id, lot.id, 'research', sealed, [])
+  const gate = await transaction(fixture.runner.pool, (client) =>
+    matchGate(client, lot.id, 'research', sealed),
+  )
+  assert.deepEqual(gate, { allowed: false, reason: 'held' })
+  // Work sealed without Match's input still runs as before.
+  const unsealed = await transaction(fixture.runner.pool, (client) =>
+    matchGate(client, lot.id, 'research'),
+  )
+  assert.equal(unsealed.allowed, true)
+})

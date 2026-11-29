@@ -116,6 +116,14 @@ function add(
  * The spellings of a part number Match compares as the same, for InvenTree's exact filter: as
  * given, without whitespace, and upper case without whitespace.
  */
+/** Text a search sends; longer than InvenTree's filter takes, the search can't be complete. */
+function sendable(text: string) {
+  if ([...text].length > MATCH_FILTER_MAX_CHARACTERS) {
+    throw new Unavailable()
+  }
+  return text
+}
+
 function mpnSpellings(mpn: string) {
   const compact = mpn.replace(/\s+/g, '')
   // Upper-casing can lengthen text (ß becomes SS); a spelling past the filter's bound isn't asked.
@@ -152,16 +160,14 @@ async function searchKey(
         found.push(...read.rows.filter((row) => !found.some((seen) => seen.pk === row.pk)))
       }
       // The MPN filter is exact, so InvenTree's search, which ignores case, finds the rest.
-      const compact = mpn.replace(/\s+/g, '')
-      if ([...compact].length <= MATCH_FILTER_MAX_CHARACTERS) {
-        const searched = await everyRow((page) =>
-          reader.list(
-            { kind: 'list_manufacturer_parts', ...page, search: compact },
-            budgeted(deadline),
-          ),
-        )
-        found.push(...searched.rows.filter((row) => !found.some((seen) => seen.pk === row.pk)))
-      }
+      const compact = sendable(mpn.replace(/\s+/g, ''))
+      const searched = await everyRow((page) =>
+        reader.list(
+          { kind: 'list_manufacturer_parts', ...page, search: compact },
+          budgeted(deadline),
+        ),
+      )
+      found.push(...searched.rows.filter((row) => !found.some((seen) => seen.pk === row.pk)))
       for (const row of found) {
         if (!row.MPN || mpnKey(row.MPN) !== mpnKey(mpn)) {
           continue
@@ -181,7 +187,7 @@ async function searchKey(
       }
       // A Part named by its type or MPN, with no manufacturer Part, is a possible match.
       const named = await everyRow((page) =>
-        reader.list({ kind: 'search_parts', ...page, search: mpn }, budgeted(deadline)),
+        reader.list({ kind: 'search_parts', ...page, search: sendable(mpn) }, budgeted(deadline)),
       )
       for (const part of named.rows) {
         if (mpnKey(part.name) === mpnKey(mpn) && !hits.has(part.pk)) {
@@ -192,7 +198,10 @@ async function searchKey(
     }
     case 'nsn': {
       const found = await everyRow((page) =>
-        reader.list({ kind: 'list_stock', ...page, nsn_tag: `nsn:${key.nsn}` }, budgeted(deadline)),
+        reader.list(
+          { kind: 'list_stock', ...page, nsn_tag: sendable(`nsn:${key.nsn}`) },
+          budgeted(deadline),
+        ),
       )
       for (const stock of found.rows) {
         const part =
@@ -205,7 +214,10 @@ async function searchKey(
     }
     case 'ipn': {
       const found = await everyRow((page) =>
-        reader.list({ kind: 'search_parts', ...page, search: key.ipn }, budgeted(deadline)),
+        reader.list(
+          { kind: 'search_parts', ...page, search: sendable(key.ipn) },
+          budgeted(deadline),
+        ),
       )
       for (const part of found.rows) {
         if (part.IPN && mpnKey(part.IPN) === mpnKey(key.ipn)) {
@@ -220,7 +232,7 @@ async function searchKey(
           {
             kind: 'list_supplier_parts',
             ...page,
-            sku: key.sku,
+            sku: sendable(key.sku),
             ...(key.supplier_pk ? { supplier: key.supplier_pk } : {}),
           },
           budgeted(deadline),
@@ -396,7 +408,7 @@ async function candidate(
     // Read in full, so a short page can't hide stock with the batch code.
     const found = await everyRow((page) =>
       reader.list(
-        { kind: 'list_stock', part: part.pk, batch: key.batch_code, ...page },
+        { kind: 'list_stock', part: part.pk, batch: sendable(key.batch_code), ...page },
         budgeted(deadline),
       ),
     )

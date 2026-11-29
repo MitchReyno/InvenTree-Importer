@@ -20,8 +20,9 @@ export type MatchGate =
  * Whether Match lets a lot's stage start or resume now: no search is pending, the stage isn't
  * held, Capture still binds the lot as Match last saw it, the lot has an outcome that runs the
  * stage, and, for sealed work, it was sealed under that outcome and binding. A changed binding
- * waits for the search the Match sweep requests for it. A lot Match has never seen is allowed:
- * its stages were queued without Match. A read only; claim, resume, Start and replacement each
+ * waits for the search the Match sweep requests for it. A lot Match has never seen is allowed
+ * only for work sealed without Match's input (an earlier input version); sealed `/7` work for
+ * such a lot waits until Check again searches it. A read only; claim, resume, Start and replacement each
  * check it in their own transaction.
  */
 export async function matchGate(
@@ -32,7 +33,8 @@ export async function matchGate(
 ): Promise<MatchGate> {
   const row = await readMatch(client, lotId)
   if (!row) {
-    return { allowed: true }
+    // `/7` work Match has never seen (queued before it) goes through Match first: Check again.
+    return sealed ? { allowed: false, reason: 'held' } : { allowed: true }
   }
   if (searchPending(row)) {
     return { allowed: false, reason: 'searching' }

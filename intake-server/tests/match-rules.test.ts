@@ -141,6 +141,22 @@ test('a candidate with both an MPN and a type with its maker is searched by both
   ])
 })
 
+test('a long maker name keeps its MPN a strong key', () => {
+  const maker = 'M'.repeat(105)
+  const identity = {
+    schema_version: 'examine-identity/1',
+    subject_id: LOT,
+    summary: 'A chip.',
+    sources: [],
+    relies_on: { fields: ['identity'], sources: [] },
+    markings: [],
+    candidates: [{ mpn: 'ABC123', manufacturer: maker, confidence: 'high' }],
+  } as unknown as ExamineIdentityV1Dto
+  const [key] = examineKeys(identity)
+  assert.deepEqual(key, { kind: 'mpn', mpn: 'ABC123', manufacturer: maker })
+  assert.equal(strongKey(key), true)
+})
+
 test('decisions set the modes: add stock, fill what is missing, new Part and already imported', () => {
   assert.deepEqual(decisionModes('add_stock', part()), {
     research: { stage: 'research', mode: 'skipped' },
