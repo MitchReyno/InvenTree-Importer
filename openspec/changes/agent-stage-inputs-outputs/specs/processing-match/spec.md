@@ -326,9 +326,17 @@ Under the lot's Match lock, approval SHALL refuse a preparation whose `/7` lot h
 
 ### Requirement: Match state follows the lot's Capture binding
 
-Match SHALL record, with each search it requests and each decision that binds a lot, the lot's Capture binding: its Part subject, the InvenTree Part that subject selects, and, for a lot the operator added without evidence, the identifiers its draft confirms (name, MPN with its maker, SKU with its supplier). Each queued `/7` Research or Images attempt SHALL seal that binding with its Match outcome. Examine's lots are identified by their pinned proposal; the binding adds their Part subject and Part.
+Match SHALL record the lot's Capture binding with each search and each binding decision: its Part subject, the Part it selects, whether the operator added it without evidence, and that lot's draft identifiers. While Capture's binding differs, however it changed, the lot's stages and answers SHALL wait and Match SHALL search the lot again.
 
-The claim, Start, replacement and Start-fresh gate, and every queue scan, SHALL compare the binding with Capture, whatever path changed Capture. While the lot's binding differs from the one Match recorded, its stages SHALL be held and the Match sweep SHALL request a search from the lot's current identity; an answer to its open question SHALL wait for that search. An attempt sealed under another binding or another outcome revision SHALL NOT start or resume, and SHALL NOT hold a place in the slot queue. When the search settles, the outcome it leaves in force is queued again for each stage whose current work was sealed under another binding.
+#### Scenario: Relinked after a decision
+
+- **GIVEN** a lot decided as add stock to Part A, with Images queued
+- **WHEN** Capture binds it to another Part or moves it off every Part
+- **THEN** Images waits, Match searches and asks again, and an answer of new Part gives the lot a draft of its own.
+
+### Requirement: Stage work is sealed with the binding
+
+Each queued `/7` Research or Images attempt SHALL seal the lot's Capture binding with its Match outcome. An attempt sealed under another binding or outcome revision, or without a Match outcome, SHALL NOT start or resume and SHALL NOT hold a place in the slot queue. When Match's search settles, each stage whose current work was sealed under another binding SHALL be queued again under the outcome left in force.
 
 #### Scenario: Operator lot moved between drafts
 
@@ -341,12 +349,6 @@ The claim, Start, replacement and Start-fresh gate, and every queue scan, SHALL 
 - **GIVEN** an operator lot on a draft, cleared by Match, with Research queued
 - **WHEN** it is moved to another draft confirming the same identifiers
 - **THEN** the search keeps the outcome and its revision, and Research is queued again sealed with the new draft; the attempt sealed with the old one never resumes.
-
-#### Scenario: Relinked after a decision
-
-- **GIVEN** a lot decided as add stock to Part A, with Images queued
-- **WHEN** Capture binds it to another Part or moves it off every Part
-- **THEN** Images waits, Match searches and asks again, and an answer of new Part gives the lot a draft of its own.
 
 #### Scenario: New Part that could not be queued
 
