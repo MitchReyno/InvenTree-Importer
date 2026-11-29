@@ -1,3 +1,4 @@
+import type { MatchStage } from './match-outcome.ts'
 import type { Pool } from 'pg'
 import { validate, type SessionReplacementDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
@@ -13,6 +14,7 @@ import { isSessionProfile } from './session-policy.ts'
 import { batchInputVersion } from './stage-policy.ts'
 import { createSessionAttempt, prepareSessionAttempt } from './session-attempts.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.ts'
+import { matchGate } from './match/gate.ts'
 import { supersedeJobAttempts } from './supersede.ts'
 import {
   REPLACEABLE_STATES,
@@ -113,6 +115,26 @@ export async function replaceSession(
         }
         // The replacement follows the batch's lead's sealed version, not the configuration.
         const inputVersion = await batchInputVersion(client, config, batchId)
+        // A `/7` lot stage restarts only while Match allows it under the outcome it was sealed
+        // with; one sealed without a Match outcome goes through Match first.
+        const lotStage =
+          job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
+        if (
+          lotStage &&
+          (match?.outcome
+            ? !(
+                await matchGate(
+                  client,
+                  job.subject_id!,
+                  job.stage as MatchStage,
+                  match,
+                  inputVersion,
+                )
+              ).allowed
+            : inputVersion === 'bench-intake-input/7')
+        ) {
+          fail('match_waiting', 409)
+        }
         // Every refusal comes before the first write, so a refused replacement supersedes nothing.
         const prepared = await prepareSessionAttempt(
           client,

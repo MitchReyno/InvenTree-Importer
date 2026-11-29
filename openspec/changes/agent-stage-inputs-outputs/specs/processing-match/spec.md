@@ -323,3 +323,35 @@ Under the lot's Match lock, approval SHALL refuse a preparation whose `/7` lot h
 - **GIVEN** a prepared lot whose validation passed
 - **WHEN** a replacing amendment opens a question without a search, and the operator approves the original preparation
 - **THEN** approval is refused for the open question.
+
+### Requirement: Match state follows the lot's Capture binding
+
+Match SHALL record the lot's Capture binding with each search and each binding decision: its Part subject, the Part it selects, whether the operator added it without evidence, and that lot's draft identifiers. While Capture's binding differs, however it changed, the lot's stages and answers SHALL wait and Match SHALL search the lot again.
+
+#### Scenario: Relinked after a decision
+
+- **GIVEN** a lot decided as add stock to Part A, with Images queued
+- **WHEN** Capture binds it to another Part or moves it off every Part
+- **THEN** Images waits, Match searches and asks again, and an answer of new Part gives the lot a draft of its own.
+
+### Requirement: Stage work is sealed with the binding
+
+Each queued `/7` Research or Images attempt SHALL seal the lot's Capture binding with its Match outcome. An attempt sealed under another binding or outcome revision, or without a Match outcome, SHALL NOT start or resume and SHALL NOT hold a place in the slot queue. When Match's search settles, each stage whose current work was sealed under another binding SHALL be queued again under the outcome left in force.
+
+#### Scenario: Operator lot moved between drafts
+
+- **GIVEN** an operator lot on draft A confirming MPN A, cleared by Match, with Research queued
+- **WHEN** it is moved to draft B confirming MPN B with its maker, by Review or any other path
+- **THEN** Research does not start from the old outcome; Match searches MPN B, and the stages are queued again under the result, sealed with draft B.
+
+#### Scenario: Moved to a draft with the same identifiers
+
+- **GIVEN** an operator lot on a draft, cleared by Match, with Research queued
+- **WHEN** it is moved to another draft confirming the same identifiers
+- **THEN** the search keeps the outcome and its revision, and Research is queued again sealed with the new draft; the attempt sealed with the old one never resumes.
+
+#### Scenario: New Part that could not be queued
+
+- **GIVEN** a lot decided as add stock, with Images queued, in a batch at its job limit
+- **WHEN** the operator answers New Part, whose new Research job doesn't fit
+- **THEN** the decision is recorded, the Images attempt sealed under add stock neither starts nor holds a place ahead of other lots' sessions, and the operator can Start the stages once the batch has room.

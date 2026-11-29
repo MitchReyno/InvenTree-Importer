@@ -1,3 +1,4 @@
+import type { MatchStage } from './match-outcome.ts'
 import type { PoolClient } from 'pg'
 import type {
   AgentSettingsDto,
@@ -22,6 +23,7 @@ import {
 } from './stage-policy.ts'
 import { decodeSessionInput } from './session-input.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.ts'
+import { matchGate } from './match/gate.ts'
 
 /** Session states an explicit Start fresh may replace. */
 export const REPLACEABLE_STATES: ReadonlySet<string> = new Set([
@@ -251,6 +253,18 @@ async function jobEligibility(
   const pinned = pinnedProposals(job)
   if (!(await pinnedIdentityCurrent(client, pinned))) {
     return refused('identity_waiting')
+  }
+  const match = sealedMatch(job)
+  const lotStage = job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
+  // Work sealed without a Match outcome goes through Match before a `/7` restart.
+  if (
+    lotStage &&
+    (match?.outcome
+      ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match, inputVersion))
+          .allowed
+      : inputVersion === 'bench-intake-input/7')
+  ) {
+    return refused('match_waiting')
   }
   // After replacement's own checks and before any settings read: no saved setting lets a
   // configuration that can't seal `/7` run a `/7` batch.
