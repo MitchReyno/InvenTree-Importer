@@ -5,7 +5,12 @@ import type {
   MatchPartCandidateDto,
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
-import { amendmentKind, identifiedLabel, mergeIdentity } from '#/processing/match/identity.ts'
+import {
+  amendmentKind,
+  identifiedLabel,
+  identityKeys,
+  mergeIdentity,
+} from '#/processing/match/identity.ts'
 import {
   amendmentKeys,
   companiesAgree,
@@ -340,6 +345,14 @@ test('identify mode: a weak-key lot is identified, then cleared, asked about or 
   const weak = result({ searched: 'local_only', keys: [] })
   const base = { kind: 'examine' as const, proposal_id: PROPOSAL }
   const amended = { ...base, amendments: [LOT] }
+  // A replacing amendment's question isn't settled away by a search, even a clear one.
+  assert.deepEqual(
+    nextStep(result(), {
+      identity: base,
+      openQuestion: { kind: 'conflict', covered: questionCoveredOf(result()) },
+    }),
+    { kind: 'keep_question' },
+  )
   // A contribution hit is asked about before any identification.
   assert.deepEqual(
     nextStep(result({ searched: 'local_only', contribution: { readable: false } }), {
@@ -412,7 +425,30 @@ test('amendments refine, replace or leave unresolved, and the label names the id
     manufacturer: 'Diodes Inc.',
     aliases: [{ value: 'TK-1N4148', kind: 'house_number', sources: [] }],
   })
+  // The house number is searched as a distributor's SKU.
   assert.deepEqual(amendmentKeys(reel, undefined), [
     { kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' },
+    { kind: 'sku', sku: 'TK-1N4148' },
   ])
+  // Examine read the MPN without its maker; an amendment naming only the maker makes it strong.
+  const base: ExamineIdentityV1Dto = {
+    schema_version: 'examine-identity/1',
+    subject_id: LOT,
+    summary: 'A diode.',
+    sources: [],
+    relies_on: { fields: ['identity'], sources: [] },
+    markings: [{ observation_id: PROPOSAL, text: ['1N4148W-7-F'] }],
+    candidates: [{ mpn: '1N4148W-7-F', confidence: 'medium' }],
+  }
+  assert.deepEqual(
+    identityKeys(
+      {
+        base,
+        amendments: [{ id: LOT, value: amendment({ manufacturer: 'Diodes Inc.' }) }],
+        notes: [],
+      },
+      [],
+    ).filter(strongKey),
+    [{ kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' }],
+  )
 })

@@ -234,13 +234,6 @@ test(
     // key, so Match has Research identify the lot first while Images waits. Research reads its
     // brief, asks its quantity question and publishes an unresolved amendment, which the worker's
     // writer loop turns into the operator's match question.
-    const rows = await worker.until(
-      () => successors(fixture, batchId, '16 mhz crystal'),
-      (found) => found.length === 1 && found[0].sessionState === 'waiting_input',
-      'the lot’s Research session reads its brief, asks and identifies',
-    )
-    const research = rows[0]
-    assert.equal(research.stage, 'research')
     const asked = await worker.until(
       async () =>
         (
@@ -254,6 +247,12 @@ test(
       'the writer loop asks the operator about the unresolved identification',
     )
     assert.equal(asked[0].kind, 'unresolved')
+    // Research has run its turn; Match now holds it, queued without a slot, for the answer.
+    const rows = await successors(fixture, batchId, '16 mhz crystal')
+    assert.equal(rows.length, 1)
+    const research = rows[0]
+    assert.equal(research.stage, 'research')
+    assert.ok(['waiting_input', 'queued'].includes(research.sessionState), research.sessionState)
     assert.equal(await leadVersion(fixture, batchId), 'bench-intake-input/7')
     assert.equal(research.version, 'bench-intake-input/7')
 

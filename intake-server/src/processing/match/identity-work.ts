@@ -35,6 +35,7 @@ import { noteKeys, operatorKeys, searchable } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode } from './modes.ts'
+import { pinsOf } from './queue.ts'
 import {
   processingIdentityWork,
   processingIdentityWorkSettlements,
@@ -43,8 +44,13 @@ import {
 import { openMatchQuestion, tellOutcome } from './settle.ts'
 import { decodeIdentity, lockMatch, requestSearch, type MatchRow } from './state.ts'
 
-/** A lot's identity takes in at most this many proposals of each kind, as its contract bounds. */
+/** A lot's identity takes in at most this many noted proposals, as its contract bounds. */
 const MAX_IDENTITY_PROPOSALS = 32
+/**
+ * Amendments a lot's identity takes in: successors pin Examine's identity and every amendment,
+ * and an input pins at most 16 proposals.
+ */
+const MAX_AMENDMENTS = 15
 /** Pending work the writer loop applies per pass, oldest first. */
 export const IDENTITY_WORK_LIMIT = 10
 
@@ -147,6 +153,13 @@ export async function recordIdentityWork(
     throw new ToolRefusal(
       'stale',
       `Your earlier proposal ${pending} for this lot is still being applied. Wait for the revision that names its identity revision, then publish again.`,
+    )
+  }
+  const amendments = decodeIdentity(row).amendments?.length ?? 0
+  if (kind === 'amendment' && amendments >= MAX_AMENDMENTS) {
+    throw new ToolRefusal(
+      'capacity_reached',
+      "This lot's identity already holds as many amendments as it can; publish research/1 instead.",
     )
   }
   const known = await knownRevisions(client, publisher, lotId)
@@ -364,7 +377,7 @@ async function applyAmendment(
   amendment: ResearchIdentityV1Dto,
 ) {
   const identity = decodeIdentity(row)
-  if ((identity.amendments?.length ?? 0) >= MAX_IDENTITY_PROPOSALS) {
+  if ((identity.amendments?.length ?? 0) >= MAX_AMENDMENTS) {
     return { settlement: 'ignored' as const, revision: row.identityRevision }
   }
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
@@ -402,20 +415,29 @@ async function applyAmendment(
     reason: 'amendment',
   })
   const label = identifiedLabel(mergeIdentity(proposals, baseId, operator))
-  let suggestion: string | undefined
-  if (label) {
-    const wrote = await recordLotLabel(
-      client,
-      { config, batchId: row.batchId, sessionId: work.attemptId },
-      row.lotId,
-      label,
-    )
-    const lot = snapshot.lots.find((candidate) => candidate.id === row.lotId)
-    if (!wrote && lot && lot.label !== label) {
-      suggestion = label
-    }
-  }
-  return { settlement: 'merged' as const, revision: requested.identityRevision, suggestion }
+  return { settlement: 'merged' as const, revision: requested.identityRevision, label }
+}
+
+/**
+ * Writes an identified label to an agent-made, unedited lot, or returns it as a suggestion for
+ * one the operator made or edited. Last in the transaction, since its capture event takes the
+ * stream head, which comes after every job lock.
+ */
+async function relabel(
+  client: PoolClient,
+  config: ProcessingConfig,
+  snapshot: CaptureSnapshotDto,
+  work: WorkRow,
+  label: string,
+) {
+  const wrote = await recordLotLabel(
+    client,
+    { config, batchId: work.batchId, sessionId: work.attemptId },
+    work.lotId,
+    label,
+  )
+  const lot = snapshot.lots.find((candidate) => candidate.id === work.lotId)
+  return !wrote && lot && lot.label !== label ? label : undefined
 }
 
 /** Whether the work still builds on the lot's identity: its revision and Examine's base hold. */
@@ -423,10 +445,9 @@ async function stillBuildsOn(client: PoolClient, row: MatchRow, work: WorkRow) {
   if (row.identityRevision !== work.baseRevision) {
     return false
   }
-  const identity = decodeIdentity(row)
-  return (
-    identity.kind !== 'examine' || (await pinnedIdentityCurrent(client, [identity.proposal_id]))
-  )
+  // The work itself, and everything the identity rests on, must still be current: a note it
+  // cites replaced since it was published makes it stale, as for any `/7` output.
+  return pinnedIdentityCurrent(client, [...pinsOf(decodeIdentity(row)), work.proposalId])
 }
 
 /**
@@ -497,7 +518,6 @@ export async function applyIdentityWork(
     work.kind === 'amendment'
       ? await applyAmendmentValue(client, config, snapshot, row, work, value)
       : await applyNote(client, snapshot, row, work, value)
-  await settleWork(client, work, outcome.settlement, outcome.revision, outcome.suggestion)
   if (outcome.settlement === 'merged' && outcome.revision !== work.baseRevision) {
     const amendment = value as ResearchIdentityV1Dto
     const fields = amendedFields(amendment)
@@ -532,6 +552,11 @@ export async function applyIdentityWork(
       )
     }
   }
+  const suggestion =
+    'label' in outcome && outcome.label
+      ? await relabel(client, config, snapshot, work, outcome.label)
+      : undefined
+  await settleWork(client, work, outcome.settlement, outcome.revision, suggestion)
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: work.batchId })
   return outcome.settlement
 }
@@ -543,7 +568,7 @@ async function applyAmendmentValue(
   row: MatchRow,
   work: WorkRow,
   value: unknown,
-): Promise<{ settlement: Settlement; revision: bigint; suggestion?: string }> {
+): Promise<{ settlement: Settlement; revision: bigint; label?: string }> {
   validate('ResearchIdentityV1', value)
   return applyAmendment(client, config, snapshot, row, work, value as ResearchIdentityV1Dto)
 }
@@ -558,7 +583,7 @@ async function applyNote(
   row: MatchRow,
   work: WorkRow,
   value: unknown,
-): Promise<{ settlement: Settlement; revision: bigint; suggestion?: string }> {
+): Promise<{ settlement: Settlement; revision: bigint; label?: string }> {
   validate('ResearchV1', value)
   const identity = decodeIdentity(row)
   const awaitingAmendment = row.state === 'identifying' && !identity.amendments?.length

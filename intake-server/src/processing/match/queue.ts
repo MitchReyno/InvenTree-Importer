@@ -107,9 +107,14 @@ function workingUnder(
   return (
     work.effective?.outcome?.revision === outcome.revision &&
     sameBinding(work.effective?.binding, binding) &&
-    work.pins.length === pins.length &&
-    work.pins.every((id, index) => id === pins[index])
+    samePins(work.pins, pins)
   )
+}
+
+/** Whether two pin lists name the same proposals; an input keeps its pins sorted. */
+function samePins(left: readonly string[], right: readonly string[]) {
+  const set = new Set(right)
+  return left.length === right.length && left.every((id) => set.has(id))
 }
 
 /**
@@ -128,10 +133,12 @@ async function continuable(
   if (!started || !bindingContinues(work.effective?.binding, binding)) {
     return false
   }
-  if (work.pins.length > pins.length || !work.pins.every((id, index) => id === pins[index])) {
+  const wanted = new Set(pins)
+  if (!work.pins.every((id) => wanted.has(id))) {
     return false
   }
-  const added = pins.slice(work.pins.length)
+  const sealed = new Set(work.pins)
+  const added = pins.filter((id) => !sealed.has(id))
   if (!added.length) {
     return true
   }

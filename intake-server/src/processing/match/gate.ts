@@ -7,7 +7,15 @@ import {
   effectiveMatch,
   identityWorkPending,
 } from './modes.ts'
-import { currentBinding, currentOutcome, readMatch, sameBinding, searchPending } from './state.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
+import {
+  currentBinding,
+  currentOutcome,
+  decodeIdentity,
+  readMatch,
+  sameBinding,
+  searchPending,
+} from './state.ts'
 
 /** Why Match holds a lot's stage, or that it allows it. */
 export type MatchGate =
@@ -64,6 +72,11 @@ export async function matchGate(
   // Research's amendment or match note waits for the writer loop, and its search after that.
   if (await identityWorkPending(client, lotId)) {
     return { allowed: false, reason: 'searching' }
+  }
+  // The amendments merged into the lot's identity are current, or its work rests on stale ones.
+  const amendments = decodeIdentity(row).amendments ?? []
+  if (amendments.length && !(await pinnedIdentityCurrent(client, amendments))) {
+    return { allowed: false, reason: 'held' }
   }
   const binding = await currentBinding(client, lotId)
   if (!sameBinding(binding, row.binding)) {

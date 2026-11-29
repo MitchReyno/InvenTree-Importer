@@ -275,6 +275,16 @@ export async function takeContinuation(client: PoolClient, attemptId: string) {
   return rows.rows.length > 0
 }
 
+/** Whether the attempt applied a mode it hasn't had a turn in yet, without taking it. */
+export async function continuationOwed(client: PoolClient, attemptId: string) {
+  const rows = await client.query<{ owed: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM public.processing_attempt_mode
+       WHERE attempt_id=$1 AND applied AND NOT continued) AS owed`,
+    [attemptId],
+  )
+  return rows.rows[0]?.owed === true
+}
+
 /** The attempt has worked in its applied modes: a proposal it publishes needs no continuation. */
 export async function markModesContinued(client: PoolClient, attemptId: string) {
   await client.query(

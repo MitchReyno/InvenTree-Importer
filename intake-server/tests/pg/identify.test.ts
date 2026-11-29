@@ -11,6 +11,8 @@ import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
+import { matchGate } from '#/processing/match/gate.ts'
+import { transaction } from '#/db/database.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
@@ -349,6 +351,25 @@ test('a replacing amendment opens a conflict question and searches nothing, even
   assert.deepEqual(await settleMatch(fixture), ['discarded'])
   const match = await matchOf(fixture, batchId)
   assert.equal(openQuestion(match, lot.id)?.kind, 'conflict')
+  // Check again doesn't settle the conflict away, though InvenTree holds nothing for 1N4148.
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
+  assert.equal(checked.status, 202, JSON.stringify(checked.value))
+  assert.deepEqual(await settleMatch(fixture, await fakeReader(t, fixture)), ['keep_question'])
+  assert.equal(openQuestion(await matchOf(fixture, batchId), lot.id)?.kind, 'conflict')
+  const gate = await transaction(fixture.db.pool, (client) =>
+    matchGate(
+      client,
+      lot.id,
+      'research',
+      'match' in session.input ? session.input.match : undefined,
+      session.input.schema_version,
+      {
+        attemptId: session.attemptId,
+        lineageId: session.jobId,
+      },
+    ),
+  )
+  assert.equal(gate.allowed, false)
   const held = match.lots.find((item) => item.lot_id === lot.id)!
   assert.deepEqual(
     held.merged?.filter((field) => field.field === 'mpn').map((field) => field.value),
@@ -710,4 +731,75 @@ test('a held identify lot’s chat stays pending, and a second identity change b
     await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
     'queued',
   )
+})
+
+test('an amendment that went stale before the writer ran is superseded, not merged', async (t) => {
+  const { fixture, lot } = await identifying(t, REEL)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const published = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes',
+    }),
+  )
+  assert.equal(published.ok, true, JSON.stringify(published))
+  // Something it rests on changed after publication, as a replaced note would make it.
+  await fixture.db.pool.query(
+    "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')",
+    [published.id],
+  )
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+    'superseded',
+  ])
+  assert.equal(
+    (
+      await fixture.db.pool.query(
+        'SELECT identity_revision::text AS r FROM processing_match WHERE lot_id=$1',
+        [lot.id],
+      )
+    ).rows[0].r,
+    '1',
+  )
+})
+
+test('a session that acknowledged its mode and then crashed is woken to continue', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, UNKNOWN)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const unresolved = await propose(
+    fixture,
+    token,
+    amendment(session.input, { resolution: 'unresolved', tried: ['Read the label.'] }),
+  )
+  assert.equal(unresolved.ok, true, JSON.stringify(unresolved))
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  const answered = await fixture.http(
+    `/batches/${batchId}/match/questions/${question.id}/answers`,
+    {
+      expected_question_revision: question.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    },
+  )
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  // The session acknowledges everything through read_inbox, then its worker dies mid-turn.
+  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
+    result: { items: { seq: string }[] }
+  }
+  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET session_state='interrupted' WHERE attempt_id=$1",
+    [session.attemptId],
+  )
+  // Nothing is left in its inbox, but the mode it applied is owed a turn.
+  await wake(fixture)
+  const state = await fixture.db.pool.query<{ session_state: string }>(
+    'SELECT session_state FROM agent_session WHERE attempt_id=$1',
+    [session.attemptId],
+  )
+  assert.equal(state.rows[0].session_state, 'queued')
 })

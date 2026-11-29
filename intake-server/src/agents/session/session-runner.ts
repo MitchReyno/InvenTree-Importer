@@ -3,7 +3,7 @@ import { retainSessionFailure } from '#/agents/failures.ts'
 import type { AgentSelectionDto, SessionFailureDto } from '@invimport/contracts'
 import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
 import { matchGate } from '#/processing/match/gate.ts'
-import { takeContinuation } from '#/processing/match/modes.ts'
+import { continuationOwed, takeContinuation } from '#/processing/match/modes.ts'
 import { supersedeJobAttempts } from '#/processing/jobs.ts'
 import { join } from 'node:path'
 import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
@@ -502,7 +502,12 @@ export async function queueSessionResume(client: PoolClient, lineageId: string) 
   // The batch row orders this against an ungroup that withdraws the only pending item: with the
   // share lock held, a session with nothing left to deliver isn't woken.
   await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [session.batchId])
-  if ((await pendingSessionInbox(client, lineageId)) === 0) {
+  // A mode the session acknowledged and hasn't worked in is owed a turn too, even with nothing
+  // left to deliver, as after a crash between the acknowledgement and the turn's settlement.
+  if (
+    (await pendingSessionInbox(client, lineageId)) === 0 &&
+    !(await continuationOwed(client, session.attemptId))
+  ) {
     return undefined
   }
   if (

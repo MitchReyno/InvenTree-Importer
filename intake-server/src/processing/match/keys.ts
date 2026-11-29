@@ -224,6 +224,12 @@ export function amendmentKeys(
     keys.push({ kind: 'mpn', mpn, ...(manufacturer ? { manufacturer } : {}) })
   }
   for (const alias of amendment.aliases ?? []) {
+    const value = keyText(alias.value)
+    // A house or distributor number Research sourced is a distributor's SKU, searched as one.
+    if (value && (alias.kind === 'house_number' || alias.kind === 'distributor_code')) {
+      keys.push({ kind: 'sku', sku: value })
+      continue
+    }
     keys.push(...noteKey({ kind: 'alias', text: alias.value, key: alias }, manufacturer))
   }
   keys.push(...noteKeys(amendment.match_notes, manufacturer))

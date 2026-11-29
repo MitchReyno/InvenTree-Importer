@@ -258,6 +258,10 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
     return { kind: 'question', questionKind }
   }
 
+  // A replacing amendment's question stands until it is answered: no search settles it away.
+  if (standing.openQuestion?.kind === 'conflict') {
+    return { kind: 'keep_question' }
+  }
   if (result.contribution) {
     if (
       standing.outcome?.outcome.basis.kind === 'decision' &&

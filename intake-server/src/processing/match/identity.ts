@@ -83,6 +83,23 @@ function makerOf(proposals: IdentityProposals) {
   return keyText(proposals.base?.maker?.name)
 }
 
+/** The part number the identity names last: an amendment's, else Examine's first candidate's. */
+function mergedMpn(proposals: IdentityProposals) {
+  for (const amendment of [...proposals.amendments].reverse()) {
+    const named = keyText(amendment.value.mpn)
+    if (named) {
+      return named
+    }
+  }
+  for (const candidate of proposals.base?.candidates ?? []) {
+    const named = keyText(candidate.mpn)
+    if (named) {
+      return named
+    }
+  }
+  return undefined
+}
+
 /**
  * The keys a lot's identity offers Match: its base's (Examine's identity, or the operator's
  * confirmed identifiers given), each applied amendment's and each match note's.
@@ -95,6 +112,12 @@ export function identityKeys(proposals: IdentityProposals, operatorKeys: readonl
   }
   for (const note of proposals.notes) {
     keys.push(...noteKeys(note.value.match_notes, maker))
+  }
+  // The merged part number with the merged maker, as when Examine read the MPN and Research only
+  // added who makes it.
+  const mpn = mergedMpn(proposals)
+  if (mpn && maker) {
+    keys.push({ kind: 'mpn', mpn, manufacturer: maker })
   }
   return distinctKeys(keys)
 }
