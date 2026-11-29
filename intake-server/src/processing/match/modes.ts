@@ -9,6 +9,7 @@ import {
 } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
 import { processingAttemptModes } from './schema.ts'
 import {
   currentBinding,
@@ -51,17 +52,24 @@ export async function appliedMode(client: PoolClient, attemptId: string) {
 }
 
 /**
- * Whether work sealed under one Capture binding may carry on under another: the same binding, or
- * a lot that had no Part given a draft of its own, which changes its target, not what it is.
+ * Whether work sealed under one Capture binding may carry on under another: the same binding, or,
+ * only under a New Part decision (which gives a lot with no Part a draft of its own), a lot that
+ * had no Part now on a draft. Any other relink, Capture's own included, starts the work afresh.
  */
-export function bindingContinues(sealed: MatchBindingDto | undefined, current: MatchBindingDto) {
+export function bindingContinues(
+  sealed: MatchBindingDto | undefined,
+  current: MatchBindingDto,
+  basis: MatchOutcomeDto['basis'] | undefined,
+) {
   if (!sealed) {
     return false
   }
   if (sameBinding(sealed, current)) {
     return true
   }
+  const newPart = basis?.kind === 'decision' && basis.decision === 'new_part'
   return (
+    newPart &&
     sealed.part_subject_id === null &&
     sealed.part_pk === null &&
     current.part_pk === null &&
@@ -228,10 +236,11 @@ export async function applyAcknowledgedModes(
   for (const item of rows.rows.map(matchItemOf)) {
     const row = await readMatch(client, item.lotId)
     const binding = await currentBinding(client, item.lotId)
+    const outcome = row ? await currentOutcome(client, row) : undefined
     const applied =
       (await itemCurrent(client, row, item)) &&
       sameBinding(row?.binding, binding) &&
-      bindingContinues(sealed, binding)
+      bindingContinues(sealed, binding, outcome?.outcome.basis)
     await executeDatabaseQuery(
       queryDatabase(client)
         .insert(processingAttemptModes)
@@ -315,4 +324,18 @@ export async function restartIdentity(
     return { pins: [...sealedPins], identityRevision: undefined }
   }
   return { pins: merged, identityRevision: row.identityRevision.toString() }
+}
+
+/**
+ * Whether the amendment that opened a question with no search is still current; true for a
+ * question no amendment opened. A question resting on a stale amendment can't be answered, and a
+ * search may replace it.
+ */
+export async function questionAmendmentCurrent(client: PoolClient, questionId: string) {
+  const rows = await client.query<{ proposal_id: string }>(
+    'SELECT proposal_id FROM public.processing_identity_work_settlement WHERE question_id=$1',
+    [questionId],
+  )
+  const opening = rows.rows.map((row) => row.proposal_id)
+  return !opening.length || pinnedIdentityCurrent(client, opening)
 }

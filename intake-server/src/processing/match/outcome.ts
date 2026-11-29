@@ -268,7 +268,7 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   // identity it asked about is still the lot's: a new identity from Examine or the operator is
   // searched afresh.
   if (
-    (standing.openQuestion?.kind === 'conflict' || standing.openQuestion?.fromAmendment === true) &&
+    standing.openQuestion?.fromAmendment === true &&
     canonicalRecord(standing.openQuestion.identity ?? null) === canonicalRecord(standing.identity)
   ) {
     return { kind: 'keep_question' }

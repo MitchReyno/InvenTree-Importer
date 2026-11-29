@@ -24,6 +24,7 @@ import {
   type MatchStanding,
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
+import { questionAmendmentCurrent } from './modes.ts'
 import { queueOutcomeStages, stageSettings } from './queue.ts'
 import {
   processingMatches,
@@ -107,7 +108,8 @@ export async function standingOf(
             covered: questionCoveredOf(content),
             identity: await requestIdentity(client, row.lotId, question.generation),
             fromAmendment:
-              (await requestReason(client, row.lotId, question.generation)) === 'amendment',
+              (await requestReason(client, row.lotId, question.generation)) ===
+                'amendment_question' && (await questionAmendmentCurrent(client, question.id)),
           },
         }
       : {}),

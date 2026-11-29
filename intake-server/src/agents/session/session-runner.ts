@@ -1020,8 +1020,6 @@ export async function runSessionTurn(
       if (!(await claimSessionSlot(client, config, attemptId, deps.turnCapacity))) {
         return undefined
       }
-      // A mode this attempt acknowledged gets its turn now: no continuation is owed after it.
-      await markModesContinued(client, attemptId)
       const state = await setSessionState(client, attemptId, row.jobId, 'running', ['queued'], {
         countTurn: true,
       })
@@ -1175,10 +1173,13 @@ export async function runSessionTurn(
         accepted = seq
       }
     },
-    onStarted: (started) => {
+    onStarted: async (started) => {
       diagnosticStage = 'turn'
       providerSessionId = started.providerSessionId
       actualModel = started.actualModel
+      // The provider has the turn: a mode the attempt acknowledged is worked in now, so no
+      // continuation is owed after it. A turn put back before this point keeps it owed.
+      await transaction(pool, (client) => markModesContinued(client, attemptId))
       return recordSessionProgress(pool, config, attemptId, {
         nativeSessionId: started.providerSessionId,
         actualModel: started.actualModel,

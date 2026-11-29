@@ -67,6 +67,8 @@ type Settlement = 'merged' | 'question' | 'superseded' | 'ignored'
 
 /** The session publishing the work, as the tool handler knows it. */
 interface Publisher {
+  /** The batch as the publication's capture lock read it, for an operator lot's identifiers. */
+  snapshot: CaptureSnapshotDto
   batchId: string
   lineageId: string
   attemptId: string
@@ -174,7 +176,8 @@ export async function recordIdentityWork(
   const identity = decodeIdentity(row)
   const next =
     kind === 'amendment' ? withAmendment(identity, proposalId) : withNote(identity, proposalId)
-  const strong = (await strongKeysOf(client, next, proposal, proposalId)).length
+  const operator = operatorKeysOf(publisher.snapshot, lotId, identity)
+  const strong = (await strongKeysOf(client, next, proposal, proposalId, operator)).length
   if (strong > MAX_MATCH_KEYS) {
     throw new ToolRefusal(
       'capacity_reached',
@@ -213,6 +216,7 @@ async function strongKeysOf(
   identity: MatchIdentityDto,
   proposal: RetainedSessionProposalDto,
   proposalId: string,
+  operatorKeys: readonly MatchKeyDto[],
 ) {
   const without: MatchIdentityDto = {
     ...identity,
@@ -227,7 +231,7 @@ async function strongKeysOf(
   } else if (proposal.schema_version === 'research/1') {
     proposals.notes.push({ id: proposalId, value: proposal })
   }
-  return identityKeys(proposals, [], Number.POSITIVE_INFINITY).filter(strongKey)
+  return identityKeys(proposals, operatorKeys, Number.POSITIVE_INFINITY).filter(strongKey)
 }
 
 async function settleWork(
@@ -235,7 +239,7 @@ async function settleWork(
   work: WorkRow,
   outcome: Settlement,
   identityRevision: bigint,
-  labelSuggestion?: string,
+  extra: { labelSuggestion?: string; questionId?: string } = {},
 ) {
   await executeDatabaseQuery(
     queryDatabase(client)
@@ -244,7 +248,8 @@ async function settleWork(
         proposalId: work.proposalId,
         outcome,
         identityRevision,
-        labelSuggestion: labelSuggestion ?? null,
+        labelSuggestion: extra.labelSuggestion ?? null,
+        questionId: extra.questionId ?? null,
       })
       .onConflictDoNothing(),
   )
@@ -331,7 +336,7 @@ async function askWithoutSearch(
     lotId: row.lotId,
     identity: input.identity,
     keys: input.keys,
-    reason: 'amendment',
+    reason: 'amendment_question',
   })
   const generation = BigInt(requested.generation)
   const result: MatchResult = {
@@ -373,7 +378,7 @@ async function askWithoutSearch(
     [row.lotId, generation.toString(), opened.revision.toString(), opened.id],
   )
   await tellOutcome(client, snapshot, row.lotId, fresh.outcomeRevision, opened.revision)
-  return requested.identityRevision
+  return { revision: requested.identityRevision, questionId: opened.id }
 }
 
 /** What the operator is shown of an amendment: its summary, and what it tried. */
@@ -437,23 +442,23 @@ async function applyAmendment(
   const keys = identityKeys(proposals, operator)
   if (kind === 'replacing') {
     // Not merged: the identity stands until the operator decides.
-    const revision = await askWithoutSearch(client, config, snapshot, row, {
+    const asked = await askWithoutSearch(client, config, snapshot, row, {
       identity,
       keys: identityKeys(await identityProposals(client, identity), operator),
       kind: 'conflict',
       notes: conflictNotes(before, amendment),
     })
-    return { settlement: 'question' as const, revision }
+    return { settlement: 'question' as const, ...asked }
   }
   const identifying = row.state === 'identifying'
   if (kind === 'unresolved' || (identifying && !searchable(keys))) {
-    const revision = await askWithoutSearch(client, config, snapshot, row, {
+    const asked = await askWithoutSearch(client, config, snapshot, row, {
       identity: amended,
       keys,
       kind: 'unresolved',
       notes: amendmentNotes(amendment),
     })
-    return { settlement: 'question' as const, revision }
+    return { settlement: 'question' as const, ...asked }
   }
   const requested = await requestSearch(client, {
     batchId: row.batchId,
@@ -612,7 +617,10 @@ export async function applyIdentityWork(
     'label' in outcome && outcome.label
       ? await relabel(client, config, snapshot, work, outcome.label)
       : undefined
-  await settleWork(client, work, outcome.settlement, outcome.revision, suggestion)
+  await settleWork(client, work, outcome.settlement, outcome.revision, {
+    ...(suggestion ? { labelSuggestion: suggestion } : {}),
+    ...(outcome.questionId ? { questionId: outcome.questionId } : {}),
+  })
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: work.batchId })
   return outcome.settlement
 }
@@ -624,7 +632,7 @@ async function applyAmendmentValue(
   row: MatchRow,
   work: WorkRow,
   value: unknown,
-): Promise<{ settlement: Settlement; revision: bigint; label?: string }> {
+): Promise<{ settlement: Settlement; revision: bigint; label?: string; questionId?: string }> {
   validate('ResearchIdentityV1', value)
   return applyAmendment(client, config, snapshot, row, work, value as ResearchIdentityV1Dto)
 }
@@ -639,7 +647,7 @@ async function applyNote(
   row: MatchRow,
   work: WorkRow,
   value: unknown,
-): Promise<{ settlement: Settlement; revision: bigint; label?: string }> {
+): Promise<{ settlement: Settlement; revision: bigint; label?: string; questionId?: string }> {
   validate('ResearchV1', value)
   const identity = decodeIdentity(row)
   const awaitingAmendment = row.state === 'identifying' && !identity.amendments?.length

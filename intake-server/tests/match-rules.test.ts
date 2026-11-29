@@ -350,7 +350,12 @@ test('identify mode: a weak-key lot is identified, then cleared, asked about or 
   assert.deepEqual(
     nextStep(result(), {
       identity: base,
-      openQuestion: { kind: 'conflict', covered: questionCoveredOf(result()), identity: base },
+      openQuestion: {
+        kind: 'conflict',
+        covered: questionCoveredOf(result()),
+        identity: base,
+        fromAmendment: true,
+      },
     }),
     { kind: 'keep_question' },
   )
@@ -358,7 +363,12 @@ test('identify mode: a weak-key lot is identified, then cleared, asked about or 
   assert.deepEqual(
     nextStep(result(), {
       identity: { kind: 'examine', proposal_id: LOT },
-      openQuestion: { kind: 'conflict', covered: questionCoveredOf(result()), identity: base },
+      openQuestion: {
+        kind: 'conflict',
+        covered: questionCoveredOf(result()),
+        identity: base,
+        fromAmendment: true,
+      },
     }),
     { kind: 'clear' },
   )
@@ -417,6 +427,21 @@ test('amendments refine, replace or leave unresolved, and the label names the id
     'refinement',
   )
   assert.equal(amendmentKind([], amendment({ mpn: '1N914' })), 'refinement')
+  // A maker named only on Examine's candidate counts as the identity's.
+  const lm358: ExamineIdentityV1Dto = {
+    schema_version: 'examine-identity/1',
+    subject_id: LOT,
+    summary: 'An op-amp.',
+    sources: [],
+    relies_on: { fields: ['identity'], sources: [] },
+    markings: [{ observation_id: PROPOSAL, text: ['LM358'] }],
+    candidates: [{ mpn: 'LM358', manufacturer: 'Texas Instruments', confidence: 'high' }],
+  }
+  const examined = mergeIdentity({ base: lm358, amendments: [], notes: [] }, PROPOSAL)
+  assert.equal(
+    amendmentKind(examined, amendment({ mpn: 'LM358', manufacturer: 'STMicroelectronics' })),
+    'replacing',
+  )
   assert.equal(amendmentKind(examine, amendment({ resolution: 'unresolved' })), 'unresolved')
   const merged = mergeIdentity(
     {

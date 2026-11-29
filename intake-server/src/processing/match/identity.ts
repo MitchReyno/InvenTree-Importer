@@ -138,15 +138,21 @@ export async function keysOfIdentity(
 function examineFields(base: ExamineIdentityV1Dto, proposalId: string): MergedIdentityFieldDto[] {
   const fields: MergedIdentityFieldDto[] = []
   const source = { stage: 'examine' as const, proposal_id: proposalId }
+  const maker = keyText(base.maker?.name)
+  if (maker) {
+    fields.push({ field: 'manufacturer', value: maker, ...source })
+  }
   for (const candidate of base.candidates) {
     const mpn = keyText(candidate.mpn)
     if (mpn) {
       fields.push({ field: 'mpn', value: mpn, ...source })
     }
-  }
-  const maker = keyText(base.maker?.name)
-  if (maker) {
-    fields.push({ field: 'manufacturer', value: maker, ...source })
+    // A candidate's own maker counts as the identity's too, as Match searches with it.
+    const named = keyText(candidate.manufacturer)
+    const known = fields.some((field) => field.field === 'manufacturer' && field.value === named)
+    if (named && !known) {
+      fields.push({ field: 'manufacturer', value: named, ...source })
+    }
   }
   for (const note of base.match_notes ?? []) {
     const value = keyText(note.key?.value)
@@ -241,9 +247,16 @@ export function amendmentKind(
   if (mpn && known.length && !known.some((value) => refines(mpn, value))) {
     return 'replacing'
   }
+  // A maker that agrees with none the identity names, its candidates' included, is another part.
   const manufacturer = keyText(amendment.manufacturer)
-  const maker = before.find((field) => field.field === 'manufacturer')?.value
-  if (manufacturer && maker && !companiesAgree(manufacturer, maker)) {
+  const makers = before
+    .filter((field) => field.field === 'manufacturer')
+    .map((field) => field.value)
+  if (
+    manufacturer &&
+    makers.length &&
+    !makers.some((maker) => companiesAgree(manufacturer, maker))
+  ) {
     return 'replacing'
   }
   return 'refinement'

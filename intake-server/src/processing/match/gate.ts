@@ -113,7 +113,7 @@ export async function matchGate(
     }
   }
   // The item's mode applies under a binding Match's own decision may have given the lot.
-  if (!bindingContinues(sealed.binding, binding)) {
+  if (!bindingContinues(sealed.binding, binding, outcome.outcome.basis)) {
     return { allowed: false, reason: 'binding_changed' }
   }
   return { allowed: true, outcome, binding }

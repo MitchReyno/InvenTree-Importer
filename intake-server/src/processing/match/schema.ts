@@ -115,6 +115,7 @@ export const processingIdentityWorkSettlements = pgTable('processing_identity_wo
   outcome: text().$type<'merged' | 'question' | 'superseded' | 'ignored'>().notNull(),
   identityRevision: bigint('identity_revision', { mode: 'bigint' }).notNull(),
   labelSuggestion: text('label_suggestion'),
+  questionId: uuid('question_id'),
   settledAt: timestamp('settled_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
 })
 

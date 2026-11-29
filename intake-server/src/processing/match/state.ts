@@ -17,7 +17,14 @@ import { processingMatches, processingMatchOutcomes, processingMatchSearches } f
  * Research's, and the rest follow identity changes.
  */
 export type MatchRequestReason =
-  'examine' | 'operator' | 'check_again' | 'start' | 'amendment' | 'note'
+  | 'examine'
+  | 'operator'
+  | 'check_again'
+  | 'start'
+  | 'amendment'
+  | 'note'
+  /** An amendment's question, opened at a generation that searched nothing. */
+  | 'amendment_question'
 
 const REQUEST_REASONS: readonly string[] = [
   'examine',
@@ -26,6 +33,7 @@ const REQUEST_REASONS: readonly string[] = [
   'start',
   'amendment',
   'note',
+  'amendment_question',
 ]
 
 /** A committed search request: the identity and keys searched, sealed with the request. */

@@ -374,6 +374,20 @@ test('a replacing amendment opens a conflict question and searches nothing, even
     ),
   )
   assert.equal(gate.allowed, false)
+  // Once the replacing amendment is stale, its question can't be answered and Check again may
+  // search afresh.
+  await fixture.db.pool.query(
+    "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')",
+    [second.id],
+  )
+  const conflict = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  const refused = await fixture.http(`/batches/${batchId}/match/questions/${conflict.id}/answers`, {
+    expected_question_revision: conflict.revision,
+    steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+  })
+  assert.equal((refused.value as { code: string }).code, 'match_waiting')
+  const again = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
+  assert.equal(again.status, 202, JSON.stringify(again.value))
   const held = match.lots.find((item) => item.lot_id === lot.id)!
   assert.deepEqual(
     held.merged?.filter((field) => field.field === 'mpn').map((field) => field.value),

@@ -16,6 +16,7 @@ import { commandScope } from '#/processing/scope.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.ts'
 import { keysOfIdentity } from './identity.ts'
+import { questionAmendmentCurrent } from './modes.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
@@ -129,7 +130,7 @@ async function openConflict(client: PoolClient, row: MatchRow) {
     return false
   }
   const reason = found.request_bytes ? decodeRequest(found.request_bytes).reason : undefined
-  return found.kind === 'conflict' || reason === 'amendment'
+  return reason === 'amendment_question' && (await questionAmendmentCurrent(client, row.questionId))
 }
 
 /**

@@ -43,6 +43,8 @@ CREATE TABLE processing_identity_work_settlement (
   identity_revision bigint NOT NULL CHECK (identity_revision >= 1),
   -- A label the amendment proposes for a lot the operator edited, which it can only suggest.
   label_suggestion text CHECK (label_suggestion IS NULL OR length(label_suggestion) BETWEEN 1 AND 256),
+  -- The question an unresolved or replacing amendment opened, which rests on that amendment.
+  question_id uuid REFERENCES processing_match_question(id) ON DELETE RESTRICT,
   settled_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TRIGGER processing_identity_work_settlement_immutable BEFORE UPDATE OR DELETE

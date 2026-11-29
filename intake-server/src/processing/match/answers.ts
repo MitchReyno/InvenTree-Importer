@@ -23,6 +23,7 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
 import { identitySources } from './identity.ts'
+import { questionAmendmentCurrent } from './modes.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
 import { processingMatchAnswers, processingMatchQuestions } from './schema.ts'
@@ -142,6 +143,10 @@ async function requireAnswerable(
   // supplied keys the question's candidates were found by.
   const identity = decodeIdentity(row!)
   if (!(await pinnedIdentityCurrent(client, identitySources(identity)))) {
+    fail('match_waiting', 409)
+  }
+  // The amendment that opened the question went stale: Check again asks afresh.
+  if (!(await questionAmendmentCurrent(client, planned.question.id))) {
     fail('match_waiting', 409)
   }
   // Capture has bound the lot otherwise since the question was asked: the Match sweep searches it

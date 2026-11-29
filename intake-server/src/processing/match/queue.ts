@@ -128,9 +128,10 @@ async function continuable(
   work: NonNullable<Awaited<ReturnType<typeof workOf>>>,
   pins: readonly string[],
   binding: MatchBindingDto,
+  outcome: MatchOutcomeDto,
 ) {
   const started = job.attemptState !== 'queued' || (job.turnCount ?? '0') !== '0'
-  if (!started || !bindingContinues(work.effective?.binding, binding)) {
+  if (!started || !bindingContinues(work.effective?.binding, binding, outcome.basis)) {
     return false
   }
   const wanted = new Set(pins)
@@ -194,7 +195,7 @@ export async function queueOutcomeStages(
     }
     // A session already working on the lot gets its new mode as a `match` item, once per
     // search, outcome and identity, and carries on in the same conversation.
-    if (work && job && (await continuable(client, job, work, pins, binding))) {
+    if (work && job && (await continuable(client, job, work, pins, binding, outcome))) {
       const row = await readMatch(client, lotId)
       if (row) {
         await sendMatchItem(client, snapshot, job.jobId, row, outcomeFrom(work), outcome, mode)
