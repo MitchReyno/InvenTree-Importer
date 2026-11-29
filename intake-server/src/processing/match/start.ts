@@ -45,7 +45,10 @@ export async function startMatchedStages(
         lotId,
         stage,
         pins,
-        match: sealedMatchFor(gate.outcome.outcome, lotStage, gate.binding),
+        match: {
+          ...sealedMatchFor(gate.outcome.outcome, lotStage, gate.binding),
+          identity_revision: row.identityRevision.toString(),
+        },
       })
     }
   }

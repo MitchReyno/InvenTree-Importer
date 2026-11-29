@@ -70,3 +70,14 @@ CREATE TABLE processing_attempt_mode (
   acknowledged_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX processing_attempt_mode_attempt ON processing_attempt_mode(attempt_id, acknowledged_at);
+
+-- What a `/7` research/1 or images/1 was published under: the lot's Match outcome revision and
+-- identity revision then. Reads show it stale once either has moved on.
+CREATE TABLE processing_proposal_match (
+  proposal_id uuid PRIMARY KEY REFERENCES processing_proposal(id) ON DELETE RESTRICT,
+  lot_id uuid NOT NULL,
+  outcome_revision bigint NOT NULL CHECK (outcome_revision >= 1),
+  identity_revision bigint NOT NULL CHECK (identity_revision >= 1)
+);
+CREATE TRIGGER processing_proposal_match_immutable BEFORE UPDATE OR DELETE ON processing_proposal_match
+  FOR EACH ROW EXECUTE FUNCTION reject_authority_change();

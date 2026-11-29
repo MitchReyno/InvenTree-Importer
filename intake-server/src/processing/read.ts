@@ -584,7 +584,10 @@ export async function proposalCurrentnessFacts(
     stale: ProposalCurrentnessFacts['stale']
     provisional_question_ids: string[]
   }>(
-    `SELECT p.id, s.reason AS stale,
+    `SELECT p.id, COALESCE(s.reason, CASE WHEN pm.proposal_id IS NOT NULL AND (
+         m.outcome_revision IS DISTINCT FROM pm.outcome_revision
+         OR m.identity_revision IS DISTINCT FROM pm.identity_revision)
+       THEN 'source_superseded' END) AS stale,
        ARRAY(
          SELECT q.id FROM public.processing_question q JOIN public.processing_job qj ON qj.id=q.job_id
          WHERE q.batch_id=$1 AND q.state='open' AND q.attempt_id=qj.current_attempt_id
@@ -598,6 +601,10 @@ export async function proposalCurrentnessFacts(
      JOIN public.processing_attempt a ON a.id=p.attempt_id
      JOIN public.processing_job j ON j.id=a.job_id
      LEFT JOIN public.processing_proposal_stale s ON s.proposal_id=p.id
+     -- A /7 research/1 or images/1 published under an outcome or identity the lot has moved on
+     -- from reads as stale.
+     LEFT JOIN public.processing_proposal_match pm ON pm.proposal_id=p.id
+     LEFT JOIN public.processing_match m ON m.lot_id=pm.lot_id
      WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
        AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))`,
     [batchId, proposalIds ? [...proposalIds] : null],

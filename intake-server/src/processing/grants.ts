@@ -17,7 +17,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
     agent_session_inbox_release,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,
     processing_proposal_image,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
-    processing_identity_work_settlement,processing_attempt_mode TO ${role};
+    processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match TO ${role};
     -- Claims, Start and queue scans compare each lot's Capture binding with Match's.
     GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};`)
   if (purpose === 'api') {
@@ -69,7 +69,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       -- Research's amendments and match notes are recorded under the lot's Match lock (FOR UPDATE
       -- needs an UPDATE privilege; updated_at is a hint) for the writer loop to apply.
       GRANT UPDATE(updated_at) ON processing_match TO ${role};
-      GRANT INSERT ON processing_identity_work TO ${role};
+      GRANT INSERT ON processing_identity_work,processing_proposal_match TO ${role};
       -- A session's acknowledged match item sets its mode; a turn in that mode marks it continued.
       GRANT INSERT, UPDATE(continued) ON processing_attempt_mode TO ${role};
       -- A preview asked again is kept a day from then.
@@ -126,7 +126,8 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       agent_session_inbox_withdrawal,
       agent_session_inbox_release,processing_question_basis,processing_identity_basis,processing_proposal_image,
       processing_match,processing_match_search,processing_match_outcome,processing_match_question,
-      processing_identity_work,processing_identity_work_settlement,processing_attempt_mode TO ${role};
+      processing_identity_work,processing_identity_work_settlement,processing_attempt_mode,
+      processing_proposal_match TO ${role};
     -- A stable Examine identity requests its Match search; the API runs it.
     GRANT INSERT, UPDATE(search_generation,identity_bytes,binding,updated_at,identity_revision) ON processing_match TO ${role};
     GRANT INSERT ON processing_match_search TO ${role};

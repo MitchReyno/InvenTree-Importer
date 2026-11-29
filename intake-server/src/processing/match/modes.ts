@@ -232,7 +232,9 @@ export async function applyAcknowledgedModes(
   if (!attemptId) {
     return
   }
-  const sealed = await sealedBinding(client, attemptId)
+  // The binding the attempt works under now: the one its last applied mode recorded, else sealed.
+  const sealed =
+    (await appliedMode(client, attemptId))?.binding ?? (await sealedBinding(client, attemptId))
   for (const item of rows.rows.map(matchItemOf)) {
     const row = await readMatch(client, item.lotId)
     const binding = await currentBinding(client, item.lotId)

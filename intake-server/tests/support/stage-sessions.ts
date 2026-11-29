@@ -95,6 +95,7 @@ export async function requeueLot(
           outcome: { revision: current.outcome.revision, basis: current.outcome.basis },
           mode: match.mode,
           binding: await currentBinding(client, lotId),
+          identity_revision: row!.identityRevision.toString(),
         }
       : match
     await prepareMediaTransaction(client)

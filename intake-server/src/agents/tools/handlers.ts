@@ -1035,6 +1035,29 @@ function imagesProposal(
   return proposal
 }
 
+/**
+ * Keeps what a `/7` research/1 or images/1 was published under: the lot's Match outcome revision,
+ * as the session works under it, and the lot's identity revision then.
+ */
+async function recordPublishedUnder(
+  client: PoolClient,
+  principal: SessionPrincipal,
+  proposal: RetainedSessionProposalDto,
+  proposalId: string,
+) {
+  const pinned = proposal.schema_version === 'research/1' || proposal.schema_version === 'images/1'
+  const row = pinned ? await readMatch(client, proposal.subject_id) : undefined
+  const outcome = (await currentMatch(client, principal))?.outcome?.revision
+  if (!row || !outcome) {
+    return
+  }
+  await client.query(
+    `INSERT INTO public.processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision)
+     VALUES ($1,$2,$3,$4)`,
+    [proposalId, proposal.subject_id, outcome, row.identityRevision.toString()],
+  )
+}
+
 /** The Match mode a `/7` lot session works in now: the one it last acknowledged, else sealed. */
 async function currentMatch(client: PoolClient, principal: SessionPrincipal) {
   const manifest = principal.manifest
@@ -2693,6 +2716,7 @@ export function sessionTools(context: SessionToolContext) {
       )
       // The session has worked in any mode it acknowledged: no continuation is owed.
       await markModesContinued(client, principal.attemptId)
+      await recordPublishedUnder(client, principal, proposal, id)
     }
     // Every `/7` identity keeps its lot as it saw it, stable or not, for the claim and Review
     // gate to compare: an identity built on it rests on that lot too.

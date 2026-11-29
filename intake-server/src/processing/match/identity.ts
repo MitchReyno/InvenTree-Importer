@@ -80,7 +80,9 @@ function makerOf(proposals: IdentityProposals) {
       return named
     }
   }
-  return keyText(proposals.base?.maker?.name)
+  // Examine's maker, else the one its first candidate with a maker names.
+  const candidate = proposals.base?.candidates.find((item) => keyText(item.manufacturer))
+  return keyText(proposals.base?.maker?.name) ?? keyText(candidate?.manufacturer)
 }
 
 /** The part number the identity names last: an amendment's, else Examine's first candidate's. */

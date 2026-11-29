@@ -35,7 +35,7 @@ import { MAX_MATCH_KEYS } from '@invimport/contracts'
 import { operatorKeys, researchNoteKeys, searchable, strongKey } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
-import { appliedMode } from './modes.ts'
+import { appliedMode, effectiveMatch } from './modes.ts'
 import { pinsOf } from './queue.ts'
 import {
   processingIdentityWork,
@@ -185,7 +185,20 @@ export async function recordIdentityWork(
     )
   }
   const known = await knownRevisions(client, publisher, lotId)
-  if (known.size && !known.has(row.identityRevision)) {
+  // Work builds on the identity and binding the session works under; one sealed without them, or
+  // under a binding Capture has since moved from, is refused.
+  const working = await effectiveMatch(
+    client,
+    publisher.attemptId,
+    'match' in publisher.manifest ? publisher.manifest.match : undefined,
+  )
+  if (!sameBinding(working?.binding, await currentBinding(client, lotId))) {
+    throw new ToolRefusal(
+      'stale',
+      'Capture moved this lot since your session started on it. Read your inbox and brief, then publish again.',
+    )
+  }
+  if (!known.has(row.identityRevision)) {
     throw new ToolRefusal(
       'stale',
       "The lot's identity changed since you last read it. Read your inbox and brief, then publish again.",
