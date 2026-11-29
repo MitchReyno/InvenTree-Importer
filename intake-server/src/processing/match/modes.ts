@@ -286,12 +286,33 @@ export async function continuationOwed(client: PoolClient, attemptId: string) {
   return rows.rows[0]?.owed === true
 }
 
-/** The attempt has worked in its applied modes: it published, or a turn started in them. */
-export async function markModesContinued(client: PoolClient, attemptId: string) {
-  await client.query(
-    `UPDATE public.processing_attempt_mode SET continued=true
+/** The `match` items of the modes an attempt applied and still owes a turn in. */
+export async function owedModes(client: PoolClient, attemptId: string) {
+  const rows = await client.query<{ inbox_item_id: string }>(
+    `SELECT inbox_item_id FROM public.processing_attempt_mode
      WHERE attempt_id=$1 AND applied AND NOT continued`,
     [attemptId],
+  )
+  return rows.rows.map((row) => row.inbox_item_id)
+}
+
+/**
+ * The attempt has worked in its applied modes: it published, or a turn that started owing them
+ * settled having run. With ids, only those modes; one applied during that turn stays owed.
+ */
+export async function markModesContinued(
+  client: PoolClient,
+  attemptId: string,
+  inboxItemIds?: readonly string[],
+) {
+  if (inboxItemIds?.length === 0) {
+    return
+  }
+  await client.query(
+    `UPDATE public.processing_attempt_mode SET continued=true
+     WHERE attempt_id=$1 AND applied AND NOT continued
+       AND ($2::uuid[] IS NULL OR inbox_item_id = ANY($2::uuid[]))`,
+    [attemptId, inboxItemIds ? [...inboxItemIds] : null],
   )
 }
 

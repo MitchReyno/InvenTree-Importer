@@ -16,6 +16,7 @@ import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { evidenceNotes } from '#/capture/context-input.ts'
 import { sha256 } from '#/db/authority.ts'
@@ -1090,5 +1091,139 @@ test('an amendment to an Examine lot whose draft the operator confirmed opens a 
   assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
     'question',
   ])
-  assert.equal(openQuestion(await matchOf(fixture, batchId), lot.id)?.kind, 'conflict')
+  const conflict = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  assert.equal(conflict.kind, 'conflict')
+  // The question quotes the confirmed identifier it conflicts with.
+  assert.match(JSON.stringify(conflict), /the identity so far is 1N4148/)
+})
+
+test('an unresolved amendment naming another part opens a conflict and leaves the identity as it was', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, UNKNOWN)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const first = await propose(
+    fixture,
+    token,
+    amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
+  )
+  assert.equal(first.ok, true, JSON.stringify(first))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  const unresolved = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'unresolved',
+      mpn: '1N914',
+      tried: ['Read the label.'],
+    }),
+  )
+  assert.equal(unresolved.ok, true, JSON.stringify(unresolved))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+    'question',
+  ])
+  await settleMatch(fixture)
+  const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  assert.equal(question.kind, 'conflict')
+  const answered = await fixture.http(
+    `/batches/${batchId}/match/questions/${question.id}/answers`,
+    {
+      expected_question_revision: question.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    },
+  )
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  const after = await lotMatch(fixture, batchId, lot.id)
+  assert.deepEqual(
+    after.merged?.filter((field) => field.field === 'mpn').map((field) => field.value),
+    ['1N4148'],
+  )
+  // Images starts under the identity the operator answered for, which never named 1N914.
+  const images = (await stages(fixture, lot.id)).find((row) => row.stage === 'images')!
+  assert.equal(
+    'match' in images.input ? images.input.match?.identity_revision : undefined,
+    after.identity_revision,
+  )
+})
+
+test('a turn Match stops holding between its claim and its dispatch is put back unsent', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, REEL)
+  const reader = await fakeReader(t, fixture)
+  const session = await research(fixture, lot.id)
+  await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+  const images = (await stages(fixture, lot.id)).find((row) => row.stage === 'images')!
+  // The lot's identity moves on as Images is claimed, after the claim's own gate passed.
+  await fixture.db.pool.query(`
+    CREATE FUNCTION identity_moves_on_claim() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      IF NEW.session_state = 'running' AND OLD.session_state <> 'running' THEN
+        UPDATE public.processing_match SET identity_revision = identity_revision + 1
+        WHERE lot_id = '${lot.id}';
+      END IF;
+      RETURN NEW;
+    END $$`)
+  await fixture.db.pool.query(
+    `CREATE TRIGGER identity_moves AFTER UPDATE ON public.agent_session FOR EACH ROW
+     WHEN (NEW.attempt_id = '${images.attemptId}') EXECUTE FUNCTION identity_moves_on_claim()`,
+  )
+  let dispatched = 0
+  const deps = {
+    ...batch.deps,
+    drivers: { [images.input.profile_id]: async () => void dispatched++ },
+  }
+  const settled = await runSessionTurn(deps, images.attemptId, new AbortController().signal)
+  assert.equal(dispatched, 0)
+  assert.equal(settled, 'queued')
+  const row = await fixture.db.pool.query<{ session_state: string; turn_count: string }>(
+    'SELECT session_state, turn_count FROM agent_session WHERE attempt_id=$1',
+    [images.attemptId],
+  )
+  assert.deepEqual(row.rows[0], { session_state: 'queued', turn_count: '0' })
+  assert.ok(batchId)
+})
+
+test('a turn that started but never ran keeps its acknowledged mode owed', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, UNKNOWN)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const unresolved = await propose(
+    fixture,
+    token,
+    amendment(session.input, { resolution: 'unresolved', tried: ['Read the label.'] }),
+  )
+  assert.equal(unresolved.ok, true, JSON.stringify(unresolved))
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  await fixture.http(`/batches/${batchId}/match/questions/${question.id}/answers`, {
+    expected_question_revision: question.revision,
+    steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+  })
+  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
+    result: { items: { seq: string }[] }
+  }
+  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",
+    [session.attemptId],
+  )
+  // The provider reports the turn started, then dies before it was sent, as Codex can.
+  const deps = {
+    ...batch.deps,
+    drivers: {
+      [session.input.profile_id]: async (turn: SessionTurn) => {
+        await turn.onStarted({ providerSessionId: 'thread-1', actualModel: 'model' })
+        throw new Error('worker died before turn/start')
+      },
+    },
+  }
+  await runSessionTurn(deps, session.attemptId, new AbortController().signal)
+  const owed = await fixture.db.pool.query<{ continued: boolean }>(
+    'SELECT continued FROM processing_attempt_mode WHERE attempt_id=$1 AND applied',
+    [session.attemptId],
+  )
+  assert.deepEqual(
+    owed.rows.map((row) => row.continued),
+    [false],
+  )
 })

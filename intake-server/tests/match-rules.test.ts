@@ -442,6 +442,11 @@ test('amendments refine, replace or leave unresolved, and the label names the id
     'replacing',
   )
   assert.equal(amendmentKind(examine, amendment({ resolution: 'unresolved' })), 'unresolved')
+  // An unresolved amendment that names another part is a replacement all the same.
+  assert.equal(
+    amendmentKind(examined, amendment({ resolution: 'unresolved', mpn: 'LM324' })),
+    'replacing',
+  )
   const merged = mergeIdentity(
     {
       amendments: [

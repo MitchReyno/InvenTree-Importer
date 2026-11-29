@@ -261,12 +261,10 @@ export function amendmentKind(
   before: readonly MergedIdentityFieldDto[],
   amendment: ResearchIdentityV1Dto,
 ): AmendmentKind {
-  // Checked first: even an unresolved amendment never puts a value over the operator's.
+  // Checked before the resolution: even an unresolved amendment never puts another part, or a
+  // value over the operator's, into the identity.
   if (overridesOperator(before, amendment)) {
     return 'replacing'
-  }
-  if (amendment.resolution === 'unresolved') {
-    return 'unresolved'
   }
   const mpn = keyText(amendment.mpn)
   const known = before.filter((field) => field.field === 'mpn').map((field) => field.value)
@@ -285,7 +283,7 @@ export function amendmentKind(
   ) {
     return 'replacing'
   }
-  return 'refinement'
+  return amendment.resolution === 'unresolved' ? 'unresolved' : 'refinement'
 }
 
 /**

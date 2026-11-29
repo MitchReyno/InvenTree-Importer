@@ -504,10 +504,8 @@ async function applyAmendment(
   const before = mergeIdentity(await identityProposals(client, identity), baseId, operator)
   // The operator's confirmed identifiers on the lot's draft are checked as confirmed, whatever
   // the identity's origin and whatever earlier amendments merged over them.
-  const kind = amendmentKind(
-    [...before, ...operatorFields(confirmedKeysOf(snapshot, row.lotId))],
-    amendment,
-  )
+  const judged = [...before, ...operatorFields(confirmedKeysOf(snapshot, row.lotId))]
+  const kind = amendmentKind(judged, amendment)
   const amended = withAmendment(identity, work.proposalId)
   const proposals = await identityProposals(client, amended)
   const { keys, coreKeys } = await searchKeysOf(client, amended, operator)
@@ -517,7 +515,7 @@ async function applyAmendment(
       identity,
       ...(await searchKeysOf(client, identity, operator)),
       kind: 'conflict',
-      notes: conflictNotes(before, amendment),
+      notes: conflictNotes(judged, amendment),
     })
     return { settlement: 'question' as const, ...asked }
   }

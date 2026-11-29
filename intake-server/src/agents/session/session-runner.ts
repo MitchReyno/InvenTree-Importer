@@ -3,7 +3,7 @@ import { retainSessionFailure } from '#/agents/failures.ts'
 import type { AgentSelectionDto, SessionFailureDto } from '@invimport/contracts'
 import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
 import { matchGate } from '#/processing/match/gate.ts'
-import { continuationOwed, markModesContinued } from '#/processing/match/modes.ts'
+import { continuationOwed, markModesContinued, owedModes } from '#/processing/match/modes.ts'
 import { supersedeJobAttempts } from '#/processing/jobs.ts'
 import { join } from 'node:path'
 import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
@@ -1081,6 +1081,9 @@ export async function runSessionTurn(
     return 'queued' as const
   }
   const current = claimed
+  // The modes this turn starts owing a continuation for: spent only when it settles having run,
+  // so a turn that never reached the provider leaves them owed.
+  const owedAtStart = await transaction(pool, (client) => owedModes(client, attemptId))
 
   // Read lazily, inside the turn's error handling, so a failure here still settles the claim.
   let delivered: bigint | undefined
@@ -1177,9 +1180,6 @@ export async function runSessionTurn(
       diagnosticStage = 'turn'
       providerSessionId = started.providerSessionId
       actualModel = started.actualModel
-      // The provider has the turn: a mode the attempt acknowledged is worked in now, so no
-      // continuation is owed after it. A turn put back before this point keeps it owed.
-      await transaction(pool, (client) => markModesContinued(client, attemptId))
       return recordSessionProgress(pool, config, attemptId, {
         nativeSessionId: started.providerSessionId,
         actualModel: started.actualModel,
@@ -1228,6 +1228,10 @@ export async function runSessionTurn(
       }
     }
 
+    // A Match question or new identity since the claim holds the turn before it is sent.
+    if (await matchHoldsTurn(pool, current.manifest, attemptId, current.jobId)) {
+      throw new SessionCapacityUnavailable()
+    }
     const driver = deps.drivers?.[current.manifest.profile_id] ?? builtInDriver(host, current)
     await driver(turn, {
       manifest: current.manifest,
@@ -1359,6 +1363,10 @@ export async function runSessionTurn(
       if (next === 'finished' && accepted > 0n && live) {
         await acknowledgeSessionInbox(client, current.jobId, accepted)
       }
+      // The turn ran in the modes it started owing, so those continuations are spent.
+      if (next === 'finished' && live) {
+        await markModesContinued(client, attemptId, owedAtStart)
+      }
       if (next === 'finished') {
         if ((await pendingSessionInbox(client, current.jobId)) > 0) {
           next = 'queued'
@@ -1393,6 +1401,37 @@ export async function runSessionTurn(
     attemptId,
     deps.settlementFenceRetryMs ?? SETTLEMENT_FENCE_RETRY_MS,
   )
+}
+
+/** Whether Match no longer allows a claimed `/7` lot stage's turn, checked just before it is sent. */
+async function matchHoldsTurn(
+  pool: Pool,
+  manifest: SessionInputDto,
+  attemptId: string,
+  lineageId: string,
+) {
+  if (
+    manifest.schema_version !== 'bench-intake-input/7' ||
+    manifest.subject_id === null ||
+    (manifest.stage !== 'research' && manifest.stage !== 'images')
+  ) {
+    return false
+  }
+  const { subject_id: lotId, stage } = manifest
+  const gate = await transaction(pool, (client) =>
+    matchGate(
+      client,
+      lotId,
+      stage,
+      'match' in manifest ? manifest.match : undefined,
+      manifest.schema_version,
+      {
+        attemptId,
+        lineageId,
+      },
+    ),
+  )
+  return !gate.allowed
 }
 
 /**
