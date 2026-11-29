@@ -584,11 +584,7 @@ export async function proposalCurrentnessFacts(
     stale: ProposalCurrentnessFacts['stale']
     provisional_question_ids: string[]
   }>(
-    `SELECT p.id, COALESCE(s.reason, CASE WHEN pm.proposal_id IS NOT NULL AND (
-         m.outcome_revision IS DISTINCT FROM pm.outcome_revision
-         OR m.identity_revision IS DISTINCT FROM pm.identity_revision
-         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)
-       THEN 'source_superseded' END) AS stale,
+    `SELECT p.id, s.reason AS stale,
        ARRAY(
          SELECT q.id FROM public.processing_question q JOIN public.processing_job qj ON qj.id=q.job_id
          WHERE q.batch_id=$1 AND q.state='open' AND q.attempt_id=qj.current_attempt_id
@@ -602,25 +598,50 @@ export async function proposalCurrentnessFacts(
      JOIN public.processing_attempt a ON a.id=p.attempt_id
      JOIN public.processing_job j ON j.id=a.job_id
      LEFT JOIN public.processing_proposal_stale s ON s.proposal_id=p.id
-     -- A /7 research/1 or images/1 published under an outcome or identity the lot has moved on
-     -- from reads as stale.
-     LEFT JOIN public.processing_proposal_match pm ON pm.proposal_id=p.id
-     LEFT JOIN public.processing_match m ON m.lot_id=pm.lot_id
      WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
        AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))`,
     [batchId, proposalIds ? [...proposalIds] : null],
   )
   // An identity whose basis no longer holds reads as stale, whether or not a stale row says so.
   const broken = await onBrokenBasis(client, { batchId, proposalIds })
+  // A /7 output published under a Match outcome, identity or binding the lot has moved on from,
+  // and anything relying on one, at any depth, reads as stale too.
+  const moved = await movedOnMatch(client, batchId)
   return new Map<string, ProposalCurrentnessFacts>(
     rows.rows.map((row) => [
       row.id,
       {
-        stale: row.stale ?? (broken.has(row.id) ? 'source_superseded' : null),
+        stale: row.stale ?? (broken.has(row.id) || moved.has(row.id) ? 'source_superseded' : null),
         provisionalQuestionIds: row.provisional_question_ids,
       },
     ]),
   )
+}
+
+/**
+ * The batch's proposals published under a Match outcome, identity revision or Capture binding
+ * their lot has moved on from (`processing_proposal_match`), with every proposal relying on one
+ * through `proposal` sources, at any depth.
+ */
+export async function movedOnMatch(client: PoolClient, batchId: string) {
+  const rows = await client.query<{ id: string }>(
+    `WITH RECURSIVE moved(id) AS (
+       SELECT pm.proposal_id FROM public.processing_proposal_match pm
+       JOIN public.processing_match m ON m.lot_id=pm.lot_id
+       WHERE m.batch_id=$1 AND (m.outcome_revision IS DISTINCT FROM pm.outcome_revision
+         OR m.identity_revision IS DISTINCT FROM pm.identity_revision
+         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)
+       UNION
+       SELECT p.id FROM public.processing_proposal p
+       JOIN public.processing_attempt a ON a.id=p.attempt_id
+       JOIN moved ON p.relies_on->'sources' @> jsonb_build_array(
+         jsonb_build_object('kind','proposal','proposal_id',moved.id::text))
+       WHERE a.batch_id=$1
+     )
+     SELECT id FROM moved`,
+    [batchId],
+  )
+  return new Set(rows.rows.map((row) => row.id))
 }
 
 /** Each session proposal's currentness as the snapshot shows it; stale takes precedence. */

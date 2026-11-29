@@ -365,6 +365,7 @@ export async function reliesOnMovedOutcome(client: PoolClient, proposalIds: read
        JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
        JOIN public.processing_match m ON m.lot_id=pm.lot_id
        WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision
+         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding
      ) AS moved`,
     [[...proposalIds]],
   )

@@ -80,7 +80,11 @@ import { refuse, ToolRefusal } from './refusal.ts'
 import { stageOutputRefusal } from './stage-outputs.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { recordIdentityWork } from '#/processing/match/identity-work.ts'
-import { effectiveMatch, markModesContinued } from '#/processing/match/modes.ts'
+import {
+  effectiveMatch,
+  markModesContinued,
+  reliesOnMovedOutcome,
+} from '#/processing/match/modes.ts'
 import { readMatch } from '#/processing/match/state.ts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
 import {
@@ -1537,6 +1541,10 @@ async function requireCurrentReliance(
   // Stale, or resting on an identity whose lot no longer matches Capture, at any depth.
   if (proposals.length && (await notCurrent(client, proposals)).size) {
     refuse('stale', 'A relied-on proposal is no longer current; read your brief again and revise.')
+  }
+  // Or published under a Match outcome, identity or binding its lot has moved on from.
+  if (proposals.length && (await reliesOnMovedOutcome(client, proposals))) {
+    refuse('stale', 'A relied-on proposal was published under an earlier Match outcome; revise it.')
   }
   // A suggestion isn't Capture's yet and may be dismissed, so only an active observation is current.
   const changed = await client.query(

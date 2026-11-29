@@ -1001,3 +1001,94 @@ test('after Capture rebinds a lot, its session publishes nothing and what it pub
   )
   assert.ok(facts.get(published.id!)?.stale)
 })
+
+test('an amendment to an Examine lot whose draft the operator confirmed opens a conflict', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, REEL)
+  // The operator gives the lot a draft confirming 1N4148 by a manufacturer they chose.
+  const company = randomUUID()
+  const category = randomUUID()
+  const context = fixture.config.targetContextId
+  for (const [id, model, pk, label, mapping] of [
+    [category, 'category', '81', 'Diodes', { kind: 'category' }],
+    [
+      company,
+      'company',
+      '61',
+      'Diodes Inc.',
+      { kind: 'company', manufacturer: true, supplier: false },
+    ],
+  ] as const) {
+    await fixture.db.pool.query(
+      `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,now(),$8)`,
+      [id, batchId, fixture.config.targetId, context, model, pk, label, mapping],
+    )
+  }
+  const before = await snapshot(fixture, batchId)
+  await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: before.revision,
+    change: { kind: 'add_part', label: 'Diode' },
+  })
+  const withPart = await snapshot(fixture, batchId)
+  const part = withPart.parts.find((item) => item.label === 'Diode')!
+  const ref = (id: string, model: 'category' | 'company', pk: string) => ({
+    observation_id: id,
+    target_context_id: context,
+    model,
+    pk,
+  })
+  const confirmed = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: withPart.revision,
+    change: {
+      kind: 'part',
+      id: part.id,
+      choice: {
+        mode: 'create',
+        spec: {
+          name: '1N4148',
+          category: ref(category, 'category', '81'),
+          parameters: [],
+          manufacturer: { company: ref(company, 'company', '61'), mpn: '1N4148' },
+          supplier: null,
+          tags: [],
+        },
+      },
+    },
+  })
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+  const linked = await snapshot(fixture, batchId)
+  const link = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: linked.revision,
+    change: { kind: 'lot', id: lot.id, part_subject_id: part.id },
+  })
+  assert.equal(link.status, 200, JSON.stringify(link.value))
+  // The relink stales Examine's identity; Examine publishes it again.
+  const [identity] = await batch.identities(lot.id)
+  const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
+    "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+    [identity.id],
+  )
+  const republished = await propose(
+    fixture,
+    await running(fixture, batch.leadAttempt),
+    value.rows[0].value,
+  )
+  assert.equal(republished.ok, true, JSON.stringify(republished))
+  await settleMatch(fixture)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const published = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes Inc.',
+    }),
+  )
+  assert.equal(published.ok, true, JSON.stringify(published))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+    'question',
+  ])
+  assert.equal(openQuestion(await matchOf(fixture, batchId), lot.id)?.kind, 'conflict')
+})

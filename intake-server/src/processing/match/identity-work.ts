@@ -298,6 +298,20 @@ function operatorKeysOf(snapshot: CaptureSnapshotDto, lotId: string, identity: M
   return identity.kind === 'operator' && lot ? operatorKeys(snapshot, lot) : []
 }
 
+/**
+ * The identifiers the operator confirmed on the lot's draft Part, whoever's identity the lot has:
+ * an MPN with the company they chose. A draft's bare name isn't a confirmed identifier.
+ */
+function confirmedKeysOf(snapshot: CaptureSnapshotDto, lotId: string) {
+  const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
+  if (!lot) {
+    return []
+  }
+  return operatorKeys(snapshot, lot).filter(
+    (key) => key.kind === 'mpn' && key.manufacturer_pk !== undefined,
+  )
+}
+
 /** Tells a lineage the lot's identity revision, before and after, and which fields changed. */
 async function tellIdentity(
   client: PoolClient,
@@ -468,9 +482,12 @@ async function applyAmendment(
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
   const operator = operatorKeysOf(snapshot, row.lotId, identity)
   const before = mergeIdentity(await identityProposals(client, identity), baseId, operator)
-  // The operator's confirmed identifiers are checked as confirmed, whatever earlier amendments
-  // merged over them.
-  const kind = amendmentKind([...before, ...operatorFields(operator)], amendment)
+  // The operator's confirmed identifiers on the lot's draft are checked as confirmed, whatever
+  // the identity's origin and whatever earlier amendments merged over them.
+  const kind = amendmentKind(
+    [...before, ...operatorFields(confirmedKeysOf(snapshot, row.lotId))],
+    amendment,
+  )
   const amended = withAmendment(identity, work.proposalId)
   const proposals = await identityProposals(client, amended)
   const { keys, coreKeys } = await searchKeysOf(client, amended, operator)
