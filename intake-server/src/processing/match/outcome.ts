@@ -191,6 +191,8 @@ export interface MatchStanding {
     identity?: MatchIdentityDto
     /** Opened by an amendment with no search: an unresolved or replacing one. */
     fromAmendment?: boolean
+    /** Whether Capture still binds the lot as it did when the question was asked. */
+    bindingCurrent?: boolean
   }
   identity: MatchIdentityDto
   /**
@@ -269,6 +271,7 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   // searched afresh.
   if (
     standing.openQuestion?.fromAmendment === true &&
+    standing.openQuestion.bindingCurrent !== false &&
     canonicalRecord(standing.openQuestion.identity ?? null) === canonicalRecord(standing.identity)
   ) {
     return { kind: 'keep_question' }
@@ -305,12 +308,15 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
     return asking('target_lost')
   }
   const identifying = standing.outcome?.outcome.basis.kind === 'identify'
+  // A clear verdict reached under another identity says nothing about this one.
+  const clearedElsewhere =
+    standing.outcome?.outcome.basis.kind === 'clear' && !sameIdentity(standing)
   // Examine's identity had nothing to search with: Research identifies the lot first, unless an
   // amendment already tried and still left nothing to search with, which the operator decides.
   if (
     standing.identity.kind === 'examine' &&
     result.searched === 'local_only' &&
-    (!standing.outcome || identifying)
+    (!standing.outcome || identifying || clearedElsewhere)
   ) {
     if (standing.identity.amendments?.length) {
       return asking('unresolved')

@@ -4,6 +4,7 @@ import {
   validate,
   type CaptureSnapshotDto,
   type MatchCheckDto,
+  type MatchBindingDto,
   type MatchIdentityDto,
   type MatchKeyDto,
 } from '@invimport/contracts'
@@ -114,23 +115,35 @@ async function identityNow(
   return { identity, keys: await keysOfIdentity(client, identity), changed: true }
 }
 
-/** Whether the lot's open question is an amendment's, opened with no search. */
+/**
+ * Whether the lot's open question is an amendment's, opened with no search, that still holds: its
+ * amendment current and Capture binding the lot as when it was asked.
+ */
 async function openConflict(client: PoolClient, row: MatchRow) {
   if (!row.questionId) {
     return false
   }
-  const rows = await client.query<{ kind: string; request_bytes: Buffer | null }>(
-    `SELECT q.kind, s.request_bytes FROM public.processing_match_question q
+  const rows = await client.query<{
+    binding: MatchBindingDto | null
+    request_bytes: Buffer | null
+  }>(
+    `SELECT q.binding, s.request_bytes FROM public.processing_match_question q
      LEFT JOIN public.processing_match_search s ON s.lot_id=q.lot_id AND s.generation=q.generation
      WHERE q.id=$1 AND q.state='open'`,
     [row.questionId],
   )
   const found = rows.rows[0]
-  if (!found) {
+  if (!found?.request_bytes) {
     return false
   }
-  const reason = found.request_bytes ? decodeRequest(found.request_bytes).reason : undefined
-  return reason === 'amendment_question' && (await questionAmendmentCurrent(client, row.questionId))
+  if (decodeRequest(found.request_bytes).reason !== 'amendment_question') {
+    return false
+  }
+  const binding = await currentBinding(client, row.lotId)
+  if (found.binding && !sameBinding(found.binding, binding)) {
+    return false
+  }
+  return questionAmendmentCurrent(client, row.questionId)
 }
 
 /**

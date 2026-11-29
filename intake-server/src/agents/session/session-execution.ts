@@ -149,7 +149,9 @@ export async function wakePendingSessions(
      JOIN public.processing_attempt a ON a.id=m.attempt_id
      JOIN public.command c ON c.id=a.command_id
      JOIN public.capture_batch b ON b.id=a.batch_id
+     JOIN public.processing_job j ON j.id=a.job_id AND j.current_attempt_id=a.id
      WHERE m.applied AND NOT m.continued
+       AND a.state NOT IN ('superseded','cancelled','failed')
        AND c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND NOT b.archived
        AND s.session_state IN ('waiting_input','finished','interrupted')
        AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=a.batch_id)

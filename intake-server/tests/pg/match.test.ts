@@ -864,13 +864,17 @@ test('a request the session worker committed settles through the API sweep after
     matchSweep: { reader: undefined, report: (event) => assert.fail(event) },
   })
   const deadline = Date.now() + 30_000
+  const research = before.find((row) => row.stage === 'research')!
   for (;;) {
     const after = await batch.successors(crystal.id)
-    if (after.every((row, index) => row.attempt_id !== before[index].attempt_id)) {
+    const queued = after.find((row) => row.stage === 'research')
+    if (queued && queued.attempt_id !== research.attempt_id) {
+      // A new identity with nothing to search with is identified first: Research identifies it
+      // and Images waits, its earlier work stopped.
       assert.deepEqual(
         after.map((row) => [row.stage, row.attempt_state]),
         [
-          ['images', 'queued'],
+          ['images', 'superseded'],
           ['research', 'queued'],
         ],
       )

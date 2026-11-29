@@ -12,6 +12,9 @@ ALTER TABLE processing_match
   ADD COLUMN identity_revision bigint NOT NULL DEFAULT 1 CHECK (identity_revision >= 1);
 
 -- An amendment that names a different part asks the operator rather than replacing the identity.
+-- An amendment's question keeps the Capture binding it was asked under; another binding makes it
+-- unanswerable and lets a search replace it.
+ALTER TABLE processing_match_question ADD COLUMN binding jsonb;
 ALTER TABLE processing_match_question DROP CONSTRAINT processing_match_question_kind_check;
 ALTER TABLE processing_match_question ADD CONSTRAINT processing_match_question_kind_check
   CHECK (kind IN ('candidates','contribution','unresolved','target_lost','conflict'));

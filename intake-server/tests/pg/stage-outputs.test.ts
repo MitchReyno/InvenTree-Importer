@@ -10,7 +10,7 @@ import {
   type SessionInboxItemDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { formedBatch, photoWithNote, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
+import { formedBatch, photoWithNote, type Fixture, settleClear } from '../support/lot-pipeline.ts'
 import { requeueLot, running, type StageToolResult } from '../support/stage-sessions.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
@@ -739,7 +739,7 @@ test('each revision sender names its changes, who made them and the brief revisi
       reason: 'source_superseded',
     },
   ])
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const requeued = await stageJob(batch, 'led 0603 red', 'research')
   assert.equal(requeued.jobId, led.jobId)
   assert.notEqual(requeued.attemptId, led.attemptId)
@@ -2021,7 +2021,7 @@ test('marking observations as the same item stales what relied on them', async (
   await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const led = await batch.lot('led 0603 red')
   const [first, second] = led.evidence_observation_ids!
   assert.ok(first && second)
@@ -2254,7 +2254,7 @@ test('an unassigned observation joining a lot stales what relied on it', async (
     }),
   )
   assert.equal(published.ok, true, JSON.stringify(published))
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const pinned = (
     await inputOf(fixture, (await stageJob(batch, 'led 0603 red', 'research')).attemptId)
   ).manifest.pinned_proposal_ids
@@ -2488,7 +2488,7 @@ test('a successor pinned to an identity resting on a broken one doesn’t start'
     }),
   )
   assert.equal(onLed.ok, true, JSON.stringify(onLed))
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const research = await stageJob(batch, '16 mhz crystal', 'research')
   assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
     onLed.id,
@@ -2552,7 +2552,7 @@ test('removing a photo of a member no identity cites still stales the identity o
     }),
   )
   assert.equal(identity.ok, true, JSON.stringify(identity))
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const research = await stageJob(batch, 'led 0603 red', 'research')
   assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
     identity.id,
@@ -2696,7 +2696,7 @@ test('an identity built on one that isn’t stable still rests on that lot as it
     }),
   )
   assert.equal(onIt.ok, true, JSON.stringify(onIt))
-  await settleMatch(fixture)
+  await settleClear(fixture)
   // The marked observation leaves the LED lot.
   await edit(fixture, batchId, {
     kind: 'observation_move',

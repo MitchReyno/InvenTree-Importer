@@ -35,7 +35,7 @@ import { MAX_MATCH_KEYS } from '@invimport/contracts'
 import { operatorKeys, researchNoteKeys, searchable, strongKey } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
-import { appliedMode, effectiveMatch } from './modes.ts'
+import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.ts'
 import { pinsOf } from './queue.ts'
 import {
   processingIdentityWork,
@@ -182,6 +182,16 @@ export async function recordIdentityWork(
     throw new ToolRefusal(
       'capacity_reached',
       `The lot's identity would carry ${strong} search keys, more than Match searches with (${MAX_MATCH_KEYS}). Publish fewer aliases or notes.`,
+    )
+  }
+  // Nothing it rests on was published under an outcome or identity the lot has moved on from.
+  const relied = proposal.relies_on.sources.flatMap((source) =>
+    source.kind === 'proposal' ? [source.proposal_id] : [],
+  )
+  if (await reliesOnMovedOutcome(client, relied)) {
+    throw new ToolRefusal(
+      'stale',
+      'A proposal this relies on was published under an earlier Match outcome or identity. Read your inbox and brief, then publish again.',
     )
   }
   const known = await knownRevisions(client, publisher, lotId)
@@ -384,6 +394,11 @@ async function askWithoutSearch(
   const label = snapshot.lots.find((lot) => lot.id === row.lotId)?.label ?? 'this lot'
   const question = matchQuestion(input.kind, label, result)
   const opened = await openMatchQuestion(client, fresh, question, generation)
+  // The question holds for the Capture binding it was asked under.
+  await client.query('UPDATE public.processing_match_question SET binding=$2 WHERE id=$1', [
+    opened.id,
+    JSON.stringify(fresh.binding),
+  ])
   await client.query(
     `UPDATE public.processing_match SET settled_generation=$2, outcome_revision=$3, state='question',
        waits=ARRAY['research','images']::text[], question_id=$4, updated_at=now()
@@ -519,7 +534,11 @@ async function stillBuildsOn(client: PoolClient, row: MatchRow, work: WorkRow) {
   }
   // The work itself, and everything the identity rests on, must still be current: a note it
   // cites replaced since it was published makes it stale, as for any `/7` output.
-  return pinnedIdentityCurrent(client, [...pinsOf(decodeIdentity(row)), work.proposalId])
+  const current = await pinnedIdentityCurrent(client, [
+    ...pinsOf(decodeIdentity(row)),
+    work.proposalId,
+  ])
+  return current && !(await reliesOnMovedOutcome(client, [work.proposalId]))
 }
 
 /**

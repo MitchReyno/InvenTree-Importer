@@ -341,3 +341,32 @@ export async function questionAmendmentCurrent(client: PoolClient, questionId: s
   const opening = rows.rows.map((row) => row.proposal_id)
   return !opening.length || pinnedIdentityCurrent(client, opening)
 }
+
+/**
+ * Proposals among these, and among those they rely on, that were published under a Match outcome
+ * or identity revision their lot has moved on from (`processing_proposal_match`), as reads show
+ * them stale. Identity work resting on one is refused or superseded.
+ */
+export async function reliesOnMovedOutcome(client: PoolClient, proposalIds: readonly string[]) {
+  if (!proposalIds.length) {
+    return false
+  }
+  const rows = await client.query<{ moved: boolean }>(
+    `WITH RECURSIVE relied(id) AS (
+       SELECT unnest($1::uuid[])
+       UNION
+       SELECT (src->>'proposal_id')::uuid FROM relied r
+       JOIN public.processing_proposal p ON p.id=r.id
+       CROSS JOIN LATERAL jsonb_array_elements(p.relies_on->'sources') AS src
+       WHERE src->>'kind'='proposal'
+     )
+     SELECT EXISTS (
+       SELECT 1 FROM relied r
+       JOIN public.processing_proposal_match pm ON pm.proposal_id=r.id
+       JOIN public.processing_match m ON m.lot_id=pm.lot_id
+       WHERE m.outcome_revision<>pm.outcome_revision OR m.identity_revision<>pm.identity_revision
+     ) AS moved`,
+    [[...proposalIds]],
+  )
+  return rows.rows[0]?.moved === true
+}

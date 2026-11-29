@@ -33,9 +33,11 @@ import {
   processingMatchSearches,
 } from './schema.ts'
 import {
+  currentBinding,
   currentOutcome,
   decodeIdentity,
   latestOutcome,
+  sameBinding,
   decodeRequest,
   lockMatch,
   type MatchRequest,
@@ -107,6 +109,9 @@ export async function standingOf(
             kind: question.kind,
             covered: questionCoveredOf(content),
             identity: await requestIdentity(client, row.lotId, question.generation),
+            bindingCurrent:
+              question.binding === null ||
+              sameBinding(question.binding, await currentBinding(client, row.lotId)),
             fromAmendment:
               (await requestReason(client, row.lotId, question.generation)) ===
                 'amendment_question' && (await questionAmendmentCurrent(client, question.id)),

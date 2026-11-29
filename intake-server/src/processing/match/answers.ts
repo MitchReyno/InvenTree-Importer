@@ -145,8 +145,17 @@ async function requireAnswerable(
   if (!(await pinnedIdentityCurrent(client, identitySources(identity)))) {
     fail('match_waiting', 409)
   }
-  // The amendment that opened the question went stale: Check again asks afresh.
+  // The amendment that opened the question went stale, or Capture rebound the lot since it was
+  // asked: a search asks afresh.
   if (!(await questionAmendmentCurrent(client, planned.question.id))) {
+    fail('match_waiting', 409)
+  }
+  const askedUnder = planned.question.binding
+  if (
+    checkBinding &&
+    askedUnder &&
+    !sameBinding(askedUnder, await currentBinding(client, row!.lotId))
+  ) {
     fail('match_waiting', 409)
   }
   // Capture has bound the lot otherwise since the question was asked: the Match sweep searches it

@@ -87,6 +87,7 @@ export const processingMatchQuestions = pgTable('processing_match_question', {
   state: text().$type<'open' | 'answered' | 'superseded'>().notNull().default('open'),
   askedAt: timestamp('asked_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   closedAt: timestamp('closed_at', { withTimezone: true, precision: 3 }),
+  binding: jsonb().$type<MatchBindingDto>(),
 })
 
 export const processingMatchAnswers = pgTable('processing_match_answer', {
