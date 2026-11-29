@@ -113,6 +113,18 @@ async function identityNow(
   return { identity, keys: await keysOfIdentity(client, identity), changed: true }
 }
 
+/** Whether the lot's open question is a replacing amendment's. */
+async function openConflict(client: PoolClient, row: MatchRow) {
+  if (!row.questionId) {
+    return false
+  }
+  const rows = await client.query<{ kind: string }>(
+    "SELECT kind FROM public.processing_match_question WHERE id=$1 AND state='open'",
+    [row.questionId],
+  )
+  return rows.rows[0]?.kind === 'conflict'
+}
+
 /**
  * Check InvenTree again: a new search for each lot, from its current identity, including a lot
  * Match has never searched. A batch check skips lots with nothing to search with yet.
@@ -143,6 +155,13 @@ export async function checkMatches(
         }
         if (!now) {
           fail('match_not_searchable', 409)
+        }
+        // A replacing amendment's question waits for its answer: Check again searches nothing.
+        if (row && (await openConflict(client, row))) {
+          if (several) {
+            continue
+          }
+          fail('match_waiting', 409)
         }
         const requested = await requestSearch(client, {
           batchId,

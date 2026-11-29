@@ -18,7 +18,7 @@ import {
   examineKeys,
   keyText,
   mpnKey,
-  noteKeys,
+  researchNoteKeys,
 } from './keys.ts'
 
 /** Most merged fields a Match read carries, as its contract bounds them. */
@@ -111,7 +111,7 @@ export function identityKeys(proposals: IdentityProposals, operatorKeys: readonl
     keys.push(...amendmentKeys(amendment.value, maker))
   }
   for (const note of proposals.notes) {
-    keys.push(...noteKeys(note.value.match_notes, maker))
+    keys.push(...researchNoteKeys(note.value.match_notes, maker))
   }
   // The merged part number with the merged maker, as when Examine read the MPN and Research only
   // added who makes it.

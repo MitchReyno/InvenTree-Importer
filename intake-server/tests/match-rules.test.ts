@@ -14,6 +14,7 @@ import {
 import {
   amendmentKeys,
   companiesAgree,
+  researchNoteKeys,
   examineKeys,
   mpnKey,
   searchable,
@@ -349,9 +350,25 @@ test('identify mode: a weak-key lot is identified, then cleared, asked about or 
   assert.deepEqual(
     nextStep(result(), {
       identity: base,
-      openQuestion: { kind: 'conflict', covered: questionCoveredOf(result()) },
+      openQuestion: { kind: 'conflict', covered: questionCoveredOf(result()), identity: base },
     }),
     { kind: 'keep_question' },
+  )
+  // Once Examine's identity is another one, the new identity is searched afresh.
+  assert.deepEqual(
+    nextStep(result(), {
+      identity: { kind: 'examine', proposal_id: LOT },
+      openQuestion: { kind: 'conflict', covered: questionCoveredOf(result()), identity: base },
+    }),
+    { kind: 'clear' },
+  )
+  // A cross-reference Research sourced is searched as a part number with the lot's maker.
+  assert.deepEqual(
+    researchNoteKeys(
+      [{ kind: 'alias', text: 'Equivalent', key: { kind: 'cross_reference', value: '1N914' } }],
+      'Diodes',
+    ),
+    [{ kind: 'mpn', mpn: '1N914', manufacturer: 'Diodes' }],
   )
   // A contribution hit is asked about before any identification.
   assert.deepEqual(

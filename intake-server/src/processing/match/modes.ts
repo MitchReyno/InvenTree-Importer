@@ -13,6 +13,7 @@ import { processingAttemptModes } from './schema.ts'
 import {
   currentBinding,
   currentOutcome,
+  decodeIdentity,
   readMatch,
   sameBinding,
   searchPending,
@@ -299,4 +300,30 @@ export async function lotOutcome(client: PoolClient, lotId: string) {
   const row = await readMatch(client, lotId)
   const outcome = row ? await currentOutcome(client, row) : undefined
   return { row, outcome }
+}
+
+/**
+ * What a restarted `/7` lot attempt starts from: the lot's merged identity (Examine's identity and
+ * the amendments merged since) and its identity revision, when it is still the identity the
+ * attempt was sealed with plus amendments; otherwise the sealed pins as they were.
+ */
+export async function restartIdentity(
+  client: PoolClient,
+  lotId: string | null,
+  sealedPins: readonly string[],
+) {
+  const row = lotId ? await readMatch(client, lotId) : undefined
+  if (!row) {
+    return { pins: [...sealedPins], identityRevision: undefined }
+  }
+  const identity = decodeIdentity(row)
+  const merged = [
+    ...(identity.kind === 'examine' ? [identity.proposal_id] : []),
+    ...(identity.amendments ?? []),
+  ]
+  const wanted = new Set(merged)
+  if (!sealedPins.every((id) => wanted.has(id))) {
+    return { pins: [...sealedPins], identityRevision: undefined }
+  }
+  return { pins: merged, identityRevision: row.identityRevision.toString() }
 }

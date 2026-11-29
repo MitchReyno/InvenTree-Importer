@@ -994,7 +994,13 @@ export async function runSessionTurn(
       // A first turn requeued after a startup timeout never reached the provider, so it still
       // owes the session its opening and isn't such a resume.
       const openingOwed = row.startupTimeouts > 0 && row.providerSessionId === null
-      if (row.turnCount > 0n && !openingOwed && (await withdrawnOnly(client, row.jobId))) {
+      if (
+        row.turnCount > 0n &&
+        !openingOwed &&
+        (await withdrawnOnly(client, row.jobId)) &&
+        // A mode it acknowledged is still owed a turn, whatever was withdrawn.
+        !(await continuationOwed(client, attemptId))
+      ) {
         const idle = await stateBeforeWake(client, attemptId, row.jobId)
         const settled = await setSessionState(client, attemptId, row.jobId, idle, ['queued'])
         // The retry it was queued for is abandoned, and with it any run of startup timeouts.

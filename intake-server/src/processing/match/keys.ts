@@ -209,6 +209,24 @@ export function noteKeys(notes: readonly MatchNoteDto[] | undefined, maker: stri
 }
 
 /**
+ * Research's match notes' keys: as Examine's, and a cross-reference or alternate marking it
+ * sourced is searched as a part number with the lot's maker.
+ */
+export function researchNoteKeys(
+  notes: readonly MatchNoteDto[] | undefined,
+  maker: string | undefined,
+) {
+  return (notes ?? []).flatMap((note): MatchKeyDto[] => {
+    const value = keyText(note.key?.value)
+    const alias = note.key?.kind === 'cross_reference' || note.key?.kind === 'alternate_marking'
+    if (value && alias && note.kind !== 'negative') {
+      return [{ kind: 'mpn', mpn: value, ...(maker ? { manufacturer: maker } : {}) }]
+    }
+    return noteKey(note, maker)
+  })
+}
+
+/**
  * The keys a Research amendment adds: its MPN with its manufacturer (or the lot's maker), its
  * aliases of the kinds Match searches by, and its match notes' keys. Cross-references name other
  * parts, so they aren't searched as this one.
@@ -232,7 +250,7 @@ export function amendmentKeys(
     }
     keys.push(...noteKey({ kind: 'alias', text: alias.value, key: alias }, manufacturer))
   }
-  keys.push(...noteKeys(amendment.match_notes, manufacturer))
+  keys.push(...researchNoteKeys(amendment.match_notes, manufacturer))
   return keys
 }
 

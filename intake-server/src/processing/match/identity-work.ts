@@ -31,7 +31,7 @@ import {
   withAmendment,
   withNote,
 } from './identity.ts'
-import { noteKeys, operatorKeys, searchable } from './keys.ts'
+import { operatorKeys, researchNoteKeys, searchable } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode } from './modes.ts'
@@ -42,7 +42,14 @@ import {
   processingMatchSearches,
 } from './schema.ts'
 import { openMatchQuestion, tellOutcome } from './settle.ts'
-import { decodeIdentity, lockMatch, requestSearch, type MatchRow } from './state.ts'
+import {
+  currentBinding,
+  decodeIdentity,
+  lockMatch,
+  requestSearch,
+  sameBinding,
+  type MatchRow,
+} from './state.ts'
 
 /** A lot's identity takes in at most this many noted proposals, as its contract bounds. */
 const MAX_IDENTITY_PROPOSALS = 32
@@ -72,7 +79,7 @@ function workKind(proposal: RetainedSessionProposalDto) {
   }
   if (
     proposal.schema_version === 'research/1' &&
-    noteKeys(proposal.match_notes, undefined).length
+    researchNoteKeys(proposal.match_notes, undefined).length
   ) {
     return 'note' as const
   }
@@ -445,6 +452,11 @@ async function stillBuildsOn(client: PoolClient, row: MatchRow, work: WorkRow) {
   if (row.identityRevision !== work.baseRevision) {
     return false
   }
+  // Capture rebound the lot since Match last saw it: what the work identified may be another
+  // Part's now, so it waits for no one and is superseded.
+  if (!sameBinding(await currentBinding(client, row.lotId), row.binding)) {
+    return false
+  }
   // The work itself, and everything the identity rests on, must still be current: a note it
   // cites replaced since it was published makes it stale, as for any `/7` output.
   return pinnedIdentityCurrent(client, [...pinsOf(decodeIdentity(row)), work.proposalId])
@@ -593,7 +605,7 @@ async function applyNote(
   const noted = withNote(identity, work.proposalId)
   const proposals = await identityProposals(client, noted)
   const keys = identityKeys(proposals, operatorKeysOf(snapshot, row.lotId, identity))
-  const added = noteKeys((value as ResearchV1Dto).match_notes, undefined)
+  const added = researchNoteKeys((value as ResearchV1Dto).match_notes, undefined)
   if (!added.length) {
     return { settlement: 'ignored', revision: row.identityRevision }
   }

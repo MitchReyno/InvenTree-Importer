@@ -2006,7 +2006,11 @@ test('a count-only correction stales what relied on the observation; Start fresh
       attempt_id: gapsAttempt,
     },
   )) as { attempt_ids: string[] }
-  assert.deepEqual((await inputOf(fixture, receipt.attempt_ids[0])).manifest.match, gapsMatch)
+  // Start fresh keeps the sealed mode, with the lot's identity revision the restart starts from.
+  assert.deepEqual((await inputOf(fixture, receipt.attempt_ids[0])).manifest.match, {
+    ...gapsMatch,
+    identity_revision: '1',
+  })
 })
 
 test('marking observations as the same item stales what relied on them', async (t) => {

@@ -24,7 +24,7 @@ import {
 import { decodeSessionInput } from './session-input.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.ts'
 import { matchGate } from './match/gate.ts'
-import { effectiveMatch } from './match/modes.ts'
+import { effectiveMatch, restartIdentity } from './match/modes.ts'
 
 /** Session states an explicit Start fresh may replace. */
 export const REPLACEABLE_STATES: ReadonlySet<string> = new Set([
@@ -252,7 +252,8 @@ async function jobEligibility(
   ) {
     return refused('inventory_waiting')
   }
-  const pinned = pinnedProposals(job)
+  // The lot's identity now, with the amendments merged since, as replacement seals it.
+  const pinned = (await restartIdentity(client, job.subject_id, pinnedProposals(job))).pins
   if (!(await pinnedIdentityCurrent(client, pinned))) {
     return refused('identity_waiting')
   }

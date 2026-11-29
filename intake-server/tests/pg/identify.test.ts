@@ -351,10 +351,11 @@ test('a replacing amendment opens a conflict question and searches nothing, even
   assert.deepEqual(await settleMatch(fixture), ['discarded'])
   const match = await matchOf(fixture, batchId)
   assert.equal(openQuestion(match, lot.id)?.kind, 'conflict')
-  // Check again doesn't settle the conflict away, though InvenTree holds nothing for 1N4148.
+  // Check again waits for the answer: it searches nothing.
   const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
-  assert.equal(checked.status, 202, JSON.stringify(checked.value))
-  assert.deepEqual(await settleMatch(fixture, await fakeReader(t, fixture)), ['keep_question'])
+  assert.equal(checked.status, 409, JSON.stringify(checked.value))
+  assert.equal((checked.value as { code: string }).code, 'match_waiting')
+  assert.deepEqual(await settleMatch(fixture, await fakeReader(t, fixture)), [])
   assert.equal(openQuestion(await matchOf(fixture, batchId), lot.id)?.kind, 'conflict')
   const gate = await transaction(fixture.db.pool, (client) =>
     matchGate(
@@ -607,7 +608,7 @@ test('a match note alias found in full mode searches again, and a new candidate 
       {
         kind: 'alias',
         text: 'Cross-reference 1N914',
-        key: { kind: 'mpn', value: '1N914' },
+        key: { kind: 'cross_reference', value: '1N914' },
       },
     ],
   })
@@ -802,4 +803,37 @@ test('a session that acknowledged its mode and then crashed is woken to continue
     [session.attemptId],
   )
   assert.equal(state.rows[0].session_state, 'queued')
+})
+
+test('an amendment published before Capture rebound the lot is superseded, not merged', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, REEL)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const published = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes',
+    }),
+  )
+  assert.equal(published.ok, true, JSON.stringify(published))
+  // The operator gives the lot a draft Part before the writer runs or the sweep notices.
+  const before = await snapshot(fixture, batchId)
+  const added = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: before.revision,
+    change: { kind: 'add_part', label: 'Diodes' },
+  })
+  assert.equal(added.status, 200, JSON.stringify(added.value))
+  const withPart = await snapshot(fixture, batchId)
+  const part = withPart.parts.find((item) => item.label === 'Diodes')!
+  const linked = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: withPart.revision,
+    change: { kind: 'lot', id: lot.id, part_subject_id: part.id },
+  })
+  assert.equal(linked.status, 200, JSON.stringify(linked.value))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+    'superseded',
+  ])
 })

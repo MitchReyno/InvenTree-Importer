@@ -184,8 +184,8 @@ export interface MatchStanding {
   recorded?: { outcome: MatchOutcomeDto }
   /** The identity the outcome in force was recorded under. */
   outcomeIdentity?: MatchIdentityDto
-  /** The open question, with what it shows (`questionCoveredOf`). */
-  openQuestion?: { kind: MatchQuestionKindDto; covered: string }
+  /** The open question, with what it shows (`questionCoveredOf`) and the identity it asked of. */
+  openQuestion?: { kind: MatchQuestionKindDto; covered: string; identity?: MatchIdentityDto }
   identity: MatchIdentityDto
   /**
    * The InvenTree Part the lot is bound to in Capture now, or null for a draft or none; omitted
@@ -258,8 +258,12 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
     return { kind: 'question', questionKind }
   }
 
-  // A replacing amendment's question stands until it is answered: no search settles it away.
-  if (standing.openQuestion?.kind === 'conflict') {
+  // A replacing amendment's question stands until it is answered, while the identity it asked
+  // about is still the lot's: a new identity from Examine or the operator is searched afresh.
+  if (
+    standing.openQuestion?.kind === 'conflict' &&
+    canonicalRecord(standing.openQuestion.identity ?? null) === canonicalRecord(standing.identity)
+  ) {
     return { kind: 'keep_question' }
   }
   if (result.contribution) {

@@ -101,7 +101,13 @@ export async function standingOf(
     ...(outcomeIdentity ? { outcomeIdentity } : {}),
     ...(snapshot ? { captureTarget: captureTargetOf(snapshot, row.lotId) } : {}),
     ...(question && content
-      ? { openQuestion: { kind: question.kind, covered: questionCoveredOf(content) } }
+      ? {
+          openQuestion: {
+            kind: question.kind,
+            covered: questionCoveredOf(content),
+            identity: await requestIdentity(client, row.lotId, question.generation),
+          },
+        }
       : {}),
   }
 }
