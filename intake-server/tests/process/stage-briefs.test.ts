@@ -215,8 +215,13 @@ test(
     const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
     own(() => fixture.dispose())
-    // The in-test API and the worker both run with the test-only switch.
+    // The in-test API and the worker both run with the test-only switch, and the API runs Match's
+    // sweep as `main.ts` does, so the lot's search settles and its successors queue.
     fixture.config.stageInputs = 'local'
+    await fixture.stop()
+    await fixture.start({
+      matchSweep: { reader: undefined, report: (event) => assert.fail(event) },
+    })
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
     await notedPhoto(fixture, batchId, 'Tray', '16 MHz crystal')
