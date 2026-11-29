@@ -190,6 +190,14 @@ export async function recordIdentityWork(
   const relied = proposal.relies_on.sources.flatMap((source) =>
     source.kind === 'proposal' ? [source.proposal_id] : [],
   )
+  // An amendment can't rest on the lot's own research/1 or images/1: merging it moves the
+  // identity those were published under, which would make it rest on stale outputs.
+  if (kind === 'amendment' && (await restsOnLotOutput(client, relied, lotId))) {
+    throw new ToolRefusal(
+      'validation_failed',
+      "An identity amendment can't rely on this lot's research/1 or images/1; cite the evidence and notes instead.",
+    )
+  }
   if (await reliesOnMovedOutcome(client, relied)) {
     throw new ToolRefusal(
       'stale',
@@ -310,6 +318,18 @@ function confirmedKeysOf(snapshot: CaptureSnapshotDto, lotId: string) {
   return operatorKeys(snapshot, lot).filter(
     (key) => key.kind === 'mpn' && key.manufacturer_pk !== undefined,
   )
+}
+
+/** Whether any of these proposals is a research/1 or images/1 published for the lot. */
+async function restsOnLotOutput(client: PoolClient, proposalIds: readonly string[], lotId: string) {
+  if (!proposalIds.length) {
+    return false
+  }
+  const rows = await client.query(
+    'SELECT 1 FROM public.processing_proposal_match WHERE proposal_id = ANY($1::uuid[]) AND lot_id=$2',
+    [[...proposalIds], lotId],
+  )
+  return (rows.rowCount ?? 0) > 0
 }
 
 /** Tells a lineage the lot's identity revision, before and after, and which fields changed. */

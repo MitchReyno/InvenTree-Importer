@@ -496,6 +496,28 @@ test('amendments refine, replace or leave unresolved, and the label names the id
   assert.equal(amendmentKind(confirmed, amendment({ mpn: '1N4148W-7-F' })), 'replacing')
   assert.equal(amendmentKind(confirmed, amendment({ mpn: '1n4148' })), 'refinement')
   assert.equal(amendmentKind(confirmed, amendment({ manufacturer: 'Vishay' })), 'replacing')
+  // Even an unresolved amendment can't put another value over the operator's.
+  assert.equal(
+    amendmentKind(confirmed, amendment({ resolution: 'unresolved', mpn: '1N4148W-7-F' })),
+    'replacing',
+  )
+  // Two of Examine's candidates are never paired into a key neither had.
+  const split: ExamineIdentityV1Dto = {
+    schema_version: 'examine-identity/1',
+    subject_id: LOT,
+    summary: 'Two readings.',
+    sources: [],
+    relies_on: { fields: ['identity'], sources: [] },
+    markings: [{ observation_id: PROPOSAL, text: ['ABC123'] }],
+    candidates: [
+      { mpn: 'ABC123', confidence: 'medium' },
+      { manufacturer: 'Beta', description: 'Another reading', confidence: 'low' },
+    ],
+  }
+  assert.deepEqual(
+    identityKeys({ base: split, amendments: [], notes: [] }, []).filter(strongKey),
+    [],
+  )
   // Examine read the MPN without its maker; an amendment naming only the maker makes it strong.
   const base: ExamineIdentityV1Dto = {
     schema_version: 'examine-identity/1',

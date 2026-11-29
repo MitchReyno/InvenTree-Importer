@@ -6,6 +6,7 @@ import {
   currentMatchItemPending,
   effectiveMatch,
   identityWorkPending,
+  reliesOnMovedOutcome,
 } from './modes.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
 import {
@@ -84,7 +85,13 @@ export async function matchGate(
   // current, or its outcome rests on stale ones.
   const identity = decodeIdentity(row)
   const research = [...(identity.amendments ?? []), ...(identity.notes ?? [])]
-  if (research.length && !(await pinnedIdentityCurrent(client, research))) {
+  if (
+    research.length &&
+    (!(await pinnedIdentityCurrent(client, research)) ||
+      // Amendments only: a noted research/1 that found a candidate moves the outcome it was
+      // published under, which mustn't hold the decision that answers it.
+      (await reliesOnMovedOutcome(client, identity.amendments ?? [])))
+  ) {
     return { allowed: false, reason: 'held' }
   }
   const binding = await currentBinding(client, lotId)

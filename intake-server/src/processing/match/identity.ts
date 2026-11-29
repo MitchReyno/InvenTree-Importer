@@ -120,9 +120,13 @@ export function identityKeys(
     keys.push(...noteKeys(note.value.match_notes, maker))
   }
   // The merged part number with the merged maker, as when Examine read the MPN and Research only
-  // added who makes it.
+  // added who makes it. Paired only when an amendment supplied one of them, so two of Examine's
+  // candidates are never combined into a key neither had.
   const mpn = mergedMpn(proposals)
-  if (mpn && maker) {
+  const amended = proposals.amendments.some(
+    (amendment) => keyText(amendment.value.mpn) || keyText(amendment.value.manufacturer),
+  )
+  if (mpn && maker && amended) {
     keys.push({ kind: 'mpn', mpn, manufacturer: maker })
   }
   return distinctKeys(keys, bound)
@@ -257,11 +261,12 @@ export function amendmentKind(
   before: readonly MergedIdentityFieldDto[],
   amendment: ResearchIdentityV1Dto,
 ): AmendmentKind {
-  if (amendment.resolution === 'unresolved') {
-    return 'unresolved'
-  }
+  // Checked first: even an unresolved amendment never puts a value over the operator's.
   if (overridesOperator(before, amendment)) {
     return 'replacing'
+  }
+  if (amendment.resolution === 'unresolved') {
+    return 'unresolved'
   }
   const mpn = keyText(amendment.mpn)
   const known = before.filter((field) => field.field === 'mpn').map((field) => field.value)
