@@ -23,18 +23,18 @@ CREATE TABLE processing_match (
 CREATE INDEX processing_match_batch ON processing_match(batch_id);
 
 -- What Match's state and a /7 stage attempt depend on in Capture: the lot's Part subject, the
--- InvenTree Part it selects, and, for a lot the operator added without evidence, a digest of the
--- identifiers its draft confirms (name, MPN and maker, SKU and supplier). Examine's lots are
--- identified by their pinned proposal instead.
+-- InvenTree Part it selects, whether the operator added the lot without evidence, and, for such
+-- a lot, a digest of the identifiers its draft confirms (name, MPN and maker, SKU and supplier).
+-- Examine's lots are identified by their pinned proposal instead; evidence added to an operator
+-- lot changes its binding, so it waits for Examine's identity.
 CREATE FUNCTION processing_match_binding(lot uuid) RETURNS jsonb
 LANGUAGE sql STABLE AS $$
   SELECT jsonb_build_object(
     'part_subject_id', l.part_subject_id,
     'part_pk', CASE WHEN c.value->>'mode' = 'set' THEN c.value->'value'->>'pk' END,
+    'operator', o.operator,
     'draft', CASE
-      WHEN l.origin <> 'agent' AND c.value->>'mode' = 'create'
-        AND NOT EXISTS (SELECT 1 FROM public.capture_lot_evidence_observation e
-                        WHERE e.lot_id = l.id AND e.status = 'active')
+      WHEN o.operator AND c.value->>'mode' = 'create'
       THEN encode(sha256(convert_to(jsonb_build_object(
         'name', c.value->'spec'->>'name',
         'mpn', c.value->'spec'->'manufacturer'->>'mpn',
@@ -43,6 +43,11 @@ LANGUAGE sql STABLE AS $$
         'supplier_pk', c.value->'spec'->'supplier'->'company'->>'pk')::text, 'UTF8')), 'hex')
     END)
   FROM public.capture_lot l
+  CROSS JOIN LATERAL (
+    SELECT l.origin <> 'agent' AND NOT EXISTS (
+      SELECT 1 FROM public.capture_lot_evidence_observation e
+      WHERE e.lot_id = l.id AND e.status = 'active') AS operator
+  ) o
   LEFT JOIN LATERAL (
     SELECT s.value FROM public.capture_selection s
     WHERE s.subject_id = l.part_subject_id AND s.field = 'choice'

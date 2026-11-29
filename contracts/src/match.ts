@@ -37,6 +37,12 @@ export const MatchKey = Type.Union([
   object({ kind: Type.Literal('batch_code'), batch_code: keyText }),
 ])
 
+/**
+ * The most keys a lot is searched with: every strong key a valid Examine identity can carry (two
+ * for each of its 8 candidates, its NSN and 16 match notes) fits, so none is ever left out.
+ */
+export const MAX_MATCH_KEYS = 40
+
 /** How a candidate matched one of the lot's keys. */
 export const MatchReason = Type.Union(
   (
@@ -147,7 +153,7 @@ export const MatchLot = object({
   /** The latest requested search, and the latest one that settled. */
   generation: Revision,
   settled_generation: Type.Union([Revision, Type.Literal('0')]),
-  keys: Type.Array(MatchKey, { maxItems: 32 }),
+  keys: Type.Array(MatchKey, { maxItems: MAX_MATCH_KEYS }),
   /** Whether any key is strong; without one only the import reference is looked up. */
   searchable: Type.Boolean(),
   verdict: Type.Optional(
@@ -207,7 +213,7 @@ export const MatchQuestion = object({
   title: QuestionTitle,
   reason: Type.String({ minLength: 1, maxLength: 2048 }),
   steps: QuestionSteps,
-  keys: Type.Array(MatchKey, { maxItems: 32 }),
+  keys: Type.Array(MatchKey, { maxItems: MAX_MATCH_KEYS }),
   candidates: Type.Array(MatchCandidate, { maxItems: MAX_MATCH_CANDIDATES }),
   notes: Type.Array(MatchQuestionNote, { maxItems: 32 }),
   contribution: Type.Optional(MatchContributionHit),

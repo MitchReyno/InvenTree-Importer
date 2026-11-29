@@ -18,7 +18,7 @@ import {
 } from '#/processing/match/settle.ts'
 import { startMatchSweep } from '#/processing/match/sweep.ts'
 import { matchGate } from '#/processing/match/gate.ts'
-import { decodeRequest } from '#/processing/match/state.ts'
+import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
 import { transaction } from '#/db/database.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { processingFixture } from '../support/processing.ts'
@@ -26,6 +26,7 @@ import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.
 import { call, requeueLot, running, withClients } from '../support/stage-sessions.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { claimSessionSlot } from '#/agents/session/slots.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { singleProvider } from '../support/agent-settings.ts'
 
@@ -1304,6 +1305,11 @@ test('an operator lot moved to another draft by any path waits, then is searched
     matchGate(client, a.id, 'research', before.match),
   )
   assert.deepEqual(gate, { allowed: false, reason: 'binding_changed' })
+  // The Match step shows it waiting before the sweep has even run.
+  const waiting = (await readMatch(fixture, capture.batch.id)).lots.find(
+    (item) => item.lot_id === a.id,
+  )!
+  assert.deepEqual([waiting.state, waiting.waits], ['searching', ['research', 'images']])
   // The sweep searches the new draft's identifiers; the stale attempt is replaced.
   assert.deepEqual(await settleMatch(fixture, reader), ['renew'])
   const after = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'research')!
@@ -1542,4 +1548,87 @@ test('Parts gone since they were listed make room for the next, so a live match 
     ['406'],
   )
   assert.equal(openQuestion(await readMatch(fixture, capture.batch.id), a.id)?.kind, 'candidates')
+})
+
+test('the wake sweep passes over sessions Match holds and wakes the runnable ones behind them', async (t) => {
+  const batch = await formedBatch(t, { stageInputs: true })
+  const { fixture, batchId } = batch
+  const crystal = await batch.lot('16 mhz crystal')
+  const led = await batch.lot('led 0603 red')
+  const held = (await batch.successors(crystal.id)).map((row) => row.attempt_id)
+  const runnable = (await batch.successors(led.id)).map((row) => row.attempt_id)
+  // The crystal's sessions are the oldest; a pending search holds them.
+  await fixture.db.pool.query(
+    `UPDATE agent_session SET queued_since=queued_since - interval '1 hour' WHERE attempt_id=ANY($1)`,
+    [held],
+  )
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [crystal.id] })
+  assert.equal(checked.status, 202, JSON.stringify(checked.value))
+  // Every original command workflow has ended without claiming, so each queued session is due.
+  const enqueued: string[] = []
+  const scheduler = {
+    getWorkflow: async (workflowId: string) =>
+      workflowId.startsWith('resume:') ? undefined : { status: 'SUCCESS' },
+    enqueue: async (options: { workflowID: string }) => {
+      enqueued.push(options.workflowID)
+    },
+  }
+  await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
+  const woken = enqueued.map((workflowId) => workflowId.split(':')[1])
+  assert.deepEqual(
+    woken.filter((attemptId) => held.includes(attemptId)),
+    [],
+  )
+  assert.deepEqual(
+    [...woken.filter((attemptId) => runnable.includes(attemptId))].sort(),
+    [...runnable].sort(),
+  )
+})
+
+test('an MPN stored in another case is still found, as InvenTree search ignores case', async (t) => {
+  const { fixture, reader } = await matchFixture(t, {
+    parts: [{ pk: 700, name: 'Voltage regulator' }],
+    manufacturerParts: [
+      { pk: 701, part: 700, mpn: 'zx-7', manufacturer: 61, manufacturer_name: 'Yageo Corporation' },
+    ],
+  })
+  const { capture, a } = await operatorLots(fixture, 'ZX-7')
+  await settleMatch(fixture, reader)
+  const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
+    (item) => item.lot_id === a.id,
+  )!
+  assert.equal(lot.verdict, 'exact')
+  assert.deepEqual(
+    lot.candidates.map((candidate) => (candidate.kind === 'part' ? candidate.part.pk : null)),
+    ['700'],
+  )
+})
+
+test('an operator lot that gains evidence waits for Examine instead of its old decision', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const { capture, a } = await operatorLots(fixture, MPN)
+  await settleMatch(fixture, reader)
+  const before = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'images')!
+  assert.equal(before.match?.binding?.operator, true)
+  // An observation joins the lot (its evidence row alone is enough for the binding), so Examine,
+  // not the draft, identifies it from now on.
+  const writer = await fixture.db.pool.connect()
+  try {
+    await writer.query('BEGIN')
+    await writer.query('SET LOCAL session_replication_role = replica')
+    await writer.query(
+      `INSERT INTO capture_lot_evidence_observation(batch_id,lot_id,evidence_observation_id,revision)
+       VALUES ($1,$2,gen_random_uuid(),1)`,
+      [capture.batch.id, a.id],
+    )
+    await writer.query('COMMIT')
+  } finally {
+    writer.release()
+  }
+  const now = await transaction(fixture.db.pool, (client) => currentBinding(client, a.id))
+  assert.deepEqual([now.operator, now.draft], [false, null])
+  const gate = await transaction(fixture.runner.pool, (client) =>
+    matchGate(client, a.id, 'images', before.match),
+  )
+  assert.deepEqual(gate, { allowed: false, reason: 'binding_changed' })
 })

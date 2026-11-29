@@ -151,6 +151,17 @@ async function searchKey(
         )
         found.push(...read.rows.filter((row) => !found.some((seen) => seen.pk === row.pk)))
       }
+      // The MPN filter is exact, so InvenTree's search, which ignores case, finds the rest.
+      const compact = mpn.replace(/\s+/g, '')
+      if ([...compact].length <= MATCH_FILTER_MAX_CHARACTERS) {
+        const searched = await everyRow((page) =>
+          reader.list(
+            { kind: 'list_manufacturer_parts', ...page, search: compact },
+            budgeted(deadline),
+          ),
+        )
+        found.push(...searched.rows.filter((row) => !found.some((seen) => seen.pk === row.pk)))
+      }
       for (const row of found) {
         if (!row.MPN || mpnKey(row.MPN) !== mpnKey(mpn)) {
           continue

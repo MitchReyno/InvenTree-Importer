@@ -256,10 +256,10 @@ async function jobEligibility(
   }
   const match = sealedMatch(job)
   const lotStage = job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
-  // Work sealed without Match (an earlier input's) goes through Match before a `/7` restart.
+  // Work sealed without a Match outcome goes through Match before a `/7` restart.
   if (
     lotStage &&
-    (match
+    (match?.outcome
       ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match)).allowed
       : inputVersion === 'bench-intake-input/7')
   ) {

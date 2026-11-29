@@ -186938,7 +186938,7 @@
                               ]
                             },
                             "keys": {
-                              "maxItems": 32,
+                              "maxItems": 40,
                               "type": "array",
                               "items": {
                                 "anyOf": [
@@ -221795,7 +221795,7 @@
                                   ]
                                 },
                                 "keys": {
-                                  "maxItems": 32,
+                                  "maxItems": 40,
                                   "type": "array",
                                   "items": {
                                     "anyOf": [
@@ -239000,7 +239000,7 @@
                           ]
                         },
                         "keys": {
-                          "maxItems": 32,
+                          "maxItems": 40,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -250546,7 +250546,7 @@
                                 ]
                               },
                               "keys": {
-                                "maxItems": 32,
+                                "maxItems": 40,
                                 "type": "array",
                                 "items": {
                                   "anyOf": [
@@ -261965,7 +261965,7 @@
                           ]
                         },
                         "keys": {
-                          "maxItems": 32,
+                          "maxItems": 40,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -273506,7 +273506,7 @@
                           ]
                         },
                         "keys": {
-                          "maxItems": 32,
+                          "maxItems": 40,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -285697,7 +285697,7 @@
                                         ]
                                       },
                                       "keys": {
-                                        "maxItems": 32,
+                                        "maxItems": 40,
                                         "type": "array",
                                         "items": {
                                           "anyOf": [
@@ -297782,7 +297782,7 @@
                                         ]
                                       },
                                       "keys": {
-                                        "maxItems": 32,
+                                        "maxItems": 40,
                                         "type": "array",
                                         "items": {
                                           "anyOf": [
@@ -300359,6 +300359,7 @@
                     "required": [
                       "part_subject_id",
                       "part_pk",
+                      "operator",
                       "draft"
                     ],
                     "properties": {
@@ -300384,6 +300385,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "operator": {
+                        "type": "boolean"
                       },
                       "draft": {
                         "anyOf": [
@@ -311357,7 +311361,7 @@
                                         ]
                                       },
                                       "keys": {
-                                        "maxItems": 32,
+                                        "maxItems": 40,
                                         "type": "array",
                                         "items": {
                                           "anyOf": [
@@ -323486,7 +323490,7 @@
                                         ]
                                       },
                                       "keys": {
-                                        "maxItems": 32,
+                                        "maxItems": 40,
                                         "type": "array",
                                         "items": {
                                           "anyOf": [
@@ -326063,6 +326067,7 @@
                     "required": [
                       "part_subject_id",
                       "part_pk",
+                      "operator",
                       "draft"
                     ],
                     "properties": {
@@ -326088,6 +326093,9 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "operator": {
+                        "type": "boolean"
                       },
                       "draft": {
                         "anyOf": [
@@ -326448,6 +326456,7 @@
         "required": [
           "part_subject_id",
           "part_pk",
+          "operator",
           "draft"
         ],
         "properties": {
@@ -326473,6 +326482,9 @@
                 "type": "null"
               }
             ]
+          },
+          "operator": {
+            "type": "boolean"
           },
           "draft": {
             "anyOf": [
@@ -326691,6 +326703,7 @@
             "required": [
               "part_subject_id",
               "part_pk",
+              "operator",
               "draft"
             ],
             "properties": {
@@ -326716,6 +326729,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "operator": {
+                "type": "boolean"
               },
               "draft": {
                 "anyOf": [
@@ -327664,7 +327680,7 @@
             ]
           },
           "keys": {
-            "maxItems": 32,
+            "maxItems": 40,
             "type": "array",
             "items": {
               "anyOf": [
@@ -329003,7 +329019,7 @@
             }
           },
           "keys": {
-            "maxItems": 32,
+            "maxItems": 40,
             "type": "array",
             "items": {
               "anyOf": [
@@ -330104,7 +330120,7 @@
                   ]
                 },
                 "keys": {
-                  "maxItems": 32,
+                  "maxItems": 40,
                   "type": "array",
                   "items": {
                     "anyOf": [
@@ -331447,7 +331463,7 @@
                   }
                 },
                 "keys": {
-                  "maxItems": 32,
+                  "maxItems": 40,
                   "type": "array",
                   "items": {
                     "anyOf": [

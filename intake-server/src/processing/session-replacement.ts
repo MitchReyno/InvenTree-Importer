@@ -116,12 +116,12 @@ export async function replaceSession(
         // The replacement follows the batch's lead's sealed version, not the configuration.
         const inputVersion = await batchInputVersion(client, config, batchId)
         // A `/7` lot stage restarts only while Match allows it under the outcome it was sealed
-        // with; one sealed without Match (an earlier input's) goes through Match first.
+        // with; one sealed without a Match outcome goes through Match first.
         const lotStage =
           job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
         if (
           lotStage &&
-          (match
+          (match?.outcome
             ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match)).allowed
             : inputVersion === 'bench-intake-input/7')
         ) {

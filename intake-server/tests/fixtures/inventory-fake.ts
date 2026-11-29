@@ -468,8 +468,14 @@ function manufacturerParts(query: URLSearchParams): MatchPage {
       WHERE ($1::text IS NULL OR mpn = $1)
         AND ($2::bigint IS NULL OR manufacturer = $2)
         AND ($3::bigint IS NULL OR part = $3)
+        AND ($4::text IS NULL OR mpn ILIKE '%' || $4 || '%')
       ORDER BY mpn, pk`,
-    values: [query.get('MPN'), idFilter(query, 'manufacturer'), idFilter(query, 'part')],
+    values: [
+      query.get('MPN'),
+      idFilter(query, 'manufacturer'),
+      idFilter(query, 'part'),
+      query.get('search'),
+    ],
   }
 }
 

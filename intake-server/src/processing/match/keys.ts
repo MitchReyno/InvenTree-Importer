@@ -1,7 +1,7 @@
+import { MAX_MATCH_KEYS } from '@invimport/contracts'
 import type { CaptureSnapshotDto, ExamineIdentityV1Dto, MatchKeyDto } from '@invimport/contracts'
 
 /** A lot's identity carries at most this many keys into a search. */
-export const MAX_MATCH_KEYS = 32
 const KEY_MAX_CHARACTERS = 100
 
 /**
@@ -178,7 +178,7 @@ function noteKey(
 
 /**
  * The keys an Examine identity offers Match: each candidate's MPN (with the candidate's or the
- * lot's maker) or type with a maker, a visible NSN, and the keys of its match notes.
+ * lot's maker) and its type with a maker, a visible NSN, and the keys of its match notes.
  */
 export function examineKeys(identity: ExamineIdentityV1Dto): MatchKeyDto[] {
   const maker = keyText(identity.maker?.name)

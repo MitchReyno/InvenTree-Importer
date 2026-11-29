@@ -77,12 +77,14 @@ export const MatchOutcome = object({
  */
 /**
  * What Match's state for a lot depends on in Capture: its Part subject, the InvenTree Part that
- * subject selects, and for a lot the operator added without evidence a digest of the identifiers
- * its draft confirms. Examine's lots are identified by their pinned proposal instead.
+ * subject selects, whether the operator added it without evidence, and for such a lot a digest of
+ * the identifiers its draft confirms. Examine's lots are identified by their pinned proposal instead.
  */
 export const MatchBinding = object({
   part_subject_id: Type.Union([Id, Type.Null()]),
   part_pk: Type.Union([PositivePk, Type.Null()]),
+  /** Whether the operator added the lot without evidence, so its draft identifies it. */
+  operator: Type.Boolean(),
   draft: Type.Union([Digest, Type.Null()]),
 })
 

@@ -103,6 +103,8 @@ export type MatchListOperation =
   | ({
       kind: 'list_manufacturer_parts'
       mpn?: string
+      /** InvenTree's text search, which matches an MPN in any case. */
+      search?: string
       manufacturer?: string
       part?: string
     } & MatchPage)
@@ -164,6 +166,7 @@ const MATCH_LISTS: Record<MatchListKind, MatchListShape> = {
       fixed('part_detail', 'true'),
       fixed('ordering', 'MPN'),
       filter('mpn', 'MPN', 'text'),
+      filter('search', 'search', 'text'),
       filter('manufacturer', 'manufacturer', 'pk'),
       filter('part', 'part', 'pk'),
     ],

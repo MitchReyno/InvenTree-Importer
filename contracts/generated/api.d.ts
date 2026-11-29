@@ -57132,6 +57132,7 @@ export interface components {
                 binding?: {
                     part_subject_id: string | null;
                     part_pk: string | null;
+                    operator: boolean;
                     draft: string | null;
                 };
             };
@@ -61696,6 +61697,7 @@ export interface components {
                 binding?: {
                     part_subject_id: string | null;
                     part_pk: string | null;
+                    operator: boolean;
                     draft: string | null;
                 };
             };
@@ -61780,6 +61782,7 @@ export interface components {
         MatchBinding: {
             part_subject_id: string | null;
             part_pk: string | null;
+            operator: boolean;
             draft: string | null;
         };
         SealedMatch: {
@@ -61826,6 +61829,7 @@ export interface components {
             binding?: {
                 part_subject_id: string | null;
                 part_pk: string | null;
+                operator: boolean;
                 draft: string | null;
             };
         };

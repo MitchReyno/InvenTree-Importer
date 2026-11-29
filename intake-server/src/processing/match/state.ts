@@ -209,16 +209,19 @@ export async function currentBinding(client: PoolClient, lotId: string): Promise
     'SELECT public.processing_match_binding($1) AS binding',
     [lotId],
   )
-  return rows.rows[0]?.binding ?? { part_subject_id: null, part_pk: null, draft: null }
+  return (
+    rows.rows[0]?.binding ?? { part_subject_id: null, part_pk: null, operator: false, draft: null }
+  )
 }
 
-/** Whether two bindings name the same Part subject, InvenTree Part and draft identifiers. */
+/** Whether two bindings name the same Part subject, InvenTree Part, origin and identifiers. */
 export function sameBinding(a: MatchBindingDto | undefined, b: MatchBindingDto | undefined) {
   return (
     a !== undefined &&
     b !== undefined &&
     a.part_subject_id === b.part_subject_id &&
     a.part_pk === b.part_pk &&
+    a.operator === b.operator &&
     a.draft === b.draft
   )
 }

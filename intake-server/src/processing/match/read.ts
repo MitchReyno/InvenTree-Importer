@@ -22,9 +22,11 @@ import {
   processingMatchSearches,
 } from './schema.ts'
 import {
+  currentBinding,
   currentOutcome,
   decodeIdentity,
   decodeRequest,
+  sameBinding,
   searchPending,
   type MatchRow,
 } from './state.ts'
@@ -68,6 +70,8 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
       ? decodeResult(settled.resultBytes, settled.resultDigest)
       : undefined
   const outcome = await currentOutcome(client, row)
+  // Capture rebound the lot since Match saw it: it waits for the search the sweep requests.
+  const drifted = !sameBinding(await currentBinding(client, row.lotId), row.binding)
   const target = outcome?.targetPartPk
     ? result?.candidates.find(
         (candidate) => candidate.kind === 'part' && candidate.part.pk === outcome.targetPartPk,
@@ -76,7 +80,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
   return {
     lot_id: row.lotId,
     identity: decodeIdentity(row),
-    state: searchPending(row) ? 'searching' : row.state,
+    state: searchPending(row) || drifted ? 'searching' : row.state,
     generation: row.searchGeneration.toString(),
     settled_generation: row.settledGeneration.toString() as MatchLotDto['settled_generation'],
     keys,
@@ -93,7 +97,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
           },
         }
       : {}),
-    waits: row.waits,
+    waits: drifted ? ['research', 'images'] : row.waits,
     ...(row.questionId ? { question_id: row.questionId } : {}),
     ...(settled?.settledAt ? { searched_at: settled.settledAt.toISOString() } : {}),
     ...(outcome?.outcome.basis.kind === 'decision'
