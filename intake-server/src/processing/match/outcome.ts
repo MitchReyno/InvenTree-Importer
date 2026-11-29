@@ -194,6 +194,8 @@ export interface MatchStanding {
     fromAmendment?: boolean
     /** Whether Capture still binds the lot as it did when the question was asked. */
     bindingCurrent?: boolean
+    /** Whether it was asked for the lot's current identity revision and key set. */
+    pinned?: boolean
   }
   identity: MatchIdentityDto
   /**
@@ -254,7 +256,12 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   const shown = questionCoveredOf(result)
 
   const asking = (questionKind: MatchQuestionKindDto): MatchStep => {
-    if (standing.openQuestion?.kind === questionKind && standing.openQuestion.covered === shown) {
+    // Kept only for the identity and key set it was asked for; under another it is asked anew.
+    if (
+      standing.openQuestion?.kind === questionKind &&
+      standing.openQuestion.covered === shown &&
+      standing.openQuestion.pinned !== false
+    ) {
       return { kind: 'keep_question' }
     }
     return { kind: 'question', questionKind }
@@ -266,6 +273,7 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   if (
     standing.openQuestion?.fromAmendment === true &&
     standing.openQuestion.bindingCurrent !== false &&
+    standing.openQuestion.pinned !== false &&
     canonicalRecord(standing.openQuestion.identity ?? null) === canonicalRecord(standing.identity)
   ) {
     return { kind: 'keep_question' }

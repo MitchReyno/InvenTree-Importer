@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, isNull } from 'drizzle-orm'
 import { canonicalRecord } from '@invimport/contracts/json'
-import type { CaptureSnapshotDto, MatchOutcomeDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, MatchIdentityDto, MatchOutcomeDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/repository.ts'
@@ -112,6 +112,7 @@ export async function standingOf(
             kind: question.kind,
             covered: questionCoveredOf(content),
             identity: await requestIdentity(client, row.lotId, question.generation),
+            pinned: await questionPinned(client, row, question.generation, row.searchGeneration),
             bindingCurrent:
               question.binding === null ||
               sameBinding(question.binding, await currentBinding(client, row.lotId)),
@@ -131,6 +132,37 @@ async function requestIdentity(client: PoolClient, lotId: string, generation: bi
     [lotId, generation.toString()],
   )
   return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).identity : undefined
+}
+
+/**
+ * Whether a question asked at one generation was asked for the same identity core and key set as
+ * the lot's request at another: its pin. A question asked for another identity is asked anew.
+ */
+export async function questionPinned(
+  client: PoolClient,
+  row: MatchRow,
+  asked: bigint,
+  now: bigint,
+) {
+  const [askedIdentity, nowIdentity] = await Promise.all([
+    requestIdentity(client, row.lotId, asked),
+    requestIdentity(client, row.lotId, now),
+  ])
+  const core = (identity: MatchIdentityDto | undefined) => {
+    if (!identity) {
+      return null
+    }
+    const { notes: _notes, ...rest } = identity
+    return canonicalRecord(rest)
+  }
+  if (core(askedIdentity) !== core(nowIdentity)) {
+    return false
+  }
+  const [askedDigest, nowDigest] = await Promise.all([
+    requestKeysDigest(client, row.lotId, asked),
+    requestKeysDigest(client, row.lotId, now),
+  ])
+  return askedDigest !== undefined && nowDigest !== undefined && askedDigest.equals(nowDigest)
 }
 
 /** Why a request of the lot was made. */

@@ -13,6 +13,7 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { transaction } from '#/db/database.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
@@ -949,4 +950,54 @@ test('after New Part, a new identity with nothing to search with is identified a
     const claimed = await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal)
     assert.ok(['queued', 'cancelled'].includes(String(claimed)), String(claimed))
   }
+})
+
+test('after Capture rebinds a lot, its session publishes nothing and what it published reads stale', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, REEL)
+  const reader = await fakeReader(t, fixture)
+  await runSessionTurn(
+    batch.deps,
+    (await research(fixture, lot.id)).attemptId,
+    new AbortController().signal,
+  )
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+  // Research acknowledges full mode and publishes.
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
+    result: { items: { seq: string }[] }
+  }
+  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  const full = {
+    ...amendment(session.input, {}),
+    schema_version: 'research/1',
+    summary: 'A switching diode.',
+  }
+  const published = await propose(fixture, token, full)
+  assert.equal(published.ok, true, JSON.stringify(published))
+  // The operator gives the lot a draft Part before the drift sweep runs.
+  const before = await snapshot(fixture, batchId)
+  const added = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: before.revision,
+    change: { kind: 'add_part', label: 'Diodes' },
+  })
+  assert.equal(added.status, 200, JSON.stringify(added.value))
+  const withPart = await snapshot(fixture, batchId)
+  const linked = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: withPart.revision,
+    change: {
+      kind: 'lot',
+      id: lot.id,
+      part_subject_id: withPart.parts.find((item) => item.label === 'Diodes')!.id,
+    },
+  })
+  assert.equal(linked.status, 200, JSON.stringify(linked.value))
+  const refused = await propose(fixture, token, { ...full, summary: 'More.' })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.error, 'stale')
+  const facts = await transaction(fixture.db.pool, (client) =>
+    proposalCurrentnessFacts(client, batchId, [published.id!]),
+  )
+  assert.ok(facts.get(published.id!)?.stale)
 })

@@ -586,7 +586,8 @@ export async function proposalCurrentnessFacts(
   }>(
     `SELECT p.id, COALESCE(s.reason, CASE WHEN pm.proposal_id IS NOT NULL AND (
          m.outcome_revision IS DISTINCT FROM pm.outcome_revision
-         OR m.identity_revision IS DISTINCT FROM pm.identity_revision)
+         OR m.identity_revision IS DISTINCT FROM pm.identity_revision
+         OR public.processing_match_binding(pm.lot_id) IS DISTINCT FROM pm.binding)
        THEN 'source_superseded' END) AS stale,
        ARRAY(
          SELECT q.id FROM public.processing_question q JOIN public.processing_job qj ON qj.id=q.job_id

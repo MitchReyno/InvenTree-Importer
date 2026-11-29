@@ -28,7 +28,13 @@ export type MatchGate =
     }
   | {
       allowed: false
-      reason: 'searching' | 'held' | 'skipped' | 'outcome_changed' | 'binding_changed'
+      reason:
+        | 'searching'
+        | 'held'
+        | 'skipped'
+        | 'outcome_changed'
+        | 'binding_changed'
+        | 'identity_changed'
     }
 
 /**
@@ -92,7 +98,7 @@ export async function matchGate(
   // The outcome must have been decided for the lot's identity and key set now; one decided for
   // another waits for the fresh search that identity's change requested.
   if (!(await outcomePinned(client, row, outcome))) {
-    return { allowed: false, reason: 'outcome_changed' }
+    return { allowed: false, reason: 'identity_changed' }
   }
   if (outcome.outcome[stage].mode === 'skipped') {
     return { allowed: false, reason: 'skipped' }

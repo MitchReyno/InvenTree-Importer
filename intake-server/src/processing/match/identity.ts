@@ -181,7 +181,7 @@ function examineFields(base: ExamineIdentityV1Dto, proposalId: string): MergedId
   return fields
 }
 
-function operatorFields(operatorKeys: readonly MatchKeyDto[]): MergedIdentityFieldDto[] {
+export function operatorFields(operatorKeys: readonly MatchKeyDto[]): MergedIdentityFieldDto[] {
   return operatorKeys.flatMap((key): MergedIdentityFieldDto[] => {
     if (key.kind !== 'mpn') {
       return []

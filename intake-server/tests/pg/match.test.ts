@@ -1708,3 +1708,36 @@ test('checking a whole batch skips a lot with nothing to search with, and one lo
   })
   assert.equal((alone.value as { code: string }).code, 'match_not_searchable')
 })
+
+test('a question asked for other identifiers is asked anew, and an answer from it is stale', async (t) => {
+  const { fixture, reader } = await matchFixture(t, RES_0144)
+  const { capture, part, a } = await operatorLots(fixture, MPN)
+  await settleMatch(fixture, reader)
+  const asked = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+  // The operator confirms the MPN spelled another way: the same Part matches, but the lot's
+  // identifiers and keys are new.
+  const spec = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
+  const choice = spec.parts.find((item) => item.id === part.id)!.choice
+  assert.equal(choice.mode, 'create')
+  if (choice.mode === 'create') {
+    await capture.edit({
+      kind: 'part',
+      id: part.id,
+      choice: {
+        mode: 'create',
+        spec: {
+          ...choice.spec,
+          manufacturer: { ...choice.spec.manufacturer!, mpn: MPN.toLowerCase() },
+        },
+      },
+    })
+  }
+  await settleMatch(fixture, reader)
+  const now = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+  assert.notEqual(now.id, asked.id)
+  const stale = await fixture.http(
+    `/batches/${capture.batch.id}/match/questions/${asked.id}/answers`,
+    answer(asked, 'add_stock_1'),
+  )
+  assert.equal((stale.value as { code: string }).code, 'stale_question')
+})

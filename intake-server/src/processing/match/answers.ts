@@ -34,6 +34,7 @@ import {
   recordOutcome,
   skippedStages,
   tellOutcome,
+  questionPinned,
 } from './settle.ts'
 import {
   adoptBinding,
@@ -144,6 +145,11 @@ async function requireAnswerable(
   const identity = decodeIdentity(row!)
   if (!(await pinnedIdentityCurrent(client, identitySources(identity)))) {
     fail('match_waiting', 409)
+  }
+  // Asked for another identity or key set than the lot's now: answered from that one, it would
+  // stamp a decision with the new identity's pin.
+  if (!(await questionPinned(client, row!, planned.question.generation, row!.settledGeneration))) {
+    fail('stale_question', 409)
   }
   // The amendment that opened the question went stale, or Capture rebound the lot since it was
   // asked: a search asks afresh.

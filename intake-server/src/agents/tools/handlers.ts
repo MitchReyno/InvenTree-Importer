@@ -1052,8 +1052,8 @@ async function recordPublishedUnder(
     return
   }
   await client.query(
-    `INSERT INTO public.processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision)
-     VALUES ($1,$2,$3,$4)`,
+    `INSERT INTO public.processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision,binding)
+     VALUES ($1,$2,$3,$4,public.processing_match_binding($2))`,
     [proposalId, proposal.subject_id, outcome, row.identityRevision.toString()],
   )
 }
@@ -1109,9 +1109,9 @@ async function refuseHeldLot(
     manifest.schema_version,
     { attemptId: principal.attemptId, lineageId: principal.jobId },
   )
-  // Work under an earlier outcome or binding goes stale when its mode changes; what stops it
-  // here is the lot being held.
-  if (gate.allowed || gate.reason === 'outcome_changed' || gate.reason === 'binding_changed') {
+  // Work under an earlier outcome goes stale when its mode changes; what stops it here is the
+  // lot being held, its identity having moved on, or Capture having rebound it.
+  if (gate.allowed || gate.reason === 'outcome_changed') {
     return
   }
   refuse(

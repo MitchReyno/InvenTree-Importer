@@ -139,7 +139,9 @@ function identityOf(key: MatchKeyDto) {
 export function distinctKeys(keys: readonly MatchKeyDto[], bound = MAX_MATCH_KEYS) {
   const seen = new Set<string>()
   const unique: MatchKeyDto[] = []
-  for (const key of keys) {
+  // Strong keys first, so a weak key never stands in for a strong one with the same value.
+  const ordered = [...keys.filter(strongKey), ...keys.filter((key) => !strongKey(key))]
+  for (const key of ordered) {
     const id = identityOf(key)
     if (!seen.has(id)) {
       seen.add(id)

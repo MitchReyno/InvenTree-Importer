@@ -28,6 +28,7 @@ import {
   identityKeys,
   identityProposals,
   mergeIdentity,
+  operatorFields,
   searchKeysOf,
   withAmendment,
   withNote,
@@ -467,7 +468,9 @@ async function applyAmendment(
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
   const operator = operatorKeysOf(snapshot, row.lotId, identity)
   const before = mergeIdentity(await identityProposals(client, identity), baseId, operator)
-  const kind = amendmentKind(before, amendment)
+  // The operator's confirmed identifiers are checked as confirmed, whatever earlier amendments
+  // merged over them.
+  const kind = amendmentKind([...before, ...operatorFields(operator)], amendment)
   const amended = withAmendment(identity, work.proposalId)
   const proposals = await identityProposals(client, amended)
   const { keys, coreKeys } = await searchKeysOf(client, amended, operator)
