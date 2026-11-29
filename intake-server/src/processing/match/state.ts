@@ -72,9 +72,17 @@ export async function requestSearch(
     lotId: string
     identity: MatchIdentityDto
     keys: readonly MatchKeyDto[]
+    /**
+     * The keys the identity's core gives, its match notes' left out: what an outcome is pinned
+     * to. The same as `keys` for an identity with no notes.
+     */
+    coreKeys?: readonly MatchKeyDto[]
     reason: MatchRequestReason
   },
 ) {
+  if (input.identity.notes?.length && !input.coreKeys) {
+    throw new Error('match_core_keys_required')
+  }
   const identity = Buffer.from(canonicalRecord(input.identity))
   const existing = await lockMatch(client, input.lotId)
   const identityRevision = nextIdentityRevision(existing, input.identity)
@@ -114,9 +122,43 @@ export async function requestSearch(
         batchId: input.batchId,
         requestBytes: bytes,
         requestDigest: sha256(bytes),
+        keysDigest: keysDigest(input.coreKeys ?? input.keys),
       }),
   )
   return { generation, request, identityRevision }
+}
+
+/** A key set as an outcome is pinned to it: whatever the order the keys were derived in. */
+export function keysDigest(keys: readonly MatchKeyDto[]) {
+  const sorted = keys.map((key) => canonicalRecord(key)).sort()
+  return sha256(Buffer.from(canonicalRecord(sorted)))
+}
+
+/** The core key digest of the lot's request at a generation; none before migration 0051. */
+export async function requestKeysDigest(client: PoolClient, lotId: string, generation: bigint) {
+  const rows = await client.query<{ keys_digest: Buffer | null }>(
+    'SELECT keys_digest FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
+    [lotId, generation.toString()],
+  )
+  return rows.rows[0]?.keys_digest ?? undefined
+}
+
+/**
+ * Whether an outcome is in force for the lot's identity now: decided for its current identity
+ * revision and the key set its latest settled search had. One that isn't makes the lot wait for a
+ * fresh search, and is never carried to another identity.
+ */
+export async function outcomePinned(
+  client: PoolClient,
+  row: MatchRow,
+  outcome: { identityRevision: bigint | null; keysDigest: Buffer | null },
+  generation: bigint = row.settledGeneration,
+) {
+  if (outcome.identityRevision !== row.identityRevision || !outcome.keysDigest) {
+    return false
+  }
+  const digest = await requestKeysDigest(client, row.lotId, generation)
+  return digest !== undefined && digest.equals(outcome.keysDigest)
 }
 
 /** The lot's identity revision once its identity is this one. */
@@ -220,6 +262,8 @@ export async function currentOutcome(client: PoolClient, row: MatchRow) {
     covered: latest.coveredBytes.toString('utf8'),
     questionId: latest.questionId,
     recordedAt: latest.recordedAt,
+    identityRevision: latest.identityRevision,
+    keysDigest: latest.keysDigest,
   }
 }
 

@@ -37517,6 +37517,8 @@ export interface components {
                             supplier?: string;
                             /** Format: int64 */
                             supplier_pk?: string;
+                            /** @constant */
+                            house_number?: true;
                         } | {
                             /** @constant */
                             kind: "batch_code";
@@ -37563,6 +37565,8 @@ export interface components {
                                     supplier?: string;
                                     /** Format: int64 */
                                     supplier_pk?: string;
+                                    /** @constant */
+                                    house_number?: true;
                                 } | {
                                     /** @constant */
                                     kind: "batch_code";
@@ -37631,6 +37635,8 @@ export interface components {
                                     supplier?: string;
                                     /** Format: int64 */
                                     supplier_pk?: string;
+                                    /** @constant */
+                                    house_number?: true;
                                 } | {
                                     /** @constant */
                                     kind: "batch_code";
@@ -43694,6 +43700,8 @@ export interface components {
                             supplier?: string;
                             /** Format: int64 */
                             supplier_pk?: string;
+                            /** @constant */
+                            house_number?: true;
                         } | {
                             /** @constant */
                             kind: "batch_code";
@@ -43740,6 +43748,8 @@ export interface components {
                                     supplier?: string;
                                     /** Format: int64 */
                                     supplier_pk?: string;
+                                    /** @constant */
+                                    house_number?: true;
                                 } | {
                                     /** @constant */
                                     kind: "batch_code";
@@ -43808,6 +43818,8 @@ export interface components {
                                     supplier?: string;
                                     /** Format: int64 */
                                     supplier_pk?: string;
+                                    /** @constant */
+                                    house_number?: true;
                                 } | {
                                     /** @constant */
                                     kind: "batch_code";
@@ -46600,6 +46612,8 @@ export interface components {
                         supplier?: string;
                         /** Format: int64 */
                         supplier_pk?: string;
+                        /** @constant */
+                        house_number?: true;
                     } | {
                         /** @constant */
                         kind: "batch_code";
@@ -46646,6 +46660,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -46714,6 +46730,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -48644,6 +48662,8 @@ export interface components {
                             supplier?: string;
                             /** Format: int64 */
                             supplier_pk?: string;
+                            /** @constant */
+                            house_number?: true;
                         } | {
                             /** @constant */
                             kind: "batch_code";
@@ -48690,6 +48710,8 @@ export interface components {
                                     supplier?: string;
                                     /** Format: int64 */
                                     supplier_pk?: string;
+                                    /** @constant */
+                                    house_number?: true;
                                 } | {
                                     /** @constant */
                                     kind: "batch_code";
@@ -48758,6 +48780,8 @@ export interface components {
                                     supplier?: string;
                                     /** Format: int64 */
                                     supplier_pk?: string;
+                                    /** @constant */
+                                    house_number?: true;
                                 } | {
                                     /** @constant */
                                     kind: "batch_code";
@@ -50677,6 +50701,8 @@ export interface components {
                         supplier?: string;
                         /** Format: int64 */
                         supplier_pk?: string;
+                        /** @constant */
+                        house_number?: true;
                     } | {
                         /** @constant */
                         kind: "batch_code";
@@ -50723,6 +50749,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -50791,6 +50819,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -52718,6 +52748,8 @@ export interface components {
                         supplier?: string;
                         /** Format: int64 */
                         supplier_pk?: string;
+                        /** @constant */
+                        house_number?: true;
                     } | {
                         /** @constant */
                         kind: "batch_code";
@@ -52764,6 +52796,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -52832,6 +52866,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -54895,6 +54931,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -54941,6 +54979,8 @@ export interface components {
                                         supplier?: string;
                                         /** Format: int64 */
                                         supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
                                     } | {
                                         /** @constant */
                                         kind: "batch_code";
@@ -55009,6 +55049,8 @@ export interface components {
                                         supplier?: string;
                                         /** Format: int64 */
                                         supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
                                     } | {
                                         /** @constant */
                                         kind: "batch_code";
@@ -57054,6 +57096,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -57100,6 +57144,8 @@ export interface components {
                                         supplier?: string;
                                         /** Format: int64 */
                                         supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
                                     } | {
                                         /** @constant */
                                         kind: "batch_code";
@@ -57168,6 +57214,8 @@ export interface components {
                                         supplier?: string;
                                         /** Format: int64 */
                                         supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
                                     } | {
                                         /** @constant */
                                         kind: "batch_code";
@@ -59529,6 +59577,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -59575,6 +59625,8 @@ export interface components {
                                         supplier?: string;
                                         /** Format: int64 */
                                         supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
                                     } | {
                                         /** @constant */
                                         kind: "batch_code";
@@ -59643,6 +59695,8 @@ export interface components {
                                         supplier?: string;
                                         /** Format: int64 */
                                         supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
                                     } | {
                                         /** @constant */
                                         kind: "batch_code";
@@ -61694,6 +61748,8 @@ export interface components {
                                 supplier?: string;
                                 /** Format: int64 */
                                 supplier_pk?: string;
+                                /** @constant */
+                                house_number?: true;
                             } | {
                                 /** @constant */
                                 kind: "batch_code";
@@ -61740,6 +61796,8 @@ export interface components {
                                         supplier?: string;
                                         /** Format: int64 */
                                         supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
                                     } | {
                                         /** @constant */
                                         kind: "batch_code";
@@ -61808,6 +61866,8 @@ export interface components {
                                         supplier?: string;
                                         /** Format: int64 */
                                         supplier_pk?: string;
+                                        /** @constant */
+                                        house_number?: true;
                                     } | {
                                         /** @constant */
                                         kind: "batch_code";
@@ -62411,6 +62471,8 @@ export interface components {
             supplier?: string;
             /** Format: int64 */
             supplier_pk?: string;
+            /** @constant */
+            house_number?: true;
         } | {
             /** @constant */
             kind: "batch_code";
@@ -62469,6 +62531,8 @@ export interface components {
                     supplier?: string;
                     /** Format: int64 */
                     supplier_pk?: string;
+                    /** @constant */
+                    house_number?: true;
                 } | {
                     /** @constant */
                     kind: "batch_code";
@@ -62537,6 +62601,8 @@ export interface components {
                     supplier?: string;
                     /** Format: int64 */
                     supplier_pk?: string;
+                    /** @constant */
+                    house_number?: true;
                 } | {
                     /** @constant */
                     kind: "batch_code";
@@ -62601,6 +62667,8 @@ export interface components {
                 supplier?: string;
                 /** Format: int64 */
                 supplier_pk?: string;
+                /** @constant */
+                house_number?: true;
             } | {
                 /** @constant */
                 kind: "batch_code";
@@ -62647,6 +62715,8 @@ export interface components {
                         supplier?: string;
                         /** Format: int64 */
                         supplier_pk?: string;
+                        /** @constant */
+                        house_number?: true;
                     } | {
                         /** @constant */
                         kind: "batch_code";
@@ -62715,6 +62785,8 @@ export interface components {
                         supplier?: string;
                         /** Format: int64 */
                         supplier_pk?: string;
+                        /** @constant */
+                        house_number?: true;
                     } | {
                         /** @constant */
                         kind: "batch_code";
@@ -62871,6 +62943,8 @@ export interface components {
                 supplier?: string;
                 /** Format: int64 */
                 supplier_pk?: string;
+                /** @constant */
+                house_number?: true;
             } | {
                 /** @constant */
                 kind: "batch_code";
@@ -62915,6 +62989,8 @@ export interface components {
                         supplier?: string;
                         /** Format: int64 */
                         supplier_pk?: string;
+                        /** @constant */
+                        house_number?: true;
                     } | {
                         /** @constant */
                         kind: "batch_code";
@@ -62983,6 +63059,8 @@ export interface components {
                         supplier?: string;
                         /** Format: int64 */
                         supplier_pk?: string;
+                        /** @constant */
+                        house_number?: true;
                     } | {
                         /** @constant */
                         kind: "batch_code";
@@ -63078,6 +63156,8 @@ export interface components {
                     supplier?: string;
                     /** Format: int64 */
                     supplier_pk?: string;
+                    /** @constant */
+                    house_number?: true;
                 } | {
                     /** @constant */
                     kind: "batch_code";
@@ -63124,6 +63204,8 @@ export interface components {
                             supplier?: string;
                             /** Format: int64 */
                             supplier_pk?: string;
+                            /** @constant */
+                            house_number?: true;
                         } | {
                             /** @constant */
                             kind: "batch_code";
@@ -63192,6 +63274,8 @@ export interface components {
                             supplier?: string;
                             /** Format: int64 */
                             supplier_pk?: string;
+                            /** @constant */
+                            house_number?: true;
                         } | {
                             /** @constant */
                             kind: "batch_code";
@@ -63348,6 +63432,8 @@ export interface components {
                     supplier?: string;
                     /** Format: int64 */
                     supplier_pk?: string;
+                    /** @constant */
+                    house_number?: true;
                 } | {
                     /** @constant */
                     kind: "batch_code";
@@ -63392,6 +63478,8 @@ export interface components {
                             supplier?: string;
                             /** Format: int64 */
                             supplier_pk?: string;
+                            /** @constant */
+                            house_number?: true;
                         } | {
                             /** @constant */
                             kind: "batch_code";
@@ -63460,6 +63548,8 @@ export interface components {
                             supplier?: string;
                             /** Format: int64 */
                             supplier_pk?: string;
+                            /** @constant */
+                            house_number?: true;
                         } | {
                             /** @constant */
                             kind: "batch_code";

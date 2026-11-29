@@ -911,7 +911,7 @@ test('a repeat search that can’t read InvenTree leaves the open question unans
   assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
 })
 
-test('a decision stands for a new operator identity, recorded again so old work waits', async (t) => {
+test('a decision doesn’t carry to a new operator identity: it is decided afresh, and old work waits', async (t) => {
   const { fixture, reader } = await matchFixture(t)
   const { capture, part, a } = await operatorLots(fixture, null)
   await settleMatch(fixture, reader)
@@ -936,8 +936,10 @@ test('a decision stands for a new operator identity, recorded again so old work 
     })
   }
   await settleMatch(fixture, reader)
+  // The New Part decision was for the earlier identifiers; the new ones are decided afresh.
   const renewed = (await readMatch(fixture, capture.batch.id)).lots.find((l) => l.lot_id === a.id)!
-  assert.deepEqual(renewed.outcome?.basis, decided.outcome?.basis)
+  assert.deepEqual(decided.outcome?.basis, { kind: 'decision', decision: 'new_part' })
+  assert.deepEqual(renewed.outcome?.basis, { kind: 'clear' })
   assert.notEqual(renewed.outcome?.revision, decided.outcome?.revision)
   const gate = await transaction(fixture.runner.pool, (client) =>
     matchGate(client, a.id, 'research', research.match),
@@ -1314,8 +1316,8 @@ test('an operator lot moved to another draft by any path waits, then is searched
     (item) => item.lot_id === a.id,
   )!
   assert.deepEqual([waiting.state, waiting.waits], ['searching', ['research', 'images']])
-  // The sweep searches the new draft's identifiers; the stale attempt is replaced.
-  assert.deepEqual(await settleMatch(fixture, reader), ['renew'])
+  // The sweep searches the new draft's identifiers, decided afresh; the stale attempt is replaced.
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
   const after = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'research')!
   assert.notEqual(after.attemptId, before.attemptId)
   assert.equal(after.match?.binding?.part_subject_id, other.id)

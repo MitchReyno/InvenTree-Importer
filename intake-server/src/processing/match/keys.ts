@@ -3,6 +3,7 @@ import type {
   CaptureSnapshotDto,
   ExamineIdentityV1Dto,
   MatchKeyDto,
+  IdentifierKindDto,
   MatchNoteDto,
   ResearchIdentityV1Dto,
 } from '@invimport/contracts'
@@ -81,14 +82,24 @@ export function strongKey(key: MatchKeyDto) {
   switch (key.kind) {
     case 'mpn':
       return key.manufacturer !== undefined || key.manufacturer_pk !== undefined
+    case 'sku':
+      // A house or distributor number with no supplier can't find a Part alone.
+      return key.house_number !== true
     case 'type':
     case 'nsn':
     case 'ipn':
-    case 'sku':
       return true
     case 'batch_code':
       return false
   }
+}
+
+/**
+ * The keys a remote search reads InvenTree by: every strong key, and a house or distributor
+ * number alongside them, though alone it wouldn't make the lot searchable.
+ */
+export function searchedKeys(keys: readonly MatchKeyDto[]) {
+  return keys.filter((key) => strongKey(key) || (key.kind === 'sku' && key.house_number === true))
 }
 
 export function searchable(keys: readonly MatchKeyDto[]) {
@@ -157,14 +168,26 @@ function candidateKeys(
   return keys
 }
 
-/** A match note's key, for the kinds Match searches by. */
-function noteKey(note: MatchNoteDto, maker: string | undefined): MatchKeyDto[] {
-  const value = keyText(note.key?.value)
-  if (!note.key || !value || note.kind === 'negative') {
+/**
+ * The one map from an identifier kind to the key Match searches it by, for every source: Examine's
+ * match notes, Research's amendment aliases and match notes, alike. A part number, cross-reference
+ * or alternate marking is an MPN with the lot's maker; a label's SKU is strong; a house or
+ * distributor number is searched as a SKU but, with no supplier, can't find a Part alone; a maker
+ * or packaging code isn't searched.
+ */
+export function aliasKey(
+  kind: IdentifierKindDto,
+  text: string | undefined,
+  maker: string | undefined,
+): MatchKeyDto[] {
+  const value = keyText(text)
+  if (!value) {
     return []
   }
-  switch (note.key.kind) {
+  switch (kind) {
     case 'mpn':
+    case 'cross_reference':
+    case 'alternate_marking':
       return [{ kind: 'mpn', mpn: value, ...(maker ? { manufacturer: maker } : {}) }]
     case 'nsn':
       return /^[0-9]{4}-[0-9]{2}-[0-9]{3}-[0-9]{4}$/.test(value)
@@ -174,17 +197,23 @@ function noteKey(note: MatchNoteDto, maker: string | undefined): MatchKeyDto[] {
       return [{ kind: 'ipn', ipn: value }]
     case 'sku':
       return [{ kind: 'sku', sku: value }]
+    case 'house_number':
+    case 'distributor_code':
+      return [{ kind: 'sku', sku: value, house_number: true }]
     case 'batch_code':
       return [{ kind: 'batch_code', batch_code: value }]
-    // Aliases Match doesn't search by alone: a maker, house numbers, codes and cross-references.
     case 'manufacturer':
-    case 'house_number':
     case 'packaging_code':
-    case 'distributor_code':
-    case 'cross_reference':
-    case 'alternate_marking':
       return []
   }
+}
+
+/** A match note's key; a note saying a record is not this Part adds none. */
+function noteKey(note: MatchNoteDto, maker: string | undefined): MatchKeyDto[] {
+  if (!note.key || note.kind === 'negative') {
+    return []
+  }
+  return aliasKey(note.key.kind, note.key.value, maker)
 }
 
 /**
@@ -205,33 +234,14 @@ export function examineKeys(identity: ExamineIdentityV1Dto): MatchKeyDto[] {
   return distinctKeys(keys)
 }
 
-/** Match notes' keys, for the kinds Match searches by, with the lot's maker for an MPN. */
+/** Match notes' keys, by the one alias map, with the lot's maker for a part number. */
 export function noteKeys(notes: readonly MatchNoteDto[] | undefined, maker: string | undefined) {
   return (notes ?? []).flatMap((note) => noteKey(note, maker))
 }
 
 /**
- * Research's match notes' keys: as Examine's, and a cross-reference or alternate marking it
- * sourced is searched as a part number with the lot's maker.
- */
-export function researchNoteKeys(
-  notes: readonly MatchNoteDto[] | undefined,
-  maker: string | undefined,
-) {
-  return (notes ?? []).flatMap((note): MatchKeyDto[] => {
-    const value = keyText(note.key?.value)
-    const alias = note.key?.kind === 'cross_reference' || note.key?.kind === 'alternate_marking'
-    if (value && alias && note.kind !== 'negative') {
-      return [{ kind: 'mpn', mpn: value, ...(maker ? { manufacturer: maker } : {}) }]
-    }
-    return noteKey(note, maker)
-  })
-}
-
-/**
- * The keys a Research amendment adds: its MPN with its manufacturer (or the lot's maker), its
- * aliases of the kinds Match searches by, and its match notes' keys. Cross-references name other
- * parts, so they aren't searched as this one.
+ * The keys a Research amendment adds: its MPN with its manufacturer (or the lot's maker), and its
+ * aliases and match notes' keys by the one alias map.
  */
 export function amendmentKeys(
   amendment: ResearchIdentityV1Dto,
@@ -244,15 +254,9 @@ export function amendmentKeys(
     keys.push({ kind: 'mpn', mpn, ...(manufacturer ? { manufacturer } : {}) })
   }
   for (const alias of amendment.aliases ?? []) {
-    const value = keyText(alias.value)
-    // A house or distributor number Research sourced is a distributor's SKU, searched as one.
-    if (value && (alias.kind === 'house_number' || alias.kind === 'distributor_code')) {
-      keys.push({ kind: 'sku', sku: value })
-      continue
-    }
-    keys.push(...noteKey({ kind: 'alias', text: alias.value, key: alias }, manufacturer))
+    keys.push(...aliasKey(alias.kind, alias.value, manufacturer))
   }
-  keys.push(...researchNoteKeys(amendment.match_notes, manufacturer))
+  keys.push(...noteKeys(amendment.match_notes, manufacturer))
   return keys
 }
 

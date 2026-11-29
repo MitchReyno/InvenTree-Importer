@@ -21,7 +21,7 @@ import type {
 } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { identityProposals } from './identity.ts'
-import { companiesAgree, mpnKey, searchable, strongKey } from './keys.ts'
+import { companiesAgree, mpnKey, searchable, searchedKeys } from './keys.ts'
 import { competingLots, contributionApprovals } from './local-reads.ts'
 import { verdictOf, type MatchResult } from './outcome.ts'
 import type { MatchRequest } from './state.ts'
@@ -539,7 +539,7 @@ export function matchSearch(
     const deadline = Date.now() + budgetMs
     try {
       const hits = new Map<string, Hit>()
-      for (const key of request.keys.filter(strongKey)) {
+      for (const key of searchedKeys(request.keys)) {
         await searchKey(reader, key, hits, deadline)
       }
       const snapshot = await transaction(

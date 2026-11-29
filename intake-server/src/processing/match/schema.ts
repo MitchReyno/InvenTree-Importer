@@ -50,6 +50,7 @@ export const processingMatchSearches = pgTable(
     resultDigest: bytea('result_digest'),
     settledAt: timestamp('settled_at', { withTimezone: true, precision: 3 }),
     attempts: integer().notNull().default(0),
+    keysDigest: bytea('keys_digest'),
     retryAfter: timestamp('retry_after', { withTimezone: true, precision: 3 }),
   },
   (table) => [primaryKey({ columns: [table.lotId, table.generation] })],
@@ -66,6 +67,8 @@ export const processingMatchOutcomes = pgTable(
     targetPartPk: text('target_part_pk'),
     coveredBytes: bytea('covered_bytes').notNull(),
     questionId: uuid('question_id'),
+    identityRevision: bigint('identity_revision', { mode: 'bigint' }),
+    keysDigest: bytea('keys_digest'),
     recordedAt: timestamp('recorded_at', { withTimezone: true, precision: 3 })
       .notNull()
       .defaultNow(),

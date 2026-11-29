@@ -33,6 +33,8 @@ import {
   processingMatchSearches,
 } from './schema.ts'
 import {
+  requestKeysDigest,
+  outcomePinned,
   currentBinding,
   currentOutcome,
   decodeIdentity,
@@ -82,13 +84,15 @@ export async function standingOf(
   row: MatchRow,
   snapshot?: CaptureSnapshotDto,
 ): Promise<MatchStanding> {
-  const outcome = await currentOutcome(client, row)
+  // Only an outcome decided for this identity and key set stands; none is carried to another.
+  const inForce = await currentOutcome(client, row)
+  const outcome =
+    inForce && (await outcomePinned(client, row, inForce, row.searchGeneration))
+      ? inForce
+      : undefined
   const recorded = await latestOutcome(client, row.lotId)
   const question = await openQuestion(client, row)
   const content = question ? decodeQuestionContent(question) : undefined
-  const outcomeIdentity = outcome
-    ? await requestIdentity(client, row.lotId, outcome.generation)
-    : undefined
   return {
     identity: decodeIdentity(row),
     ...(outcome
@@ -101,7 +105,6 @@ export async function standingOf(
         }
       : {}),
     ...(recorded ? { recorded: { outcome: recorded } } : {}),
-    ...(outcomeIdentity ? { outcomeIdentity } : {}),
     ...(snapshot ? { captureTarget: captureTargetOf(snapshot, row.lotId) } : {}),
     ...(question && content
       ? {
@@ -200,6 +203,13 @@ export async function recordOutcome(
   const revision = row.outcomeRevision + 1n
   const outcome = outcomeRecord(row.lotId, revision, input.basis, input.modes)
   const bytes = Buffer.from(canonicalRecord(outcome))
+  // Pinned to the identity and key set it was decided for: the lot's now, and its request's.
+  const pin = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ identityRevision: processingMatches.identityRevision })
+      .from(processingMatches)
+      .where(eq(processingMatches.lotId, row.lotId)),
+  )
   await executeDatabaseQuery(
     queryDatabase(client)
       .insert(processingMatchOutcomes)
@@ -212,6 +222,8 @@ export async function recordOutcome(
         targetPartPk: input.targetPartPk ?? null,
         coveredBytes: Buffer.from(input.covered),
         questionId: input.questionId ?? null,
+        identityRevision: pin[0]?.identityRevision ?? row.identityRevision,
+        keysDigest: (await requestKeysDigest(client, row.lotId, input.generation)) ?? null,
       }),
   )
   return outcome
@@ -529,23 +541,16 @@ export async function settleInTransaction(
       )
       break
     }
-    case 'clear':
-    case 'renew': {
-      // A renewed outcome is the one in force again, under the lot's new identity, so work
-      // sealed for the old identity stops; a clear verdict runs both stages in full.
-      const renewed = step.kind === 'renew' ? (await currentOutcome(client, row))! : undefined
+    case 'clear': {
+      // A clear verdict runs both stages in full.
       const outcome = await recordOutcome(client, row, {
-        basis: renewed ? renewed.outcome.basis : { kind: 'clear' },
-        modes: renewed
-          ? { research: renewed.outcome.research, images: renewed.outcome.images }
-          : {
-              research: { stage: 'research', mode: 'full' },
-              images: { stage: 'images', mode: 'full' },
-            },
-        covered: renewed ? renewed.covered : covered,
+        basis: { kind: 'clear' },
+        modes: {
+          research: { stage: 'research', mode: 'full' },
+          images: { stage: 'images', mode: 'full' },
+        },
+        covered,
         generation,
-        ...(renewed?.targetPartPk ? { targetPartPk: renewed.targetPartPk } : {}),
-        ...(renewed?.questionId ? { questionId: renewed.questionId } : {}),
       })
       outcomeRevision = BigInt(outcome.revision)
       await closeQuestion(client, row, 'superseded')

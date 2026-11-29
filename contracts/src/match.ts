@@ -18,8 +18,9 @@ const label = Type.String({ minLength: 1, maxLength: 256 })
 const shown = Type.String({ minLength: 1, maxLength: 512 })
 
 /**
- * A key Match searches with. An MPN or type with a manufacturer, an NSN, an IPN or a SKU is
- * strong; an MPN alone is weak, and a batch code only narrows a candidate Part's stock.
+ * A key Match searches with. An MPN or type with a manufacturer, an NSN, an IPN or a label's SKU
+ * is strong; an MPN alone or a house number is weak, and a batch code only narrows a candidate
+ * Part's stock.
  */
 export const MatchKey = Type.Union([
   object({
@@ -40,6 +41,11 @@ export const MatchKey = Type.Union([
     sku: keyText,
     supplier: Type.Optional(keyText),
     supplier_pk: Type.Optional(PositivePk),
+    /**
+     * A house or distributor number: searched as a SKU alongside a strong key, but with no
+     * supplier it can't make a lot searchable alone.
+     */
+    house_number: Type.Optional(Type.Literal(true)),
   }),
   object({ kind: Type.Literal('batch_code'), batch_code: keyText }),
 ])

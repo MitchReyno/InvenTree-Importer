@@ -355,3 +355,61 @@ Each queued `/7` Research or Images attempt SHALL seal the lot's Capture binding
 - **GIVEN** a lot decided as add stock, with Images queued, in a batch at its job limit
 - **WHEN** the operator answers New Part, whose new Research job doesn't fit
 - **THEN** the decision is recorded, the Images attempt sealed under add stock neither starts nor holds a place ahead of other lots' sessions, and the operator can Start the stages once the batch has room.
+
+### Requirement: Outcomes are pinned to their identity
+
+Each Match outcome SHALL record the lot's identity revision and the digest of the key set it was decided for, the keys of the identity's core with match notes' keys left out. A lot stage's claim, resume, Start and replacement, the slot and wake scans, and answers SHALL treat an outcome as in force only while both match the lot's current identity revision and its latest settled search's key set; otherwise the lot SHALL wait for a fresh search.
+
+#### Scenario: Identity changed after a decision
+
+- **GIVEN** a lot decided as New Part, with Images queued
+- **WHEN** Examine publishes a new identity for the lot, and before its search settles the Images attempt is claimed
+- **THEN** Images waits, and starts only from the outcome the new identity's search records.
+
+#### Scenario: Match note added
+
+- **GIVEN** a cleared lot whose Research publishes a match note adding a key that finds nothing
+- **WHEN** Match's search with the note settles
+- **THEN** the lot keeps its identity revision and outcome, and the outputs published under it stay current.
+
+### Requirement: No outcome carries across identities
+
+Settlement SHALL decide a lot's outcome afresh whenever its identity core has changed since the outcome in force was decided, going through the whole decision table: identify, unresolved, a clear verdict or a candidates question. A decision SHALL carry forward only within the same identity revision.
+
+#### Scenario: New Part, then a new weak identity
+
+- **GIVEN** a lot decided as New Part
+- **WHEN** Examine publishes a new identity for it with no strong key
+- **THEN** Research starts in identify mode and Images waits, rather than both running in full under the earlier decision.
+
+#### Scenario: New operator identifiers
+
+- **GIVEN** an operator lot decided as add stock on its confirmed MPN
+- **WHEN** the operator confirms another MPN that finds the same Part
+- **THEN** Match asks again rather than recording the earlier decision for the new identifiers.
+
+### Requirement: One key derivation
+
+Every source of identifiers (Examine's match notes, Research's amendment aliases and match notes, and the operator's confirmed identifiers) SHALL map an identifier kind to Match's key by one rule, and admission of identity work and the search SHALL use the same key builder and the same bound. A house or distributor number SHALL be searched as a SKU alongside a strong key, but SHALL NOT make a lot searchable alone.
+
+#### Scenario: House number in a full-mode note
+
+- **GIVEN** a cleared lot whose InvenTree Part holds the supplier SKU TK-1N4148
+- **WHEN** Research publishes a full-mode match note naming TK-1N4148 as a house number
+- **THEN** Match searches with it, finds the Part and asks, and Images waits.
+
+#### Scenario: House number alone
+
+- **GIVEN** a reel whose label carries only the house number TK-1N4148
+- **WHEN** Examine publishes its identity with that number
+- **THEN** Research identifies the lot first, since the house number alone can't find a Part.
+
+### Requirement: Operator-confirmed identifiers stand
+
+A Research amendment SHALL NOT change an identifier the operator confirmed. An amendment whose MPN or manufacturer differs from the operator's, even a more specific MPN, SHALL open a conflict question instead of being merged.
+
+#### Scenario: More specific MPN on an operator lot
+
+- **GIVEN** an operator lot with the confirmed MPN 1N4148 and its manufacturer
+- **WHEN** Research's amendment names 1N4148W-7-F
+- **THEN** a conflict question opens and the merged identity keeps 1N4148.

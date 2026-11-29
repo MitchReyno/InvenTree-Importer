@@ -26,6 +26,16 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
                       WHERE o.lot_id=${processingMatches.lotId}
                         AND o.revision=${processingMatches.outcomeRevision}
                         AND convert_from(o.outcome_bytes,'UTF8')::jsonb #>> ARRAY[${processingJobs.stage}::text,'mode'] IN ('skipped','waiting'))`,
+          // The outcome in force wasn't decided for the lot's identity revision and key set now.
+          sql`EXISTS (SELECT 1 FROM public.processing_match_outcome o
+                      WHERE o.lot_id=${processingMatches.lotId}
+                        AND o.revision=${processingMatches.outcomeRevision}
+                        AND (o.identity_revision IS DISTINCT FROM ${processingMatches.identityRevision}
+                          OR o.keys_digest IS NULL
+                          OR o.keys_digest IS DISTINCT FROM (
+                            SELECT s.keys_digest FROM public.processing_match_search s
+                            WHERE s.lot_id=${processingMatches.lotId}
+                              AND s.generation=${processingMatches.settledGeneration})))`,
           // Research's amendment or match note waits for the writer loop.
           sql`EXISTS (SELECT 1 FROM public.processing_identity_work w
                       WHERE w.lot_id=${processingMatches.lotId}

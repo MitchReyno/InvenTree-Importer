@@ -866,3 +866,87 @@ test('an amendment published before Capture rebound the lot is superseded, not m
     'superseded',
   ])
 })
+
+test('a house number in a full-mode match note is searched, and a Part found by it holds Images', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, REEL)
+  const reader = await fakeReader(t, fixture)
+  await runSessionTurn(
+    batch.deps,
+    (await research(fixture, lot.id)).attemptId,
+    new AbortController().signal,
+  )
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+  // InvenTree then holds a Part under the distributor's number; Research names it in full mode.
+  const withSku = await fakeReader(t, fixture, {
+    parts: [{ pk: 4148, name: 'Switching diode', ipn: 'DIO-4148' }],
+    supplierParts: [{ pk: 41481, part: 4148, sku: 'TK-0001', supplier: 9, supplier_name: 'Tek' }],
+  })
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
+    result: { items: { seq: string }[] }
+  }
+  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  const noted = await propose(fixture, token, {
+    ...amendment(session.input, {}),
+    schema_version: 'research/1',
+    summary: 'The reel also carries the distributor number TK-0001.',
+    match_notes: [
+      {
+        kind: 'alias',
+        text: 'Distributor number',
+        key: { kind: 'house_number', value: 'TK-0001' },
+      },
+    ],
+  })
+  assert.equal(noted.ok, true, JSON.stringify(noted))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  assert.deepEqual(await settleMatch(fixture, withSku), ['question'])
+  assert.equal(openQuestion(await matchOf(fixture, batchId), lot.id)?.kind, 'candidates')
+  const images = (await stages(fixture, lot.id)).find((row) => row.stage === 'images')!
+  assert.equal(
+    await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
+    'queued',
+  )
+})
+
+test('after New Part, a new identity with nothing to search with is identified afresh', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, UNKNOWN)
+  const session = await research(fixture, lot.id)
+  await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  const answered = await fixture.http(
+    `/batches/${batchId}/match/questions/${question.id}/answers`,
+    {
+      expected_question_revision: question.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    },
+  )
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  assert.deepEqual((await lotMatch(fixture, batchId, lot.id)).outcome?.basis, {
+    kind: 'decision',
+    decision: 'new_part',
+  })
+  // Examine publishes the lot's identity again, still with no strong key.
+  const [identity] = await batch.identities(lot.id)
+  const value = await fixture.db.pool.query<{ value: Record<string, unknown> }>(
+    "SELECT convert_from(value_bytes,'UTF8')::jsonb AS value FROM processing_proposal WHERE id=$1",
+    [identity.id],
+  )
+  const lead = await running(fixture, batch.leadAttempt)
+  const republished = await propose(fixture, lead, value.rows[0].value)
+  assert.equal(republished.ok, true, JSON.stringify(republished))
+  assert.deepEqual(await settleMatch(fixture), ['identify'])
+  const after = await lotMatch(fixture, batchId, lot.id)
+  assert.equal(after.state, 'identifying')
+  const now = await stages(fixture, lot.id)
+  assert.equal(now.find((row) => row.stage === 'research')?.mode, 'identify')
+  // Images queued under New Part doesn't run under the new identity.
+  const images = now.find((row) => row.stage === 'images')
+  if (images) {
+    const claimed = await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal)
+    assert.ok(['queued', 'cancelled'].includes(String(claimed)), String(claimed))
+  }
+})

@@ -28,11 +28,12 @@ import {
   identityKeys,
   identityProposals,
   mergeIdentity,
+  searchKeysOf,
   withAmendment,
   withNote,
 } from './identity.ts'
 import { MAX_MATCH_KEYS } from '@invimport/contracts'
-import { operatorKeys, researchNoteKeys, searchable, strongKey } from './keys.ts'
+import { operatorKeys, noteKeys, searchable, strongKey } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.ts'
@@ -82,7 +83,7 @@ function workKind(proposal: RetainedSessionProposalDto) {
   }
   if (
     proposal.schema_version === 'research/1' &&
-    researchNoteKeys(proposal.match_notes, undefined).length
+    noteKeys(proposal.match_notes, undefined).length
   ) {
     return 'note' as const
   }
@@ -350,6 +351,7 @@ async function askWithoutSearch(
   input: {
     identity: MatchIdentityDto
     keys: readonly MatchKeyDto[]
+    coreKeys: readonly MatchKeyDto[]
     kind: MatchQuestionKindDto
     notes: MatchQuestionNoteDto[]
   },
@@ -359,6 +361,7 @@ async function askWithoutSearch(
     lotId: row.lotId,
     identity: input.identity,
     keys: input.keys,
+    coreKeys: input.coreKeys,
     reason: 'amendment_question',
   })
   const generation = BigInt(requested.generation)
@@ -467,12 +470,12 @@ async function applyAmendment(
   const kind = amendmentKind(before, amendment)
   const amended = withAmendment(identity, work.proposalId)
   const proposals = await identityProposals(client, amended)
-  const keys = identityKeys(proposals, operator)
+  const { keys, coreKeys } = await searchKeysOf(client, amended, operator)
   if (kind === 'replacing') {
     // Not merged: the identity stands until the operator decides.
     const asked = await askWithoutSearch(client, config, snapshot, row, {
       identity,
-      keys: identityKeys(await identityProposals(client, identity), operator),
+      ...(await searchKeysOf(client, identity, operator)),
       kind: 'conflict',
       notes: conflictNotes(before, amendment),
     })
@@ -483,6 +486,7 @@ async function applyAmendment(
     const asked = await askWithoutSearch(client, config, snapshot, row, {
       identity: amended,
       keys,
+      coreKeys,
       kind: 'unresolved',
       notes: amendmentNotes(amendment),
     })
@@ -493,6 +497,7 @@ async function applyAmendment(
     lotId: row.lotId,
     identity: amended,
     keys,
+    coreKeys,
     reason: 'amendment',
   })
   const label = identifiedLabel(mergeIdentity(proposals, baseId, operator))
@@ -687,9 +692,12 @@ async function applyNote(
     return { settlement: 'ignored', revision: row.identityRevision }
   }
   const noted = withNote(identity, work.proposalId)
-  const proposals = await identityProposals(client, noted)
-  const keys = identityKeys(proposals, operatorKeysOf(snapshot, row.lotId, identity))
-  const added = researchNoteKeys((value as ResearchV1Dto).match_notes, undefined)
+  const { keys, coreKeys } = await searchKeysOf(
+    client,
+    noted,
+    operatorKeysOf(snapshot, row.lotId, identity),
+  )
+  const added = noteKeys((value as ResearchV1Dto).match_notes, undefined)
   if (!added.length) {
     return { settlement: 'ignored', revision: row.identityRevision }
   }
@@ -698,6 +706,7 @@ async function applyNote(
     lotId: row.lotId,
     identity: noted,
     keys,
+    coreKeys,
     reason: 'note',
   })
   return { settlement: 'merged', revision: requested.identityRevision }

@@ -13,8 +13,9 @@ import {
 } from '#/processing/match/identity.ts'
 import {
   amendmentKeys,
+  noteKeys,
+  searchedKeys,
   companiesAgree,
-  researchNoteKeys,
   examineKeys,
   mpnKey,
   searchable,
@@ -78,7 +79,6 @@ function decided(decision: 'add_stock' | 'new_part', covered: string): MatchStan
   )
   return {
     identity: { kind: 'examine', proposal_id: PROPOSAL },
-    outcomeIdentity: { kind: 'examine', proposal_id: PROPOSAL },
     outcome: { outcome, covered, targetPartPk: decision === 'add_stock' ? '144' : null },
   }
 }
@@ -281,18 +281,18 @@ test('a lost target stays asked about, weak operator keys ask, and a new identit
   const cleared: MatchStanding = {
     identity: operator,
     outcome: { outcome: clearOutcome, covered: coveredOf(result()), targetPartPk: null },
-    outcomeIdentity: { kind: 'operator', revision: '1' },
   }
   const weak = result({ searched: 'local_only', keys: [{ kind: 'mpn', mpn: '1N4148' }] })
   assert.deepEqual(nextStep(weak, cleared), { kind: 'question', questionKind: 'unresolved' })
-  assert.deepEqual(nextStep(result(), cleared), { kind: 'renew' })
-  assert.deepEqual(
-    nextStep(found, { ...decided('add_stock', coveredOf(found)), identity: operator }),
-    {
-      kind: 'renew',
-    },
-  )
-  assert.deepEqual(nextStep(result(), { ...cleared, outcomeIdentity: operator }), { kind: 'keep' })
+  // The outcome stands for the identity it was decided for.
+  assert.deepEqual(nextStep(result(), cleared), { kind: 'keep' })
+  // Under a new identity no outcome carries over: it is decided afresh, a decision included.
+  const renewed: MatchStanding = { identity: operator, recorded: { outcome: clearOutcome } }
+  assert.deepEqual(nextStep(result(), renewed), { kind: 'clear' })
+  assert.deepEqual(nextStep(found, { identity: operator, recorded: { outcome: added } }), {
+    kind: 'question',
+    questionKind: 'candidates',
+  })
 })
 
 test('what a Part lacks is part of what a decision covers', () => {
@@ -337,7 +337,6 @@ function identifying(identity: MatchStanding['identity']): MatchStanding {
   const outcome = outcomeRecord(LOT, 1n, { kind: 'identify' }, IDENTIFY_MODES)
   return {
     identity,
-    outcomeIdentity: { kind: 'examine', proposal_id: PROPOSAL },
     outcome: { outcome, covered: coveredOf(result()), targetPartPk: null },
   }
 }
@@ -374,7 +373,7 @@ test('identify mode: a weak-key lot is identified, then cleared, asked about or 
   )
   // A cross-reference Research sourced is searched as a part number with the lot's maker.
   assert.deepEqual(
-    researchNoteKeys(
+    noteKeys(
       [{ kind: 'alias', text: 'Equivalent', key: { kind: 'cross_reference', value: '1N914' } }],
       'Diodes',
     ),
@@ -467,11 +466,36 @@ test('amendments refine, replace or leave unresolved, and the label names the id
     manufacturer: 'Diodes Inc.',
     aliases: [{ value: 'TK-1N4148', kind: 'house_number', sources: [] }],
   })
-  // The house number is searched as a distributor's SKU.
+  // The house number is searched as a distributor's SKU, but can't make a lot searchable alone.
   assert.deepEqual(amendmentKeys(reel, undefined), [
     { kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' },
-    { kind: 'sku', sku: 'TK-1N4148' },
+    { kind: 'sku', sku: 'TK-1N4148', house_number: true },
   ])
+  assert.equal(strongKey({ kind: 'sku', sku: 'TK-1N4148', house_number: true }), false)
+  assert.deepEqual(
+    searchedKeys([
+      { kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' },
+      { kind: 'sku', sku: 'TK-1N4148', house_number: true },
+      { kind: 'batch_code', batch_code: '2241' },
+    ]).length,
+    2,
+  )
+  // One map for every source: a full-mode note's house number is the same key as an amendment's.
+  assert.deepEqual(
+    noteKeys(
+      [{ kind: 'alias', text: 'House number', key: { kind: 'house_number', value: 'TK-1N4148' } }],
+      undefined,
+    ),
+    [{ kind: 'sku', sku: 'TK-1N4148', house_number: true }],
+  )
+  // An operator's confirmed MPN or maker is never overwritten, even by a more specific one.
+  const confirmed = [
+    { field: 'mpn' as const, value: '1N4148', stage: 'operator' as const },
+    { field: 'manufacturer' as const, value: 'Diodes Inc.', stage: 'operator' as const },
+  ]
+  assert.equal(amendmentKind(confirmed, amendment({ mpn: '1N4148W-7-F' })), 'replacing')
+  assert.equal(amendmentKind(confirmed, amendment({ mpn: '1n4148' })), 'refinement')
+  assert.equal(amendmentKind(confirmed, amendment({ manufacturer: 'Vishay' })), 'replacing')
   // Examine read the MPN without its maker; an amendment naming only the maker makes it strong.
   const base: ExamineIdentityV1Dto = {
     schema_version: 'examine-identity/1',

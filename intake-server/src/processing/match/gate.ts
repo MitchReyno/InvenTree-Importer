@@ -12,6 +12,7 @@ import {
   currentBinding,
   currentOutcome,
   decodeIdentity,
+  outcomePinned,
   readMatch,
   sameBinding,
   searchPending,
@@ -87,6 +88,11 @@ export async function matchGate(
   const outcome = await currentOutcome(client, row)
   if (!outcome) {
     return { allowed: false, reason: 'held' }
+  }
+  // The outcome must have been decided for the lot's identity and key set now; one decided for
+  // another waits for the fresh search that identity's change requested.
+  if (!(await outcomePinned(client, row, outcome))) {
+    return { allowed: false, reason: 'outcome_changed' }
   }
   if (outcome.outcome[stage].mode === 'skipped') {
     return { allowed: false, reason: 'skipped' }

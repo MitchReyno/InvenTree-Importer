@@ -187216,6 +187216,10 @@
                                         "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                         "format": "int64",
                                         "type": "string"
+                                      },
+                                      "house_number": {
+                                        "const": true,
+                                        "type": "boolean"
                                       }
                                     }
                                   },
@@ -187470,6 +187474,10 @@
                                                       "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                       "format": "int64",
                                                       "type": "string"
+                                                    },
+                                                    "house_number": {
+                                                      "const": true,
+                                                      "type": "boolean"
                                                     }
                                                   }
                                                 },
@@ -187833,6 +187841,10 @@
                                                       "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                       "format": "int64",
                                                       "type": "string"
+                                                    },
+                                                    "house_number": {
+                                                      "const": true,
+                                                      "type": "boolean"
                                                     }
                                                   }
                                                 },
@@ -222864,6 +222876,10 @@
                                             "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                             "format": "int64",
                                             "type": "string"
+                                          },
+                                          "house_number": {
+                                            "const": true,
+                                            "type": "boolean"
                                           }
                                         }
                                       },
@@ -223118,6 +223134,10 @@
                                                           "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                           "format": "int64",
                                                           "type": "string"
+                                                        },
+                                                        "house_number": {
+                                                          "const": true,
+                                                          "type": "boolean"
                                                         }
                                                       }
                                                     },
@@ -223481,6 +223501,10 @@
                                                           "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                           "format": "int64",
                                                           "type": "string"
+                                                        },
+                                                        "house_number": {
+                                                          "const": true,
+                                                          "type": "boolean"
                                                         }
                                                       }
                                                     },
@@ -240486,6 +240510,10 @@
                                     "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                     "format": "int64",
                                     "type": "string"
+                                  },
+                                  "house_number": {
+                                    "const": true,
+                                    "type": "boolean"
                                   }
                                 }
                               },
@@ -240740,6 +240768,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -241103,6 +241135,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -252262,6 +252298,10 @@
                                           "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                           "format": "int64",
                                           "type": "string"
+                                        },
+                                        "house_number": {
+                                          "const": true,
+                                          "type": "boolean"
                                         }
                                       }
                                     },
@@ -252516,6 +252556,10 @@
                                                         "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                         "format": "int64",
                                                         "type": "string"
+                                                      },
+                                                      "house_number": {
+                                                        "const": true,
+                                                        "type": "boolean"
                                                       }
                                                     }
                                                   },
@@ -252879,6 +252923,10 @@
                                                         "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                         "format": "int64",
                                                         "type": "string"
+                                                      },
+                                                      "house_number": {
+                                                        "const": true,
+                                                        "type": "boolean"
                                                       }
                                                     }
                                                   },
@@ -263911,6 +263959,10 @@
                                     "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                     "format": "int64",
                                     "type": "string"
+                                  },
+                                  "house_number": {
+                                    "const": true,
+                                    "type": "boolean"
                                   }
                                 }
                               },
@@ -264165,6 +264217,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -264528,6 +264584,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -275682,6 +275742,10 @@
                                     "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                     "format": "int64",
                                     "type": "string"
+                                  },
+                                  "house_number": {
+                                    "const": true,
+                                    "type": "boolean"
                                   }
                                 }
                               },
@@ -275936,6 +276000,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -276299,6 +276367,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -288103,6 +288175,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -288357,6 +288433,10 @@
                                                                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                                 "format": "int64",
                                                                 "type": "string"
+                                                              },
+                                                              "house_number": {
+                                                                "const": true,
+                                                                "type": "boolean"
                                                               }
                                                             }
                                                           },
@@ -288720,6 +288800,10 @@
                                                                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                                 "format": "int64",
                                                                 "type": "string"
+                                                              },
+                                                              "house_number": {
+                                                                "const": true,
+                                                                "type": "boolean"
                                                               }
                                                             }
                                                           },
@@ -300418,6 +300502,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -300672,6 +300760,10 @@
                                                                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                                 "format": "int64",
                                                                 "type": "string"
+                                                              },
+                                                              "house_number": {
+                                                                "const": true,
+                                                                "type": "boolean"
                                                               }
                                                             }
                                                           },
@@ -301035,6 +301127,10 @@
                                                                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                                 "format": "int64",
                                                                 "type": "string"
+                                                              },
+                                                              "house_number": {
+                                                                "const": true,
+                                                                "type": "boolean"
                                                               }
                                                             }
                                                           },
@@ -314245,6 +314341,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -314499,6 +314599,10 @@
                                                                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                                 "format": "int64",
                                                                 "type": "string"
+                                                              },
+                                                              "house_number": {
+                                                                "const": true,
+                                                                "type": "boolean"
                                                               }
                                                             }
                                                           },
@@ -314862,6 +314966,10 @@
                                                                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                                 "format": "int64",
                                                                 "type": "string"
+                                                              },
+                                                              "house_number": {
+                                                                "const": true,
+                                                                "type": "boolean"
                                                               }
                                                             }
                                                           },
@@ -326604,6 +326712,10 @@
                                                   "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                   "format": "int64",
                                                   "type": "string"
+                                                },
+                                                "house_number": {
+                                                  "const": true,
+                                                  "type": "boolean"
                                                 }
                                               }
                                             },
@@ -326858,6 +326970,10 @@
                                                                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                                 "format": "int64",
                                                                 "type": "string"
+                                                              },
+                                                              "house_number": {
+                                                                "const": true,
+                                                                "type": "boolean"
                                                               }
                                                             }
                                                           },
@@ -327221,6 +327337,10 @@
                                                                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                                                 "format": "int64",
                                                                 "type": "string"
+                                                              },
+                                                              "house_number": {
+                                                                "const": true,
+                                                                "type": "boolean"
                                                               }
                                                             }
                                                           },
@@ -330056,6 +330176,10 @@
                 "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                 "format": "int64",
                 "type": "string"
+              },
+              "house_number": {
+                "const": true,
+                "type": "boolean"
               }
             }
           },
@@ -330360,6 +330484,10 @@
                               "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                               "format": "int64",
                               "type": "string"
+                            },
+                            "house_number": {
+                              "const": true,
+                              "type": "boolean"
                             }
                           }
                         },
@@ -330723,6 +330851,10 @@
                               "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                               "format": "int64",
                               "type": "string"
+                            },
+                            "house_number": {
+                              "const": true,
+                              "type": "boolean"
                             }
                           }
                         },
@@ -331176,6 +331308,10 @@
                       "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                       "format": "int64",
                       "type": "string"
+                    },
+                    "house_number": {
+                      "const": true,
+                      "type": "boolean"
                     }
                   }
                 },
@@ -331430,6 +331566,10 @@
                                     "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                     "format": "int64",
                                     "type": "string"
+                                  },
+                                  "house_number": {
+                                    "const": true,
+                                    "type": "boolean"
                                   }
                                 }
                               },
@@ -331793,6 +331933,10 @@
                                     "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                     "format": "int64",
                                     "type": "string"
+                                  },
+                                  "house_number": {
+                                    "const": true,
+                                    "type": "boolean"
                                   }
                                 }
                               },
@@ -332599,6 +332743,10 @@
                       "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                       "format": "int64",
                       "type": "string"
+                    },
+                    "house_number": {
+                      "const": true,
+                      "type": "boolean"
                     }
                   }
                 },
@@ -332830,6 +332978,10 @@
                                     "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                     "format": "int64",
                                     "type": "string"
+                                  },
+                                  "house_number": {
+                                    "const": true,
+                                    "type": "boolean"
                                   }
                                 }
                               },
@@ -333193,6 +333345,10 @@
                                     "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                     "format": "int64",
                                     "type": "string"
+                                  },
+                                  "house_number": {
+                                    "const": true,
+                                    "type": "boolean"
                                   }
                                 }
                               },
@@ -333850,6 +334006,10 @@
                             "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                             "format": "int64",
                             "type": "string"
+                          },
+                          "house_number": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         }
                       },
@@ -334104,6 +334264,10 @@
                                           "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                           "format": "int64",
                                           "type": "string"
+                                        },
+                                        "house_number": {
+                                          "const": true,
+                                          "type": "boolean"
                                         }
                                       }
                                     },
@@ -334467,6 +334631,10 @@
                                           "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                           "format": "int64",
                                           "type": "string"
+                                        },
+                                        "house_number": {
+                                          "const": true,
+                                          "type": "boolean"
                                         }
                                       }
                                     },
@@ -335277,6 +335445,10 @@
                             "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                             "format": "int64",
                             "type": "string"
+                          },
+                          "house_number": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         }
                       },
@@ -335508,6 +335680,10 @@
                                           "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                           "format": "int64",
                                           "type": "string"
+                                        },
+                                        "house_number": {
+                                          "const": true,
+                                          "type": "boolean"
                                         }
                                       }
                                     },
@@ -335871,6 +336047,10 @@
                                           "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
                                           "format": "int64",
                                           "type": "string"
+                                        },
+                                        "house_number": {
+                                          "const": true,
+                                          "type": "boolean"
                                         }
                                       }
                                     },

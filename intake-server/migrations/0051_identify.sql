@@ -11,6 +11,16 @@ ALTER TABLE processing_match ADD CONSTRAINT processing_match_state_check
 ALTER TABLE processing_match
   ADD COLUMN identity_revision bigint NOT NULL DEFAULT 1 CHECK (identity_revision >= 1);
 
+-- Outcome pinning: each search request records a digest of the keys its identity core gives
+-- (its match notes' keys left out), and each outcome the identity revision and key digest it was
+-- decided for. An outcome is in force only while both are the lot's; otherwise the lot waits for
+-- a fresh search. Outcomes recorded before this migration have neither, so they are never in force.
+ALTER TABLE processing_match_search
+  ADD COLUMN keys_digest bytea CHECK (keys_digest IS NULL OR octet_length(keys_digest) = 32);
+ALTER TABLE processing_match_outcome
+  ADD COLUMN identity_revision bigint CHECK (identity_revision IS NULL OR identity_revision >= 1),
+  ADD COLUMN keys_digest bytea CHECK (keys_digest IS NULL OR octet_length(keys_digest) = 32);
+
 -- An amendment that names a different part asks the operator rather than replacing the identity.
 -- An amendment's question keeps the Capture binding it was asked under; another binding makes it
 -- unanswerable and lets a search replace it.

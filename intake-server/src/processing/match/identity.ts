@@ -18,7 +18,7 @@ import {
   examineKeys,
   keyText,
   mpnKey,
-  researchNoteKeys,
+  noteKeys,
 } from './keys.ts'
 
 /** Most merged fields a Match read carries, as its contract bounds them. */
@@ -117,7 +117,7 @@ export function identityKeys(
     keys.push(...amendmentKeys(amendment.value, maker))
   }
   for (const note of proposals.notes) {
-    keys.push(...researchNoteKeys(note.value.match_notes, maker))
+    keys.push(...noteKeys(note.value.match_notes, maker))
   }
   // The merged part number with the merged maker, as when Examine read the MPN and Research only
   // added who makes it.
@@ -126,6 +126,22 @@ export function identityKeys(
     keys.push({ kind: 'mpn', mpn, manufacturer: maker })
   }
   return distinctKeys(keys, bound)
+}
+
+/**
+ * An identity's search keys, and the keys its core gives with its match notes left out, which an
+ * outcome is pinned to: one builder for every search request.
+ */
+export async function searchKeysOf(
+  client: PoolClient,
+  identity: MatchIdentityDto,
+  operatorKeys: readonly MatchKeyDto[] = [],
+) {
+  const proposals = await identityProposals(client, identity)
+  return {
+    keys: identityKeys(proposals, operatorKeys),
+    coreKeys: identityKeys({ ...proposals, notes: [] }, operatorKeys),
+  }
 }
 
 /** The keys of an identity read from the database, with an operator lot's keys given. */
@@ -244,6 +260,9 @@ export function amendmentKind(
   if (amendment.resolution === 'unresolved') {
     return 'unresolved'
   }
+  if (overridesOperator(before, amendment)) {
+    return 'replacing'
+  }
   const mpn = keyText(amendment.mpn)
   const known = before.filter((field) => field.field === 'mpn').map((field) => field.value)
   if (mpn && known.length && !known.some((value) => refines(mpn, value))) {
@@ -262,6 +281,31 @@ export function amendmentKind(
     return 'replacing'
   }
   return 'refinement'
+}
+
+/**
+ * Whether an amendment would change a value the operator confirmed: a part number other than
+ * theirs (even a more specific one), or another maker. Those are asked about, never merged.
+ */
+function overridesOperator(
+  before: readonly MergedIdentityFieldDto[],
+  amendment: ResearchIdentityV1Dto,
+) {
+  const confirmed = (field: MergedIdentityFieldDto['field']) =>
+    before
+      .filter((item) => item.stage === 'operator' && item.field === field)
+      .map((item) => item.value)
+
+  const mpn = keyText(amendment.mpn)
+  const mpns = confirmed('mpn')
+  if (mpn && mpns.length && !mpns.some((value) => mpnKey(value) === mpnKey(mpn))) {
+    return true
+  }
+  const manufacturer = keyText(amendment.manufacturer)
+  const makers = confirmed('manufacturer')
+  return Boolean(
+    manufacturer && makers.length && !makers.some((maker) => companiesAgree(manufacturer, maker)),
+  )
 }
 
 /** The fields an amendment adds or changes, as a revision names them. */

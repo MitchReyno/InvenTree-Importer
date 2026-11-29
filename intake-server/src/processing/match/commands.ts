@@ -16,7 +16,7 @@ import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.ts'
-import { keysOfIdentity } from './identity.ts'
+import { keysOfIdentity, searchKeysOf } from './identity.ts'
 import { questionAmendmentCurrent } from './modes.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
@@ -100,7 +100,7 @@ async function identityNow(
     const keys = await operatorKeysNow(client, snapshot, lot, row)
     const next = await operatorIdentity(client, row, keys)
     // The amendments merged into an unchanged operator identity add their keys.
-    return { ...next, keys: await keysOfIdentity(client, next.identity, keys) }
+    return { ...next, ...(await searchKeysOf(client, next.identity, keys)) }
   }
   const [stable] = await stableIdentityOf(client, snapshot.id, lotId)
   if (!stable) {
@@ -112,7 +112,7 @@ async function identityNow(
     known?.kind === 'examine' && known.proposal_id === stable
       ? known
       : { kind: 'examine', proposal_id: stable }
-  return { identity, keys: await keysOfIdentity(client, identity), changed: true }
+  return { identity, ...(await searchKeysOf(client, identity)), changed: true }
 }
 
 /**
@@ -189,6 +189,7 @@ export async function checkMatches(
           lotId,
           identity: now.identity,
           keys: now.keys,
+          coreKeys: now.coreKeys,
           reason: 'check_again',
         })
         lots.push({ lot_id: lotId, generation: requested.generation })
@@ -333,6 +334,7 @@ export async function requestDriftedSearches(
           lotId,
           identity: now.identity,
           keys: now.keys,
+          coreKeys: now.coreKeys,
           reason: 'operator',
         })
         searched.push(lotId)
@@ -383,7 +385,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
           batchId: after.id,
           lotId: lot.id,
           identity: next.identity,
-          keys: await keysOfIdentity(client, next.identity, keys),
+          ...(await searchKeysOf(client, next.identity, keys)),
           reason: 'operator',
         })
       }
