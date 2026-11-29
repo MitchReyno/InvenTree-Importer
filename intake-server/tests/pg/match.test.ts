@@ -1649,3 +1649,56 @@ test('sealed /7 work for a lot Match has never seen waits for Check again', asyn
   )
   assert.equal(unsealed.allowed, true)
 })
+
+test('a worker never starts /7 work queued before Match, and the wake sweep passes over it', async (t) => {
+  const batch = await formedBatch(t, { stageInputs: true })
+  const { fixture, deps } = batch
+  // A batch with no lead: its lot was never searched, and its Research was queued without Match.
+  const capture = await fixture.seedCapture()
+  const lot = capture.packetA
+  const sealed = { outcome: null, mode: { stage: 'research' as const, mode: 'full' as const } }
+  const attempt = await requeueLot(fixture, capture.batch.id, lot.id, 'research', sealed, [])
+  assert.equal(await runSessionTurn(deps, attempt, new AbortController().signal), 'queued')
+  const held = await fixture.db.pool.query<{ state: string; turn_count: string }>(
+    'SELECT a.state, s.turn_count::text FROM processing_attempt a JOIN agent_session s ON s.attempt_id=a.id WHERE a.id=$1',
+    [attempt],
+  )
+  assert.deepEqual(held.rows[0], { state: 'queued', turn_count: '0' })
+  // Without its `match` field the gate refuses it by its version alone.
+  const unsealed = await transaction(fixture.runner.pool, (client) =>
+    matchGate(client, lot.id, 'research', undefined, 'bench-intake-input/7'),
+  )
+  assert.deepEqual(unsealed, { allowed: false, reason: 'held' })
+  const enqueued: string[] = []
+  const scheduler = {
+    getWorkflow: async (workflowId: string) =>
+      workflowId.startsWith('resume:') ? undefined : { status: 'SUCCESS' },
+    enqueue: async (options: { workflowID: string }) => {
+      enqueued.push(options.workflowID)
+    },
+  }
+  await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
+  assert.equal(
+    enqueued.some((workflowId) => workflowId.includes(attempt)),
+    false,
+  )
+})
+
+test('checking a whole batch skips a lot with nothing to search with, and one lot asked alone refuses', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const { capture, a } = await operatorLots(fixture, MPN)
+  await settleMatch(fixture, reader)
+  // A lot id with nothing to search with is skipped when the whole batch is checked.
+  const several = await fixture.http(`/batches/${capture.batch.id}/match/checks`, {
+    lot_ids: [a.id, randomUUID()],
+  })
+  assert.equal(several.status, 202, JSON.stringify(several.value))
+  assert.deepEqual(
+    (several.value as { lots: { lot_id: string }[] }).lots.map((lot) => lot.lot_id),
+    [a.id],
+  )
+  const alone = await fixture.http(`/batches/${capture.batch.id}/match/checks`, {
+    lot_ids: [randomUUID()],
+  })
+  assert.equal((alone.value as { code: string }).code, 'match_not_searchable')
+})

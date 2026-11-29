@@ -260,7 +260,8 @@ async function jobEligibility(
   if (
     lotStage &&
     (match?.outcome
-      ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match)).allowed
+      ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match, inputVersion))
+          .allowed
       : inputVersion === 'bench-intake-input/7')
   ) {
     return refused('match_waiting')

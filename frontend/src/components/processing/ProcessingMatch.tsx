@@ -128,7 +128,8 @@ export function ProcessingMatch({
     label: lot.label,
     match: match?.lots.find((item) => item.lot_id === lot.id),
   }))
-  const searched = rows.flatMap((row) => (row.match ? [row.lotId] : []))
+  // Check again covers every live lot, those Match hasn't searched yet included.
+  const checkable = rows.map((row) => row.lotId)
   const summary = matchSummary(rows.flatMap((row) => (row.match ? [row.match] : [])))
   const batchQuestions = batchAddStockQuestions(match?.questions ?? []).filter(
     (question) => !answeredHere.has(question.id),
@@ -298,10 +299,10 @@ export function ProcessingMatch({
           <Button
             size="sm"
             busy={busy?.kind === 'check'}
-            disabled={searched.length === 0}
+            disabled={checkable.length === 0}
             disabledReason={revisionlessReason}
             reasonDisplay="quiet"
-            onClick={() => checkAgain(searched)}
+            onClick={() => checkAgain(checkable)}
           >
             Check InvenTree again
           </Button>

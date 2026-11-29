@@ -76,13 +76,14 @@ export function MatchTable({
         runs: { value: runs, content: <Muted>{runs || '—'}</Muted> },
         action: {
           value: '',
-          content: match && (
+          content: (
             <MatchRowAction
               batchId={batchId}
+              lotId={lotId}
               label={label}
               match={match}
               unavailableReason={unavailableReason}
-              busy={busyLot === match.lot_id}
+              busy={busyLot === lotId}
               searchAgain={searchAgain}
               decideAgain={decideAgain}
             />

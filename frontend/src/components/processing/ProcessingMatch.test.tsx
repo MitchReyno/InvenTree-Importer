@@ -547,6 +547,23 @@ describe('Processing › Match', () => {
     expect(card.queryByText(/more$/)).toBeNull()
   })
 
+  test('a lot Match has never searched can be searched from its row', async () => {
+    const user = userEvent.setup()
+    const client = clientFor(midway())
+    mount(client)
+
+    const row = await screen.findByRole('row', { name: /Bench bag of spares/ })
+    expect(within(row).getByText('Not searched yet')).toBeInTheDocument()
+    const search = within(row).getByRole('button', { name: 'Search: Bench bag of spares' })
+    await whenAvailable(search)
+    await user.click(search)
+    expect(client.checkMatches).toHaveBeenCalledWith(
+      batchId,
+      { lot_ids: [unsearched] },
+      expect.any(String),
+    )
+  })
+
   test('a lot with two exact candidates is left out of adding stock to each', async () => {
     const read = midway()
     const second = id(202)
@@ -585,7 +602,7 @@ describe('Processing › Match', () => {
     await waitFor(() =>
       expect(client.checkMatches).toHaveBeenCalledWith(
         batchId,
-        { lot_ids: [resistor, capacitor, crystal, reel, tube] },
+        { lot_ids: [resistor, capacitor, crystal, reel, tube, unsearched] },
         expect.any(String),
       ),
     )

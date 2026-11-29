@@ -115,7 +115,10 @@ async function identityNow(
   return { identity, keys: await examineIdentityKeys(client, stable), changed: true }
 }
 
-/** Check InvenTree again: a new search for each lot, from its current identity. */
+/**
+ * Check InvenTree again: a new search for each lot, from its current identity, including a lot
+ * Match has never searched. A batch check skips lots with nothing to search with yet.
+ */
 export async function checkMatches(
   pool: Pool,
   config: ProcessingConfig,
@@ -131,9 +134,15 @@ export async function checkMatches(
         fail('unsupported_processing_profile', 422)
       }
       const lots: { lot_id: string; generation: string }[] = []
+      const several = body.lot_ids.length > 1
       for (const lotId of [...body.lot_ids].sort()) {
         const row = await lockMatch(client, lotId)
         const now = await identityNow(client, capture.snapshot, lotId, row)
+        // Checking a whole batch skips a lot with nothing to search with yet (Examine's next
+        // identity, or a lot never searched with no identifiers); one lot asked alone refuses.
+        if (several && (!now || (!row && !now.keys.length))) {
+          continue
+        }
         if (!now) {
           fail('match_not_searchable', 409)
         }
@@ -145,6 +154,9 @@ export async function checkMatches(
           reason: 'check_again',
         })
         lots.push({ lot_id: lotId, generation: requested.generation })
+      }
+      if (!lots.length) {
+        fail('match_not_searchable', 409)
       }
       await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
       return { batch_id: batchId, lots }

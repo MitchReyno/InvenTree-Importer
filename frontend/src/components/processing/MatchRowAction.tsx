@@ -2,9 +2,13 @@ import type { MatchLotDto } from '@invimport/contracts'
 import { Button } from '#/components/ui'
 import { batchHref } from '#/navigation/batch-route'
 
-/** A row's one action: answer its open question, search again, or decide again. */
+/**
+ * A row's one action: answer its open question, search again, decide again, or search a lot
+ * Match hasn't searched yet.
+ */
 export function MatchRowAction({
   batchId,
+  lotId,
   label,
   match,
   unavailableReason,
@@ -13,13 +17,29 @@ export function MatchRowAction({
   decideAgain,
 }: {
   batchId: string
+  lotId: string
   label: string
-  match: MatchLotDto
+  match?: MatchLotDto
   unavailableReason?: string
   busy: boolean
   searchAgain: (lotId: string) => void
   decideAgain: (lotId: string) => void
 }) {
+  if (!match) {
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Search: ${label}`}
+        busy={busy}
+        disabledReason={unavailableReason}
+        reasonDisplay="quiet"
+        onClick={() => searchAgain(lotId)}
+      >
+        Search
+      </Button>
+    )
+  }
   if (match.state === 'question' && match.question_id) {
     return (
       <Button

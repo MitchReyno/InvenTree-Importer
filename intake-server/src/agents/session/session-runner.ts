@@ -952,6 +952,7 @@ export async function runSessionTurn(
             manifest.subject_id,
             manifest.stage,
             'match' in manifest ? manifest.match : undefined,
+            manifest.schema_version,
           )
         ).allowed
       ) {
