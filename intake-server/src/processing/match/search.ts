@@ -1,5 +1,4 @@
 import type { Pool } from 'pg'
-import { strictJson } from '@invimport/contracts/json'
 import type {
   CaptureSnapshotDto,
   MatchCandidateDto,
@@ -21,6 +20,7 @@ import type {
   MatchRecordResult,
 } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { identityProposals } from './identity.ts'
 import { companiesAgree, mpnKey, searchable, strongKey } from './keys.ts'
 import { competingLots, contributionApprovals } from './local-reads.ts'
 import { verdictOf, type MatchResult } from './outcome.ts'
@@ -451,23 +451,20 @@ function batchSupplierPk(snapshot: CaptureSnapshotDto) {
   return supplier?.mode === 'set' ? supplier.value.pk : undefined
 }
 
-/** Match notes of the Examine identity searched, quoted in the question. */
+/** Match notes of the identity searched (Examine's, then Research's), quoted in the question. */
 async function identityNotes(pool: Pool, request: MatchRequest): Promise<MatchQuestionNoteDto[]> {
-  if (request.identity.kind !== 'examine') {
-    return []
+  const proposals = await transaction(pool, (client) => identityProposals(client, request.identity))
+  const notes: MatchQuestionNoteDto[] = (proposals.base?.match_notes ?? []).map((note) => ({
+    stage: 'examine',
+    kind: note.kind,
+    text: note.text,
+  }))
+  for (const research of [...proposals.amendments, ...proposals.notes]) {
+    for (const note of research.value.match_notes ?? []) {
+      notes.push({ stage: 'research', kind: note.kind, text: note.text })
+    }
   }
-  const found = await pool.query<{ value_bytes: Buffer }>(
-    'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
-    [request.identity.proposal_id],
-  )
-  const value = found.rows[0]
-    ? (strictJson(found.rows[0].value_bytes.toString('utf8')) as {
-        match_notes?: { kind: 'alias' | 'relation' | 'negative'; text: string }[]
-      })
-    : undefined
-  return (value?.match_notes ?? [])
-    .slice(0, 32)
-    .map((note) => ({ stage: 'examine', kind: note.kind, text: note.text }))
+  return notes.slice(0, 32)
 }
 
 /** The hit's status as the operator may see it: the run and its stock only when readable. */

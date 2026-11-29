@@ -1,6 +1,12 @@
 import type { PoolClient } from 'pg'
 import type { MatchBindingDto, SealedMatchDto } from '@invimport/contracts'
 import type { MatchStage } from '#/processing/match-outcome.ts'
+import {
+  bindingContinues,
+  currentMatchItemPending,
+  effectiveMatch,
+  identityWorkPending,
+} from './modes.ts'
 import { currentBinding, currentOutcome, readMatch, sameBinding, searchPending } from './state.ts'
 
 /** Why Match holds a lot's stage, or that it allows it. */
@@ -28,10 +34,16 @@ export async function matchGate(
   client: PoolClient,
   lotId: string,
   stage: MatchStage,
-  sealed?: SealedMatchDto,
+  sealedMatch?: SealedMatchDto,
   /** The attempt's input version, when the gate checks queued or retained work. */
   inputVersion?: string,
+  /**
+   * The attempt and lineage, when the gate checks work that may have run: its mode is the one it
+   * last acknowledged, and a `match` item waiting to be delivered can end its wait.
+   */
+  work?: { attemptId: string; lineageId: string },
 ): Promise<MatchGate> {
+  const sealed = work ? await effectiveMatch(client, work.attemptId, sealedMatch) : sealedMatch
   const row = await readMatch(client, lotId)
   // `/7` work sealed without a Match outcome (queued before Match, with or without its `match`
   // field) never starts as it is: Check again searches the lot and queues it afresh.
@@ -49,6 +61,10 @@ export async function matchGate(
   if (row.waits.includes(stage) || row.state === 'question' || row.state === 'held') {
     return { allowed: false, reason: 'held' }
   }
+  // Research's amendment or match note waits for the writer loop, and its search after that.
+  if (await identityWorkPending(client, lotId)) {
+    return { allowed: false, reason: 'searching' }
+  }
   const binding = await currentBinding(client, lotId)
   if (!sameBinding(binding, row.binding)) {
     return { allowed: false, reason: 'binding_changed' }
@@ -60,10 +76,29 @@ export async function matchGate(
   if (outcome.outcome[stage].mode === 'skipped') {
     return { allowed: false, reason: 'skipped' }
   }
-  if (sealed && sealed.outcome?.revision !== outcome.outcome.revision) {
-    return { allowed: false, reason: 'outcome_changed' }
+  if (outcome.outcome[stage].mode === 'waiting') {
+    return { allowed: false, reason: 'held' }
   }
-  if (sealed && !sameBinding(sealed.binding, binding)) {
+  // Work under an earlier outcome waits, unless its `match` item for this one is still to be
+  // delivered: the resume gives it, and the mode applies when the session acknowledges it.
+  const behind =
+    sealed !== undefined &&
+    (sealed.outcome?.revision !== outcome.outcome.revision || !sameBinding(sealed.binding, binding))
+  if (!behind) {
+    return { allowed: true, outcome, binding }
+  }
+  const delivering = work && (await currentMatchItemPending(client, work.lineageId, lotId))
+  if (!delivering) {
+    return {
+      allowed: false,
+      reason:
+        sealed.outcome?.revision !== outcome.outcome.revision
+          ? 'outcome_changed'
+          : 'binding_changed',
+    }
+  }
+  // The item's mode applies under a binding Match's own decision may have given the lot.
+  if (!bindingContinues(sealed.binding, binding)) {
     return { allowed: false, reason: 'binding_changed' }
   }
   return { allowed: true, outcome, binding }

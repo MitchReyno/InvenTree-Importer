@@ -37467,13 +37467,26 @@ export interface components {
                             /** @constant */
                             kind: "examine";
                             proposal_id: string;
+                            amendments?: string[];
+                            notes?: string[];
                         } | {
                             /** @constant */
                             kind: "operator";
                             /** Format: int64 */
                             revision: string;
+                            amendments?: string[];
+                            notes?: string[];
                         };
-                        state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                        /** Format: int64 */
+                        identity_revision?: string;
+                        merged?: {
+                            field: "mpn" | "manufacturer" | "alias";
+                            value: string;
+                            kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                            stage: "examine" | "research" | "operator";
+                            proposal_id?: string;
+                        }[];
+                        state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                         /** Format: int64 */
                         generation: string;
                         settled_generation: string | "0";
@@ -37683,6 +37696,28 @@ export interface components {
                                 stage: "images";
                                 /** @constant */
                                 mode: "skipped";
+                            };
+                        } | {
+                            /** @constant */
+                            schema_version: "bench-intake-match-outcome/1";
+                            lot_id: string;
+                            /** Format: int64 */
+                            revision: string;
+                            basis: {
+                                /** @constant */
+                                kind: "identify";
+                            };
+                            research: {
+                                /** @constant */
+                                stage: "research";
+                                /** @constant */
+                                mode: "identify";
+                            };
+                            images: {
+                                /** @constant */
+                                stage: "images";
+                                /** @constant */
+                                mode: "waiting";
                             };
                         };
                         target?: {
@@ -41178,6 +41213,47 @@ export interface components {
                 lot_id: string;
                 from: string | null;
                 to: string | null;
+                /** Format: int64 */
+                generation?: string;
+                /** Format: int64 */
+                identity_revision?: string;
+                mode?: {
+                    /** @constant */
+                    stage: "research";
+                    /** @constant */
+                    mode: "identify";
+                } | {
+                    /** @constant */
+                    stage: "research";
+                    /** @constant */
+                    mode: "full";
+                } | {
+                    /** @constant */
+                    stage: "research";
+                    /** @constant */
+                    mode: "gaps";
+                    fields: ("datasheet" | "parameters")[];
+                } | {
+                    /** @constant */
+                    stage: "images";
+                    /** @constant */
+                    mode: "full";
+                } | {
+                    /** @constant */
+                    stage: "images";
+                    /** @constant */
+                    mode: "stock";
+                    part_image: boolean;
+                };
+            } | {
+                /** @constant */
+                kind: "identity";
+                lot_id: string;
+                /** Format: int64 */
+                from: string;
+                /** Format: int64 */
+                to: string;
+                fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
             })[];
             source: {
                 /** @constant */
@@ -41349,6 +41425,47 @@ export interface components {
             lot_id: string;
             from: string | null;
             to: string | null;
+            /** Format: int64 */
+            generation?: string;
+            /** Format: int64 */
+            identity_revision?: string;
+            mode?: {
+                /** @constant */
+                stage: "research";
+                /** @constant */
+                mode: "identify";
+            } | {
+                /** @constant */
+                stage: "research";
+                /** @constant */
+                mode: "full";
+            } | {
+                /** @constant */
+                stage: "research";
+                /** @constant */
+                mode: "gaps";
+                fields: ("datasheet" | "parameters")[];
+            } | {
+                /** @constant */
+                stage: "images";
+                /** @constant */
+                mode: "full";
+            } | {
+                /** @constant */
+                stage: "images";
+                /** @constant */
+                mode: "stock";
+                part_image: boolean;
+            };
+        } | {
+            /** @constant */
+            kind: "identity";
+            lot_id: string;
+            /** Format: int64 */
+            from: string;
+            /** Format: int64 */
+            to: string;
+            fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
         };
         SessionToolError: "capability_refused" | "tool_not_allowed" | "validation_failed" | "status_rate_limited" | "source_not_delivered" | "stale" | "inbox_item_unknown" | "session_not_running" | "capacity_reached" | "tool_failed" | "media_evidence_removed" | "preview_not_ready" | "preview_busy" | "outcome_uncertain" | "brief_revision_unavailable" | "tool_unavailable";
         SessionToolResult: {
@@ -41604,6 +41721,47 @@ export interface components {
                         lot_id: string;
                         from: string | null;
                         to: string | null;
+                        /** Format: int64 */
+                        generation?: string;
+                        /** Format: int64 */
+                        identity_revision?: string;
+                        mode?: {
+                            /** @constant */
+                            stage: "research";
+                            /** @constant */
+                            mode: "identify";
+                        } | {
+                            /** @constant */
+                            stage: "research";
+                            /** @constant */
+                            mode: "full";
+                        } | {
+                            /** @constant */
+                            stage: "research";
+                            /** @constant */
+                            mode: "gaps";
+                            fields: ("datasheet" | "parameters")[];
+                        } | {
+                            /** @constant */
+                            stage: "images";
+                            /** @constant */
+                            mode: "full";
+                        } | {
+                            /** @constant */
+                            stage: "images";
+                            /** @constant */
+                            mode: "stock";
+                            part_image: boolean;
+                        };
+                    } | {
+                        /** @constant */
+                        kind: "identity";
+                        lot_id: string;
+                        /** Format: int64 */
+                        from: string;
+                        /** Format: int64 */
+                        to: string;
+                        fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
                     })[];
                     source: {
                         /** @constant */
@@ -43486,13 +43644,26 @@ export interface components {
                             /** @constant */
                             kind: "examine";
                             proposal_id: string;
+                            amendments?: string[];
+                            notes?: string[];
                         } | {
                             /** @constant */
                             kind: "operator";
                             /** Format: int64 */
                             revision: string;
+                            amendments?: string[];
+                            notes?: string[];
                         };
-                        state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                        /** Format: int64 */
+                        identity_revision?: string;
+                        merged?: {
+                            field: "mpn" | "manufacturer" | "alias";
+                            value: string;
+                            kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                            stage: "examine" | "research" | "operator";
+                            proposal_id?: string;
+                        }[];
+                        state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                         /** Format: int64 */
                         generation: string;
                         settled_generation: string | "0";
@@ -43702,6 +43873,28 @@ export interface components {
                                 stage: "images";
                                 /** @constant */
                                 mode: "skipped";
+                            };
+                        } | {
+                            /** @constant */
+                            schema_version: "bench-intake-match-outcome/1";
+                            lot_id: string;
+                            /** Format: int64 */
+                            revision: string;
+                            basis: {
+                                /** @constant */
+                                kind: "identify";
+                            };
+                            research: {
+                                /** @constant */
+                                stage: "research";
+                                /** @constant */
+                                mode: "identify";
+                            };
+                            images: {
+                                /** @constant */
+                                stage: "images";
+                                /** @constant */
+                                mode: "waiting";
                             };
                         };
                         target?: {
@@ -44260,6 +44453,47 @@ export interface components {
                     lot_id: string;
                     from: string | null;
                     to: string | null;
+                    /** Format: int64 */
+                    generation?: string;
+                    /** Format: int64 */
+                    identity_revision?: string;
+                    mode?: {
+                        /** @constant */
+                        stage: "research";
+                        /** @constant */
+                        mode: "identify";
+                    } | {
+                        /** @constant */
+                        stage: "research";
+                        /** @constant */
+                        mode: "full";
+                    } | {
+                        /** @constant */
+                        stage: "research";
+                        /** @constant */
+                        mode: "gaps";
+                        fields: ("datasheet" | "parameters")[];
+                    } | {
+                        /** @constant */
+                        stage: "images";
+                        /** @constant */
+                        mode: "full";
+                    } | {
+                        /** @constant */
+                        stage: "images";
+                        /** @constant */
+                        mode: "stock";
+                        part_image: boolean;
+                    };
+                } | {
+                    /** @constant */
+                    kind: "identity";
+                    lot_id: string;
+                    /** Format: int64 */
+                    from: string;
+                    /** Format: int64 */
+                    to: string;
+                    fields: ("mpn" | "manufacturer" | "aliases" | "cross_references" | "resolution")[];
                 })[];
                 source: {
                     /** @constant */
@@ -46316,13 +46550,26 @@ export interface components {
                         /** @constant */
                         kind: "examine";
                         proposal_id: string;
+                        amendments?: string[];
+                        notes?: string[];
                     } | {
                         /** @constant */
                         kind: "operator";
                         /** Format: int64 */
                         revision: string;
+                        amendments?: string[];
+                        notes?: string[];
                     };
-                    state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                    /** Format: int64 */
+                    identity_revision?: string;
+                    merged?: {
+                        field: "mpn" | "manufacturer" | "alias";
+                        value: string;
+                        kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                        stage: "examine" | "research" | "operator";
+                        proposal_id?: string;
+                    }[];
+                    state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                     /** Format: int64 */
                     generation: string;
                     settled_generation: string | "0";
@@ -46532,6 +46779,28 @@ export interface components {
                             stage: "images";
                             /** @constant */
                             mode: "skipped";
+                        };
+                    } | {
+                        /** @constant */
+                        schema_version: "bench-intake-match-outcome/1";
+                        lot_id: string;
+                        /** Format: int64 */
+                        revision: string;
+                        basis: {
+                            /** @constant */
+                            kind: "identify";
+                        };
+                        research: {
+                            /** @constant */
+                            stage: "research";
+                            /** @constant */
+                            mode: "identify";
+                        };
+                        images: {
+                            /** @constant */
+                            stage: "images";
+                            /** @constant */
+                            mode: "waiting";
                         };
                     };
                     target?: {
@@ -48325,13 +48594,26 @@ export interface components {
                             /** @constant */
                             kind: "examine";
                             proposal_id: string;
+                            amendments?: string[];
+                            notes?: string[];
                         } | {
                             /** @constant */
                             kind: "operator";
                             /** Format: int64 */
                             revision: string;
+                            amendments?: string[];
+                            notes?: string[];
                         };
-                        state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                        /** Format: int64 */
+                        identity_revision?: string;
+                        merged?: {
+                            field: "mpn" | "manufacturer" | "alias";
+                            value: string;
+                            kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                            stage: "examine" | "research" | "operator";
+                            proposal_id?: string;
+                        }[];
+                        state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                         /** Format: int64 */
                         generation: string;
                         settled_generation: string | "0";
@@ -48541,6 +48823,28 @@ export interface components {
                                 stage: "images";
                                 /** @constant */
                                 mode: "skipped";
+                            };
+                        } | {
+                            /** @constant */
+                            schema_version: "bench-intake-match-outcome/1";
+                            lot_id: string;
+                            /** Format: int64 */
+                            revision: string;
+                            basis: {
+                                /** @constant */
+                                kind: "identify";
+                            };
+                            research: {
+                                /** @constant */
+                                stage: "research";
+                                /** @constant */
+                                mode: "identify";
+                            };
+                            images: {
+                                /** @constant */
+                                stage: "images";
+                                /** @constant */
+                                mode: "waiting";
                             };
                         };
                         target?: {
@@ -50323,13 +50627,26 @@ export interface components {
                         /** @constant */
                         kind: "examine";
                         proposal_id: string;
+                        amendments?: string[];
+                        notes?: string[];
                     } | {
                         /** @constant */
                         kind: "operator";
                         /** Format: int64 */
                         revision: string;
+                        amendments?: string[];
+                        notes?: string[];
                     };
-                    state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                    /** Format: int64 */
+                    identity_revision?: string;
+                    merged?: {
+                        field: "mpn" | "manufacturer" | "alias";
+                        value: string;
+                        kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                        stage: "examine" | "research" | "operator";
+                        proposal_id?: string;
+                    }[];
+                    state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                     /** Format: int64 */
                     generation: string;
                     settled_generation: string | "0";
@@ -50539,6 +50856,28 @@ export interface components {
                             stage: "images";
                             /** @constant */
                             mode: "skipped";
+                        };
+                    } | {
+                        /** @constant */
+                        schema_version: "bench-intake-match-outcome/1";
+                        lot_id: string;
+                        /** Format: int64 */
+                        revision: string;
+                        basis: {
+                            /** @constant */
+                            kind: "identify";
+                        };
+                        research: {
+                            /** @constant */
+                            stage: "research";
+                            /** @constant */
+                            mode: "identify";
+                        };
+                        images: {
+                            /** @constant */
+                            stage: "images";
+                            /** @constant */
+                            mode: "waiting";
                         };
                     };
                     target?: {
@@ -52329,13 +52668,26 @@ export interface components {
                         /** @constant */
                         kind: "examine";
                         proposal_id: string;
+                        amendments?: string[];
+                        notes?: string[];
                     } | {
                         /** @constant */
                         kind: "operator";
                         /** Format: int64 */
                         revision: string;
+                        amendments?: string[];
+                        notes?: string[];
                     };
-                    state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                    /** Format: int64 */
+                    identity_revision?: string;
+                    merged?: {
+                        field: "mpn" | "manufacturer" | "alias";
+                        value: string;
+                        kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                        stage: "examine" | "research" | "operator";
+                        proposal_id?: string;
+                    }[];
+                    state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                     /** Format: int64 */
                     generation: string;
                     settled_generation: string | "0";
@@ -52545,6 +52897,28 @@ export interface components {
                             stage: "images";
                             /** @constant */
                             mode: "skipped";
+                        };
+                    } | {
+                        /** @constant */
+                        schema_version: "bench-intake-match-outcome/1";
+                        lot_id: string;
+                        /** Format: int64 */
+                        revision: string;
+                        basis: {
+                            /** @constant */
+                            kind: "identify";
+                        };
+                        research: {
+                            /** @constant */
+                            stage: "research";
+                            /** @constant */
+                            mode: "identify";
+                        };
+                        images: {
+                            /** @constant */
+                            stage: "images";
+                            /** @constant */
+                            mode: "waiting";
                         };
                     };
                     target?: {
@@ -54471,13 +54845,26 @@ export interface components {
                                 /** @constant */
                                 kind: "examine";
                                 proposal_id: string;
+                                amendments?: string[];
+                                notes?: string[];
                             } | {
                                 /** @constant */
                                 kind: "operator";
                                 /** Format: int64 */
                                 revision: string;
+                                amendments?: string[];
+                                notes?: string[];
                             };
-                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                            /** Format: int64 */
+                            identity_revision?: string;
+                            merged?: {
+                                field: "mpn" | "manufacturer" | "alias";
+                                value: string;
+                                kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                stage: "examine" | "research" | "operator";
+                                proposal_id?: string;
+                            }[];
+                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                             /** Format: int64 */
                             generation: string;
                             settled_generation: string | "0";
@@ -54687,6 +55074,28 @@ export interface components {
                                     stage: "images";
                                     /** @constant */
                                     mode: "skipped";
+                                };
+                            } | {
+                                /** @constant */
+                                schema_version: "bench-intake-match-outcome/1";
+                                lot_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                                basis: {
+                                    /** @constant */
+                                    kind: "identify";
+                                };
+                                research: {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "identify";
+                                };
+                                images: {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "waiting";
                                 };
                             };
                             target?: {
@@ -56595,13 +57004,26 @@ export interface components {
                                 /** @constant */
                                 kind: "examine";
                                 proposal_id: string;
+                                amendments?: string[];
+                                notes?: string[];
                             } | {
                                 /** @constant */
                                 kind: "operator";
                                 /** Format: int64 */
                                 revision: string;
+                                amendments?: string[];
+                                notes?: string[];
                             };
-                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                            /** Format: int64 */
+                            identity_revision?: string;
+                            merged?: {
+                                field: "mpn" | "manufacturer" | "alias";
+                                value: string;
+                                kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                stage: "examine" | "research" | "operator";
+                                proposal_id?: string;
+                            }[];
+                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                             /** Format: int64 */
                             generation: string;
                             settled_generation: string | "0";
@@ -56811,6 +57233,28 @@ export interface components {
                                     stage: "images";
                                     /** @constant */
                                     mode: "skipped";
+                                };
+                            } | {
+                                /** @constant */
+                                schema_version: "bench-intake-match-outcome/1";
+                                lot_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                                basis: {
+                                    /** @constant */
+                                    kind: "identify";
+                                };
+                                research: {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "identify";
+                                };
+                                images: {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "waiting";
                                 };
                             };
                             target?: {
@@ -57099,6 +57543,9 @@ export interface components {
                         /** @constant */
                         kind: "decision";
                         decision: "new_part" | "fill_gaps" | "add_stock" | "already_imported";
+                    } | {
+                        /** @constant */
+                        kind: "identify";
                     };
                 } | null;
                 mode: {
@@ -57135,6 +57582,8 @@ export interface components {
                     operator: boolean;
                     draft: string | null;
                 };
+                /** Format: int64 */
+                identity_revision?: string;
             };
         } | {
             /** @constant */
@@ -59030,13 +59479,26 @@ export interface components {
                                 /** @constant */
                                 kind: "examine";
                                 proposal_id: string;
+                                amendments?: string[];
+                                notes?: string[];
                             } | {
                                 /** @constant */
                                 kind: "operator";
                                 /** Format: int64 */
                                 revision: string;
+                                amendments?: string[];
+                                notes?: string[];
                             };
-                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                            /** Format: int64 */
+                            identity_revision?: string;
+                            merged?: {
+                                field: "mpn" | "manufacturer" | "alias";
+                                value: string;
+                                kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                stage: "examine" | "research" | "operator";
+                                proposal_id?: string;
+                            }[];
+                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                             /** Format: int64 */
                             generation: string;
                             settled_generation: string | "0";
@@ -59246,6 +59708,28 @@ export interface components {
                                     stage: "images";
                                     /** @constant */
                                     mode: "skipped";
+                                };
+                            } | {
+                                /** @constant */
+                                schema_version: "bench-intake-match-outcome/1";
+                                lot_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                                basis: {
+                                    /** @constant */
+                                    kind: "identify";
+                                };
+                                research: {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "identify";
+                                };
+                                images: {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "waiting";
                                 };
                             };
                             target?: {
@@ -61160,13 +61644,26 @@ export interface components {
                                 /** @constant */
                                 kind: "examine";
                                 proposal_id: string;
+                                amendments?: string[];
+                                notes?: string[];
                             } | {
                                 /** @constant */
                                 kind: "operator";
                                 /** Format: int64 */
                                 revision: string;
+                                amendments?: string[];
+                                notes?: string[];
                             };
-                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                            /** Format: int64 */
+                            identity_revision?: string;
+                            merged?: {
+                                field: "mpn" | "manufacturer" | "alias";
+                                value: string;
+                                kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                                stage: "examine" | "research" | "operator";
+                                proposal_id?: string;
+                            }[];
+                            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                             /** Format: int64 */
                             generation: string;
                             settled_generation: string | "0";
@@ -61376,6 +61873,28 @@ export interface components {
                                     stage: "images";
                                     /** @constant */
                                     mode: "skipped";
+                                };
+                            } | {
+                                /** @constant */
+                                schema_version: "bench-intake-match-outcome/1";
+                                lot_id: string;
+                                /** Format: int64 */
+                                revision: string;
+                                basis: {
+                                    /** @constant */
+                                    kind: "identify";
+                                };
+                                research: {
+                                    /** @constant */
+                                    stage: "research";
+                                    /** @constant */
+                                    mode: "identify";
+                                };
+                                images: {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "waiting";
                                 };
                             };
                             target?: {
@@ -61664,6 +62183,9 @@ export interface components {
                         /** @constant */
                         kind: "decision";
                         decision: "new_part" | "fill_gaps" | "add_stock" | "already_imported";
+                    } | {
+                        /** @constant */
+                        kind: "identify";
                     };
                 } | null;
                 mode: {
@@ -61700,6 +62222,8 @@ export interface components {
                     operator: boolean;
                     draft: string | null;
                 };
+                /** Format: int64 */
+                identity_revision?: string;
             };
         };
         StageMode: {
@@ -61778,6 +62302,28 @@ export interface components {
                 /** @constant */
                 mode: "skipped";
             };
+        } | {
+            /** @constant */
+            schema_version: "bench-intake-match-outcome/1";
+            lot_id: string;
+            /** Format: int64 */
+            revision: string;
+            basis: {
+                /** @constant */
+                kind: "identify";
+            };
+            research: {
+                /** @constant */
+                stage: "research";
+                /** @constant */
+                mode: "identify";
+            };
+            images: {
+                /** @constant */
+                stage: "images";
+                /** @constant */
+                mode: "waiting";
+            };
         };
         MatchBinding: {
             part_subject_id: string | null;
@@ -61796,6 +62342,9 @@ export interface components {
                     /** @constant */
                     kind: "decision";
                     decision: "new_part" | "fill_gaps" | "add_stock" | "already_imported";
+                } | {
+                    /** @constant */
+                    kind: "identify";
                 };
             } | null;
             mode: {
@@ -61832,6 +62381,8 @@ export interface components {
                 operator: boolean;
                 draft: string | null;
             };
+            /** Format: int64 */
+            identity_revision?: string;
         };
         MatchKey: {
             /** @constant */
@@ -61869,11 +62420,15 @@ export interface components {
             /** @constant */
             kind: "examine";
             proposal_id: string;
+            amendments?: string[];
+            notes?: string[];
         } | {
             /** @constant */
             kind: "operator";
             /** Format: int64 */
             revision: string;
+            amendments?: string[];
+            notes?: string[];
         };
         MatchCandidate: {
             /** @constant */
@@ -61996,13 +62551,26 @@ export interface components {
                 /** @constant */
                 kind: "examine";
                 proposal_id: string;
+                amendments?: string[];
+                notes?: string[];
             } | {
                 /** @constant */
                 kind: "operator";
                 /** Format: int64 */
                 revision: string;
+                amendments?: string[];
+                notes?: string[];
             };
-            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+            /** Format: int64 */
+            identity_revision?: string;
+            merged?: {
+                field: "mpn" | "manufacturer" | "alias";
+                value: string;
+                kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                stage: "examine" | "research" | "operator";
+                proposal_id?: string;
+            }[];
+            state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
             /** Format: int64 */
             generation: string;
             settled_generation: string | "0";
@@ -62213,6 +62781,28 @@ export interface components {
                     /** @constant */
                     mode: "skipped";
                 };
+            } | {
+                /** @constant */
+                schema_version: "bench-intake-match-outcome/1";
+                lot_id: string;
+                /** Format: int64 */
+                revision: string;
+                basis: {
+                    /** @constant */
+                    kind: "identify";
+                };
+                research: {
+                    /** @constant */
+                    stage: "research";
+                    /** @constant */
+                    mode: "identify";
+                };
+                images: {
+                    /** @constant */
+                    stage: "images";
+                    /** @constant */
+                    mode: "waiting";
+                };
             };
             target?: {
                 /** Format: int64 */
@@ -62230,7 +62820,7 @@ export interface components {
             /** Format: int64 */
             revision: string;
             state: "open" | "answered" | "superseded";
-            kind: "candidates" | "contribution" | "unresolved" | "target_lost";
+            kind: "candidates" | "contribution" | "unresolved" | "target_lost" | "conflict";
             title: string;
             reason: string;
             steps: {
@@ -62438,13 +63028,26 @@ export interface components {
                     /** @constant */
                     kind: "examine";
                     proposal_id: string;
+                    amendments?: string[];
+                    notes?: string[];
                 } | {
                     /** @constant */
                     kind: "operator";
                     /** Format: int64 */
                     revision: string;
+                    amendments?: string[];
+                    notes?: string[];
                 };
-                state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held";
+                /** Format: int64 */
+                identity_revision?: string;
+                merged?: {
+                    field: "mpn" | "manufacturer" | "alias";
+                    value: string;
+                    kind?: "mpn" | "manufacturer" | "nsn" | "ipn" | "sku" | "batch_code" | "house_number" | "packaging_code" | "distributor_code" | "cross_reference" | "alternate_marking";
+                    stage: "examine" | "research" | "operator";
+                    proposal_id?: string;
+                }[];
+                state: "searching" | "unavailable" | "clear" | "question" | "decided" | "held" | "identifying";
                 /** Format: int64 */
                 generation: string;
                 settled_generation: string | "0";
@@ -62655,6 +63258,28 @@ export interface components {
                         /** @constant */
                         mode: "skipped";
                     };
+                } | {
+                    /** @constant */
+                    schema_version: "bench-intake-match-outcome/1";
+                    lot_id: string;
+                    /** Format: int64 */
+                    revision: string;
+                    basis: {
+                        /** @constant */
+                        kind: "identify";
+                    };
+                    research: {
+                        /** @constant */
+                        stage: "research";
+                        /** @constant */
+                        mode: "identify";
+                    };
+                    images: {
+                        /** @constant */
+                        stage: "images";
+                        /** @constant */
+                        mode: "waiting";
+                    };
                 };
                 target?: {
                     /** Format: int64 */
@@ -62672,7 +63297,7 @@ export interface components {
                 /** Format: int64 */
                 revision: string;
                 state: "open" | "answered" | "superseded";
-                kind: "candidates" | "contribution" | "unresolved" | "target_lost";
+                kind: "candidates" | "contribution" | "unresolved" | "target_lost" | "conflict";
                 title: string;
                 reason: string;
                 steps: {

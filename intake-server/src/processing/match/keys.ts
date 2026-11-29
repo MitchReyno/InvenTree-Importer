@@ -1,5 +1,11 @@
 import { MAX_MATCH_KEYS } from '@invimport/contracts'
-import type { CaptureSnapshotDto, ExamineIdentityV1Dto, MatchKeyDto } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  ExamineIdentityV1Dto,
+  MatchKeyDto,
+  MatchNoteDto,
+  ResearchIdentityV1Dto,
+} from '@invimport/contracts'
 
 /** A lot's identity carries at most this many keys into a search. */
 /** The longest identity text Examine or a draft can give, so no key is dropped as too long. */
@@ -38,8 +44,8 @@ const COMPANY_SUFFIXES = new Set([
   'group',
 ])
 
-/** A company name as Match compares it: case-folded words without legal or trade suffixes. */
-export function companyKey(name: string) {
+/** A company name's case-folded words, without trailing legal or trade suffixes. */
+export function companyWords(name: string) {
   const words = name
     .normalize('NFKC')
     .toLowerCase()
@@ -48,7 +54,12 @@ export function companyKey(name: string) {
   while (words.length > 1 && COMPANY_SUFFIXES.has(words[words.length - 1])) {
     words.pop()
   }
-  return words.join('')
+  return words
+}
+
+/** A company name as Match compares it: case-folded words without legal or trade suffixes. */
+export function companyKey(name: string) {
+  return companyWords(name).join('')
 }
 
 /** Two company names agree when their keys are equal or one starts the other (three or more). */
@@ -85,7 +96,7 @@ export function searchable(keys: readonly MatchKeyDto[]) {
 }
 
 /** Trimmed text a key can carry, or nothing when it is blank or too long to search with. */
-function keyText(value: string | undefined) {
+export function keyText(value: string | undefined) {
   const trimmed = value?.trim().replace(/\s+/g, ' ')
   if (!trimmed || [...trimmed].length > KEY_MAX_CHARACTERS || /[\x00-\x1f\x7f]/.test(trimmed)) {
     return undefined
@@ -145,10 +156,7 @@ function candidateKeys(
 }
 
 /** A match note's key, for the kinds Match searches by. */
-function noteKey(
-  note: NonNullable<ExamineIdentityV1Dto['match_notes']>[number],
-  maker: string | undefined,
-): MatchKeyDto[] {
+function noteKey(note: MatchNoteDto, maker: string | undefined): MatchKeyDto[] {
   const value = keyText(note.key?.value)
   if (!note.key || !value || note.kind === 'negative') {
     return []
@@ -193,6 +201,33 @@ export function examineKeys(identity: ExamineIdentityV1Dto): MatchKeyDto[] {
     keys.push(...noteKey(note, maker))
   }
   return distinctKeys(keys)
+}
+
+/** Match notes' keys, for the kinds Match searches by, with the lot's maker for an MPN. */
+export function noteKeys(notes: readonly MatchNoteDto[] | undefined, maker: string | undefined) {
+  return (notes ?? []).flatMap((note) => noteKey(note, maker))
+}
+
+/**
+ * The keys a Research amendment adds: its MPN with its manufacturer (or the lot's maker), its
+ * aliases of the kinds Match searches by, and its match notes' keys. Cross-references name other
+ * parts, so they aren't searched as this one.
+ */
+export function amendmentKeys(
+  amendment: ResearchIdentityV1Dto,
+  maker: string | undefined,
+): MatchKeyDto[] {
+  const manufacturer = keyText(amendment.manufacturer) ?? maker
+  const keys: MatchKeyDto[] = []
+  const mpn = keyText(amendment.mpn)
+  if (mpn) {
+    keys.push({ kind: 'mpn', mpn, ...(manufacturer ? { manufacturer } : {}) })
+  }
+  for (const alias of amendment.aliases ?? []) {
+    keys.push(...noteKey({ kind: 'alias', text: alias.value, key: alias }, manufacturer))
+  }
+  keys.push(...noteKeys(amendment.match_notes, manufacturer))
+  return keys
 }
 
 type Lot = CaptureSnapshotDto['lots'][number]

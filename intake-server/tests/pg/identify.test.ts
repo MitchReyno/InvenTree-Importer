@@ -1,0 +1,713 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test, type TestContext } from 'node:test'
+import type {
+  BatchMatchDto,
+  CaptureSnapshotDto,
+  MatchQuestionDto,
+  ProcessingInputV7Dto,
+} from '@invimport/contracts'
+import { inventoryTransport } from '#/inventory/transport.ts'
+import { matchReader } from '#/inventory/match-reads.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
+import { sessionTools } from '#/agents/tools/handlers.ts'
+import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
+import { evidenceNotes } from '#/capture/context-input.ts'
+import { sha256 } from '#/db/authority.ts'
+import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
+import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
+import { running } from '../support/stage-sessions.ts'
+
+/** A reel the label names only by the distributor's house number, which the note resolves. */
+const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
+/** A reel with nothing on it that names the part. */
+const UNKNOWN = 'Reel TK-0000'
+
+/** An InvenTree read over the owned fake, holding the records given. */
+async function fakeReader(t: TestContext, fixture: Fixture, records: MatchFakeRecords = {}) {
+  const fake = await inventoryFake(fixture.db.pool)
+  t.after(() => fake.close())
+  await fake.seedMatch(records)
+  const binding = { targetId: fixture.config.targetId, contextId: fixture.config.targetContextId }
+  const transport = inventoryTransport({
+    kind: 'protected-read-only',
+    origin: fake.origin,
+    ...binding,
+    protectedOrigins: [fake.origin],
+    credential: 'fake-only',
+  })
+  return matchReader({
+    matchList: (operation, timeoutMs) => transport.matchList(binding, operation, timeoutMs),
+    read: (operation) => transport.read(binding, operation),
+    targetContextId: fixture.config.targetContextId,
+  })
+}
+
+async function matchOf(fixture: Fixture, batchId: string) {
+  const read = await fixture.http(`/batches/${batchId}/match`)
+  assert.equal(read.status, 200, JSON.stringify(read.value))
+  return read.value as BatchMatchDto
+}
+
+async function lotMatch(fixture: Fixture, batchId: string, lotId: string) {
+  return (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)!
+}
+
+function openQuestion(match: BatchMatchDto, lotId: string): MatchQuestionDto | undefined {
+  return match.questions.find((question) => question.lot_id === lotId && question.state === 'open')
+}
+
+/** Every lot stage's job and current attempt, with what its input sealed. */
+async function stages(fixture: Fixture, lotId: string) {
+  const rows = await fixture.db.pool.query<{
+    stage: string
+    job_id: string
+    attempt_id: string
+    attempt_state: string
+    manifest_bytes: Buffer
+    manifest_digest: Buffer
+  }>(
+    `SELECT j.stage, j.id AS job_id, a.id AS attempt_id, a.state AS attempt_state,
+       i.manifest_bytes, i.manifest_digest
+     FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
+     JOIN processing_input i ON i.id=a.input_id
+     WHERE j.subject_id=$1 AND j.stage IN ('research','images') ORDER BY j.stage`,
+    [lotId],
+  )
+  return rows.rows.map((row) => {
+    const input = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
+    return {
+      stage: row.stage,
+      jobId: row.job_id,
+      attemptId: row.attempt_id,
+      state: row.attempt_state,
+      input: input as ProcessingInputV7Dto,
+      mode: 'match' in input ? input.match?.mode.mode : undefined,
+    }
+  })
+}
+
+async function research(fixture: Fixture, lotId: string) {
+  return (await stages(fixture, lotId)).find((row) => row.stage === 'research')!
+}
+
+/** Requeues idle sessions with pending input, as the worker's wake sweep does. */
+async function wake(fixture: Fixture) {
+  const scheduler = {
+    getWorkflow: async () => ({ status: 'SUCCESS' }),
+    enqueue: async () => undefined,
+  }
+  await wakePendingSessions(fixture.runner.pool, fixture.config, scheduler as never)
+}
+
+/** The tool handlers, called with a session's capability as its tool server would. */
+function tools(fixture: Fixture) {
+  return sessionTools({
+    pool: fixture.runner.pool,
+    writerPool: fixture.writer.pool,
+    config: fixture.config,
+    statusIntervalMs: 0,
+    imageBudget: new Map(),
+    deliveredMedia: new Map(),
+    figurePreviewWaitMs: 0,
+  })
+}
+
+/** The note a lot session was sealed with, as a source it may cite. */
+function noteSource(input: ProcessingInputV7Dto) {
+  const note = evidenceNotes(input.notes, input.batch_id)[0]
+  return {
+    kind: 'note' as const,
+    note_id: note.id,
+    text_sha256: sha256(Buffer.from(note.text, 'utf8')).toString('hex'),
+  }
+}
+
+/** A `research-identity/1` for the session's lot, relying on its note and pinned identity. */
+function amendment(input: ProcessingInputV7Dto, values: Record<string, unknown>) {
+  const source = noteSource(input)
+  return {
+    schema_version: 'research-identity/1',
+    subject_id: input.subject_id,
+    summary: 'Research amends the identity.',
+    sources: [source],
+    relies_on: {
+      fields: ['identity'],
+      sources: [
+        source,
+        ...input.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
+      ],
+    },
+    ...values,
+  }
+}
+
+async function propose(fixture: Fixture, token: string, proposal: Record<string, unknown>) {
+  const published = (await tools(fixture).propose(token, { proposal })) as {
+    result: { ok: boolean; error?: string; id?: string; message?: string }
+  }
+  return published.result
+}
+
+/** The inbox items a lineage was sent, oldest first. */
+async function inbox(fixture: Fixture, lineageId: string) {
+  const rows = await fixture.db.pool.query<{ kind: string; payload: Record<string, unknown> }>(
+    'SELECT kind,payload FROM agent_session_inbox WHERE session_lineage_id=$1 ORDER BY seq',
+    [lineageId],
+  )
+  return rows.rows
+}
+
+function changesOf(items: Awaited<ReturnType<typeof inbox>>) {
+  return items.flatMap((item) => (item.payload.changes ?? []) as Record<string, unknown>[])
+}
+
+async function settledWork(fixture: Fixture, proposalId: string) {
+  const rows = await fixture.db.pool.query<{ outcome: string; label_suggestion: string | null }>(
+    'SELECT outcome,label_suggestion FROM processing_identity_work_settlement WHERE proposal_id=$1',
+    [proposalId],
+  )
+  return rows.rows[0]
+}
+
+async function snapshot(fixture: Fixture, batchId: string) {
+  return (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+}
+
+/** A batch whose one lot Match is identifying, with its Research session's first turn run. */
+async function identifying(t: TestContext, note: string) {
+  const batch = await formedBatch(t, { stageInputs: true, identify: true, note })
+  const { fixture, batchId } = batch
+  const lot = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+  return { batch, fixture, batchId, lot }
+}
+
+test('a house-numbered reel is identified first, then searched and researched in full by the same session', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, REEL)
+  const reader = await fakeReader(t, fixture)
+  // The import reference lookup found nothing and Examine named no strong key: identify first.
+  const before = await lotMatch(fixture, batchId, lot.id)
+  assert.equal(before.state, 'identifying')
+  assert.equal(before.outcome?.basis.kind, 'identify')
+  assert.deepEqual(before.waits, ['images'])
+  const queued = await stages(fixture, lot.id)
+  assert.deepEqual(
+    queued.map((row) => [row.stage, row.mode]),
+    [['research', 'identify']],
+  )
+  const session = queued[0]
+  assert.notEqual(
+    await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
+    'failed',
+  )
+  // The amendment waits for the writer loop; nothing is searched or queued yet.
+  assert.equal((await lotMatch(fixture, batchId, lot.id)).state, 'identifying')
+  assert.deepEqual(await settleMatch(fixture, reader), [])
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  const merged = await lotMatch(fixture, batchId, lot.id)
+  assert.equal(merged.identity_revision, '2')
+  assert.equal(merged.state, 'searching')
+  assert.deepEqual(
+    merged.keys.filter((key) => key.kind === 'mpn'),
+    [{ kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' }],
+  )
+  assert.deepEqual(
+    merged.merged?.map((field) => [field.field, field.value, field.stage]),
+    [
+      ['mpn', '1N4148W-7-F', 'research'],
+      ['manufacturer', 'Diodes Inc.', 'research'],
+      ['alias', 'TK-1N4148', 'research'],
+    ],
+  )
+  // The agent-made, unedited lot takes the identified label.
+  const relabelled = (await snapshot(fixture, batchId)).lots.find((item) => item.id === lot.id)!
+  assert.equal(relabelled.label, '1N4148W-7-F diodes (TK-1N4148)')
+  // Examine hears of the fields Research added.
+  const told = changesOf(await inbox(fixture, batch.leadJob)).find(
+    (change) => change.kind === 'identity',
+  )
+  assert.deepEqual(told, {
+    kind: 'identity',
+    lot_id: lot.id,
+    from: '1',
+    to: '2',
+    fields: ['mpn', 'manufacturer', 'aliases'],
+  })
+  // Pass 2 finds nothing: the same Research session gets full mode and Images is queued.
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+  const after = await stages(fixture, lot.id)
+  assert.deepEqual(
+    after.map((row) => [row.stage, row.mode]),
+    [
+      ['images', 'full'],
+      ['research', 'identify'],
+    ],
+  )
+  assert.equal(after.find((row) => row.stage === 'research')!.attemptId, session.attemptId)
+  const mode = changesOf(await inbox(fixture, session.jobId)).find(
+    (change) => change.kind === 'match' && change.mode,
+  )
+  assert.deepEqual(mode?.mode, { stage: 'research', mode: 'full' })
+  await wake(fixture)
+  assert.notEqual(
+    await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
+    'failed',
+  )
+  const published = await fixture.db.pool.query<{ kind: string }>(
+    `SELECT convert_from(value_bytes,'UTF8')::jsonb->>'schema_version' AS kind
+     FROM processing_proposal WHERE attempt_id=$1 ORDER BY kind`,
+    [session.attemptId],
+  )
+  assert.deepEqual(published.rows.map((row) => row.kind).sort(), [
+    'research-identity/1',
+    'research/1',
+  ])
+  const applied = await fixture.db.pool.query<{ applied: boolean; mode: { mode: string } }>(
+    'SELECT applied,mode FROM processing_attempt_mode WHERE attempt_id=$1',
+    [session.attemptId],
+  )
+  assert.deepEqual(
+    applied.rows.map((row) => [row.applied, row.mode.mode]),
+    [[true, 'full']],
+  )
+})
+
+test('an unresolved identification asks the operator, searches nothing, and starts both stages on New Part', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, UNKNOWN)
+  const session = await research(fixture, lot.id)
+  await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+    'question',
+  ])
+  // No remote search runs: the question's generation settled with no reads.
+  assert.deepEqual(await settleMatch(fixture), [])
+  const match = await matchOf(fixture, batchId)
+  const question = openQuestion(match, lot.id)!
+  assert.equal(question.kind, 'unresolved')
+  const held = match.lots.find((item) => item.lot_id === lot.id)!
+  assert.deepEqual(held.waits, ['research', 'images'])
+  assert.deepEqual(
+    (await stages(fixture, lot.id)).map((row) => row.stage),
+    ['research'],
+  )
+  const answered = await fixture.http(
+    `/batches/${batchId}/match/questions/${question.id}/answers`,
+    {
+      expected_question_revision: question.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    },
+  )
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  const after = await stages(fixture, lot.id)
+  assert.deepEqual(
+    after.map((row) => [row.stage, row.mode]),
+    [
+      ['images', 'full'],
+      ['research', 'identify'],
+    ],
+  )
+  // Research continues in the same session, in full mode, once it acknowledges its match item.
+  assert.equal(after.find((row) => row.stage === 'research')!.attemptId, session.attemptId)
+  const mode = changesOf(await inbox(fixture, session.jobId)).find(
+    (change) => change.kind === 'match' && change.mode,
+  )
+  assert.deepEqual(mode?.mode, { stage: 'research', mode: 'full' })
+})
+
+test('a replacing amendment opens a conflict question and searches nothing, even with an alias', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, UNKNOWN)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  // Examine's identity named no MPN, so the first amendment refines it.
+  const first = await propose(
+    fixture,
+    token,
+    amendment(session.input, { resolution: 'resolved', mpn: '1N4148', manufacturer: 'Diodes' }),
+  )
+  assert.equal(first.ok, true, JSON.stringify(first))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  // While the search on 1N4148 is pending, Research says the markings decode to another part.
+  const second = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N914',
+      manufacturer: 'Diodes',
+      match_notes: [
+        { kind: 'alias', text: 'Cross-reference', key: { kind: 'mpn', value: '1N914' } },
+      ],
+    }),
+  )
+  assert.equal(second.ok, true, JSON.stringify(second))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+    'question',
+  ])
+  // The search requested for 1N4148 is discarded, and no search runs for the alias.
+  assert.deepEqual(await settleMatch(fixture), ['discarded'])
+  const match = await matchOf(fixture, batchId)
+  assert.equal(openQuestion(match, lot.id)?.kind, 'conflict')
+  const held = match.lots.find((item) => item.lot_id === lot.id)!
+  assert.deepEqual(
+    held.merged?.filter((field) => field.field === 'mpn').map((field) => field.value),
+    ['1N4148'],
+  )
+  assert.equal(
+    held.keys.some((key) => key.kind === 'mpn' && key.mpn === '1N914'),
+    false,
+  )
+})
+
+test('an amendment a correction overtook is superseded, its proposal stale and its session told', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, REEL)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const published = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes',
+    }),
+  )
+  assert.equal(published.ok, true, JSON.stringify(published))
+  // A second one waits for the first.
+  const again = await propose(
+    fixture,
+    token,
+    amendment(session.input, { resolution: 'resolved', mpn: '1N4148W-7-F' }),
+  )
+  assert.equal(again.ok, false)
+  assert.equal(again.error, 'stale')
+  // The operator corrects the reading Examine's identity rests on before the writer runs.
+  const before = await snapshot(fixture, batchId)
+  const observation = before.evidence_observations!.find(
+    (item) => item.id === lot.evidence_observation_ids![0],
+  )!
+  const corrected = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: before.revision,
+    change: {
+      kind: 'observation',
+      observation_id: observation.id,
+      evidence_version_id: observation.evidence_version_id,
+      page: observation.page,
+      region: observation.region,
+      readings: { markings: ['TK-1N4148A'] },
+    },
+  })
+  assert.equal(corrected.status, 200, JSON.stringify(corrected.value))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+    'superseded',
+  ])
+  assert.equal((await settledWork(fixture, published.id!)).outcome, 'superseded')
+  const stale = await fixture.db.pool.query(
+    'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',
+    [published.id],
+  )
+  assert.equal(stale.rowCount, 1)
+  // The label stays, nothing is searched, and the session hears of the current revision.
+  assert.equal(
+    (await snapshot(fixture, batchId)).lots.find((item) => item.id === lot.id)!.label,
+    lot.label,
+  )
+  const told = changesOf(await inbox(fixture, session.jobId)).find(
+    (change) => change.kind === 'identity',
+  )
+  assert.equal(told?.from, '1')
+  // The pending marker is cleared, so the session may publish against the revision it is told.
+  assert.equal(
+    (
+      await fixture.db.pool.query(
+        `SELECT 1 FROM processing_identity_work w WHERE w.lot_id=$1 AND NOT EXISTS (
+         SELECT 1 FROM processing_identity_work_settlement s WHERE s.proposal_id=w.proposal_id)`,
+        [lot.id],
+      )
+    ).rowCount,
+    0,
+  )
+})
+
+test('an amendment committed before a crash is applied once by the next writer pass, with its search', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, REEL)
+  const reader = await fakeReader(t, fixture)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const published = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes',
+    }),
+  )
+  assert.equal(published.ok, true, JSON.stringify(published))
+  // The runner's commit stands; the writer that would have applied it never ran. Its stages wait.
+  const held = await stages(fixture, lot.id)
+  assert.deepEqual(
+    held.map((row) => row.stage),
+    ['research'],
+  )
+  assert.deepEqual(await settleMatch(fixture, reader), [])
+  // The next writer pass finds it by its proposal and applies it once, with the search request.
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [])
+  assert.equal((await lotMatch(fixture, batchId, lot.id)).state, 'searching')
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+})
+
+test('an edited lot keeps its label and gets the identified one as a suggestion', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, REEL)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const before = await snapshot(fixture, batchId)
+  const renamed = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: before.revision,
+    change: { kind: 'lot', id: lot.id, label: 'Diode reel' },
+  })
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.value))
+  const published = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes Inc.',
+      aliases: [{ value: 'TK-1N4148', kind: 'house_number', sources: [noteSource(session.input)] }],
+    }),
+  )
+  assert.equal(published.ok, true, JSON.stringify(published))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  assert.equal(
+    (await snapshot(fixture, batchId)).lots.find((item) => item.id === lot.id)!.label,
+    'Diode reel',
+  )
+  assert.equal(
+    (await settledWork(fixture, published.id!)).label_suggestion,
+    '1N4148W-7-F diodes (TK-1N4148)',
+  )
+})
+
+test('an amendment to one of two lots sharing a draft Part leaves the Part and the other lot as they were', async (t) => {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    identify: true,
+    note: `${REEL}; ${UNKNOWN}`,
+  })
+  const { fixture, batchId } = batch
+  const lots = (await snapshot(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
+  const [a, b] = lots
+  // The operator links B to A's draft Part, so they share it.
+  const before = await snapshot(fixture, batchId)
+  const shared = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: before.revision,
+    change: { kind: 'lot', id: b.id, part_subject_id: a.part_subject_id },
+  })
+  assert.equal(shared.status, 200, JSON.stringify(shared.value))
+  await settleMatch(fixture)
+  const partBefore = (await snapshot(fixture, batchId)).parts.find(
+    (part) => part.id === a.part_subject_id,
+  )
+  const bBefore = await lotMatch(fixture, batchId, b.id)
+  const session = await research(fixture, a.id)
+  const token = await running(fixture, session.attemptId)
+  const published = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes',
+    }),
+  )
+  assert.equal(published.ok, true, JSON.stringify(published))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  const after = await snapshot(fixture, batchId)
+  assert.deepEqual(
+    after.parts.find((part) => part.id === a.part_subject_id),
+    partBefore,
+  )
+  const bAfter = await lotMatch(fixture, batchId, b.id)
+  assert.deepEqual(
+    [bAfter.outcome, bAfter.identity_revision, bAfter.generation],
+    [bBefore.outcome, bBefore.identity_revision, bBefore.generation],
+  )
+})
+
+test('a match note alias found in full mode searches again, and a new candidate holds Research and Images', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, REEL)
+  const reader = await fakeReader(t, fixture, {
+    parts: [{ pk: 914, name: 'Small signal diode', ipn: 'DIO-0914' }],
+    manufacturerParts: [
+      {
+        pk: 9141,
+        part: 914,
+        mpn: '1N914',
+        manufacturer: 7,
+        manufacturer_name: 'Diodes Incorporated',
+      },
+    ],
+  })
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  // A note before the first amendment is no reason to search.
+  const early = await propose(fixture, token, {
+    ...amendment(session.input, {}),
+    schema_version: 'research/1',
+    match_notes: [{ kind: 'alias', text: 'Cross-reference', key: { kind: 'mpn', value: '1N914' } }],
+  })
+  assert.equal(early.ok, false, 'research/1 waits for Match in identify mode')
+  const first = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes',
+    }),
+  )
+  assert.equal(first.ok, true, JSON.stringify(first))
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+  // Research gets full mode; once it acknowledges it, its match note adds the cross-reference.
+  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
+    result: { items: { seq: string; kind: string }[] }
+  }
+  const last = read.result.items.at(-1)!
+  await tools(fixture).read_inbox(token, { after_seq: last.seq })
+  const noted = await propose(fixture, token, {
+    ...amendment(session.input, {}),
+    schema_version: 'research/1',
+    summary: 'Equivalent of 1N914.',
+    match_notes: [
+      {
+        kind: 'alias',
+        text: 'Cross-reference 1N914',
+        key: { kind: 'mpn', value: '1N914' },
+      },
+    ],
+  })
+  assert.equal(noted.ok, true, JSON.stringify(noted))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  const searching = await lotMatch(fixture, batchId, lot.id)
+  // A match note adds keys without changing what the lot is.
+  assert.equal(searching.identity_revision, '2')
+  assert.deepEqual(await settleMatch(fixture, reader), ['question'])
+  assert.equal(openQuestion(await matchOf(fixture, batchId), lot.id)?.kind, 'candidates')
+  // Images, queued by the clear search, is held at its claim while the question is open.
+  const images = (await stages(fixture, lot.id)).find((row) => row.stage === 'images')!
+  assert.equal(
+    await runSessionTurn(batch.deps, images.attemptId, new AbortController().signal),
+    'queued',
+  )
+  // The held lot's Research stops: it can't publish until its mode arrives.
+  const refused = await propose(fixture, token, {
+    ...amendment(session.input, {}),
+    schema_version: 'research/1',
+    summary: 'More research.',
+  })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.error, 'stale')
+})
+
+test('a match item a newer search or question overtook is acknowledged as obsolete, and the settled one reissued', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, UNKNOWN)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const unresolved = await propose(
+    fixture,
+    token,
+    amendment(session.input, { resolution: 'unresolved', tried: ['Read the label.'] }),
+  )
+  assert.equal(unresolved.ok, true, JSON.stringify(unresolved))
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  const question = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  const decide = async (asked: MatchQuestionDto) => {
+    const answered = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
+      expected_question_revision: asked.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    })
+    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  }
+  await decide(question)
+  // Before Research acknowledges its match item, Check again settles with the same result.
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
+  assert.equal(checked.status, 202, JSON.stringify(checked.value))
+  assert.deepEqual(await settleMatch(fixture), ['keep'])
+  const items = changesOf(await inbox(fixture, session.jobId)).filter(
+    (change) => change.kind === 'match' && change.mode,
+  )
+  // The mode is reissued for the settled generation, under the same outcome revision.
+  assert.equal(items.length, 2)
+  assert.equal(items[0].to, items[1].to)
+  assert.notEqual(items[0].generation, items[1].generation)
+  // Then the operator decides again, which opens a question before Research acknowledges.
+  const reopened = await fixture.http(`/batches/${batchId}/match/lots/${lot.id}/question`, {})
+  assert.equal(reopened.status, 200, JSON.stringify(reopened.value))
+  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
+    result: { items: { seq: string }[] }
+  }
+  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  const applied = await fixture.db.pool.query<{ applied: boolean }>(
+    'SELECT applied FROM processing_attempt_mode WHERE attempt_id=$1 ORDER BY generation',
+    [session.attemptId],
+  )
+  // Neither item applies while the question is open: no mode, and no continuation owed.
+  assert.deepEqual(
+    applied.rows.map((row) => row.applied),
+    [false, false],
+  )
+  // Answered again, the new decision's item is the one that applies.
+  await decide(openQuestion(await matchOf(fixture, batchId), lot.id)!)
+  const again = (await tools(fixture).read_inbox(token, {
+    after_seq: read.result.items.at(-1)!.seq,
+  })) as {
+    result: { items: { seq: string }[] }
+  }
+  await tools(fixture).read_inbox(token, { after_seq: again.result.items.at(-1)!.seq })
+  const latest = await fixture.db.pool.query<{ applied: boolean }>(
+    'SELECT applied FROM processing_attempt_mode WHERE attempt_id=$1 ORDER BY acknowledged_at, generation',
+    [session.attemptId],
+  )
+  assert.deepEqual(
+    latest.rows.map((row) => row.applied),
+    [false, false, true],
+  )
+})
+
+test('a held identify lot’s chat stays pending, and a second identity change before the resume holds it', async (t) => {
+  const { batch, fixture, batchId, lot } = await identifying(t, REEL)
+  const session = await research(fixture, lot.id)
+  await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
+  // While the amendment waits, the operator writes to the session.
+  const chat = await fixture.http(`/batches/${batchId}/processing/${session.jobId}/inbox`, {
+    idempotency_key: randomUUID(),
+    text: 'Is it the W variant?',
+  })
+  assert.equal(chat.status < 300, true, JSON.stringify(chat.value))
+  await wake(fixture)
+  // The chat alone doesn't run a turn: the lot waits for Match.
+  assert.equal(
+    await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
+    'queued',
+  )
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  const reader = await fakeReader(t, fixture)
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+  // Before the session resumes, Check again on a changed binding requests another search.
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
+  assert.equal(checked.status, 202, JSON.stringify(checked.value))
+  assert.equal(
+    await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
+    'queued',
+  )
+  assert.deepEqual(await settleMatch(fixture, reader), ['keep'])
+  // Now it resumes, with the chat delivered and its mode applied.
+  assert.notEqual(
+    await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
+    'queued',
+  )
+})

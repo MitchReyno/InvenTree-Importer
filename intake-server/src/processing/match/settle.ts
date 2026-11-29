@@ -16,6 +16,7 @@ import { CaptureError } from '#/capture/model.ts'
 import { configuredInputVersion } from '#/processing/stage-policy.ts'
 import {
   coveredOf,
+  IDENTIFY_MODES,
   nextStep,
   outcomeRecord,
   questionCoveredOf,
@@ -212,7 +213,8 @@ export async function tellOutcome(
   }
   const batchId = snapshot.id
   const briefRevision = snapshot.revision
-  // Work already sealed under the new outcome reads it from its own input.
+  // Work already sealed under the new outcome reads it from its own input, and a session given
+  // the outcome's mode as a `match` item reads it there.
   const lineages = await client.query<{ id: string }>(
     `SELECT j.id FROM public.processing_job j
      JOIN public.processing_attempt a ON a.id=j.current_attempt_id
@@ -221,6 +223,14 @@ export async function tellOutcome(
        AND NOT (j.stage = ANY($3::text[]))
        AND (convert_from(i.manifest_bytes,'UTF8')::jsonb #>> '{match,outcome,revision}')
            IS DISTINCT FROM $4
+       AND NOT EXISTS (
+         SELECT 1 FROM public.agent_session_inbox x
+         CROSS JOIN LATERAL jsonb_array_elements(
+           CASE WHEN jsonb_typeof(x.payload->'changes')='array' THEN x.payload->'changes' ELSE '[]'::jsonb END
+         ) AS c(change)
+         WHERE x.session_lineage_id=j.id AND x.kind='revision'
+           AND c.change->>'kind'='match' AND c.change ? 'mode'
+           AND c.change->>'lot_id'=$2::text AND c.change->>'to'=$4)
      ORDER BY j.id`,
     [batchId, lotId, [...skipped], to.toString()],
   )
@@ -292,6 +302,23 @@ export async function queueWithinSavepoint(
     await client.query('ROLLBACK TO SAVEPOINT match_queue')
     return []
   }
+}
+
+/** The Match state an outcome in force leaves the lot in. */
+export function outcomeState(outcome: MatchOutcomeDto) {
+  switch (outcome.basis.kind) {
+    case 'clear':
+      return 'clear' as const
+    case 'decision':
+      return 'decided' as const
+    case 'identify':
+      return 'identifying' as const
+  }
+}
+
+/** The stages an outcome in force still holds: Images while Research identifies the lot. */
+export function outcomeWaits(outcome: MatchOutcomeDto): ('research' | 'images')[] {
+  return outcome.images.mode === 'waiting' ? ['images'] : []
 }
 
 /** The stages an outcome skips. */
@@ -443,11 +470,39 @@ export async function settleInTransaction(
       const kept = (await currentOutcome(client, row))!
       await updateRow(client, row.lotId, {
         settledGeneration: generation,
-        state: kept.outcome.basis.kind === 'clear' ? 'clear' : 'decided',
-        waits: [],
+        state: outcomeState(kept.outcome),
+        waits: outcomeWaits(kept.outcome),
       })
       await recordSettlement(client, request, 'settled', result)
       await queueWithinSavepoint(client, config, snapshot, row.lotId, kept.outcome, row, media)
+      break
+    }
+    case 'identify': {
+      const outcome = await recordOutcome(client, row, {
+        basis: { kind: 'identify' },
+        modes: IDENTIFY_MODES,
+        covered,
+        generation,
+      })
+      outcomeRevision = BigInt(outcome.revision)
+      await closeQuestion(client, row, 'superseded')
+      await updateRow(client, row.lotId, {
+        settledGeneration: generation,
+        outcomeRevision,
+        state: 'identifying',
+        waits: outcomeWaits(outcome),
+        questionId: null,
+      })
+      await recordSettlement(client, request, 'settled', result)
+      await queueWithinSavepoint(
+        client,
+        config,
+        snapshot,
+        row.lotId,
+        outcome,
+        { ...row, outcomeRevision },
+        media,
+      )
       break
     }
     case 'clear':
@@ -473,8 +528,8 @@ export async function settleInTransaction(
       await updateRow(client, row.lotId, {
         settledGeneration: generation,
         outcomeRevision,
-        state: outcome.basis.kind === 'clear' ? 'clear' : 'decided',
-        waits: [],
+        state: outcomeState(outcome),
+        waits: outcomeWaits(outcome),
         questionId: null,
       })
       await recordSettlement(client, request, 'settled', result)

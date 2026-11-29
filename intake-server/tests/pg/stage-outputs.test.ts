@@ -166,14 +166,15 @@ test('a /7 stage publishes only its own kind, and Research only what its mode al
   const research = await stageJob(batch, '16 mhz crystal', 'research')
   const images = await stageJob(batch, '16 mhz crystal', 'images')
   const { manifest } = await inputOf(fixture, research.attemptId)
-  // Match found nothing to search with, so the lot's stages run as after a clear search, sealed
-  // with the lot's Capture binding.
+  // Match found nothing, so the lot's stages run as after a clear search, sealed with the lot's
+  // Capture binding and the identity revision its amendments would build on.
   assert.deepEqual(manifest.match, {
     outcome: { revision: '1', basis: { kind: 'clear' } },
     mode: { stage: 'research', mode: 'full' },
     binding: await transaction(fixture.db.pool, (client) =>
       currentBinding(client, research.lot.id),
     ),
+    identity_revision: '1',
   })
   const { note, reliesOn } = citations(manifest)
   const full = researchOutput(research.lot.id, manifest, CATEGORY_AND_DESCRIPTION(note))
@@ -254,21 +255,6 @@ test('a /7 stage publishes only its own kind, and Research only what its mode al
   )
   const early = await result(session.propose(identifying, { proposal: full }))
   assert.deepEqual(paths(early), ['/proposal/schema_version'])
-  const amendment = await result(
-    session.propose(identifying, {
-      proposal: {
-        schema_version: 'research-identity/1',
-        subject_id: research.lot.id,
-        summary: 'No part number found yet.',
-        sources: [note],
-        relies_on: reliesOn,
-        resolution: 'unresolved',
-        tried: ['Read the note.'],
-      },
-    }),
-  )
-  assert.equal(amendment.ok, true, JSON.stringify(amendment))
-
   // Gaps mode: only the fields the outcome names.
   const gapsMatch: SealedMatchDto = {
     outcome: { revision: '9007199254740993', basis: { kind: 'decision', decision: 'fill_gaps' } },
@@ -290,6 +276,27 @@ test('a /7 stage publishes only its own kind, and Research only what its mode al
     }),
   )
   assert.equal(datasheet.ok, true, JSON.stringify(datasheet))
+  // Last, since the amendment holds the lot until the writer loop applies it.
+  const identifyingAgain = await running(
+    fixture,
+    await requeueLot(fixture, batchId, research.lot.id, 'research', identifyMatch, [
+      ...manifest.pinned_proposal_ids,
+    ]),
+  )
+  const amendment = await result(
+    session.propose(identifyingAgain, {
+      proposal: {
+        schema_version: 'research-identity/1',
+        subject_id: research.lot.id,
+        summary: 'No part number found yet.',
+        sources: [note],
+        relies_on: reliesOn,
+        resolution: 'unresolved',
+        tried: ['Read the note.'],
+      },
+    }),
+  )
+  assert.equal(amendment.ok, true, JSON.stringify(amendment))
 })
 
 test('a /7 lead forms a lot without a count, and its identity’s estimate reaches Review', async (t) => {

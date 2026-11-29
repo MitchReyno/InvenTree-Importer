@@ -1,0 +1,279 @@
+import type { PoolClient } from 'pg'
+import { strictJson } from '@invimport/contracts/json'
+import {
+  validate,
+  type CaptureSnapshotDto,
+  type ExamineIdentityV1Dto,
+  type MatchIdentityDto,
+  type MatchKeyDto,
+  type MergedIdentityFieldDto,
+  type ResearchIdentityV1Dto,
+  type ResearchV1Dto,
+} from '@invimport/contracts'
+import {
+  amendmentKeys,
+  companiesAgree,
+  companyWords,
+  distinctKeys,
+  examineKeys,
+  keyText,
+  mpnKey,
+  noteKeys,
+} from './keys.ts'
+
+/** Most merged fields a Match read carries, as its contract bounds them. */
+const MAX_MERGED_FIELDS = 64
+/** Aliases a label names after the part number. */
+const LABEL_ALIASES = 2
+/** A Capture label's bound. */
+const LABEL_MAX_CHARACTERS = 256
+
+/** The proposals a lot's identity rests on, decoded from their retained bytes. */
+export interface IdentityProposals {
+  base?: ExamineIdentityV1Dto
+  amendments: { id: string; value: ResearchIdentityV1Dto }[]
+  notes: { id: string; value: ResearchV1Dto }[]
+}
+
+async function proposalValue(client: PoolClient, id: string): Promise<unknown> {
+  const rows = await client.query<{ value_bytes: Buffer }>(
+    'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
+    [id],
+  )
+  if (!rows.rows[0]) {
+    throw new Error('match_identity_proposal_missing')
+  }
+  return strictJson(rows.rows[0].value_bytes.toString('utf8'))
+}
+
+/** Reads Examine's base identity, the applied amendments and the notes an identity names. */
+export async function identityProposals(
+  client: PoolClient,
+  identity: MatchIdentityDto,
+): Promise<IdentityProposals> {
+  let base: ExamineIdentityV1Dto | undefined
+  if (identity.kind === 'examine') {
+    const value = await proposalValue(client, identity.proposal_id)
+    validate('ExamineIdentityV1', value)
+    base = value as ExamineIdentityV1Dto
+  }
+  const amendments: IdentityProposals['amendments'] = []
+  for (const id of identity.amendments ?? []) {
+    const value = await proposalValue(client, id)
+    validate('ResearchIdentityV1', value)
+    amendments.push({ id, value: value as ResearchIdentityV1Dto })
+  }
+  const notes: IdentityProposals['notes'] = []
+  for (const id of identity.notes ?? []) {
+    const value = await proposalValue(client, id)
+    validate('ResearchV1', value)
+    notes.push({ id, value: value as ResearchV1Dto })
+  }
+  return { ...(base ? { base } : {}), amendments, notes }
+}
+
+/** The maker the lot's identity names last: an amendment's manufacturer, else Examine's maker. */
+function makerOf(proposals: IdentityProposals) {
+  for (const amendment of [...proposals.amendments].reverse()) {
+    const named = keyText(amendment.value.manufacturer)
+    if (named) {
+      return named
+    }
+  }
+  return keyText(proposals.base?.maker?.name)
+}
+
+/**
+ * The keys a lot's identity offers Match: its base's (Examine's identity, or the operator's
+ * confirmed identifiers given), each applied amendment's and each match note's.
+ */
+export function identityKeys(proposals: IdentityProposals, operatorKeys: readonly MatchKeyDto[]) {
+  const maker = makerOf(proposals)
+  const keys: MatchKeyDto[] = proposals.base ? examineKeys(proposals.base) : [...operatorKeys]
+  for (const amendment of proposals.amendments) {
+    keys.push(...amendmentKeys(amendment.value, maker))
+  }
+  for (const note of proposals.notes) {
+    keys.push(...noteKeys(note.value.match_notes, maker))
+  }
+  return distinctKeys(keys)
+}
+
+/** The keys of an identity read from the database, with an operator lot's keys given. */
+export async function keysOfIdentity(
+  client: PoolClient,
+  identity: MatchIdentityDto,
+  operatorKeys: readonly MatchKeyDto[] = [],
+) {
+  return identityKeys(await identityProposals(client, identity), operatorKeys)
+}
+
+function examineFields(base: ExamineIdentityV1Dto, proposalId: string): MergedIdentityFieldDto[] {
+  const fields: MergedIdentityFieldDto[] = []
+  const source = { stage: 'examine' as const, proposal_id: proposalId }
+  for (const candidate of base.candidates) {
+    const mpn = keyText(candidate.mpn)
+    if (mpn) {
+      fields.push({ field: 'mpn', value: mpn, ...source })
+    }
+  }
+  const maker = keyText(base.maker?.name)
+  if (maker) {
+    fields.push({ field: 'manufacturer', value: maker, ...source })
+  }
+  for (const note of base.match_notes ?? []) {
+    const value = keyText(note.key?.value)
+    if (note.kind === 'alias' && note.key && value) {
+      fields.push({ field: 'alias', value, kind: note.key.kind, ...source })
+    }
+  }
+  return fields
+}
+
+function operatorFields(operatorKeys: readonly MatchKeyDto[]): MergedIdentityFieldDto[] {
+  return operatorKeys.flatMap((key): MergedIdentityFieldDto[] => {
+    if (key.kind !== 'mpn') {
+      return []
+    }
+    const maker = key.manufacturer
+    return [
+      { field: 'mpn', value: key.mpn, stage: 'operator' },
+      ...(maker
+        ? [{ field: 'manufacturer' as const, value: maker, stage: 'operator' as const }]
+        : []),
+    ]
+  })
+}
+
+/**
+ * A lot's merged identity: Examine's base (or the operator's identifiers), then each applied
+ * amendment in order. An amendment's MPN or manufacturer takes that field over, keeping its own
+ * source; aliases accumulate. Each field names the stage and proposal it came from.
+ */
+export function mergeIdentity(
+  proposals: IdentityProposals,
+  baseProposalId: string | undefined,
+  operatorKeys: readonly MatchKeyDto[] = [],
+): MergedIdentityFieldDto[] {
+  let fields =
+    proposals.base && baseProposalId
+      ? examineFields(proposals.base, baseProposalId)
+      : operatorFields(operatorKeys)
+  for (const amendment of proposals.amendments) {
+    const value = amendment.value
+    const source = { stage: 'research' as const, proposal_id: amendment.id }
+    const mpn = keyText(value.mpn)
+    if (mpn) {
+      fields = [
+        { field: 'mpn', value: mpn, ...source },
+        ...fields.filter((field) => field.field !== 'mpn'),
+      ]
+    }
+    const manufacturer = keyText(value.manufacturer)
+    if (manufacturer) {
+      fields = [
+        ...fields.filter((field) => field.field !== 'manufacturer'),
+        { field: 'manufacturer', value: manufacturer, ...source },
+      ]
+    }
+    for (const alias of value.aliases ?? []) {
+      const text = keyText(alias.value)
+      const known = fields.some((field) => field.field === 'alias' && field.value === text)
+      if (text && !known) {
+        fields.push({ field: 'alias', value: text, kind: alias.kind, ...source })
+      }
+    }
+  }
+  return fields.slice(0, MAX_MERGED_FIELDS)
+}
+
+/** How an amendment stands against the lot's identity before it. */
+export type AmendmentKind = 'unresolved' | 'replacing' | 'refinement'
+
+/** Whether one part number refines the other: equal, or one a more specific form of the other. */
+function refines(left: string, right: string) {
+  const a = mpnKey(left)
+  const b = mpnKey(right)
+  return a.startsWith(b) || b.startsWith(a)
+}
+
+/**
+ * Whether an amendment is unresolved, names a different part, or refines the identity. It names
+ * a different part when its MPN refines none the identity already has, or its manufacturer
+ * disagrees with the one the identity names; an operator's value is never replaced either.
+ */
+export function amendmentKind(
+  before: readonly MergedIdentityFieldDto[],
+  amendment: ResearchIdentityV1Dto,
+): AmendmentKind {
+  if (amendment.resolution === 'unresolved') {
+    return 'unresolved'
+  }
+  const mpn = keyText(amendment.mpn)
+  const known = before.filter((field) => field.field === 'mpn').map((field) => field.value)
+  if (mpn && known.length && !known.some((value) => refines(mpn, value))) {
+    return 'replacing'
+  }
+  const manufacturer = keyText(amendment.manufacturer)
+  const maker = before.find((field) => field.field === 'manufacturer')?.value
+  if (manufacturer && maker && !companiesAgree(manufacturer, maker)) {
+    return 'replacing'
+  }
+  return 'refinement'
+}
+
+/** The fields an amendment adds or changes, as a revision names them. */
+export function amendedFields(amendment: ResearchIdentityV1Dto) {
+  const fields: ('mpn' | 'manufacturer' | 'aliases' | 'cross_references' | 'resolution')[] = []
+  if (amendment.mpn !== undefined) {
+    fields.push('mpn')
+  }
+  if (amendment.manufacturer !== undefined) {
+    fields.push('manufacturer')
+  }
+  if (amendment.aliases?.length) {
+    fields.push('aliases')
+  }
+  if (amendment.cross_references?.length) {
+    fields.push('cross_references')
+  }
+  if (amendment.resolution === 'unresolved') {
+    fields.push('resolution')
+  }
+  return fields
+}
+
+/**
+ * The label an identified lot is proposed under: its part number, its maker's name in lower case
+ * without legal suffixes, and up to two of its house or distributor numbers, such as
+ * "1N4148W-7-F diodes (TK-1N4148)". None until the identity has a part number.
+ */
+export function identifiedLabel(fields: readonly MergedIdentityFieldDto[]) {
+  const mpn = fields.find((field) => field.field === 'mpn')?.value
+  if (!mpn) {
+    return undefined
+  }
+  const maker = fields.find((field) => field.field === 'manufacturer')?.value
+  const aliases = fields
+    .filter((field) => field.field === 'alias' && mpnKey(field.value) !== mpnKey(mpn))
+    .slice(0, LABEL_ALIASES)
+    .map((field) => field.value)
+  const words = [mpn, ...(maker ? [companyWords(maker).join(' ')] : [])].filter(Boolean)
+  const label = aliases.length ? `${words.join(' ')} (${aliases.join(', ')})` : words.join(' ')
+  return [...label].slice(0, LABEL_MAX_CHARACTERS).join('')
+}
+
+/** An identity with one more applied amendment. */
+export function withAmendment(identity: MatchIdentityDto, proposalId: string): MatchIdentityDto {
+  return { ...identity, amendments: [...(identity.amendments ?? []), proposalId] }
+}
+
+/** An identity with one more proposal whose match notes add keys. */
+export function withNote(identity: MatchIdentityDto, proposalId: string): MatchIdentityDto {
+  return { ...identity, notes: [...(identity.notes ?? []), proposalId] }
+}
+
+/** The capture lot as the snapshot has it. */
+export function snapshotLot(snapshot: CaptureSnapshotDto, lotId: string) {
+  return snapshot.lots.find((lot) => lot.id === lotId)
+}

@@ -1,4 +1,5 @@
 import { SessionFailureSummary } from './session-failures.ts'
+import { StageMode } from './match-outcome.ts'
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { CursorSequence, Digest, Id, IsoTime, Quantity, Revision } from './scalars.ts'
 import { AgentEffort, AgentSelection } from './agent-selection.ts'
@@ -440,12 +441,34 @@ export const RevisionChange = Type.Union([
     state: Type.Union([Type.Literal('published'), Type.Literal('stale')]),
     reason: Type.Optional(ProposalStaleReason),
   }),
-  /** The lot's Match outcome, by revision, before and after. */
+  /**
+   * The lot's Match outcome, by revision, before and after. With a mode it is a `match` item: the
+   * session's mode for the lot from then on, applied when the session acknowledges it while the
+   * search generation, outcome and identity revision it names are still the lot's.
+   */
   object({
     kind: Type.Literal('match'),
     lot_id: Id,
     from: Type.Union([Revision, Type.Null()]),
     to: Type.Union([Revision, Type.Null()]),
+    generation: Type.Optional(Revision),
+    identity_revision: Type.Optional(Revision),
+    mode: Type.Optional(StageMode),
+  }),
+  /** The lot's identity, by revision, before and after, and which of its fields changed. */
+  object({
+    kind: Type.Literal('identity'),
+    lot_id: Id,
+    from: Revision,
+    to: Revision,
+    fields: Type.Array(
+      Type.Union(
+        (['mpn', 'manufacturer', 'aliases', 'cross_references', 'resolution'] as const).map(
+          (field) => Type.Literal(field),
+        ),
+      ),
+      { maxItems: 5, uniqueItems: true },
+    ),
   }),
 ])
 /** Who made a revision's changes: the operator, a session, or the app's Match step. */

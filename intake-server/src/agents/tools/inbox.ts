@@ -22,6 +22,7 @@ import {
   agentSessions,
 } from '#/agents/schema.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
+import { applyAcknowledgedModes } from '#/processing/match/modes.ts'
 
 export const INBOX_READ_LIMIT = 20
 
@@ -346,6 +347,8 @@ export async function acknowledgeSessionInbox(client: PoolClient, lineageId: str
       ackedAt,
     }),
   )
+  // A `match` item's mode applies in the commit that acknowledges it.
+  await applyAcknowledgedModes(client, lineageId, previous, acknowledge)
   return true
 }
 

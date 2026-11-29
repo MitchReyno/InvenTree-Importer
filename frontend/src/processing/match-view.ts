@@ -73,6 +73,9 @@ function questionResult(lot: MatchLotDto, question: MatchQuestionDto | undefined
   if (kind === 'target_lost') {
     return { text: 'Its Part no longer matches', tone: 'warn', glyph: '!' }
   }
+  if (kind === 'conflict') {
+    return { text: 'Research found another part', tone: 'warn', glyph: '?' }
+  }
   const candidates = question?.candidates ?? lot.candidates
   const [part] = partCandidates(candidates)
   if (!part) {
@@ -91,6 +94,9 @@ function questionResult(lot: MatchLotDto, question: MatchQuestionDto | undefined
 function outcomeResult(lot: MatchLotDto, outcome: MatchOutcomeDto): MatchResult {
   if (outcome.basis.kind === 'clear') {
     return { text: 'No match: new Part', tone: 'info', glyph: '＋' }
+  }
+  if (outcome.basis.kind === 'identify') {
+    return { text: 'Identifying', tone: 'outline', glyph: '…' }
   }
   const target = targetName(lot) ?? 'an existing Part'
   switch (outcome.basis.decision) {
@@ -116,6 +122,8 @@ export function lotResult(lot: MatchLotDto, question: MatchQuestionDto | undefin
       return { text: 'Held', tone: 'outline', glyph: '⏸' }
     case 'question':
       return questionResult(lot, question)
+    case 'identifying':
+      return { text: 'Identifying', tone: 'outline', glyph: '…' }
     case 'clear':
     case 'decided':
       return lot.outcome
@@ -126,6 +134,8 @@ export function lotResult(lot: MatchLotDto, question: MatchQuestionDto | undefin
 
 function researchWords(research: MatchOutcomeDto['research']) {
   switch (research.mode) {
+    case 'identify':
+      return 'Research identifying'
     case 'full':
       return 'Research in full'
     case 'skipped':
@@ -147,6 +157,8 @@ function imagesWords(images: MatchOutcomeDto['images']) {
       return 'Images skipped'
     case 'stock':
       return images.part_image ? 'stock photo and Part image' : 'stock photo'
+    case 'waiting':
+      return 'Images waits'
   }
 }
 
@@ -185,6 +197,10 @@ export function lotRuns(lot: MatchLotDto, question: MatchQuestionDto | undefined
     (question?.kind ?? (lot.contribution ? 'contribution' : '')) === 'contribution'
   if (lot.state === 'question' && contribution) {
     return 'Nothing runs until you answer'
+  }
+  // Research identifies the lot while Images waits for what it finds.
+  if (lot.state === 'identifying' && lot.outcome) {
+    return outcomeRuns(lot.outcome)
   }
   if (lot.waits.length > 0) {
     const reason = lot.state === 'question' ? ' for you' : ' for the search'

@@ -416,14 +416,8 @@ async function settleAnswer(
        question_id=NULL, updated_at=now() WHERE lot_id=$1`,
     [row.lotId, revision.toString()],
   )
-  await tellOutcome(
-    client,
-    snapshot,
-    row.lotId,
-    row.outcomeRevision,
-    revision,
-    skippedStages(outcome),
-  )
+  // Queued first: a session already working on the lot is sent its mode as a `match` item,
+  // which the plain notice below then leaves out.
   await queueWithinSavepoint(
     client,
     config,
@@ -432,6 +426,14 @@ async function settleAnswer(
     outcome,
     { ...row, outcomeRevision: revision },
     media,
+  )
+  await tellOutcome(
+    client,
+    snapshot,
+    row.lotId,
+    row.outcomeRevision,
+    revision,
+    skippedStages(outcome),
   )
 }
 

@@ -12,8 +12,21 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
 import { processingMatches, processingMatchOutcomes, processingMatchSearches } from './schema.ts'
 
-/** Why a search was requested; Check again is the operator's, the rest follow identity changes. */
-export type MatchRequestReason = 'examine' | 'operator' | 'check_again' | 'start'
+/**
+ * Why a search was requested: Check again is the operator's, an amendment or a match note
+ * Research's, and the rest follow identity changes.
+ */
+export type MatchRequestReason =
+  'examine' | 'operator' | 'check_again' | 'start' | 'amendment' | 'note'
+
+const REQUEST_REASONS: readonly string[] = [
+  'examine',
+  'operator',
+  'check_again',
+  'start',
+  'amendment',
+  'note',
+]
 
 /** A committed search request: the identity and keys searched, sealed with the request. */
 export interface MatchRequest {
@@ -29,10 +42,20 @@ export interface MatchRequest {
 export type MatchRow = typeof processingMatches.$inferSelect
 
 /**
+ * What a lot is, as its identity revision counts it: the base and its amendments. Match notes add
+ * keys to a search without changing what the lot is, so they leave the revision as it was.
+ */
+function identityCore(identity: MatchIdentityDto) {
+  const { notes: _notes, ...core } = identity
+  return canonicalRecord(core)
+}
+
+/**
  * Commits a search request for the lot: the next search generation, the identity it is for and
- * the keys to search with. The search itself runs after commit, in the API process; until it
- * settles, no answer, claim or queueing acts on the lot's earlier result. Caller holds the
- * capture lock and, when queueing follows, the media locks; this takes the lot's Match row.
+ * the keys to search with. The lot's identity revision advances when what the lot is changes.
+ * The search itself runs after commit, in the API process; until it settles, no answer, claim or
+ * queueing acts on the lot's earlier result. Caller holds the capture lock and, when queueing
+ * follows, the media locks; this takes the lot's Match row.
  */
 export async function requestSearch(
   client: PoolClient,
@@ -45,20 +68,23 @@ export async function requestSearch(
   },
 ) {
   const identity = Buffer.from(canonicalRecord(input.identity))
+  const existing = await lockMatch(client, input.lotId)
+  const identityRevision = nextIdentityRevision(existing, input.identity)
   // A new lot's stages wait for its first search; a known lot keeps its waits and state until
   // the new search settles, since claims and answers already wait for a pending search.
   const rows = await client.query<{ generation: string }>(
     `INSERT INTO public.processing_match
-       (lot_id,batch_id,search_generation,state,waits,identity_bytes,binding)
+       (lot_id,batch_id,search_generation,state,waits,identity_bytes,binding,identity_revision)
      VALUES ($1,$2,1,'searching',ARRAY['research','images']::text[],$3,
-       public.processing_match_binding($1))
+       public.processing_match_binding($1),$4)
      ON CONFLICT (lot_id) DO UPDATE
        SET search_generation=processing_match.search_generation+1,
            identity_bytes=EXCLUDED.identity_bytes,
            binding=EXCLUDED.binding,
+           identity_revision=EXCLUDED.identity_revision,
            updated_at=now()
      RETURNING search_generation::text AS generation`,
-    [input.lotId, input.batchId, identity],
+    [input.lotId, input.batchId, identity, identityRevision.toString()],
   )
   const generation = rows.rows[0].generation
   const request: MatchRequest = {
@@ -82,7 +108,16 @@ export async function requestSearch(
         requestDigest: sha256(bytes),
       }),
   )
-  return { generation }
+  return { generation, request, identityRevision }
+}
+
+/** The lot's identity revision once its identity is this one. */
+export function nextIdentityRevision(row: MatchRow | undefined, identity: MatchIdentityDto) {
+  if (!row) {
+    return 1n
+  }
+  const same = identityCore(decodeIdentity(row)) === identityCore(identity)
+  return same ? row.identityRevision : row.identityRevision + 1n
 }
 
 /** The lot's Match row, locked for a decision; none for a lot Match hasn't seen. */
@@ -116,7 +151,6 @@ export function searchPending(row: MatchRow) {
 /** A retained request, checked field by field; the bytes it was committed with are the authority. */
 export function decodeRequest(bytes: Buffer): MatchRequest {
   const value = strictJson(bytes.toString('utf8')) as Partial<MatchRequest> | null
-  const reasons: readonly string[] = ['examine', 'operator', 'check_again', 'start']
   if (
     !value ||
     typeof value !== 'object' ||
@@ -126,7 +160,7 @@ export function decodeRequest(bytes: Buffer): MatchRequest {
     typeof value.generation !== 'string' ||
     !Array.isArray(value.keys) ||
     typeof value.reason !== 'string' ||
-    !reasons.includes(value.reason)
+    !REQUEST_REASONS.includes(value.reason)
   ) {
     throw new Error('match_request_corrupt')
   }

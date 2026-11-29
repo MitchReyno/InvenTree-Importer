@@ -3,7 +3,6 @@ import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureSnapshotDto,
-  type ExamineIdentityV1Dto,
   type MatchCheckDto,
   type MatchIdentityDto,
   type MatchKeyDto,
@@ -16,7 +15,8 @@ import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.ts'
-import { examineKeys, operatorKeys, operatorLot } from './keys.ts'
+import { keysOfIdentity } from './identity.ts'
+import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { openMatchQuestion, standingOf } from './settle.ts'
@@ -30,17 +30,6 @@ import {
   searchPending,
   type MatchRow,
 } from './state.ts'
-
-/** The keys of an Examine identity proposal, read from its retained bytes. */
-async function examineIdentityKeys(client: PoolClient, proposalId: string) {
-  const rows = await client.query<{ value_bytes: Buffer }>(
-    'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
-    [proposalId],
-  )
-  const value: unknown = strictJson(rows.rows[0].value_bytes.toString('utf8'))
-  validate('ExamineIdentityV1', value)
-  return examineKeys(value as ExamineIdentityV1Dto)
-}
 
 /** The keys the lot's latest request searched with. */
 async function requestedKeys(client: PoolClient, row: MatchRow) {
@@ -79,7 +68,9 @@ async function operatorIdentity(
   }
   const identity = decodeIdentity(row)
   const before = await requestedKeys(client, row)
-  const same = canonicalRecord(before) === canonicalRecord(keys)
+  // Compared with the keys searched last, which carry any merged amendments' keys too.
+  const merged = identity.kind === 'operator' ? await keysOfIdentity(client, identity, keys) : keys
+  const same = canonicalRecord(before) === canonicalRecord(merged)
   if (identity.kind === 'operator' && same) {
     return { identity, changed: false }
   }
@@ -105,14 +96,21 @@ async function identityNow(
   }
   if (operatorLot(lot)) {
     const keys = await operatorKeysNow(client, snapshot, lot, row)
-    return { ...(await operatorIdentity(client, row, keys)), keys }
+    const next = await operatorIdentity(client, row, keys)
+    // The amendments merged into an unchanged operator identity add their keys.
+    return { ...next, keys: await keysOfIdentity(client, next.identity, keys) }
   }
   const [stable] = await stableIdentityOf(client, snapshot.id, lotId)
   if (!stable) {
     return undefined
   }
-  const identity: MatchIdentityDto = { kind: 'examine', proposal_id: stable }
-  return { identity, keys: await examineIdentityKeys(client, stable), changed: true }
+  // Research's amendments and notes stay merged while Examine's identity is the same one.
+  const known = row ? decodeIdentity(row) : undefined
+  const identity: MatchIdentityDto =
+    known?.kind === 'examine' && known.proposal_id === stable
+      ? known
+      : { kind: 'examine', proposal_id: stable }
+  return { identity, keys: await keysOfIdentity(client, identity), changed: true }
 }
 
 /**
@@ -345,7 +343,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
           batchId: after.id,
           lotId: lot.id,
           identity: next.identity,
-          keys,
+          keys: await keysOfIdentity(client, next.identity, keys),
           reason: 'operator',
         })
       }

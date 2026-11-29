@@ -121,15 +121,20 @@ function matchLot(lotId: string, value: Partial<MatchLotDto>): MatchLotDto {
   }
 }
 
-const outcome = (
-  lotId: string,
-  value: Pick<MatchOutcomeDto, 'basis' | 'research' | 'images'>,
-): MatchOutcomeDto => ({
-  schema_version: 'bench-intake-match-outcome/1' as const,
-  lot_id: lotId,
-  revision: '1',
-  ...value,
-})
+/** Each outcome variant's basis and modes, so a fixture pairs them as the contract does. */
+type OutcomeValue = MatchOutcomeDto extends infer Variant
+  ? Variant extends MatchOutcomeDto
+    ? Pick<Variant, 'basis' | 'research' | 'images'>
+    : never
+  : never
+
+const outcome = (lotId: string, value: OutcomeValue): MatchOutcomeDto =>
+  ({
+    schema_version: 'bench-intake-match-outcome/1' as const,
+    lot_id: lotId,
+    revision: '1',
+    ...value,
+  }) as MatchOutcomeDto
 
 function question(
   questionId: string,
@@ -336,6 +341,32 @@ describe('Processing › Match', () => {
     expect(summary.getByText('1 new')).toBeInTheDocument()
     expect(summary.getByText('1 searching')).toBeInTheDocument()
     expect(summary.getByText('1 couldn’t search')).toBeInTheDocument()
+  })
+
+  test('a lot Research is identifying says so, and that Images waits', async () => {
+    const read = midway()
+    read.lots = read.lots.map((lot) =>
+      lot.lot_id === reel
+        ? matchLot(reel, {
+            state: 'identifying',
+            keys: [],
+            searchable: false,
+            verdict: 'none',
+            waits: ['images'],
+            outcome: outcome(reel, {
+              basis: { kind: 'identify' },
+              research: { stage: 'research', mode: 'identify' },
+              images: { stage: 'images', mode: 'waiting' },
+            }),
+          })
+        : lot,
+    )
+    validate('BatchMatch', read)
+    mount(clientFor(read))
+
+    const identifying = await row('Reel TK-1N4148')
+    expect(identifying.getByText('Identifying')).toBeInTheDocument()
+    expect(identifying.getByText('Research identifying · Images waits')).toBeInTheDocument()
   })
 
   test('answering sends the chosen option with the question’s revision', async () => {

@@ -608,6 +608,47 @@ export async function recordLotEstimate(
   return true
 }
 
+/**
+ * Research's identity amendment proposes a new label for an agent-made lot: written as a capture
+ * revision attributed to the session, as the lead's own lot edits are. A lot the operator made or
+ * edited keeps its label, and an unchanged label writes nothing. Returns whether it wrote.
+ */
+export async function recordLotLabel(
+  client: PoolClient,
+  writer: LeadWriter,
+  lotId: string,
+  label: string,
+) {
+  const locked = await lockCaptureForAgentWrite(client, writer.config, writer.batchId)
+  const lot = (await lockLots(client, writer.batchId, [lotId])).get(lotId)
+  if (!lot || editedLot(lot)) {
+    return false
+  }
+  const current = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ label: captureSubjects.label })
+      .from(captureSubjects)
+      .where(eq(captureSubjects.id, lotId)),
+  )
+  if (current[0]?.label === label) {
+    return false
+  }
+  await executeDatabaseQuery(
+    queryDatabase(client)
+      .update(captureSubjects)
+      .set({ label, revision: sql`${captureSubjects.revision}+1` })
+      .where(eq(captureSubjects.id, lotId)),
+  )
+  await executeDatabaseQuery(
+    queryDatabase(client)
+      .update(captureLots)
+      .set({ changedRevision: BigInt(locked.nextRevision) })
+      .where(eq(captureLots.id, lotId)),
+  )
+  await locked.finish({ tool: 'propose', lot_id: lotId, label }, writer.sessionId)
+  return true
+}
+
 /** `propose_lot`: a new draft lot, or an extension of an AI lot. Edited targets get suggestions. */
 export async function proposeLot(
   client: PoolClient,

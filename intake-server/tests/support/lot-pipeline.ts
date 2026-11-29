@@ -44,6 +44,35 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
   }
 }
 
+/**
+ * Settles every committed Match search as if InvenTree held nothing under the lot's keys: a
+ * remote search with no candidates, so Examine's weak-key lots clear at once instead of being
+ * identified first, as PR-C's tests expect of a batch that needs no identification.
+ */
+export async function settleClear(fixture: Fixture) {
+  for (;;) {
+    await requestDriftedSearches(fixture.api.pool, fixture.config)
+    const settled = await settlePendingSearches(
+      fixture.api.pool,
+      fixture.config,
+      async (request) => ({
+        schema_version: 'bench-intake-match-result/1',
+        lot_id: request.lot_id,
+        generation: request.generation,
+        target_context_id: fixture.config.targetContextId,
+        searched: 'remote',
+        keys: request.keys,
+        candidates: [],
+        verdict: 'none',
+        notes: [],
+      }),
+    )
+    if (!settled.length) {
+      return
+    }
+  }
+}
+
 /** A plain 768×512 photo whose image the session can be given, published to the store. */
 async function storedPhoto(fixture: Fixture, store: BlobStore) {
   const bytes = await sharp({
@@ -94,11 +123,21 @@ export async function formedBatch(
   {
     stageInputs = false,
     images = false,
+    identify = false,
+    note = '16 MHz crystal; LED 0603 red ×500',
     profileId = 'synthetic-session/1',
     beforeExamine,
   }: {
     stageInputs?: boolean
     images?: boolean
+    /**
+     * Settles the lead's searches as Match would, so Examine's weak-key lots are identified
+     * first. Without it each search settles as one that found nothing in InvenTree, so Research
+     * and Images queue in full.
+     */
+    identify?: boolean
+    /** The photo's note, which scripts what the synthetic sessions find. */
+    note?: string
     profileId?: 'synthetic-session/1' | 'shared-vm-agent/4'
     /** Runs after the batch is created and before its lead seals, such as to observe records. */
     beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
@@ -148,7 +187,7 @@ export async function formedBatch(
   )
   const capture = await fixture.seedCapture()
   const batchId = capture.batch.id
-  await photoWithNote(fixture, batchId, 'Tray', '16 MHz crystal; LED 0603 red ×500', store)
+  await photoWithNote(fixture, batchId, 'Tray', note, store)
   await beforeExamine?.(fixture, batchId)
   await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
   const lead = await fixture.db.pool.query<{ id: string; current_attempt_id: string }>(
@@ -166,7 +205,11 @@ export async function formedBatch(
   }
   // Under `/7` the lead's identities request Match searches, which the API settles.
   if (stageInputs) {
-    await settleMatch(fixture)
+    if (identify) {
+      await settleMatch(fixture)
+    } else {
+      await settleClear(fixture)
+    }
   }
   const read = async () => (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
   const lot = async (label: string) => (await read()).lots.find((item) => item.label === label)!

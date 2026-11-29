@@ -1,0 +1,292 @@
+import type { PoolClient } from 'pg'
+import { and, desc, eq } from 'drizzle-orm'
+import {
+  validate,
+  type MatchBindingDto,
+  type MatchOutcomeDto,
+  type SealedMatchDto,
+  type StageModeDto,
+} from '@invimport/contracts'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import type { MatchStage } from '#/processing/match-outcome.ts'
+import { processingAttemptModes } from './schema.ts'
+import {
+  currentBinding,
+  currentOutcome,
+  readMatch,
+  sameBinding,
+  searchPending,
+  type MatchRow,
+} from './state.ts'
+
+/** The mode an outcome sets for a stage, or none when it skips the stage or holds it. */
+export function stageModeOf(outcome: MatchOutcomeDto, stage: MatchStage): StageModeDto | undefined {
+  const mode = stage === 'research' ? outcome.research : outcome.images
+  if (mode.mode === 'skipped' || mode.mode === 'waiting') {
+    return undefined
+  }
+  return mode
+}
+
+/** The latest mode an attempt applied from an acknowledged `match` item, if any. */
+export async function appliedMode(client: PoolClient, attemptId: string) {
+  const rows = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(processingAttemptModes)
+      .where(
+        and(
+          eq(processingAttemptModes.attemptId, attemptId),
+          eq(processingAttemptModes.applied, true),
+        ),
+      )
+      .orderBy(
+        desc(processingAttemptModes.acknowledgedAt),
+        desc(processingAttemptModes.inboxItemId),
+      )
+      .limit(1),
+  )
+  return rows[0]
+}
+
+/**
+ * Whether work sealed under one Capture binding may carry on under another: the same binding, or
+ * a lot that had no Part given a draft of its own, which changes its target, not what it is.
+ */
+export function bindingContinues(sealed: MatchBindingDto | undefined, current: MatchBindingDto) {
+  if (!sealed) {
+    return false
+  }
+  if (sameBinding(sealed, current)) {
+    return true
+  }
+  return (
+    sealed.part_subject_id === null &&
+    sealed.part_pk === null &&
+    current.part_pk === null &&
+    sealed.operator === current.operator &&
+    sealed.draft === current.draft
+  )
+}
+
+/**
+ * What an attempt works under now: the mode of the latest `match` item it acknowledged while
+ * current, with the Capture binding it applied under, else what it was sealed with.
+ */
+export async function effectiveMatch(
+  client: PoolClient,
+  attemptId: string,
+  sealed: SealedMatchDto | undefined,
+): Promise<SealedMatchDto | undefined> {
+  const applied = await appliedMode(client, attemptId)
+  if (!applied) {
+    return sealed
+  }
+  const basis = await outcomeBasis(client, applied.lotId, applied.outcomeRevision)
+  validate('StageMode', applied.mode)
+  const binding = applied.binding ?? sealed?.binding
+  return {
+    outcome: basis ? { revision: applied.outcomeRevision.toString(), basis } : null,
+    mode: applied.mode,
+    ...(binding ? { binding } : {}),
+    identity_revision: applied.identityRevision.toString(),
+  }
+}
+
+async function outcomeBasis(client: PoolClient, lotId: string, revision: bigint) {
+  const rows = await client.query<{ basis: MatchOutcomeDto['basis'] }>(
+    `SELECT convert_from(outcome_bytes,'UTF8')::jsonb->'basis' AS basis
+     FROM public.processing_match_outcome WHERE lot_id=$1 AND revision=$2`,
+    [lotId, revision.toString()],
+  )
+  return rows.rows[0]?.basis
+}
+
+/** A `match` item as the inbox keeps it: a revision whose change carries a mode. */
+interface MatchItem {
+  id: string
+  seq: bigint
+  lotId: string
+  outcomeRevision: bigint
+  generation: bigint
+  identityRevision: bigint
+  mode: StageModeDto
+}
+
+const MATCH_ITEMS = `SELECT i.id, i.seq::text AS seq, c.change
+  FROM public.agent_session_inbox i
+  CROSS JOIN LATERAL jsonb_array_elements(
+    CASE WHEN jsonb_typeof(i.payload->'changes')='array' THEN i.payload->'changes' ELSE '[]'::jsonb END
+  ) AS c(change)
+  WHERE i.session_lineage_id=$1 AND i.kind='revision'
+    AND c.change->>'kind'='match' AND c.change ? 'mode'`
+
+function matchItemOf(row: { id: string; seq: string; change: Record<string, unknown> }): MatchItem {
+  const change = row.change as {
+    lot_id: string
+    to: string
+    generation: string
+    identity_revision: string
+    mode: StageModeDto
+  }
+  return {
+    id: row.id,
+    seq: BigInt(row.seq),
+    lotId: change.lot_id,
+    outcomeRevision: BigInt(change.to),
+    generation: BigInt(change.generation),
+    identityRevision: BigInt(change.identity_revision),
+    mode: change.mode,
+  }
+}
+
+/** The lineage's `match` items for a lot that it hasn't acknowledged yet, oldest first. */
+export async function pendingMatchItems(client: PoolClient, lineageId: string, lotId: string) {
+  const rows = await client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
+    `${MATCH_ITEMS} AND c.change->>'lot_id'=$2
+       AND i.seq > COALESCE((SELECT acked_seq FROM public.agent_session_cursor
+                             WHERE session_lineage_id=$1), 0)
+       AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=i.id)
+     ORDER BY i.seq`,
+    [lineageId, lotId],
+  )
+  return rows.rows.map(matchItemOf)
+}
+
+/** Whether a `match` item still names the lot's current search, outcome and identity. */
+async function itemCurrent(client: PoolClient, row: MatchRow | undefined, item: MatchItem) {
+  if (!row || searchPending(row)) {
+    return false
+  }
+  if (row.state === 'question' || row.state === 'held' || row.state === 'unavailable') {
+    return false
+  }
+  const current =
+    row.settledGeneration === item.generation &&
+    row.outcomeRevision === item.outcomeRevision &&
+    row.identityRevision === item.identityRevision
+  return current && !(await identityWorkPending(client, row.lotId))
+}
+
+/** Whether Research's identity work for the lot is recorded and not yet applied. */
+export async function identityWorkPending(client: PoolClient, lotId: string) {
+  const rows = await client.query<{ pending: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM public.processing_identity_work w
+       WHERE w.lot_id=$1 AND NOT EXISTS (
+         SELECT 1 FROM public.processing_identity_work_settlement s WHERE s.proposal_id=w.proposal_id)
+     ) AS pending`,
+    [lotId],
+  )
+  return rows.rows[0]?.pending === true
+}
+
+/** Whether the lineage has a `match` item for the lot that ends its wait now, unacknowledged. */
+export async function currentMatchItemPending(
+  client: PoolClient,
+  lineageId: string,
+  lotId: string,
+) {
+  const row = await readMatch(client, lotId)
+  for (const item of await pendingMatchItems(client, lineageId, lotId)) {
+    if (await itemCurrent(client, row, item)) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Applies the `match` items a session acknowledged, in sequence order, in the commit that
+ * acknowledges them: each item still naming the lot's current search, outcome and identity sets
+ * the attempt's mode; one that no longer does is recorded as obsolete and changes nothing. Read
+ * without the Match row lock, so a newer outcome committed meanwhile leaves the applied revision
+ * behind it, which the claim gate then holds.
+ */
+export async function applyAcknowledgedModes(
+  client: PoolClient,
+  lineageId: string,
+  fromSeq: bigint,
+  toSeq: bigint,
+) {
+  const rows = await client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
+    `${MATCH_ITEMS} AND i.seq > $2 AND i.seq <= $3 ORDER BY i.seq`,
+    [lineageId, fromSeq.toString(), toSeq.toString()],
+  )
+  if (!rows.rows.length) {
+    return
+  }
+  const attempt = await client.query<{ attempt_id: string }>(
+    'SELECT current_attempt_id AS attempt_id FROM public.processing_job WHERE id=$1',
+    [lineageId],
+  )
+  const attemptId = attempt.rows[0]?.attempt_id
+  if (!attemptId) {
+    return
+  }
+  const sealed = await sealedBinding(client, attemptId)
+  for (const item of rows.rows.map(matchItemOf)) {
+    const row = await readMatch(client, item.lotId)
+    const binding = await currentBinding(client, item.lotId)
+    const applied =
+      (await itemCurrent(client, row, item)) &&
+      sameBinding(row?.binding, binding) &&
+      bindingContinues(sealed, binding)
+    await executeDatabaseQuery(
+      queryDatabase(client)
+        .insert(processingAttemptModes)
+        .values({
+          inboxItemId: item.id,
+          attemptId,
+          lotId: item.lotId,
+          outcomeRevision: item.outcomeRevision,
+          generation: item.generation,
+          identityRevision: item.identityRevision,
+          mode: item.mode,
+          binding: applied ? binding : null,
+          applied,
+        })
+        .onConflictDoNothing(),
+    )
+  }
+}
+
+/** The Capture binding an attempt's input sealed. */
+async function sealedBinding(client: PoolClient, attemptId: string) {
+  const rows = await client.query<{ binding: MatchBindingDto | null }>(
+    `SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb #> '{match,binding}' AS binding
+     FROM public.processing_attempt a JOIN public.processing_input i ON i.id=a.input_id
+     WHERE a.id=$1`,
+    [attemptId],
+  )
+  return rows.rows[0]?.binding ?? undefined
+}
+
+/**
+ * Whether the attempt applied a mode it hasn't had a turn in yet: its settlement then queues the
+ * session again, once, so it works in the new mode with no further message.
+ */
+export async function takeContinuation(client: PoolClient, attemptId: string) {
+  const rows = await client.query<{ inbox_item_id: string }>(
+    `UPDATE public.processing_attempt_mode SET continued=true
+     WHERE attempt_id=$1 AND applied AND NOT continued
+     RETURNING inbox_item_id`,
+    [attemptId],
+  )
+  return rows.rows.length > 0
+}
+
+/** The attempt has worked in its applied modes: a proposal it publishes needs no continuation. */
+export async function markModesContinued(client: PoolClient, attemptId: string) {
+  await client.query(
+    `UPDATE public.processing_attempt_mode SET continued=true
+     WHERE attempt_id=$1 AND applied AND NOT continued`,
+    [attemptId],
+  )
+}
+
+/** The outcome in force for a lot, with its Match row, for callers deciding on a mode. */
+export async function lotOutcome(client: PoolClient, lotId: string) {
+  const row = await readMatch(client, lotId)
+  const outcome = row ? await currentOutcome(client, row) : undefined
+  return { row, outcome }
+}

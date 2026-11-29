@@ -10,7 +10,7 @@ import type {
   MatchQuestionKindDto,
   MatchQuestionNoteDto,
 } from '@invimport/contracts'
-import { RESEARCH_GAP_FIELDS } from '@invimport/contracts'
+import { RESEARCH_GAP_FIELDS, validate } from '@invimport/contracts'
 import { searchable } from './keys.ts'
 
 /** What one settled search found, retained with its request. */
@@ -106,6 +106,12 @@ export function questionCoveredOf(result: Pick<MatchResult, 'candidates' | 'cont
   return canonicalRecord([coveredOf(result), ...quoted.sort()])
 }
 
+/** The modes identifying a lot sets: Research identifies it, and Images waits for Match. */
+export const IDENTIFY_MODES: Pick<MatchOutcomeDto, 'research' | 'images'> = {
+  research: { stage: 'research', mode: 'identify' },
+  images: { stage: 'images', mode: 'waiting' },
+}
+
 /** The stage modes a decision sets, given the Part it targets. */
 export function decisionModes(
   decision: MatchDecisionDto,
@@ -146,19 +152,25 @@ export function decisionModes(
   }
 }
 
+/**
+ * An outcome record, checked against the contract: identifying pairs only with Research
+ * identifying and Images waiting, a clear verdict or decision with the other modes.
+ */
 export function outcomeRecord(
   lotId: string,
   revision: bigint,
   basis: MatchOutcomeDto['basis'],
   modes: Pick<MatchOutcomeDto, 'research' | 'images'>,
 ): MatchOutcomeDto {
-  return {
+  const outcome: unknown = {
     schema_version: 'bench-intake-match-outcome/1',
     lot_id: lotId,
     revision: revision.toString(),
     basis,
     ...modes,
   }
+  validate('MatchOutcome', outcome)
+  return outcome as MatchOutcomeDto
 }
 
 /** What the lot had when its search settled. */
@@ -209,6 +221,8 @@ export type MatchStep =
   | { kind: 'clear' }
   /** The outcome in force stands, recorded again under the lot's new identity. */
   | { kind: 'renew' }
+  /** Nothing to search with yet: Research identifies the lot first, and Images waits. */
+  | { kind: 'identify' }
 
 /** Whether the outcome in force was recorded under the lot's current identity. */
 function sameIdentity(standing: MatchStanding) {
@@ -274,6 +288,23 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   }
   if (targetsExistingPart(standing)) {
     return asking('target_lost')
+  }
+  const identifying = standing.outcome?.outcome.basis.kind === 'identify'
+  // Examine's identity had nothing to search with: Research identifies the lot first, unless an
+  // amendment already tried and still left nothing to search with, which the operator decides.
+  if (
+    standing.identity.kind === 'examine' &&
+    result.searched === 'local_only' &&
+    (!standing.outcome || identifying)
+  ) {
+    if (standing.identity.amendments?.length) {
+      return asking('unresolved')
+    }
+    return identifying && sameIdentity(standing) ? { kind: 'keep' } : { kind: 'identify' }
+  }
+  // Identification gave Match keys that found nothing: a clear verdict, run in full.
+  if (identifying) {
+    return { kind: 'clear' }
   }
   const decided = standing.outcome?.outcome.basis.kind === 'decision'
   // An operator's lot with no strong key is asked about rather than identified by Research,

@@ -16,14 +16,15 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
     processing_stage_instructions,processing_stage_guide,processing_input_page,processing_brief_view,agent_session_inbox_withdrawal,
     agent_session_inbox_release,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,
     processing_proposal_image,processing_match,processing_match_search,processing_match_outcome,
-    processing_match_question,processing_match_answer TO ${role};
+    processing_match_question,processing_match_answer,processing_identity_work,
+    processing_identity_work_settlement,processing_attempt_mode TO ${role};
     -- Claims, Start and queue scans compare each lot's Capture binding with Match's.
     GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};`)
   if (purpose === 'api') {
     // Match runs its searches and records outcomes, questions and answers in the API; its
     // import reference lookup reads the retained execution journal.
     await pool.query(`GRANT INSERT, UPDATE(search_generation,settled_generation,outcome_revision,state,waits,
-        identity_bytes,binding,question_id,updated_at) ON processing_match TO ${role};
+        identity_bytes,binding,question_id,updated_at,identity_revision) ON processing_match TO ${role};
       GRANT INSERT, UPDATE(settlement,result_bytes,result_digest,settled_at,attempts,retry_after) ON processing_match_search TO ${role};
       GRANT INSERT ON processing_match_outcome,processing_match_question,processing_match_answer TO ${role};
       GRANT UPDATE(state,closed_at) ON processing_match_question TO ${role};
@@ -65,6 +66,12 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       GRANT INSERT ON processing_question_figure,processing_figure_render TO ${role};
       -- An Images proposal stores its crops and their render requests, for the Images step.
       GRANT INSERT ON processing_proposal_image TO ${role};
+      -- Research's amendments and match notes are recorded under the lot's Match lock (FOR UPDATE
+      -- needs an UPDATE privilege; updated_at is a hint) for the writer loop to apply.
+      GRANT UPDATE(updated_at) ON processing_match TO ${role};
+      GRANT INSERT ON processing_identity_work TO ${role};
+      -- A session's acknowledged match item sets its mode; a turn in that mode marks it continued.
+      GRANT INSERT, UPDATE(continued) ON processing_attempt_mode TO ${role};
       -- A preview asked again is kept a day from then.
       GRANT UPDATE(requested_at) ON processing_figure_render TO ${role};
       GRANT INSERT, UPDATE, DELETE ON agent_slot TO ${role};
@@ -118,10 +125,18 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       processing_question_figure,processing_figure_render,processing_stage_instructions,processing_stage_guide,processing_input_page,
       agent_session_inbox_withdrawal,
       agent_session_inbox_release,processing_question_basis,processing_identity_basis,processing_proposal_image,
-      processing_match,processing_match_search,processing_match_outcome,processing_match_question TO ${role};
+      processing_match,processing_match_search,processing_match_outcome,processing_match_question,
+      processing_identity_work,processing_identity_work_settlement,processing_attempt_mode TO ${role};
     -- A stable Examine identity requests its Match search; the API runs it.
-    GRANT INSERT, UPDATE(search_generation,identity_bytes,binding,updated_at) ON processing_match TO ${role};
+    GRANT INSERT, UPDATE(search_generation,identity_bytes,binding,updated_at,identity_revision) ON processing_match TO ${role};
     GRANT INSERT ON processing_match_search TO ${role};
+    -- The writer loop merges Research's amendments and records how each settled; an unresolved
+    -- or replacing amendment opens a match question with no remote search.
+    GRANT INSERT ON processing_identity_work_settlement TO ${role};
+    GRANT UPDATE(settled_generation,outcome_revision,state,waits,question_id) ON processing_match TO ${role};
+    GRANT UPDATE(settlement,result_bytes,result_digest,settled_at) ON processing_match_search TO ${role};
+    GRANT INSERT ON processing_match_question TO ${role};
+    GRANT UPDATE(state,closed_at) ON processing_match_question TO ${role};
     GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};
     GRANT INSERT ON processing_proposal,processing_proposal_stale,processing_message,agent_session_outbox,
       processing_question,processing_question_figure,processing_figure_render,processing_identity_basis TO ${role};

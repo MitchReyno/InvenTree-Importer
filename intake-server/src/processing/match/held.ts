@@ -20,20 +20,35 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
           sql`${processingMatches.searchGeneration} > ${processingMatches.settledGeneration}`,
           inArray(processingMatches.state, ['question', 'held', 'unavailable']),
           sql`${processingJobs.stage} = ANY(${processingMatches.waits})`,
-          // The outcome in force skips the stage, so its session never runs again.
+          // The outcome in force skips the stage, so its session never runs again, or holds it,
+          // as Images while Research identifies the lot.
           sql`EXISTS (SELECT 1 FROM public.processing_match_outcome o
                       WHERE o.lot_id=${processingMatches.lotId}
                         AND o.revision=${processingMatches.outcomeRevision}
-                        AND convert_from(o.outcome_bytes,'UTF8')::jsonb #>> ARRAY[${processingJobs.stage}::text,'mode'] = 'skipped')`,
+                        AND convert_from(o.outcome_bytes,'UTF8')::jsonb #>> ARRAY[${processingJobs.stage}::text,'mode'] IN ('skipped','waiting'))`,
+          // Research's amendment or match note waits for the writer loop.
+          sql`EXISTS (SELECT 1 FROM public.processing_identity_work w
+                      WHERE w.lot_id=${processingMatches.lotId}
+                        AND NOT EXISTS (SELECT 1 FROM public.processing_identity_work_settlement ws
+                                        WHERE ws.proposal_id=w.proposal_id))`,
           // Capture no longer binds the lot as Match last saw it: a search is due.
           sql`public.processing_match_binding(${processingMatches.lotId}) IS DISTINCT FROM ${processingMatches.binding}`,
-          // The stage's current attempt was sealed under another outcome or binding.
+          // The stage's current attempt works under another outcome (the mode it last acknowledged,
+          // else the one it was sealed with) with no current `match` item to deliver, or was sealed
+          // under another binding.
           sql`EXISTS (SELECT 1 FROM public.processing_attempt a
                       JOIN public.processing_input i ON i.id=a.input_id
                       CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->'match' AS sealed) m
+                      LEFT JOIN LATERAL (
+                        SELECT pm.outcome_revision, pm.binding FROM public.processing_attempt_mode pm
+                        WHERE pm.attempt_id=a.id AND pm.applied
+                        ORDER BY pm.acknowledged_at DESC, pm.inbox_item_id DESC LIMIT 1) ap ON true
                       WHERE a.id=${processingJobs.currentAttemptId} AND m.sealed IS NOT NULL
-                        AND ((m.sealed #>> '{outcome,revision}') IS DISTINCT FROM ${processingMatches.outcomeRevision}::text
-                          OR (m.sealed->'binding') IS DISTINCT FROM public.processing_match_binding(${processingMatches.lotId})))`,
+                        AND ((COALESCE(ap.outcome_revision::text, m.sealed #>> '{outcome,revision}')
+                                IS DISTINCT FROM ${processingMatches.outcomeRevision}::text
+                              OR COALESCE(ap.binding, m.sealed->'binding')
+                                IS DISTINCT FROM public.processing_match_binding(${processingMatches.lotId}))
+                          AND NOT ${currentMatchItem()}))`,
         ),
       ),
     )}))`
@@ -51,4 +66,25 @@ function unseenSealed(): SQL {
     WHERE a.id=${processingJobs.currentAttemptId}
       AND (m.manifest->>'schema_version' = 'bench-intake-input/7' OR m.manifest ? 'match')
       AND (m.manifest #>> '{match,outcome,revision}') IS NULL))`
+}
+
+/**
+ * An unacknowledged `match` item on the stage's lineage naming the lot's current search, outcome
+ * and identity revision: delivering it ends the wait, so the session isn't passed over.
+ */
+function currentMatchItem(): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM public.agent_session_inbox x
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(x.payload->'changes')='array' THEN x.payload->'changes' ELSE '[]'::jsonb END
+    ) AS c(change)
+    WHERE x.session_lineage_id=${processingJobs.id} AND x.kind='revision'
+      AND x.seq > COALESCE((SELECT k.acked_seq FROM public.agent_session_cursor k
+                            WHERE k.session_lineage_id=${processingJobs.id}), 0)
+      AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=x.id)
+      AND c.change->>'kind'='match' AND c.change ? 'mode'
+      AND c.change->>'lot_id'=${processingMatches.lotId}::text
+      AND c.change->>'to'=${processingMatches.outcomeRevision}::text
+      AND c.change->>'generation'=${processingMatches.settledGeneration}::text
+      AND c.change->>'identity_revision'=${processingMatches.identityRevision}::text)`
 }
