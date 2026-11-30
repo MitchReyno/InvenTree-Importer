@@ -160,7 +160,7 @@ export async function wakePendingSessions(
        AND c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND NOT b.archived
        AND s.session_state IN ('waiting_input','finished','interrupted')
        AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=a.batch_id)
-     ORDER BY 1 LIMIT 20`,
+     ORDER BY 1`,
     [config.actorId, config.targetId, config.targetContextId],
   )
   const lineages = new Set([

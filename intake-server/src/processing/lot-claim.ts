@@ -258,6 +258,15 @@ async function claimable(
     return undefined
   }
   const gate = await matchGate(client, job.subject_id, stage)
+  // A stage the outcome skips never runs: its queue entry ends.
+  if (!gate.allowed && gate.reason === 'skipped') {
+    await client.query(
+      `UPDATE public.processing_job SET state='superseded', unclaimed_since=NULL, revision=revision+1
+       WHERE id=$1 AND state='unclaimed'`,
+      [job.id],
+    )
+    return undefined
+  }
   if (!gate.allowed || !gate.outcome || !gate.binding) {
     return undefined
   }

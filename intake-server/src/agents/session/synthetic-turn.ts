@@ -448,7 +448,15 @@ async function syntheticGroupTurn(
     token = again.read_token
   }
   const held: string[] = []
-  for (const lot of lots) {
+  // Lots a lot_left change says the group no longer holds get no more work.
+  const left = new Set(
+    items.flatMap((item) =>
+      ((item.payload?.changes ?? []) as { kind?: string; lot_id?: string }[]).flatMap((change) =>
+        change.kind === 'lot_left' && change.lot_id ? [change.lot_id] : [],
+      ),
+    ),
+  )
+  for (const lot of lots.filter((member) => !left.has(member.lotId))) {
     // A lot relies only on its own items; the group's (a lot leaving, a hold) are no lot's.
     const own = items.filter((item) => item.lot_id === lot.lotId)
     // A lot Match holds refuses its publication as stale; the session goes on with its other

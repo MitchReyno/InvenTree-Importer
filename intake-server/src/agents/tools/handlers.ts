@@ -3053,7 +3053,7 @@ export function sessionTools(context: SessionToolContext) {
             .innerJoin(agentSessions, eq(agentSessions.attemptId, agentSessionOutbox.sessionId))
             .where(
               and(
-                eq(agentSessions.sessionLineageId, principal.jobId),
+                eq(agentSessions.sessionLineageId, principal.lineageId!),
                 eq(agentSessionOutbox.kind, 'reply'),
                 sql`${agentSessionOutbox.payload}->>'inbox_item_id' = ${reply.inbox_item_id}`,
               ),

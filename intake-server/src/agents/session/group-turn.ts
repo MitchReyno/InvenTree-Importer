@@ -112,7 +112,8 @@ export async function claimGroupLots(
   if (!remaining.length) {
     return 'cancelled'
   }
-  return runnable > 0 ? 'run' : 'waiting'
+  // A group's own items (a lot leaving, a hold) are delivered even while every lot waits.
+  return runnable > 0 || (await groupItemsPending(client, group)) ? 'run' : 'waiting'
 }
 
 /** One lot leaves the group for good: its membership ends and its job is no longer worked on. */
@@ -362,4 +363,9 @@ export async function lockGroupJobs(client: PoolClient, attemptId: string) {
      ORDER BY id FOR UPDATE`,
     [attemptId],
   )
+}
+
+/** Whether the group's own lineage has an item its session hasn't acknowledged. */
+export async function groupItemsPending(client: PoolClient, group: LotGroup) {
+  return (await pendingSessionInbox(client, group.lineageId)) > 0
 }

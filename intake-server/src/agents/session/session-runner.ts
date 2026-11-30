@@ -17,6 +17,7 @@ import {
   GroupDeliveries,
   groupLive,
   groupOpenQuestions,
+  groupItemsPending,
   groupPendingInbox,
   lockGroupJobs,
   memberWork,
@@ -1365,7 +1366,8 @@ export async function runSessionTurn(
         ? await transaction(
             pool,
             async (client) =>
-              !(await deliveryLineages(client, current.group!, true)).slice(1).length,
+              !(await deliveryLineages(client, current.group!, true)).slice(1).length &&
+              !(await groupItemsPending(client, current.group!)),
           )
         : await matchHoldsTurn(pool, current.manifest, attemptId, current.jobId)
     ) {

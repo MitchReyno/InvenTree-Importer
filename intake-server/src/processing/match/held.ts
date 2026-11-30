@@ -108,9 +108,17 @@ function currentMatchItem(): SQL {
  */
 export function attemptNotHeld(db: ReturnType<typeof queryDatabase>): SQL {
   return sql`CASE WHEN EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})
-    THEN EXISTS (SELECT 1 FROM public.processing_attempt_lot gm
+    THEN (EXISTS (SELECT 1 FROM public.processing_attempt_lot gm
                  JOIN ${processingJobs} ON ${processingJobs.id} = gm.job_id
                  WHERE gm.attempt_id = ${processingAttempts.id} AND gm.state = 'active'
                    AND NOT ${matchHolds(db)})
+          -- or the group's own lineage has an item to deliver, which no lot's wait holds back
+          OR EXISTS (SELECT 1 FROM public.processing_lot_group lg
+                     JOIN public.agent_session_inbox gx ON gx.session_lineage_id = lg.lineage_id
+                     WHERE lg.attempt_id = ${processingAttempts.id}
+                       AND gx.seq > COALESCE((SELECT gk.acked_seq FROM public.agent_session_cursor gk
+                                              WHERE gk.session_lineage_id = lg.lineage_id), 0)
+                       AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal gw
+                                       WHERE gw.item_id = gx.id)))
     ELSE NOT ${matchHolds(db)} END`
 }
