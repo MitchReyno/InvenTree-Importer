@@ -10,6 +10,8 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { sha256 } from '#/db/authority.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
+import { identitySources } from './identity.ts'
 import { searchable } from './keys.ts'
 import { contributionApprovals, type ContributionApproval } from './local-reads.ts'
 import { identityWorkPending } from './modes.ts'
@@ -19,6 +21,7 @@ import { contributionHitOf, remoteCandidates } from './search.ts'
 import {
   currentBinding,
   currentOutcome,
+  decodeIdentity,
   decodeRequest,
   lockMatch,
   outcomePinned,
@@ -63,11 +66,22 @@ export interface ValidationRefusal {
     | 'match_question_open'
     | 'match_search_pending'
     | 'match_identity_work_pending'
+    | 'match_identity_stale'
     | 'match_outcome_unsettled'
     | 'match_already_imported'
     | 'match_target_disagrees'
     | 'match_binding_changed'
   message: string
+}
+
+/**
+ * Whether the proposals the lot's Match identity rests on (Examine's base, Research's amendments
+ * and noted proposals) are still current: none stale, and none resting on evidence Capture has
+ * moved on from, by the rule the stage claim uses. An operator's identity rests on none. Match's
+ * pins can still read as the lot's when they aren't, until Examine publishes again. A read only.
+ */
+export async function matchIdentityCurrent(client: PoolClient, row: MatchRow) {
+  return pinnedIdentityCurrent(client, identitySources(decodeIdentity(row)))
 }
 
 /** Whether the lot has an open match question. */
@@ -174,6 +188,12 @@ export async function validationStanding(
       'Research’s change to this lot’s identity is still being applied. Prepare again once it has.',
     )
   }
+  if (!(await matchIdentityCurrent(client, row))) {
+    return refusal(
+      'match_identity_stale',
+      'The evidence this lot’s identity rests on changed since Match decided it. Prepare again once Examine has looked again and Match has searched it.',
+    )
+  }
   const outcome = await currentOutcome(client, row)
   const settled =
     outcome !== undefined &&
@@ -264,8 +284,8 @@ export async function validationSearch(
   pool: Pool,
   config: ProcessingConfig,
   reader: MatchReader | undefined,
-  standing: Pick<ValidationStanding, 'lotId' | 'request'> &
-    Partial<Pick<ValidationStanding, 'chosen' | 'targetPartPk'>>,
+  standing: Pick<ValidationStanding, 'lotId' | 'request' | 'targetPartPk'> &
+    Partial<Pick<ValidationStanding, 'chosen'>>,
   deadline: number,
 ): Promise<ValidationSearch> {
   if (standing.chosen && typeof standing.targetPartPk === 'string') {
@@ -275,7 +295,10 @@ export async function validationSearch(
   let candidates: ValidationSearch['candidates'] = 'not_searched'
   if (strong) {
     candidates = reader
-      ? await remoteCandidates(pool, config, reader, standing.request, deadline, 'validation')
+      ? await remoteCandidates(pool, config, reader, standing.request, deadline, {
+          kind: 'validation',
+          target: standing.targetPartPk,
+        })
       : 'unavailable'
   }
   const approvals = await transaction(pool, (client) =>
@@ -407,13 +430,15 @@ export type ApprovalMatchRefusal =
   | 'match_validation_required'
   | 'match_question_open'
   | 'match_identity_work_pending'
+  | 'match_identity_stale'
   | 'match_search_newer'
   | 'match_identity_changed'
   | 'match_outcome_changed'
 
 /**
  * Under the lot's Match lock, the same lock that requests searches: whether the Match state a
- * validation pinned is still the lot's. A question opened, identity work pending, any newer
+ * validation pinned is still the lot's. A question opened, identity work pending, an identity
+ * resting on proposals no longer current, any newer
  * search requested (settled or not, an equivalent Check again included), or a changed identity
  * or outcome revision refuses it.
  */
@@ -431,6 +456,9 @@ export async function pinnedValidationRefusal(
   }
   if (await identityWorkPending(client, lotId)) {
     return 'match_identity_work_pending'
+  }
+  if (!(await matchIdentityCurrent(client, row))) {
+    return 'match_identity_stale'
   }
   if (row.searchGeneration !== pin.generation) {
     return 'match_search_newer'

@@ -388,12 +388,6 @@ export const effectsSwitches = pgTable('executor_effects_switch', {
   switchedAt: timestamp('switched_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-export const targetClaims = pgTable('executor_target_claim', {
-  targetId: uuid('target_id').primaryKey(),
-  claimRoot: text('claim_root').notNull(),
-  boundAt: timestamp('bound_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
 export const runRetirements = pgTable('executor_run_retirement', {
   runId: uuid('run_id').primaryKey(),
   cutoverId: uuid('cutover_id').notNull(),

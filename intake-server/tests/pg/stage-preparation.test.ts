@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type {
   BatchMatchDto,
@@ -8,6 +8,7 @@ import type {
   ManualIssueDto,
   ManualPreviewDto,
   ManualRunDto,
+  MediaLitViewRecipeDto,
   PreparationTreeDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
@@ -18,10 +19,12 @@ import { executeManualDispatch } from '#/review/runner.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { manualFixture } from '../support/manual.ts'
+import { seedStoredPhoto } from '../support/media-removal.ts'
 import {
   confirmImages,
   crops,
   seedCrop,
+  seedDecodedCrop,
   seedOriginal,
   type Original,
 } from '../support/stage-images.ts'
@@ -379,22 +382,93 @@ test(
   },
 )
 
-test('two lots for one image-less Part with different Part photos are blocked until they agree, then set it once', async (t) => {
+/** A media command through the public route, at the batch's current media revision. */
+async function mediaCommand(fixture: Fixture, batchId: string, change: Record<string, unknown>) {
+  const media = await fixture.http(`/batches/${batchId}/media`)
+  assert.equal(media.status, 200, JSON.stringify(media.value))
+  return fixture.http(`/batches/${batchId}/media/commands`, {
+    expected_revision: (media.value as { revision: string }).revision,
+    change,
+  })
+}
+
+/** A decoded photo of the batch, linked to the lot through the public media command. */
+async function lotPhoto(fixture: Fixture, batchId: string, lotId: string, seed: number) {
+  const photo = await seedStoredPhoto(fixture.db.pool, fixture.store!, {
+    batchId,
+    actorId: fixture.identity.actor,
+    label: `Photo of lot ${seed}`,
+    seed,
+  })
+  const linked = await mediaCommand(fixture, batchId, {
+    kind: 'link',
+    evidence_id: photo.evidence,
+    subject_id: lotId,
+    linked: true,
+  })
+  assert.equal(linked.status, 200, JSON.stringify(linked.value))
+  return {
+    evidence: photo.evidence,
+    version: photo.version,
+    digest: createHash('sha256').update(photo.original).digest('hex'),
+  }
+}
+
+async function selectImages(
+  fixture: Fixture,
+  batchId: string,
+  lotId: string,
+  partImage: MediaLitViewRecipeDto | null,
+  stockImages: MediaLitViewRecipeDto[],
+) {
+  return mediaCommand(fixture, batchId, {
+    kind: 'select_images',
+    subject_id: lotId,
+    part_image: partImage,
+    stock_images: stockImages,
+  })
+}
+
+test('two lots for one image-less Part with different Part photos are blocked until one clears its own, then the other’s sets it once', async (t) => {
   const fixture = await stageFixture(t, res0144())
   const { batchId, lots } = await decided(fixture, 'add_stock_1')
   const [a, b] = lots
-  const [partA, stockA] = await crops(fixture, batchId, a, 2)
-  const [partB, stockB] = await crops(fixture, batchId, b, 2)
-  await confirmImages(fixture, batchId, a, partA, [stockA])
-  await confirmImages(fixture, batchId, b, partB, [stockB])
+  // Each lot has its own photo, decoded into a Part crop and a stock crop.
+  const photoA = await lotPhoto(fixture, batchId, a, 41)
+  const photoB = await lotPhoto(fixture, batchId, b, 42)
+  const partA = await seedDecodedCrop(fixture, batchId, photoA)
+  const stockA = await seedDecodedCrop(fixture, batchId, photoA)
+  const partB = await seedDecodedCrop(fixture, batchId, photoB)
+  const stockB = await seedDecodedCrop(fixture, batchId, photoB)
+  for (const [lotId, part, stock] of [
+    [a, partA, stockA],
+    [b, partB, stockB],
+  ] as const) {
+    const selected = await selectImages(fixture, batchId, lotId, part.recipe, [stock.recipe])
+    assert.equal(selected.status, 200, JSON.stringify(selected.value))
+  }
   assert.deepEqual(await blockedCodes(fixture, batchId, [a, b]), ['part_image_choice_required'])
-  // The operator confirms A's Part photo for B too.
-  await confirmImages(fixture, batchId, b, partA, [stockB])
+  // A's Part photo isn't B's to confirm.
+  const outside = await selectImages(fixture, batchId, b, partA.recipe, [stockB.recipe])
+  assert.equal(outside.status, 409, JSON.stringify(outside.value))
+  assert.equal((outside.value as { code: string }).code, 'image_source_outside_lot')
+  // B clears its competing Part photo and keeps its stock photo: A's sets RES-0144 for both.
+  const cleared = await selectImages(fixture, batchId, b, null, [stockB.recipe])
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.value))
   const preview = await prepared(fixture, batchId, [a, b])
   const stored = await plan(fixture, preview)
   assert.deepEqual(
-    stored.partImages.map((image) => image.version.versionId),
-    [partA],
+    stored.partImages.map((image) => [image.part, image.version.versionId]),
+    [['144', partA.derivation]],
+  )
+  assert.deepEqual(
+    stored.attachments
+      .map((item) => [item.stockOperationKey, item.versionId])
+      .sort((x, y) => x[0].localeCompare(y[0])),
+    [
+      [a, stockA.derivation],
+      [b, stockB.derivation],
+    ].sort((x, y) => x[0].localeCompare(y[0])),
   )
   const run = await approveAndRun(fixture, preview)
   assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))

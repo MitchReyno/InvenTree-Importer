@@ -361,16 +361,14 @@ test('a Part appearing after a clear verdict blocks pass 3, and the blocked prep
   const issues = await blocked(fixture, batchId, [capture.a.id])
   assert.deepEqual(codes(issues, capture.a.id), ['match_part_not_covered'])
   assert.match(issues[0].message, /RES-0144/)
-  // The sufficiency reads behind the finding are journalled too: the category and its mappings.
+  // The Part's own read behind the finding is journalled; what it lacks is read only for a
+  // target, which a clear verdict has none of.
   const reads = await listReads(fixture, capture.a.id)
   assert.deepEqual(
     reads
-      .filter((read) => ['get_category', 'list_category_parameters'].includes(read.intent.read))
+      .filter((read) => ['get_part', 'get_category'].includes(read.intent.read))
       .map((read) => [read.intent.read, read.intent.filters, read.outcome]),
-    [
-      ['get_category', { pk: '90' }, 'found'],
-      ['list_category_parameters', { category: '90' }, 'found'],
-    ],
+    [['get_part', { pk: '144' }, 'found']],
   )
   assert.equal((await validations(fixture, capture.a.id))[0].result, 'blocked')
   // Pass 3 is no Match state: the outcome, its stages and proposals are as they were.
@@ -896,6 +894,7 @@ test('stock found only by its canonical nsn: tag resolves its Part in pass 3', a
     fixture.matchReader,
     {
       lotId: capture.a.id,
+      targetPartPk: null,
       request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'nsn', nsn: NSN }]),
     },
     Date.now() + 30_000,
@@ -937,6 +936,7 @@ test('stock a decision covered passes unchanged, while stock appearing or changi
   ]
   const standing = {
     lotId: capture.a.id,
+    targetPartPk: '144',
     request: requestFor(capture.batch.id, capture.a.id, keys),
   }
   const decided: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'> = {
@@ -1008,6 +1008,7 @@ test('the preparation read budget running out makes pass 3 unavailable, with the
     journal.reader,
     {
       lotId: capture.b.id,
+      targetPartPk: null,
       request: requestFor(batchId, capture.b.id, [
         { kind: 'mpn', mpn: MPN, manufacturer: 'Company 61' },
       ]),
@@ -1061,7 +1062,11 @@ test('pass 3 compares every Part its search finds, not only the five a question 
     fixture.api.pool,
     processing(fixture),
     fixture.matchReader,
-    { lotId: capture.a.id, request: requestFor(capture.batch.id, capture.a.id, keys) },
+    {
+      lotId: capture.a.id,
+      targetPartPk: null,
+      request: requestFor(capture.batch.id, capture.a.id, keys),
+    },
     Date.now() + 30_000,
   )
   // The question still shows five.
@@ -1094,7 +1099,11 @@ test('pass 3 compares all of a covered Part’s stock with the batch code, past 
     fixture.api.pool,
     processing(fixture),
     fixture.matchReader,
-    { lotId: capture.a.id, request: requestFor(capture.batch.id, capture.a.id, keys) },
+    {
+      lotId: capture.a.id,
+      targetPartPk: null,
+      request: requestFor(capture.batch.id, capture.a.id, keys),
+    },
     Date.now() + 30_000,
   )
   const question = await matchSearch(
@@ -1109,4 +1118,51 @@ test('pass 3 compares all of a covered Part’s stock with the batch code, past 
   assert.deepEqual(validationFindings(decidedFor(capture.a.id, '144', [['144', shown]]), found), [
     { kind: 'stock_not_covered', part_pk: '144', stock_pk: '905' },
   ])
+})
+
+test('a lot with more findings than a blocked response holds gets one issue per kind, and its replay is the same', async (t) => {
+  const fixture = await matchFixture(t)
+  const capture = await draftLots(fixture, { a: MPN, b: MPN })
+  const batchId = capture.batch.id
+  assert.deepEqual(await settle(fixture), ['clear', 'clear'])
+  await review(fixture, batchId, [capture.a.id])
+  // 101 Parts appear under the lot's MPN after its clear verdict.
+  const parts = Array.from({ length: 101 }, (_, index) => ({
+    pk: 1000 + index,
+    name: `Resistor ${1000 + index}`,
+  }))
+  await fixture.fake.seedMatch({
+    parts,
+    manufacturerParts: parts.map((part) => ({
+      pk: part.pk + 1000,
+      part: part.pk,
+      mpn: MPN,
+      manufacturer: 61,
+      manufacturer_name: 'Company 61',
+    })),
+  })
+  const scope = {
+    expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+    selected_lot_ids: [capture.a.id],
+  }
+  const key = randomUUID()
+  const first = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
+  assert.equal(first.status, 200, JSON.stringify(first.value))
+  const issues = (first.value as { status: string; issues: ManualIssueDto[] }).issues
+  assert.deepEqual(codes(issues), ['match_part_not_covered'])
+  assert.match(issues[0].message, /Resistor 1000/)
+  assert.match(issues[0].message, /100 more/)
+  // Every Part stays in the recorded findings.
+  const recorded = await fixture.db.pool.query<{ findings_bytes: Buffer }>(
+    'SELECT findings_bytes FROM manual_match_validation WHERE lot_id=$1',
+    [capture.a.id],
+  )
+  const findings = strictJson(recorded.rows[0].findings_bytes.toString('utf8')) as {
+    findings: { kind: string }[]
+  }
+  assert.equal(findings.findings.filter((item) => item.kind === 'part_not_covered').length, 101)
+  // The same command replays its retained response.
+  const replay = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
+  assert.equal(replay.status, 200, JSON.stringify(replay.value))
+  assert.deepEqual(replay.value, first.value)
 })

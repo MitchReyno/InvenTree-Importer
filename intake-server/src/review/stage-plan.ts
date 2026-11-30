@@ -207,7 +207,7 @@ interface PlannedImage {
 /**
  * The `/3` Part images, stock attachments and datasheet fills of a preparation's `/7` lots. An
  * add-stock or fill lot needs a confirmed stock image, and a confirmed Part image only when its
- * Part has none; a lot's stock attachments, its single selection included, stop at eight; each
+ * Part has none and no other selected lot for that Part confirms one; a lot's stock attachments, its single selection included, stop at eight; each
  * target Part gets at most one image and one datasheet, so lots confirming different ones are
  * blocked until they agree. A deployment without `owned-fake-effects/3` refuses them all.
  */
@@ -253,6 +253,16 @@ export async function stageScope(
   )
 
   const effects = [...material.effects].sort((a, b) => (a.lot_id < b.lot_id ? -1 : 1))
+  // A Part image is needed once per target Part: a lot confirming one covers every selected lot
+  // adding stock to that Part, so the others can clear a competing choice.
+  const imagedTargets = new Set<string>()
+  for (const effect of effects) {
+    const target = lots.get(effect.lot_id)?.target
+    const selection = selections.find((item) => item.lotId === effect.lot_id)
+    if (target && selection?.images.some((image) => image.role === 'part_image')) {
+      imagedTargets.add(target.pk)
+    }
+  }
   for (const effect of effects) {
     const facts = lots.get(effect.lot_id)
     if (!facts) {
@@ -295,7 +305,8 @@ export async function stageScope(
       )
     }
     const partHasImage = existing && facts.target?.has_image === true
-    if (existing && !partHasImage && !partImage) {
+    const targetImaged = facts.target !== null && imagedTargets.has(facts.target.pk)
+    if (existing && !partHasImage && !partImage && !targetImaged) {
       issues.push(
         issue(
           'part_image_required',

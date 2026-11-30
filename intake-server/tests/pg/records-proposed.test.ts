@@ -22,6 +22,7 @@ import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake
 import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
 import { manualFixture } from '../support/manual.ts'
 import { confirmImages, crops } from '../support/stage-images.ts'
+import { pinnedValidationRefusal } from '#/processing/match/validation.ts'
 
 /** A reel whose note names its MPN and maker, which Research's amendment merges. */
 const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
@@ -163,6 +164,173 @@ async function pipelineFixture(records: MatchFakeRecords) {
   } as unknown as Fixture
   return { manual, fixture }
 }
+
+/**
+ * Gives a lot adding stock to an image-less Part what preparation needs: an exact quantity,
+ * location 44 and a confirmed Part photo and stock photo.
+ */
+async function readyToPrepare(
+  fixture: Fixture,
+  manual: Awaited<ReturnType<typeof manualFixture>>,
+  batchId: string,
+  lotId: string,
+) {
+  const located = await fixture.http(`/batches/${batchId}/observations`, {
+    model: 'location',
+    pk: '44',
+  })
+  assert.equal(located.status, 201, JSON.stringify(located.value))
+  const observed = located.value as CaptureObservationDto
+  await edit(fixture, batchId, {
+    kind: 'lot',
+    id: lotId,
+    quantity: { mode: 'set', value: '20' },
+    location: {
+      mode: 'set',
+      value: {
+        observation_id: observed.id,
+        target_context_id: observed.target_context_id,
+        model: 'location',
+        pk: '44',
+      },
+    },
+  })
+  const [partImage, stockImage] = await crops(manual, batchId, lotId, 2)
+  await confirmImages(manual, batchId, lotId, partImage, [stockImage])
+}
+
+/** Reviews and prepares the lots through the real routes, returning the response. */
+async function prepareLots(fixture: Fixture, batchId: string, lotIds: string[]) {
+  const scope = {
+    expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+    selected_lot_ids: lotIds,
+  }
+  const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
+  assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+  const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
+  assert.equal(prepared.status, 200, JSON.stringify(prepared.value))
+  return prepared.value as
+    | { status: 'prepared'; preparation: ManualPreviewDto }
+    | { status: 'blocked'; issues: { code: string; lot_id: string | null }[] }
+}
+
+async function preparedLots(fixture: Fixture, batchId: string, lotIds: string[]) {
+  const result = await prepareLots(fixture, batchId, lotIds)
+  assert.equal(result.status, 'prepared', JSON.stringify(result))
+  return (result as { preparation: ManualPreviewDto }).preparation
+}
+
+function approve(fixture: Fixture, preview: ManualPreviewDto) {
+  return fixture.http(`/preparations/${preview.id}/approvals`, {
+    preparation_id: preview.id,
+    expected_plan_sha256: preview.plan_sha256,
+    expected_review_fingerprint: preview.review_fingerprint,
+    selected_lot_ids: preview.selected_lot_ids,
+    expected_target_revision: preview.target_revision,
+  })
+}
+
+/** InvenTree's 1N4148W-7-F, with no image and stock in location 44. */
+const DIODE_3104: MatchFakeRecords = {
+  categories: [{ pk: 90, name: 'Diodes' }],
+  parts: [{ pk: 3104, name: '1N4148W-7-F', category: 90 }],
+  manufacturerParts: [
+    {
+      pk: 5104,
+      part: 3104,
+      manufacturer: 61,
+      manufacturer_name: 'Diodes Inc.',
+      mpn: '1N4148W-7-F',
+    },
+  ],
+  stock: [{ pk: 7201, part: 3104, quantity: '20', location: 44 }],
+}
+
+test('an Examine identity made stale by the operator’s correction of its observation blocks pass 3 and approval for the old Part', async (t) => {
+  const { manual, fixture: pipeline } = await pipelineFixture(DIODE_3104)
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    identify: true,
+    note: REEL,
+    fixture: pipeline,
+    store: manual.store,
+  })
+  const { fixture, batchId } = batch
+  const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+  const research = await fixture.db.pool.query<{ attempt_id: string }>(
+    "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
+    [reel.id],
+  )
+  await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  await settleMatch(fixture, manual.matchReader)
+  // The operator adds the reel's stock to 3104, which Match found under its MPN.
+  const question = (await matchOf(fixture, batchId)).questions.find(
+    (item) => item.lot_id === reel.id && item.state === 'open',
+  )!
+  const answered = await fixture.http(
+    `/batches/${batchId}/match/questions/${question.id}/answers`,
+    {
+      expected_question_revision: question.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
+    },
+  )
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  await readyToPrepare(fixture, manual, batchId, reel.id)
+  const preview = await preparedLots(fixture, batchId, [reel.id])
+  assert.deepEqual(
+    preview.effects.map((effect) => effect.part_id),
+    ['3104'],
+  )
+  const before = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+
+  // The operator corrects the reel's label observation to another MPN; Part 3104 stays chosen.
+  const current = await snapshot(fixture, batchId)
+  const label = current.evidence_observations!.find((item) => item.lot_id === reel.id)!
+  await edit(fixture, batchId, {
+    kind: 'observation',
+    observation_id: label.id,
+    evidence_version_id: label.evidence_version_id,
+    region: label.region,
+    readings: { ...label.readings, markings: ['1N4148WS-7-F'] },
+  })
+  // Match's pins still read as the lot's: only the identity's evidence moved.
+  const after = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+  assert.equal(after.generation, before.generation)
+  assert.equal(after.identity_revision, before.identity_revision)
+
+  // The check publication and approval make on the validation's pins refuses the stale identity.
+  const recorded = await fixture.db.pool.query<{
+    search_generation: string
+    identity_revision: string
+    outcome_revision: string
+  }>(
+    `SELECT search_generation::text, identity_revision::text, outcome_revision::text
+     FROM manual_match_validation WHERE lot_id=$1`,
+    [reel.id],
+  )
+  const pin = recorded.rows[0]
+  assert.equal(
+    await transaction(fixture.db.pool, (client) =>
+      pinnedValidationRefusal(client, reel.id, {
+        generation: BigInt(pin.search_generation),
+        identityRevision: BigInt(pin.identity_revision),
+        outcomeRevision: BigInt(pin.outcome_revision),
+      }),
+    ),
+    'match_identity_stale',
+  )
+  // The edit changed the lot's facts, so the old preparation is refused anyway; reviewed again,
+  // a fresh preparation is blocked without validating.
+  const refused = await approve(fixture, preview)
+  assert.equal(refused.status, 409, JSON.stringify(refused.value))
+  const again = await prepareLots(fixture, batchId, [reel.id])
+  assert.equal(again.status, 'blocked', JSON.stringify(again))
+  assert.deepEqual(
+    (again as { issues: { code: string }[] }).issues.map((issue) => issue.code),
+    ['match_identity_stale'],
+  )
+})
 
 test('confirming a different MPN on a shared Part corrects each lot’s identity, searches again, and its approval adds stock to the Part it found', async (t) => {
   const { manual, fixture: pipeline } = await pipelineFixture({
@@ -313,50 +481,13 @@ test('confirming a different MPN on a shared Part corrects each lot’s identity
     name: '1N4148WS-7-F',
   })
   // The corrected lot is prepared again through the real routes, with the photos it needs.
-  const located = await fixture.http(`/batches/${batchId}/observations`, {
-    model: 'location',
-    pk: '44',
-  })
-  assert.equal(located.status, 201, JSON.stringify(located.value))
-  const observed = located.value as CaptureObservationDto
-  await edit(fixture, batchId, {
-    kind: 'lot',
-    id: reel.id,
-    quantity: { mode: 'set', value: '20' },
-    location: {
-      mode: 'set',
-      value: {
-        observation_id: observed.id,
-        target_context_id: observed.target_context_id,
-        model: 'location',
-        pk: '44',
-      },
-    },
-  })
-  const [partImage, stockImage] = await crops(manual, batchId, reel.id, 2)
-  await confirmImages(manual, batchId, reel.id, partImage, [stockImage])
-  const scope = {
-    expected_batch_revision: (await snapshot(fixture, batchId)).revision,
-    selected_lot_ids: [reel.id],
-  }
-  const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
-  assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
-  const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
-  assert.equal(prepared.status, 200, JSON.stringify(prepared.value))
-  const result = prepared.value as { status: string; preparation: ManualPreviewDto }
-  assert.equal(result.status, 'prepared', JSON.stringify(result))
-  const preview = result.preparation
+  await readyToPrepare(fixture, manual, batchId, reel.id)
+  const preview = await preparedLots(fixture, batchId, [reel.id])
   assert.deepEqual(
     preview.effects.map((effect) => [effect.lot_id, effect.part_id]),
     [[reel.id, '3104']],
   )
-  const approved = await fixture.http(`/preparations/${preview.id}/approvals`, {
-    preparation_id: preview.id,
-    expected_plan_sha256: preview.plan_sha256,
-    expected_review_fingerprint: preview.review_fingerprint,
-    selected_lot_ids: preview.selected_lot_ids,
-    expected_target_revision: preview.target_revision,
-  })
+  const approved = await approve(fixture, preview)
   assert.equal(approved.status, 200, JSON.stringify(approved.value))
   // The approved plan's stock goes to the Part the corrected MPN found, which gets its image.
   const sealed = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
