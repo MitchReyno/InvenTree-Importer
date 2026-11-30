@@ -81,6 +81,33 @@ function contradicts(confirmed: readonly MatchKeyDto[], merged: readonly MergedI
   })
 }
 
+/**
+ * Whether Match's latest search already searched every confirmed identifier as strongly as the
+ * operator confirmed it: an MPN with an agreeing maker, and a SKU. A maker the operator adds to a
+ * weak MPN, or a SKU never searched, changes the keys a search uses, so it isn't covered.
+ */
+export function confirmedSearched(
+  confirmed: readonly MatchKeyDto[],
+  searched: readonly MatchKeyDto[],
+) {
+  return confirmed.every((key) => {
+    if (key.kind === 'mpn') {
+      return searched.some(
+        (other) =>
+          other.kind === 'mpn' &&
+          mpnKey(other.mpn) === mpnKey(key.mpn) &&
+          (key.manufacturer === undefined ||
+            (other.manufacturer !== undefined &&
+              companiesAgree(key.manufacturer, other.manufacturer))),
+      )
+    }
+    if (key.kind === 'sku') {
+      return searched.some((other) => other.kind === 'sku' && mpnKey(other.sku) === mpnKey(key.sku))
+    }
+    return true
+  })
+}
+
 /** The lot's merged identity as Match has it now, when that is Examine's. */
 async function examineMerged(client: PoolClient, row: MatchRow) {
   const identity = decodeIdentity(row)
@@ -91,8 +118,8 @@ async function examineMerged(client: PoolClient, row: MatchRow) {
 
 /**
  * Whether the operator's draft confirms nothing an Examine lot's merged identity doesn't already
- * say (a draft with no identifiers confirms nothing), so confirming it corrects nothing and
- * leaves Examine's identity standing.
+ * say and Match didn't already search with (a draft with no identifiers confirms nothing), so
+ * confirming it corrects nothing and leaves Examine's identity standing.
  */
 export async function confirmsMergedIdentity(
   client: PoolClient,
@@ -106,7 +133,11 @@ export async function confirmsMergedIdentity(
   }
   const row = await readMatch(client, lot.id)
   const merged = row ? await examineMerged(client, row) : undefined
-  return merged !== undefined && agrees(confirmedIdentifiers(snapshot, lot), merged)
+  if (!row || merged === undefined) {
+    return false
+  }
+  const confirmed = confirmedIdentifiers(snapshot, lot)
+  return agrees(confirmed, merged) && confirmedSearched(confirmed, await requestedKeys(client, row))
 }
 
 /** Whether an Examine lot's identity is an operator correction that still stands. */
@@ -166,10 +197,10 @@ async function requestedKeys(client: PoolClient, row: MatchRow): Promise<MatchKe
 
 /**
  * After an operator's Capture edit of a `/7` batch: when the identifiers a draft Part confirms
- * contradict the merged identity of any Examine lot on it, every Examine lot on that Part subject
- * records an operator identity correction. Each lot's identity becomes the operator's, its
- * revision advances, and a new interactive search is committed, which the API's sweep runs after
- * commit. A correction that stands follows later edits of those identifiers. Caller holds the
+ * contradict the merged identity of any Examine lot on it, or add a key its search didn't use,
+ * every Examine lot on that Part subject records an operator identity correction. Each lot's
+ * identity becomes the operator's, its revision advances, and a new interactive search is
+ * committed, which the API's sweep runs after commit. A correction that stands follows later edits of those identifiers. Caller holds the
  * capture lock, in the edit's transaction.
  */
 export async function recordIdentityCorrections(client: PoolClient, after: CaptureSnapshotDto) {
@@ -193,21 +224,23 @@ export async function recordIdentityCorrections(client: PoolClient, after: Captu
         rows.set(lot.id, row)
       }
     }
-    // One lot's identity the confirmation contradicts corrects every lot on the Part, and a
-    // correction that stands follows the confirmed identifiers.
-    let corrects = false
-    for (const row of rows.values()) {
+    // One lot's identity the confirmation contradicts corrects every lot on the Part; a lot whose
+    // search the confirmed identifiers would change is corrected itself. A correction that
+    // stands follows them.
+    let contradicted = false
+    const unsearched = new Set<string>()
+    for (const [lotId, row] of rows) {
       const merged = await examineMerged(client, row)
       if (merged === undefined || contradicts(confirmed, merged)) {
-        corrects = true
+        contradicted = true
       }
-    }
-    if (!corrects) {
-      continue
+      if (!confirmedSearched(confirmed, await requestedKeys(client, row))) {
+        unsearched.add(lotId)
+      }
     }
     for (const lot of lots) {
       const row = rows.get(lot.id)
-      if (!row) {
+      if (!row || !(contradicted || unsearched.has(lot.id))) {
         continue
       }
       const next = await correctedIdentity(client, after, lot, row)

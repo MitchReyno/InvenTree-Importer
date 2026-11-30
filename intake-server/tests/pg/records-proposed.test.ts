@@ -298,6 +298,26 @@ test('an Examine identity made stale by the operator’s correction of its obser
   const after = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
   assert.equal(after.generation, before.generation)
   assert.equal(after.identity_revision, before.identity_revision)
+  // The read keeps what Match found as history, but offers nothing to act on for the old Part
+  // until the identity is current again: no target, merged identity or label suggestion.
+  assert.equal(before.target?.part_pk, '3104')
+  assert.ok(before.merged?.length)
+  assert.equal(after.target, undefined)
+  assert.equal(after.merged, undefined)
+  assert.equal(after.label_suggestion, undefined)
+  assert.deepEqual(
+    after.candidates.map((candidate) => (candidate.kind === 'part' ? candidate.part.pk : null)),
+    ['3104'],
+  )
+  const offered = (await records(fixture, batchId)).records
+  assert.equal(
+    offered.some((record) => record.match_target?.part_pk === '3104'),
+    false,
+  )
+  assert.equal(
+    offered.some((record) => record.key.startsWith('location:proposed:')),
+    false,
+  )
 
   // The check publication and approval make on the validation's pins refuses the stale identity.
   const recorded = await fixture.db.pool.query<{
@@ -547,6 +567,68 @@ test('confirming the merged identity’s own MPN records no correction', async (
   assert.equal(after.identity_revision, before.identity_revision)
 })
 
+test('confirming a proposed Part with an identifier Match didn’t search corrects the identity and searches again', async (t) => {
+  const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
+  const { fixture, batchId } = batch
+  const reader = await fakeReader(t, fixture)
+  const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+  const research = await fixture.db.pool.query<{ attempt_id: string }>(
+    "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
+    [reel.id],
+  )
+  await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  await settleMatch(fixture, reader)
+  const refs = await observeCompany(fixture, batchId)
+  const supplier = randomUUID()
+  await fixture.db.pool.query(
+    `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at,mapping)
+     VALUES ($1,$2,$3,$4,'company','62','Reel House',now(),$5)`,
+    [
+      supplier,
+      batchId,
+      fixture.config.targetId,
+      fixture.config.targetContextId,
+      { kind: 'company', manufacturer: false, supplier: true },
+    ],
+  )
+  const before = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+  assert.equal(before.state, 'clear')
+  // The draft confirms the identity's own MPN and maker, and a supplier SKU Match never searched.
+  await edit(fixture, batchId, {
+    kind: 'start_part',
+    label: '1N4148W-7-F diode',
+    lot_ids: [reel.id],
+    spec: {
+      name: '1N4148W-7-F diode',
+      category: refs.category,
+      parameters: [],
+      manufacturer: { company: refs.company, mpn: '1N4148W-7-F' },
+      supplier: {
+        company: {
+          observation_id: supplier,
+          target_context_id: fixture.config.targetContextId,
+          model: 'company',
+          pk: '62',
+        },
+        sku: 'RH-1N4148W',
+      },
+      tags: [],
+    },
+  })
+  // It changes the keys Match searches: the binding moves to the draft and the operator's
+  // identity is searched with the SKU, so pass 3 reruns the new keys.
+  const after = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+  assert.equal(after.identity.kind, 'operator')
+  assert.equal(BigInt(after.identity_revision!) > BigInt(before.identity_revision!), true)
+  assert.equal(after.state, 'searching')
+  assert.equal(
+    after.keys.some((key) => key.kind === 'sku' && key.sku === 'RH-1N4148W'),
+    true,
+  )
+  assert.notEqual((await matchBinding(fixture, reel.id)).part_subject_id, null)
+})
+
 test('confirming a lot’s own proposed Part keeps its Match binding; another MPN, another Part or someone else’s draft rebinds', async (t) => {
   const batch = await formedBatch(t, {
     stageInputs: true,
@@ -629,14 +711,16 @@ test('confirming a lot’s own proposed Part keeps its Match binding; another MP
     'searching',
   )
 
-  // Another lot moved onto that draft has changed what it is bound to: its stages wait for Match
-  // (the relink corrects its identity, so it is searched once Examine identifies it again).
+  // Another lot moved onto that draft is bound to it, not as a lot with no Part: the draft's
+  // identifiers, which its own search never used, correct its identity and it is searched again.
   assert.equal((await matchBinding(fixture, other.id)).drifted, false)
+  const otherBefore = await lotWork(fixture, other.id)
   await edit(fixture, batchId, { kind: 'lot', id: other.id, part_subject_id: draft })
-  assert.equal((await matchBinding(fixture, other.id)).drifted, true)
+  assert.equal((await matchBinding(fixture, other.id)).part_subject_id, draft)
   const moved = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === other.id)!
   assert.equal(moved.state, 'searching')
-  assert.deepEqual([...moved.waits].sort(), ['images', 'research'])
+  assert.equal(moved.identity.kind, 'operator')
+  assert.equal(BigInt(moved.generation) > BigInt(otherBefore.match.search_generation), true)
   await settleMatch(fixture, reader)
   // The reel's own binding still holds.
   assert.equal((await matchBinding(fixture, reel.id)).drifted, false)

@@ -35,6 +35,7 @@ import {
   type MatchRow,
 } from './state.ts'
 import { decodeQuestionContent } from './stored-question.ts'
+import { matchIdentityCurrent } from './validation.ts'
 
 /** The read lists every open question (at most one per lot) and fills the rest with history. */
 const MAX_READ_QUESTIONS = 200
@@ -101,9 +102,15 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
   // what Match decided for the old binding is no longer the lot's.
   const drifted = !sameBinding(await currentBinding(client, row.lotId), row.binding)
   const outcome = drifted ? undefined : recorded
+  // What Match found and decided stays as history, but nothing is offered to act on while the
+  // proposals the identity rests on have gone stale (a corrected observation, say).
+  const identityCurrent = await matchIdentityCurrent(client, row)
   // A target is actionable only while its outcome is pinned to the lot's identity and keys now.
   const inForce =
-    outcome !== undefined && !searchPending(row) && (await outcomePinned(client, row, outcome))
+    identityCurrent &&
+    outcome !== undefined &&
+    !searchPending(row) &&
+    (await outcomePinned(client, row, outcome))
   const target =
     inForce && outcome?.targetPartPk
       ? result?.candidates.find(
@@ -111,7 +118,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
         )
       : undefined
   const identity = decodeIdentity(row)
-  const suggestion = await labelSuggestion(client, row, identity)
+  const suggestion = identityCurrent ? await labelSuggestion(client, row, identity) : undefined
   const merged = mergeIdentity(
     await identityProposals(client, identity),
     identity.kind === 'examine' ? identity.proposal_id : undefined,
@@ -124,7 +131,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
     lot_id: row.lotId,
     identity,
     identity_revision: row.identityRevision.toString(),
-    ...(merged.length ? { merged } : {}),
+    ...(merged.length && identityCurrent ? { merged } : {}),
     state: searchPending(row) || drifted ? 'searching' : row.state,
     generation: row.searchGeneration.toString(),
     settled_generation: row.settledGeneration.toString() as MatchLotDto['settled_generation'],
