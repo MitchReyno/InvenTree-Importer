@@ -590,6 +590,90 @@ test(
 )
 
 test(
+  'a parameter update is refused when its template has a populated or second row; no PATCH is sent',
+  { timeout: 180000 },
+  async () => {
+    for (const other of ['10 kΩ', ''] as const) {
+      const stage = await stageEffectsFixture()
+      try {
+        await existingPart(stage)
+        await stage.fixture.fake.seedMatch({
+          parameters: [{ pk: 5501, model_type: 'part', model_id: 144, template: 202, data: '' }],
+        })
+        const fill = {
+          kind: 'parameter' as const,
+          partSubjectId: stage.capture.partId,
+          part: '144',
+          template: '202',
+          value: '1%',
+          expected: { row: '5501', data: '' as const },
+        }
+        const { runId } = await stage.reserve({ gapsFills: [fill] })
+        // After approval another row for the same template appears, populated or empty.
+        await stage.fixture.fake.seedMatch({
+          parameters: [{ pk: 5502, model_type: 'part', model_id: 144, template: 202, data: other }],
+        })
+        await stage.apply(runId)
+        assert.equal((await stage.requests('PATCH')).length, 0, `no PATCH beside "${other}"`)
+        const state = (await stage.states(runId)).find(
+          (item) => item.operationKey === gapsFillKey(fill),
+        )!
+        assert.deepEqual(
+          [state.certainty, state.conflict],
+          ['none', other ? 'parameter_filled' : 'parameter_present'],
+        )
+      } finally {
+        await stage.dispose()
+      }
+    }
+  },
+)
+
+test(
+  'a parameter update is confirmed and verified only on its own Part, template and row',
+  { timeout: 120000 },
+  async () => {
+    const stage = await stageEffectsFixture()
+    try {
+      await existingPart(stage)
+      await stage.fixture.fake.seedMatch({
+        parameters: [{ pk: 5501, model_type: 'part', model_id: 144, template: 202, data: '' }],
+      })
+      const fill = {
+        kind: 'parameter' as const,
+        partSubjectId: stage.capture.partId,
+        part: '144',
+        template: '202',
+        value: '1%',
+        expected: { row: '5501', data: '' as const },
+      }
+      const { runId } = await stage.reserve({ gapsFills: [fill] })
+      const key = gapsFillKey(fill)
+      const effect = async () =>
+        (await stage.states(runId)).find((state) => state.operationKey === key)!
+      // The 200 names the right row and value but another Part.
+      await stage.fixture.fake.fault('parameter_wrong_part')
+      await stage.apply(runId)
+      assert.deepEqual(
+        [(await effect()).certainty, (await effect()).remotePks],
+        ['unknown', ['5501']],
+        'a response on another Part does not confirm the update',
+      )
+      const misplaced = await stage.recover(runId, key, 'verify_effect')
+      await stage.apply(runId, { recoveryIds: [misplaced] })
+      assert.equal((await effect()).verification, 'missing_or_changed')
+      await stage.fixture.fake.fault('none')
+      const own = await stage.recover(runId, key, 'verify_effect')
+      await stage.apply(runId, { recoveryIds: [own] })
+      assert.equal((await effect()).verification, 'matches')
+      assert.equal((await stage.requests('PATCH')).length, 1, 'never resent')
+    } finally {
+      await stage.dispose()
+    }
+  },
+)
+
+test(
   'a datasheet upload interrupted after its PK is retained settles through attachment verification',
   { timeout: 120000 },
   async () => {

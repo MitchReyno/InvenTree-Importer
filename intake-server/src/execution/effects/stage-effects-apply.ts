@@ -48,6 +48,8 @@ type StageEffect =
 /** The largest retained original, which is the most a Part image download can need. */
 const PART_IMAGE_DOWNLOAD_BYTES = MEDIA_SOURCE_MAX_BYTES
 
+const PART_PARAMETER_MODEL = 'part.part'
+
 type Precondition =
   | { state: 'empty' }
   | { state: 'conflict'; reason: SupportedConflictReason; intentId: string }
@@ -239,33 +241,35 @@ function datasheetConflict(rows: MatchAttachment[]): SupportedConflictReason | n
 }
 
 /**
- * A create expects no row for the template on any page; an update expects its row, still for the
- * template, with an empty value. A missing expected row is reported once every page has been read.
+ * A create expects no row for the template. An update expects exactly one row for the template,
+ * its own, still empty: a populated row for the template is a filled field, and a second empty
+ * one makes the field ambiguous. A missing expected row is reported once the page is complete.
  */
-function samePk(value: unknown, expected: string) {
-  try {
-    return responsePk(value) === expected
-  } catch {
-    return false
-  }
-}
-
 function parameterConflict(
   fill: ParameterFill,
   rows: MatchParameter[],
 ): SupportedConflictReason | 'expected_row_empty' | null {
   const expected = fill.expected
+  const forTemplate = rows.filter((row) => row.template === fill.template)
   if (expected.row === null) {
-    return rows.some((row) => row.template === fill.template) ? 'parameter_present' : null
+    return forTemplate.length ? 'parameter_present' : null
   }
-  const row = rows.find((item) => item.pk === expected.row)
-  if (!row) {
+  if (forTemplate.some((row) => row.data.trim() !== '')) {
+    return 'parameter_filled'
+  }
+  const own = rows.filter((row) => row.pk === expected.row)
+  if (own.length === 0) {
     return null
   }
-  if (row.template !== fill.template) {
+  if (own.length > 1 || own[0].template !== fill.template) {
     return 'parameter_missing'
   }
-  return row.data.trim() === '' ? 'expected_row_empty' : 'parameter_filled'
+  return forTemplate.length === 1 ? 'expected_row_empty' : 'parameter_present'
+}
+
+/** Where a parameter row belongs: InvenTree names a Part's parameter model `part.part`. */
+function parameterDestination(fill: ParameterFill, part: string) {
+  return { template: fill.template, model_type: PART_PARAMETER_MODEL, model_id: part }
 }
 
 async function sendStageWrite(
@@ -280,12 +284,7 @@ async function sendStageWrite(
   if (effect.kind === 'parameter_fill') {
     const fill = effect.fill
     if (fill.expected.row === null) {
-      const body = {
-        template: fill.template,
-        data: fill.value,
-        model_type: 'part.part',
-        model_id: part,
-      }
+      const body = { ...parameterDestination(fill, part), data: fill.value }
       await performSupportedRequest(
         deps,
         context,
@@ -299,12 +298,14 @@ async function sendStageWrite(
     }
     const row = fill.expected.row
     const sent = { data: fill.value }
+    // The 200 confirms only when it names this row on this Part and template, with the value.
+    const confirmed = { pk: row, ...parameterDestination(fill, part), data: fill.value }
     await performSupportedRequest(
       deps,
       context,
       step,
       'create',
-      { kind: step.kind, updatedPk: row, sent, body: { pk: row, data: fill.value } },
+      { kind: step.kind, updatedPk: row, sent, body: confirmed },
       () => transport.sendParameterFill(context.plan, { mode: 'update', pk: row }, canonical(sent)),
       recovery,
     )
@@ -454,7 +455,7 @@ async function verifyStageEffect(
     } else if (result.status === 200) {
       const row = responseObject(result.bytes)
       outcome =
-        responsePk(row.pk) === remotePk && writeObserved(effect, row)
+        responsePk(row.pk) === remotePk && writeObserved(effect, part, row)
           ? 'matches'
           : 'missing_or_changed'
     }
@@ -472,11 +473,26 @@ async function verifyStageEffect(
   )
 }
 
-function writeObserved(effect: StageEffect, row: Record<string, unknown>) {
-  if (effect.kind === 'parameter_fill') {
-    return samePk(row.template, effect.fill.template) && row.data === effect.fill.value
+function samePk(value: unknown, expected: string) {
+  try {
+    return responsePk(value) === expected
+  } catch {
+    return false
   }
-  return false
+}
+
+/** The read row is the fill's: on the Part, for the template, holding the value. */
+function writeObserved(effect: StageEffect, part: string, row: Record<string, unknown>) {
+  if (effect.kind !== 'parameter_fill') {
+    return false
+  }
+  const destination = parameterDestination(effect.fill, part)
+  return (
+    row.model_type === destination.model_type &&
+    samePk(row.model_id, destination.model_id) &&
+    samePk(row.template, destination.template) &&
+    row.data === effect.fill.value
+  )
 }
 
 /**
