@@ -2,7 +2,6 @@ import type { PoolClient } from 'pg'
 import { strictJson } from '@invimport/contracts/json'
 import {
   validate,
-  type CaptureSnapshotDto,
   type ExamineIdentityV1Dto,
   type MatchIdentityDto,
   type MatchKeyDto,
@@ -360,11 +359,6 @@ export function withAmendment(identity: MatchIdentityDto, proposalId: string): M
 /** An identity with one more proposal whose match notes add keys. */
 export function withNote(identity: MatchIdentityDto, proposalId: string): MatchIdentityDto {
   return { ...identity, notes: [...(identity.notes ?? []), proposalId] }
-}
-
-/** The capture lot as the snapshot has it. */
-export function snapshotLot(snapshot: CaptureSnapshotDto, lotId: string) {
-  return snapshot.lots.find((lot) => lot.id === lotId)
 }
 
 /** Every proposal a lot's identity rests on: Examine's base, the amendments and noted proposals. */

@@ -316,13 +316,6 @@ export async function markModesContinued(
   )
 }
 
-/** The outcome in force for a lot, with its Match row, for callers deciding on a mode. */
-export async function lotOutcome(client: PoolClient, lotId: string) {
-  const row = await readMatch(client, lotId)
-  const outcome = row ? await currentOutcome(client, row) : undefined
-  return { row, outcome }
-}
-
 /**
  * What a restarted `/7` lot attempt starts from: the lot's merged identity (Examine's identity and
  * the amendments merged since) and its identity revision, when it is still the identity the

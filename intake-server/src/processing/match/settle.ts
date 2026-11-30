@@ -148,6 +148,7 @@ export async function questionPinned(
     requestIdentity(client, row.lotId, asked),
     requestIdentity(client, row.lotId, now),
   ])
+
   const core = (identity: MatchIdentityDto | undefined) => {
     if (!identity) {
       return null
@@ -155,6 +156,7 @@ export async function questionPinned(
     const { notes: _notes, ...rest } = identity
     return canonicalRecord(rest)
   }
+
   if (core(askedIdentity) !== core(nowIdentity)) {
     return false
   }
