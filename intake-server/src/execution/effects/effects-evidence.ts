@@ -47,12 +47,13 @@ export function supportedResponseEvidence(
   status: number,
   bytes: Buffer,
   body: Record<string, string | string[] | null | boolean>,
+  successStatus = 201,
 ) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   const pks = attributedPks(attributionJson(text))
   let confirmed = false
   try {
-    confirmed = status === 201 && pks.length === 1 && fieldsMatch(strictJson(text), body)
+    confirmed = status === successStatus && pks.length === 1 && fieldsMatch(strictJson(text), body)
   } catch {
     /* Loose evidence cannot establish complete output certainty. */
   }

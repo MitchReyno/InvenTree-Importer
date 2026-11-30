@@ -1,4 +1,4 @@
-import { effectsCapable, RECORD_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { effectsCapable, recordCreationCapable } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
 import type { ManualScopeDto } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
@@ -61,7 +61,7 @@ export async function checkedSelection(
   }
   if (
     (material.locations?.length || material.companies?.length) &&
-    binding?.capability !== RECORD_EFFECTS_CAPABILITY
+    !recordCreationCapable(binding?.capability)
   ) {
     issues.push(
       issue(

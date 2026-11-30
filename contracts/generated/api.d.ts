@@ -8321,11 +8321,12 @@ export interface components {
             manufacturer: boolean;
             supplier: boolean;
         };
-        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company";
+        SupportedEffectKind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill";
+        SupportedEffectConflict: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing";
         SupportedEffectPreview: {
             operation_key: string;
             part_subject_id: string;
-            kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company";
+            kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill";
             label: string;
             dependencies: string[];
             inputs: {
@@ -8345,7 +8346,7 @@ export interface components {
         SupportedEffectResult: {
             operation_key: string;
             part_subject_id: string;
-            kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company";
+            kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill";
             label: string;
             dependencies: string[];
             inputs: {
@@ -8357,6 +8358,9 @@ export interface components {
             recovery_action: null | "resume_effect" | "verify_effect";
             /** @constant */
             rejected?: true;
+            conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing";
+            /** @constant */
+            manual_inspection?: true;
         };
         ManualScope: {
             /** Format: int64 */
@@ -8403,7 +8407,7 @@ export interface components {
             review_fingerprint: string;
             /** Format: int64 */
             target_revision: string;
-            capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2";
+            capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3";
             attachments?: {
                 version_id: string;
                 evidence_id: string;
@@ -8475,7 +8479,7 @@ export interface components {
             supported_effects?: {
                 operation_key: string;
                 part_subject_id: string;
-                kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company";
+                kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill";
                 label: string;
                 dependencies: string[];
                 inputs: {
@@ -8587,7 +8591,7 @@ export interface components {
                 review_fingerprint: string;
                 /** Format: int64 */
                 target_revision: string;
-                capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2";
+                capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3";
                 attachments?: {
                     version_id: string;
                     evidence_id: string;
@@ -8659,7 +8663,7 @@ export interface components {
                 supported_effects?: {
                     operation_key: string;
                     part_subject_id: string;
-                    kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company";
+                    kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill";
                     label: string;
                     dependencies: string[];
                     inputs: {
@@ -8800,7 +8804,7 @@ export interface components {
             supported_effects?: {
                 operation_key: string;
                 part_subject_id: string;
-                kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company";
+                kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill";
                 label: string;
                 dependencies: string[];
                 inputs: {
@@ -8812,6 +8816,9 @@ export interface components {
                 recovery_action: null | "resume_effect" | "verify_effect";
                 /** @constant */
                 rejected?: true;
+                conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing";
+                /** @constant */
+                manual_inspection?: true;
             }[];
             confirmed_stock_ids: string[];
             attributed_stock_ids: string[];
@@ -8850,7 +8857,7 @@ export interface components {
             /** Format: int64 */
             revision: string;
             supported: boolean;
-            capability: ("owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2") | null;
+            capability: ("owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3") | null;
             lots: {
                 lot_id: string;
                 reviewed: boolean;
@@ -8925,7 +8932,7 @@ export interface components {
                 supported_effects?: {
                     operation_key: string;
                     part_subject_id: string;
-                    kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company";
+                    kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill";
                     label: string;
                     dependencies: string[];
                     inputs: {
@@ -8937,6 +8944,9 @@ export interface components {
                     recovery_action: null | "resume_effect" | "verify_effect";
                     /** @constant */
                     rejected?: true;
+                    conflict?: "image_present" | "datasheet_present" | "parameter_present" | "parameter_filled" | "parameter_missing";
+                    /** @constant */
+                    manual_inspection?: true;
                 }[];
                 confirmed_stock_ids: string[];
                 attributed_stock_ids: string[];
@@ -8979,7 +8989,7 @@ export interface components {
                 review_fingerprint: string;
                 /** Format: int64 */
                 target_revision: string;
-                capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2";
+                capability: "owned-fake-stock/1" | "owned-fake-media/1" | "owned-fake-effects/1" | "owned-fake-effects/2" | "owned-fake-effects/3";
                 attachments?: {
                     version_id: string;
                     evidence_id: string;
@@ -9051,7 +9061,7 @@ export interface components {
                 supported_effects?: {
                     operation_key: string;
                     part_subject_id: string;
-                    kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company";
+                    kind: "create_stock" | "create_part" | "parameter" | "manufacturer" | "supplier" | "part_attachment" | "create_location" | "create_company" | "part_image" | "datasheet_fill" | "parameter_fill";
                     label: string;
                     dependencies: string[];
                     inputs: {
@@ -63991,6 +64001,7 @@ export type InventoryModel = components['schemas']['InventoryModel']
 export type InventoryPartSpec = components['schemas']['InventoryPartSpec']
 export type InventoryMapping = components['schemas']['InventoryMapping']
 export type SupportedEffectKind = components['schemas']['SupportedEffectKind']
+export type SupportedEffectConflict = components['schemas']['SupportedEffectConflict']
 export type SupportedEffectPreview = components['schemas']['SupportedEffectPreview']
 export type PartOutput = components['schemas']['PartOutput']
 export type SupportedEffectResult = components['schemas']['SupportedEffectResult']

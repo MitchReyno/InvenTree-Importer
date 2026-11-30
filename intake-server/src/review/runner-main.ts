@@ -1,8 +1,7 @@
 import {
-  EFFECTS_BUILD,
-  EFFECTS_CAPABILITY,
-  RECORD_EFFECTS_BUILD,
-  RECORD_EFFECTS_CAPABILITY,
+  EFFECTS_VERSIONS,
+  effectsCapable,
+  type EffectsCapability,
 } from '#/execution/effects/effects-plan.ts'
 import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk'
 import { lstat, readFile } from 'node:fs/promises'
@@ -90,11 +89,9 @@ async function readConfig(): Promise<ManualRunnerConfig> {
   ) {
     throw new Error('owned_fake_manual_runner_required')
   }
-  const effects =
-    profile.effectsCapability === EFFECTS_CAPABILITY ||
-    profile.effectsCapability === RECORD_EFFECTS_CAPABILITY
-      ? (profile.effectsCapability as typeof EFFECTS_CAPABILITY | typeof RECORD_EFFECTS_CAPABILITY)
-      : null
+  const effects = effectsCapable(profile.effectsCapability as string | undefined)
+    ? (profile.effectsCapability as EffectsCapability)
+    : null
   if (profile.effectsCapability !== undefined && !effects) {
     throw new Error('unsupported_effects_capability')
   }
@@ -135,14 +132,15 @@ async function readConfig(): Promise<ManualRunnerConfig> {
 async function main() {
   const config = await readConfig()
   const db = database(config.runnerDatabaseUrl)
+  // A runner serves one build: its effects version's, else media or stock.
+  const effectsVersion = Object.values(EFFECTS_VERSIONS).find(
+    (version) => version.capability === config.profile.effectsCapability,
+  )
   const build =
-    config.profile.effectsCapability === RECORD_EFFECTS_CAPABILITY
-      ? RECORD_EFFECTS_BUILD
-      : config.profile.effectsCapability === EFFECTS_CAPABILITY
-        ? EFFECTS_BUILD
-        : config.profile.attachmentCapability === MEDIA_CAPABILITY
-          ? MEDIA_EXECUTOR_BUILD
-          : EXECUTOR_BUILD
+    effectsVersion?.build ??
+    (config.profile.attachmentCapability === MEDIA_CAPABILITY
+      ? MEDIA_EXECUTOR_BUILD
+      : EXECUTOR_BUILD)
   DBOS.setConfig({
     name: 'bench-intake-apply',
     systemDatabaseUrl: config.schedulerDatabaseUrl,

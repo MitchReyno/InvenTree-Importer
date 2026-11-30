@@ -9,11 +9,13 @@ import { executorTransaction } from '#/execution/transaction.ts'
 import { lockRun, snapshot } from '#/execution/authority.ts'
 import {
   supportedAssessments,
+  supportedConflicts,
   supportedEffects,
   executorGuards,
   supportedIntents,
   supportedRecoveries,
   supportedResults,
+  type SupportedConflictReason,
 } from '#/execution/schema.ts'
 import type { EffectsPlan } from './effects-plan.ts'
 import { type EffectStep, effectStepKey } from './effects-step.ts'
@@ -195,6 +197,27 @@ export async function recordSupportedAssessment(
         operationKey,
         outcome,
         remotePk,
+      }),
+    )
+  })
+}
+
+/** Records that the re-read `readIntentId` found the field filled, so the write is never sent. */
+export async function recordSupportedConflict(
+  pool: Pool,
+  runId: string,
+  operationKey: string,
+  readIntentId: string,
+  reason: SupportedConflictReason,
+) {
+  await executorTransaction(pool, async (client) => {
+    await lockRun(client, runId)
+    await executeDatabaseQuery(
+      queryDatabase(client).insert(supportedConflicts).values({
+        intentId: readIntentId,
+        runId,
+        operationKey,
+        reason,
       }),
     )
   })

@@ -23,7 +23,7 @@ export interface TargetProfile extends TargetBinding {
   protectedOrigins: readonly string[]
   credential: string
   attachmentCapability?: 'owned-fake-media/1'
-  effectsCapability?: 'owned-fake-effects/1' | 'owned-fake-effects/2'
+  effectsCapability?: 'owned-fake-effects/1' | 'owned-fake-effects/2' | 'owned-fake-effects/3'
 }
 export type ReadOperation = {
   kind:
@@ -372,7 +372,7 @@ const singleSend: typeof fetch = async (input, init) => {
   if (
     !(input instanceof URL) ||
     !init ||
-    !['GET', 'POST'].includes(init.method ?? '') ||
+    !['GET', 'POST', 'PATCH'].includes(init.method ?? '') ||
     (init.body !== undefined && typeof init.body !== 'string' && !(init.body instanceof Uint8Array))
   ) {
     throw new Error('inventory_transport_call_refused')
@@ -484,7 +484,7 @@ export function inventoryTransport(
 
   async function request(
     path: string,
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PATCH',
     body?: string | Uint8Array<ArrayBuffer>,
     headers: Record<string, string> = {},
     timeoutMs = 5000,
@@ -645,6 +645,57 @@ export function inventoryTransport(
         'content-type': contentType,
       })
     },
+    /** Sets an existing or just-created Part's image: one multipart PATCH of its `image` field. */
+    async sendPartImage(binding: TargetBinding, partPk: string, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireOwnedMutationTarget()
+      if (!effectsAllowed(profile.effectsCapability, 'part_image')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (
+        !isPk(partPk) ||
+        body.length > MEDIA_SOURCE_MAX_BYTES + 8192 ||
+        !MULTIPART.test(contentType)
+      ) {
+        throw new Error('part_image_send_refused')
+      }
+      return request(inventoryPath('part', partPk), 'PATCH', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
+    /** A datasheet fill's one multipart Part attachment create. */
+    async sendDatasheet(binding: TargetBinding, body: Buffer, contentType: string) {
+      assertBinding(binding)
+      requireOwnedMutationTarget()
+      if (!effectsAllowed(profile.effectsCapability, 'datasheet_fill')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (body.length > MEDIA_SOURCE_MAX_BYTES + 8192 || !MULTIPART.test(contentType)) {
+        throw new Error('datasheet_send_refused')
+      }
+      return request('/api/attachment/', 'POST', new Uint8Array(body), {
+        'content-type': contentType,
+      })
+    },
+    /** A key parameter fill: a create of a missing row, or a PATCH of one empty row's value. */
+    async sendParameterFill(
+      binding: TargetBinding,
+      target: { mode: 'create' } | { mode: 'update'; pk: string },
+      retainedRequestBytes: string,
+    ) {
+      assertBinding(binding)
+      requireOwnedMutationTarget()
+      if (!effectsAllowed(profile.effectsCapability, 'parameter_fill')) {
+        throw new Error('effects_capability_refused')
+      }
+      if (target.mode === 'create') {
+        return request('/api/parameter/', 'POST', retainedRequestBytes)
+      }
+      if (target.mode !== 'update' || !isPk(target.pk)) {
+        throw new Error('parameter_fill_send_refused')
+      }
+      return request(inventoryPath('parameter', target.pk), 'PATCH', retainedRequestBytes)
+    },
     async sendSupported(
       binding: TargetBinding,
       kind: SupportedMutationKind,
@@ -655,12 +706,17 @@ export function inventoryTransport(
       if (
         !effectsAllowed(profile.effectsCapability, kind) ||
         kind === 'part_attachment' ||
+        STAGE_KINDS.includes(kind) ||
         !Object.hasOwn(SUPPORTED_PATHS, kind)
       ) {
         throw new Error('effects_capability_refused')
       }
       return request(
-        inventoryPath(SUPPORTED_PATHS[kind], undefined, kind === 'create_part'),
+        inventoryPath(
+          SUPPORTED_PATHS[kind as keyof typeof SUPPORTED_PATHS],
+          undefined,
+          kind === 'create_part',
+        ),
         'POST',
         retainedRequestBytes,
       )
@@ -671,13 +727,20 @@ export function inventoryTransport(
       if (
         !effectsAllowed(profile.effectsCapability, kind) ||
         kind === 'part_attachment' ||
+        kind === 'datasheet_fill' ||
         !Object.hasOwn(SUPPORTED_PATHS, kind) ||
-        !new RegExp(PositivePk.pattern!).test(pk) ||
-        BigInt(pk) > 9223372036854775807n
+        !isPk(pk)
       ) {
         throw new Error('effects_read_refused')
       }
-      return request(inventoryPath(SUPPORTED_PATHS[kind], pk, kind === 'create_part'), 'GET')
+      return request(
+        inventoryPath(
+          SUPPORTED_PATHS[kind as keyof typeof SUPPORTED_PATHS],
+          pk,
+          kind === 'create_part',
+        ),
+        'GET',
+      )
     },
     async sendAttachment(binding: TargetBinding, metadata: AttachmentWire, bytes: Buffer) {
       requireOwnedMedia(binding)
@@ -761,19 +824,41 @@ export type SupportedMutationKind =
   | 'part_attachment'
   | 'create_location'
   | 'create_company'
+  | 'part_image'
+  | 'datasheet_fill'
+  | 'parameter_fill'
 const RECORD_KINDS: readonly SupportedMutationKind[] = ['create_location', 'create_company']
+const STAGE_KINDS: readonly SupportedMutationKind[] = [
+  'part_image',
+  'datasheet_fill',
+  'parameter_fill',
+]
+const MULTIPART = /^multipart\/form-data; boundary=bench-[a-f0-9-]+$/
 
-/** Record creation needs the `/2` capability; every other effect runs under either version. */
+/**
+ * Part image and gaps fills need `/3`; record creation `/2` or `/3`; every other effect runs
+ * under any effects version.
+ */
 function effectsAllowed(
   capability: TargetProfile['effectsCapability'],
   kind: SupportedMutationKind,
 ) {
-  return RECORD_KINDS.includes(kind)
-    ? capability === 'owned-fake-effects/2'
-    : capability === 'owned-fake-effects/1' || capability === 'owned-fake-effects/2'
+  if (STAGE_KINDS.includes(kind)) {
+    return capability === 'owned-fake-effects/3'
+  }
+  if (RECORD_KINDS.includes(kind)) {
+    return capability === 'owned-fake-effects/2' || capability === 'owned-fake-effects/3'
+  }
+  return (
+    capability === 'owned-fake-effects/1' ||
+    capability === 'owned-fake-effects/2' ||
+    capability === 'owned-fake-effects/3'
+  )
 }
 
 const SUPPORTED_PATHS = {
+  part_image: 'part',
+  parameter_fill: 'parameter',
   create_location: 'stock/location',
   create_company: 'company',
   create_part: 'part',
@@ -782,7 +867,7 @@ const SUPPORTED_PATHS = {
   supplier: 'company/part',
   part_attachment: 'attachment',
   create_stock: 'stock',
-} as const
+} as const satisfies Partial<Record<SupportedMutationKind, string>>
 
 /** Only metadata-bound same-origin local media is supported; signed/custom storage URLs fail closed. */
 export function qualifiedAttachmentPath(value: string, destination: URL) {

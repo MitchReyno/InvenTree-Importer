@@ -198,6 +198,7 @@ export interface MatchFakeRecords {
     image?: string | null
     active?: boolean
     variant_of?: number | null
+    link?: string | null
   }[]
   manufacturerParts?: {
     pk: number
@@ -251,6 +252,7 @@ async function initializeMatchFake(pool: Pool) {
       active boolean NOT NULL DEFAULT true,
       variant_of bigint
     );
+    ALTER TABLE fake_match_part ADD COLUMN IF NOT EXISTS link text;
     CREATE TABLE IF NOT EXISTS fake_match_manufacturer_part (
       pk bigint PRIMARY KEY,
       part bigint NOT NULL,
@@ -306,8 +308,8 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
     for (const part of records.parts ?? []) {
       await client.query(
         `INSERT INTO fake_match_part
-           (pk, name, ipn, description, category, image, active, variant_of)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           (pk, name, ipn, description, category, image, active, variant_of, link)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
           part.pk,
           part.name,
@@ -317,6 +319,7 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
           part.image ?? null,
           part.active ?? true,
           part.variant_of ?? null,
+          part.link ?? null,
         ],
       )
     }
@@ -418,6 +421,8 @@ function fullPart(row: Record<string, unknown>) {
     image: row.image,
     active: row.active,
     variant_of: row.variant_of === null ? null : Number(row.variant_of),
+    // Only Parts seeded with a link carry one, so earlier reads keep their shape.
+    ...(row.link === null || row.link === undefined ? {} : { link: row.link }),
   }
 }
 
@@ -633,6 +638,52 @@ async function matchRows(
   }))
 }
 
+/** Parameters and Part attachments the effects created, listed beside the seeded rows. */
+async function createdListRows(pool: Pool, path: string, query: URLSearchParams) {
+  const modelId = idFilter(query, 'model_id')
+  if (query.get('model_type') !== 'part' || modelId === null) {
+    return []
+  }
+  if (path === '/api/parameter/') {
+    const exists = await pool.query("SELECT to_regclass('public.fake_supported') AS relation")
+    if (!exists.rows[0].relation) {
+      return []
+    }
+    const created = await pool.query(
+      `SELECT pk, body FROM fake_supported
+       WHERE family = 'parameter' AND body->>'model_id' = $1 ORDER BY pk`,
+      [modelId],
+    )
+    return created.rows.map((row) => ({
+      pk: row.pk,
+      model_type: 'part',
+      model_id: row.body.model_id,
+      template: row.body.template,
+      data: row.body.data,
+    }))
+  }
+  if (path === '/api/attachment/') {
+    const exists = await pool.query("SELECT to_regclass('public.fake_part_attachment') AS relation")
+    if (!exists.rows[0].relation) {
+      return []
+    }
+    const created = await pool.query(
+      'SELECT pk, part, filename, comment FROM fake_part_attachment WHERE part = $1 ORDER BY pk',
+      [modelId],
+    )
+    return created.rows.map((row) => ({
+      pk: row.pk,
+      model_type: 'part',
+      model_id: row.part,
+      attachment: `/media/attachments/part/${row.part}/${row.filename}`,
+      link: null,
+      comment: row.comment,
+      upload_date: new Date(),
+    }))
+  }
+  return []
+}
+
 async function matchList(pool: Pool, path: string, query: URLSearchParams) {
   const page = MATCH_LIST_ROUTES[path](query)
   let rows: Record<string, unknown>[]
@@ -644,6 +695,7 @@ async function matchList(pool: Pool, path: string, query: URLSearchParams) {
     }
     rows = []
   }
+  rows = [...rows, ...(await createdListRows(pool, path, query))]
   const results = await matchRows(pool, path, query, rows)
   const limit = query.get('limit')
   // Without a limit InvenTree returns a bare array of every row.

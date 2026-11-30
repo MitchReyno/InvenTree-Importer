@@ -29,6 +29,7 @@ import {
   Digest,
   type ManualPreparationResultDto,
   type ManualRunDto,
+  type SupportedEffectResultDto,
 } from '@invimport/contracts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
@@ -40,6 +41,7 @@ import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { requirePreparationMedia } from './media-preparation.ts'
 import { evidencePreview } from './media-preview.ts'
 import { snapshot } from '#/execution/authority.ts'
+import { supportedEffectResultState } from './supported-effect-result.ts'
 import type { ManualConfig } from './authority.ts'
 import type { ReviewBinding } from './authority.ts'
 
@@ -630,13 +632,7 @@ export async function manualRunSnapshot(
     return {
       operation_key: item.operationKey,
       part_subject_id: effect?.partSubjectId ?? stock?.lot_id ?? item.operationKey,
-      kind: item.kind as
-        | 'create_part'
-        | 'parameter'
-        | 'manufacturer'
-        | 'supplier'
-        | 'part_attachment'
-        | 'create_stock',
+      kind: item.kind as SupportedEffectResultDto['kind'],
       label:
         preparation.preview.supported_effects?.find(
           (effect) => effect.operation_key === item.operationKey,
@@ -649,13 +645,10 @@ export async function manualRunSnapshot(
       remote_pks: item.remotePks,
       verification: item.verification,
       ...(item.rejected ? { rejected: true as const } : {}),
-      recovery_action: inactive
-        ? item.certainty !== 'none' && item.remotePks.length === 1
-          ? ('verify_effect' as const)
-          : item.certainty === 'none' && journal.state !== 'recovery_required'
-            ? ('resume_effect' as const)
-            : null
-        : null,
+      ...supportedEffectResultState(item, {
+        inactive,
+        recoveryRequired: journal.state === 'recovery_required',
+      }),
     }
   })
   const result: ManualRunDto = {

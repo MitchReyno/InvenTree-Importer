@@ -73,6 +73,21 @@ export const SupportedEffectKind = Type.Union(
       'part_attachment',
       'create_location',
       'create_company',
+      'part_image',
+      'datasheet_fill',
+      'parameter_fill',
+    ] as const
+  ).map((value) => Type.Literal(value)),
+)
+/** Why a Part image or gaps fill was refused: its re-read found the field no longer empty. */
+export const SupportedEffectConflict = Type.Union(
+  (
+    [
+      'image_present',
+      'datasheet_present',
+      'parameter_present',
+      'parameter_filled',
+      'parameter_missing',
     ] as const
   ).map((value) => Type.Literal(value)),
 )
@@ -119,12 +134,20 @@ export const SupportedEffectResult = object({
   ]),
   /** InvenTree refused the latest create as invalid (400) and no record is attributed to it. */
   rejected: Type.Optional(Type.Literal(true)),
+  /** Refused before sending: the field it expected to be empty was filled. Nothing was written. */
+  conflict: Type.Optional(SupportedEffectConflict),
+  /**
+   * Unknown with no record attributed, so no check can settle it: look in InvenTree. It is never
+   * sent again.
+   */
+  manual_inspection: Type.Optional(Type.Literal(true)),
 })
 export const effectsSchemas = {
   InventoryModel,
   InventoryPartSpec,
   InventoryMapping,
   SupportedEffectKind,
+  SupportedEffectConflict,
   SupportedEffectPreview,
   PartOutput,
   SupportedEffectResult,

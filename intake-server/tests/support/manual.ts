@@ -13,6 +13,8 @@ import {
   EFFECTS_CAPABILITY,
   RECORD_EFFECTS_BUILD,
   RECORD_EFFECTS_CAPABILITY,
+  STAGE_EFFECTS_BUILD,
+  STAGE_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { realpath } from 'node:fs/promises'
@@ -52,29 +54,35 @@ export async function manualFixture(
     media?: boolean
     effects?: boolean
     records?: boolean
+    /** A `/3` deployment: every `/2` effect plus Part images and gaps fills. */
+    stage?: boolean
     /** Also serves synthetic Processing on the same disposable database, for connected journeys. */
     processing?: boolean
     retainedRoot?: string
   } = {},
 ) {
-  // Record creation is a separate `/2` deployment; it includes every `/1` effect.
-  const effectsCapability = options.records
-    ? RECORD_EFFECTS_CAPABILITY
-    : options.effects
-      ? EFFECTS_CAPABILITY
-      : undefined
+  // Record creation is a separate `/2` deployment; it includes every `/1` effect, and `/3` both.
+  const effectsCapability = options.stage
+    ? STAGE_EFFECTS_CAPABILITY
+    : options.records
+      ? RECORD_EFFECTS_CAPABILITY
+      : options.effects
+        ? EFFECTS_CAPABILITY
+        : undefined
   const db = await isolatedDatabase(options.retainedRoot ? { retainedDev: true } : {})
   const identity = await seedAuthority(db.pool)
   const root = options.retainedRoot
     ? await realpath(options.retainedRoot)
     : await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
-  const build = options.records
-    ? RECORD_EFFECTS_BUILD
-    : options.effects
-      ? EFFECTS_BUILD
-      : options.media
-        ? MEDIA_EXECUTOR_BUILD
-        : EXECUTOR_BUILD
+  const build = options.stage
+    ? STAGE_EFFECTS_BUILD
+    : options.records
+      ? RECORD_EFFECTS_BUILD
+      : options.effects
+        ? EFFECTS_BUILD
+        : options.media
+          ? MEDIA_EXECUTOR_BUILD
+          : EXECUTOR_BUILD
   const capability = effectsCapability
     ? effectsCapability
     : options.media

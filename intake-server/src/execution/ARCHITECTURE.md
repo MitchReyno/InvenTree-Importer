@@ -102,4 +102,18 @@ media cannot carry evidence, lot attachments or Part attachments.
 
 These checks use the owned inventory fake. They do not prove a live InvenTree mutation.
 
+## Part images and gaps fills
+
+`bench-effects-plan/3` (build `bench-effects/3`, capability `owned-fake-effects/3`, manifest `bench-effects-capability/3`) admits every `/2` effect and adds three kinds; `/1` and `/2` bytes, digests, manifests and behaviour are unchanged, and their readers refuse `/3`. `effects/stage-effects-scope.ts` validates the new scope and derives its effects; `effects/stage-effects-plan.ts` is the builder preparation calls (`buildStageEffectsPlan(input: StageEffectsPlanInput)`), which encodes the plan and checks it with the same decoder approval and apply use.
+
+- **`part_image`** sets the image of a Part created earlier in the run (it depends on that create) or of an existing Part, as one multipart `PATCH /api/part/<pk>/`.
+- **`datasheet_fill`** adds a retained PDF as a Part attachment commented "Datasheet" on an existing Part. The Part's `link` is never touched.
+- **`parameter_fill`** creates a key parameter the Part has no row for, or fills one existing row whose value is empty (`PATCH /api/parameter/<pk>/`).
+
+Each carries the value it expects to be missing (`expected`). Just before the write the executor re-reads it with journalled reads: the Part (`get_part`, for its image), its attachments (`list_part_attachments`, where any comment starting "Datasheet" counts, as the importer's does) or its parameters (`list_part_parameters`), up to ten pages. A field found filled is recorded in `executor_supported_conflict` (migration `0053`) against the read that found it; nothing is sent, the effect stays `none` with its `conflict`, offers no recovery, and the run's other steps continue. An unreadable or incomplete re-read stops the run as a catalogue read does. InvenTree has no conditional update, so a write landing between that re-read and the request can still be overwritten; the manifest states this window, and it is accepted rather than prevented.
+
+An update is attributed to the record it was sent to even when its response is lost, so a lost Part image or parameter update stays unknown and only `verify_effect` (a read of that record) can settle it; nothing is resent. A datasheet follows the Part attachment rules: it is confirmed only by a downloaded-bytes check of its retained remote PK, so an upload interrupted after its PK is retained settles through verification, while one whose response is lost before the PK is retained stays unknown, is shown for manual inspection in InvenTree and is never uploaded again. A `/3` stock line may carry up to eight stock attachments, each a distinct version, under the same 64-version evidence and byte limits for the plan.
+
+The transport sends the new kinds only through `sendPartImage`, `sendDatasheet` and `sendParameterFill`, each refused before any request without `owned-fake-effects/3` on an owned loopback target; location and company creates accept `/2` or `/3`. A runner serves one build, so a `/3` plan is refused by a `/1` or `/2` deployment at reservation and by an earlier runner before transport. Activating a `/3` deployment for a target is later work.
+
 Attachment journal/state/recovery reads and writes now use explicit driver mappings, preserving nullable left joins, exact cancellation strings, Buffer receipts and response-size bigints. A shared cancellation-version reader performs the same one aggregate at each original call site. The two internal attachment readers accept the actual Pool/PoolClient types their existing callers already supply; no public command or transaction authority changes. Dedicated writer-session ownership and its query-only deployment check are unchanged.

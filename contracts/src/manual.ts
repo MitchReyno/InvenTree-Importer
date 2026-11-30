@@ -6,6 +6,8 @@ const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
 
 const text = Type.String({ maxLength: 256 })
+/** Ten stock lines with up to eight stock attachments each, under `bench-effects-plan/3`. */
+const MAX_STOCK_ATTACHMENTS = 80
 const selected = Type.Array(Id, { minItems: 1, maxItems: 10, uniqueItems: true })
 const cursor = object({ stream_id: Id, sequence: CursorSequence })
 export const ManualScope = object({ expected_batch_revision: Revision, selected_lot_ids: selected })
@@ -72,6 +74,7 @@ const capability = Type.Union([
   Type.Literal('owned-fake-media/1'),
   Type.Literal('owned-fake-effects/1'),
   Type.Literal('owned-fake-effects/2'),
+  Type.Literal('owned-fake-effects/3'),
 ])
 export const ManualPreview = object({
   id: Id,
@@ -82,7 +85,7 @@ export const ManualPreview = object({
   review_fingerprint: Digest,
   target_revision: Revision,
   capability,
-  attachments: Type.Optional(Type.Array(ManualAttachment, { maxItems: 10 })),
+  attachments: Type.Optional(Type.Array(ManualAttachment, { maxItems: MAX_STOCK_ATTACHMENTS })),
   part_attachments: Type.Optional(Type.Array(ManualPartAttachment, { maxItems: 10 })),
   evidence: Type.Optional(Type.Array(ManualMediaEvidence, { maxItems: 64 })),
   media_inputs_sha256: Type.Optional(Digest),
@@ -168,7 +171,7 @@ export const ManualRun = object({
           Type.Null(),
         ]),
       }),
-      { maxItems: 10 },
+      { maxItems: MAX_STOCK_ATTACHMENTS },
     ),
   ),
   operations: Type.Array(

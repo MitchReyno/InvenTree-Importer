@@ -24,6 +24,7 @@ import { supportedStates, type SupportedState } from './effects-state.ts'
 import type { EffectStep } from './effects-step.ts'
 import { effectStepKey, effectStepKind } from './effects-step.ts'
 import { applyPartAttachmentEffect } from '#/execution/attachments/part-attachment-apply.ts'
+import { applyStageEffect, isStageStep } from './stage-effects-apply.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
 import { supportedRecoveries } from '#/execution/schema.ts'
 import { executorTransaction } from '#/execution/transaction.ts'
@@ -66,6 +67,13 @@ export async function applySupportedEffects(
     }
     const states = await supportedStates(deps.pool, runId, plan)
     const current = states.find((state) => state.operationKey === effectStepKey(step))!
+    if ('kind' in step && isStageStep(step)) {
+      const next = await applyStageEffect(deps, context, transport, step, recovery, current, states)
+      if (next === 'stop') {
+        break
+      }
+      continue
+    }
     const body = await supportedCreateBody(deps.pool, runId, plan, step)
     if (!body) {
       continue
