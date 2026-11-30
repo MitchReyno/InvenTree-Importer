@@ -79,7 +79,12 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
       // One pair that fails is retried next pass; it never stops the others.
       const claimed = await transaction(writerPool, (client) =>
         claimGroup(client, config, profileId, pair.batch_id, pair.stage),
-      ).catch(() => {
+      ).catch(async (error: unknown) => {
+        // A lot whose own input can't be sealed fails alone, and the next round claims the rest.
+        if (error instanceof UnsealableLot) {
+          await failUnsealable(writerPool, error.jobId)
+          return true
+        }
         process.stderr.write(`${JSON.stringify({ event: 'lot_claim_retrying' })}\n`)
         return false
       })
@@ -193,21 +198,23 @@ async function claimGroup(
   )
   const members: GroupMemberInput[] = []
   for (const candidate of chosen) {
-    const prepared = await prepareSessionAttempt(
-      client,
-      config,
-      profileId,
-      capture.snapshot,
-      { id: candidate.jobId, subject_id: candidate.lotId, stage },
-      candidate.media,
-      {
-        lockSettings: false,
-        settings,
-        pinnedProposalIds: candidate.pins,
-        inputVersion: 'bench-intake-input/7',
-        match: candidate.match,
-        group: { lot_ids: lotIds, lots_per_session: cap },
-      },
+    const prepared = await sealLot(candidate.jobId, () =>
+      prepareSessionAttempt(
+        client,
+        config,
+        profileId,
+        capture.snapshot,
+        { id: candidate.jobId, subject_id: candidate.lotId, stage },
+        candidate.media,
+        {
+          lockSettings: false,
+          settings,
+          pinnedProposalIds: candidate.pins,
+          inputVersion: 'bench-intake-input/7',
+          match: candidate.match,
+          group: { lot_ids: lotIds, lots_per_session: cap },
+        },
+      ),
     )
     members.push({
       job: { id: candidate.jobId, subject_id: candidate.lotId, stage },
@@ -370,5 +377,33 @@ async function claimOneLot(
     `UPDATE public.processing_job SET current_attempt_id=$1, state='queued', unclaimed_since=NULL,
        revision=revision+1 WHERE id=$2`,
     [attempt.attemptId, member.job.id],
+  )
+}
+
+/** A lot whose own input is over the retained-input limits, which no group can carry. */
+class UnsealableLot extends Error {
+  constructor(readonly jobId: string) {
+    super('lot_input_unsealable')
+  }
+}
+
+/** Seals one lot's input; a lot over the input limits fails the claim as `UnsealableLot`. */
+async function sealLot<T>(jobId: string, seal: () => Promise<T>): Promise<T> {
+  try {
+    return await seal()
+  } catch (error) {
+    if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
+      throw new UnsealableLot(jobId)
+    }
+    throw error
+  }
+}
+
+/** Fails an unclaimed lot whose input can't be sealed, in its own transaction. */
+async function failUnsealable(writerPool: Pool, jobId: string) {
+  await writerPool.query(
+    `UPDATE public.processing_job SET state='failed', unclaimed_since=NULL, revision=revision+1
+     WHERE id=$1 AND state='unclaimed'`,
+    [jobId],
   )
 }

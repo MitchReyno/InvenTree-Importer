@@ -249,7 +249,7 @@ async function publishStageOutput(
       proposal: { schema_version: 'research-identity/1', ...base, ...resolved },
     })
     if (!amended.ok) {
-      throw new Error('synthetic_research_refused')
+      throw new SyntheticRefusal('synthetic_research_refused', amended.error)
     }
     return
   }
@@ -279,7 +279,7 @@ async function publishStageOutput(
   })
   // A refused output fails the turn rather than ending it as if Research had published.
   if (!published.ok) {
-    throw new Error('synthetic_research_refused')
+    throw new SyntheticRefusal('synthetic_research_refused', published.error)
   }
 }
 
@@ -355,7 +355,17 @@ async function publishImages(
     },
   })
   if (!published.ok) {
-    throw new Error('synthetic_images_refused')
+    throw new SyntheticRefusal('synthetic_images_refused', published.error)
+  }
+}
+
+/** A publication the tools refused, with the tool's error code. */
+class SyntheticRefusal extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message)
   }
 }
 
@@ -437,20 +447,20 @@ async function syntheticGroupTurn(
     items.push(...(again.items ?? []))
     token = again.read_token
   }
-  const failures: unknown[] = []
+  const held: string[] = []
   for (const lot of lots) {
     // A lot relies only on its own items; the group's (a lot leaving, a hold) are no lot's.
     const own = items.filter((item) => item.lot_id === lot.lotId)
-    // A lot Match holds refuses its publication; the session goes on with its other lots.
+    // A lot Match holds refuses its publication as stale; the session goes on with its other
+    // lots. Any other failure fails the turn, so the group's failure requeues its lots.
     try {
       await lotWork(turn, lot.manifest, own, call, modes.get(lot.lotId))
     } catch (error) {
-      failures.push(error)
+      if (!(error instanceof SyntheticRefusal && error.code === 'stale')) {
+        throw error
+      }
+      held.push(lot.lotId)
     }
-  }
-  // Every lot failing fails the turn; one lot held leaves the others' work standing.
-  if (failures.length === lots.length && failures.length) {
-    throw failures[0]
   }
   for (const item of items.filter((entry) => entry.kind === 'chat')) {
     await call('reply', { inbox_item_id: item.id, text: 'Synthetic reply: noted.' })

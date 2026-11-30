@@ -549,7 +549,7 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   const pending = group
     ? await groupPendingInbox(client, group)
     : await pendingSessionInbox(client, lineageId)
-  if (pending === 0 && !(await continuationOwed(client, session.attemptId))) {
+  if (pending === 0 && !(await turnOwed(client, session.attemptId, group))) {
     return undefined
   }
   if (
@@ -1098,7 +1098,7 @@ export async function runSessionTurn(
           ? (await groupPendingInbox(client, group)) === 0
           : await withdrawnOnly(client, row.jobId)) &&
         // A mode it acknowledged is still owed a turn, whatever was withdrawn.
-        !(await continuationOwed(client, attemptId))
+        !(await turnOwed(client, attemptId, group))
       ) {
         const idle = await stateBeforeWake(client, attemptId, row.jobId)
         const settled = await setSessionState(client, attemptId, row.jobId, idle, ['queued'])

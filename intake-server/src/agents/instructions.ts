@@ -308,7 +308,12 @@ export async function deliverMissingInstructions(pool: Pool, config: Binding) {
          FROM live JOIN latest ON latest.batch_id=live.batch_id
         WHERE NOT EXISTS (
           SELECT 1 FROM agent_session_inbox x
-           WHERE x.session_lineage_id=live.lineage_id
+           WHERE (x.session_lineage_id=live.lineage_id
+                  -- A lot group's lots were each given it on their own lineages.
+                  OR x.session_lineage_id IN (
+                    SELECT m.job_id FROM processing_lot_group g
+                    JOIN processing_attempt_lot m ON m.attempt_id=g.attempt_id AND m.state='active'
+                    WHERE g.lineage_id=live.lineage_id))
              AND x.idempotency_key LIKE 'instruction:' || latest.id::text || '%')
           -- A stage (input /7) session isn't given a retired group's instruction.
           AND NOT (latest.group_id IS NOT NULL AND ${retiredGroupSql('latest.group_id')}

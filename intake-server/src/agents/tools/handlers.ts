@@ -620,9 +620,13 @@ async function finishEvidenceFetch(
   let viewSeq: string | null = null
   try {
     const pending = await transaction(context.pool, async (client) => {
-      const found =
+      const resolved =
         (await resolveSessionCapability(client, token)) ??
         refuse('capability_refused', 'This session capability is not valid.')
+      // A lot group's image is sent only while the lot it was fetched for is still held.
+      const found =
+        principalForLot(resolved, lotForVersion(resolved, [target.versionId])) ??
+        refuse('capability_refused', 'This session no longer serves that lot.')
       const streamId = await shareBatchStream(client, found.batchId)
       await requireRunningSession(client, token, found)
       await refuseRemovedVersions(client, target.batchId, [target.versionId])
@@ -2432,9 +2436,13 @@ async function finishImageTool(
 ): Promise<{ kind: 'sent'; pending: number } | { kind: 'refused'; output: SessionToolOutput }> {
   try {
     const pending = await transaction(context.pool, async (client) => {
-      const found =
+      const resolved =
         (await resolveSessionCapability(client, token)) ??
         refuse('capability_refused', 'This session capability is not valid.')
+      // A lot group's image is sent only while the lot it was made for is still held.
+      const found =
+        principalForLot(resolved, lotForVersion(resolved, versionIds)) ??
+        refuse('capability_refused', 'This session no longer serves that lot.')
       await shareBatchStream(client, found.batchId)
       await requireRunningSession(client, token, found)
       await refuseRemovedVersions(client, found.batchId, versionIds)

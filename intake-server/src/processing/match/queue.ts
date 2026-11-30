@@ -188,6 +188,14 @@ export async function queueOutcomeStages(
       if (live) {
         // A lot a group holds leaves it finished, and the group goes on with its other lots.
         await supersedeJobAttempts(client, job.jobId, 'finished')
+        // A lot that left a group still running its other lots no longer follows its state.
+        await client.query(
+          `UPDATE public.processing_job j SET state='superseded', revision=j.revision+1
+           FROM public.processing_attempt_lot m
+           WHERE j.id=$1 AND m.attempt_id=j.current_attempt_id AND m.job_id=j.id
+             AND m.state<>'active' AND j.state NOT IN ('superseded','cancelled','failed','ready')`,
+          [job.jobId],
+        )
       }
       await endUnclaimed(client, snapshot.id, lotId, stage)
       continue
