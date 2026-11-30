@@ -139,7 +139,7 @@ profiles, providers and production access remain unqualified.
 New-location and new-supplier drafts are retained intent; autosave never creates records.
 Review resolves lots that use an unset batch default to the Default-location draft, and the
 batch's supplier draft becomes one company create; both are bound in the reviewed material.
-Only an `owned-fake-effects/2` deployment prepares them (otherwise `record_creation_unavailable`),
+Only an `owned-fake-effects/2` or `/3` deployment prepares them (otherwise `record_creation_unavailable`),
 through the [supervised record creation](src/execution/ARCHITECTURE.md#supervised-record-creation)
 effects. Real-target creation stays unavailable.
 
