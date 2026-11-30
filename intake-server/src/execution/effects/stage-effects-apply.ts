@@ -48,9 +48,6 @@ type StageEffect =
 /** The largest retained original, which is the most a Part image download can need. */
 const PART_IMAGE_DOWNLOAD_BYTES = MEDIA_SOURCE_MAX_BYTES
 
-/** At most this many pages of a Part's attachments or parameters are re-read before a fill. */
-const PRECONDITION_MAX_PAGES = 10
-
 type Precondition =
   | { state: 'empty' }
   | { state: 'conflict'; reason: SupportedConflictReason; intentId: string }
@@ -184,48 +181,37 @@ async function rereadPrecondition(
       : { state: 'unavailable' }
   }
   const kind = effect.kind === 'datasheet_fill' ? 'list_part_attachments' : 'list_part_parameters'
-  let offset = 0
-  let firstCount: number | null = null
-  for (let pageIndex = 0; pageIndex < PRECONDITION_MAX_PAGES; pageIndex += 1) {
-    const operation: MatchListOperation = { kind, part, limit: LIST_MAX_PAGE_SIZE, offset }
-    // Journal bytes are canonical text, so the page bounds are retained as decimal strings.
-    const specification = { kind, part, limit: String(LIST_MAX_PAGE_SIZE), offset: String(offset) }
-    const listed = await read(specification, () => transport.matchList(context.plan, operation))
-    const page = listed?.status === 200 ? fillPage(effect, part, offset, listed.bytes) : null
-    if (!listed || !page) {
-      return { state: 'unavailable' }
-    }
-    // A count that moves between pages, or a page that ends short of it, proves nothing absent.
-    const countChanged = firstCount !== null && page.count !== firstCount
-    const endedShort = page.size === 0 && offset < page.count
-    if (countChanged || endedShort) {
-      return { state: 'unavailable' }
-    }
-    firstCount = page.count
-    if (page.finding === 'expected_row_empty') {
-      return { state: 'empty' }
-    }
-    if (page.finding) {
-      return { state: 'conflict', reason: page.finding, intentId: listed.intentId }
-    }
-    offset += page.size
-    if (offset === page.count) {
-      return effect.kind === 'parameter_fill' && effect.fill.expected.row !== null
-        ? { state: 'conflict', reason: 'parameter_missing', intentId: listed.intentId }
-        : { state: 'empty' }
-    }
+  const operation: MatchListOperation = { kind, part, limit: LIST_MAX_PAGE_SIZE, offset: 0 }
+  // Journal bytes are canonical text, so the page bounds are retained as decimal strings.
+  const specification = { kind, part, limit: String(LIST_MAX_PAGE_SIZE), offset: '0' }
+  const listed = await read(specification, () => transport.matchList(context.plan, operation))
+  const page = listed?.status === 200 ? fillPage(effect, part, listed.bytes) : null
+  if (!listed || !page) {
+    return { state: 'unavailable' }
   }
-  return { state: 'unavailable' }
+  if (page.finding && page.finding !== 'expected_row_empty') {
+    return { state: 'conflict', reason: page.finding, intentId: listed.intentId }
+  }
+  // Offset pages can shift between requests, so only one response holding every row proves a
+  // field empty or a row absent. A longer list can't be proved and is refused, nothing sent.
+  if (page.size !== page.count) {
+    return { state: 'unavailable' }
+  }
+  if (page.finding === 'expected_row_empty') {
+    return { state: 'empty' }
+  }
+  return effect.kind === 'parameter_fill' && effect.fill.expected.row !== null
+    ? { state: 'conflict', reason: 'parameter_missing', intentId: listed.intentId }
+    : { state: 'empty' }
 }
 
-/** One re-read page of the Part's attachments or parameters, strictly decoded and scoped to it. */
+/** The first page of the Part's attachments or parameters, strictly decoded and scoped to it. */
 function fillPage(
   effect: Exclude<StageEffect, { kind: 'part_image' }>,
   part: string,
-  offset: number,
   bytes: Buffer,
 ) {
-  const bounds = { part, limit: LIST_MAX_PAGE_SIZE, offset }
+  const bounds = { part, limit: LIST_MAX_PAGE_SIZE, offset: 0 }
   if (effect.kind === 'datasheet_fill') {
     const page = decodeMatchListPage({ kind: 'list_part_attachments', ...bounds }, bytes)
     return (

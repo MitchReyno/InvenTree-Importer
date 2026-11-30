@@ -8,6 +8,21 @@ CREATE UNIQUE INDEX executor_deployment_earlier_target ON executor_deployment(ta
 CREATE UNIQUE INDEX executor_deployment_stage_target ON executor_deployment(target_id) WHERE build='bench-effects/3';
 CREATE UNIQUE INDEX executor_deployment_earlier_origin ON executor_deployment(origin) WHERE build<>'bench-effects/3';
 CREATE UNIQUE INDEX executor_deployment_stage_origin ON executor_deployment(origin) WHERE build='bench-effects/3';
+-- An origin is one physical inventory, so it serves one target whatever the build: a second
+-- deployment on an origin must name the same target. The lock serializes concurrent provisioning.
+CREATE FUNCTION executor_deployment_origin_target() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('executor-deployment-origin:' || NEW.origin, 0));
+  IF EXISTS (
+    SELECT 1 FROM public.executor_deployment WHERE origin=NEW.origin AND target_id<>NEW.target_id
+  ) THEN
+    RAISE EXCEPTION 'deployment_origin_bound_to_another_target' USING ERRCODE='23505';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER executor_deployment_origin_target BEFORE INSERT ON executor_deployment
+  FOR EACH ROW EXECUTE FUNCTION executor_deployment_origin_target();
 CREATE TABLE executor_effects_cutover (
   id uuid PRIMARY KEY,
   target_id uuid NOT NULL UNIQUE REFERENCES target(id),

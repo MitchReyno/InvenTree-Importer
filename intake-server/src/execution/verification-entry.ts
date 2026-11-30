@@ -1,5 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { BlobStore } from '#/media/blob-store.ts'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
@@ -7,6 +7,9 @@ import { checkDeployment, loadRun } from './authority.ts'
 import { requireRunProfile, type ApplyDependencies } from './apply.ts'
 import { applySupportedEffects } from './effects/effects-apply.ts'
 import { isEffectsPlan } from './effects/effects-plan.ts'
+import { supportedVerificationOnly } from './effects/effects-recovery.ts'
+import { attachmentVerificationOnly } from './attachments/attachment-recovery.ts'
+import type { ExecutablePlan } from './media-plan.ts'
 import { executorAttachmentRecoveries, supportedRecoveries } from './schema.ts'
 
 type Transport = ReturnType<typeof inventoryTransport>
@@ -43,6 +46,24 @@ export interface VerificationDependencies {
   profile: TargetProfile
   mediaStore?: BlobStore
   stopped: () => boolean
+}
+
+/**
+ * Whether a dispatch's selected recoveries only verify this run's effects or only its
+ * attachments, as the runner decides which dispatches a verify-only runner serves.
+ */
+export async function verificationOnlySelection(
+  client: PoolClient,
+  runId: string,
+  plan: ExecutablePlan,
+  recoveryIds: string[],
+) {
+  if (plan.version !== 'bench-stock-plan/1') {
+    if (await attachmentVerificationOnly(client, runId, recoveryIds)) {
+      return true
+    }
+  }
+  return isEffectsPlan(plan) && (await supportedVerificationOnly(client, runId, recoveryIds))
 }
 
 /** Every selected recovery is a verification of this run's effects or attachments. */
