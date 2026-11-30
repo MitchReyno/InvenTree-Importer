@@ -341,12 +341,17 @@ async function tellIdentity(
   from: bigint,
   to: bigint,
   fields: ReturnType<typeof amendedFields>,
-  context: { origin: { by: 'session'; attemptId: string } | { by: 'app' }; reason: string },
+  context: {
+    origin: { by: 'session'; attemptId: string } | { by: 'app' }
+    reason: string
+    /** The work it settles: two settled at the same revisions are told apart. */
+    proposalId: string
+  },
 ) {
   await notifyRevision(
     client,
     lineageId,
-    `identity:${lotId}:${from}:${to}:${lineageId}`,
+    `identity:${lotId}:${from}:${to}:${lineageId}:${context.proposalId}`,
     {
       fields: ['identity'],
       reason: context.reason,
@@ -642,6 +647,7 @@ export async function applyIdentityWork(
       [],
       {
         origin: { by: 'app' },
+        proposalId: work.proposalId,
         reason:
           "The lot's identity changed before your proposal could be applied, so it wasn't: read your brief and publish again against the current revision.",
       },
@@ -668,6 +674,7 @@ export async function applyIdentityWork(
       fields,
       {
         origin: { by: 'session', attemptId: work.attemptId },
+        proposalId: work.proposalId,
         reason: `Your amendment was merged into the lot's identity: ${amendment.summary}`,
       },
     )
@@ -683,6 +690,7 @@ export async function applyIdentityWork(
         fields,
         {
           origin: { by: 'session', attemptId: work.attemptId },
+          proposalId: work.proposalId,
           reason: `Research amended a lot's identity: ${amendment.summary}`,
         },
       )

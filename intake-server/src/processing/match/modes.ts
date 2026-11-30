@@ -392,3 +392,32 @@ export async function reliesOnMovedOutcome(client: PoolClient, proposalIds: read
   )
   return rows.rows[0]?.moved === true
 }
+
+/**
+ * Whether every Research note an identity names was published under the lot's identity revision
+ * now, and, given the outcome's basis, under a binding its work carries on under: only such
+ * notes' keys may stand behind a decision.
+ */
+export async function notesCurrent(
+  client: PoolClient,
+  row: MatchRow,
+  notes: readonly string[],
+  binding?: { basis: MatchOutcomeDto['basis'] },
+) {
+  if (!notes.length) {
+    return true
+  }
+  const rows = await client.query<{ identity_revision: string; binding: MatchBindingDto }>(
+    `SELECT identity_revision::text, binding FROM public.processing_proposal_match
+     WHERE proposal_id = ANY($1::uuid[])`,
+    [[...notes]],
+  )
+  return (
+    rows.rows.length === new Set(notes).size &&
+    rows.rows.every(
+      (note) =>
+        BigInt(note.identity_revision) === row.identityRevision &&
+        (!binding || bindingContinues(note.binding, row.binding, binding.basis)),
+    )
+  )
+}

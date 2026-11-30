@@ -83,9 +83,20 @@ export async function requestSearch(
   if (input.identity.notes?.length && !input.coreKeys) {
     throw new Error('match_core_keys_required')
   }
-  const identity = Buffer.from(canonicalRecord(input.identity))
   const existing = await lockMatch(client, input.lotId)
   const identityRevision = nextIdentityRevision(existing, input.identity)
+  // Research's match notes expire with the identity and binding they were published under: a new
+  // identity or binding is searched by its core alone, the notes' keys left out.
+  const expired =
+    existing !== undefined &&
+    !!input.identity.notes?.length &&
+    (identityRevision !== existing.identityRevision ||
+      !sameBinding(existing.binding, await currentBinding(client, input.lotId)))
+  if (expired) {
+    const { notes: _expired, ...core } = input.identity
+    input = { ...input, identity: core, keys: input.coreKeys ?? input.keys }
+  }
+  const identity = Buffer.from(canonicalRecord(input.identity))
   // A new lot's stages wait for its first search; a known lot keeps its waits and state until
   // the new search settles, since claims and answers already wait for a pending search.
   const rows = await client.query<{ generation: string }>(

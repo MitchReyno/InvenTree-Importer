@@ -376,11 +376,19 @@ Each Match outcome SHALL record the lot's identity revision and the digest of th
 
 Settlement SHALL decide a lot's outcome afresh whenever its identity core has changed since the outcome in force was decided, going through the whole decision table: identify, unresolved, a clear verdict or a candidates question. A decision SHALL carry forward only within the same identity revision.
 
+Research's match notes SHALL expire when the lot's identity revision or Capture binding changes: the next search SHALL use the new identity's core keys without them. A decision, an answer or a started stage SHALL rest only on notes published under the outcome's identity revision and a binding its work carries on under.
+
 #### Scenario: New Part, then a new weak identity
 
 - **GIVEN** a lot decided as New Part
 - **WHEN** Examine publishes a new identity for it with no strong key
 - **THEN** Research starts in identify mode and Images waits, rather than both running in full under the earlier decision.
+
+#### Scenario: A note from an earlier identity
+
+- **GIVEN** a cleared lot whose full-mode Research note named the cross-reference TK-OLD, and whose search on it found nothing
+- **WHEN** an amendment that doesn't cite the note refines the MPN, and InvenTree now has a Part found only by TK-OLD
+- **THEN** the new identity's search leaves TK-OLD out, and no question about that Part is asked.
 
 #### Scenario: New operator identifiers
 

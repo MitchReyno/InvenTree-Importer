@@ -1227,3 +1227,112 @@ test('a turn that started but never ran keeps its acknowledged mode owed', async
     [false],
   )
 })
+
+test('a match note from an earlier identity gives no keys to the next identity’s search', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, REEL)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  const first = await propose(
+    fixture,
+    token,
+    amendment(session.input, { resolution: 'resolved', mpn: '1N4148W', manufacturer: 'Diodes' }),
+  )
+  assert.equal(first.ok, true, JSON.stringify(first))
+  await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
+  assert.deepEqual(await settleMatch(fixture, await fakeReader(t, fixture)), ['clear'])
+  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
+    result: { items: { seq: string }[] }
+  }
+  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  // A full-mode note names TK-OLD as a cross-reference; its search finds nothing.
+  const noted = await propose(fixture, token, {
+    ...amendment(session.input, {}),
+    schema_version: 'research/1',
+    summary: 'Cross-referenced.',
+    match_notes: [
+      {
+        kind: 'alias',
+        text: 'Cross-reference TK-OLD',
+        key: { kind: 'cross_reference', value: 'TK-OLD' },
+      },
+    ],
+  })
+  assert.equal(noted.ok, true, JSON.stringify(noted))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  assert.deepEqual(await settleMatch(fixture, await fakeReader(t, fixture)), ['keep'])
+  assert.equal(
+    (await lotMatch(fixture, batchId, lot.id)).keys.some((key) =>
+      JSON.stringify(key).includes('TK-OLD'),
+    ),
+    true,
+  )
+  // InvenTree now has a Part found only by TK-OLD, and Research refines the MPN.
+  const reader = await fakeReader(t, fixture, {
+    parts: [{ pk: 77, name: 'Old diode', ipn: 'DIO-77' }],
+    manufacturerParts: [
+      {
+        pk: 771,
+        part: 77,
+        mpn: 'TK-OLD',
+        manufacturer: 7,
+        manufacturer_name: 'Diodes Incorporated',
+      },
+    ],
+  })
+  const refined = await propose(
+    fixture,
+    token,
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes',
+    }),
+  )
+  assert.equal(refined.ok, true, JSON.stringify(refined))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  const searching = await lotMatch(fixture, batchId, lot.id)
+  assert.equal(searching.identity_revision, '3')
+  // The new identity is searched by its core alone: the old note's key is gone, and nothing is asked.
+  assert.equal(
+    searching.keys.some((key) => JSON.stringify(key).includes('TK-OLD')),
+    false,
+  )
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+  assert.equal(openQuestion(await matchOf(fixture, batchId), lot.id), undefined)
+})
+
+test('two amendments superseded at the same identity revision are each told to their session', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, REEL)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
+  for (const label of ['First', 'Second']) {
+    const published = await propose(
+      fixture,
+      token,
+      amendment(session.input, {
+        resolution: 'resolved',
+        mpn: '1N4148W-7-F',
+        manufacturer: 'Diodes',
+      }),
+    )
+    assert.equal(published.ok, true, JSON.stringify(published))
+    await fixture.db.pool.query(
+      "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES ($1,'source_superseded')",
+      [published.id],
+    )
+    // Capture moves on between the two, so the notices carry different brief revisions.
+    const before = await snapshot(fixture, batchId)
+    const added = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: before.revision,
+      change: { kind: 'add_part', label },
+    })
+    assert.equal(added.status, 200, JSON.stringify(added.value))
+    assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
+      'superseded',
+    ])
+  }
+  const told = changesOf(await inbox(fixture, session.jobId)).filter(
+    (change) => change.kind === 'identity',
+  )
+  assert.equal(told.length, 2)
+})

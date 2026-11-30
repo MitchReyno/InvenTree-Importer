@@ -6,6 +6,7 @@ import {
   currentMatchItemPending,
   effectiveMatch,
   identityWorkPending,
+  notesCurrent,
   reliesOnMovedOutcome,
 } from './modes.ts'
 import { pinnedIdentityCurrent } from '#/processing/stable-identity.ts'
@@ -105,6 +106,10 @@ export async function matchGate(
   // The outcome must have been decided for the lot's identity and key set now; one decided for
   // another waits for the fresh search that identity's change requested.
   if (!(await outcomePinned(client, row, outcome))) {
+    return { allowed: false, reason: 'identity_changed' }
+  }
+  // A note from another identity or binding gave keys the outcome may rest on.
+  if (!(await notesCurrent(client, row, identity.notes ?? [], { basis: outcome.outcome.basis }))) {
     return { allowed: false, reason: 'identity_changed' }
   }
   if (outcome.outcome[stage].mode === 'skipped') {

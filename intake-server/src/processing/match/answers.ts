@@ -23,7 +23,7 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
 import { identitySources } from './identity.ts'
-import { questionAmendmentCurrent } from './modes.ts'
+import { notesCurrent, questionAmendmentCurrent } from './modes.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
 import { processingMatchAnswers, processingMatchQuestions } from './schema.ts'
@@ -145,6 +145,10 @@ async function requireAnswerable(
   const identity = decodeIdentity(row!)
   if (!(await pinnedIdentityCurrent(client, identitySources(identity)))) {
     fail('match_waiting', 409)
+  }
+  // Its candidates may have come from a note published under another identity or binding.
+  if (!(await notesCurrent(client, row!, identity.notes ?? []))) {
+    fail('stale_question', 409)
   }
   // Asked for another identity or key set than the lot's now: answered from that one, it would
   // stamp a decision with the new identity's pin.
