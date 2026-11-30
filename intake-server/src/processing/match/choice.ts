@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg'
 import type {
+  CaptureEditDto,
   CaptureSnapshotDto,
   MatchIdentityDto,
   MatchKeyDto,
@@ -9,7 +10,7 @@ import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { confirmsMergedIdentity } from './correction.ts'
 import { operatorLot } from './keys.ts'
-import { coveredOf, outcomeTarget } from './outcome.ts'
+import { coveredOf } from './outcome.ts'
 import {
   closeQuestion,
   queueWithinSavepoint,
@@ -18,14 +19,7 @@ import {
   skippedStages,
   tellOutcome,
 } from './settle.ts'
-import {
-  currentOutcome,
-  lockMatch,
-  outcomePinned,
-  requestSearch,
-  searchPending,
-  type MatchRow,
-} from './state.ts'
+import { currentBinding, lockMatch, requestSearch, type MatchRow } from './state.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
@@ -61,20 +55,40 @@ export function chosenPartPk(
     : undefined
 }
 
+/** Whether an edit sets this lot's Part, or the existing Part its Part subject selects. */
+function editSetsPart(change: CaptureEditDto['change'], lot: Lot) {
+  if (change.kind === 'lot') {
+    return change.id === lot.id && change.part_subject_id !== undefined
+  }
+  if (change.kind === 'part') {
+    return change.id === lot.part_subject_id && change.choice !== undefined
+  }
+  return change.kind === 'add_lot'
+}
+
 /**
- * Whether Match already holds the lot to that Part: an outcome in force for its identity that
- * targets it, with no search pending. A decision Match recorded for it, by answer or by choice,
- * is kept.
+ * Whether this edit is the operator choosing an existing Part for the lot: it sets the lot's Part
+ * or its Part subject's choice, and Capture's binding now differs from the one Match recorded
+ * (or Match hasn't seen the lot). Any other edit records nothing, so a pending search (Check
+ * again, say) settles as requested and a decision Match recorded stays.
  */
-export async function choiceDecided(client: PoolClient, row: MatchRow | undefined, partPk: string) {
-  if (!row || searchPending(row)) {
+export async function choiceChanged(
+  client: PoolClient,
+  change: CaptureEditDto['change'],
+  lot: Lot,
+  row: MatchRow | undefined,
+) {
+  if (!row) {
+    return true
+  }
+  if (!editSetsPart(change, lot)) {
     return false
   }
-  const outcome = await currentOutcome(client, row)
-  if (!outcome || outcomeTarget(outcome) !== partPk) {
-    return false
-  }
-  return outcomePinned(client, row, outcome)
+  const binding = await currentBinding(client, row.lotId)
+  return (
+    binding.part_subject_id !== row.binding.part_subject_id ||
+    binding.part_pk !== row.binding.part_pk
+  )
 }
 
 /**

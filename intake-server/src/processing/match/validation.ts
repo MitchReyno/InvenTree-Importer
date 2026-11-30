@@ -16,7 +16,8 @@ import { searchable } from './keys.ts'
 import { contributionApprovals, type ContributionApproval } from './local-reads.ts'
 import { identityWorkPending } from './modes.ts'
 import { outcomeTarget, type MatchResult } from './outcome.ts'
-import { processingMatchSearches } from './schema.ts'
+import { processingMatchQuestions, processingMatchSearches } from './schema.ts'
+import { decodeQuestionContent } from './stored-question.ts'
 import { contributionHitOf, remoteCandidates } from './search.ts'
 import {
   currentBinding,
@@ -94,7 +95,7 @@ function refusal(code: ValidationRefusal['code'], message: string): { refusal: V
 }
 
 /** The Parts and stock a decision covered, from its covered text and the search it was made on. */
-function coveredParts(covered: string, decided: MatchResult | undefined) {
+function coveredParts(covered: string, decided: Pick<MatchResult, 'candidates'> | undefined) {
   const parts = new Map<string, CoveredPart>()
   const items = strictJson(covered)
   if (!Array.isArray(items)) {
@@ -138,6 +139,23 @@ async function searchAt(client: PoolClient, lotId: string, generation: bigint) {
       ),
   )
   return rows[0]
+}
+
+/**
+ * The candidates the question a decision answered showed the operator: its stock quantities are
+ * what the decision covers, whatever a later equivalent search read.
+ */
+async function answeredQuestion(client: PoolClient, questionId: string | null) {
+  if (!questionId) {
+    return undefined
+  }
+  const rows = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(processingMatchQuestions)
+      .where(eq(processingMatchQuestions.id, questionId)),
+  )
+  return rows[0] ? decodeQuestionContent(rows[0]) : undefined
 }
 
 function decodeResult(bytes: Buffer | null, digest: Buffer | null): MatchResult | undefined {
@@ -251,7 +269,8 @@ export async function validationStanding(
       targetPartPk: outcomeTarget(outcome),
       covered: coveredParts(
         outcome.covered,
-        decodeResult(decided?.resultBytes ?? null, decided?.resultDigest ?? null),
+        (await answeredQuestion(client, outcome.questionId)) ??
+          decodeResult(decided?.resultBytes ?? null, decided?.resultDigest ?? null),
       ),
       chosen: decided ? decodeRequest(decided.requestBytes).reason === 'operator_choice' : false,
     },

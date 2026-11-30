@@ -523,6 +523,50 @@ test('an operator lot moved by Review to another existing Part than its decision
   assert.equal(plans.rowCount, 0)
 })
 
+test('an unrelated Capture edit leaves a pending Check again of a decided lot pending, and preparation waits for it', async (t) => {
+  const fixture = await matchFixture(t, RES_0144)
+  const capture = await draftLots(fixture, { a: MPN, b: MPN })
+  const batchId = capture.batch.id
+  await settle(fixture)
+  await answer(fixture, batchId, capture.a.id, 'add_stock_1')
+  const decided = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === capture.a.id)!
+  assert.equal(decided.target?.part_pk, '144')
+  // Check again is requested and its search not settled yet.
+  const check = await fixture.http(`/batches/${batchId}/match/checks`, {
+    lot_ids: [capture.a.id],
+  })
+  assert.equal(check.status, 202, JSON.stringify(check.value))
+  const pending = await fixture.db.pool.query<{
+    generation: string
+    settled: string
+    outcome: string
+  }>(
+    `SELECT search_generation::text AS generation, settled_generation::text AS settled,
+       outcome_revision::text AS outcome FROM processing_match WHERE lot_id=$1`,
+    [capture.a.id],
+  )
+  // The operator renames the other lot: A's Part is untouched.
+  const latest = await snapshot(fixture, batchId)
+  const renamed = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: latest.revision,
+    change: { kind: 'lot', id: capture.b.id, label: 'Packet B, renamed' },
+  })
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.value))
+  const after = await fixture.db.pool.query<{
+    generation: string
+    settled: string
+    outcome: string
+  }>(
+    `SELECT search_generation::text AS generation, settled_generation::text AS settled,
+       outcome_revision::text AS outcome FROM processing_match WHERE lot_id=$1`,
+    [capture.a.id],
+  )
+  assert.deepEqual(after.rows, pending.rows)
+  assert.equal(BigInt(after.rows[0].generation) > BigInt(after.rows[0].settled), true)
+  await review(fixture, batchId, [capture.a.id])
+  assert.deepEqual(codes(await blocked(fixture, batchId, [capture.a.id])), ['match_search_pending'])
+})
+
 test('a lot decided as already imported is never prepared', async (t) => {
   const fixture = await matchFixture(t, RES_0144)
   const capture = await draftLots(fixture, { a: MPN, b: MPN })

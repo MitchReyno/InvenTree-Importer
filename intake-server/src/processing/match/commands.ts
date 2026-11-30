@@ -17,7 +17,7 @@ import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.ts'
-import { choiceDecided, chosenPartPk, recordOperatorChoice, recordOwnParts } from './choice.ts'
+import { choiceChanged, chosenPartPk, recordOperatorChoice, recordOwnParts } from './choice.ts'
 import { correctedIdentity, correctionStands, recordIdentityCorrections } from './correction.ts'
 import { keysOfIdentity, searchKeysOf } from './identity.ts'
 import { questionAmendmentCurrent } from './modes.ts'
@@ -364,16 +364,17 @@ async function readsMatch(client: PoolClient) {
   return privilege.rows[0]?.match === true
 }
 
-/** The operator lots whose Part the operator set to an existing Part Match doesn't hold them to. */
+/** The operator lots whose existing Part the operator chose or changed since Match bound them. */
 async function undecidedChoices(
   client: PoolClient,
   config: ProcessingConfig,
   after: CaptureSnapshotDto,
+  change: CaptureEditDto['change'],
 ) {
   const lots: string[] = []
   for (const lot of after.lots) {
     const pk = chosenPartPk(after, lot, config)
-    if (pk && !(await choiceDecided(client, await readMatch(client, lot.id), pk))) {
+    if (pk && (await choiceChanged(client, change, lot, await readMatch(client, lot.id)))) {
       lots.push(lot.id)
     }
   }
@@ -405,7 +406,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
       }
       // The capture lock is held: the media the decisions queue with is reserved before any
       // Match lock is taken, as answers do.
-      const choices = await undecidedChoices(client, config, after)
+      const choices = await undecidedChoices(client, config, after, change)
       const media = choices.length ? await lotsMedia(client, config, after, choices) : new Map()
       for (const lot of after.lots.filter(operatorLot)) {
         const row = await lockMatch(client, lot.id)

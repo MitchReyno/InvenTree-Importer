@@ -12,6 +12,7 @@ import { matchReader } from '#/inventory/match-reads.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { matchGate } from '#/processing/match/gate.ts'
+import { validationStanding } from '#/processing/match/validation.ts'
 import { transaction } from '#/db/database.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { sessionTools } from '#/agents/tools/handlers.ts'
@@ -530,6 +531,69 @@ test('an edited lot keeps its label and gets the identified one as a suggestion'
     (await settledWork(fixture, published.id!)).label_suggestion,
     '1N4148W-7-F diodes (TK-1N4148)',
   )
+})
+
+test('a stock quantity change before the answer asks anew, and the decision covers the quantity its question showed', async (t) => {
+  const { fixture, batchId, lot } = await identifying(t, REEL)
+  const reader = await fakeReader(t, fixture, {
+    parts: [{ pk: 3104, name: '1N4148W-7-F' }],
+    manufacturerParts: [
+      {
+        pk: 5104,
+        part: 3104,
+        manufacturer: 61,
+        manufacturer_name: 'Diodes Inc.',
+        mpn: '1N4148W-7-F',
+      },
+    ],
+    stock: [{ pk: 900, part: 3104, batch: 'B1', quantity: '5' }],
+  })
+  // Research identifies the reel, with its batch code, so Match reads that Part's stock with it.
+  const session = await research(fixture, lot.id)
+  const published = await propose(
+    fixture,
+    await running(fixture, session.attemptId),
+    amendment(session.input, {
+      resolution: 'resolved',
+      mpn: '1N4148W-7-F',
+      manufacturer: 'Diodes Inc.',
+      aliases: [{ value: 'B1', kind: 'batch_code', sources: [noteSource(session.input)] }],
+    }),
+  )
+  assert.equal(published.ok, true, JSON.stringify(published))
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  await settleMatch(fixture, reader)
+  const stockOf = (question: MatchQuestionDto | undefined) =>
+    JSON.stringify(question?.candidates ?? []).match(/"quantity":"([0-9.]+)"/)?.[1]
+  const shown = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  assert.equal(stockOf(shown), '5')
+
+  // The stock changes to 7 and Check again runs before the operator answers.
+  await fixture.db.pool.query("UPDATE fake_match_stock SET quantity='7' WHERE pk=900")
+  const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
+  assert.equal(check.status, 202, JSON.stringify(check.value))
+  await settleMatch(fixture, reader)
+  // The question that showed 5 is replaced: answering it is refused.
+  const stale = await fixture.http(`/batches/${batchId}/match/questions/${shown.id}/answers`, {
+    expected_question_revision: shown.revision,
+    steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
+  })
+  assert.equal(stale.status, 409, JSON.stringify(stale.value))
+  assert.equal(stale.value.code, 'stale_question')
+  const asked = openQuestion(await matchOf(fixture, batchId), lot.id)!
+  assert.notEqual(asked.id, shown.id)
+  assert.equal(stockOf(asked), '7')
+  const answered = await fixture.http(`/batches/${batchId}/match/questions/${asked.id}/answers`, {
+    expected_question_revision: asked.revision,
+    steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'add_stock_1' } }],
+  })
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  // Pass 3 measures the stock against the quantity the answered question showed.
+  const standing = await transaction(fixture.db.pool, (client) =>
+    validationStanding(client, lot.id, '3104'),
+  )
+  assert.ok('standing' in standing, 'refusal' in standing ? standing.refusal.code : '')
+  assert.equal(standing.standing.covered.get('3104')?.stock.get('900'), '7')
 })
 
 test('an amendment to one of two lots sharing a draft Part leaves the Part and the other lot as they were', async (t) => {
