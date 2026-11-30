@@ -512,8 +512,8 @@ export function inventoryTransport(
   }
 
   function requireOwnedMutationTarget() {
-    const literalLoopback =
-      destination.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(destination.hostname)
+    // One spelling of the loopback, so two deployments can't name one listener differently.
+    const literalLoopback = destination.protocol === 'http:' && destination.hostname === '127.0.0.1'
     const protectedDestination = protectedHosts.includes(host(destination))
     if (
       profile.kind !== 'owned-disposable' ||

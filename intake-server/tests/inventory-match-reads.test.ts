@@ -381,7 +381,7 @@ test('reader projects each kind to its typed rows', async () => {
     {
       kind: 'found',
       count: 1,
-      rows: [{ pk: '3001', template: '201', data: '', model_id: '12' }],
+      rows: [{ pk: '3001', template: '201', data: '', model_type: 'part.part', model_id: '12' }],
     },
   )
   assert.deepEqual(
@@ -395,6 +395,7 @@ test('reader projects each kind to its typed rows', async () => {
           attachment: null,
           link: 'https://example.test/d.pdf',
           comment: '',
+          model_type: 'part',
           model_id: '12',
         },
       ],
@@ -479,11 +480,24 @@ test('a row outside its projection or filter makes the whole read malformed', as
     [
       { kind: 'list_part_parameters', part: '12', limit: 5, offset: 0 },
       [
-        { pk: 1, template: 201, model_id: 12, data: '10k' },
-        { pk: 2, template: 201, model_id: 13, data: '10k' },
+        { pk: 1, template: 201, model_type: 'part.part', model_id: 12, data: '10k' },
+        { pk: 2, template: 201, model_type: 'part.part', model_id: 13, data: '10k' },
       ],
     ],
     [{ kind: 'list_part_attachments', part: '12', limit: 5, offset: 0 }, [{ pk: 1, model_id: 12 }]],
+    // Another model's row with the Part's id is not the Part's.
+    [
+      { kind: 'list_part_parameters', part: '12', limit: 5, offset: 0 },
+      [{ pk: 1, template: 201, model_type: 'company.company', model_id: 12, data: '' }],
+    ],
+    [
+      { kind: 'list_part_attachments', part: '12', limit: 5, offset: 0 },
+      [{ pk: 1, model_type: 'part', model_id: 13, attachment: null, link: null, comment: '' }],
+    ],
+    [
+      { kind: 'list_part_attachments', part: '12', limit: 5, offset: 0 },
+      [{ pk: 1, model_type: 'company', model_id: 12, attachment: null, link: null, comment: '' }],
+    ],
     [{ kind: 'list_category_parameters', category: '81' }, [{ pk: 1, category: 81 }]],
   ]
   for (const [operation, results] of cases) {
