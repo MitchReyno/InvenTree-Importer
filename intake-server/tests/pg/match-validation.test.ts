@@ -1223,3 +1223,48 @@ test('a lot with more findings than a blocked response holds gets one issue per 
   assert.equal(replay.status, 200, JSON.stringify(replay.value))
   assert.deepEqual(replay.value, first.value)
 })
+
+test('a read after the preparation budget is spent is retained as a budget refusal and never sent', async (t) => {
+  const fixture = await matchFixture(t)
+  const capture = await draftLots(fixture, { a: MPN, b: MPN })
+  const batchId = capture.batch.id
+  await settle(fixture)
+  await review(fixture, batchId, [capture.a.id])
+  await prepared(fixture, batchId, [capture.a.id])
+  const command = (
+    await fixture.db.pool.query<{ id: string }>(
+      'SELECT id FROM manual_prepare_command WHERE batch_id=$1',
+      [batchId],
+    )
+  ).rows[0].id
+  let dispatched = 0
+  const counting: MatchReader = {
+    ...fixture.matchReader,
+    list: ((operation, timeoutMs) => {
+      dispatched += 1
+      return fixture.matchReader.list(operation, timeoutMs)
+    }) as MatchReader['list'],
+  }
+  const sentBefore = (await fixture.fake.records()).length
+  // The budget ran out before this lot's read.
+  const journal = journalledReader(
+    fixture.api.pool,
+    counting,
+    { batchId, commandId: command, lotId: capture.b.id },
+    Date.now() - 1,
+  )
+  const read = await journal.reader.list({
+    kind: 'search_parts',
+    search: MPN,
+    limit: 100,
+    offset: 0,
+  })
+  await journal.settled()
+  assert.equal(read.kind, 'unavailable')
+  assert.equal(dispatched, 0)
+  assert.equal((await fixture.fake.records()).length, sentBefore)
+  const reads = await listReads(fixture, capture.b.id)
+  assert.equal(reads.length, 1)
+  assert.equal(reads[0].outcome, 'unavailable')
+  assert.deepEqual(reads[0].receipt, { outcome: 'unavailable', reason: 'budget' })
+})
