@@ -8,6 +8,7 @@ import type {
   ManualIssueDto,
   ManualPreviewDto,
   ManualRunDto,
+  PreparationTreeDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
@@ -228,6 +229,13 @@ async function plan(fixture: Fixture, preview: ManualPreviewDto) {
   }
 }
 
+/** What Changes › Ready to add shows of the preparation, read over HTTP. */
+async function treeOf(fixture: Fixture, preview: ManualPreviewDto) {
+  const read = await fixture.http(`/preparations/${preview.id}/tree`)
+  assert.equal(read.status, 200, JSON.stringify(read.value))
+  return read.value as PreparationTreeDto
+}
+
 /** Lots decided as add stock to RES-0144 (or fill what's missing), Match settled. */
 async function decided(fixture: Fixture, option: 'add_stock_1' | 'fill_gaps_1') {
   const batch = await draftLots(fixture)
@@ -279,6 +287,22 @@ test('an entire /3 add-stock run sets the Part image, then adds the stock with b
   )
   assert.deepEqual(stored.attachments.map((item) => item.versionId).sort(), [first, second].sort())
   assert.equal(preview.effects[0].part_id, '144')
+  // Ready to add shows the Part image as an update to RES-0144, and both stock photos.
+  const tree = await treeOf(fixture, preview)
+  assert.equal(tree.complete, true)
+  const shown = (tree.nodes ?? []).filter(
+    (node) => node.kind === 'attachment' || node.key === 'part:pk:144',
+  )
+  assert.deepEqual(
+    shown.map((node) => [node.kind, node.state, node.parent_key]),
+    [
+      ['part', 'update', null],
+      ['attachment', 'new', `stock:${a}`],
+      ['attachment', 'new', `stock:${a}`],
+      ['attachment', 'new', 'part:pk:144'],
+    ],
+  )
+  assert.equal(shown[0].changes?.[0].field, 'Image')
   const run = await approveAndRun(fixture, preview)
   assert.equal(run.state, 'settled_complete', JSON.stringify(run))
   const writes = (await fixture.fake.records())
@@ -451,6 +475,14 @@ test('fill what’s missing adds the selected datasheet once for the Part, and l
     stored.gapsFills.map((fill) => [fill.kind, fill.part, fill.version?.versionId]),
     [['datasheet', '144', pdf.version]],
   )
+  const tree = await treeOf(fixture, preview)
+  assert.equal(tree.complete, true)
+  assert.deepEqual(
+    (tree.nodes ?? [])
+      .filter((node) => node.key.startsWith('datasheet:'))
+      .map((node) => [node.kind, node.state, node.parent_key]),
+    [['attachment', 'new', 'part:pk:144']],
+  )
   // It isn't also planned as an ordinary Part attachment.
   assert.deepEqual((stored as { partAttachments?: unknown[] }).partAttachments, [])
   const run = await approveAndRun(fixture, preview)
@@ -531,6 +563,18 @@ test('two lots filling one Part parameter are coalesced when equal and blocked w
     [
       ['parameter', '201', '10k', { row: null }],
       ['parameter', '202', '1%', { row: '3002', data: '' }],
+    ],
+  )
+  // Ready to add shows each fill with its template and value: a new row, and an empty row filled.
+  const tree = await treeOf(fixture, preview)
+  assert.equal(tree.complete, true)
+  assert.deepEqual(
+    (tree.nodes ?? [])
+      .filter((node) => node.key.startsWith('parameter_fill:'))
+      .map((node) => [node.label, node.state, node.parent_key]),
+    [
+      ['Parameter 201: 10k', 'new', 'part:pk:144'],
+      ['Parameter 202: 1%', 'update', 'part:pk:144'],
     ],
   )
   const run = await approveAndRun(fixture, preview)

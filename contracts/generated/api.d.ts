@@ -6730,6 +6730,20 @@ export interface components {
                 };
             } | {
                 /** @constant */
+                kind: "confirm_location";
+                lot_id: string;
+                /** Format: int64 */
+                part_pk: string;
+                location: {
+                    observation_id: string;
+                    target_context_id: string;
+                    /** @constant */
+                    model: "location";
+                    /** Format: int64 */
+                    pk: string;
+                };
+            } | {
+                /** @constant */
                 kind: "observation";
                 observation_id?: string;
                 evidence_version_id: string;
@@ -8963,6 +8977,8 @@ export interface components {
                 reasons: {
                     lot_id: string;
                     reason: string;
+                    /** Format: int64 */
+                    part_pk: string;
                 }[];
                 observation_id: string | null;
             };
@@ -9715,6 +9731,8 @@ export interface components {
                     reasons: {
                         lot_id: string;
                         reason: string;
+                        /** Format: int64 */
+                        part_pk: string;
                     }[];
                     observation_id: string | null;
                 };
@@ -11044,6 +11062,7 @@ export interface components {
                     after: string | null;
                 }[];
             }[] | null;
+            complete: boolean;
         };
         ProcessingStageV2: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
         ProcessingInputV6: {

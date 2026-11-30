@@ -517,45 +517,71 @@ function targetCandidate(lot: MatchLotDto) {
   ) as Extract<MatchLotDto['candidates'][number], { kind: 'part' }> | undefined
 }
 
-/** The add stock or fill what's missing decision of an existing Part's lots, if any. */
-export function existingTarget(lots: readonly MatchLotDto[]) {
+/** A lot's add stock or fill what's missing decision on an existing Part. */
+export type ExistingTarget = {
+  lot: MatchLotDto
+  decision: 'add_stock' | 'fill_gaps'
+  target: NonNullable<MatchLotDto['target']>
+  candidate: ReturnType<typeof targetCandidate>
+}
+
+/** Each lot's add stock or fill what's missing decision on an existing Part, in lot order. */
+export function existingTargets(lots: readonly MatchLotDto[]): ExistingTarget[] {
+  const found: ExistingTarget[] = []
   for (const lot of lots) {
     const basis = lot.outcome?.basis
     if (basis?.kind !== 'decision' || !lot.target) {
       continue
     }
     if (basis.decision === 'add_stock' || basis.decision === 'fill_gaps') {
-      return { lot, decision: basis.decision, target: lot.target, candidate: targetCandidate(lot) }
+      found.push({
+        lot,
+        decision: basis.decision,
+        target: lot.target,
+        candidate: targetCandidate(lot),
+      })
     }
   }
-  return undefined
+  return found
 }
 
+/** The add stock or fill what's missing decision of an existing Part's lots, if any. */
+export function existingTarget(lots: readonly MatchLotDto[]) {
+  return existingTargets(lots)[0]
+}
+
+/** Research's current research/1 for a lot: about the lot itself, else about its Part. */
+type ResearchOf = (lotId: string) => { id: string; value: ResearchV1Dto } | undefined
+
 /**
- * What one approval can add to the existing Part: its image under either add stock decision,
- * and under fill what's missing a datasheet or key parameter Match found missing. Each is ready
- * once confirmed; until then it says what the operator still has to do.
+ * What one approval can add to an existing Part, from every lot deciding for it: its image under
+ * either add stock decision, and under fill what's missing a datasheet or key parameter Match
+ * found missing. The image and datasheet are the Part's, so each shows once; a key parameter is
+ * confirmed per lot, so each fill lot lists its own, with its own Research. Each is ready once
+ * confirmed; until then it says what the operator still has to do.
  */
 export function existingPartFills(
-  found: NonNullable<ReturnType<typeof existingTarget>>,
-  lotIds: readonly string[],
+  found: readonly ExistingTarget[],
   partId: string,
-  /** The current research/1 about the Part or its lots. */
-  current: { id: string; value: ResearchV1Dto } | undefined,
+  researchOf: ResearchOf,
   confirmed: {
     partImageLots: ReadonlySet<string>
     datasheetSubjects: ReadonlySet<string>
     fills: readonly FillConfirmation[]
   },
 ): Fill[] {
-  const research = current?.value
   const fills: Fill[] = []
-  const name = found.target.name
-  const missing = found.candidate?.missing ?? []
+  if (!found.length) {
+    return fills
+  }
+  const name = found[0].target.name
+  const lotIds = found.map((item) => item.lot.lot_id)
+  const filling = found.filter((item) => item.decision === 'fill_gaps')
 
-  const lacks = (kind: string) => missing.some((item) => item.kind === kind)
+  const lacks = (item: ExistingTarget, kind: string) =>
+    (item.candidate?.missing ?? []).some((missing) => missing.kind === kind)
 
-  if (found.candidate && !found.candidate.part.has_image) {
+  if (found.some((item) => item.candidate && !item.candidate.part.has_image)) {
     const ready = lotIds.some((lotId) => confirmed.partImageLots.has(lotId))
     fills.push({
       kind: 'part_image',
@@ -566,13 +592,14 @@ export function existingPartFills(
         : 'Confirm a Part image in Processing › Images.',
     })
   }
-  if (found.decision !== 'fill_gaps') {
-    return fills
-  }
-  if (lacks('datasheet')) {
-    const ready = [partId, ...lotIds].some((subject) => confirmed.datasheetSubjects.has(subject))
-    const urlOnly =
-      research?.datasheet?.url !== undefined && research.datasheet.version === undefined
+  const lacking = filling.filter((item) => lacks(item, 'datasheet'))
+  if (lacking.length) {
+    const subjects = [partId, ...filling.map((item) => item.lot.lot_id)]
+    const ready = subjects.some((subject) => confirmed.datasheetSubjects.has(subject))
+    const urlOnly = lacking.some((item) => {
+      const datasheet = researchOf(item.lot.lot_id)?.value.datasheet
+      return datasheet?.url !== undefined && datasheet.version === undefined
+    })
     fills.push({
       kind: 'datasheet',
       label: 'Datasheet',
@@ -584,14 +611,29 @@ export function existingPartFills(
           : 'Select the datasheet PDF as the Part’s attachment to confirm it.',
     })
   }
-  for (const item of missing) {
+  for (const item of filling) {
+    fills.push(...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills))
+  }
+  return fills.slice(0, 40)
+}
+
+/** One fill lot's key parameters Match found missing, each with Research's value and its own. */
+function parameterFills(
+  found: ExistingTarget,
+  current: ReturnType<ResearchOf>,
+  confirmations: readonly FillConfirmation[],
+): Fill[] {
+  const research = current?.value
+  const name = found.target.name
+  const fills: Fill[] = []
+  for (const item of found.candidate?.missing ?? []) {
     if (item.kind !== 'parameter') {
       continue
     }
     const value = research?.parameters?.find(
       (parameter) => parameter.template?.pk === item.template,
     )
-    const confirmation = confirmed.fills.find(
+    const confirmation = confirmations.find(
       (entry) =>
         entry.lot_id === found.lot.lot_id &&
         entry.part_pk === found.target.part_pk &&
@@ -618,7 +660,7 @@ export function existingPartFills(
         : {}),
     })
   }
-  return fills.slice(0, 40)
+  return fills
 }
 
 /** Research's values for an existing Part beyond what a fill applies: not supported yet. */
@@ -657,7 +699,10 @@ export function proposedLocations(
   lots: readonly Lot[],
   match: BatchMatchDto,
 ) {
-  const proposals = new Map<string, { reasons: { lot_id: string; reason: string }[] }>()
+  const proposals = new Map<
+    string,
+    { reasons: { lot_id: string; reason: string; part_pk: string }[] }
+  >()
   for (const lot of lots) {
     // A location Capture holds for the lot itself is the operator's.
     if (lot.location.mode !== 'inherit' && lot.location.mode !== 'unset') {
@@ -670,6 +715,7 @@ export function proposedLocations(
       entry.reasons.push({
         lot_id: lot.id,
         reason: clip(`from ${found!.target.name}’s existing stock`),
+        part_pk: found!.target.part_pk,
       })
       proposals.set(location.pk, entry)
     }

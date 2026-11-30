@@ -175,6 +175,22 @@ export const ConfirmFillChange = object({
 })
 
 /**
+ * Confirms a location the app proposed for a `/7` lot from the existing Part's stock: refused
+ * unless the lot's Match decision in force still targets that Part and proposes that location.
+ */
+export const ConfirmLocationChange = object({
+  kind: Type.Literal('confirm_location'),
+  lot_id: Id,
+  part_pk: PositivePk,
+  location: object({
+    observation_id: Id,
+    target_context_id: Id,
+    model: Type.Literal('location'),
+    pk: PositivePk,
+  }),
+})
+
+/**
  * The capture change that confirms a proposed value, sent as the operator's own edit: a record
  * edit on a Part with a spec, a Part's first spec, or a lot's label or quantity.
  */
@@ -242,7 +258,11 @@ export const RecordLocationProposal = object({
   pk: PositivePk,
   /** The target context Match read it in; confirming in another is refused. */
   target_context_id: Id,
-  reasons: Type.Array(object({ lot_id: Id, reason: reasonText }), { minItems: 1, maxItems: 100 }),
+  /** Each lot it is proposed for, with the existing Part whose stock is there. */
+  reasons: Type.Array(object({ lot_id: Id, reason: reasonText, part_pk: PositivePk }), {
+    minItems: 1,
+    maxItems: 100,
+  }),
   /** The batch's observation of it, when Capture already holds one. */
   observation_id: Type.Union([Id, Type.Null()]),
 })
@@ -394,6 +414,7 @@ export type RecordStateDto = Static<typeof RecordState>
 export type RecordOriginDto = Static<typeof RecordOrigin>
 export type RecordFieldDto = Static<typeof RecordField>
 export type ConfirmFillChangeDto = Static<typeof ConfirmFillChange>
+export type ConfirmLocationChangeDto = Static<typeof ConfirmLocationChange>
 export type FillSourceDto = Static<typeof FillSource>
 export type RecordConfirmChangeDto = Static<typeof RecordConfirmChange>
 export type RecordProposedValueDto = Static<typeof RecordProposedValue>

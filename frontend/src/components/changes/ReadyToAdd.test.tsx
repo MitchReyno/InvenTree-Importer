@@ -108,6 +108,7 @@ function setup(
     shown?: ManualPreviewDto | null
     current?: ManualPreviewDto[]
     tree?: PreparationNodeDto[] | null
+    complete?: boolean
   } = {},
 ) {
   const shown = options.shown === undefined ? preview(lots) : options.shown
@@ -117,6 +118,7 @@ function setup(
     preparation_id: preparationId,
     plan_version: 'bench-effects-plan/2',
     nodes: options.tree === undefined ? treeNodes : options.tree,
+    complete: options.complete ?? options.tree !== null,
   }))
   const props = {
     batch,
@@ -189,9 +191,11 @@ describe('ReadyToAdd', () => {
   it('unticking a lot prepares the rest, and approval waits for that preparation', async () => {
     const user = userEvent.setup()
     const { prepareLots, props, rerender } = setup()
-    expect(
-      screen.getByRole('button', { name: 'Approve 3 lots and add to InvenTree' }),
-    ).toBeEnabled()
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Approve 3 lots and add to InvenTree' }),
+      ).toBeEnabled(),
+    )
 
     await user.click(screen.getByRole('checkbox', { name: 'Packet B' }))
     expect(prepareLots).toHaveBeenCalledWith([lots[0], lots[2]])
@@ -208,9 +212,12 @@ describe('ReadyToAdd', () => {
         workspace={workspace([next])}
       />,
     )
-    expect(
-      screen.getByRole('button', { name: 'Approve 2 lots and add to InvenTree' }),
-    ).toBeEnabled()
+    // The new preparation's records are read before it can be approved.
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Approve 2 lots and add to InvenTree' }),
+      ).toBeEnabled(),
+    )
     expect(screen.getByRole('checkbox', { name: 'Packet B' })).not.toBeChecked()
   })
 
@@ -572,9 +579,47 @@ describe('ReadyToAdd', () => {
         preparation_id: props.preview!.id,
         plan_version: 'bench-effects-plan/2',
         nodes: treeNodes,
+        complete: true,
       })
       await tree.promise
     })
     await waitFor(() => expect(screen.queryByText('Loading')).not.toBeInTheDocument())
+  })
+  it('approval waits until every change the preparation makes is listed', async () => {
+    const { props } = setup()
+    cleanup()
+    const tree = deferred<PreparationTreeDto>()
+    render(<ReadyToAdd {...props} readTree={vi.fn(() => tree.promise)} />)
+    const approve = screen.getByRole('button', { name: 'Approve 3 lots and add to InvenTree' })
+    // The preview alone shows only stock, Parts and locations, so it is never approved.
+    expect(approve).toBeDisabled()
+    await act(async () => {
+      tree.resolve({
+        preparation_id: props.preview!.id,
+        plan_version: 'bench-effects-plan/3',
+        nodes: treeNodes,
+        complete: true,
+      })
+      await tree.promise
+    })
+    await waitFor(() => expect(approve).toBeEnabled())
+  })
+
+  it('a preparation with changes the page can’t show can’t be approved', async () => {
+    setup({ complete: false })
+    expect(
+      await screen.findByText(/makes changes this page can’t show, so it can’t be approved/),
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Approve 3 lots and add to InvenTree' }),
+    ).toBeDisabled()
+  })
+
+  it('without a tree, approval stays disabled', async () => {
+    setup({ tree: null })
+    expect(await screen.findByText(/Approval waits until every change can be shown/)).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Approve 3 lots and add to InvenTree' }),
+    ).toBeDisabled()
   })
 })
