@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import type { ManualIssueDto } from '@invimport/contracts'
-import { canonicalRecord } from '@invimport/contracts/json'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { fail } from '#/capture/model.ts'
@@ -26,6 +26,7 @@ import {
 } from '#/processing/match/validation.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import { redactRuns } from './run-access.ts'
+import type { StageFacts } from './stage-plan.ts'
 import { manualListReadIntents, manualListReadResults, manualMatchValidations } from './schema.ts'
 import type { ManualConfig } from './authority.ts'
 
@@ -270,6 +271,37 @@ export interface LotValidation {
   standing: ValidationStanding
   search: ValidationSearch
   findings: ValidationFinding[]
+  /** What the plan does with the lot, from its outcome and what pass 3 read of its target. */
+  stage: StageFacts
+}
+
+/** The lot's plan facts: its decision, and pass 3's read of the Part it adds stock to. */
+function stageFactsOf(standing: ValidationStanding, search: ValidationSearch): StageFacts {
+  const basis = standing.outcome.basis
+  const decision =
+    basis.kind === 'decision' && (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
+      ? basis.decision
+      : 'new_part'
+  const found =
+    Array.isArray(search.candidates) && standing.targetPartPk !== null
+      ? search.candidates.find(
+          (candidate) =>
+            candidate.kind === 'part' && candidate.part.pk === standing.targetPartPk,
+        )
+      : undefined
+  return {
+    decision,
+    target:
+      found && found.kind === 'part'
+        ? {
+            pk: found.part.pk,
+            has_image: found.part.has_image,
+            missing_datasheet: found.missing.some((missing) => missing.kind === 'datasheet'),
+          }
+        : null,
+    outcome_revision: standing.pin.outcomeRevision.toString(),
+    identity_revision: standing.pin.identityRevision.toString(),
+  }
 }
 
 /**
@@ -294,7 +326,12 @@ export async function runValidations(
     } finally {
       await journal?.settled()
     }
-    validations.push({ standing, search, findings: validationFindings(standing, search) })
+    validations.push({
+      standing,
+      search,
+      findings: validationFindings(standing, search),
+      stage: stageFactsOf(standing, search),
+    })
   }
   return validations
 }
@@ -392,7 +429,11 @@ export async function publishValidations(
       }),
     )
     const findings = Buffer.from(
-      canonicalRecord({ findings: validation.findings, changed: changed ?? null }),
+      canonicalRecord({
+        findings: validation.findings,
+        changed: changed ?? null,
+        stage: validation.stage,
+      }),
     )
     const pin = validation.standing.pin
     await executeDatabaseQuery(
@@ -430,9 +471,10 @@ export async function requireMatchValidations(
   batchId: string,
   prepareCommandId: string,
   lotIds: readonly string[],
-) {
+): Promise<Map<string, StageFacts>> {
+  const facts = new Map<string, StageFacts>()
   if (!(await matchPipelineActive(client, deps.processing, batchId))) {
-    return
+    return facts
   }
   const rows = await executeDatabaseQuery(
     queryDatabase(client)
@@ -460,5 +502,10 @@ export async function requireMatchValidations(
     if (refusal) {
       fail(refusal, 409)
     }
+    const recordedFindings = strictJson(recorded.findingsBytes.toString('utf8')) as {
+      stage: StageFacts
+    }
+    facts.set(lotId, recordedFindings.stage)
   }
+  return facts
 }

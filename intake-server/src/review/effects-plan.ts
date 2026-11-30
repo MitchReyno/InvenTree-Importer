@@ -36,6 +36,8 @@ import {
   selectedAttachments,
 } from './media-plan.ts'
 import type { ManualMaterial } from './model.ts'
+import { EMPTY_STAGE_SCOPE, type StageScope } from './stage-plan.ts'
+import { stageEffects } from '#/execution/effects/stage-effects-scope.ts'
 
 /** Retained source/subject identity is authoritative even when the remote Part has disappeared. */
 export async function knownPartBindings(
@@ -185,6 +187,8 @@ export function supportedPlan(
   parts: PartBinding[],
   partAttachments: PartTransfer[],
   records: RecordBindings = { locations: [], companies: [] },
+  /** A `/3` plan's Part images, gaps fills and stock images, built from its `/7` lots. */
+  stage: StageScope = EMPTY_STAGE_SCOPE,
 ): EffectsPlan {
   // A `/3` deployment prepares `/3` bytes; Part images and gaps fills come from `/7` lots only.
   const stagePlan = binding.capability === STAGE_EFFECTS_CAPABILITY
@@ -198,11 +202,14 @@ export function supportedPlan(
     ...(recordPlan ? recordEffects(records.locations, records.companies) : []),
     ...parts.flatMap(partEffects),
     ...partTransferEffects(partAttachments),
+    ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
   ]
-  const evidence = retainedEvidence(
-    material.mediaInputs ?? new Map(),
-    (recordPlan ? (material.companies ?? []) : []).flatMap((company) => company.logoVersions ?? []),
-  )
+  const evidence = retainedEvidence(material.mediaInputs ?? new Map(), [
+    ...(recordPlan ? (material.companies ?? []) : []).flatMap(
+      (company) => company.logoVersions ?? [],
+    ),
+    ...(stagePlan ? stage.versions : []),
+  ])
   return {
     version,
     build: EFFECTS_VERSIONS[version].build,
@@ -243,9 +250,12 @@ export function supportedPlan(
       }
     }),
     ...(recordPlan ? { locations: records.locations, companies: records.companies } : {}),
-    ...(stagePlan ? { partImages: [], gapsFills: [] } : {}),
+    ...(stagePlan ? { partImages: stage.partImages, gapsFills: stage.gapsFills } : {}),
     evidence,
-    attachments: selectedAttachments(material, evidence),
+    attachments: [
+      ...selectedAttachments(material, evidence),
+      ...(stagePlan ? stage.attachments : []),
+    ].sort((left, right) => left.artifactKey.localeCompare(right.artifactKey)),
     mediaInputsDigest: mediaManifestDigest(material.mediaInputs ?? new Map()),
   }
 }

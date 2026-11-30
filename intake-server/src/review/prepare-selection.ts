@@ -5,6 +5,7 @@ import {
   MAX_PLAN_EFFECTS,
   MAX_PLAN_OPERATIONS,
   MAX_PLAN_PARTS,
+  STAGE_EFFECTS_CAPABILITY,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
 import { and, eq, inArray, sql } from 'drizzle-orm'
@@ -69,6 +70,7 @@ import {
   type MatchGateDeps,
 } from './match-gate.ts'
 import type { ValidationStanding } from '#/processing/match/validation.ts'
+import { EMPTY_STAGE_SCOPE, stageScope } from './stage-plan.ts'
 
 /** Report an oversized selection as a typed issue before the plan decoder refuses it. */
 export function planCapacityIssue(plan: ExecutablePlan) {
@@ -432,6 +434,19 @@ export async function prepareSelection(
         validations,
       )),
     )
+    // `/7` lots' confirmed images and gaps fills, from their outcomes and pass 3's reads.
+    const stage = binding
+      ? await stageScope(
+          client,
+          config,
+          capture.snapshot,
+          material,
+          retained.parts,
+          new Map(validations.map((validation) => [validation.standing.lotId, validation.stage])),
+          binding.capability === STAGE_EFFECTS_CAPABILITY,
+        )
+      : EMPTY_STAGE_SCOPE
+    issues.push(...stage.issues)
     const changed =
       !material.bytes.equals(retained.material.bytes) ||
       canonical(reviews) !== retained.reviewBytes.toString('utf8') ||
@@ -456,6 +471,7 @@ export async function prepareSelection(
             retained.parts,
             retained.partTransfers,
             await knownRecordBindings(client, capture.source, material),
+            stage,
           )
         : preparedPlan(binding!, capture.sourceId, capture.originalSourceKey, material)
       const capacity = planCapacityIssue(plan)
