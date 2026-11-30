@@ -466,6 +466,63 @@ test('a decision covers what its question showed, and the operator moving a lot 
   )
 })
 
+test('an operator lot moved by Review to another existing Part than its decision is blocked as disagreeing, without pass 3', async (t) => {
+  const fixture = await matchFixture(t, RES_0144)
+  const capture = await draftLots(fixture, { a: MPN, b: OTHER_MPN })
+  const batchId = capture.batch.id
+  await settle(fixture)
+  await answer(fixture, batchId, capture.a.id, 'add_stock_1')
+  const decided = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === capture.a.id)!
+  assert.equal(decided.target?.part_pk, '144')
+
+  // A Review move, which asks Match nothing, puts A on a subject selecting Part 29 instead.
+  const edit = async (change: Record<string, unknown>) => {
+    const latest = await snapshot(fixture, batchId)
+    const result = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: latest.revision,
+      change,
+    })
+    assert.equal(result.status, 200, JSON.stringify(result.value))
+  }
+  await edit({ kind: 'add_part', label: 'Existing 29' })
+  const existing = (await snapshot(fixture, batchId)).parts.find(
+    (part) => part.label === 'Existing 29',
+  )!
+  await edit({
+    kind: 'part',
+    id: existing.id,
+    choice: { mode: 'set', value: await observe(fixture, batchId, 'part', '29') },
+  })
+  const moved = await fixture.http(`/batches/${batchId}/restructures`, {
+    expected_revision: (await snapshot(fixture, batchId)).revision,
+    preview: false,
+    change: {
+      kind: 'move_lots',
+      lot_ids: [capture.a.id],
+      destination: { kind: 'existing', part_subject_id: existing.id },
+    },
+  })
+  assert.equal(moved.status, 200, JSON.stringify(moved.value))
+  const outcome = await fixture.db.pool.query<{ outcome_revision: string }>(
+    'SELECT outcome_revision::text FROM processing_match WHERE lot_id=$1',
+    [capture.a.id],
+  )
+  assert.equal(outcome.rows[0].outcome_revision, decided.outcome?.revision)
+
+  await review(fixture, batchId, [capture.a.id])
+  assert.deepEqual(codes(await blocked(fixture, batchId, [capture.a.id])), [
+    'match_target_disagrees',
+  ])
+  // Refused at the first locked step: nothing read for pass 3, no validation and no plan.
+  assert.deepEqual(await listReads(fixture, capture.a.id), [])
+  assert.deepEqual(await validations(fixture, capture.a.id), [])
+  const plans = await fixture.db.pool.query(
+    'SELECT 1 FROM manual_preparation p JOIN capture_lot l ON l.batch_id=p.batch_id WHERE l.id=$1',
+    [capture.a.id],
+  )
+  assert.equal(plans.rowCount, 0)
+})
+
 test('a lot decided as already imported is never prepared', async (t) => {
   const fixture = await matchFixture(t, RES_0144)
   const capture = await draftLots(fixture, { a: MPN, b: MPN })

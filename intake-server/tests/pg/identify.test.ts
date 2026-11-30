@@ -1003,7 +1003,7 @@ test('after Capture rebinds a lot, its session publishes nothing and what it pub
   assert.ok(facts.get(published.id!)?.stale)
 })
 
-test('an amendment to an Examine lot whose draft the operator confirmed opens a conflict', async (t) => {
+test('an Examine lot whose draft confirms an MPN Match never searched takes the operator’s identity, and Research can’t amend it from before', async (t) => {
   const { batch, fixture, batchId, lot } = await identifying(t, REEL)
   // The operator gives the lot a draft confirming 1N4148 by a manufacturer they chose.
   const company = randomUUID()
@@ -1075,7 +1075,16 @@ test('an amendment to an Examine lot whose draft the operator confirmed opens a 
     value.rows[0].value,
   )
   assert.equal(republished.ok, true, JSON.stringify(republished))
+  // The draft's MPN and maker are a key Match never searched: they correct the lot's identity,
+  // and Match searches them.
+  const corrected = (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === lot.id)!
+  assert.equal(corrected.identity.kind, 'operator')
+  assert.deepEqual(
+    corrected.keys.filter((key) => key.kind === 'mpn'),
+    [{ kind: 'mpn', mpn: '1N4148', manufacturer: 'Diodes Inc.', manufacturer_pk: '61' }],
+  )
   await settleMatch(fixture)
+  // Research, sealed under Examine's identity, can't amend the operator's.
   const session = await research(fixture, lot.id)
   const token = await running(fixture, session.attemptId)
   const published = await propose(
@@ -1087,14 +1096,9 @@ test('an amendment to an Examine lot whose draft the operator confirmed opens a 
       manufacturer: 'Diodes Inc.',
     }),
   )
-  assert.equal(published.ok, true, JSON.stringify(published))
-  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [
-    'question',
-  ])
-  const conflict = openQuestion(await matchOf(fixture, batchId), lot.id)!
-  assert.equal(conflict.kind, 'conflict')
-  // The question quotes the confirmed identifier it conflicts with.
-  assert.match(JSON.stringify(conflict), /the identity so far is 1N4148/)
+  assert.equal(published.ok, false, JSON.stringify(published))
+  assert.equal(published.error, 'stale')
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [])
 })
 
 test('an unresolved amendment naming another part opens a conflict and leaves the identity as it was', async (t) => {

@@ -336,13 +336,19 @@ Match SHALL record the lot's Capture binding with each search and each binding d
 
 ### Requirement: Confirming a proposed Part keeps the binding
 
-Mitch's decision (2026-11-30). When the operator confirms a lot's own proposed Part, creating the Part subject whose identifiers are the ones Match already searched for, the lot's Capture binding SHALL compare equal to the binding with no Part subject: no search SHALL be requested, Research and Images SHALL NOT be queued again, and proposals published under the earlier binding SHALL stay current. The rule SHALL be part of the binding comparison used by the gate, the queue scans, the drift sweep, proposal currentness and answers. A confirmation, or a later edit, that changes those identifiers or chooses another Part, and a lot moved onto another lot's draft, SHALL rebind the lot and search it again.
+Mitch's decision (2026-11-30). When the operator confirms a lot's own proposed Part, creating the Part subject whose identifiers are the ones Match already searched for, the lot's Capture binding SHALL compare equal to the binding with no Part subject: no search SHALL be requested, Research and Images SHALL NOT be queued again, and proposals published under the earlier binding SHALL stay current. The rule SHALL be part of the binding comparison used by the gate, the queue scans, the drift sweep, proposal currentness and answers. A confirmation, or a later edit, that changes those identifiers or chooses another Part, and a lot moved onto another lot's draft, SHALL rebind the lot and search it again. A confirmed identifier Match's latest search didn't use as strongly (a maker added to a weak MPN, or a SKU it didn't search) SHALL correct the identity and search again.
 
 #### Scenario: Confirm all with the searched identifiers
 
 - **GIVEN** an Examine lot cleared by Match on its merged MPN and maker, with Research's proposal published
 - **WHEN** the operator confirms its proposed Part with that MPN and maker
 - **THEN** Match requests no search, its stages aren't queued again, and Research's proposal stays current.
+
+#### Scenario: A maker added to a weak MPN
+
+- **GIVEN** an Examine lot cleared on its NSN, whose MPN Match searched without a maker
+- **WHEN** the operator confirms its proposed Part with that MPN and a manufacturer
+- **THEN** the lot's identity becomes the operator's at a new revision and Match searches the MPN with that maker, so pass 3 validates the new keys.
 
 #### Scenario: Confirmed with another MPN, or another Part
 
