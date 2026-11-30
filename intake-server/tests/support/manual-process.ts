@@ -35,7 +35,7 @@ export async function freePort() {
 }
 export async function manualProcess(
   port?: number,
-  options: { media?: boolean; effects?: boolean; records?: boolean } = {},
+  options: { media?: boolean; effects?: boolean; records?: boolean; retainedIpv6?: boolean } = {},
 ) {
   const fixture = await manualFixture(options)
   // main.ts always configures a Processing profile, so its web role needs Processing's grants, as
@@ -68,7 +68,7 @@ export async function manualProcess(
         INTAKE_TARGET_CONTEXT_ID: fixture.identity.context,
         INTAKE_CREDENTIAL_REF: 'owned_manual_fixture',
         INTAKE_DEV_API_KEY: 'owned-fake-token',
-        INTAKE_READ_ORIGIN: fixture.fake.origin,
+        INTAKE_READ_ORIGIN: fixture.config.readOrigin,
         INTAKE_DEPLOYMENT_ID: fixture.runnerConfig.deploymentId,
         ...(fixture.runnerConfig.mediaBlobRoot
           ? { INTAKE_BLOB_ROOT: fixture.runnerConfig.mediaBlobRoot }

@@ -512,8 +512,10 @@ export function inventoryTransport(
   }
 
   function requireOwnedMutationTarget() {
-    // One spelling of the loopback, so two deployments can't name one listener differently.
-    const literalLoopback = destination.protocol === 'http:' && destination.hostname === '127.0.0.1'
+    // A new deployment's origin is always 127.0.0.1; a retained one may be [::1]. Apply only ever
+    // sends to its deployment row's exact origin, whose listener the 0056 trigger binds to one target.
+    const literalLoopback =
+      destination.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(destination.hostname)
     const protectedDestination = protectedHosts.includes(host(destination))
     if (
       profile.kind !== 'owned-disposable' ||

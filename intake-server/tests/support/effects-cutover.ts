@@ -28,13 +28,18 @@ export async function cutoverFixture(fixture: Fixture) {
       fixture.runnerConfig.deploymentId,
     ])
   ).rows[0]
-  const stage = { id: randomUUID(), epoch: randomUUID() }
+  // A new deployment spells its listener canonically, even beside a retained `[::1]` one.
+  const stage = {
+    id: randomUUID(),
+    epoch: randomUUID(),
+    origin: `http://127.0.0.1:${new URL(earlier.origin).port}`,
+  }
   await fixture.db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
     stage.id,
     stage.epoch,
     earlier.target_id,
     earlier.context_id,
-    earlier.origin,
+    stage.origin,
     earlier.continuity,
     STAGE_EFFECTS_BUILD,
     STAGE_EFFECTS_CAPABILITY,
@@ -72,7 +77,7 @@ export async function cutoverFixture(fixture: Fixture) {
         epoch: stage.epoch,
         targetId: earlier.target_id,
         contextId: earlier.context_id,
-        origin: earlier.origin,
+        origin: stage.origin,
         continuity: earlier.continuity,
         build: STAGE_EFFECTS_BUILD,
         capability: STAGE_EFFECTS_CAPABILITY,

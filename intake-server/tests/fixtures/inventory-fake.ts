@@ -14,6 +14,8 @@ export async function inventoryFake(
   media = false,
   effects = false,
   initialize = true,
+  /** `::` also answers on IPv6 loopback, as a dual-stack listener a retained `[::1]` origin names. */
+  host: '127.0.0.1' | '::' = '127.0.0.1',
 ) {
   if (initialize) {
     await pool.query(`CREATE TABLE IF NOT EXISTS fake_request (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,method text NOT NULL,path text NOT NULL,body bytea NOT NULL);
@@ -157,7 +159,7 @@ export async function inventoryFake(
       if (!response.destroyed) response.writeHead(500).end('{}')
     })
   })
-  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
+  await new Promise<void>((resolve) => server.listen(port, host, resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('fake_listener_missing')
   return {
@@ -380,10 +382,11 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
       )
     }
     for (const row of records.categories ?? []) {
-      await client.query(
-        'INSERT INTO fake_match_category (pk, name, parent) VALUES ($1, $2, $3)',
-        [row.pk, row.name, row.parent ?? null],
-      )
+      await client.query('INSERT INTO fake_match_category (pk, name, parent) VALUES ($1, $2, $3)', [
+        row.pk,
+        row.name,
+        row.parent ?? null,
+      ])
     }
     for (const row of records.categoryParameters ?? []) {
       await client.query(
@@ -581,7 +584,12 @@ async function matchRows(
     return rows.map(fullPart)
   }
   const partDetail = flag(query, 'part_detail', path === '/api/stock/')
-  const parts = partDetail ? await partsByPk(pool, rows.map((row) => row.part)) : new Map()
+  const parts = partDetail
+    ? await partsByPk(
+        pool,
+        rows.map((row) => row.part),
+      )
+    : new Map()
   const detail = (row: Record<string, unknown>) =>
     partDetail ? { part_detail: briefPart(parts.get(String(row.part))) } : {}
   if (path === '/api/company/part/manufacturer/') {
