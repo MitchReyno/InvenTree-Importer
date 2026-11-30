@@ -86,13 +86,19 @@ Preparation SHALL plan at most one gaps fill per target Part and field. Identica
 
 ### Requirement: Datasheet fills are attachments
 
-A datasheet fill SHALL add a Part attachment commented "Datasheet", as the importer does, from a retained PDF version in the batch whose digest and destination preparation binds, and SHALL leave the Part's `link` unchanged. A proposal with only a URL SHALL block the fill until the operator adds the file. A datasheet counts as present when the Part has an attachment commented "Datasheet"; the executor SHALL re-read the Part's attachments just before the send.
+A datasheet fill SHALL add a Part attachment commented "Datasheet", as the importer does, from a retained PDF version in the batch whose digest and destination preparation binds, and SHALL leave the Part's `link` unchanged. A proposal with only a URL SHALL block the fill until the operator adds the file. A datasheet counts as present when the Part has an attachment whose comment starts with "Datasheet", ignoring case and leading space, as the importer's own check does (it also writes "Datasheet extract" and "Datasheet (full document)"); file names and links don't count. Match, preparation and the executor SHALL use this one rule, and the executor SHALL re-read the Part's attachments just before the send.
 
 #### Scenario: Datasheet proposed as a URL only
 
 - **GIVEN** a confirmed Research datasheet that is only a URL, with no retained PDF in the batch
 - **WHEN** preparation runs
 - **THEN** the fill is blocked, asking the operator to add the datasheet file in Capture.
+
+#### Scenario: Importer-style datasheet comment
+
+- **GIVEN** MCU-0012 with an attachment commented "Datasheet (full document)" and a lot decided as fill what's missing for it
+- **WHEN** Match checks its gaps and preparation runs
+- **THEN** the datasheet counts as present, and no datasheet fill is planned.
 
 #### Scenario: Product page in the link
 
