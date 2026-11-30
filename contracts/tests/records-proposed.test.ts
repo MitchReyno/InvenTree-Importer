@@ -688,3 +688,67 @@ test('an agent-made lot with no Part yet gets a proposed Part, which Confirm all
     false,
   )
 })
+
+test('a fill-what’s-missing lot lists each missing key parameter, ready once the operator confirms it', () => {
+  const gaps = research(fillLot, {
+    parameters: [
+      {
+        name: 'Flash',
+        value: '32 KB',
+        template: ref(903, 'parameter_template'),
+        category_mapping: ref(905, 'category_parameter'),
+        sources: [note],
+      },
+    ],
+  })
+  const decision = decided(
+    fillLot,
+    'fill_gaps',
+    { pk: '12', name: 'MCU-0012' },
+    {
+      part: { pk: '12', name: 'MCU-0012', has_image: true },
+      missing: [
+        { kind: 'parameter', template: '201', name: 'Flash' },
+        { kind: 'parameter', template: '202', name: 'RAM' },
+      ],
+    },
+  )
+  const input = {
+    processing: processing([job(703, fillLot, 'research', [proposal(750, gaps)])]),
+    match: match([decision]),
+  }
+  const waiting = byKey(project(input), `part:${fillPart}`).fills ?? []
+  assert.deepEqual(
+    waiting.map((fill) => [fill.label, fill.state, fill.template_pk, fill.proposed?.value ?? null]),
+    [
+      ['Flash', 'needs_confirmation', '201', '32 KB'],
+      ['RAM', 'needs_confirmation', '202', null],
+    ],
+  )
+  const confirmed = byKey(
+    project({
+      ...input,
+      fillConfirmations: [
+        {
+          lot_id: fillLot,
+          part_pk: '12',
+          template_pk: '202',
+          value: '2 KB',
+          source: { kind: 'operator' },
+        },
+        // Another Part's confirmation doesn't count for this decision.
+        {
+          lot_id: fillLot,
+          part_pk: '13',
+          template_pk: '201',
+          value: '8 KB',
+          source: { kind: 'operator' },
+        },
+      ],
+    }),
+    `part:${fillPart}`,
+  ).fills!
+  assert.equal(confirmed[0].state, 'needs_confirmation')
+  assert.equal(confirmed[1].state, 'ready')
+  assert.deepEqual(confirmed[1].confirmed, { value: '2 KB', source: { kind: 'operator' } })
+})

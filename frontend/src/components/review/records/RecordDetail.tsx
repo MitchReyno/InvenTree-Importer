@@ -239,7 +239,13 @@ export function RecordDetail({
           disabled={disabled}
         />
       )}
-      <ExistingPartFills record={record} />
+      <ExistingPartFills
+        batch={batch}
+        record={record}
+        save={save}
+        disabled={disabled}
+        reportFor={reportFor}
+      />
       <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
       {record.fields.length > 0 && (
         <DataTable
