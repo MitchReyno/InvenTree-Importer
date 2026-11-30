@@ -710,6 +710,11 @@ export function proposedLocations(
     }
     const matchLot = match.lots.find((item) => item.lot_id === lot.id)
     const found = matchLot ? existingTarget([matchLot]) : undefined
+    // Only a decision for the Part Capture binds the lot to proposes its stock's locations.
+    const choice = capture.parts.find((part) => part.id === lot.part_subject_id)?.choice
+    if (found && (choice?.mode !== 'set' || choice.value.pk !== found.target.part_pk)) {
+      continue
+    }
     for (const location of found?.candidate?.stock_locations ?? []) {
       const entry = proposals.get(location.pk) ?? { reasons: [] }
       entry.reasons.push({

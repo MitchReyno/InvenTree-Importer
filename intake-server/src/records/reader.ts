@@ -1,71 +1,103 @@
-import type { Pool } from 'pg'
-import { lotLocationGroups, projectRecords, type BatchRecordsDto } from '@invimport/contracts'
+import type { Pool, PoolClient } from 'pg'
+import {
+  lotLocationGroups,
+  projectRecords,
+  type BatchRecordsDto,
+  type CaptureSnapshotDto,
+} from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/repository.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { currentImageSelections } from '#/media/image-selections.ts'
 import { mediaSnapshot } from '#/media/read.ts'
-import { readBatchMatch } from '#/processing/match/read.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { batchMatchIn } from '#/processing/match/read.ts'
 import { datasheetVersions, fillConfirmations } from './fills.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
-import type { LockCapture } from '#/processing/capture.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { processingRepository } from '#/processing/repository.ts'
+import { processingSnapshot } from '#/processing/read.ts'
+
+/** Test seam: runs between the Capture read and the rest, inside the read's snapshot. */
+export interface RecordsReadHooks {
+  afterCapture?: () => Promise<void>
+}
 
 /**
- * Reads capture state, Processing (for each field's proposing step) and media (for group
- * locations). Processing that cannot be read leaves origins as the operator's, not a failure.
+ * Reads capture state, Processing (for each field's proposing step), Match, fill confirmations
+ * and media (for group locations) in one repeatable-read snapshot, so an edit committing during
+ * the read can't attach one Part's Match decision to another's record. Processing that cannot be
+ * read leaves origins as the operator's, not a failure.
  */
 export function recordsReader(
   pool: Pool,
   binding: CaptureBinding,
   processingConfig: ProcessingConfig | undefined,
-  lockCapture: LockCapture,
   mediaEnabled: boolean,
+  hooks: RecordsReadHooks = {},
 ) {
-  const capture = captureRepository(pool, binding)
-  const processing = processingConfig
-    ? processingRepository(pool, processingConfig, lockCapture)
-    : undefined
-
-  return async (batchId: string): Promise<BatchRecordsDto> => {
-    const snapshot = await capture.read(batchId)
-    const [processingSnapshot, media] = await Promise.all([
-      processing?.read(batchId).catch(unreadProcessing),
-      mediaEnabled
-        ? transaction(pool, async (client) => ({
-            snapshot: await mediaSnapshot(client, binding, batchId),
-            images: await currentImageSelections(client, batchId),
-          }))
-        : undefined,
-    ])
-    // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
-    const match =
-      processingConfig && processingSnapshot?.pipeline === 'match'
-        ? await readBatchMatch(pool, processingConfig, batchId).catch(unreadProcessing)
+  return async (batchId: string): Promise<BatchRecordsDto> =>
+    transaction(pool, async (client) => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      await prepareMediaTransaction(client)
+      const capture = await captureInTransaction(client, binding, batchId)
+      const snapshot = capture.snapshot
+      await hooks.afterCapture?.()
+      const processing = processingConfig
+        ? await optional(client, 'records_processing', () =>
+            processingSnapshot(client, processingConfig, snapshot, { startFresh: true }),
+          )
         : undefined
-    const lotIds = snapshot.lots.map((lot) => lot.id)
-    const fills = match
-      ? await transaction(pool, (client) => fillConfirmations(client, batchId, lotIds))
-      : []
-    return projectRecords({
-      capture: snapshot,
-      processing: processingSnapshot,
-      lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
-      ...(match ? { match } : {}),
-      partImageLots: (media?.images ?? [])
-        .filter((selection) => selection.images.some((image) => image.role === 'part_image'))
-        .map((selection) => selection.lotId),
-      datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
-      fillConfirmations: fills,
+      // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
+      const match =
+        processingConfig && processing?.pipeline === 'match'
+          ? await optional(client, 'records_match', () =>
+              batchMatchIn(client, processingConfig, snapshot),
+            )
+          : undefined
+      const fills = match
+        ? await fillConfirmations(
+            client,
+            batchId,
+            snapshot.lots.map((lot) => lot.id),
+          )
+        : []
+      const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
+      return projectRecords({
+        capture: snapshot,
+        processing,
+        lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
+        ...(match ? { match } : {}),
+        partImageLots: (media?.images ?? [])
+          .filter((selection) => selection.images.some((image) => image.role === 'part_image'))
+          .map((selection) => selection.lotId),
+        datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
+        fillConfirmations: fills,
+      })
     })
+}
+
+async function mediaOf(client: PoolClient, binding: CaptureBinding, snapshot: CaptureSnapshotDto) {
+  return {
+    snapshot: await mediaSnapshot(client, binding, snapshot.id),
+    images: await currentImageSelections(client, snapshot.id),
   }
 }
 
-/** Processing that cannot be read leaves origins as the operator's, not a failure. */
-function unreadProcessing(error: unknown): undefined {
-  if (error instanceof ProcessingError) {
-    return undefined
+/**
+ * A read that may fail as Processing that cannot be read, in a savepoint so the snapshot's
+ * other reads go on; any other failure fails the whole read.
+ */
+async function optional<T>(client: PoolClient, name: string, read: () => Promise<T>) {
+  await client.query(`SAVEPOINT ${name}`)
+  try {
+    const value = await read()
+    await client.query(`RELEASE SAVEPOINT ${name}`)
+    return value
+  } catch (error) {
+    if (error instanceof ProcessingError) {
+      await client.query(`ROLLBACK TO SAVEPOINT ${name}`)
+      return undefined
+    }
+    throw error
   }
-  throw error
 }

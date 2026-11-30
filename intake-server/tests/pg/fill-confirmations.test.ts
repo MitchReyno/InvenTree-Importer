@@ -7,7 +7,6 @@ import { matchReader } from '#/inventory/match-reads.ts'
 import { transaction } from '#/db/database.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { confirmedFills, fillConfirmations } from '#/records/fills.ts'
-import { lockCaptureForEdit } from '#/capture/repository.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
@@ -50,13 +49,7 @@ const binding = (fixture: Fixture) => ({
 })
 
 async function records(fixture: Fixture, batchId: string): Promise<BatchRecordsDto> {
-  return recordsReader(
-    fixture.api.pool,
-    binding(fixture),
-    fixture.config,
-    lockCaptureForEdit,
-    false,
-  )(batchId)
+  return recordsReader(fixture.api.pool, binding(fixture), fixture.config, false)(batchId)
 }
 
 async function edit(fixture: Fixture, batchId: string, change: Record<string, unknown>) {

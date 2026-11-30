@@ -14,7 +14,6 @@ import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { recordsReader } from '#/records/reader.ts'
-import { lockCaptureForEdit } from '#/capture/repository.ts'
 import { transaction } from '#/db/database.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
@@ -66,7 +65,6 @@ async function records(fixture: Fixture, batchId: string): Promise<BatchRecordsD
       targetContextId: fixture.config.targetContextId,
     },
     fixture.config,
-    lockCaptureForEdit,
     false,
   )
   return read(batchId)

@@ -274,7 +274,6 @@ export async function manualFixture(
       api.pool,
       config,
       options.processing ? (config as never) : undefined,
-      lockCaptureForEdit,
       Boolean(store),
     )
     registerRecords(app, config, readRecords, {
