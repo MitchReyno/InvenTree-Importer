@@ -1759,7 +1759,11 @@ function lotCorrections(
 
 /** Work another module does inside an operator's edit, before it publishes. */
 export interface CaptureHooks {
-  afterEdit(client: PoolClient, after: CaptureSnapshotDto): Promise<void>
+  afterEdit(
+    client: PoolClient,
+    after: CaptureSnapshotDto,
+    change: CaptureEditDto['change'],
+  ): Promise<void>
 }
 
 export function captureRepository(pool: Pool, config: Binding, hooks?: CaptureHooks) {
@@ -1879,7 +1883,7 @@ export function captureRepository(pool: Pool, config: Binding, hooks?: CaptureHo
             })
           }
         }
-        await hooks?.afterEdit(c, applied)
+        await hooks?.afterEdit(c, applied, input.change)
         await locked.publish()
         return locked.readPublished()
       })

@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
+  type CaptureEditDto,
   type CaptureSnapshotDto,
   type MatchCheckDto,
   type MatchBindingDto,
@@ -16,18 +17,20 @@ import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.ts'
+import { choiceDecided, chosenPartPk, recordOperatorChoice, recordOwnParts } from './choice.ts'
 import { correctedIdentity, correctionStands, recordIdentityCorrections } from './correction.ts'
 import { keysOfIdentity, searchKeysOf } from './identity.ts'
 import { questionAmendmentCurrent } from './modes.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
-import { openMatchQuestion, standingOf } from './settle.ts'
+import { lotsMedia, openMatchQuestion, standingOf } from './settle.ts'
 import {
   currentBinding,
   decodeIdentity,
   decodeRequest,
   lockMatch,
+  readMatch,
   requestSearch,
   sameBinding,
   searchPending,
@@ -361,26 +364,64 @@ async function readsMatch(client: PoolClient) {
   return privilege.rows[0]?.match === true
 }
 
+/** The operator lots whose Part the operator set to an existing Part Match doesn't hold them to. */
+async function undecidedChoices(
+  client: PoolClient,
+  config: ProcessingConfig,
+  after: CaptureSnapshotDto,
+) {
+  const lots: string[] = []
+  for (const lot of after.lots) {
+    const pk = chosenPartPk(after, lot, config)
+    if (pk && !(await choiceDecided(client, await readMatch(client, lot.id), pk))) {
+      lots.push(lot.id)
+    }
+  }
+  return lots.sort()
+}
+
 /**
  * After an operator's Capture edit: a lot they added without evidence enters Match from the
- * identifiers they confirmed, as a revisioned operator identity, whenever those change, and any
- * lot bound to another Part than its outcome set is searched again, to be decided afresh. An
- * Examine lot whose draft now confirms identifiers its merged identity contradicts records an
- * operator identity correction (`recordIdentityCorrections`). Runs in the edit's transaction,
- * before it publishes, for batches whose pipeline is `/7`'s.
+ * identifiers they confirmed, as a revisioned operator identity, whenever those change, and their
+ * choice of an existing Part for it is Match's add stock decision for that Part. Any lot bound to
+ * another Part than its outcome set is searched again, to be decided afresh. Examine lots given
+ * their own proposed Part keep the binding Match searched (`recordOwnParts`), and an Examine lot
+ * whose draft now confirms identifiers its merged identity contradicts records an operator
+ * identity correction (`recordIdentityCorrections`). Runs in the edit's transaction, before it
+ * publishes, for batches whose pipeline is `/7`'s; it reads nothing remote.
  */
 export function matchCaptureHooks(config: ProcessingConfig) {
   return {
-    async afterEdit(client: PoolClient, after: CaptureSnapshotDto) {
+    async afterEdit(
+      client: PoolClient,
+      after: CaptureSnapshotDto,
+      change: CaptureEditDto['change'],
+    ) {
       if (!(await readsMatch(client))) {
         return
       }
       if ((await batchInputVersion(client, config, after.id)) !== 'bench-intake-input/7') {
         return
       }
+      // The capture lock is held: the media the decisions queue with is reserved before any
+      // Match lock is taken, as answers do.
+      const choices = await undecidedChoices(client, config, after)
+      const media = choices.length ? await lotsMedia(client, config, after, choices) : new Map()
       for (const lot of after.lots.filter(operatorLot)) {
         const row = await lockMatch(client, lot.id)
         const keys = await operatorKeysNow(client, after, lot, row)
+        const chosen = choices.includes(lot.id) ? chosenPartPk(after, lot, config) : undefined
+        if (chosen) {
+          const identity = await operatorIdentity(client, row, keys)
+          await recordOperatorChoice(client, config, after, {
+            lotId: lot.id,
+            partPk: chosen,
+            identity: identity.identity,
+            ...(await searchKeysOf(client, identity.identity, keys)),
+            media: media.get(lot.id),
+          })
+          continue
+        }
         if (!row && !keys.length) {
           continue
         }
@@ -395,6 +436,10 @@ export function matchCaptureHooks(config: ProcessingConfig) {
           ...(await searchKeysOf(client, next.identity, keys)),
           reason: 'operator',
         })
+      }
+      // Before any correction requests a search, so it records the binding the lots keep.
+      if (change.kind === 'start_part') {
+        await recordOwnParts(client, after, change.lot_ids)
       }
       await recordIdentityCorrections(client, after)
     },

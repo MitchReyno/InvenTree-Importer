@@ -352,6 +352,16 @@ async function stageFactsOf(
         )
       : undefined
   let target: StageFacts['target'] = null
+  // The operator's chosen Part was read by PK, not searched: adding stock fills nothing, and
+  // only a Part the read found with an image counts as having one.
+  if (typeof search.chosenPart === 'object') {
+    target = {
+      pk: search.chosenPart.pk,
+      has_image: search.chosenPart.has_image,
+      missing_datasheet: false,
+      missing_parameters: [],
+    }
+  }
   if (found && found.kind === 'part') {
     const templates = found.missing.flatMap((missing) =>
       missing.kind === 'parameter' ? [missing.template] : [],

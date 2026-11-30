@@ -52,6 +52,8 @@ export interface ValidationStanding {
   /** The InvenTree Part add stock or fill what's missing targets. */
   targetPartPk: string | null
   covered: Map<string, CoveredPart>
+  /** The outcome is the operator's choice of their lot's existing Part, decided with no search. */
+  chosen?: boolean
 }
 
 /** Why pass 3 can't run for a lot: it is blocked without searching, and Match is left as it is. */
@@ -231,15 +233,21 @@ export async function validationStanding(
         outcome.covered,
         decodeResult(decided?.resultBytes ?? null, decided?.resultDigest ?? null),
       ),
+      chosen: decided ? decodeRequest(decided.requestBytes).reason === 'operator_choice' : false,
     },
   }
 }
 
 /** What pass 3 found, before it is compared with the outcome. */
 export interface ValidationSearch {
-  kind: 'search' | 'no_searchable_key'
+  kind: 'search' | 'no_searchable_key' | 'operator_choice'
   /** The Parts and lots the rerun search found; none when nothing strong could be searched. */
   candidates: MatchCandidateDto[] | 'unavailable' | 'not_searched'
+  /**
+   * For the operator's choice of an existing Part, that Part's detail read instead of a search:
+   * whether it still exists and has an image, which the plan needs.
+   */
+  chosenPart?: { pk: string; has_image: boolean } | 'not_found' | 'unavailable'
   /** The import reference lookup in this app's retained contribution history: a local result. */
   approvals: ContributionApproval[]
   contribution?: MatchContributionHitDto
@@ -256,9 +264,13 @@ export async function validationSearch(
   pool: Pool,
   config: ProcessingConfig,
   reader: MatchReader | undefined,
-  standing: Pick<ValidationStanding, 'lotId' | 'request'>,
+  standing: Pick<ValidationStanding, 'lotId' | 'request'> &
+    Partial<Pick<ValidationStanding, 'chosen' | 'targetPartPk'>>,
   deadline: number,
 ): Promise<ValidationSearch> {
+  if (standing.chosen && typeof standing.targetPartPk === 'string') {
+    return chosenPartValidation(pool, config, reader, standing.lotId, standing.targetPartPk)
+  }
   const strong = searchable(standing.request.keys)
   let candidates: ValidationSearch['candidates'] = 'not_searched'
   if (strong) {
@@ -278,6 +290,47 @@ export async function validationSearch(
   }
 }
 
+/** The chosen Part's detail read; anything but a found Part or a 404 is unavailable. */
+async function chosenPartRead(
+  reader: MatchReader | undefined,
+  pk: string,
+): Promise<NonNullable<ValidationSearch['chosenPart']>> {
+  if (!reader) {
+    return 'unavailable'
+  }
+  const read = await reader.part(pk)
+  if (read.kind === 'found') {
+    return { pk: read.value.pk, has_image: read.value.has_image }
+  }
+  return read.kind === 'not_found' ? 'not_found' : 'unavailable'
+}
+
+/**
+ * Pass 3 for the operator's choice of an existing Part (Mitch's decision, 2026-11-30): no search,
+ * since the operator chose the Part rather than Match finding it. The Part is read by PK for
+ * whether it still exists and has an image, and the import reference is looked up as for any lot.
+ */
+async function chosenPartValidation(
+  pool: Pool,
+  config: ProcessingConfig,
+  reader: MatchReader | undefined,
+  lotId: string,
+  partPk: string,
+): Promise<ValidationSearch> {
+  const chosenPart = await chosenPartRead(reader, partPk)
+  const approvals = await transaction(pool, (client) =>
+    contributionApprovals(client, config, lotId),
+  )
+  const contribution = await contributionHitOf(approvals, reader)
+  return {
+    kind: 'operator_choice',
+    candidates: 'not_searched',
+    chosenPart,
+    approvals,
+    ...(contribution ? { contribution } : {}),
+  }
+}
+
 /** One reason pass 3 blocks a lot. */
 export type ValidationFinding =
   | { kind: 'part_not_covered'; part_pk: string; name: string }
@@ -292,15 +345,24 @@ export type ValidationFinding =
  * decision covers the Parts its question showed and their stock with the lot's batch code. A
  * Part the outcome didn't cover, a covered Part's stock that is new or whose quantity changed,
  * an add-stock target no longer found, or an approval of the lot's original contribution blocks.
- * Only a new Part decision may be validated without a strong key.
+ * Only a new Part decision may be validated without a strong key, besides the operator's choice
+ * of an existing Part, which blocks only when that Part can't be read or is gone.
  */
 export function validationFindings(
   standing: Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'>,
-  found: Pick<ValidationSearch, 'candidates' | 'contribution'>,
+  found: Pick<ValidationSearch, 'candidates' | 'contribution' | 'chosenPart'>,
 ): ValidationFinding[] {
   const findings: ValidationFinding[] = []
   if (found.contribution) {
     findings.push({ kind: 'contribution', hit: found.contribution })
+  }
+  if (found.chosenPart !== undefined) {
+    if (found.chosenPart === 'unavailable') {
+      findings.push({ kind: 'unavailable' })
+    } else if (found.chosenPart === 'not_found' && standing.targetPartPk !== null) {
+      findings.push({ kind: 'target_not_found', part_pk: standing.targetPartPk })
+    }
+    return findings
   }
   if (found.candidates === 'unavailable') {
     findings.push({ kind: 'unavailable' })

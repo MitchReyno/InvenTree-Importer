@@ -179,12 +179,18 @@ export interface MatchStanding {
    * The outcome in force for the lot's current identity and key set; none while a question is
    * open, after one was left held, or when the outcome was decided for another identity.
    */
-  outcome?: { outcome: MatchOutcomeDto; covered: string; targetPartPk: string | null }
+  outcome?: {
+    outcome: MatchOutcomeDto
+    covered: string
+    targetPartPk: string | null
+    /** The operator's own choice of an existing Part in Capture, decided without a search. */
+    chosen?: boolean
+  }
   /**
    * The latest outcome recorded, in force or not: a question opened after an add stock decision
    * leaves that decision here, so a later clear search still can't drop its target.
    */
-  recorded?: { outcome: MatchOutcomeDto }
+  recorded?: { outcome: MatchOutcomeDto; chosen?: boolean }
   /** The open question, with what it shows (`questionCoveredOf`) and the identity it asked of. */
   openQuestion?: {
     kind: MatchQuestionKindDto
@@ -233,11 +239,26 @@ export type MatchStep =
   /** Nothing to search with yet: Research identifies the lot first, and Images waits. */
   | { kind: 'identify' }
 
-/** Whether the lot's outcome sends stock to an existing Part. */
+/**
+ * Whether the lot's outcome sends stock to an existing Part Match decided on. The operator's own
+ * choice in Capture isn't asked about once Capture no longer selects it: that was their change.
+ */
 function targetsExistingPart(standing: MatchStanding) {
-  const basis = (standing.outcome ?? standing.recorded)?.outcome.basis
+  const latest = standing.outcome ?? standing.recorded
+  const basis = latest?.outcome.basis
   return (
-    basis?.kind === 'decision' && (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
+    basis?.kind === 'decision' &&
+    (basis.decision === 'add_stock' || basis.decision === 'fill_gaps') &&
+    latest?.chosen !== true
+  )
+}
+
+/** Whether the operator's choice of an existing Part is in force and still Capture's. */
+function choiceStands(standing: MatchStanding) {
+  return (
+    standing.outcome?.chosen === true &&
+    standing.captureTarget !== undefined &&
+    standing.captureTarget === outcomeTarget(standing.outcome)
   )
 }
 
@@ -305,6 +326,10 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
       return { kind: 'keep' }
     }
     return asking('candidates')
+  }
+  // Nothing found besides the Part the operator chose for their lot: their decision stands.
+  if (choiceStands(standing)) {
+    return { kind: 'keep' }
   }
   if (targetsExistingPart(standing)) {
     return asking('target_lost')

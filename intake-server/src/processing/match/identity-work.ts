@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, isNull } from 'drizzle-orm'
-import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+import { strictJson } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureSnapshotDto,
@@ -35,16 +35,11 @@ import {
 } from './identity.ts'
 import { MAX_MATCH_KEYS } from '@invimport/contracts'
 import { operatorKeys, noteKeys, searchable, strongKey } from './keys.ts'
-import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.ts'
 import { pinsOf } from './queue.ts'
-import {
-  processingIdentityWork,
-  processingIdentityWorkSettlements,
-  processingMatchSearches,
-} from './schema.ts'
-import { openMatchQuestion, tellOutcome } from './settle.ts'
+import { processingIdentityWork, processingIdentityWorkSettlements } from './schema.ts'
+import { openMatchQuestion, settleWithoutReads, tellOutcome } from './settle.ts'
 import {
   currentBinding,
   decodeIdentity,
@@ -405,34 +400,7 @@ async function askWithoutSearch(
     reason: 'amendment_question',
   })
   const generation = BigInt(requested.generation)
-  const result: MatchResult = {
-    schema_version: 'bench-intake-match-result/1',
-    lot_id: row.lotId,
-    generation: requested.generation,
-    target_context_id: config.targetContextId,
-    searched: 'local_only',
-    keys: [...input.keys],
-    candidates: [],
-    verdict: 'none',
-    notes: input.notes,
-  }
-  const bytes = Buffer.from(canonicalRecord(result))
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .update(processingMatchSearches)
-      .set({
-        settlement: 'settled',
-        resultBytes: bytes,
-        resultDigest: sha256(bytes),
-        settledAt: new Date(),
-      })
-      .where(
-        and(
-          eq(processingMatchSearches.lotId, row.lotId),
-          eq(processingMatchSearches.generation, generation),
-        ),
-      ),
-  )
+  const result = await settleWithoutReads(client, config, requested.request, input.notes)
   const fresh = (await lockMatch(client, row.lotId))!
   const label = snapshot.lots.find((lot) => lot.id === row.lotId)?.label ?? 'this lot'
   const question = matchQuestion(input.kind, label, result)

@@ -420,7 +420,7 @@ test('a lot with an open question or a pending search is blocked without validat
   assert.equal((await listReads(fixture)).length, reads)
 })
 
-test('a decision covers what its question showed, and a lot whose target disagrees with its outcome is blocked', async (t) => {
+test('a decision covers what its question showed, and the operator moving a lot to an existing Part decides it afresh', async (t) => {
   const fixture = await matchFixture(t, RES_0144)
   const capture = await draftLots(fixture, { a: MPN, b: MPN })
   const batchId = capture.batch.id
@@ -436,7 +436,8 @@ test('a decision covers what its question showed, and a lot whose target disagre
   assert.deepEqual(codes(await blocked(fixture, batchId, [capture.b.id])), ['stock_image_required'])
   assert.equal((await validations(fixture, capture.b.id))[0].result, 'passed')
 
-  // A moved to a subject selecting another existing Part disagrees with its New Part decision.
+  // A moved by the operator to a subject selecting another existing Part is their choice: Match
+  // records add stock to that Part in place of New Part, so the target no longer disagrees.
   const current = await snapshot(fixture, batchId)
   const edit = async (change: Record<string, unknown>) => {
     const latest = await snapshot(fixture, batchId)
@@ -457,10 +458,14 @@ test('a decision covers what its question showed, and a lot whose target disagre
   })
   await edit({ kind: 'lot', id: capture.a.id, part_subject_id: existing.id })
   assert.notEqual(current.revision, (await snapshot(fixture, batchId)).revision)
+  const moved = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === capture.a.id)!
+  assert.deepEqual(moved.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
+  assert.equal(moved.target?.part_pk, '29')
   await review(fixture, batchId, [capture.a.id])
-  assert.deepEqual(codes(await blocked(fixture, batchId, [capture.a.id])), [
-    'match_target_disagrees',
-  ])
+  assert.equal(
+    codes(await blocked(fixture, batchId, [capture.a.id])).includes('match_target_disagrees'),
+    false,
+  )
 })
 
 test('a lot decided as already imported is never prepared', async (t) => {
