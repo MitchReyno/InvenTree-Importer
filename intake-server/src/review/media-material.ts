@@ -43,6 +43,19 @@ async function unavailableMedia(
   return material
 }
 
+/**
+ * Whether a preparation's final evidence, each version once, fits the approved media limits:
+ * the check on the plan that will be approved, which the subsets checked earlier don't add up to.
+ */
+export function evidenceWithinBounds(evidence: readonly { versionId: string; byteSize: string }[]) {
+  const unique = new Map(evidence.map((version) => [version.versionId, version.byteSize]))
+  let totalBytes = 0n
+  for (const size of unique.values()) {
+    totalBytes += BigInt(size)
+  }
+  return unique.size <= MAX_APPROVED_MEDIA_VERSIONS && totalBytes <= MAX_APPROVED_MEDIA_BYTES
+}
+
 export function requireBoundedClosure(
   inputsBySubject: ReadonlyMap<string, MediaInputs>,
   extra: readonly MediaInputVersion[] = [],

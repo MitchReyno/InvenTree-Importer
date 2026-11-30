@@ -107,18 +107,32 @@ type Page = { limit: number; offset: number }
 
 /**
  * Every row a list read matches, page by page. Partial results never stand for the whole: a read
- * matching more than `SEARCH_MAX_ROWS`, or one that fails, makes the search unavailable.
+ * matching more than `SEARCH_MAX_ROWS`, or one that fails, makes the search unavailable. Offset
+ * pages can shift between requests, so a total that changes or a row that comes back twice means
+ * completeness can't be shown, and the search is unavailable too.
  */
-async function everyRow<T>(
+async function everyRow<T extends { pk: string }>(
   read: (
     page: Page,
   ) => Promise<{ kind: 'found'; rows: T[]; count: number } | { kind: 'unavailable' }>,
 ) {
   const found: T[] = []
+  const seen = new Set<string>()
+  let total: number | undefined
   for (;;) {
     const page = await rows(read({ limit: SEARCH_PAGE, offset: found.length }))
     if (page.count > SEARCH_MAX_ROWS) {
       throw new Unavailable()
+    }
+    if (total !== undefined && page.count !== total) {
+      throw new Unavailable()
+    }
+    total = page.count
+    for (const row of page.rows) {
+      if (seen.has(row.pk)) {
+        throw new Unavailable()
+      }
+      seen.add(row.pk)
     }
     found.push(...page.rows)
     if (found.length >= page.count) {

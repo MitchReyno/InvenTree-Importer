@@ -61,7 +61,7 @@ import {
   type DeploymentBinding,
   type ReviewBinding,
 } from './authority.ts'
-import { materializeWithMedia } from './media-material.ts'
+import { evidenceWithinBounds, materializeWithMedia } from './media-material.ts'
 import { commandScope, normalizedScope, warningIssues, checkedSelection } from './selection.ts'
 import {
   decisionOf,
@@ -86,6 +86,14 @@ export function planCapacityIssue(plan: ExecutablePlan) {
     return issue(
       'gaps_fill_capacity',
       `Choose fewer lots, or confirm fewer key parameters: one preparation fills at most ${MAX_GAPS_FILLS} missing fields of existing Parts.`,
+    )
+  }
+  // The logo, the lots' own media and `/3`'s crops are bounded separately before the plan
+  // combines them; the plan that will be approved must fit too.
+  if (plan.version !== 'bench-stock-plan/1' && !evidenceWithinBounds(plan.evidence)) {
+    return issue(
+      'media_scope_limit',
+      'Choose a smaller scope: one preparation supports at most 64 media versions, each crop and its photo and a new supplier’s logo counted, and 256 MiB of exact retained bytes.',
     )
   }
   if (effectsExceeded || Buffer.byteLength(canonical(plan)) > MAX_PLAN_BYTES) {

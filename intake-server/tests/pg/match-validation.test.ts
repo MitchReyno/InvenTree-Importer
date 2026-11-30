@@ -1356,3 +1356,44 @@ test('Match counts as a datasheet only an attachment whose comment starts “Dat
   })
   assert.equal(await missingDatasheet(), false)
 })
+
+test('a search whose pages shift under it at the same total is unavailable, never clear', async (t) => {
+  // 101 Parts whose IPN contains the lot's, none exactly it.
+  const parts = Array.from({ length: 101 }, (_, index) => ({
+    pk: 2000 + index,
+    name: `Assembly ${2000 + index}`,
+    ipn: `ASM-77-${String(index).padStart(3, '0')}`,
+  }))
+  const fixture = await matchFixture(t, { parts })
+  const capture = await draftLots(fixture, { a: MPN, b: MPN })
+  // Between the pages an exact ASM-77 Part sorts in before them and the last hit goes: the
+  // total stays 101, and the second page repeats the hundredth row.
+  let firstPage: Awaited<ReturnType<MatchReader['list']>> | undefined
+  const shifting: MatchReader = {
+    ...fixture.matchReader,
+    list: (async (operation, timeoutMs) => {
+      const read = await fixture.matchReader.list(operation, timeoutMs)
+      if (operation.kind !== 'search_parts' || read.kind !== 'found') {
+        return read
+      }
+      if ((operation as { offset?: number }).offset === 0) {
+        firstPage = read
+        return read
+      }
+      const page = firstPage as Extract<typeof read, { kind: 'found' }>
+      return { kind: 'found', count: read.count, rows: [page.rows[page.rows.length - 1]] }
+    }) as MatchReader['list'],
+  }
+  const found = await validationSearch(
+    fixture.api.pool,
+    processing(fixture),
+    shifting,
+    {
+      lotId: capture.a.id,
+      targetPartPk: null,
+      request: requestFor(capture.batch.id, capture.a.id, [{ kind: 'ipn', ipn: 'ASM-77' }]),
+    },
+    Date.now() + 30_000,
+  )
+  assert.equal(found.candidates, 'unavailable')
+})

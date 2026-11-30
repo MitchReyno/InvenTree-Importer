@@ -317,8 +317,10 @@ export async function stageScope(
     }
     const legacy = material.mediaInputs
       ?.get(lotId)
-      ?.attachments.some((item) => item.subject_id === lotId && item.mode === 'selected')
-    if (stockImages.length + (legacy ? 1 : 0) > MAX_STOCK_ATTACHMENTS_PER_STOCK) {
+      ?.attachments.find((item) => item.subject_id === lotId && item.mode === 'selected')
+    // A crop also selected as the lot's attachment is that one attachment, not a second.
+    const extraImages = stockImages.filter((image) => image.derivationId !== legacy?.version_id)
+    if (extraImages.length + (legacy ? 1 : 0) > MAX_STOCK_ATTACHMENTS_PER_STOCK) {
       usable = false
       issues.push(
         issue(
@@ -331,7 +333,7 @@ export async function stageScope(
     if (!usable) {
       continue
     }
-    for (const image of stockImages) {
+    for (const image of extraImages) {
       const resolved = croppedVersion(media!, image, lotId) as {
         versions: [MediaInputVersion, MediaInputVersion]
       }
