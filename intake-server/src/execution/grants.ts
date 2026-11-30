@@ -61,8 +61,12 @@ export async function grantExecutor(
   if (cutover.rows[0].relation) {
     // Fences are read by approval, recovery and apply; only the trusted operation writes them.
     await pool.query(
-      `GRANT SELECT ON executor_effects_cutover,executor_effects_switch,executor_run_retirement TO ${role}`,
+      `GRANT SELECT ON executor_effects_cutover,executor_effects_switch,executor_run_retirement,executor_target_claim TO ${role}`,
     )
+    if (purpose === 'apply') {
+      // The first writer through the gate binds the target's claim directory.
+      await pool.query(`GRANT INSERT ON executor_target_claim TO ${role}`)
+    }
   }
   const records = await pool.query(
     "SELECT to_regclass('public.executor_record_identity') AS relation",

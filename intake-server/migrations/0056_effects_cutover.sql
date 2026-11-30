@@ -28,6 +28,15 @@ CREATE TABLE executor_run_retirement (
   reason text NOT NULL CHECK(reason IN ('unattributable_unknown')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- A target's host writer claim lives in one gate directory. The first writer to pass the gate
+-- binds it; every later writer of the target, of either build, and the switch use that directory.
+CREATE TABLE executor_target_claim (
+  target_id uuid PRIMARY KEY REFERENCES target(id),
+  claim_root text NOT NULL CHECK(claim_root LIKE '/%'),
+  bound_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TRIGGER executor_target_claim_immutable BEFORE UPDATE OR DELETE ON executor_target_claim
+  FOR EACH ROW EXECUTE FUNCTION reject_authority_change();
 CREATE TRIGGER executor_effects_cutover_immutable BEFORE UPDATE OR DELETE ON executor_effects_cutover
   FOR EACH ROW EXECUTE FUNCTION reject_authority_change();
 CREATE TRIGGER executor_effects_switch_immutable BEFORE UPDATE OR DELETE ON executor_effects_switch

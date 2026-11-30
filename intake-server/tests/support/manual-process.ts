@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
+import { grantProcessing } from '#/processing/grants.ts'
 import { manualFixture } from './manual.ts'
 
 export async function until<T>(
@@ -37,6 +38,9 @@ export async function manualProcess(
   options: { media?: boolean; effects?: boolean; records?: boolean } = {},
 ) {
   const fixture = await manualFixture(options)
+  // main.ts always configures a Processing profile, so its web role needs Processing's grants, as
+  // every real setup provisions them; preparation's Match gate reads the batch's lead attempt.
+  await grantProcessing(fixture.db.pool, fixture.api.name)
   await fixture.stop()
   fixture.config.origin = `http://127.0.0.1:${port ?? (await freePort())}`
   let web: ChildProcess | undefined
