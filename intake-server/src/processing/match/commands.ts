@@ -18,7 +18,12 @@ import { commandScope } from '#/processing/scope.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.ts'
 import { choiceChanged, chosenPartPk, recordOperatorChoice, recordOwnParts } from './choice.ts'
-import { correctedIdentity, correctionStands, recordIdentityCorrections } from './correction.ts'
+import {
+  correctedIdentity,
+  correctionStands,
+  followCorrections,
+  recordIdentityCorrections,
+} from './correction.ts'
 import { keysOfIdentity, searchKeysOf } from './identity.ts'
 import { questionAmendmentCurrent } from './modes.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
@@ -388,7 +393,8 @@ async function undecidedChoices(
  * another Part than its outcome set is searched again, to be decided afresh. Examine lots given
  * their own proposed Part keep the binding Match searched (`recordOwnParts`), and an Examine lot
  * whose draft now confirms identifiers its merged identity contradicts records an operator
- * identity correction (`recordIdentityCorrections`). Runs in the edit's transaction, before it
+ * identity correction (`recordIdentityCorrections`), which follows the draft and lapses once it
+ * confirms nothing (`followCorrections`). Runs in the edit's transaction, before it
  * publishes, for batches whose pipeline is `/7`'s; it reads nothing remote.
  */
 export function matchCaptureHooks(config: ProcessingConfig) {
@@ -443,6 +449,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
         await recordOwnParts(client, after, change.lot_ids)
       }
       await recordIdentityCorrections(client, after)
+      await followCorrections(client, after)
     },
   }
 }

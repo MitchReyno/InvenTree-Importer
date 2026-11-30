@@ -350,6 +350,12 @@ Mitch's decision (2026-11-30). When the operator confirms a lot's own proposed P
 - **WHEN** the operator confirms its proposed Part with that MPN and a manufacturer
 - **THEN** the lot's identity becomes the operator's at a new revision and Match searches the MPN with that maker, so pass 3 validates the new keys.
 
+#### Scenario: A correction's last identifier removed
+
+- **GIVEN** an Examine lot whose identity the operator's draft corrected to another MPN, cleared by Match
+- **WHEN** the operator removes the draft's manufacturer, so the draft confirms nothing
+- **THEN** the correction lapses: the lot's identity moves to a new revision without that MPN and is searched again, and preparation waits for that search.
+
 #### Scenario: Confirmed with another MPN, or another Part
 
 - **GIVEN** that lot on its confirmed draft

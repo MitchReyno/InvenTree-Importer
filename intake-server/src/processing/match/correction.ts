@@ -7,6 +7,7 @@ import type {
   MergedIdentityFieldDto,
 } from '@invimport/contracts'
 import { identityProposals, keysOfIdentity, mergeIdentity, searchKeysOf } from './identity.ts'
+import { stableIdentityOf } from '#/processing/stable-identity.ts'
 import { companiesAgree, mpnKey, operatorKeys, operatorLot } from './keys.ts'
 import {
   decodeIdentity,
@@ -259,4 +260,102 @@ export async function recordIdentityCorrections(client: PoolClient, after: Captu
     }
   }
   return corrected
+}
+
+/**
+ * Whether a correction still confirms every operator key its latest search used: an MPN with the
+ * company the operator chose, or a SKU with its supplier. A key the draft no longer confirms means
+ * the correction was weakened below what was searched.
+ */
+function stillConfirms(confirmed: readonly MatchKeyDto[], searched: readonly MatchKeyDto[]) {
+  return searched.every((key) => {
+    if (key.kind === 'mpn' && key.manufacturer_pk !== undefined) {
+      return confirmed.some(
+        (other) =>
+          other.kind === 'mpn' &&
+          mpnKey(other.mpn) === mpnKey(key.mpn) &&
+          other.manufacturer_pk === key.manufacturer_pk,
+      )
+    }
+    if (key.kind === 'sku' && key.supplier_pk !== undefined) {
+      return confirmed.some(
+        (other) =>
+          other.kind === 'sku' &&
+          mpnKey(other.sku) === mpnKey(key.sku) &&
+          other.supplier_pk === key.supplier_pk,
+      )
+    }
+    return true
+  })
+}
+
+/**
+ * After an operator's Capture edit of a `/7` batch, an Examine lot's operator correction that the
+ * draft no longer supports is replaced, so its outcome is no longer in force. With confirmed
+ * identifiers left but fewer than its search used, the correction is searched again with what
+ * remains at a new revision. With none left (the last removed or weakened) it lapses: the lot
+ * returns to Examine's identity at a new revision, or, with no current Examine identity, is
+ * searched with nothing so Match asks. Only a lot still on a draft is followed. Caller holds the
+ * capture lock, in the edit's transaction.
+ */
+export async function followCorrections(client: PoolClient, after: CaptureSnapshotDto) {
+  const examineLots = after.lots
+    .filter((lot) => lot.retired !== true && !operatorLot(lot))
+    .sort((a, b) => a.id.localeCompare(b.id))
+  for (const lot of examineLots) {
+    const row = await lockMatch(client, lot.id)
+    const known = row ? decodeIdentity(row) : undefined
+    if (!row || known?.kind !== 'operator') {
+      continue
+    }
+    // A lot moved off its draft (to an existing Part by a decision, say) is Match's binding to
+    // follow; only a draft's identifiers can be withdrawn under the correction.
+    const part = after.parts.find((item) => item.id === lot.part_subject_id)
+    if (part?.choice.mode !== 'create') {
+      continue
+    }
+    const confirmed = confirmedIdentifiers(after, lot)
+    if (correctionStands(after, lot, row)) {
+      if (stillConfirms(confirmed, await requestedKeys(client, row))) {
+        continue
+      }
+      const identity: MatchIdentityDto = {
+        kind: 'operator',
+        revision: (BigInt(known.revision) + 1n).toString(),
+      }
+      await requestSearch(client, {
+        batchId: after.id,
+        lotId: lot.id,
+        identity,
+        ...(await searchKeysOf(client, identity, confirmed)),
+        reason: 'operator',
+      })
+      continue
+    }
+    await requestSearch(client, {
+      batchId: after.id,
+      lotId: lot.id,
+      ...(await lapsedIdentity(client, after.id, lot.id, known.revision)),
+      reason: 'operator',
+    })
+  }
+}
+
+/** What a lot whose correction lapsed is searched with: Examine's identity, else nothing. */
+async function lapsedIdentity(
+  client: PoolClient,
+  batchId: string,
+  lotId: string,
+  correctionRevision: string,
+) {
+  const [stable] = await stableIdentityOf(client, batchId, lotId)
+  if (stable) {
+    const identity: MatchIdentityDto = { kind: 'examine', proposal_id: stable }
+    return { identity, ...(await searchKeysOf(client, identity)) }
+  }
+  const identity: MatchIdentityDto = {
+    kind: 'operator',
+    revision: (BigInt(correctionRevision) + 1n).toString(),
+  }
+  return { identity, keys: [], coreKeys: [] }
 }

@@ -350,6 +350,74 @@ test('an Examine identity made stale by the operator’s correction of its obser
   )
 })
 
+test('removing the last identifier an operator correction rests on lapses it and holds preparation for a fresh search', async (t) => {
+  const { manual, fixture: pipeline } = await pipelineFixture({})
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    identify: true,
+    note: REEL,
+    fixture: pipeline,
+    store: manual.store,
+  })
+  const { fixture, batchId } = batch
+  const reel = (await snapshot(fixture, batchId)).lots.find((item) => item.origin === 'agent')!
+  const research = await fixture.db.pool.query<{ attempt_id: string }>(
+    "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
+    [reel.id],
+  )
+  await runSessionTurn(batch.deps, research.rows[0].attempt_id, new AbortController().signal)
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  await settleMatch(fixture, manual.matchReader)
+  const refs = await observeCompany(fixture, batchId)
+  const spec = (manufacturer: unknown) => ({
+    name: '1N4148WS-7-F diode',
+    category: refs.category,
+    parameters: [],
+    manufacturer,
+    supplier: null,
+    tags: [],
+  })
+  // The operator's draft names another MPN: the identity becomes the operator's correction.
+  await edit(fixture, batchId, {
+    kind: 'start_part',
+    label: '1N4148WS-7-F diode',
+    lot_ids: [reel.id],
+    spec: spec({ company: refs.company, mpn: '1N4148WS-7-F' }),
+  })
+  await settleMatch(fixture, manual.matchReader)
+  const corrected = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+  assert.equal(corrected.identity.kind, 'operator')
+  assert.equal(corrected.state, 'clear')
+
+  // Then removes the draft's manufacturer, the correction's last confirmed identifier.
+  const draft = (await snapshot(fixture, batchId)).lots.find(
+    (lot) => lot.id === reel.id,
+  )!.part_subject_id!
+  await edit(fixture, batchId, {
+    kind: 'part',
+    id: draft,
+    choice: { mode: 'create', spec: spec(null) },
+  })
+  // The correction lapses: the identity moves to a new revision that no longer searches the
+  // corrected MPN (Examine's, or nothing while Examine has no current identity).
+  const reverted = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+  assert.equal(BigInt(reverted.identity_revision!) > BigInt(corrected.identity_revision!), true)
+  assert.equal(
+    reverted.keys.some((key) => key.kind === 'mpn' && key.mpn === '1N4148WS-7-F'),
+    false,
+  )
+  assert.equal(reverted.state, 'searching')
+  assert.equal(reverted.target, undefined)
+  // Review and approval can't use the corrected outcome: preparation waits for the new search.
+  await readyToPrepare(fixture, manual, batchId, reel.id)
+  const blocked = await prepareLots(fixture, batchId, [reel.id])
+  assert.equal(blocked.status, 'blocked', JSON.stringify(blocked))
+  assert.deepEqual(
+    (blocked as { issues: { code: string }[] }).issues.map((issue) => issue.code),
+    ['match_search_pending'],
+  )
+})
+
 test('confirming a different MPN on a shared Part corrects each lot’s identity, searches again, and its approval adds stock to the Part it found', async (t) => {
   const { manual, fixture: pipeline } = await pipelineFixture({
     // InvenTree holds the confirmed part, with no image, so the new search finds it.
