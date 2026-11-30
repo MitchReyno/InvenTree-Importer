@@ -190,10 +190,21 @@ export function registerCapture(
         if (!read) {
           fail('inventory_read_unavailable', 503)
         }
-        const observed = await read(req.body)
+        // A proposal named the record in its target context: confirming it in another is refused.
+        const { target_context_id: proposedIn, ...wanted } = req.body
+        if (proposedIn !== undefined) {
+          if (proposedIn !== config.targetContextId) {
+            fail('target_context_changed', 409)
+          }
+          await requireCurrentTargetContext(pool, config)
+        }
+        const observed = await read(wanted)
+        if (proposedIn !== undefined) {
+          await requireCurrentTargetContext(pool, config)
+        }
         const value = {
           id: randomUUID(),
-          ...req.body,
+          ...wanted,
           label: observed.label,
           ...(observed.mapping ? { mapping: observed.mapping } : {}),
           target_context_id: config.targetContextId,

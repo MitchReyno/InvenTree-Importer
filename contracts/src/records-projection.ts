@@ -8,6 +8,18 @@ import type { InventoryPartSpecDto } from './effects.ts'
 import type { SourceAgreementDto, SourceKindDto } from './value-evidence.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto } from './processing.ts'
 import { assessCatalogue, type CatalogueUnsupportedReason } from './catalogue-assessment.ts'
+import type { BatchMatchDto } from './match.ts'
+import type { ResearchV1Dto } from './processing.ts'
+import {
+  existingPartFills,
+  existingPartUnsupported,
+  existingTarget,
+  lotEstimate,
+  lotProposedValues,
+  partProposedValues,
+  proposedLocations,
+  researchCatalogue,
+} from './records-proposed.ts'
 import {
   RECORD_TYPES,
   type BatchRecordDto,
@@ -112,6 +124,12 @@ export interface RecordsInput {
   /** Undefined when Processing is unconfigured or unreadable; origins then read as the operator's. */
   processing: ProcessingSnapshotDto | undefined
   lotGroups: LotLocationGroups | null
+  /** The batch's Match read, for `/7` batches: merged identities, decisions and targets. */
+  match?: BatchMatchDto
+  /** Lots whose current image selection holds a confirmed Part image. */
+  partImageLots?: readonly string[]
+  /** Lots and Parts with a datasheet PDF selected as their Part attachment. */
+  datasheetSubjects?: readonly string[]
 }
 
 function stepOf(stage: string): Step {
@@ -124,8 +142,20 @@ type Proposed = { proposal: Proposal; step: Step; current: boolean }
 function proposalsBySubject(processing: ProcessingSnapshotDto | undefined) {
   const bySubject = new Map<string, Proposed[]>()
   for (const job of processing?.jobs ?? []) {
-    for (const proposal of job.proposals) {
-      const subject = proposal.value.subject_id
+    for (const retained of job.proposals) {
+      const subject = retained.value.subject_id
+      // Research's typed values are attributed, and assessed, through the catalogue shape.
+      const value = retained.value as { schema_version: string }
+      const proposal =
+        value.schema_version === 'research/1'
+          ? {
+              ...retained,
+              value: {
+                ...retained.value,
+                catalogue: researchCatalogue(retained.value as ResearchV1Dto),
+              } as Proposal['value'],
+            }
+          : retained
       bySubject.set(subject, [
         ...(bySubject.get(subject) ?? []),
         {
@@ -360,6 +390,22 @@ function originsFromOne(spec: InventoryPartSpecDto, latest: Proposed | undefined
   }
 }
 
+/** The nearest supported choice for each unsupported value, offered with it. */
+const NEAREST: Record<CatalogueUnsupportedReason, string> = {
+  new_category: 'Choose one of the existing categories.',
+  new_parameter_template: 'Use an existing parameter template, or leave the value out.',
+  parameter_mapping_missing: 'Map the template to the category in InvenTree, then read it again.',
+  parameter_category_incompatible: 'Choose a category this template applies to.',
+  category_not_applicable: 'Choose an existing category first.',
+  new_manufacturer: 'Use an existing manufacturer company.',
+  new_supplier: 'Use an existing supplier company.',
+  supplier_sku_missing: 'Enter the supplier’s SKU.',
+  supplier_price_unsupported: 'Record the price in InvenTree after approval.',
+  company_role_incompatible: 'Choose a company set up for that role.',
+  description_unsupported: 'Shorten the description to one line of 250 characters.',
+  mapping_observation_invalid: 'Read the record from InvenTree again.',
+}
+
 const WHY: Record<CatalogueUnsupportedReason, string> = {
   new_category: 'Creating a category is not supported yet; choose an existing category.',
   new_parameter_template: 'Creating a parameter template is not supported yet.',
@@ -395,11 +441,13 @@ function unsupportedValue(
     choice?.choice === 'proposed_new' ? choice.reason?.slice(0, 512) || null : null
 
   const why = WHY[reason]
+  const nearest = NEAREST[reason]
   if (path === 'category' && catalogue.category) {
     return {
       field: 'category',
       value: clip(choiceText(catalogue.category, 'Category')),
       why,
+      nearest,
       reason: because(catalogue.category),
     }
   }
@@ -410,13 +458,14 @@ function unsupportedValue(
           field: 'parameter',
           value: clip(`${parameter.name}: ${parameter.value}`),
           why,
+          nearest,
           reason: null,
         }
       : null
   }
   if (path === 'supplier.price' && catalogue.supplier?.price) {
     const { amount, currency } = catalogue.supplier.price
-    return { field: 'supplier', value: clip(`${amount} ${currency}`), why, reason: null }
+    return { field: 'supplier', value: clip(`${amount} ${currency}`), why, reason: null, nearest }
   }
   if (path === 'manufacturer' || path === 'supplier') {
     const entry = catalogue[path]
@@ -429,17 +478,31 @@ function unsupportedValue(
       field: path,
       value: clip(number ? `${name} · ${number}` : name),
       why,
+      nearest,
       reason: because(entry.company),
     }
   }
   if (path === 'description' && catalogue.description) {
-    return { field: 'description', value: clip(catalogue.description.text), why, reason: null }
+    return {
+      field: 'description',
+      value: clip(catalogue.description.text),
+      why,
+      reason: null,
+      nearest,
+    }
   }
   return null
 }
 
 /** Every record the batch touches, from capture state. Proposed-new values arrive with task 14. */
-export function projectRecords({ capture, processing, lotGroups }: RecordsInput): BatchRecordsDto {
+export function projectRecords({
+  capture,
+  processing,
+  lotGroups,
+  match,
+  partImageLots = [],
+  datasheetSubjects = [],
+}: RecordsInput): BatchRecordsDto {
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
 
@@ -458,6 +521,54 @@ export function projectRecords({ capture, processing, lotGroups }: RecordsInput)
 
   const proposals = proposalsBySubject(processing)
   const records: BatchRecordDto[] = []
+
+  const matchLotsOf = (partId: string) =>
+    (match?.lots ?? []).filter((item) => lotsOf([partId]).includes(item.lot_id))
+
+  /** A current research/1 about the Part or one of its lots, the Part's first. */
+  const currentResearch = (partId: string) =>
+    [partId, ...lotsOf([partId])]
+      .flatMap((subject) => proposals.get(subject) ?? [])
+      .find(
+        (entry) =>
+          entry.current &&
+          (entry.proposal.value as { schema_version: string }).schema_version === 'research/1',
+      )?.proposal.value as ResearchV1Dto | undefined
+
+  /** `/7` values proposed for a Part being created, or for one with no spec yet. */
+  const proposedOf = (part: (typeof parts)[number]) => {
+    const { values, confirmAll } = partProposedValues({
+      part,
+      subjects: [part.id, ...lotsOf([part.id])],
+      proposals,
+      matchLots: matchLotsOf(part.id),
+      capture,
+      label,
+    })
+    return {
+      ...(values.length ? { proposed_values: values.slice(0, 64) } : {}),
+      ...(confirmAll ? { confirm_all: confirmAll } : {}),
+    }
+  }
+
+  /** An existing Part a `/7` decision adds stock to or fills: its target and what can be added. */
+  const existingOf = (part: (typeof parts)[number]) => {
+    const found = existingTarget(matchLotsOf(part.id))
+    if (!found) {
+      return {}
+    }
+    const research = currentResearch(part.id)
+    const fills = existingPartFills(found, lotsOf([part.id]), part.id, research, {
+      partImageLots: new Set(partImageLots),
+      datasheetSubjects: new Set(datasheetSubjects),
+    })
+    const unsupported = existingPartUnsupported(research, found.target.name)
+    return {
+      match_target: { decision: found.decision, ...found.target },
+      ...(fills.length ? { fills } : {}),
+      ...(unsupported.length ? { unsupported } : {}),
+    }
+  }
 
   const field = (name: string, value: string | null, origin: Origin): Field => ({
     name,
@@ -583,6 +694,7 @@ export function projectRecords({ capture, processing, lotGroups }: RecordsInput)
         ...(origin.requiredMissing().length ? { required_missing: origin.requiredMissing() } : {}),
         ...(origin.reuse() ? { reuse: origin.reuse() } : {}),
         ...(origin.categoryReason() ? { category_reason: origin.categoryReason() } : {}),
+        ...proposedOf(part),
       })
       if (spec.manufacturer) {
         record({
@@ -651,6 +763,7 @@ export function projectRecords({ capture, processing, lotGroups }: RecordsInput)
         target: null,
         part_ids: [part.id],
         mapped: { model: 'part', pk: part.choice.value.pk },
+        ...existingOf(part),
       })
     } else {
       // Unset, unknown or cleared: no Part is chosen yet.
@@ -665,8 +778,50 @@ export function projectRecords({ capture, processing, lotGroups }: RecordsInput)
           code: 'part_choice_required',
           detail: 'Choose an existing Part or start a new one.',
         },
+        ...proposedOf(part),
       })
     }
+  }
+
+  // An agent-made lot with no Part yet: its stages' values propose one, which Confirm all starts.
+  for (const lot of activeLots) {
+    if (lot.origin !== 'agent' || lot.part_subject_id !== null) {
+      continue
+    }
+    const draft = {
+      id: lot.id,
+      label: lot.label,
+      revision: '0',
+      choice: { mode: 'unset' as const },
+    }
+    const { values, confirmAll } = partProposedValues({
+      part: draft as (typeof parts)[number],
+      startFor: [lot.id],
+      subjects: [lot.id],
+      proposals,
+      matchLots: (match?.lots ?? []).filter((item) => item.lot_id === lot.id),
+      capture,
+      label,
+    })
+    if (!values.length) {
+      continue
+    }
+    const named = values.find((value) => value.field === 'name')
+    record({
+      key: `part:proposed:${lot.id}`,
+      type: 'part',
+      label: clip(named?.value ?? lot.label),
+      state: 'choose',
+      target: null,
+      part_ids: [],
+      lot_ids: [lot.id],
+      decision: {
+        code: 'part_choice_required',
+        detail: 'Confirm the proposed Part, or choose another in Review.',
+      },
+      proposed_values: values.slice(0, 64),
+      ...(confirmAll ? { confirm_all: confirmAll } : {}),
+    })
   }
 
   // Catalogue proposals: values the executor cannot create are shown, never written into a spec.
@@ -742,7 +897,7 @@ export function projectRecords({ capture, processing, lotGroups }: RecordsInput)
     }
     const partRecord = records.find((item) => item.key === `part:${part.id}`)
     if (partRecord && unsupported.length) {
-      partRecord.unsupported = unsupported.slice(0, 40)
+      partRecord.unsupported = [...unsupported, ...(partRecord.unsupported ?? [])].slice(0, 40)
     }
     if (!spec) {
       continue
@@ -871,6 +1026,23 @@ export function projectRecords({ capture, processing, lotGroups }: RecordsInput)
       )
     }
   }
+  // `/7` lots adding stock to an existing Part are proposed its stock's locations.
+  const pipeline = match?.pipeline === 'match' || processing?.pipeline === 'match'
+  for (const proposed of pipeline && match ? proposedLocations(capture, activeLots, match) : []) {
+    records.push({
+      key: `location:proposed:${proposed.pk}`,
+      type: 'location',
+      label: clip(proposed.label),
+      state: 'choose',
+      target: null,
+      fields: [],
+      part_ids: [],
+      lot_ids: proposed.proposal.reasons.map((reason) => reason.lot_id),
+      decision: null,
+      mapped: { model: 'location', pk: proposed.pk },
+      location_proposal: proposed.proposal,
+    })
+  }
   for (const [key, value] of locations) {
     records.push({
       key,
@@ -897,8 +1069,26 @@ export function projectRecords({ capture, processing, lotGroups }: RecordsInput)
     // An AI lot's count is only an estimate until the operator accepts or replaces it on the lot,
     // so it never takes the batch default, as approval reads it.
     const inheritsEstimate = lot.origin === 'agent' && lot.quantity.mode === 'inherit'
-    const estimated = inheritsEstimate && lot.estimated_quantity !== undefined
-    const quantity = inheritsEstimate ? (lot.estimated_quantity ?? null) : quantityOf(lot.quantity)
+    // Under `/7` the estimate is its identity's, and is withdrawn once that identity goes stale.
+    const typedEstimate = inheritsEstimate
+      ? lotEstimate(lot, proposals)
+      : { kind: 'untyped' as const }
+    const estimated =
+      inheritsEstimate && lot.estimated_quantity !== undefined && typedEstimate.kind !== 'withdrawn'
+    const quantity = inheritsEstimate
+      ? estimated
+        ? (lot.estimated_quantity ?? null)
+        : null
+      : quantityOf(lot.quantity)
+    const estimateOrigin: Origin =
+      typedEstimate.kind === 'current'
+        ? { kind: 'estimate', step: 'examine', proposal_id: typedEstimate.proposalId }
+        : ESTIMATE
+    const lotValues = lotProposedValues(
+      lot,
+      typedEstimate,
+      match?.lots.find((item) => item.lot_id === lot.id),
+    )
     const hasPart = lot.part_subject_id !== null && partIds.has(lot.part_subject_id)
     // One decision per record: a lot needs its Part before its quantity matters.
     const decision = !hasPart
@@ -917,10 +1107,11 @@ export function projectRecords({ capture, processing, lotGroups }: RecordsInput)
       label: lot.label,
       state: decision ? 'choose' : 'new',
       target: null,
-      fields: [field('quantity', quantity, estimated ? ESTIMATE : OPERATOR)],
+      fields: [field('quantity', quantity, estimated ? estimateOrigin : OPERATOR)],
       part_ids: hasPart ? [lot.part_subject_id!] : [],
       lot_ids: [lot.id],
       decision,
+      ...(lotValues.length ? { proposed_values: lotValues } : {}),
     })
   }
 
@@ -945,5 +1136,6 @@ export function projectRecords({ capture, processing, lotGroups }: RecordsInput)
       }
     }),
     records,
+    ...(pipeline ? { pipeline: 'match' as const } : {}),
   }
 }

@@ -9,7 +9,12 @@ import type {
   MatchQuestionNoteDto,
   MatchReasonDto,
 } from '@invimport/contracts'
-import { MAX_MATCH_CANDIDATES, MAX_MATCH_CANDIDATE_STOCK, validate } from '@invimport/contracts'
+import {
+  MAX_MATCH_CANDIDATES,
+  MAX_MATCH_CANDIDATE_STOCK,
+  MAX_MATCH_STOCK_LOCATIONS,
+  validate,
+} from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import type {
@@ -426,6 +431,7 @@ async function candidate(
       }
     }
   }
+  const locations = await stockLocations(reader, part.pk, deadline)
   return {
     kind: 'part',
     part: {
@@ -439,7 +445,31 @@ async function candidate(
     missing,
     parameters_known: parameters.known,
     stock,
+    stock_locations: locations,
   }
+}
+
+/**
+ * The distinct locations of the Part's stock, from its first page: where Review proposes a lot
+ * adding stock to it goes. One page is enough to propose from; it never decides a verdict.
+ */
+async function stockLocations(reader: MatchReader, partPk: string, deadline: number) {
+  const page = await rows(
+    reader.list(
+      { kind: 'list_stock', part: partPk, limit: SEARCH_PAGE, offset: 0 },
+      budgeted(deadline),
+    ),
+  )
+  const locations: { pk: string }[] = []
+  for (const row of page.rows) {
+    if (row.location && !locations.some((item) => item.pk === row.location)) {
+      locations.push({ pk: row.location })
+    }
+    if (locations.length === MAX_MATCH_STOCK_LOCATIONS) {
+      break
+    }
+  }
+  return locations
 }
 
 /** The supplier the batch names, which a candidate should have a supplier Part for. */

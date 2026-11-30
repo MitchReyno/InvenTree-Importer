@@ -748,24 +748,28 @@ test('values the executor cannot create are listed on the Part as not supported 
       value: 'Thin-film resistors',
       why: 'Creating a category is not supported yet; choose an existing category.',
       reason: 'The packet says thin film',
+      nearest: 'Choose one of the existing categories.',
     },
     {
       field: 'parameter',
       value: 'Tolerance: 1%',
       why: 'Creating a parameter template is not supported yet.',
       reason: null,
+      nearest: 'Use an existing parameter template, or leave the value out.',
     },
     {
       field: 'parameter',
       value: 'Resistance: 10 kΩ',
       why: "Mapping this parameter template to the Part's category is not supported yet.",
       reason: null,
+      nearest: 'Map the template to the category in InvenTree, then read it again.',
     },
     {
       field: 'supplier',
       value: '0.10 USD',
       why: 'Supplier prices are not supported yet.',
       reason: null,
+      nearest: 'Record the price in InvenTree after approval.',
     },
   ])
   assert.equal(

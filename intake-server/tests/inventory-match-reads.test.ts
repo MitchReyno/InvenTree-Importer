@@ -293,7 +293,9 @@ test('reader projects each kind to its typed rows', async () => {
         part_detail: brief(12, 'R 10k'),
       },
     ]),
-    list_stock: page([{ pk: 9001, part: 12, batch: '', quantity: 500.0, part_detail: null }]),
+    list_stock: page([
+      { pk: 9001, part: 12, batch: '', quantity: 500.0, part_detail: null, location: 44 },
+    ]),
     list_part_parameters: page([
       { pk: 3001, template: 201, model_type: 'part.part', model_id: 12, data: '' },
     ]),
@@ -372,7 +374,7 @@ test('reader projects each kind to its typed rows', async () => {
   assert.deepEqual(await reader.list({ kind: 'list_stock', part: '12', limit: 1, offset: 0 }), {
     kind: 'found',
     count: 1,
-    rows: [{ pk: '9001', part: '12', batch: null, quantity: '500' }],
+    rows: [{ pk: '9001', part: '12', batch: null, quantity: '500', location: '44' }],
   })
   assert.deepEqual(
     await reader.list({ kind: 'list_part_parameters', part: '12', limit: 1, offset: 0 }),
