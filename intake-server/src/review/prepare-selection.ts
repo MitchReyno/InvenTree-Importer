@@ -72,6 +72,7 @@ import {
 } from './match-gate.ts'
 import type { ValidationStanding } from '#/processing/match/validation.ts'
 import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.ts'
+import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 
 /** Report an oversized selection as a typed issue before the plan decoder refuses it. */
 export function planCapacityIssue(plan: ExecutablePlan) {
@@ -80,6 +81,13 @@ export function planCapacityIssue(plan: ExecutablePlan) {
     (plan.parts.length > MAX_PLAN_PARTS ||
       plan.effects.length > MAX_PLAN_EFFECTS ||
       plan.operations.length > MAX_PLAN_OPERATIONS)
+  const fills = isEffectsPlan(plan) ? (plan.gapsFills?.length ?? 0) : 0
+  if (fills > MAX_GAPS_FILLS) {
+    return issue(
+      'gaps_fill_capacity',
+      `Choose fewer lots, or confirm fewer key parameters: one preparation fills at most ${MAX_GAPS_FILLS} missing fields of existing Parts.`,
+    )
+  }
   if (effectsExceeded || Buffer.byteLength(canonical(plan)) > MAX_PLAN_BYTES) {
     return issue(
       'effects_capacity',

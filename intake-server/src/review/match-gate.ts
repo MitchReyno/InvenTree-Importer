@@ -138,7 +138,8 @@ function recordReceipt(result: MatchRecordResult<{ pk: string }>): {
 /**
  * Match's reader with every read journalled as a preparation target read: an intent committed
  * before the read and its result after, within the preparation's read budget. A read the budget
- * cuts short is retained as unavailable. `settled` waits for every result to be written, and
+ * cuts short, or one asked for once it is spent, which is never sent, is retained as unavailable;
+ * a list read's own timeout is at most the time left. `settled` waits for every result to be written, and
  * `anyUnavailable` says whether any read was unavailable.
  */
 export function journalledReader(
@@ -153,7 +154,8 @@ export function journalledReader(
 
   async function journal<T>(
     intent: Record<string, unknown>,
-    read: () => Promise<T>,
+    /** Sends the read, given the milliseconds of budget left. */
+    read: (remainingMs: number) => Promise<T>,
     receiptOf: (result: T) => { outcome: JournalOutcome; receipt: Record<string, unknown> },
     unavailable: T,
   ): Promise<T> {
@@ -175,23 +177,28 @@ export function journalledReader(
           }),
       ),
     )
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const budget = new Promise<'budget'>((resolve) => {
-      timer = setTimeout(() => resolve('budget'), Math.max(0, deadline - Date.now()))
-    })
-    let result: T
-    let receipt: { outcome: JournalOutcome; receipt: Record<string, unknown> }
-    try {
-      const raced = await Promise.race([read(), budget])
-      if (raced === 'budget') {
-        result = unavailable
-        receipt = { outcome: 'unavailable', receipt: { outcome: 'unavailable', reason: 'budget' } }
-      } else {
-        result = raced
-        receipt = receiptOf(raced)
+    const refused = {
+      outcome: 'unavailable' as const,
+      receipt: { outcome: 'unavailable', reason: 'budget' },
+    }
+    let result: T = unavailable
+    let receipt: { outcome: JournalOutcome; receipt: Record<string, unknown> } = refused
+    // A read once the budget is spent is refused without being sent.
+    const remainingMs = deadline - Date.now()
+    if (remainingMs > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const budget = new Promise<'budget'>((resolve) => {
+        timer = setTimeout(() => resolve('budget'), remainingMs)
+      })
+      try {
+        const raced = await Promise.race([read(remainingMs), budget])
+        if (raced !== 'budget') {
+          result = raced
+          receipt = receiptOf(raced)
+        }
+      } finally {
+        clearTimeout(timer)
       }
-    } finally {
-      clearTimeout(timer)
     }
     if (receipt.outcome === 'unavailable') {
       unavailableReads += 1
@@ -229,7 +236,7 @@ export function journalledReader(
       return tracked(
         journal(
           listIntent(operation),
-          () => reader.list(operation, timeoutMs),
+          (remainingMs) => reader.list(operation, Math.min(timeoutMs ?? remainingMs, remainingMs)),
           (result) => listReceipt(result as MatchListResult<{ pk: string }>),
           unavailableList as MatchListResult<MatchRowsByKind[K]>,
         ),
