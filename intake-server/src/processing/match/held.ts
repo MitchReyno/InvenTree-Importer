@@ -1,6 +1,6 @@
 import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { queryDatabase } from '#/db/database.ts'
-import { processingJobs } from '#/processing/schema.ts'
+import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { processingMatches } from './schema.ts'
 
 /**
@@ -52,7 +52,7 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
                       CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->'match' AS sealed) m
                       LEFT JOIN LATERAL (
                         SELECT pm.outcome_revision, pm.binding FROM public.processing_attempt_mode pm
-                        WHERE pm.attempt_id=a.id AND pm.applied
+                        WHERE pm.attempt_id=a.id AND pm.applied AND pm.lot_id=${processingJobs.subjectId}
                         ORDER BY pm.acknowledged_at DESC, pm.inbox_item_id DESC LIMIT 1) ap ON true
                       WHERE a.id=${processingJobs.currentAttemptId} AND m.sealed IS NOT NULL
                         AND ((COALESCE(ap.outcome_revision::text, m.sealed #>> '{outcome,revision}')
@@ -99,4 +99,18 @@ function currentMatchItem(): SQL {
       AND c.change->>'to'=${processingMatches.outcomeRevision}::text
       AND c.change->>'generation'=${processingMatches.settledGeneration}::text
       AND c.change->>'identity_revision'=${processingMatches.identityRevision}::text)`
+}
+
+/**
+ * Whether the `processing_attempt` row in the outer query has work Match lets run: for a lot
+ * group, any active lot that Match doesn't hold; otherwise its job's stage, as `matchHolds`.
+ * The outer query joins `processing_job` for the attempt's own job.
+ */
+export function attemptNotHeld(db: ReturnType<typeof queryDatabase>): SQL {
+  return sql`CASE WHEN EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})
+    THEN EXISTS (SELECT 1 FROM public.processing_attempt_lot gm
+                 JOIN ${processingJobs} ON ${processingJobs.id} = gm.job_id
+                 WHERE gm.attempt_id = ${processingAttempts.id} AND gm.state = 'active'
+                   AND NOT ${matchHolds(db)})
+    ELSE NOT ${matchHolds(db)} END`
 }

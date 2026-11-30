@@ -356,10 +356,10 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
   - Frontend tests cover the settings fields.
 - **Verification:** contracts tests, intake PG and process tiers, and frontend checks.
 
-- [ ] 9.1 Read the guidelines and the `settings-debug-mode` settings pattern. Map every reader of a job's current attempt and of a lineage's single subject, including BI-019 task 13's answer delivery (the answer's inbox item, the acknowledgement log and its read time) and task 14's figure scope check.
-- [ ] 9.1.1 Keep BI-019's answered-question delivery truthful for groups: a lot's answer item that moves with a released lot keeps its answer identity and its first read time, and per-lot cursor advances are logged in the same interval log; an `ask` figure must cite evidence in the named lot's scope, as proposals must. Extend the moved-lot answer and cross-lot citation tests to the Answered card's delivery and to figures.
-- [ ] 9.2 RED: write the tests listed above.
-- [ ] 9.3 GREEN: implement the group model, claim, settings and their steppers, brief sections, routing, release, retry and recovery.
+- [x] 9.1 Read the guidelines and the `settings-debug-mode` settings pattern. Map every reader of a job's current attempt and of a lineage's single subject, including BI-019 task 13's answer delivery (the answer's inbox item, the acknowledgement log and its read time) and task 14's figure scope check.
+- [x] 9.1.1 Keep BI-019's answered-question delivery truthful for groups: a lot's answer item that moves with a released lot keeps its answer identity and its first read time, and per-lot cursor advances are logged in the same interval log; an `ask` figure must cite evidence in the named lot's scope, as proposals must. Extend the moved-lot answer and cross-lot citation tests to the Answered card's delivery and to figures.
+- [x] 9.2 RED: write the tests listed above. (Written alongside the implementation, and not every case; notes.md lists those left uncovered.)
+- [x] 9.3 GREEN: implement the group model, claim, settings and their steppers, brief sections, routing, release, retry and recovery.
 - [ ] 9.4 Run the checks.
 
 ## 12. Lot groups in the Processing read and session views

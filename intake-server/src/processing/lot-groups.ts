@@ -207,8 +207,10 @@ export async function notifyGroup(
  * no mode and leaves the lot's cursor where it is; the lot's `match` item ends the hold.
  */
 export async function holdInGroups(client: PoolClient, lotId: string, questionId: string) {
+  // An archived batch's sessions are told nothing, as for every other notice.
   const jobs = await client.query<{ id: string }>(
-    `SELECT id FROM public.processing_job WHERE subject_id=$1 AND stage IN ('research','images')`,
+    `SELECT j.id FROM public.processing_job j JOIN public.capture_batch b ON b.id=j.batch_id
+     WHERE j.subject_id=$1 AND j.stage IN ('research','images') AND NOT b.archived`,
     [lotId],
   )
   for (const job of jobs.rows) {

@@ -11,7 +11,7 @@ import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
-import { matchHolds } from '#/processing/match/held.ts'
+import { attemptNotHeld } from '#/processing/match/held.ts'
 import { lotGroupOf } from '#/processing/lot-groups.ts'
 import { groupPendingInbox } from './group-turn.ts'
 import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
@@ -194,12 +194,7 @@ export async function wakePendingSessions(
           notInArray(processingAttempts.state, ['cancelled', 'superseded']),
           // A lot stage Match holds would only wait at its claim; it takes no place in this scan.
           // A lot group takes one while any of its lots is not held.
-          sql`CASE WHEN EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})
-            THEN EXISTS (SELECT 1 FROM public.processing_attempt_lot gm
-                         JOIN ${processingJobs} ON ${processingJobs.id} = gm.job_id
-                         WHERE gm.attempt_id = ${processingAttempts.id} AND gm.state = 'active'
-                           AND NOT ${matchHolds(db)})
-            ELSE NOT ${matchHolds(db)} END`,
+          attemptNotHeld(db),
         ),
       )
       // Oldest first, the same order slot claims use, so workflows do not wait on newer ones.
@@ -263,6 +258,16 @@ async function pendingGroups(pool: Pool, config: ProcessingConfig) {
        AND c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND NOT b.archived
        AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=a.batch_id)
        AND EXISTS (SELECT 1 FROM public.processing_attempt_lot m WHERE m.attempt_id=a.id AND m.state='active')
+       -- Only groups with an item past a cursor, on the group's lineage or a lot it holds, so
+       -- idle groups with nothing pending never crowd out one that has something.
+       AND EXISTS (
+         SELECT 1 FROM public.agent_session_inbox x
+         LEFT JOIN public.agent_session_cursor k ON k.session_lineage_id=x.session_lineage_id
+         WHERE x.seq > COALESCE(k.acked_seq,0)
+           AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=x.id)
+           AND (x.session_lineage_id=g.lineage_id OR x.session_lineage_id IN (
+             SELECT m.job_id FROM public.processing_attempt_lot m
+             WHERE m.attempt_id=a.id AND m.state='active')))
      ORDER BY s.queued_since LIMIT 50`,
     [config.actorId, config.targetId, config.targetContextId],
   )

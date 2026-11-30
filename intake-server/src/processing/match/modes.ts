@@ -310,6 +310,8 @@ export async function markModesContinued(
   client: PoolClient,
   attemptId: string,
   inboxItemIds?: readonly string[],
+  /** Only this lot's modes, as when one lot of a group publishes. */
+  lotId?: string,
 ) {
   if (inboxItemIds?.length === 0) {
     return
@@ -317,8 +319,9 @@ export async function markModesContinued(
   await client.query(
     `UPDATE public.processing_attempt_mode SET continued=true
      WHERE attempt_id=$1 AND applied AND NOT continued
-       AND ($2::uuid[] IS NULL OR inbox_item_id = ANY($2::uuid[]))`,
-    [attemptId, inboxItemIds ? [...inboxItemIds] : null],
+       AND ($2::uuid[] IS NULL OR inbox_item_id = ANY($2::uuid[]))
+       AND ($3::uuid IS NULL OR lot_id=$3)`,
+    [attemptId, inboxItemIds ? [...inboxItemIds] : null, lotId ?? null],
   )
 }
 

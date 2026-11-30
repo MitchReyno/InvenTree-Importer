@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { randomUUID } from 'node:crypto'
 import { and, asc, count, desc, eq, gt, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
@@ -428,17 +429,27 @@ export async function sessionInboxItem(client: PoolClient, lineageId: string, it
 interface GroupReadToken {
   attempt_id: string
   given: Record<string, string>
+  /** A MAC under the session's channel key, so a token names only what a read really gave. */
+  mac?: string
 }
 
-function encodeReadToken(token: GroupReadToken) {
-  return Buffer.from(canonicalRecord(token), 'utf8').toString('base64url')
+function readTokenMac(token: GroupReadToken, key: string) {
+  const { mac: _mac, ...body } = token
+  return createHmac('sha256', key).update(canonicalRecord(body)).digest('base64url')
 }
 
-function decodeReadToken(text: string, attemptId: string): GroupReadToken {
+function encodeReadToken(token: GroupReadToken, key: string) {
+  const signed = { ...token, mac: readTokenMac(token, key) }
+  return Buffer.from(canonicalRecord(signed), 'utf8').toString('base64url')
+}
+
+function decodeReadToken(text: string, attemptId: string, key: string): GroupReadToken {
   try {
     const token = JSON.parse(Buffer.from(text, 'base64url').toString('utf8')) as GroupReadToken
     if (
       token.attempt_id === attemptId &&
+      typeof token.mac === 'string' &&
+      token.mac === readTokenMac(token, key) &&
       token.given &&
       typeof token.given === 'object' &&
       Object.values(token.given).every((seq) => /^\d{1,19}$/.test(seq))
@@ -464,10 +475,12 @@ export async function readGroupInbox(
   lineages: readonly string[],
   lots: ReadonlyMap<string, string>,
   readToken: string | undefined,
+  /** The session's channel key, which signs its tokens. */
+  key: string,
 ) {
   let advanced = false
   if (readToken !== undefined) {
-    const token = decodeReadToken(readToken, group.attemptId)
+    const token = decodeReadToken(readToken, group.attemptId, key)
     for (const [lineageId, seq] of Object.entries(token.given)) {
       if (lineageId === group.lineageId || lots.has(lineageId)) {
         advanced = (await acknowledgeSessionInbox(client, lineageId, BigInt(seq))) || advanced
@@ -514,6 +527,6 @@ export async function readGroupInbox(
   return {
     items,
     advanced,
-    readToken: encodeReadToken({ attempt_id: group.attemptId, given }),
+    readToken: encodeReadToken({ attempt_id: group.attemptId, given }, key),
   }
 }

@@ -7,14 +7,13 @@ import {
   lt,
   ne,
   notExists,
-  not,
   notInArray,
   or,
   sql,
 } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { matchHolds } from '#/processing/match/held.ts'
+import { attemptNotHeld } from '#/processing/match/held.ts'
 import { commands } from '#/db/schema.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
@@ -152,8 +151,9 @@ export async function claimSessionSlot(
           // A queued Inventory may be waiting at its gate without a slot, so no session queues
           // behind one: Research and Images it waits for, nor another lot's ready Inventory.
           ne(processingJobs.stage, 'inventory'),
-          // Nor behind a lot stage Match holds: it waits at its gate without a slot too.
-          not(matchHolds(db)),
+          // Nor behind a lot stage Match holds, or a lot group all of whose lots it holds: it
+          // waits at its gate without a slot too.
+          attemptNotHeld(db),
         ),
       ),
   )

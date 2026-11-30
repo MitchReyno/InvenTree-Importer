@@ -1,3 +1,4 @@
+import { channelToken } from '#/processing/attempts.ts'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { and, eq, sql } from 'drizzle-orm'
@@ -694,12 +695,6 @@ async function shareBatchStream(client: PoolClient, batchId: string) {
 
 type LockedCapture = Awaited<ReturnType<typeof lockCaptureForInputSettlement>>
 
-/**
- * Runs one tool call in its own transaction, under the same locks as session lifecycle changes:
- * capture (when publishing), then job and attempt, then the session row. The capability and the
- * running state are checked again under those locks, so a call racing a revoke, cancel or
- * settlement is refused with no change.
- */
 /** The lot a proposal names, for a lot group's session. */
 function proposalLot(args: unknown) {
   const subject = (args as { proposal?: { subject_id?: unknown } } | null)?.proposal?.subject_id
@@ -740,6 +735,12 @@ function lotForEvidence(principal: SessionPrincipal, args: unknown) {
   return lotForVersion(principal, [...versions])
 }
 
+/**
+ * Runs one tool call in its own transaction, under the same locks as session lifecycle changes:
+ * capture (when publishing), then job and attempt, then the session row. The capability and the
+ * running state are checked again under those locks, so a call racing a revoke, cancel or
+ * settlement is refused with no change.
+ */
 async function withSession(
   context: SessionToolContext,
   token: string,
@@ -1567,9 +1568,9 @@ async function requireDeliveredSources(
     } else if (source.kind === 'proposal') {
       const rows = await executeDatabaseQuery(
         queryDatabase(client)
-          .select({ jobId: processingAttempts.jobId })
+          // A lot group's proposal belongs to the lot it names, not the attempt's anchor.
+          .select({ jobId: sql<string>`public.processing_proposal_job(${processingProposals.id})` })
           .from(processingProposals)
-          .innerJoin(processingAttempts, eq(processingAttempts.id, processingProposals.attemptId))
           .where(eq(processingProposals.id, source.proposal_id)),
       )
       const own = rows[0]?.jobId === principal.jobId
@@ -2819,8 +2820,14 @@ export function sessionTools(context: SessionToolContext) {
         proposal,
         id,
       )
-      // The session has worked in any mode it acknowledged: no continuation is owed.
-      await markModesContinued(client, principal.attemptId)
+      // The session has worked in any mode it acknowledged for this lot: none is owed for it. A
+      // lot group's other lots keep theirs.
+      await markModesContinued(
+        client,
+        principal.attemptId,
+        undefined,
+        principal.group ? (principal.subjectId ?? undefined) : undefined,
+      )
       await recordPublishedUnder(client, principal, proposal, id)
     }
     // Every `/7` identity keeps its lot as it saw it, stable or not, for the claim and Review
@@ -3059,6 +3066,7 @@ export function sessionTools(context: SessionToolContext) {
               await deliveryLineages(client, principal.group, true),
               lots,
               read_token,
+              channelToken(context.config, principal.attemptId),
             )
             if (grouped.advanced) {
               await appendEvent(

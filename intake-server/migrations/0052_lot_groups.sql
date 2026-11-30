@@ -50,6 +50,7 @@ CREATE TABLE processing_attempt_lot (
   PRIMARY KEY (attempt_id,job_id),
   UNIQUE (job_id,attempt_id),
   UNIQUE (attempt_id,input_id),
+  UNIQUE (attempt_id,job_id,input_id),
   CHECK ((state='active') = (ended_at IS NULL))
 );
 CREATE INDEX processing_attempt_lot_active ON processing_attempt_lot(attempt_id) WHERE state='active';
@@ -104,12 +105,11 @@ CREATE INDEX processing_job_unclaimed ON processing_job(batch_id,stage,unclaimed
   WHERE state='unclaimed';
 
 -- A lot's questions and answers name its membership, so any member's are kept, anchor or not.
+-- One foreign key over all three, so a question's job and input are the same lot's.
 ALTER TABLE processing_question DROP CONSTRAINT processing_question_job_id_attempt_id_fkey,
   DROP CONSTRAINT processing_question_attempt_id_input_id_fkey,
-  ADD CONSTRAINT processing_question_job_id_attempt_id_fkey FOREIGN KEY (job_id,attempt_id)
-    REFERENCES processing_attempt_lot(job_id,attempt_id) ON DELETE RESTRICT,
-  ADD CONSTRAINT processing_question_attempt_id_input_id_fkey FOREIGN KEY (attempt_id,input_id)
-    REFERENCES processing_attempt_lot(attempt_id,input_id) ON DELETE RESTRICT;
+  ADD CONSTRAINT processing_question_membership_fkey FOREIGN KEY (attempt_id,job_id,input_id)
+    REFERENCES processing_attempt_lot(attempt_id,job_id,input_id) ON DELETE RESTRICT;
 ALTER TABLE processing_answer DROP CONSTRAINT processing_answer_job_id_continuation_attempt_id_fkey,
   ADD CONSTRAINT processing_answer_job_id_continuation_attempt_id_fkey FOREIGN KEY (job_id,continuation_attempt_id)
     REFERENCES processing_attempt_lot(job_id,attempt_id) ON DELETE RESTRICT;

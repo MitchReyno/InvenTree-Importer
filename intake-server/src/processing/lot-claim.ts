@@ -28,7 +28,7 @@ import {
   prepareSessionAttempt,
   type GroupMemberInput,
 } from './session-attempts.ts'
-import { lotGroupOf, type LotGroupStage } from './lot-groups.ts'
+import type { LotGroupStage } from './lot-groups.ts'
 import { settleFailedGroup } from '#/agents/session/group-turn.ts'
 
 /** How many (batch, stage) pairs one pass claims for, and groups per pair. */
@@ -153,12 +153,24 @@ async function claimGroup(
   if (!chosen.length) {
     return false
   }
-  const lotIds = chosen.map((candidate) => candidate.lotId)
+  let lotIds = chosen.map((candidate) => candidate.lotId)
   // The command pins the group's whole media scope, the union of its lots' scopes.
   const scope = [
     ...new Set(lotIds.flatMap((lotId) => processingSubjectScope(capture.snapshot, lotId))),
   ].sort()
-  const [groupMedia] = await lockMediaInputScopes(client, config, batchId, [scope])
+  // Each lot's scope fitted alone; if their union doesn't fit one input, the first lot goes alone.
+  await client.query('SAVEPOINT group_media')
+  let groupMedia: LockedMediaInputs | undefined
+  try {
+    ;[groupMedia] = await lockMediaInputScopes(client, config, batchId, [scope])
+  } catch (error) {
+    if (!(error instanceof MediaInputUnavailableError)) {
+      throw error
+    }
+    await client.query('ROLLBACK TO SAVEPOINT group_media')
+    chosen.splice(1)
+    lotIds = [chosen[0].lotId]
+  }
   // Jobs after media, in the global lock order; the batch lock already orders every writer.
   await client.query(
     `SELECT 1 FROM public.processing_job WHERE id = ANY($1::uuid[]) AND state='unclaimed'
@@ -190,7 +202,7 @@ async function claimGroup(
       parentInputId: candidate.parentInputId,
     })
   }
-  if (members.length === 1) {
+  if (members.length === 1 || !groupMedia) {
     await claimOneLot(client, config, profileId, capture.snapshot, members[0])
   } else {
     await createLotGroupAttempt(
@@ -274,26 +286,32 @@ async function claimable(
  * capture lock: finished lots keep their output, the others are requeued once (`settleFailedGroup`).
  */
 async function settleFailedGroups(writerPool: Pool, config: ProcessingConfig) {
+  // A group of one, sealed by a claim, is a one-lot session on its own lineage: its input names
+  // its group. An archived batch's failed work waits until it is resumed.
   const failed = await writerPool.query<{ attempt_id: string; batch_id: string }>(
-    `SELECT DISTINCT a.id AS attempt_id, a.batch_id FROM public.processing_lot_group g
-     JOIN public.processing_attempt a ON a.id=g.attempt_id
+    `SELECT DISTINCT a.id AS attempt_id, a.batch_id FROM public.processing_attempt a
      JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.state='active'
+     JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=a.id
+     JOIN public.processing_input i ON i.id=m.input_id
      JOIN public.capture_batch b ON b.id=a.batch_id
-     WHERE a.state='failed' AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
+     WHERE a.state='failed' AND NOT b.archived AND j.stage IN ('research','images')
+       AND (EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)
+         OR convert_from(i.manifest_bytes,'UTF8')::jsonb ? 'group')
+       AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
      ORDER BY 1 LIMIT $4`,
     [config.actorId, config.targetId, config.targetContextId, PAIRS_PER_PASS],
   )
   for (const row of failed.rows) {
+    // One batch's failure is retried next pass; it never stops another's, or the claims.
     await transaction(writerPool, async (client) => {
       await prepareMediaTransaction(client)
       const capture = await lockCaptureForInputs(client, config, row.batch_id)
-      const group = await lotGroupOf(client, row.attempt_id)
-      if (group) {
-        await settleFailedGroup(client, config, group)
-        await appendEvent(client, capture.streamId, 'processing_changed', {
-          batch_id: row.batch_id,
-        })
-      }
+      await settleFailedGroup(client, config, row.attempt_id)
+      await appendEvent(client, capture.streamId, 'processing_changed', {
+        batch_id: row.batch_id,
+      })
+    }).catch(() => {
+      process.stderr.write(`${JSON.stringify({ event: 'failed_group_retrying' })}\n`)
     })
   }
 }

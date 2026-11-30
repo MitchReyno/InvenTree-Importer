@@ -11,6 +11,7 @@ import { decodeSessionInput } from '#/processing/session-input.ts'
 import {
   attemptMembers,
   endGroupMembership,
+  lotGroupOf,
   type LotGroup,
   type LotMember,
 } from '#/processing/lot-groups.ts'
@@ -183,8 +184,15 @@ export async function groupLive(client: PoolClient, attemptId: string) {
 export async function settleFailedGroup(
   client: PoolClient,
   config: ProcessingConfig,
-  group: LotGroup,
+  attemptId: string,
 ) {
+  // A group of one runs on its lot's own lineage, which tells no group.
+  const group: LotGroup = (await lotGroupOf(client, attemptId)) ?? {
+    attemptId,
+    lineageId: attemptId,
+    stage: 'research',
+    lotsPerSession: 1,
+  }
   for (const member of await attemptMembers(client, group.attemptId)) {
     const finished = await client.query(
       `SELECT 1 FROM public.processing_proposal p
@@ -334,4 +342,18 @@ async function lotOfJob(client: PoolClient, jobId: string) {
     [jobId],
   )
   return rows.rows[0]?.subject_id ?? jobId
+}
+
+/**
+ * Locks every lot job of a group's attempt, in id order, before the attempt: a tool call for one
+ * lot locks its job and then the attempt, so settling the group never holds the attempt while
+ * waiting for a lot's job.
+ */
+export async function lockGroupJobs(client: PoolClient, attemptId: string) {
+  await client.query(
+    `SELECT 1 FROM public.processing_job WHERE id IN (
+       SELECT job_id FROM public.processing_attempt_lot WHERE attempt_id=$1)
+     ORDER BY id FOR UPDATE`,
+    [attemptId],
+  )
 }

@@ -24,17 +24,23 @@ export async function supersedeJobAttempts(
   jobId: string,
   why: MembershipEnd = 'released',
 ) {
-  const held = await client.query<{ attempt_id: string }>(
-    `SELECT DISTINCT a.id AS attempt_id FROM public.processing_attempt a
+  // Live attempts holding the job, and any lot group still naming it as an active member, even
+  // one whose session finished: a finished group resumes for its other lots' input.
+  const held = await client.query<{ attempt_id: string; live: boolean }>(
+    `SELECT DISTINCT a.id AS attempt_id, a.state = ANY($2::text[]) AS live
+     FROM public.processing_attempt a
      LEFT JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=$1
-     WHERE (a.job_id=$1 OR m.state='active') AND a.state = ANY($2::text[])
+     WHERE (a.job_id=$1 AND a.state = ANY($2::text[]))
+        OR (m.state='active' AND (a.state = ANY($2::text[])
+          OR EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)))
      ORDER BY 1`,
     [jobId, [...LIVE_ATTEMPT_STATES]],
   )
   const whole: string[] = []
-  for (const { attempt_id: attemptId } of held.rows) {
+  for (const { attempt_id: attemptId, live } of held.rows) {
     const group = await lotGroupOf(client, attemptId)
-    if (group && (await endGroupMembership(client, group, jobId, why))) {
+    const peers = group ? await endGroupMembership(client, group, jobId, why) : false
+    if (peers || !live) {
       continue
     }
     whole.push(attemptId)

@@ -13,6 +13,7 @@ import {
   groupLive,
   groupOpenQuestions,
   groupPendingInbox,
+  lockGroupJobs,
   memberWork,
   nextGroupDelivery,
   type MemberWork,
@@ -274,6 +275,8 @@ async function setSessionState(
     'SELECT job_id FROM public.processing_attempt WHERE id=$1',
     [attemptId],
   )
+  // A lot group's jobs, all of which follow its attempt, are locked first, as tool calls lock them.
+  await lockGroupJobs(client, attemptId)
   const { job, attempt } = await lockProcessingAttempt(
     client,
     anchor.rows[0]?.job_id ?? jobId,
@@ -1416,6 +1419,7 @@ export async function runSessionTurn(
       await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [
         current.batchId,
       ])
+      await lockGroupJobs(client, attemptId)
       const locked = await lockProcessingAttempt(client, current.jobId, attemptId)
       // A worker that lost its lock may settle after a replacement recovered this turn and started
       // the next one; that turn's state, capability and slot are not this settlement's to change.
@@ -1461,8 +1465,16 @@ export async function runSessionTurn(
       await client.query('DELETE FROM public.agent_session_resume WHERE attempt_id=$1', [attemptId])
       if (next === 'finished' && live) {
         if (current.group) {
+          // Only the group's own lineage and lots it still holds: a lot that left took its
+          // pending items to its next session, which acknowledges them itself.
+          const held = new Set([
+            current.group.lineageId,
+            ...(await memberWork(client, attemptId)).map((member) => member.jobId),
+          ])
           for (const [lineageId, upTo] of groupDelivery.acknowledged()) {
-            await acknowledgeSessionInbox(client, lineageId, upTo)
+            if (held.has(lineageId)) {
+              await acknowledgeSessionInbox(client, lineageId, upTo)
+            }
           }
         } else if (accepted > 0n) {
           await acknowledgeSessionInbox(client, current.jobId, accepted)

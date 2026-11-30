@@ -123,6 +123,7 @@ export async function replaceSession(
           client,
           prior.current_attempt_id,
           sealedMatch(inputRow),
+          job.subject_id ?? undefined,
         )
         const match =
           effective && restart.identityRevision

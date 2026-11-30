@@ -1,3 +1,4 @@
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -146,6 +147,8 @@ async function readMatch(fixture: Fixture, batchId: string) {
 }
 
 async function stageJobs(fixture: Fixture, lotId: string) {
+  // Lots queued since wait unclaimed until the session worker's claim groups them.
+  await claimLotGroups(fixture.writer.pool, fixture.config)
   const rows = await fixture.db.pool.query<{
     stage: string
     attempt_id: string

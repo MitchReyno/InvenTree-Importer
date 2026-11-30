@@ -80,13 +80,15 @@ test('a claim groups a stage’s lots up to the sealed cap, one session and slot
   // The two oldest share one group; the third waits for the next claim, which takes it alone.
   const attempts = new Set(research.map((row) => row.attempt_id))
   assert.equal(attempts.size, 2)
-  const groups = await Promise.all(
-    [...attempts].map((attemptId) =>
-      transaction(fixture.db.pool, (client) => lotGroupOf(client, attemptId!)),
-    ),
-  )
-  assert.deepEqual(groups.map((group) => group?.lotsPerSession).sort(), [2, 2])
   const sizes = [...attempts].map((id) => research.filter((row) => row.attempt_id === id).length)
+  const pair = [...attempts].find(
+    (id) => research.filter((row) => row.attempt_id === id).length === 2,
+  )!
+  const group = await transaction(fixture.db.pool, (client) => lotGroupOf(client, pair!))
+  assert.equal(group?.lotsPerSession, 2)
+  // A claim that finds one lot runs it as a one-lot session on its own lineage.
+  const single = research.find((row) => row.attempt_id !== pair)!
+  assert.equal(single.lineage_id, null)
   assert.deepEqual(sizes.sort(), [1, 2])
   // Images takes all three in one group under its cap of 8.
   const images = await stageJobs(fixture, batchId, 'images')

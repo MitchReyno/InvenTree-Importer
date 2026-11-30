@@ -151,8 +151,7 @@ async function continuable(
   }
   const own = await client.query<{ own: number }>(
     `SELECT count(*)::int AS own FROM public.processing_proposal p
-     JOIN public.processing_attempt a ON a.id=p.attempt_id
-     WHERE p.id = ANY($1::uuid[]) AND a.job_id=$2`,
+     WHERE p.id = ANY($1::uuid[]) AND public.processing_proposal_job(p.id)=$2`,
     [added, job.jobId],
   )
   return own.rows[0]?.own === added.length
