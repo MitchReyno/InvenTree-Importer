@@ -483,6 +483,12 @@ export async function settleCancelledIdleSessions(pool: Pool, config: Processing
               eq(agentSessions.sessionState, 'queued'),
               eq(processingAttempts.state, 'superseded'),
             ),
+            // A lot group whose last lot left it is over, whatever its idle state.
+            and(
+              inArray(agentSessions.sessionState, IDLE),
+              eq(processingAttempts.state, 'superseded'),
+              sql`EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})`,
+            ),
           ),
         ),
       ),
@@ -1118,6 +1124,9 @@ export async function runSessionTurn(
       const claimedTurn = claimedRows[0].turnCount
       await recordSlotTurn(client, attemptId, claimedTurn)
       const capability = await issueSessionCapability(client, attemptId)
+      const runnableLineages = new Set(
+        group ? await deliveryLineages(client, group, row.turnCount > 0n) : [],
+      )
       await publish(client, row.batchId)
       return {
         ...row,
@@ -1128,6 +1137,17 @@ export async function runSessionTurn(
         stagePack,
         capability,
         group,
+        // The modes this turn starts owing a continuation for: spent only when it settles having
+        // run. A lot group spends only the debts of lots this turn can work on.
+        owedAtStart: group
+          ? await owedModes(
+              client,
+              attemptId,
+              (await memberWork(client, attemptId))
+                .filter((lot) => runnableLineages.has(lot.jobId))
+                .map((lot) => lot.lotId),
+            )
+          : await owedModes(client, attemptId),
         lots: group ? await memberWork(client, attemptId) : undefined,
         pending: group
           ? await groupPendingInbox(client, group)
@@ -1160,17 +1180,8 @@ export async function runSessionTurn(
   const current = claimed
   // The modes this turn starts owing a continuation for: spent only when it settles having run,
   // so a turn that never reached the provider leaves them owed.
-  const owedAtStart = await transaction(pool, async (client) => {
-    if (!current.group) {
-      return owedModes(client, attemptId)
-    }
-    // A lot group spends only the debts of lots this turn can work on.
-    const runnable = new Set(await deliveryLineages(client, current.group, true))
-    const lots = (current.lots ?? [])
-      .filter((lot) => runnable.has(lot.jobId))
-      .map((lot) => lot.lotId)
-    return owedModes(client, attemptId, lots)
-  })
+  // The modes this turn starts owing, read in the claim's own transaction.
+  const owedAtStart = current.owedAtStart
 
   // Read lazily, inside the turn's error handling, so a failure here still settles the claim.
   let delivered: bigint | undefined

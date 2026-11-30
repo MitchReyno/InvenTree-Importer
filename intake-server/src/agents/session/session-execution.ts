@@ -268,7 +268,7 @@ async function pendingGroups(pool: Pool, config: ProcessingConfig) {
            AND (x.session_lineage_id=g.lineage_id OR x.session_lineage_id IN (
              SELECT m.job_id FROM public.processing_attempt_lot m
              WHERE m.attempt_id=a.id AND m.state='active')))
-     ORDER BY s.queued_since LIMIT 500`,
+     ORDER BY s.queued_since`,
     [config.actorId, config.targetId, config.targetContextId],
   )
   const lineages: string[] = []

@@ -115,7 +115,7 @@ import {
   readSessionInbox,
   sessionInboxItem,
 } from './inbox.ts'
-import { deliveryLineages, groupPendingInbox } from '#/agents/session/group-turn.ts'
+import { deliveryLineages, groupPendingInbox, memberWork } from '#/agents/session/group-turn.ts'
 import { stepRefusal, subjectRefusal } from './question-checks.ts'
 import { resolveFigures, type ResolvedFigure } from './figures.ts'
 import {
@@ -3074,7 +3074,11 @@ export function sessionTools(context: SessionToolContext) {
           )
           if (principal.group) {
             // A lot group reads its own items and each lot it can work on, acknowledged by token.
-            const lots = new Map((principal.lots ?? []).map((lot) => [lot.jobId, lot.lotId]))
+            // Its lots are read again under the batch's share lock, which a release takes too,
+            // so a lot that just left is neither read nor acknowledged here.
+            const lots = new Map(
+              (await memberWork(client, principal.attemptId)).map((lot) => [lot.jobId, lot.lotId]),
+            )
             const grouped = await readGroupInbox(
               client,
               principal.group,

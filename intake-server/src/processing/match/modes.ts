@@ -285,8 +285,14 @@ async function sealedBinding(client: PoolClient, attemptId: string, jobId: strin
  */
 export async function continuationOwed(client: PoolClient, attemptId: string) {
   const rows = await client.query<{ owed: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM public.processing_attempt_mode
-       WHERE attempt_id=$1 AND applied AND NOT continued) AS owed`,
+    // A lot that has left a lot group took its debt with it: only lots the attempt still holds
+    // are owed a turn here.
+    `SELECT EXISTS (SELECT 1 FROM public.processing_attempt_mode pm
+       WHERE pm.attempt_id=$1 AND pm.applied AND NOT pm.continued
+         AND (NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=$1)
+           OR EXISTS (SELECT 1 FROM public.processing_attempt_lot m
+                      JOIN public.processing_job j ON j.id=m.job_id
+                      WHERE m.attempt_id=$1 AND m.state='active' AND j.subject_id=pm.lot_id))) AS owed`,
     [attemptId],
   )
   return rows.rows[0]?.owed === true
