@@ -10,9 +10,13 @@ import type {
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { lockCaptureForEdit } from '#/capture/repository.ts'
+import { transaction } from '#/db/database.ts'
+import { requestDriftedSearches } from '#/processing/match/commands.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
 import { manualFixture } from '../support/manual.ts'
@@ -72,6 +76,35 @@ async function edit(fixture: Fixture, batchId: string, change: Record<string, un
     change,
   })
   assert.equal(saved.status, 200, JSON.stringify(saved.value))
+}
+
+/** The Capture binding Match recorded for a lot, and whether Capture's now differs from it. */
+async function matchBinding(fixture: Fixture, lotId: string) {
+  const rows = await fixture.db.pool.query<{
+    binding: { part_subject_id: string | null; part_pk: string | null }
+    drifted: boolean
+  }>(
+    `SELECT binding, processing_match_binding(lot_id) IS DISTINCT FROM binding AS drifted
+     FROM processing_match WHERE lot_id=$1`,
+    [lotId],
+  )
+  return { ...rows.rows[0].binding, drifted: rows.rows[0].drifted }
+}
+
+/** What a lot's Match row and stage work are: confirming its own Part changes neither. */
+async function lotWork(fixture: Fixture, lotId: string) {
+  const match = await fixture.db.pool.query(
+    `SELECT search_generation::text, settled_generation::text, outcome_revision::text,
+       identity_revision::text, state, binding FROM processing_match WHERE lot_id=$1`,
+    [lotId],
+  )
+  const jobs = await fixture.db.pool.query(
+    `SELECT j.stage, j.state, j.current_attempt_id,
+       (SELECT count(*)::int FROM processing_attempt a WHERE a.job_id=j.id) AS attempts
+     FROM processing_job j WHERE j.subject_id=$1 ORDER BY j.stage`,
+    [lotId],
+  )
+  return { match: match.rows[0], jobs: jobs.rows }
 }
 
 /** Observations of a category and a manufacturer, as a Part spec needs. */
@@ -176,6 +209,10 @@ test('confirming a different MPN on a shared Part corrects each lot’s identity
     [reel.id, other.id].includes(lot.id),
   )
   assert.equal(new Set(shared.map((lot) => lot.part_subject_id)).size, 1)
+  // Another MPN than the one Match searched rebinds the lots to the new draft.
+  for (const lot of [reel, other]) {
+    assert.equal((await matchBinding(fixture, lot.id)).part_subject_id, shared[0].part_subject_id)
+  }
   const corrected = await matchOf(fixture, batchId)
   for (const lot of [reel, other]) {
     const now = revisionOf(corrected, lot.id)
@@ -283,6 +320,154 @@ test('confirming the merged identity’s own MPN records no correction', async (
   const after = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
   assert.equal(after.identity.kind, 'examine')
   assert.equal(after.identity_revision, before.identity_revision)
+})
+
+test('confirming a lot’s own proposed Part keeps its Match binding; another MPN, another Part or someone else’s draft rebinds', async (t) => {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    identify: true,
+    note: `${REEL}; ${UNKNOWN}`,
+  })
+  const { fixture, batchId } = batch
+  const reader = await fakeReader(t, fixture)
+  const lots = (await snapshot(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
+  const reel = lots.find((lot) => lot.label.includes('tk-1n4148'))!
+  const other = lots.find((lot) => lot.id !== reel.id)!
+  const researchAttempt = async () => {
+    const rows = await fixture.db.pool.query<{ attempt_id: string }>(
+      "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
+      [reel.id],
+    )
+    return rows.rows[0].attempt_id
+  }
+  // Research identifies the reel; once its keys clear, it researches the reel in full.
+  await runSessionTurn(batch.deps, await researchAttempt(), new AbortController().signal)
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  await settleMatch(fixture, reader)
+  await wakePendingSessions(fixture.runner.pool, fixture.config, {
+    getWorkflow: async () => ({ status: 'SUCCESS' }),
+    enqueue: async () => undefined,
+  } as never)
+  assert.notEqual(
+    await runSessionTurn(batch.deps, await researchAttempt(), new AbortController().signal),
+    'failed',
+  )
+  await settleMatch(fixture, reader)
+  const published = await fixture.db.pool.query<{ proposal_id: string }>(
+    'SELECT proposal_id FROM processing_proposal_match WHERE lot_id=$1',
+    [reel.id],
+  )
+  assert.ok(published.rows.length > 0, 'Research published under the reel’s binding')
+  const proposalIds = published.rows.map((row) => row.proposal_id)
+  const stale = async () => {
+    const facts = await transaction(fixture.db.pool, (client) =>
+      proposalCurrentnessFacts(client, batchId, proposalIds),
+    )
+    return proposalIds.map((id) => facts.get(id)?.stale ?? null)
+  }
+  assert.deepEqual(
+    await stale(),
+    proposalIds.map(() => null),
+  )
+
+  // The operator confirms the reel's proposed Part with the identifiers Match searched.
+  const refs = await observeCompany(fixture, batchId)
+  const before = await lotWork(fixture, reel.id)
+  await edit(fixture, batchId, {
+    kind: 'start_part',
+    label: '1N4148W-7-F diode',
+    lot_ids: [reel.id],
+    spec: {
+      name: '1N4148W-7-F diode',
+      category: refs.category,
+      parameters: [],
+      manufacturer: { company: refs.company, mpn: '1N4148W-7-F' },
+      supplier: null,
+      tags: [],
+    },
+  })
+  const draft = (await snapshot(fixture, batchId)).lots.find((lot) => lot.id === reel.id)!
+    .part_subject_id!
+  assert.ok(draft)
+  // The binding counts as the same: nothing is searched or requeued, and Research's work stays
+  // current.
+  assert.equal((await matchBinding(fixture, reel.id)).drifted, false)
+  assert.deepEqual(await requestDriftedSearches(fixture.api.pool, fixture.config), [])
+  assert.deepEqual(await lotWork(fixture, reel.id), before)
+  assert.deepEqual(
+    await stale(),
+    proposalIds.map(() => null),
+  )
+  assert.notEqual(
+    (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!.state,
+    'searching',
+  )
+
+  // Another lot moved onto that draft has changed what it is bound to, and is searched again.
+  assert.equal((await matchBinding(fixture, other.id)).drifted, false)
+  await edit(fixture, batchId, { kind: 'lot', id: other.id, part_subject_id: draft })
+  assert.equal((await matchBinding(fixture, other.id)).drifted, true)
+  assert.deepEqual(await requestDriftedSearches(fixture.api.pool, fixture.config), [other.id])
+  await settleMatch(fixture, reader)
+  assert.equal((await matchBinding(fixture, other.id)).part_subject_id, draft)
+  // The reel's own binding still holds.
+  assert.equal((await matchBinding(fixture, reel.id)).drifted, false)
+  assert.equal((await lotWork(fixture, reel.id)).match.search_generation, before.match.search_generation)
+
+  // Changing the draft's MPN changes its identifiers: the reel is rebound and searched again.
+  const spec = (mpn: string) => ({
+    name: '1N4148W-7-F diode',
+    category: refs.category,
+    parameters: [],
+    manufacturer: { company: refs.company, mpn },
+    supplier: null,
+    tags: [],
+  })
+  await edit(fixture, batchId, {
+    kind: 'part',
+    id: draft,
+    choice: { mode: 'create', spec: spec('1N4148WS-7-F') },
+  })
+  const changed = await lotWork(fixture, reel.id)
+  assert.equal(
+    BigInt(changed.match.search_generation) > BigInt(before.match.search_generation),
+    true,
+  )
+  assert.equal((await matchBinding(fixture, reel.id)).part_subject_id, draft)
+  assert.ok((await stale()).every((reason) => reason !== null))
+  await settleMatch(fixture, reader)
+
+  // Choosing an existing Part for it is another Part: rebound and searched again.
+  const part = randomUUID()
+  await fixture.db.pool.query(
+    `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label,observed_at)
+     VALUES ($1,$2,$3,$4,'part','3104','1N4148WS-7-F',now())`,
+    [part, batchId, fixture.config.targetId, fixture.config.targetContextId],
+  )
+  const settled = await lotWork(fixture, reel.id)
+  await edit(fixture, batchId, {
+    kind: 'part',
+    id: draft,
+    choice: {
+      mode: 'set',
+      value: {
+        observation_id: part,
+        target_context_id: fixture.config.targetContextId,
+        model: 'part',
+        pk: '3104',
+      },
+    },
+  })
+  assert.equal((await matchBinding(fixture, reel.id)).drifted, true)
+  assert.equal(
+    (await requestDriftedSearches(fixture.api.pool, fixture.config)).includes(reel.id),
+    true,
+  )
+  assert.equal(
+    BigInt((await lotWork(fixture, reel.id)).match.search_generation) >
+      BigInt(settled.match.search_generation),
+    true,
+  )
 })
 
 test('a proposed location absent from Capture is retained through a scoped read, and refused after a context change', async () => {
