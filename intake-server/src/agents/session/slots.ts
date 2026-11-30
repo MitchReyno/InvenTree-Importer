@@ -244,7 +244,19 @@ async function attemptStillRunning(client: PoolClient, attemptId: string) {
       .where(eq(processingAttempts.id, attemptId))
       .for('share'),
   )
-  return locked[0]?.state === 'running' && jobs[0]?.currentAttemptId === attemptId
+  // A lot group runs while any lot still names it, whichever lot anchors it.
+  const current =
+    jobs[0]?.currentAttemptId === attemptId ||
+    ((
+      await client.query(
+        `SELECT 1 FROM public.processing_attempt_lot m
+         JOIN public.processing_lot_group g ON g.attempt_id=m.attempt_id
+         JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=m.attempt_id
+         WHERE m.attempt_id=$1 AND m.state='active' LIMIT 1`,
+        [attemptId],
+      )
+    ).rowCount ?? 0) > 0
+  return locked[0]?.state === 'running' && current
 }
 
 /**

@@ -136,3 +136,22 @@ CREATE FUNCTION processing_proposal_job(proposal uuid) RETURNS uuid LANGUAGE sql
     (SELECT a.job_id FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id WHERE p.id=proposal))
 $$;
+
+-- A saved instruction may be relayed to a lot group's own lineage too: bind it by the lineage's
+-- batch rather than a job's.
+CREATE OR REPLACE FUNCTION require_session_instruction_binding() RETURNS trigger LANGUAGE plpgsql
+  SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  IF NEW.kind='instruction' AND NOT EXISTS (
+    SELECT 1 FROM public.capture_instruction i
+      JOIN public.agent_session_lineage l ON l.batch_id=i.batch_id
+    WHERE l.id=NEW.session_lineage_id
+      AND i.id::text=NEW.payload->>'instruction_id'
+      AND i.text=NEW.payload->>'text'
+      AND i.group_id::text IS NOT DISTINCT FROM NEW.payload->>'group_id'
+  ) THEN
+    RAISE EXCEPTION 'session_instruction_binding_invalid' USING ERRCODE='23503';
+  END IF;
+  RETURN NEW;
+END;
+$$;

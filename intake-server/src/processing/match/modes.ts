@@ -293,11 +293,17 @@ export async function continuationOwed(client: PoolClient, attemptId: string) {
 }
 
 /** The `match` items of the modes an attempt applied and still owes a turn in. */
-export async function owedModes(client: PoolClient, attemptId: string) {
+export async function owedModes(
+  client: PoolClient,
+  attemptId: string,
+  /** For a lot group, only the lots this turn can work on; a held lot keeps its debt. */
+  lotIds?: readonly string[],
+) {
   const rows = await client.query<{ inbox_item_id: string }>(
     `SELECT inbox_item_id FROM public.processing_attempt_mode
-     WHERE attempt_id=$1 AND applied AND NOT continued`,
-    [attemptId],
+     WHERE attempt_id=$1 AND applied AND NOT continued
+       AND ($2::uuid[] IS NULL OR lot_id = ANY($2::uuid[]))`,
+    [attemptId, lotIds ? [...lotIds] : null],
   )
   return rows.rows.map((row) => row.inbox_item_id)
 }

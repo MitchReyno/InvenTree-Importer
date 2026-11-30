@@ -1160,7 +1160,17 @@ export async function runSessionTurn(
   const current = claimed
   // The modes this turn starts owing a continuation for: spent only when it settles having run,
   // so a turn that never reached the provider leaves them owed.
-  const owedAtStart = await transaction(pool, (client) => owedModes(client, attemptId))
+  const owedAtStart = await transaction(pool, async (client) => {
+    if (!current.group) {
+      return owedModes(client, attemptId)
+    }
+    // A lot group spends only the debts of lots this turn can work on.
+    const runnable = new Set(await deliveryLineages(client, current.group, true))
+    const lots = (current.lots ?? [])
+      .filter((lot) => runnable.has(lot.jobId))
+      .map((lot) => lot.lotId)
+    return owedModes(client, attemptId, lots)
+  })
 
   // Read lazily, inside the turn's error handling, so a failure here still settles the claim.
   let delivered: bigint | undefined

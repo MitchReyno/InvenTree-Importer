@@ -169,11 +169,14 @@ export async function instructNewSession(
  * aren't given a retired group's instructions. `lineage` is an SQL expression for its id.
  */
 function stageLineageSql(lineage: string) {
-  return `EXISTS (SELECT 1 FROM public.processing_job sj
+  // A lot group's lineage, and a lot job waiting unclaimed for one, are `/7` only.
+  return `(EXISTS (SELECT 1 FROM public.processing_lot_group sg WHERE sg.lineage_id=${lineage})
+    OR EXISTS (SELECT 1 FROM public.processing_job uj WHERE uj.id=${lineage} AND uj.state='unclaimed')
+    OR EXISTS (SELECT 1 FROM public.processing_job sj
     JOIN public.processing_attempt sa ON sa.id=sj.current_attempt_id
     JOIN public.processing_input si ON si.id=sa.input_id
     WHERE sj.id=${lineage}
-      AND convert_from(si.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7')`
+      AND convert_from(si.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'))`
 }
 
 /** SQL that holds when a group's latest history row retires it. `group` is an SQL expression. */
@@ -243,7 +246,7 @@ export async function withdrawGroupInstructions(
   await client.query(
     `INSERT INTO public.agent_session_inbox_withdrawal(item_id)
      SELECT i.id FROM public.agent_session_inbox i
-     JOIN public.processing_job j ON j.id=i.session_lineage_id AND j.batch_id=$1
+     JOIN public.agent_session_lineage j ON j.id=i.session_lineage_id AND j.batch_id=$1
      LEFT JOIN public.agent_session_cursor c ON c.session_lineage_id=i.session_lineage_id
      WHERE i.kind='instruction' AND i.payload->>'group_id'=$2::text
        AND i.seq > coalesce(c.acked_seq,0)

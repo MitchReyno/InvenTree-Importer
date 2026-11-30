@@ -415,8 +415,14 @@ async function syntheticGroupTurn(
   await call('status', {
     text: turn.resume ? 'Reading new inbox items' : `${briefs.length} lots: ${briefs[0]}`,
   })
-  const read = await call('read_inbox', { after_seq: '0' })
-  const items = read.items ?? []
+  // Every page the group has pending, each read acknowledging the one before, all handled below.
+  const items: NonNullable<SyntheticResult['items']> = []
+  let read = await call('read_inbox', { after_seq: '0' })
+  items.push(...(read.items ?? []))
+  while ((read.items?.length ?? 0) >= 20 && read.read_token) {
+    read = await call('read_inbox', { after_seq: '0', read_token: read.read_token })
+    items.push(...(read.items ?? []))
+  }
   let token = read.read_token
   // A `match` item's mode applies once acknowledged, so the session reads past it first.
   const modes = new Map<string, string>()
@@ -428,10 +434,12 @@ async function syntheticGroupTurn(
   }
   if (modes.size && token) {
     const again = await call('read_inbox', { after_seq: '0', read_token: token })
+    items.push(...(again.items ?? []))
     token = again.read_token
   }
   for (const lot of lots) {
-    const own = items.filter((item) => !item.lot_id || item.lot_id === lot.lotId)
+    // A lot relies only on its own items; the group's (a lot leaving, a hold) are no lot's.
+    const own = items.filter((item) => item.lot_id === lot.lotId)
     await lotWork(turn, lot.manifest, own, call, modes.get(lot.lotId))
   }
   for (const item of items.filter((entry) => entry.kind === 'chat')) {

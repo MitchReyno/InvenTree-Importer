@@ -32,7 +32,7 @@ import type { LotGroupStage } from './lot-groups.ts'
 import { settleFailedGroup } from '#/agents/session/group-turn.ts'
 
 /** How many (batch, stage) pairs one pass claims for, and groups per pair. */
-const PAIRS_PER_PASS = 20
+const PAIRS_PER_PASS = 500
 const GROUPS_PER_PAIR = 10
 
 interface Candidate {
@@ -63,6 +63,8 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
     return 0
   }
   await settleFailedGroups(writerPool, config)
+  // Every pair the actor has waiting, bounded well above a real queue, so pairs Match holds can't
+  // keep a ready pair behind them out of the pass.
   const pairs = await writerPool.query<{ batch_id: string; stage: LotGroupStage }>(
     `SELECT j.batch_id, j.stage FROM public.processing_job j
      JOIN public.capture_batch b ON b.id=j.batch_id
@@ -75,9 +77,13 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
   let created = 0
   for (const pair of pairs.rows) {
     for (let round = 0; round < GROUPS_PER_PAIR; round += 1) {
+      // One pair that fails is retried next pass; it never stops the others.
       const claimed = await transaction(writerPool, (client) =>
         claimGroup(client, config, profileId, pair.batch_id, pair.stage),
-      )
+      ).catch(() => {
+        process.stderr.write(`${JSON.stringify({ event: 'lot_claim_retrying' })}\n`)
+        return false
+      })
       if (!claimed) {
         break
       }
@@ -100,6 +106,15 @@ async function claimGroup(
   stage: LotGroupStage,
 ) {
   await prepareMediaTransaction(client)
+  // One claimer per batch and stage at a time; another pass finding it taken leaves it to that
+  // one rather than queueing behind its sealing.
+  const free = await client.query<{ free: boolean }>(
+    `SELECT pg_try_advisory_xact_lock(hashtextextended('bench-lot-claim/1:' || $1 || ':' || $2, 0)) AS free`,
+    [batchId, stage],
+  )
+  if (!free.rows[0]?.free) {
+    return false
+  }
   const capture = await lockCaptureForInputs(client, config, batchId)
   if (capture.snapshot.archived) {
     return false

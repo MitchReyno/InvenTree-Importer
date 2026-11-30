@@ -1505,7 +1505,22 @@ export async function deliveredSourcePredicate(
 
   // A version from an evidence notice is outside the manifest: fetching it delivered it, and a
   // citation must still name its own evidence and digest.
-  const noticed = [...fetched].filter((id) => !manifestVersions.has(id))
+  // In a lot group the attempt's views are shared, so a lot may cite only a version its own
+  // evidence notices gave it.
+  const lotNoticed = principal.group
+    ? new Set(
+        (
+          await client.query<{ version_id: string }>(
+            `SELECT payload->>'version_id' AS version_id FROM public.agent_session_inbox
+             WHERE session_lineage_id=$1 AND kind='evidence'`,
+            [principal.lineageId],
+          )
+        ).rows.map((row) => row.version_id),
+      )
+    : undefined
+  const noticed = [...fetched].filter(
+    (id) => !manifestVersions.has(id) && (!lotNoticed || lotNoticed.has(id)),
+  )
   const actual = new Map(
     noticed.length
       ? (

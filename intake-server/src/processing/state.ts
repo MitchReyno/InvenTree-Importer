@@ -136,7 +136,15 @@ export async function transitionAttempt(
       .where(eq(processingAttempts.id, attempt.id)),
   )
 
-  if (job.current_attempt_id === attempt.id) {
+  // A lot that left a group (cancelled, say) keeps its pointer to the group's attempt, but no
+  // longer follows it.
+  const left = await client.query(
+    `SELECT 1 FROM public.processing_attempt_lot m
+     JOIN public.processing_lot_group g ON g.attempt_id=m.attempt_id
+     WHERE m.attempt_id=$1 AND m.job_id=$2 AND m.state<>'active'`,
+    [attempt.id, job.id],
+  )
+  if (job.current_attempt_id === attempt.id && !left.rowCount) {
     await executeDatabaseQuery(
       queryDatabase(client)
         .update(processingJobs)

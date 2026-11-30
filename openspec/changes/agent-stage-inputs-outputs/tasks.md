@@ -286,6 +286,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - [ ] 11.2 GREEN: implement admission, the default profile change, `/7` activation, pairing, the web-policy gates and the cutover.
 - [ ] 11.3 Run live with Mitch's go-ahead, and attach the evidence to the PR.
 - [ ] 11.4 The shared-VM send path re-checks Match holds at the real send point, serialised against Match changes.
+- [ ] 11.5 The VM relay reports each item the provider accepted, per lot, so a lot group's turn on the VM acknowledges each lineage through its accepted prefix (deferred from PR-I1's review round 2).
 
 ## 8. The brief on the session page
 
