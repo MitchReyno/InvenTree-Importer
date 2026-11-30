@@ -674,6 +674,44 @@ test(
 )
 
 test(
+  "a re-read row of another model never counts as the Part's empty field; no PATCH is sent",
+  { timeout: 120000 },
+  async () => {
+    const stage = await stageEffectsFixture()
+    try {
+      await existingPart(stage)
+      await stage.fixture.fake.seedMatch({
+        parameters: [{ pk: 5501, model_type: 'part', model_id: 144, template: 202, data: '' }],
+      })
+      const fill = {
+        kind: 'parameter' as const,
+        partSubjectId: stage.capture.partId,
+        part: '144',
+        template: '202',
+        value: '1%',
+        expected: { row: '5501', data: '' as const },
+      }
+      const { runId } = await stage.reserve({ gapsFills: [fill] })
+      // The list names the row's model as a company's, with the Part's id.
+      await stage.fixture.fake.fault('list_wrong_model')
+      await stage.apply(runId).catch(() => undefined)
+      await stage.fixture.fake.fault('none')
+      assert.equal((await stage.requests('PATCH')).length, 0)
+      assert.deepEqual(
+        (await stage.requests()).filter((r) => r.method !== 'GET'),
+        [],
+      )
+      const state = (await stage.states(runId)).find(
+        (item) => item.operationKey === gapsFillKey(fill),
+      )!
+      assert.deepEqual([state.certainty, state.conflict ?? null], ['none', null])
+    } finally {
+      await stage.dispose()
+    }
+  },
+)
+
+test(
   'a datasheet upload interrupted after its PK is retained settles through attachment verification',
   { timeout: 120000 },
   async () => {

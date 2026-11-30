@@ -627,7 +627,8 @@ async function matchRows(
     return rows.map((row) => ({
       pk: Number(row.pk),
       template: Number(row.template),
-      model_type: row.model_type,
+      // InvenTree's parameter serializer names the model by its content type.
+      model_type: row.model_type === 'part' ? 'part.part' : row.model_type,
       model_id: Number(row.model_id),
       data: row.data,
     }))
@@ -709,7 +710,12 @@ async function matchList(pool: Pool, path: string, query: URLSearchParams, fault
     rows = []
   }
   rows = [...rows, ...(await createdListRows(pool, path, query))]
-  const results = await matchRows(pool, path, query, rows)
+  const listed = await matchRows(pool, path, query, rows)
+  // `list_wrong_model` answers Part-scoped rows as if they belonged to a company.
+  const results =
+    fault === 'list_wrong_model' && Array.isArray(listed)
+      ? listed.map((row) => ({ ...row, model_type: 'company.company' }))
+      : listed
   const limit = query.get('limit')
   // Without a limit InvenTree returns a bare array of every row.
   if (limit === null) {

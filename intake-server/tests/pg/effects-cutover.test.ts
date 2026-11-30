@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import { CutoverBlockedError, requireCutoverWriter } from '#/execution/cutover.ts'
+import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
 import { transaction } from '#/db/database.ts'
 import { loadRun } from '#/execution/authority.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
@@ -628,6 +629,113 @@ test(
           .verification,
         'matches',
       )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'the switch refuses while the earlier claim location is unknown, until the trusted bind names the earlier gate; then it waits for the claim',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const stageRoot = await stageGate(fixture, cutover)
+      await cutover.fence()
+      // As an earlier binary leaves it: a host claim held, no claim location registered.
+      const claim = await new ExternalGate(fixture.gateRoot).claim()
+      try {
+        assert.deepEqual(
+          await blockers(
+            switchManualEffectsDeployment(fixture.db.pool, { cutoverId: cutover.cutoverId }),
+          ),
+          ['claim_location_unbound'],
+        )
+        await assert.rejects(
+          bindEarlierClaimLocation(fixture.db.pool, {
+            cutoverId: cutover.cutoverId,
+            gateRoot: stageRoot,
+          }),
+          /earlier_gate_activation_mismatch/,
+          "a gate without the earlier deployment's own activation is not its claim location",
+        )
+        await bindEarlierClaimLocation(fixture.db.pool, {
+          cutoverId: cutover.cutoverId,
+          gateRoot: fixture.gateRoot,
+        })
+        assert.deepEqual(
+          await blockers(
+            switchManualEffectsDeployment(fixture.db.pool, { cutoverId: cutover.cutoverId }),
+          ),
+          ['writer_claim_held'],
+        )
+      } finally {
+        await claim.releaseAfterReap()
+      }
+      assert.deepEqual(
+        (await switchManualEffectsDeployment(fixture.db.pool, { cutoverId: cutover.cutoverId }))
+          .retiredRunIds,
+        [],
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'an owned deployment writes only to the canonical 127.0.0.1 origin; another spelling of the same fake is refused',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const earlier = (
+        await fixture.db.pool.query('SELECT * FROM executor_deployment WHERE id=$1', [
+          fixture.runnerConfig.deploymentId,
+        ])
+      ).rows[0]
+      const port = new URL(earlier.origin).port
+      const ids = { target: randomUUID(), context: randomUUID() }
+      await transaction(fixture.db.pool, async (client) => {
+        await client.query('INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)', [
+          ids.target,
+          ids.context,
+          'owned-disposable',
+        ])
+        await client.query('INSERT INTO target_context VALUES ($1,$2,1,$3)', [
+          ids.context,
+          ids.target,
+          Buffer.alloc(32),
+        ])
+      })
+      for (const origin of [`http://[::1]:${port}`, `http://localhost:${port}`]) {
+        await assert.rejects(
+          fixture.db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
+            randomUUID(),
+            randomUUID(),
+            ids.target,
+            ids.context,
+            origin,
+            'other',
+            STAGE_EFFECTS_BUILD,
+            STAGE_EFFECTS_CAPABILITY,
+          ]),
+          /deployment_origin_not_canonical/,
+          origin,
+        )
+      }
+      const before = (await fixture.fake.records()).length
+      const ipv6 = inventoryTransport({
+        ...fixture.runnerConfig.profile,
+        origin: `http://[::1]:${port}`,
+      })
+      await assert.rejects(
+        ipv6.sendStock(fixture.runnerConfig.profile, '{}'),
+        /mutation_target_refused/,
+      )
+      assert.equal((await fixture.fake.records()).length, before, 'nothing reached the fake')
     } finally {
       await fixture.dispose()
     }

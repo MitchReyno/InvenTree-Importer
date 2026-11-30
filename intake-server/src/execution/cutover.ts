@@ -35,6 +35,7 @@ export type CutoverBlockerReason =
   | 'write_recovery_offered'
   | 'recovery_required'
   | 'writer_claim_held'
+  | 'claim_location_unbound'
 
 export interface CutoverBlocker {
   runId: string | null
@@ -52,7 +53,7 @@ export class CutoverBlockedError extends Error {
 /** Run ids of the target whose dispatch is queued or running, read by the dispatch owner. */
 export type ActiveDispatches = (client: PoolClient, targetId: string) => Promise<string[]>
 
-async function lockTarget(client: PoolClient, targetId: string) {
+export async function lockTarget(client: PoolClient, targetId: string) {
   const locked = await executeDatabaseQuery(
     queryDatabase(client)
       .select({ id: targets.id, currentContextId: targets.currentContextId })
@@ -189,7 +190,7 @@ async function writerClaimHeld(claimRoot: string) {
   }
 }
 
-async function boundClaimRoot(client: Pick<Pool, 'query'>, targetId: string) {
+export async function boundClaimRoot(client: Pick<Pool, 'query'>, targetId: string) {
   const bound = await client.query<{ claim_root: string }>(
     'SELECT claim_root FROM executor_target_claim WHERE target_id=$1',
     [targetId],
@@ -264,6 +265,21 @@ async function earlierRunFinding(client: PoolClient, runId: string): Promise<Run
   return unknownPkCounts.some((count) => count === 0) ? 'retire' : null
 }
 
+/** The target's deployment of another build than the cutover's, if it has one. */
+export async function earlierDeployment(client: PoolClient, targetId: string, build: string) {
+  const rows = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(executorDeployments)
+      .where(and(eq(executorDeployments.targetId, targetId), ne(executorDeployments.build, build))),
+  )
+  return rows[0] ?? null
+}
+
+async function earlierDeploymentExists(client: PoolClient, targetId: string, build: string) {
+  return (await earlierDeployment(client, targetId, build)) !== null
+}
+
 async function earlierRunIds(client: PoolClient, targetId: string, build: string) {
   const retired = queryDatabase(client).select({ runId: runRetirements.runId }).from(runRetirements)
   const rows = await executeDatabaseQuery(
@@ -326,10 +342,13 @@ export async function switchEffectsDeployment(
         blockers.push({ runId, reason: finding })
       }
     }
-    // Checked last, under the lock: no new earlier dispatch can be created while it is held. A
-    // target no writer has passed the gate for has no claim directory yet; its earlier build is
-    // fenced from the moment the switch commits.
+    // Checked last, under the lock: no new earlier dispatch can be created while it is held. An
+    // earlier writer started by a binary that predates the claim location registers none, so an
+    // unknown location fails closed until the trusted bind names the earlier deployment's gate.
     const claimRoot = await boundClaimRoot(client, cutover.targetId)
+    if (!claimRoot && (await earlierDeploymentExists(client, cutover.targetId, cutover.build))) {
+      blockers.push({ runId: null, reason: 'claim_location_unbound' })
+    }
     if (claimRoot && (await writerClaimHeld(claimRoot))) {
       blockers.push({ runId: null, reason: 'writer_claim_held' })
     }

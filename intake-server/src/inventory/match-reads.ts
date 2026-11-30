@@ -56,6 +56,7 @@ export interface MatchParameter {
   pk: string
   template: string
   data: string
+  model_type: string
   model_id: string
 }
 
@@ -64,6 +65,7 @@ export interface MatchAttachment {
   attachment: string | null
   link: string | null
   comment: string | null
+  model_type: string
   model_id: string
 }
 
@@ -115,6 +117,10 @@ export interface MatchReader {
   part(pk: string): Promise<MatchRecordResult<MatchPart>>
   stock(pk: string): Promise<MatchRecordResult<MatchStock>>
 }
+
+/** The pinned API names a Part's parameter model by content type and its attachment model plainly. */
+export const PART_PARAMETER_MODEL = 'part.part'
+const PART_ATTACHMENT_MODEL = 'part'
 
 const PAGE_BODY_MAX_BYTES = 512 * 1024
 const DETAIL_BODY_MAX_BYTES = 64 * 1024
@@ -294,6 +300,7 @@ function projectParameter(value: unknown): MatchParameter {
     pk: pk(row.pk),
     template: pk(row.template),
     data: text(row.data),
+    model_type: text(row.model_type),
     model_id: pk(row.model_id),
   }
 }
@@ -305,6 +312,7 @@ function projectAttachment(value: unknown): MatchAttachment {
     attachment: nullableText(row.attachment),
     link: nullableText(row.link),
     comment: nullableText(row.comment),
+    model_type: text(row.model_type),
     model_id: pk(row.model_id),
   }
 }
@@ -342,8 +350,13 @@ const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKi
  * same id, or a variant's stock, must never pass as the requested Part's.
  */
 function rowMatchesOperation(operation: MatchListOperation, row: unknown) {
-  if (operation.kind === 'list_part_parameters' || operation.kind === 'list_part_attachments') {
-    return (row as MatchParameter | MatchAttachment).model_id === operation.part
+  if (operation.kind === 'list_part_parameters') {
+    const parameter = row as MatchParameter
+    return parameter.model_type === PART_PARAMETER_MODEL && parameter.model_id === operation.part
+  }
+  if (operation.kind === 'list_part_attachments') {
+    const attachment = row as MatchAttachment
+    return attachment.model_type === PART_ATTACHMENT_MODEL && attachment.model_id === operation.part
   }
   if (operation.kind === 'list_stock' && operation.part !== undefined) {
     return (row as MatchStock).part === operation.part

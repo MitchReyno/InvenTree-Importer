@@ -13,6 +13,7 @@ import { partAttachmentMultipart } from '#/execution/attachments/part-attachment
 import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
 import {
   decodeMatchListPage,
+  PART_PARAMETER_MODEL,
   type MatchAttachment,
   type MatchParameter,
 } from '#/inventory/match-reads.ts'
@@ -47,8 +48,6 @@ type StageEffect =
 
 /** The largest retained original, which is the most a Part image download can need. */
 const PART_IMAGE_DOWNLOAD_BYTES = MEDIA_SOURCE_MAX_BYTES
-
-const PART_PARAMETER_MODEL = 'part.part'
 
 type Precondition =
   | { state: 'empty' }

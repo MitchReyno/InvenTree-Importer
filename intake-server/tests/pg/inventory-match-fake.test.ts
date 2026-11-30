@@ -146,7 +146,7 @@ test('Part-scoped reads return only the Part rows, not another model with the sa
   assert.deepEqual(parameters, {
     kind: 'found',
     count: 1,
-    rows: [{ pk: '3001', template: '201', data: '10k', model_id: '12' }],
+    rows: [{ pk: '3001', template: '201', data: '10k', model_type: 'part.part', model_id: '12' }],
   })
   const attachments = await reader.list({
     kind: 'list_part_attachments',
@@ -163,6 +163,7 @@ test('Part-scoped reads return only the Part rows, not another model with the sa
         attachment: null,
         link: 'https://example.test/r.pdf',
         comment: '',
+        model_type: 'part',
         model_id: '12',
       },
     ],
