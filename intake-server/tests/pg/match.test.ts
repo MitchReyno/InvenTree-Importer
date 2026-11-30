@@ -155,7 +155,8 @@ async function stageJobs(fixture: Fixture, lotId: string) {
   }>(
     `SELECT j.stage,a.id AS attempt_id,a.state AS attempt_state,i.manifest_bytes,i.manifest_digest
      FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
-     JOIN processing_input i ON i.id=a.input_id
+     JOIN processing_attempt_lot ml ON ml.attempt_id=a.id AND ml.job_id=j.id
+     JOIN processing_input i ON i.id=ml.input_id
      WHERE j.subject_id=$1 AND j.stage IN ('research','images') ORDER BY j.stage`,
     [lotId],
   )
@@ -1357,7 +1358,8 @@ test('a stage sealed under an earlier outcome, as when New Part could not queue,
     await fixture.db.pool.query<{ pin: string }>(
       `SELECT unnest(ARRAY(SELECT jsonb_array_elements_text(convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids'))) AS pin
        FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
-       JOIN processing_input i ON i.id=a.input_id WHERE j.subject_id=$1 AND j.stage='images'`,
+       JOIN processing_attempt_lot ml ON ml.attempt_id=a.id AND ml.job_id=j.id
+       JOIN processing_input i ON i.id=ml.input_id WHERE j.subject_id=$1 AND j.stage='images'`,
       [crystal.id],
     )
   ).rows.map((row) => row.pin)

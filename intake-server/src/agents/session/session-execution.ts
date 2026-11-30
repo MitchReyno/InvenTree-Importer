@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, not, notExists, notInArray, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, notExists, notInArray, sql } from 'drizzle-orm'
 import { deliverableInboxItem } from '#/agents/tools/inbox.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
 import type { Pool } from 'pg'
@@ -12,6 +12,8 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { matchHolds } from '#/processing/match/held.ts'
+import { lotGroupOf } from '#/processing/lot-groups.ts'
+import { groupPendingInbox } from './group-turn.ts'
 import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
 import {
   agentBatchPauses,
@@ -127,7 +129,8 @@ export async function wakePendingSessions(
           scope,
           eq(captureBatches.archived, false),
           notPaused,
-          // Only a lineage's latest session can be resumed.
+          // Only a lineage's latest session can be resumed; a lot group's below.
+          sql`NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})`,
           sql`${processingAttempts.number} = (SELECT max(latest.number) FROM ${processingAttempts} latest WHERE latest.job_id = ${processingAttempts.jobId})`,
           inArray(agentSessions.sessionState, ['waiting_input', 'finished', 'interrupted']),
           gt(
@@ -149,8 +152,10 @@ export async function wakePendingSessions(
      JOIN public.processing_attempt a ON a.id=m.attempt_id
      JOIN public.command c ON c.id=a.command_id
      JOIN public.capture_batch b ON b.id=a.batch_id
-     JOIN public.processing_job j ON j.id=a.job_id AND j.current_attempt_id=a.id
-     WHERE m.applied AND NOT m.continued
+     WHERE EXISTS (SELECT 1 FROM public.processing_attempt_lot l
+                   JOIN public.processing_job j ON j.id=l.job_id AND j.current_attempt_id=a.id
+                   WHERE l.attempt_id=a.id AND l.state='active')
+       AND m.applied AND NOT m.continued
        AND a.state NOT IN ('superseded','cancelled','failed')
        AND c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND NOT b.archived
        AND s.session_state IN ('waiting_input','finished','interrupted')
@@ -161,6 +166,7 @@ export async function wakePendingSessions(
   const lineages = new Set([
     ...waiting.flatMap(({ lineageId }) => (lineageId ? [lineageId] : [])),
     ...owed.rows.map((row) => row.lineage_id),
+    ...(await pendingGroups(pool, config)),
   ])
   await settleCancelledIdleSessions(pool, config)
   for (const lineageId of [...lineages].sort()) {
@@ -187,7 +193,13 @@ export async function wakePendingSessions(
           eq(agentSessions.sessionState, 'queued'),
           notInArray(processingAttempts.state, ['cancelled', 'superseded']),
           // A lot stage Match holds would only wait at its claim; it takes no place in this scan.
-          not(matchHolds(db)),
+          // A lot group takes one while any of its lots is not held.
+          sql`CASE WHEN EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})
+            THEN EXISTS (SELECT 1 FROM public.processing_attempt_lot gm
+                         JOIN ${processingJobs} ON ${processingJobs.id} = gm.job_id
+                         WHERE gm.attempt_id = ${processingAttempts.id} AND gm.state = 'active'
+                           AND NOT ${matchHolds(db)})
+            ELSE NOT ${matchHolds(db)} END`,
         ),
       )
       // Oldest first, the same order slot claims use, so workflows do not wait on newer ones.
@@ -234,4 +246,38 @@ export async function wakePendingSessions(
     woken += 1
   }
   return woken
+}
+
+/**
+ * Idle lot-group sessions with something to do: an item on the group's lineage or on a lot it can
+ * work on now. A held lot's items don't count, unless its `match` item ends the wait.
+ */
+async function pendingGroups(pool: Pool, config: ProcessingConfig) {
+  const idle = await pool.query<{ attempt_id: string }>(
+    `SELECT s.attempt_id FROM public.agent_session s
+     JOIN public.processing_lot_group g ON g.attempt_id=s.attempt_id
+     JOIN public.processing_attempt a ON a.id=s.attempt_id
+     JOIN public.command c ON c.id=a.command_id
+     JOIN public.capture_batch b ON b.id=a.batch_id
+     WHERE s.session_state IN ('waiting_input','finished','interrupted')
+       AND c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3 AND NOT b.archived
+       AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=a.batch_id)
+       AND EXISTS (SELECT 1 FROM public.processing_attempt_lot m WHERE m.attempt_id=a.id AND m.state='active')
+     ORDER BY s.queued_since LIMIT 50`,
+    [config.actorId, config.targetId, config.targetContextId],
+  )
+  const lineages: string[] = []
+  for (const row of idle.rows) {
+    const pending = await transaction(pool, async (client) => {
+      const group = await lotGroupOf(client, row.attempt_id)
+      return group && (await groupPendingInbox(client, group)) > 0 ? group.lineageId : undefined
+    })
+    if (pending) {
+      lineages.push(pending)
+      if (lineages.length >= 20) {
+        break
+      }
+    }
+  }
+  return lineages
 }

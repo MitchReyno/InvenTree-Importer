@@ -26,6 +26,16 @@ describe('withFields', () => {
     expect(confirmed.web.public_pages).toBe(true)
   })
 
+  test('copies one stage’s lots per session, leaving the other stage’s and the source', () => {
+    const confirmed = fields('3', { lots_per_session: { research: 5, images: 8 } })
+    const draft = fields('3', { lots_per_session: { research: 2, images: 15 } })
+    const sent = withFields(confirmed, draft, ['lots_per_session.images'])
+    expect(sent.lots_per_session).toEqual({ research: 5, images: 15 })
+    expect(fieldValue(sent, 'lots_per_session.images')).toBe(15)
+    expect(sameField(sent, draft, 'lots_per_session.research')).toBe(false)
+    expect(confirmed.lots_per_session.images).toBe(8)
+  })
+
   test('copies one step’s instructions, or removes them, leaving the other steps’', () => {
     const confirmed = fields('3', {
       stage_instructions: { research: 'Datasheet first.', images: 'Keep the bag.' },

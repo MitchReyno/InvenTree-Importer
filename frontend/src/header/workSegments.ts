@@ -43,6 +43,8 @@ const RETAINED: Record<RetainedState, WorkState> = {
   // Signing in is the operator's to do.
   waiting_for_login: 'waiting_for_you',
   waiting_for_capacity: 'queued',
+  // A lot waiting for a session to take it.
+  unclaimed: 'queued',
   ready: 'done',
   finished: 'done',
   confirmed: 'done',

@@ -158,12 +158,20 @@ export function decodeJobInput(bytes: Buffer, digest: Buffer) {
 }
 
 /** A `/7` input: the `/6` fields, the stage pack's digest and the sealed brief. */
+/** A lot group as each of its lots' inputs seals it: its lots in claim order and the stage's cap. */
+export interface SealedLotGroup {
+  lot_ids: string[]
+  lots_per_session: number
+}
+
 export function stageInputManifest(
   base: SessionInputFields,
   stagePackDigest: string,
   brief: SealedBriefDto,
   /** A lot's Match outcome and stage mode; the lead has none. */
   match: SealedMatchDto | undefined,
+  /** The lot group a lot input is sealed for at claim. */
+  group?: SealedLotGroup,
 ): ProcessingInputV7Dto {
   const manifest = {
     ...base,
@@ -172,6 +180,7 @@ export function stageInputManifest(
     stage_instructions_sha256: stagePackDigest,
     brief,
     ...(match ? { match } : {}),
+    ...(group ? { group } : {}),
   }
   validate('ProcessingInputV7', manifest)
   return manifest as ProcessingInputV7Dto

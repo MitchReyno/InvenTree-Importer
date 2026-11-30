@@ -12,7 +12,7 @@
   - BI-019's stepped questions, history and session page.
 - **Change name:** `agent-stage-inputs-outputs`. Branches are `feat/agent-stage-inputs-outputs-<suffix>`, and subjects are `type(agent-stage-inputs-outputs): …`.
 - **Items:** BI-022.
-- **Activation before the profile:** PR-A makes every queueing entry point follow the lead's sealed input version. PR-A to PR-F, PR-I and PR-G1 build and test the `/7` pipeline through a test-only fixture switch, because a complete `/7` flow needs typed output (PR-B), Match (PR-C), identify mode for weak-key lots (PR-D) and the pass-3 approval gate (PR-F). No configuration writes `/7` before PR-G2. PR-G2, which depends on all of them, makes `synthetic-session/1` and `shared-vm-agent/4` write `/7` for new leads. Earlier profiles keep today's pipeline.
+- **Activation before the profile:** PR-A makes every queueing entry point follow the lead's sealed input version. PR-A to PR-F, PR-I1, PR-I2 and PR-G1 build and test the `/7` pipeline through a test-only fixture switch, because a complete `/7` flow needs typed output (PR-B), Match (PR-C), identify mode for weak-key lots (PR-D) and the pass-3 approval gate (PR-F). No configuration writes `/7` before PR-G2. PR-G2, which depends on all of them, makes `synthetic-session/1` and `shared-vm-agent/4` write `/7` for new leads. Earlier profiles keep today's pipeline.
 
 ## Completion and commit ordering
 
@@ -32,9 +32,10 @@
 | 10. Image tools and the Images review | Intake server, frontend | 2, 5 | agent-sessions "Image and logo tools run in the app", "Stage tool sets" (image tools); workspace "Images step shows proposed crops" |
 | 6. Outputs into records and approval, and validation before approval | Intake server, frontend | 3, 4, 10 | review-records "Agent values are proposed until confirmed", "Unsupported record changes are honest", "Locations view" (`/7` proposed locations); approval-preparation all ten added requirements and the modified "Preparation cumulative contribution history"; apply-execution "Apply supported capability scope", "Apply single physical writer" and "Apply attachment confirmation"; inventory-target-protection "Target effect capability gating"; match "Validation before approval", "Validation without a searchable key", "Validation searches are preparation reads", "Approval checks the latest search", "Approval checks the lot's Match state" |
 | 7. Profile scaffold, instruction packs and guides | Intake server, migration | 1 | agent-sessions "Human facts take precedence" (instructions), "Stage guides on demand" |
-| 11. Activation, cutover and live requalification | Intake server, migration, live | 1–10; BI-019 PR-F; BI-023 PR-F | development-launcher "Processing switches select the profile"; agent-sessions "Stage tool sets" (admission), "Web tools run under a new VM profile version", "Resume idle sessions for pending input" ("Chat during the cutover drain", "Chat after the switch to `/4`"); the cutover and activation scenarios; lot-forming "New evidence wakes the lead session" ("Evidence for a retained `/3` lead") and "One Examine lead session per batch" ("Finished `/3` lead at cutover"); the popover's Match row; live evidence |
+| 11. Activation, cutover and live requalification | Intake server, migration, live | 1–10, 12; BI-019 PR-F; BI-023 PR-F | development-launcher "Processing switches select the profile"; agent-sessions "Stage tool sets" (admission), "Web tools run under a new VM profile version", "Resume idle sessions for pending input" ("Chat during the cutover drain", "Chat after the switch to `/4`"); the cutover and activation scenarios; lot-forming "New evidence wakes the lead session" ("Evidence for a retained `/3` lead") and "One Examine lead session per batch" ("Finished `/3` lead at cutover"); the popover's Match row; live evidence |
 | 8. The brief on the session page | Frontend | 1; BI-019 PR-E | workspace "The brief on the session page" |
-| 9. Multi-lot Research and Images sessions | Contracts, intake server, migration, frontend | 3, 4, 10; BI-019 PR-E and PR-G | agent-sessions "Research and Images sessions serve lot groups", "Lots per session settings", "Per-lot handling inside a group", "Lots leave a group individually", "Skipped lots leave their group", "Proposals name their lot"; agent-sessions "Resume idle sessions for pending input" ("Chat for a held lot"), "Cancellation and recovery" ("Crash after a decision is acknowledged"); match "Decisions reach a paused identify lot" ("One lot skipped"); pipeline "Selective rework from answers and edits" (the `/7` group case), "Lot sessions pick up observation changes" ("Notice for a held `/7` lot") and "Evidence-based currentness" (the `/7` pins); workspace "Sessions show the lots they serve" |
+| 9. Multi-lot Research and Images sessions | Contracts, intake server, migration, frontend | 3, 4, 10; BI-019 PR-E and PR-G | agent-sessions "Research and Images sessions serve lot groups", "Lots per session settings", "Per-lot handling inside a group", "Lots leave a group individually", "Skipped lots leave their group", "Proposals name their lot"; agent-sessions "Resume idle sessions for pending input" ("Chat for a held lot"), "Cancellation and recovery" ("Crash after a decision is acknowledged"); match "Decisions reach a paused identify lot" ("One lot skipped"); pipeline "Selective rework from answers and edits" (the `/7` group case), "Lot sessions pick up observation changes" ("Notice for a held `/7` lot") and "Evidence-based currentness" (the `/7` pins) |
+| 12. Lot groups in the Processing read and session views | Intake server, frontend | 9; BI-019 PR-G | workspace "Sessions show the lots they serve" |
 
 ## PR delivery map
 
@@ -48,7 +49,8 @@
 | PR-E1 | Media decoder ports and recipe `/2` | 5 | Depends only on the contracts, the decoder and BI-019's shared view recipe, so the longest single task starts as soon as that lands | PR-0; BI-019 PR-K | `interactive-app` ← `feat/agent-stage-inputs-outputs-decoder-ports`; `feat(agent-stage-inputs-outputs): port the image and logo scripts to the media decoder` | Decoder parity tests, contracts tests; review; CI |
 | PR-E2 | Image tools, `propose_images` and the Images review | 10 | Exposes PR-E1's operations to sessions with their consumers | PR-B, PR-E1 | `interactive-app` ← `feat/agent-stage-inputs-outputs-images`; `feat(agent-stage-inputs-outputs): images proposed as recipes and rendered by the app` | Intake tiers, frontend checks; demo video; review; CI |
 | PR-F | Outputs into records and approval, and validation before approval | 6 | Everything that reaches InvenTree, reviewed together | PR-C, PR-D, PR-E2 | `interactive-app` ← `feat/agent-stage-inputs-outputs-records`; `feat(agent-stage-inputs-outputs): confirmed agent output reaches records and approval` | Intake tiers including execution tests, frontend checks; review; CI |
-| PR-I | Multi-lot Research and Images sessions | 9 | One session model change with its settings, claim, routing and UI | PR-D, PR-E2; BI-019 PR-E and PR-G | `interactive-app` ← `feat/agent-stage-inputs-outputs-lot-groups`; `feat(agent-stage-inputs-outputs): run research and images sessions over several lots` | Contracts tests, intake tiers, frontend checks; demo video; review; CI |
+| PR-I1 | Multi-lot Research and Images sessions: the server core | 9 | The session model change with its claim, routing, release, recovery and settings, reviewable apart from the views (Mitch's split, 2026-11-30) | PR-D, PR-E2; BI-019 PR-E and PR-G | `interactive-app` ← `feat/agent-stage-inputs-outputs-lot-groups`; `feat(agent-stage-inputs-outputs): run research and images sessions over several lots` | Contracts tests, intake PG and process tiers, frontend checks (the settings steppers); review; CI |
+| PR-I2 | Lot groups in the Processing read and session views | 12 | The UI over PR-I1's group model | PR-I1 | `interactive-app` ← `feat/agent-stage-inputs-outputs-lot-group-ui`; `feat(agent-stage-inputs-outputs): show the lots each session serves` | Intake tiers, frontend checks; demo video; review; CI |
 | PR-G1 | The profile scaffold, instruction packs and guides, behind the test-only switch | 7 | Lets the long pack and guide work start early; nothing selects the profile yet | PR-A | `interactive-app` ← `feat/agent-stage-inputs-outputs-profile-scaffold`; `feat(agent-stage-inputs-outputs): add the stage profile, packs and guides` | Profile and guide tests, intake tiers; Mitch's review of the wording; review; CI |
 | PR-G2 | Activation, cutover and the live requalification | 11 | The behaviour change and its live proof together | All other PRs; BI-019 PR-F (the popover's Match row); BI-023 PR-F (step instructions in multi-lot groups); Mitch's go-ahead for the live run | `interactive-app` ← `feat/agent-stage-inputs-outputs-activation`; `feat(agent-stage-inputs-outputs): switch on the stage profile` | Admission tests, intake tiers, frontend checks; demo video; live evidence on the PR; review; CI |
 | PR-H | The brief on the session page | 8 | UI over PR-A, after the page exists | PR-A; BI-019 PR-E | `interactive-app` ← `feat/agent-stage-inputs-outputs-brief-page`; `feat(agent-stage-inputs-outputs): show the brief a session started from` | Intake tiers; frontend checks; demo video; review; CI |
@@ -61,7 +63,7 @@ How the PR map above lets work run at the same time. A PR can start once every P
 
 **External gates** (BI-019): PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266) and PR-K (#272) have merged, so none holds anything back.
 
-**External gate** (BI-023): PR-G2 waits for BI-023 PR-F, which keeps each multi-lot group's step instructions consistent before `/7` is switched on. BI-023 PR-F itself waits for this change's PR-I and BI-023 PR-D, so it sits between wave 5 and wave 6.
+**External gate** (BI-023): PR-G2 waits for BI-023 PR-F, which keeps each multi-lot group's step instructions consistent before `/7` is switched on. BI-023 PR-F itself waits for this change's PR-I1 (not PR-I2) and BI-023 PR-D, so it can run beside PR-I2 in wave 6.
 
 | Wave | Can run in parallel | Waits for |
 | --- | --- | --- |
@@ -69,12 +71,13 @@ How the PR map above lets work run at the same time. A PR can start once every P
 | 2 | PR-B · PR-G1 · PR-H | PR-A (merged); can start now |
 | 3 | PR-C · PR-E2 | PR-B (both); PR-E1 (PR-E2) |
 | 4 | PR-D | PR-C (PR-E2 may still be in progress) |
-| 5 | PR-F · PR-I | PR-C, PR-D and PR-E2 (PR-F); PR-D, PR-E2, BI-019 PR-E and PR-G (PR-I) |
-| 6 | PR-G2 | everything else; BI-019 PR-F; BI-023 PR-F; Mitch's go-ahead for the live run |
+| 5 | PR-F · PR-I1 | PR-C, PR-D and PR-E2 (PR-F); PR-D, PR-E2, BI-019 PR-E and PR-G (PR-I1) |
+| 6 | PR-I2 (BI-023 PR-F beside it) | PR-I1 |
+| 7 | PR-G2 | everything else, PR-I1 and PR-I2 included; BI-019 PR-F; BI-023 PR-F; Mitch's go-ahead for the live run |
 
-- **Critical path:** PR-B → PR-C → PR-D → PR-I → BI-023 PR-F → PR-G2, six PRs still to land in sequence, is the longest. PR-B → PR-C → PR-D → PR-F → PR-G2 runs beside it with five. PR-I also waits for PR-E2, and BI-023 PR-F for BI-023 PR-D, so actual PR durations decide which chain controls delivery. PR-E2, PR-G1 and PR-H have slack.
+- **Critical path:** PR-B → PR-C → PR-D → PR-I1 → PR-I2 or BI-023 PR-F → PR-G2, six PRs still to land in sequence, is the longest; PR-I2 and BI-023 PR-F run side by side after PR-I1. PR-B → PR-C → PR-D → PR-F → PR-G2 runs beside it with five. PR-I1 also waits for PR-E2, and BI-023 PR-F for BI-023 PR-D, so actual PR durations decide which chain controls delivery. PR-E2, PR-G1 and PR-H have slack.
 - **Most parallel moment:** waves 2 and 3 can overlap: PR-B, PR-G1 and PR-H now, then PR-C and PR-E2 once PR-B merges, so up to four PRs can be in progress at once. Waves are a guide, not a limit. PR-H can run alongside anything from wave 2 on.
-- **Conflicts to expect between parallel PRs:** PR-C and PR-E2 both add session tools to `agents/tools/server.ts` and `handlers.ts` and both add migrations, so whichever merges second rebases and renumbers its migration. PR-F and PR-I both touch the Processing read and session rows.
+- **Conflicts to expect between parallel PRs:** PR-C and PR-E2 both add session tools to `agents/tools/server.ts` and `handlers.ts` and both add migrations, so whichever merges second rebases and renumbers its migration. PR-F and PR-I2 both touch the Processing read and session rows.
 
 ### Re-carving that would allow more parallel work
 
@@ -274,7 +277,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
   - the cutover: the drain fence and the drain's completion check for `/3`, including free lanes and slots, and the upgrade action, superseding the batch's queued or waiting earlier-version successors, for a finished or idle earlier-profile lead (`processing/session-replacement.ts` and the session drawer);
   - `tooling/dev/` and the README, including the launcher selecting `shared-vm-agent/4` for VM tools and `/3` with the drain fence under `INTAKE_VM_AGENT_DRAIN`, with `/4` added to its session-worker profiles (`tooling/dev/settings.cjs`, `tooling/dev/profile.cjs`), and the local launcher (`tooling/dev.cjs`, `tooling/dev/stack.cjs`) starting the decoder dispatcher and giving the session worker its socket and pinned decoder image;
   - the live harness.
-- **Prerequisites:** tasks 1–10; BI-019 PR-F, so the popover's Match row ships with activation; BI-023 PR-F, so each multi-lot group's step instructions are consistent before `/7` is switched on; Mitch's go-ahead for the live run.
+- **Prerequisites:** tasks 1–10 and 12; BI-019 PR-F, so the popover's Match row ships with activation; BI-023 PR-F, so each multi-lot group's step instructions are consistent before `/7` is switched on; Mitch's go-ahead for the live run.
 - **TDD approach:** admission and profile tests fail first, with a paired `/4` turn with sealed web on and off, each from an input sealed by normal queueing, Settings › Agents enabling the Web research switches when the actor serves `/4` (readiness and `WebResearchForm`), and a protected origin refused, the VM release acknowledgement through the isolated relay (guest staging failing after the view commits, a response write failing after staging succeeds, an immediate citation behind a delayed acknowledgement, an acknowledgement whose commit is delayed past the bound, and an acknowledgement that never arrives, which leaves the view uncitable and the turn running), the default local configuration with the fixture switch removed running end to end through the default synthetic driver (it forms a lot, reaches Match through the owned fake's list routes, calls `preview_images` and gets the render back, and publishes accepted stage outputs), a packaged coordinator running an image tool through the dispatcher and refusing it without the socket, retained `/3` attempts draining on a `/3` worker of the PR-G2 build before cutover, a worker restart during the fenced drain, both launcher phases (`/3` under the drain setting, then `/4`) through `pnpm dev`, the API and worker children receiving the profile, route and drain setting through their environment allowlists (`tooling/dev/environment.cjs`), an attempt cancelled during the drain keeping it incomplete until its reap is confirmed, a batch with a retained lead across the cutover, evidence arriving during a running `/3` turn and on a batch without a lead, chat and evidence for a finished `/3` lead staying pending under the drain fence and again after the switch to `/4`, with the resume sweep checking the sealed profile, an answered waiting lead carried into its upgrade, a still-open question answered after the upgrade, a Start during the Examine trigger's quiet period waiting for the `/7` lead, a cutover starting with a paused batch and a gated Inventory attempt, a `/4`-configured actor taking an evidence-free batch's operator-added lot through Match, Research and Images to preparation, and then a `/7` lead joining when evidence arrives, activation superseding a lead-less batch's queued synthetic `/6` attempt and a waiting one with an open question, fencing their claims and moving their items into `/7` jobs routed through Match, a finished `/6` session receiving chat and a running `/6` turn settling with unread input both kept from running outside Match, Start and replacement on a `/3`-led batch before the switch, refused after it with a pointer to the upgrade action, and accepted after the upgrade, with retained synthetic `/6` batches unaffected, upgrading a finished lead with pending evidence and retained history, a parked earlier-version Research session's pending chat and open question reaching the lot's next `/7` group, or shown closed by the decision when Match skips Research (add stock) or both stages (already imported), and an Inventory session's pending items shown closed by the upgrade, a parked lot with no pending evidence reaching Match after its lead's upgrade, and a mixed batch upgraded with Examine-evidence lots republished by the lead and an evidence-free operator-added lot routed through its operator identity. The live run is manual evidence.
 - **Verification:** intake tiers, frontend checks with the popover showing Match for `/7` leads and for lead-less batches under a configuration that seals `/7`, and Inventory for earlier leads and for lead-less batches under one that doesn't, a demo video, plus live runs on `bench-agent-m1-local` recorded on the PR. They cover an exact match decided before research, a house-numbered item identified then matched, and Images producing a Part image.
 - **Risks and decisions:** the live run is a sample, not a guarantee.
@@ -298,7 +301,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 
 ## 9. Multi-lot Research and Images sessions
 
-- **PR delivery:** PR-I.
+- **PR delivery:** PR-I1. The Processing read and session views are task 12's (PR-I2).
 - **Outcome:**
   - an attempt binds 1 to N lot jobs of one stage and mode (`processing_attempt_lot`), each lot job pointing at the attempt that holds it;
   - the claim groups queued lots that Match allows, oldest first, up to the attempt's sealed cap, and seals the group into the `/7` input;
@@ -306,12 +309,12 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
   - one brief section per lot within the budget split, and `read_lot` scoped to the group;
   - typed proposals naming a lot of the group;
   - per-lot Match waits and identify pauses inside a running session;
-  - revisions, `match` items and answers routed to the session holding the lot, and a lot released and requeued when its identity changes after the claim;
-  - per-lot retry after a session failure, Start fresh moving one lot, and one slot per session;
-  - a durable dispatch and recovery path for unclaimed lot jobs in a new `unclaimed` job state with a nullable current attempt, a versioned Start and Start fresh receipt that may name no attempt, and the Processing read showing them before claim;
-  - the group's lineage and attempt as the authority for session liveness, resume, recovery, settlement and capabilities, with active membership for lot operations;
-  - session rows and pages naming the lots they serve, adapting BI-019's one-subject rows and drawer after its PR-G.
-- **Scope:** `contracts/src/agents.ts` and `processing.ts`; `processing/session-attempts.ts`, the claim in `agents/session/session-runner.ts` and `session-execution.ts`; the job-keyed constraints in migrations 0006 and 0018; per-lot inbox acknowledgement in `agents/tools/inbox.ts`; inbox routing; `processing/session-replacement.ts`; a migration; `frontend/src/components/settings/` and `frontend/src/components/processing/` session rows and page.
+  - revisions, `match` items and answers routed to the lot's own lineage, which the session holding the lot reads with its group lineage, and a lot released and requeued when its identity changes after the claim;
+  - each lot's inbox items kept on its own job lineage, its per-job cursor serving as the per-lot cursor; the group lineage carrying only lot releases (`lot_left`), `match_hold` and drawer chat; batch instructions reaching a group's conversation once per lot, deduplicated by instruction id;
+  - per-lot retry after a session failure (each unfinished lot requeued once as unclaimed, and left Failed until Start fresh if its next group also fails), Start fresh moving one lot, and one slot per session;
+  - a durable dispatch and recovery path for unclaimed lot jobs in a new `unclaimed` job state with a nullable current attempt, and a versioned Start and Start fresh receipt that may name no attempt;
+  - the group's lineage and attempt as the authority for session liveness, resume, recovery, settlement and capabilities, with capability and handler checks projected to the lot through active membership.
+- **Scope:** `contracts/src/agents.ts` and `processing.ts`; `processing/session-attempts.ts`, the claim in `agents/session/session-runner.ts` and `session-execution.ts`; the job-keyed constraints in migrations 0006 and 0018; a migration adding the group lineages (`agent_session_lineage`), the memberships (`processing_attempt_lot`), `processing_lot_group`, the nullable current attempt and the `unclaimed` job state; per-lot inbox reads in `agents/tools/inbox.ts`; inbox routing; `processing/session-replacement.ts`; `frontend/src/components/settings/` (the Settings › Agents › Sessions steppers).
 - **TDD approach:** PG and process tests fail first. They cover:
   - grouping by stage, mode and cap
   - the cap taken from sealed settings after a settings change
@@ -321,7 +324,8 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
   - a late candidate from a match-note alias on an unchanged identity revision holding one lot's membership while a peer lot publishes, with the `match_hold` item observed reaching the active turn ahead of pending chat for that lot, leaving its per-lot cursor unchanged and never waking a parked group
   - an amendment releasing an Images lot while its peer keeps running, and the lot joining a later group once Match allows it
   - release and requeue on an identity change after the claim
-  - per-lot retry after a failure
+  - per-lot retry after a failure: each unfinished lot requeued once as unclaimed, and a lot whose next group also fails left Failed until Start fresh
+  - a batch instruction reaching a group's conversation once per lot, deduplicated by instruction id
   - Start fresh on one lot
   - `read_lot` refusing a lot outside the group
   - a proposal naming another lot refused
@@ -349,20 +353,35 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
   - two claimers racing, and a restart between queueing and claim, run with the deployed runner and `agent_writer` roles, with group creation on the `agent_writer` connection
   - a group whose combined evidence passes 64 media versions
   - the synthetic lot driver reading and proposing for every lot of its group, a cross-lot citation refused, an Images recipe for lot A over evidence exclusive to lot B refused, shared evidence accepted, and a proposal after release refused
-  - one group giving one row and one slot in the totals
-  - Frontend tests cover the settings fields and the session rows.
-- **Verification:** contracts tests, intake tiers, frontend checks, and a demo video.
+  - Frontend tests cover the settings fields.
+- **Verification:** contracts tests, intake PG and process tiers, and frontend checks.
 
 - [ ] 9.1 Read the guidelines and the `settings-debug-mode` settings pattern. Map every reader of a job's current attempt and of a lineage's single subject, including BI-019 task 13's answer delivery (the answer's inbox item, the acknowledgement log and its read time) and task 14's figure scope check.
 - [ ] 9.1.1 Keep BI-019's answered-question delivery truthful for groups: a lot's answer item that moves with a released lot keeps its answer identity and its first read time, and per-lot cursor advances are logged in the same interval log; an `ask` figure must cite evidence in the named lot's scope, as proposals must. Extend the moved-lot answer and cross-lot citation tests to the Answered card's delivery and to figures.
 - [ ] 9.2 RED: write the tests listed above.
-- [ ] 9.3 GREEN: implement the group model, claim, settings, brief sections, routing, release, retry and UI.
-- [ ] 9.4 Run the checks, and record the demo video.
+- [ ] 9.3 GREEN: implement the group model, claim, settings and their steppers, brief sections, routing, release, retry and recovery.
+- [ ] 9.4 Run the checks.
+
+## 12. Lot groups in the Processing read and session views
+
+- **PR delivery:** PR-I2, after PR-I1.
+- **Outcome:**
+  - the Processing read showing unclaimed lots as waiting for a session, before claim, and the groups that hold claimed lots, with lot status from lot jobs;
+  - session rows and pages naming the lots they serve, adapting BI-019's one-subject rows and drawer after its PR-G;
+  - one group giving one row and one slot in the totals.
+- **Scope:** the Processing read (`processing/read.ts`, left-joining through the nullable current attempt) and the session reads; `frontend/src/components/processing/` session rows and page.
+- **Prerequisites:** task 9; BI-019 PR-G.
+- **TDD approach:** read and frontend tests fail first. They cover an unclaimed lot shown waiting for a session, a group's lots named on its session row and page, and one group giving one row and one slot in the totals. Frontend tests cover the session rows.
+- **Verification:** intake tiers, frontend checks, and a demo video.
+
+- [ ] 12.1 RED: write the read and frontend tests.
+- [ ] 12.2 GREEN: implement the Processing read and the session rows and pages.
+- [ ] 12.3 Run the checks, and record the demo video.
 
 ## Delivery evidence and lifecycle follow-up
 
 - [ ] PR-0: review the plan read-only, fix findings, publish, CI green, merge.
-- [ ] PR-A to PR-I: each implemented, reviewed at its exact head, published (with a demo where the UI changes), CI green and merged, in the order the PR delivery map's prerequisites allow, with PR-G2 last. PR-H needs only PR-A and BI-019 PR-E and can merge at any point after them.
+- [ ] PR-A to PR-H, PR-I1 and PR-I2: each implemented, reviewed at its exact head, published (with a demo where the UI changes), CI green and merged, in the order the PR delivery map's prerequisites allow, with PR-G2 last. PR-H needs only PR-A and BI-019 PR-E and can merge at any point after them.
 - [ ] Update BI-022 as PRs merge. It is Done only after every PR has merged and the live evidence is accepted.
 - [ ] Mark design log D43–D46 Built.
 - [ ] After `improve-agent-interaction` syncs: this change's "Step page pattern" block was taken out of its delta on 2026-11-24 so both changes pass the overlap gate meanwhile; "Processing › Match" carries the Match exception. If the synced step page pattern still says every step has a session drawer, add a MODIFIED "Step page pattern" on the synced text in full, keeping its plural questions and backdrop dismissal and adding the Match exception, and re-run `pnpm openspec:overlap --change agent-stage-inputs-outputs`.

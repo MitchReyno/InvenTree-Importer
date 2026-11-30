@@ -5,6 +5,18 @@ import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing
 import { matchGate } from '#/processing/match/gate.ts'
 import { continuationOwed, markModesContinued, owedModes } from '#/processing/match/modes.ts'
 import { supersedeJobAttempts } from '#/processing/jobs.ts'
+import { lotGroupOf, lotGroupOfLineage, sessionLineageFor } from '#/processing/lot-groups.ts'
+import {
+  claimGroupLots,
+  deliveryLineages,
+  GroupDeliveries,
+  groupLive,
+  groupOpenQuestions,
+  groupPendingInbox,
+  memberWork,
+  nextGroupDelivery,
+  type MemberWork,
+} from './group-turn.ts'
 import { join } from 'node:path'
 import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
@@ -173,6 +185,8 @@ export interface SessionDriverContext {
    * Called by a driver that hands images over itself, after it has; the runner provides it.
    */
   releaseView?: (viewSeq: string) => Promise<void>
+  /** A lot group's lots, each with its own sealed input, in membership order; absent otherwise. */
+  lots?: readonly MemberWork[]
 }
 export type SessionDriver = (turn: SessionTurn, context: SessionDriverContext) => Promise<void>
 
@@ -255,13 +269,24 @@ async function setSessionState(
   expected?: SessionStateDto[],
   { countTurn = false }: { countTurn?: boolean } = {},
 ): Promise<SessionStateDto | false> {
-  const { job, attempt } = await lockProcessingAttempt(client, jobId, attemptId)
+  // A lot group's session is named by its lineage, not a job: its attempt's own job anchors it.
+  const anchor = await client.query<{ job_id: string }>(
+    'SELECT job_id FROM public.processing_attempt WHERE id=$1',
+    [attemptId],
+  )
+  const { job, attempt } = await lockProcessingAttempt(
+    client,
+    anchor.rows[0]?.job_id ?? jobId,
+    attemptId,
+  )
   // Processing owns cancellation: a cancelled or superseded attempt is never revived.
-  // A replaced attempt (no longer the job's current one) is treated the same way.
-  const cancelled =
-    attempt.state === 'cancelled' ||
-    attempt.state === 'superseded' ||
-    job.current_attempt_id !== attempt.id
+  // A replaced attempt (no longer the job's current one) is treated the same way; a lot group's
+  // attempt is replaced once none of its lots names it.
+  const group = await lotGroupOf(client, attemptId)
+  const replaced = group
+    ? !(await groupLive(client, attemptId))
+    : job.current_attempt_id !== attempt.id
+  const cancelled = attempt.state === 'cancelled' || attempt.state === 'superseded' || replaced
   const state: SessionStateDto = cancelled ? 'cancelled' : requested
   const updated = await executeDatabaseQuery(
     queryDatabase(client)
@@ -481,7 +506,10 @@ export async function settleCancelledIdleSessions(pool: Pool, config: Processing
  * Re-queues a lineage's latest session when a new inbox item arrives and it is not running.
  * Returns the attempt to wake, or undefined when nothing needs waking.
  */
-export async function queueSessionResume(client: PoolClient, lineageId: string) {
+export async function queueSessionResume(client: PoolClient, given: string) {
+  // An item for a lot a group holds wakes the group's session.
+  const lineageId = await sessionLineageFor(client, given)
+  const group = await lotGroupOfLineage(client, lineageId)
   const sessions = await executeDatabaseQuery(
     queryDatabase(client)
       .select({
@@ -504,10 +532,10 @@ export async function queueSessionResume(client: PoolClient, lineageId: string) 
   await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [session.batchId])
   // A mode the session acknowledged and hasn't worked in is owed a turn too, even with nothing
   // left to deliver, as after a crash between the acknowledgement and the turn's settlement.
-  if (
-    (await pendingSessionInbox(client, lineageId)) === 0 &&
-    !(await continuationOwed(client, session.attemptId))
-  ) {
+  const pending = group
+    ? await groupPendingInbox(client, group)
+    : await pendingSessionInbox(client, lineageId)
+  if (pending === 0 && !(await continuationOwed(client, session.attemptId))) {
     return undefined
   }
   if (
@@ -645,6 +673,22 @@ function stageInstructions(manifest: ProcessingInputV7Dto) {
   )
 }
 
+const GROUP_GUIDANCE =
+  'This session serves several lots, listed in lots. Your brief is the first lot’s; read each other lot’s with read_lot and its lot_id. Name the lot in every proposal and question. Inbox items about one lot carry its lot_id. A lot_left change means stop work on that lot; a match_hold change means stop work on it at the end of this turn until a match item gives its mode. Pass each read_inbox result’s read_token to your next read_inbox.'
+
+/** A lot group's opening: the first lot's, with the group's lots and how to work across them. */
+function groupOpening(text: string, lots: readonly MemberWork[] | undefined, resumed: boolean) {
+  if (!lots || resumed) {
+    return text
+  }
+  const opening = JSON.parse(text) as Record<string, unknown>
+  return JSON.stringify({
+    ...opening,
+    lots: lots.map((lot) => lot.lotId),
+    instructions: `${GROUP_GUIDANCE} ${String(opening.instructions ?? '')}`,
+  })
+}
+
 /** Exported for tests. A `/7` opening needs the attempt, which its page tokens name. */
 export function openingText(
   manifest: SessionInputDto,
@@ -756,7 +800,15 @@ async function stateBeforeWake(
   if (kept.rows[0]) {
     return kept.rows[0].from_state
   }
-  return (await openQuestions(client, jobId)) ? 'waiting_input' : 'finished'
+  return (await openQuestionsOf(client, attemptId, jobId)) ? 'waiting_input' : 'finished'
+}
+
+/** Open questions of the session: its job's, or for a lot group any of its active lots'. */
+async function openQuestionsOf(client: PoolClient, attemptId: string, jobId: string) {
+  if (await lotGroupOf(client, attemptId)) {
+    return groupOpenQuestions(client, attemptId)
+  }
+  return openQuestions(client, jobId)
 }
 
 /** Whether every item above the lineage's cursor was withdrawn, and there is at least one. */
@@ -840,7 +892,8 @@ export async function runSessionTurn(
           .where(eq(agentSessions.attemptId, attemptId)),
       )
       const row = rows[0]
-      if (!row || row.lineageId !== row.jobId) {
+      const group = row ? await lotGroupOf(client, attemptId) : undefined
+      if (!row || row.lineageId !== (group ? group.lineageId : row.jobId)) {
         throw new Error('session_not_queued')
       }
       // The retained command, not the workflow that delivered the attempt, binds the account.
@@ -927,18 +980,31 @@ export async function runSessionTurn(
       if (row.state !== 'queued') {
         throw new Error('session_not_queued')
       }
+      // A lot group checks each of its lots: one that can't go on leaves the group, one Match
+      // holds waits, and the session runs while any lot can.
+      const groupLots = group ? await claimGroupLots(client, group, row.turnCount) : undefined
+      if (groupLots === 'cancelled') {
+        await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
+        await publish(client, row.batchId)
+        return 'cancelled' as const
+      }
+      if (groupLots === 'waiting') {
+        return 'waiting' as const
+      }
       // A successor starts only while the identity it was pinned to is still current. Once it has
       // run, an earlier input's successor gets a revised identity as an inbox item and always
       // resumes; a `/7` one is checked again below.
       // A `/7` lot session never starts or resumes for a lot Review retired.
       const retiredLot =
+        !group &&
         manifest.schema_version === 'bench-intake-input/7' &&
         manifest.subject_id !== null &&
         (await lotRetired(client, manifest.subject_id))
       // A retired lot's session is settled for good, started or not: its lot never returns.
       if (
         retiredLot ||
-        (row.turnCount === 0n &&
+        (!group &&
+          row.turnCount === 0n &&
           !(await claimPinnedIdentity(client, manifest.pinned_proposal_ids)).current)
       ) {
         await supersedeJobAttempts(client, row.jobId)
@@ -949,6 +1015,7 @@ export async function runSessionTurn(
       // A `/7` lot stage starts or resumes only while Match allows it under the outcome it was
       // sealed with; otherwise it waits, queued and without a slot, for Match to settle.
       if (
+        !group &&
         manifest.schema_version === 'bench-intake-input/7' &&
         manifest.subject_id !== null &&
         (manifest.stage === 'research' || manifest.stage === 'images') &&
@@ -968,6 +1035,7 @@ export async function runSessionTurn(
       // A `/7` successor that has run resumes only while its identity is current; otherwise it
       // waits, queued and without a slot, until the lead's next identity releases it.
       if (
+        !group &&
         row.turnCount > 0n &&
         manifest.schema_version === 'bench-intake-input/7' &&
         (manifest.stage === 'research' || manifest.stage === 'images')
@@ -997,7 +1065,9 @@ export async function runSessionTurn(
       if (
         row.turnCount > 0n &&
         !openingOwed &&
-        (await withdrawnOnly(client, row.jobId)) &&
+        (group
+          ? (await groupPendingInbox(client, group)) === 0
+          : await withdrawnOnly(client, row.jobId)) &&
         // A mode it acknowledged is still owed a turn, whatever was withdrawn.
         !(await continuationOwed(client, attemptId))
       ) {
@@ -1054,7 +1124,11 @@ export async function runSessionTurn(
         opening: await openingManifest(client, manifest),
         stagePack,
         capability,
-        pending: await pendingSessionInbox(client, row.jobId),
+        group,
+        lots: group ? await memberWork(client, attemptId) : undefined,
+        pending: group
+          ? await groupPendingInbox(client, group)
+          : await pendingSessionInbox(client, row.jobId),
       }
     })
 
@@ -1089,6 +1163,8 @@ export async function runSessionTurn(
   let delivered: bigint | undefined
   // The highest sequence the CLI accepted in turn; acknowledged only when the turn succeeds.
   let accepted = 0n
+  // A lot group's deliveries, by lineage, acknowledged per lineage through its accepted prefix.
+  const groupDelivery = new GroupDeliveries()
   const resumed = current.providerSessionId !== null
   let diagnostic: SessionFailureDto | undefined
   let diagnosticStage: SessionFailureDto['stage'] = 'startup'
@@ -1121,13 +1197,20 @@ export async function runSessionTurn(
       current.stagePack === null
         ? current.instructions.toString('utf8')
         : `${current.instructions.toString('utf8')}\n\n${current.stagePack}`,
-    text: openingText(current.opening, current.pending, resumed, attemptId),
+    text: groupOpening(
+      openingText(current.opening, current.pending, resumed, attemptId),
+      current.lots,
+      resumed,
+    ),
     resume: current.providerSessionId ?? undefined,
     toolUrl: deps.toolUrl,
     capability: current.capability,
     tools: sessionToolNames(current.manifest),
     // At least once: items stay pending until the session acknowledges them with read_inbox.
     nextDelivery: async () => {
+      if (current.group) {
+        return nextGroupDelivery(pool, current.group, groupDelivery)
+      }
       if (delivered === undefined) {
         const cursor = await pool.query<{ acked_seq: string }>(
           'SELECT acked_seq FROM agent_session_cursor WHERE session_lineage_id=$1',
@@ -1172,6 +1255,10 @@ export async function runSessionTurn(
       return { text: inboxText(next[0]), seq: next[0].seq }
     },
     onDelivered: (seq) => {
+      if (current.group) {
+        groupDelivery.accept(seq)
+        return
+      }
       if (seq > accepted) {
         accepted = seq
       }
@@ -1229,7 +1316,15 @@ export async function runSessionTurn(
     }
 
     // A Match question or new identity since the claim holds the turn before it is sent.
-    if (await matchHoldsTurn(pool, current.manifest, attemptId, current.jobId)) {
+    if (
+      current.group
+        ? await transaction(
+            pool,
+            async (client) =>
+              !(await deliveryLineages(client, current.group!, true)).slice(1).length,
+          )
+        : await matchHoldsTurn(pool, current.manifest, attemptId, current.jobId)
+    ) {
       throw new SessionCapacityUnavailable()
     }
     const driver = deps.drivers?.[current.manifest.profile_id] ?? builtInDriver(host, current)
@@ -1237,9 +1332,10 @@ export async function runSessionTurn(
       manifest: current.manifest,
       cwd,
       signal: turnControl.signal,
-      identity: { attemptId, turn: turnNumber.toString(), lineage: current.jobId },
+      identity: { attemptId, turn: turnNumber.toString(), lineage: current.lineageId! },
       recordChild,
       releaseView: (viewSeq) => recordPhotoRelease(pool, attemptId, viewSeq),
+      ...(current.lots ? { lots: current.lots } : {}),
     })
     next = 'finished'
   } catch (error) {
@@ -1347,7 +1443,10 @@ export async function runSessionTurn(
       }
       // A cancelled, superseded or replaced attempt leaves input pending for whatever replaces it.
       const live =
-        locked.attempt.state === 'running' && locked.job.current_attempt_id === locked.attempt.id
+        locked.attempt.state === 'running' &&
+        (current.group
+          ? await groupLive(client, attemptId)
+          : locked.job.current_attempt_id === locked.attempt.id)
       // An attempt cancelled since the driver gave up settles as a cancellation instead.
       if (unstarted && live) {
         return requeueUnstartedTurn(client, current, attemptId)
@@ -1360,17 +1459,26 @@ export async function runSessionTurn(
       const retainedFailure = startupTimeout && !live ? undefined : diagnostic
       // A wake's earlier state no longer applies once a turn has run.
       await client.query('DELETE FROM public.agent_session_resume WHERE attempt_id=$1', [attemptId])
-      if (next === 'finished' && accepted > 0n && live) {
-        await acknowledgeSessionInbox(client, current.jobId, accepted)
+      if (next === 'finished' && live) {
+        if (current.group) {
+          for (const [lineageId, upTo] of groupDelivery.acknowledged()) {
+            await acknowledgeSessionInbox(client, lineageId, upTo)
+          }
+        } else if (accepted > 0n) {
+          await acknowledgeSessionInbox(client, current.jobId, accepted)
+        }
       }
       // The turn ran in the modes it started owing, so those continuations are spent.
       if (next === 'finished' && live) {
         await markModesContinued(client, attemptId, owedAtStart)
       }
       if (next === 'finished') {
-        if ((await pendingSessionInbox(client, current.jobId)) > 0) {
+        const pending = current.group
+          ? await groupPendingInbox(client, current.group)
+          : await pendingSessionInbox(client, current.jobId)
+        if (pending > 0) {
           next = 'queued'
-        } else if (await openQuestions(client, current.jobId)) {
+        } else if (await openQuestionsOf(client, attemptId, current.jobId)) {
           next = 'waiting_input'
         } else if (live && (await continuationOwed(client, attemptId))) {
           // A mode this turn acknowledged unlocks work the session hasn't done: it continues

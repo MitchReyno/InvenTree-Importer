@@ -60,7 +60,9 @@ export async function matchGate(
    */
   work?: { attemptId: string; lineageId: string },
 ): Promise<MatchGate> {
-  const sealed = work ? await effectiveMatch(client, work.attemptId, sealedMatch) : sealedMatch
+  const sealed = work
+    ? await effectiveMatch(client, work.attemptId, sealedMatch, lotId)
+    : sealedMatch
   const row = await readMatch(client, lotId)
   // `/7` work sealed without a Match outcome (queued before Match, with or without its `match`
   // field) never starts as it is: Check again searches the lot and queues it afresh.

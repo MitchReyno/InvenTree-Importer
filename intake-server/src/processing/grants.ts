@@ -17,7 +17,12 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
     agent_session_inbox_release,agent_session_resume,processing_question_basis,processing_identity_basis,agent_model_catalog,
     processing_proposal_image,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
-    processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match TO ${role};
+    processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
+    agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};
+    -- A group's inbox appends lock its lineage row, which FOR UPDATE needs an UPDATE privilege
+    -- for; the row itself is immutable. A lot's part in a group ends without its attempt ending.
+    GRANT UPDATE(created_at) ON agent_session_lineage TO ${role};
+    GRANT UPDATE(state,ended_at) ON processing_attempt_lot TO ${role};
     -- Claims, Start and queue scans compare each lot's Capture binding with Match's.
     GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};`)
   if (purpose === 'api') {
@@ -38,7 +43,8 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       GRANT INSERT, DELETE ON agent_batch_pause TO ${role};
       GRANT UPDATE(revision,provider,authentication,model,session_concurrency,default_provider,
         stage_selections,stage_instructions,new_batch_instructions,part_description_style,auto_tags_default,
-        web_public_pages,web_prefer_datasheets,receipts_pruned_through) ON agent_settings TO ${role};
+        web_public_pages,web_prefer_datasheets,receipts_pruned_through,research_lots_per_session,
+        images_lots_per_session) ON agent_settings TO ${role};
       GRANT UPDATE(enabled,authentication,default_model,default_effort) ON agent_provider_settings TO ${role};
       -- Save receipts: written with each save, pruned by later saves, never rewritten.
       GRANT SELECT, INSERT, DELETE ON agent_settings_save_receipt TO ${role};
@@ -91,7 +97,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
   if (purpose === 'api') {
     await grantMedia(pool, role, 'processing')
     await pool.query(`GRANT INSERT ON processing_input,processing_input_page,processing_job,processing_attempt,processing_dependency,processing_answer TO ${role};
-      GRANT UPDATE(current_attempt_id) ON processing_job TO ${role};`)
+      GRANT UPDATE(current_attempt_id,unclaimed_since) ON processing_job TO ${role};`)
   } else {
     await grantCaptureInputLocks(pool, role)
     await grantMedia(pool, role, 'processing-reader')
@@ -127,7 +133,13 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       agent_session_inbox_release,processing_question_basis,processing_identity_basis,processing_proposal_image,
       processing_match,processing_match_search,processing_match_outcome,processing_match_question,
       processing_identity_work,processing_identity_work_settlement,processing_attempt_mode,
-      processing_proposal_match TO ${role};
+      processing_proposal_match,agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};
+    -- The lot-group claim seals a group, its lineage and memberships; a lot leaves a group by its
+    -- membership, and a requeued lot waits unclaimed again.
+    GRANT INSERT ON agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};
+    GRANT UPDATE(created_at) ON agent_session_lineage TO ${role};
+    GRANT UPDATE(state,ended_at) ON processing_attempt_lot TO ${role};
+    GRANT UPDATE(unclaimed_since) ON processing_job TO ${role};
     -- A stable Examine identity requests its Match search; the API runs it.
     GRANT INSERT, UPDATE(search_generation,identity_bytes,binding,updated_at,identity_revision) ON processing_match TO ${role};
     GRANT INSERT ON processing_match_search TO ${role};

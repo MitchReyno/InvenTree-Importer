@@ -25,6 +25,7 @@ export function singleProvider({
     | 'new_batch_instructions'
     | 'auto_tags_default'
     | 'stage_selections'
+    | 'lots_per_session'
     | 'web'
   >
 >): AgentSettingsUpdateDto {
@@ -48,6 +49,7 @@ export function singleProvider({
     stage_selections: {},
     stage_instructions: {},
     session_concurrency,
+    lots_per_session: { research: 5, images: 8 },
     new_batch_instructions: '',
     part_description_style: '',
     auto_tags_default: false,

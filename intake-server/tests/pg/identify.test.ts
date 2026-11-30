@@ -1,3 +1,4 @@
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -65,6 +66,8 @@ function openQuestion(match: BatchMatchDto, lotId: string): MatchQuestionDto | u
 
 /** Every lot stage's job and current attempt, with what its input sealed. */
 async function stages(fixture: Fixture, lotId: string) {
+  // Lots queued since wait unclaimed until the session worker's claim groups them.
+  await claimLotGroups(fixture.writer.pool, fixture.config)
   const rows = await fixture.db.pool.query<{
     stage: string
     job_id: string
@@ -76,7 +79,8 @@ async function stages(fixture: Fixture, lotId: string) {
     `SELECT j.stage, j.id AS job_id, a.id AS attempt_id, a.state AS attempt_state,
        i.manifest_bytes, i.manifest_digest
      FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
-     JOIN processing_input i ON i.id=a.input_id
+     JOIN processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=j.id
+     JOIN processing_input i ON i.id=m.input_id
      WHERE j.subject_id=$1 AND j.stage IN ('research','images') ORDER BY j.stage`,
     [lotId],
   )

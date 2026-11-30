@@ -13,6 +13,7 @@ import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import { isSessionProfile } from './session-policy.ts'
 import type { SessionInputVersion } from './stage-policy.ts'
 import { instructNewSession } from '#/agents/instructions.ts'
+import { LOT_GROUP_STAGES, type LotGroupStage } from './lot-groups.ts'
 
 export { supersedeJobAttempts } from './supersede.ts'
 
@@ -31,6 +32,7 @@ export async function queueJob(
     settings,
     inputVersion,
     match,
+    ungrouped = false,
   }: {
     lockSettings?: boolean
     /** Settings already read in this transaction, so several attempts seal the same read. */
@@ -39,6 +41,11 @@ export async function queueJob(
     inputVersion?: SessionInputVersion
     /** A `/7` lot's Match outcome and stage mode; the stage's full mode when omitted. */
     match?: SealedMatchDto
+    /**
+     * Seals a `/7` lot attempt at once, outside any lot group, as retained `/7` lot inputs from
+     * before groups were; only tests ask for it, to seal a given outcome and mode.
+     */
+    ungrouped?: boolean
   } = {},
 ) {
   const jobs = await executeDatabaseQuery(
@@ -56,6 +63,16 @@ export async function queueJob(
   )
   const priorJob = jobs[0] ? requireLotJob(jobs[0]) : undefined
   const job = priorJob ?? { id: randomUUID(), subject_id: subjectId, stage }
+  // A `/7` Research or Images lot waits unclaimed for a lot group; its input is sealed at claim.
+  if (
+    !ungrouped &&
+    inputVersion === 'bench-intake-input/7' &&
+    isLotGroupStage(stage) &&
+    isSessionProfile(config.profileId ?? mediaProfileId)
+  ) {
+    await queueUnclaimedLot(client, config, snapshot.id, job, priorJob !== undefined)
+    return { jobId: job.id, attemptId: null }
+  }
   let parentInputId: string | null = null
   let attemptNumber = '1'
 
@@ -68,7 +85,9 @@ export async function queueJob(
           inputId: processingAttempts.inputId,
         })
         .from(processingAttempts)
-        .where(eq(processingAttempts.id, priorJob.current_attempt_id)),
+        .where(
+          eq(processingAttempts.id, priorJob.current_attempt_id ?? fail('job_unclaimed', 409)),
+        ),
     )
     const priorAttempt = attempts[0]
     parentInputId = priorAttempt.inputId
@@ -122,7 +141,56 @@ export async function queueJob(
     )
   }
 
-  return { jobId: job.id, attemptId: attempt.attemptId }
+  return { jobId: job.id, attemptId: attempt.attemptId as string | null }
+}
+
+function isLotGroupStage(stage: Stage): stage is LotGroupStage {
+  return (LOT_GROUP_STAGES as readonly string[]).includes(stage)
+}
+
+/**
+ * Queues a `/7` lot stage as an unclaimed job: no attempt, input or command until the session
+ * worker's claim groups it. A requeued lot leaves the session holding it (a release: the group
+ * goes on with its other lots) and waits again; its pending inbox items wait with it, on its own
+ * lineage, for its next session. Caller holds the job's row lock.
+ */
+async function queueUnclaimedLot(
+  client: PoolClient,
+  config: ProcessingConfig,
+  batchId: string,
+  job: { id: string; subject_id: string; stage: Stage },
+  requeue: boolean,
+) {
+  const db = queryDatabase(client)
+  if (requeue) {
+    await supersedeJobAttempts(client, job.id)
+    await executeDatabaseQuery(
+      db
+        .update(processingJobs)
+        .set({
+          currentAttemptId: null,
+          state: 'unclaimed',
+          unclaimedSince: sql`now()`,
+          revision: sql`${processingJobs.revision}+1`,
+        })
+        .where(eq(processingJobs.id, job.id)),
+    )
+  } else {
+    await executeDatabaseQuery(
+      db.insert(processingJobs).values({
+        id: job.id,
+        batchId,
+        subjectId: job.subject_id,
+        stage: job.stage,
+        currentAttemptId: null,
+        state: 'unclaimed',
+        unclaimedSince: sql`now()`,
+      }),
+    )
+  }
+  // Its next conversation starts past the lineage's read cursor, so it gets its own copies of the
+  // saved instructions, keyed by this queueing.
+  await instructNewSession(client, config, batchId, job.id, requeue ? randomUUID() : undefined)
 }
 
 export async function checkJobCapacity(

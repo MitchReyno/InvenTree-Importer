@@ -112,8 +112,8 @@ export async function requeueLot(
       [],
       media,
       pinnedProposalIds,
-      { lockSettings: false, inputVersion: 'bench-intake-input/7', match: sealed },
+      { lockSettings: false, inputVersion: 'bench-intake-input/7', match: sealed, ungrouped: true },
     )
-    return queued.attemptId
+    return queued.attemptId!
   })
 }

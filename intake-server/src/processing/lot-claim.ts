@@ -1,0 +1,332 @@
+import type { Pool, PoolClient } from 'pg'
+import type { CaptureSnapshotDto, SealedMatchDto } from '@invimport/contracts'
+import { MEDIA_INPUT_MAX_VERSIONS } from '@invimport/contracts'
+import { canonical } from '@invimport/contracts/json'
+import { transaction } from '#/db/database.ts'
+import { appendEvent } from '#/db/authority.ts'
+import { lockCaptureForInputs } from '#/capture/repository.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { decodeMediaInputs } from '#/media/inputs.ts'
+import { MediaInputUnavailableError } from '#/media/input-errors.ts'
+import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
+import { lotsPerSession, readAgentSettings } from '#/agents/settings.ts'
+import { resolveSelection } from '#/agents/resolve-selection.ts'
+import type { ProcessingConfig } from './attempts.ts'
+import { reserveProcessingMedia, reservedMediaFor } from './media.ts'
+import { lockMediaInputScopes } from '#/media/locked-inputs.ts'
+import { ProcessingError, processingSubjectScope } from './model.ts'
+import { sealedMatchFor } from './match-outcome.ts'
+import { matchGate } from './match/gate.ts'
+import { pinsOf } from './match/queue.ts'
+import { decodeIdentity, lockMatch } from './match/state.ts'
+import { pinnedIdentityCurrent } from './stable-identity.ts'
+import { configuredInputVersion } from './stage-policy.ts'
+import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
+import {
+  createLotGroupAttempt,
+  createSessionAttempt,
+  prepareSessionAttempt,
+  type GroupMemberInput,
+} from './session-attempts.ts'
+import { lotGroupOf, type LotGroupStage } from './lot-groups.ts'
+import { settleFailedGroup } from '#/agents/session/group-turn.ts'
+
+/** How many (batch, stage) pairs one pass claims for, and groups per pair. */
+const PAIRS_PER_PASS = 20
+const GROUPS_PER_PAIR = 10
+
+interface Candidate {
+  jobId: string
+  lotId: string
+  pins: string[]
+  match: SealedMatchDto
+  mode: string
+  media: LockedMediaInputs
+  versions: readonly string[]
+  parentInputId: string | null
+}
+
+/**
+ * Claims unclaimed `/7` lot jobs into lot groups: per batch and stage, oldest first, the lots Match
+ * allows now, all in one mode, up to the stage's lots-per-session cap and the media input limits,
+ * each sealed with what it is allowed under now. A durable sweep: a lot left unclaimed by a restart
+ * is taken by the next pass. Runs on the session worker's `agent_writer` connection. Returns the
+ * groups created.
+ */
+export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig) {
+  const profileId = config.profileId
+  if (
+    !profileId ||
+    !isSessionProfile(profileId) ||
+    configuredInputVersion(config) !== 'bench-intake-input/7'
+  ) {
+    return 0
+  }
+  await settleFailedGroups(writerPool, config)
+  const pairs = await writerPool.query<{ batch_id: string; stage: LotGroupStage }>(
+    `SELECT j.batch_id, j.stage FROM public.processing_job j
+     JOIN public.capture_batch b ON b.id=j.batch_id
+     WHERE j.state='unclaimed' AND j.stage IN ('research','images') AND NOT b.archived
+       AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
+       AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=j.batch_id)
+     GROUP BY j.batch_id, j.stage ORDER BY min(j.unclaimed_since), j.batch_id, j.stage LIMIT $4`,
+    [config.actorId, config.targetId, config.targetContextId, PAIRS_PER_PASS],
+  )
+  let created = 0
+  for (const pair of pairs.rows) {
+    for (let round = 0; round < GROUPS_PER_PAIR; round += 1) {
+      const claimed = await transaction(writerPool, (client) =>
+        claimGroup(client, config, profileId, pair.batch_id, pair.stage),
+      )
+      if (!claimed) {
+        break
+      }
+      created += 1
+    }
+  }
+  return created
+}
+
+/**
+ * One group for a batch's stage, under the batch's capture lock, which Start, cancel and regroup
+ * take too: a cancel that wins leaves no unclaimed job to take, and one that loses finds the job
+ * naming its attempt. Returns whether a group was created.
+ */
+async function claimGroup(
+  client: PoolClient,
+  config: ProcessingConfig,
+  profileId: SessionProfileId,
+  batchId: string,
+  stage: LotGroupStage,
+) {
+  await prepareMediaTransaction(client)
+  const capture = await lockCaptureForInputs(client, config, batchId)
+  if (capture.snapshot.archived) {
+    return false
+  }
+  const jobs = await client.query<{ id: string; subject_id: string }>(
+    `SELECT id, subject_id FROM public.processing_job
+     WHERE batch_id=$1 AND stage=$2 AND state='unclaimed'
+     ORDER BY unclaimed_since, id`,
+    [batchId, stage],
+  )
+  if (!jobs.rows.length) {
+    return false
+  }
+  const settings = await readAgentSettings(client, config, false)
+  if (profileId !== 'synthetic-session/1' && !resolveSelection(settings, stage)) {
+    return false
+  }
+  const cap = lotsPerSession(settings, stage)
+  const retired = new Set(
+    capture.snapshot.lots.filter((lot) => lot.retired === true).map((lot) => lot.id),
+  )
+  const chosen: Candidate[] = []
+  const versions = new Set<string>()
+  for (const job of jobs.rows) {
+    if (chosen.length >= cap) {
+      break
+    }
+    // A retired lot's job never runs: it ends here, as a regroup ends a queued one.
+    if (retired.has(job.subject_id)) {
+      await client.query(
+        `UPDATE public.processing_job SET state='superseded', unclaimed_since=NULL, revision=revision+1
+         WHERE id=$1`,
+        [job.id],
+      )
+      continue
+    }
+    const candidate = await claimable(client, config, capture.snapshot, stage, job)
+    if (!candidate || (chosen.length && candidate.mode !== chosen[0].mode)) {
+      continue
+    }
+    // The group's combined media stays within one input's limits; this lot waits for another.
+    const combined = new Set([...versions, ...candidate.versions])
+    if (chosen.length && combined.size > MEDIA_INPUT_MAX_VERSIONS) {
+      continue
+    }
+    chosen.push(candidate)
+    for (const version of candidate.versions) {
+      versions.add(version)
+    }
+  }
+  if (!chosen.length) {
+    return false
+  }
+  const lotIds = chosen.map((candidate) => candidate.lotId)
+  // The command pins the group's whole media scope, the union of its lots' scopes.
+  const scope = [
+    ...new Set(lotIds.flatMap((lotId) => processingSubjectScope(capture.snapshot, lotId))),
+  ].sort()
+  const [groupMedia] = await lockMediaInputScopes(client, config, batchId, [scope])
+  // Jobs after media, in the global lock order; the batch lock already orders every writer.
+  await client.query(
+    `SELECT 1 FROM public.processing_job WHERE id = ANY($1::uuid[]) AND state='unclaimed'
+     ORDER BY id FOR UPDATE`,
+    [chosen.map((candidate) => candidate.jobId)],
+  )
+  const members: GroupMemberInput[] = []
+  for (const candidate of chosen) {
+    const prepared = await prepareSessionAttempt(
+      client,
+      config,
+      profileId,
+      capture.snapshot,
+      { id: candidate.jobId, subject_id: candidate.lotId, stage },
+      candidate.media,
+      {
+        lockSettings: false,
+        settings,
+        pinnedProposalIds: candidate.pins,
+        inputVersion: 'bench-intake-input/7',
+        match: candidate.match,
+        group: { lot_ids: lotIds, lots_per_session: cap },
+      },
+    )
+    members.push({
+      job: { id: candidate.jobId, subject_id: candidate.lotId, stage },
+      media: candidate.media,
+      prepared,
+      parentInputId: candidate.parentInputId,
+    })
+  }
+  if (members.length === 1) {
+    await claimOneLot(client, config, profileId, capture.snapshot, members[0])
+  } else {
+    await createLotGroupAttempt(
+      client,
+      config,
+      profileId,
+      capture.snapshot,
+      stage,
+      cap,
+      members,
+      groupMedia,
+    )
+  }
+  await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
+  return true
+}
+
+/**
+ * Whether Match lets the lot's stage start now, and with what: its outcome and mode, the identity
+ * it is pinned to and the lot's media. A lot Match holds, whose identity isn't current or whose
+ * media isn't ready or is over the limits stays unclaimed.
+ */
+async function claimable(
+  client: PoolClient,
+  config: ProcessingConfig,
+  snapshot: CaptureSnapshotDto,
+  stage: LotGroupStage,
+  job: { id: string; subject_id: string },
+): Promise<Candidate | undefined> {
+  const row = await lockMatch(client, job.subject_id)
+  if (!row) {
+    return undefined
+  }
+  const gate = await matchGate(client, job.subject_id, stage)
+  if (!gate.allowed || !gate.outcome || !gate.binding) {
+    return undefined
+  }
+  const pins = pinsOf(decodeIdentity(row))
+  if (pins.length && !(await pinnedIdentityCurrent(client, pins))) {
+    return undefined
+  }
+  const match: SealedMatchDto = {
+    ...sealedMatchFor(gate.outcome.outcome, stage, gate.binding),
+    identity_revision: row.identityRevision.toString(),
+  }
+  let media: LockedMediaInputs
+  try {
+    media = reservedMediaFor(
+      await reserveProcessingMedia(client, config, snapshot, [job.subject_id]),
+      job.subject_id,
+    )
+  } catch (error) {
+    if (error instanceof MediaInputUnavailableError || error instanceof ProcessingError) {
+      return undefined
+    }
+    throw error
+  }
+  const inputs = decodeMediaInputs(
+    Buffer.from(media.manifest, 'utf8'),
+    Buffer.from(media.manifestDigest, 'hex'),
+  )
+  const parent = await client.query<{ input_id: string }>(
+    `SELECT m.input_id FROM public.processing_attempt_lot m
+     WHERE m.job_id=$1 ORDER BY m.joined_at DESC LIMIT 1`,
+    [job.id],
+  )
+  return {
+    jobId: job.id,
+    lotId: job.subject_id,
+    pins,
+    match,
+    mode: canonical(match.mode).toString(),
+    media,
+    versions: inputs.versions.map((version) => version.versionId),
+    parentInputId: parent.rows[0]?.input_id ?? null,
+  }
+}
+
+/**
+ * Settles the lots of groups whose session failed, each in its own transaction under its batch's
+ * capture lock: finished lots keep their output, the others are requeued once (`settleFailedGroup`).
+ */
+async function settleFailedGroups(writerPool: Pool, config: ProcessingConfig) {
+  const failed = await writerPool.query<{ attempt_id: string; batch_id: string }>(
+    `SELECT DISTINCT a.id AS attempt_id, a.batch_id FROM public.processing_lot_group g
+     JOIN public.processing_attempt a ON a.id=g.attempt_id
+     JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.state='active'
+     JOIN public.capture_batch b ON b.id=a.batch_id
+     WHERE a.state='failed' AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
+     ORDER BY 1 LIMIT $4`,
+    [config.actorId, config.targetId, config.targetContextId, PAIRS_PER_PASS],
+  )
+  for (const row of failed.rows) {
+    await transaction(writerPool, async (client) => {
+      await prepareMediaTransaction(client)
+      const capture = await lockCaptureForInputs(client, config, row.batch_id)
+      const group = await lotGroupOf(client, row.attempt_id)
+      if (group) {
+        await settleFailedGroup(client, config, group)
+        await appendEvent(client, capture.streamId, 'processing_changed', {
+          batch_id: row.batch_id,
+        })
+      }
+    })
+  }
+}
+
+/**
+ * A claim that found one lot: a one-lot session on the lot's own lineage, as before groups, so a
+ * cap of 1 reproduces one-lot sessions exactly. Its input still names its group of one.
+ */
+async function claimOneLot(
+  client: PoolClient,
+  config: ProcessingConfig,
+  profileId: SessionProfileId,
+  snapshot: CaptureSnapshotDto,
+  member: GroupMemberInput,
+) {
+  const numbers = await client.query<{ next: string }>(
+    'SELECT (coalesce(max(number),0)+1)::text AS next FROM public.processing_attempt WHERE job_id=$1',
+    [member.job.id],
+  )
+  const attempt = await createSessionAttempt(
+    client,
+    config,
+    profileId,
+    snapshot,
+    member.job,
+    numbers.rows[0].next,
+    member.media,
+    member.parentInputId,
+    { prepared: member.prepared, inputVersion: 'bench-intake-input/7' },
+  )
+  await client.query(
+    `UPDATE public.processing_job SET current_attempt_id=$1, state='queued', unclaimed_since=NULL,
+       revision=revision+1 WHERE id=$2`,
+    [attempt.attemptId, member.job.id],
+  )
+}

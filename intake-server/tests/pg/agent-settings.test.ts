@@ -13,7 +13,12 @@ import { processingFixture } from '../support/processing.ts'
 import { seedPhoto } from '../support/sessions.ts'
 import { singleProvider } from '../support/agent-settings.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { readAgentSettings, saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
+import {
+  lotsPerSession,
+  readAgentSettings,
+  saveAgentSettings,
+  unsavedAgentSettings,
+} from '#/agents/settings.ts'
 import { transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
 import { reserveProcessingMedia } from '#/processing/media.ts'
@@ -41,6 +46,7 @@ function bothProviders(expected_revision: string): AgentSettingsUpdateDto {
     stage_selections: { research: { provider: 'codex', model: 'gpt-6-luna' } },
     stage_instructions: {},
     session_concurrency: 2,
+    lots_per_session: { research: 5, images: 8 },
     new_batch_instructions: 'Count reels by their labels.',
     part_description_style: 'Type, key values, package, then variant',
     auto_tags_default: true,
@@ -213,6 +219,80 @@ test('a first save with no provider on keeps other settings and valid rollback c
   }
 })
 
+test('lots per session read as 5 and 8 before any save, and a save of new values reads back', async () => {
+  const fixture = await processingFixture()
+  try {
+    const before = await readAgentSettings(fixture.api.pool, fixture.config)
+    assert.deepEqual(before.lots_per_session, { research: 5, images: 8 })
+    assert.equal(lotsPerSession(before, 'research'), 5)
+    assert.equal(lotsPerSession(before, 'images'), 8)
+
+    const first = await saveFresh(fixture, bothProviders('0'))
+    assert.deepEqual(first.lots_per_session, { research: 5, images: 8 })
+    const saved = await saveFresh(fixture, {
+      ...bothProviders('1'),
+      lots_per_session: { research: 1, images: 20 },
+    })
+    assert.equal(saved.revision, '2')
+
+    const after = await readAgentSettings(fixture.api.pool, fixture.config)
+    assert.deepEqual(after.lots_per_session, { research: 1, images: 20 })
+    assert.equal(lotsPerSession(after, 'research'), 1)
+    assert.equal(lotsPerSession(after, 'images'), 20)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('lots per session outside 1 to 20 are refused and nothing is saved', async () => {
+  const fixture = await processingFixture()
+  try {
+    await saveFresh(fixture, bothProviders('0'))
+    for (const lots_per_session of [
+      { research: 0, images: 8 },
+      { research: 5, images: 21 },
+    ]) {
+      await assert.rejects(
+        saveAgentSettings(fixture.api.pool, fixture.config, {
+          ...bothProviders('1'),
+          lots_per_session,
+        }),
+        { message: 'invalid_contract' },
+      )
+    }
+    const current = await readAgentSettings(fixture.api.pool, fixture.config)
+    assert.equal(current.revision, '1')
+    assert.deepEqual(current.lots_per_session, { research: 5, images: 8 })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a resend of a lots per session save replays its receipt, and other lots are a mismatch', async () => {
+  const fixture = await processingFixture()
+  try {
+    await saveFresh(fixture, bothProviders('0'))
+    const save = { ...bothProviders('1'), lots_per_session: { research: 3, images: 12 } }
+    await saveFresh(fixture, save)
+
+    const resend = await saveAgentSettings(fixture.api.pool, fixture.config, save)
+    assert.deepEqual(resend, { save_id: save.save_id, revision: '2', replayed: true })
+    // The digest covers the lots, so the same save ID with other lots is refused.
+    await assert.rejects(
+      saveAgentSettings(fixture.api.pool, fixture.config, {
+        ...save,
+        lots_per_session: { research: 3, images: 13 },
+      }),
+      { message: 'save_receipt_mismatch' },
+    )
+    const current = await readAgentSettings(fixture.api.pool, fixture.config)
+    assert.equal(current.revision, '2')
+    assert.deepEqual(current.lots_per_session, { research: 3, images: 12 })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('a style over 500 characters is refused and nothing is saved', async () => {
   const fixture = await processingFixture()
   try {
@@ -355,6 +435,8 @@ test('migration 0032 carries an existing selection over to its provider, on', as
       // Added by 0045: a row saved before it has no step instructions.
       stage_instructions: {},
       session_concurrency: 2,
+      // Added by 0052: a row saved before it reads the column defaults.
+      lots_per_session: { research: 5, images: 8 },
       new_batch_instructions: '',
       part_description_style: '',
       auto_tags_default: false,

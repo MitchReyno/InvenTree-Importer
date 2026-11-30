@@ -47,7 +47,8 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
           // else the one it was sealed with) with no current `match` item to deliver, or was sealed
           // under another binding.
           sql`EXISTS (SELECT 1 FROM public.processing_attempt a
-                      JOIN public.processing_input i ON i.id=a.input_id
+                      JOIN public.processing_attempt_lot ml ON ml.attempt_id=a.id AND ml.job_id=${processingJobs.id}
+                      JOIN public.processing_input i ON i.id=ml.input_id
                       CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->'match' AS sealed) m
                       LEFT JOIN LATERAL (
                         SELECT pm.outcome_revision, pm.binding FROM public.processing_attempt_mode pm
@@ -71,7 +72,8 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
 function unseenSealed(): SQL {
   return sql`(${processingJobs.stage} IN ('research','images') AND EXISTS (
     SELECT 1 FROM public.processing_attempt a
-    JOIN public.processing_input i ON i.id=a.input_id
+    JOIN public.processing_attempt_lot ml ON ml.attempt_id=a.id AND ml.job_id=${processingJobs.id}
+                      JOIN public.processing_input i ON i.id=ml.input_id
     CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb AS manifest) m
     WHERE a.id=${processingJobs.currentAttemptId}
       AND (m.manifest->>'schema_version' = 'bench-intake-input/7' OR m.manifest ? 'match')

@@ -35,6 +35,13 @@ export async function lotRegrouped(client: PoolClient, lotId: string) {
       )
       .for('update', { of: processingJobs }),
   )
+  // A successor still waiting unclaimed for a group is superseded too, under the batch lock the
+  // claim takes, so no claim starts it.
+  await client.query(
+    `UPDATE public.processing_job SET state='superseded', unclaimed_since=NULL, revision=revision+1
+     WHERE subject_id=$1 AND stage = ANY($2::text[]) AND state='unclaimed'`,
+    [lotId, [...SUCCESSOR_STAGES]],
+  )
   for (const job of jobs) {
     await supersedeJobAttempts(client, job.id)
     await executeDatabaseQuery(
@@ -47,7 +54,7 @@ export async function lotRegrouped(client: PoolClient, lotId: string) {
   const relying = await client.query<{ id: string }>(
     `SELECT p.id FROM public.processing_proposal p
      JOIN public.processing_attempt a ON a.id=p.attempt_id
-     JOIN public.processing_job j ON j.id=a.job_id
+     JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=(SELECT l.batch_id FROM public.capture_lot l WHERE l.id=$1)
        AND p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object('kind','observation_set','lot_id',$1::text))
        AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)`,

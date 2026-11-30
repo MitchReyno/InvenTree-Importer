@@ -152,6 +152,13 @@ The image tools run the media decoder's operations on a page preview of a photo 
 - **Vocabulary:** `read_vocabulary` (`/7` Research only) returns the batch's catalogue vocabulary as it stands, optionally of one kind (`kind`) and with labels containing `search` regardless of case, 50 entries to a page with a `next_page_token` that continues only the same kind and search, and is refused as `stale` once the matching records change. It is the batch's observations, not InvenTree's whole catalogue: the session worker has no target reader.
 - **Not yet:** admission, pairing and driver selection and the web-policy gates are the profile's activation work (PR-G2). Until then `webAccess()` is `unavailable` for `/4`, so its inputs seal web research off.
 
+## Lot groups (`bench-intake-input/7`)
+
+A `/7` Research or Images session serves a lot group. Its session runs on the group's lineage; each lot's inbox items stay on the lot's own job lineage, so the per-job cursor is the per-lot cursor and a released lot's pending items move with it (Mitch's decision, 2026-11-30). The group's lineage carries only group items: `lot_left`, `match_hold` and chat sent to the session. Batch instructions reach the conversation once per lot.
+
+- **Capability** (`tools/capability.ts`). A group's principal lists its active lots with their sealed inputs; a lot-scoped call (`read_lot`, `propose`, `ask`, `propose_images`, and evidence and image tools by the versions they name) acts as that lot (`principalForLot`), so every per-lot check reads the lot's own input, and a lot the group doesn't hold now is refused.
+- **Turns** (`session/group-turn.ts`). The claim checks each lot: a retired one leaves cancelled, one whose pinned identity went stale before the first turn leaves released, one Match holds waits; the session runs while any lot is runnable and holds one slot. Delivery and `read_inbox` give the group's items first, then each runnable lot's in sequence, each naming its lot; `read_inbox` acknowledges by the `read_token` its previous read returned, and a turn's live steering acknowledges each lineage only through the prefix the provider accepted. Wake-up counts the group's items and its runnable lots' (`groupPendingInbox`); an item for a lot routes to the session holding it (`queueSessionResume`).
+
 ## The Agents read
 
 `GET /api/v1/agent-sessions` (`session/sessions.ts`) lists one row per session, which is a Processing job: its newest session attempt, with its earlier attempts folded under it (newest first, at most 20, each with its end and failure) and their count. Rows page by job, 50 at a time, ordered by that attempt's queue time, with an opaque cursor. One repeatable-read, read-only transaction gives the page, the counts and the summaries.

@@ -11,7 +11,16 @@ export interface SyntheticResult {
   pages?: { page: number; width: number; height: number }[]
   /** Present only when the fetch gave the session an image of that page. */
   delivered?: { page: number }
-  items?: { id: string; seq: string; kind: string; payload?: Record<string, unknown> }[]
+  items?: {
+    id: string
+    seq: string
+    kind: string
+    payload?: Record<string, unknown>
+    /** In a lot group's read, the lot the item is about. */
+    lot_id?: string
+  }[]
+  /** read_inbox in a lot group: acknowledges this read's items when passed back. */
+  read_token?: string
   /** read_lot: one page of the session's brief. */
   brief?: { revision: string; entries: unknown[]; next_page_token: string | null }
   /** fetch_evidence: the exact source to cite once the image was delivered. */
@@ -357,7 +366,7 @@ function firstCodePoints(text: string, count: number) {
 
 export async function syntheticTurn(
   turn: Pick<SessionTurn, 'resume'>,
-  context: Pick<SessionDriverContext, 'manifest' | 'cwd'>,
+  context: Pick<SessionDriverContext, 'manifest' | 'cwd' | 'lots'>,
   call: (name: string, args: Record<string, unknown>) => Promise<SyntheticResult>,
 ) {
   if (context.manifest.stage === 'examine') {
@@ -382,6 +391,87 @@ export async function syntheticTurn(
     return
   }
 
+  if (context.lots) {
+    await syntheticGroupTurn(turn, context.lots, call)
+    return
+  }
+  await syntheticLotTurn(turn, context.manifest, call)
+}
+
+/**
+ * A lot group's turn: each lot's brief read, one inbox read for the group, then each lot's work
+ * as a one-lot session would do it, with only its own items and the group's; then every item
+ * acknowledged with the read's token.
+ */
+async function syntheticGroupTurn(
+  turn: Pick<SessionTurn, 'resume'>,
+  lots: NonNullable<SessionDriverContext['lots']>,
+  call: Call,
+) {
+  const briefs: string[] = []
+  for (const lot of lots) {
+    briefs.push((await syntheticBriefRead(lot.manifest, call)) ?? 'Could not read the brief')
+  }
+  await call('status', {
+    text: turn.resume ? 'Reading new inbox items' : `${briefs.length} lots: ${briefs[0]}`,
+  })
+  const read = await call('read_inbox', { after_seq: '0' })
+  const items = read.items ?? []
+  let token = read.read_token
+  // A `match` item's mode applies once acknowledged, so the session reads past it first.
+  const modes = new Map<string, string>()
+  for (const lot of lots) {
+    const delivered = deliveredMode(items.filter((item) => item.lot_id === lot.lotId))
+    if (delivered) {
+      modes.set(lot.lotId, delivered.mode)
+    }
+  }
+  if (modes.size && token) {
+    const again = await call('read_inbox', { after_seq: '0', read_token: token })
+    token = again.read_token
+  }
+  for (const lot of lots) {
+    const own = items.filter((item) => !item.lot_id || item.lot_id === lot.lotId)
+    await lotWork(turn, lot.manifest, own, call, modes.get(lot.lotId))
+  }
+  for (const item of items.filter((entry) => entry.kind === 'chat')) {
+    await call('reply', { inbox_item_id: item.id, text: 'Synthetic reply: noted.' })
+  }
+  if (items.length && token) {
+    await call('read_inbox', { after_seq: '0', read_token: token })
+  }
+}
+
+/** One lot's publication and first-turn question, as a one-lot session does them. */
+async function lotWork(
+  turn: Pick<SessionTurn, 'resume'>,
+  manifest: SessionDriverContext['manifest'],
+  items: NonNullable<SyntheticResult['items']>,
+  call: Call,
+  delivered?: string,
+) {
+  const note = evidenceNotes(manifest.notes, manifest.batch_id)[0]
+  if (manifest.stage === 'images') {
+    await publishImages(manifest, items, call)
+  } else if (note) {
+    await publishStageOutput(manifest, note, items, call, delivered)
+  }
+  const answered = items.some((item) => item.kind === 'answer')
+  if (!answered && !turn.resume && manifest.subject_id) {
+    const figures = await syntheticFigures(manifest, call)
+    await call('ask', {
+      ...syntheticQuestion(manifest.subject_id),
+      ...(figures ? { figures } : {}),
+    })
+  }
+}
+
+async function syntheticLotTurn(
+  turn: Pick<SessionTurn, 'resume'>,
+  manifest: SessionDriverContext['manifest'],
+  call: Call,
+) {
+  const context = { manifest }
   const brief = await syntheticBriefRead(context.manifest, call)
   await call('status', {
     text: brief ?? (turn.resume ? 'Reading new inbox items' : 'Reading the evidence'),

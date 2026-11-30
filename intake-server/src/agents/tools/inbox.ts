@@ -13,14 +13,8 @@ import { canonicalRecord } from '@invimport/contracts/json'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { captureBatches } from '#/capture/schema.ts'
-import { processingJobs } from '#/processing/schema.ts'
 import { fail } from '#/processing/model.ts'
-import {
-  agentSessionAcks,
-  agentSessionCursors,
-  agentSessionInbox,
-  agentSessions,
-} from '#/agents/schema.ts'
+import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.ts'
 
@@ -52,44 +46,66 @@ export async function appendSessionInbox(
   { publish = true }: { publish?: boolean } = {},
 ): Promise<SessionInboxReceiptDto> {
   const db = queryDatabase(client)
-  // Capture first: share-lock the job's batch so a concurrent archive is ordered before or after.
-  const owner = await executeDatabaseQuery(
-    db
-      .select({ batchId: processingJobs.batchId })
-      .from(processingJobs)
-      .where(eq(processingJobs.id, submission.lineageId)),
+  // A lineage is a job's own or a lot group's (`agent_session_lineage`).
+  const owner = await client.query<{ batch_id: string }>(
+    'SELECT batch_id FROM public.agent_session_lineage WHERE id=$1',
+    [submission.lineageId],
   )
-  if (owner[0]) {
+  // Capture first: share-lock the batch so a concurrent archive is ordered before or after.
+  if (owner.rows[0]) {
     await executeDatabaseQuery(
       db
         .select({ id: captureBatches.id })
         .from(captureBatches)
-        .where(eq(captureBatches.id, owner[0].batchId))
+        .where(eq(captureBatches.id, owner.rows[0].batch_id))
         .for('share'),
     )
   }
-  const jobs = await executeDatabaseQuery(
-    db
-      .select({
-        batchId: processingJobs.batchId,
-        streamId: captureBatches.streamId,
-        actorId: captureBatches.actorId,
-        targetId: captureBatches.targetId,
-        targetContextId: captureBatches.targetContextId,
-        archived: captureBatches.archived,
-      })
-      .from(processingJobs)
-      .innerJoin(captureBatches, eq(captureBatches.id, processingJobs.batchId))
-      .where(eq(processingJobs.id, submission.lineageId))
-      .for('update', { of: processingJobs }),
+  const jobs = await client.query<{
+    batch_id: string
+    stream_id: string
+    actor_id: string
+    target_id: string
+    target_context_id: string
+    archived: boolean
+  }>(
+    `SELECT b.id AS batch_id, b.stream_id, b.actor_id, b.target_id, b.target_context_id, b.archived
+     FROM public.agent_session_lineage l
+     JOIN public.capture_batch b ON b.id=l.batch_id
+     WHERE l.id=$1`,
+    [submission.lineageId],
   )
-  const job = jobs[0]
-  const hasSession = await executeDatabaseQuery(
-    db
-      .select({ attemptId: agentSessions.attemptId })
-      .from(agentSessions)
-      .where(eq(agentSessions.sessionLineageId, submission.lineageId))
-      .limit(1),
+  // Appends to one lineage are serialized: on its job's row, as before, or a group's lineage row.
+  await client.query(`SELECT 1 FROM public.processing_job WHERE id=$1 FOR UPDATE`, [
+    submission.lineageId,
+  ])
+  await client.query(
+    `SELECT 1 FROM public.agent_session_lineage l WHERE l.id=$1 AND l.kind='group' FOR UPDATE`,
+    [submission.lineageId],
+  )
+  const row = jobs.rows[0]
+  const job = row
+    ? {
+        batchId: row.batch_id,
+        streamId: row.stream_id,
+        actorId: row.actor_id,
+        targetId: row.target_id,
+        targetContextId: row.target_context_id,
+        archived: row.archived,
+      }
+    : undefined
+  // A lot job's items wait on its own lineage for whichever session holds it: its own, its group's,
+  // or, while it is unclaimed, the group that claims it next.
+  const hasSession = await client.query(
+    `SELECT 1 FROM public.agent_session s WHERE s.session_lineage_id=$1
+     UNION ALL
+     SELECT 1 FROM public.processing_job j WHERE j.id=$1
+       AND (j.state='unclaimed' OR EXISTS (
+         SELECT 1 FROM public.processing_attempt_lot m
+         JOIN public.processing_lot_group g ON g.attempt_id=m.attempt_id
+         WHERE m.job_id=j.id))
+     LIMIT 1`,
+    [submission.lineageId],
   )
   const outOfScope =
     !job ||
@@ -98,7 +114,7 @@ export async function appendSessionInbox(
     job.targetContextId !== submission.binding.targetContextId
   if (
     outOfScope ||
-    !hasSession.length ||
+    !hasSession.rowCount ||
     (submission.batchId && job.batchId !== submission.batchId)
   ) {
     fail('session_not_found', 404)
@@ -207,8 +223,8 @@ export function deliverableInboxItem() {
  */
 export async function lockInboxBatch(client: PoolClient, lineageId: string) {
   await client.query(
-    `SELECT 1 FROM public.capture_batch b JOIN public.processing_job j ON j.batch_id=b.id
-      WHERE j.id=$1 FOR SHARE OF b`,
+    `SELECT 1 FROM public.capture_batch b JOIN public.agent_session_lineage l ON l.batch_id=b.id
+      WHERE l.id=$1 FOR SHARE OF b`,
     [lineageId],
   )
 }
@@ -406,4 +422,98 @@ export async function sessionInboxItem(client: PoolClient, lineageId: string, it
       ),
   )
   return rows[0]
+}
+
+/** What a lot group's `read_inbox` returned, by lineage: the last sequence it gave of each. */
+interface GroupReadToken {
+  attempt_id: string
+  given: Record<string, string>
+}
+
+function encodeReadToken(token: GroupReadToken) {
+  return Buffer.from(canonicalRecord(token), 'utf8').toString('base64url')
+}
+
+function decodeReadToken(text: string, attemptId: string): GroupReadToken {
+  try {
+    const token = JSON.parse(Buffer.from(text, 'base64url').toString('utf8')) as GroupReadToken
+    if (
+      token.attempt_id === attemptId &&
+      token.given &&
+      typeof token.given === 'object' &&
+      Object.values(token.given).every((seq) => /^\d{1,19}$/.test(seq))
+    ) {
+      return token
+    }
+  } catch {
+    // Refused below.
+  }
+  return fail('read_token_invalid', 422)
+}
+
+/**
+ * `read_inbox` for a lot group: acknowledges what the read its token came from gave, each
+ * lineage up to the last item it gave (so a lost response's items come again), then returns the
+ * group's own pending items and each runnable lot's in sequence, each lot's naming its lot. A lot
+ * Match holds gives nothing until its `match` item ends the wait. The caller holds the batch's
+ * share lock, as the items returned are given.
+ */
+export async function readGroupInbox(
+  client: PoolClient,
+  group: { attemptId: string; lineageId: string },
+  lineages: readonly string[],
+  lots: ReadonlyMap<string, string>,
+  readToken: string | undefined,
+) {
+  let advanced = false
+  if (readToken !== undefined) {
+    const token = decodeReadToken(readToken, group.attemptId)
+    for (const [lineageId, seq] of Object.entries(token.given)) {
+      if (lineageId === group.lineageId || lots.has(lineageId)) {
+        advanced = (await acknowledgeSessionInbox(client, lineageId, BigInt(seq))) || advanced
+      }
+    }
+  }
+  const items: SessionInboxItemDto[] = []
+  const given: Record<string, string> = {}
+  for (const lineageId of lineages) {
+    if (items.length >= INBOX_READ_LIMIT) {
+      break
+    }
+    const rows = await executeDatabaseQuery(
+      queryDatabase(client)
+        .select()
+        .from(agentSessionInbox)
+        .where(
+          and(
+            eq(agentSessionInbox.sessionLineageId, lineageId),
+            gt(agentSessionInbox.seq, await ackedSeq(client, lineageId)),
+            deliverableInboxItem(),
+          ),
+        )
+        .orderBy(asc(agentSessionInbox.seq))
+        .limit(INBOX_READ_LIMIT - items.length),
+    )
+    await releaseInboxItems(
+      client,
+      rows.map((row) => row.id),
+    )
+    const lotId = lots.get(lineageId)
+    for (const row of rows) {
+      items.push({
+        id: row.id,
+        seq: row.seq.toString(),
+        kind: row.kind,
+        payload: await deliverablePayload(client, row.kind, row.payload),
+        created_at: row.createdAt.toISOString(),
+        ...(lotId ? { lot_id: lotId } : {}),
+      } as SessionInboxItemDto)
+      given[lineageId] = row.seq.toString()
+    }
+  }
+  return {
+    items,
+    advanced,
+    readToken: encodeReadToken({ attempt_id: group.attemptId, given }),
+  }
 }

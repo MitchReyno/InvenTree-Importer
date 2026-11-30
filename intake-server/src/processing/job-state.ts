@@ -16,7 +16,12 @@ import {
 } from './media.ts'
 import { fail, mediaProfileId } from './model.ts'
 import { decodeJobInput, isSessionInput } from './session-input.ts'
-import { processingAttempts, processingInputs, processingJobs } from './schema.ts'
+import {
+  processingAttemptLots,
+  processingAttempts,
+  processingInputs,
+  processingJobs,
+} from './schema.ts'
 
 /**
  * Each job's state as the Processing read shows it: its stored state while its input is current,
@@ -45,14 +50,17 @@ export async function selectedJobs(client: PoolClient, batchId: string) {
     queryDatabase(client)
       .select(jobColumns)
       .from(processingJobs)
+      .innerJoin(processingAttempts, eq(processingAttempts.id, processingJobs.currentAttemptId))
+      // The job's own attempt, or the lot group's it is a member of, with the lot's own input.
+      // A lot job waiting unclaimed has no attempt and isn't listed yet.
       .innerJoin(
-        processingAttempts,
+        processingAttemptLots,
         and(
-          eq(processingAttempts.id, processingJobs.currentAttemptId),
-          eq(processingAttempts.jobId, processingJobs.id),
+          eq(processingAttemptLots.attemptId, processingAttempts.id),
+          eq(processingAttemptLots.jobId, processingJobs.id),
         ),
       )
-      .innerJoin(processingInputs, eq(processingInputs.id, processingAttempts.inputId))
+      .innerJoin(processingInputs, eq(processingInputs.id, processingAttemptLots.inputId))
       .where(eq(processingJobs.batchId, batchId))
       .orderBy(processingJobs.subjectId, processingJobs.stage),
   )

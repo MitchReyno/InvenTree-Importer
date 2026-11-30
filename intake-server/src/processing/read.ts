@@ -92,7 +92,13 @@ async function proposalsForJob(
       .innerJoin(processingAttempts, eq(processingAttempts.id, processingProposals.attemptId))
       .innerJoin(processingInputs, eq(processingInputs.id, processingAttempts.inputId))
       .innerJoin(processingMessages, eq(processingMessages.id, processingProposals.messageId))
-      .where(eq(processingProposals.attemptId, job.attemptId))
+      // A lot group's attempt publishes for several lots; each job lists its own lot's.
+      .where(
+        and(
+          eq(processingProposals.attemptId, job.attemptId),
+          sql`public.processing_proposal_job(${processingProposals.id}) = ${job.id}`,
+        ),
+      )
       .orderBy(processingProposals.id)
       .limit(MAX_JOB_RESULTS + 1),
   )
@@ -596,7 +602,7 @@ export async function proposalCurrentnessFacts(
        ) AS provisional_question_ids
      FROM public.processing_proposal p
      JOIN public.processing_attempt a ON a.id=p.attempt_id
-     JOIN public.processing_job j ON j.id=a.job_id
+     JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      LEFT JOIN public.processing_proposal_stale s ON s.proposal_id=p.id
      WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
        AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))`,

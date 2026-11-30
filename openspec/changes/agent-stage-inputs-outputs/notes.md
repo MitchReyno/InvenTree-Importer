@@ -392,6 +392,37 @@ The guide table's rows can't be changed or deleted, but a row could still be add
 - A crop whose view render failed after its retries (for example while the decoder was down) stays failed; a redo that proposes the same recipe reuses that failed render. Requeuing a transiently failed render for a new proposal needs the runner to update render rows, which it can't today.
 - `header-work.test.ts`'s "rotated target context fences cached connection observations" fails on the trunk too, unrelated to this change.
 
+## Task 9 (PR-I1): multi-lot Research and Images sessions
+
+### Mitch's decisions (2026-11-30)
+
+1. **Failure requeue.** When a group's session fails, each lot it hadn't finished is requeued automatically once, as an unclaimed lot. If its next group also fails, the lot stays Failed until Start fresh. This bounds billable retries.
+2. **Inbox, a departure from the design.** Each lot's inbox items stay on its own job lineage, so the existing per-job cursor is the per-lot cursor; a released lot's pending items move with it because they were never on the group's lineage. A group's session reads its own group lineage plus each active member lot's lineage. The group lineage carries only group items: lot releases (`lot_left`), `match_hold`, and chat sent from the session drawer. Batch instructions reach a group's conversation once per lot, deduplicated by instruction id. The design's "Multi-lot sessions" section is updated to match.
+3. **PR-I is split in two.** PR-I1 (task 9) is the server core: the migration (group lineages `agent_session_lineage`, memberships `processing_attempt_lot`, `processing_lot_group`, the nullable current attempt and the `unclaimed` job state), the grouped claim, capability and handler projection to the lot, routing, release and requeue, failure requeue, recovery, unclaimed jobs and `/2` receipts, the two caps in agent settings with the Settings › Agents › Sessions steppers, and PG and process tests, on `feat/agent-stage-inputs-outputs-lot-groups`. PR-I2 (task 12) is the Processing read showing unclaimed lots and groups, the session rows and pages naming their lots, and the demo video, on `feat/agent-stage-inputs-outputs-lot-group-ui`, after PR-I1. BI-023 PR-F waits for PR-I1, and PR-G2 for both.
+
+### Decisions the plan left open
+
+- **Each lot keeps its own sealed input.** A group's attempt keeps its anchor lot's input; every other member's `/7` lot input, sealed at claim with the group's lot ids and cap (`group`), is named by its membership, so per-lot checks (scope, citations, the Match gate, pins) read the lot's own input.
+- **Every `/7` lot session is a group.** A claim seals what the lot is allowed under at that moment (its Match outcome and mode, identity revision, pins and binding), not what the caller queued it with; a lot Match doesn't allow stays unclaimed, and one whose outcome skips the stage ends superseded. Lots sealed before groups (only test data, since no configuration writes `/7` before PR-G2) keep running as one-lot attempts on their job's lineage; the tests' `requeueLot` fixture seals such a lot through `queueJob`'s `ungrouped` option, which nothing else uses.
+- **Lineages.** `agent_session_lineage` holds every job's lineage (backfilled, then added by a trigger on `processing_job`) and each group's; `agent_session`, the inbox and the cursor reference it. Every attempt keeps a membership for its own job (backfilled and added by a trigger on `processing_attempt`), so the job's current pointer, questions and answers reference memberships uniformly.
+- **The principal acts as the lot.** A group's capability lists its active lots; a lot-scoped tool call (`read_lot`, `propose`, `ask`, `propose_images`, and evidence and image tools by the versions their arguments name) runs as that lot, with its job, lineage and input (`principalForLot`), so the existing per-lot checks apply unchanged and a lot the group doesn't hold now is refused (`validation_failed`, or `tool_not_allowed` for `read_lot`).
+- **`read_inbox` in a group** returns `read_token` naming, per lineage, the last item it gave; the next call passes it to acknowledge exactly those. `after_seq` is still required by the contract and ignored for a group. Items name their `lot_id`. A turn's live steering numbers its deliveries and acknowledges each lineage only through the prefix the provider accepted.
+- **`match_hold` and `lot_left` are revision changes** on the group's lineage, not new inbox kinds, so history, activity and delivery read them unchanged; the group lineage is delivered ahead of the lots', which is the hold's own path.
+- **Media.** A group's command pins the union of its lots' media scopes; each lot's input still seals its own scope. The claim adds a lot only while the union stays within one input's 64 versions. Jobs are locked after media, in the global lock order; the batch's capture lock already orders the claim against Start, cancel and regroup.
+- **Proposals' lots.** `processing_proposal_job` maps a group's proposal to its lot's job, for the readers that tell a proposal's session about it and for the Processing read, which lists each lot job's own proposals.
+- **Failure settlement** runs in the claim pass on `agent_writer`, which may repoint jobs; the runner settles the session as failed as before.
+
+### Departures
+
+- 2026-11-30, task 9: the worktree was installed with `pnpm install --frozen-lockfile --offline` because contracts changed; the lockfile is unchanged.
+- 2026-12-01, task 9: the PG tests were written alongside the implementation rather than failing first, as in tasks 2–4.
+
+### Open items
+
+- **The Processing read lists a lot job only once a claim gives it an attempt**; an unclaimed lot, and a session naming its lots, are PR-I2's (task 12).
+- **Brief opening.** A group's first turn opens with its first lot's brief, the list of its lots and guidance to read each other lot's brief with `read_lot`. Splitting the 48 KiB opening budget into a shared section and one per lot is open.
+- **Not covered by tests here:** the per-lot ordering cases around a declined delivery and a crash after an acknowledgement through an actual supervisor restart, a group whose combined evidence passes 64 versions, a held lot's chat at sequence 10 beside a runnable lot's answer at 11, an all-held group woken by one lot's decision, and the anchor lot released while a peer settles and resumes.
+
 ## Task 5 (PR-E1) status
 
 Merged in #274. Task 5 (PR-E1) adds recipe `/2` and the decoder operations behind `inspect_region`, `preview_images` and `match_logo`; nothing outside tests calls them yet. Task 1 (PR-A) is recorded above.

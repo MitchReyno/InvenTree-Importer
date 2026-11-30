@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { groupHolding } from './lot-groups.ts'
 import type { MatchStage } from './match-outcome.ts'
 import type { Pool } from 'pg'
 import { validate, type SessionReplacementDto } from '@invimport/contracts'
@@ -79,8 +81,9 @@ export async function replaceSession(
           input_id: string
           session_state: string
         }>(
-          `SELECT j.revision,j.current_attempt_id,a.number,a.input_id,s.session_state
+          `SELECT j.revision,j.current_attempt_id,a.number,m.input_id,s.session_state
          FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
+         JOIN processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=j.id
          JOIN agent_session s ON s.attempt_id=a.id
          WHERE j.id=$1 AND j.batch_id=$2 FOR UPDATE OF j,a`,
           [jobId, batchId],
@@ -92,10 +95,13 @@ export async function replaceSession(
         ) {
           fail('stale_attempt', 412)
         }
-        if (!REPLACEABLE_STATES.has(prior.session_state)) {
+        // A lot a group holds leaves it for a new session whatever the group is doing; the group
+        // keeps its slot and its other lots.
+        const group = await groupHolding(client, jobId)
+        if (!group && !REPLACEABLE_STATES.has(prior.session_state)) {
           fail('session_not_replaceable', 409)
         }
-        if ((await jobsHoldingSlots(client, [jobId])).size) {
+        if (!group && (await jobsHoldingSlots(client, [jobId])).size) {
           fail('session_reap_pending', 409)
         }
         if (
@@ -146,6 +152,23 @@ export async function replaceSession(
             : inputVersion === 'bench-intake-input/7')
         ) {
           fail('match_waiting', 409)
+        }
+        // A `/7` lot moves to a new session: it waits unclaimed for the next group, sealed then.
+        if (lotStage && inputVersion === 'bench-intake-input/7') {
+          await supersedeJobAttempts(client, jobId)
+          await client.query(
+            `UPDATE processing_job SET current_attempt_id=NULL,state='unclaimed',unclaimed_since=now(),
+               revision=revision+1 WHERE id=$1`,
+            [jobId],
+          )
+          await instructNewSession(client, config, batchId, jobId, randomUUID())
+          await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
+          return {
+            schema_version: 'bench-intake-processing-receipt/2' as const,
+            batch_id: batchId,
+            job_ids: [jobId],
+            attempt_ids: [],
+          }
         }
         // Every refusal comes before the first write, so a refused replacement supersedes nothing.
         const prepared = await prepareSessionAttempt(

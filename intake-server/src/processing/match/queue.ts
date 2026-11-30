@@ -63,7 +63,8 @@ async function stageJob(client: PoolClient, batchId: string, lotId: string, stag
        s.turn_count::text AS turn_count
      FROM public.processing_job j
      JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-     JOIN public.processing_input i ON i.id=a.input_id
+     JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=j.id
+     JOIN public.processing_input i ON i.id=m.input_id
      LEFT JOIN public.agent_session s ON s.attempt_id=a.id
      WHERE j.batch_id=$1 AND j.subject_id=$2 AND j.stage=$3
      FOR UPDATE OF j`,
@@ -93,7 +94,12 @@ async function workOf(client: PoolClient, job: StageJob) {
   return {
     pins: manifest.pinned_proposal_ids,
     sealed,
-    effective: await effectiveMatch(client, job.attemptId, sealed),
+    effective: await effectiveMatch(
+      client,
+      job.attemptId,
+      sealed,
+      'subject_id' in manifest ? (manifest.subject_id ?? undefined) : undefined,
+    ),
   }
 }
 
@@ -181,8 +187,10 @@ export async function queueOutcomeStages(
       // session that has run (an identify session whose decision skips Research), its
       // amendments kept; a turn still running settles as superseded and keeps its slot till then.
       if (live) {
-        await supersedeJobAttempts(client, job.jobId)
+        // A lot a group holds leaves it finished, and the group goes on with its other lots.
+        await supersedeJobAttempts(client, job.jobId, 'finished')
       }
+      await endUnclaimed(client, snapshot.id, lotId, stage)
       continue
     }
     // A stage the outcome holds, as Images while Research identifies the lot, waits unqueued.
@@ -269,5 +277,14 @@ export async function sendMatchItem(
       ],
     },
     { origin: { by: 'match' }, briefRevision: snapshot.revision },
+  )
+}
+
+/** A lot stage waiting unclaimed that an outcome skips never runs: it ends superseded. */
+async function endUnclaimed(client: PoolClient, batchId: string, lotId: string, stage: MatchStage) {
+  await client.query(
+    `UPDATE public.processing_job SET state='superseded', unclaimed_since=NULL, revision=revision+1
+     WHERE batch_id=$1 AND subject_id=$2 AND stage=$3 AND state='unclaimed'`,
+    [batchId, lotId, stage],
   )
 }

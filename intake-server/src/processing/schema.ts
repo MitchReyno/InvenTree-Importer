@@ -36,8 +36,10 @@ export const processingJobs = pgTable('processing_job', {
   subjectId: uuid('subject_id'),
   stage: text().$type<ProcessingInputV1Dto['stage'] | 'examine'>().notNull(),
   revision: bigint({ mode: 'bigint' }).notNull().default(1n),
-  currentAttemptId: uuid('current_attempt_id').notNull(),
+  /** Null only for a `/7` lot job waiting unclaimed, and the ends reached from there. */
+  currentAttemptId: uuid('current_attempt_id'),
   state: text().$type<ProcessingStateDto>().notNull(),
+  unclaimedSince: timestamp('unclaimed_since', { withTimezone: true }),
 })
 
 export const processingAttempts = pgTable('processing_attempt', {
@@ -51,6 +53,16 @@ export const processingAttempts = pgTable('processing_attempt', {
   channelDigest: bytea('channel_digest').notNull(),
   state: text().$type<ProcessingStateDto>().notNull(),
   lastSequence: bigint('last_sequence', { mode: 'bigint' }).notNull().default(0n),
+})
+
+/** Which lot jobs an attempt holds (migration 0052): one for every attempt, N for a lot group. */
+export const processingAttemptLots = pgTable('processing_attempt_lot', {
+  attemptId: uuid('attempt_id').notNull(),
+  jobId: uuid('job_id').notNull(),
+  inputId: uuid('input_id').notNull(),
+  state: text().$type<'active' | 'released' | 'finished' | 'cancelled' | 'failed'>().notNull(),
+  joinedAt: timestamp('joined_at', { withTimezone: true }).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
 })
 
 export const processingDependencies = pgTable('processing_dependency', {

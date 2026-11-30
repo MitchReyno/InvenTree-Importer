@@ -1,3 +1,4 @@
+import { holdInGroups } from '#/processing/lot-groups.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, isNull } from 'drizzle-orm'
@@ -218,6 +219,8 @@ export async function openMatchQuestion(
         state: 'open',
       }),
   )
+  // A lot group working on the lot is told on its own path: the lot is held, its peers go on.
+  await holdInGroups(client, row.lotId, id)
   return { id, revision }
 }
 
