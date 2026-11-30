@@ -4,6 +4,7 @@ import { registerAttention } from '#/attention/routes.ts'
 import { attentionReader } from '#/attention/reader.ts'
 import { registerRecords } from '#/records/routes.ts'
 import { recordsReader } from '#/records/reader.ts'
+import { stageEffectsDeployed } from '#/review/authority.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.ts'
 import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
@@ -275,6 +276,7 @@ export async function manualFixture(
       config,
       options.processing ? (config as never) : undefined,
       Boolean(store),
+      { stageEffects: stageEffectsDeployed(config) },
     )
     registerRecords(app, config, readRecords, {
       read: existingValuesReader({

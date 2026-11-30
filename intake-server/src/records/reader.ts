@@ -17,8 +17,13 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { processingSnapshot } from '#/processing/read.ts'
 
-/** Test seam: runs between the Capture read and the rest, inside the read's snapshot. */
-export interface RecordsReadHooks {
+export interface RecordsReadOptions {
+  /**
+   * Whether the deployment can apply Part images and gaps fills, read in the snapshot; absent
+   * means it can't, so Review never promises an effect preparation would refuse.
+   */
+  stageEffects?: (client: PoolClient) => Promise<boolean>
+  /** Test seam: runs between the Capture read and the rest, inside the read's snapshot. */
   afterCapture?: () => Promise<void>
 }
 
@@ -33,7 +38,7 @@ export function recordsReader(
   binding: CaptureBinding,
   processingConfig: ProcessingConfig | undefined,
   mediaEnabled: boolean,
-  hooks: RecordsReadHooks = {},
+  options: RecordsReadOptions = {},
 ) {
   return async (batchId: string): Promise<BatchRecordsDto> =>
     transaction(pool, async (client) => {
@@ -41,7 +46,7 @@ export function recordsReader(
       await prepareMediaTransaction(client)
       const capture = await captureInTransaction(client, binding, batchId)
       const snapshot = capture.snapshot
-      await hooks.afterCapture?.()
+      await options.afterCapture?.()
       const processing = processingConfig
         ? await optional(client, 'records_processing', () =>
             processingSnapshot(client, processingConfig, snapshot, { startFresh: true }),
@@ -62,6 +67,7 @@ export function recordsReader(
           )
         : []
       const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
+      const stageEffects = (await options.stageEffects?.(client)) ?? false
       return projectRecords({
         capture: snapshot,
         processing,
@@ -72,6 +78,7 @@ export function recordsReader(
           .map((selection) => selection.lotId),
         datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
         fillConfirmations: fills,
+        stageEffects,
       })
     })
 }

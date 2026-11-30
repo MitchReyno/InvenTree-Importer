@@ -240,8 +240,11 @@ export const RecordProposedValue = object({
 export const RecordFill = object({
   kind: choice(['part_image', 'datasheet', 'parameter']),
   label: text,
-  /** `ready`: confirmed, so approval applies it; otherwise it waits for the operator. */
-  state: choice(['ready', 'needs_confirmation', 'needs_file']),
+  /**
+   * `ready`: confirmed, so approval applies it. `confirmed_unavailable`: confirmed, but this
+   * deployment can't apply it yet. Otherwise it waits for the operator.
+   */
+  state: choice(['ready', 'confirmed_unavailable', 'needs_confirmation', 'needs_file']),
   detail: reasonText,
   /** A parameter fill: the lot it is confirmed for, the Part and the template Match found missing. */
   lot_id: Type.Optional(Id),

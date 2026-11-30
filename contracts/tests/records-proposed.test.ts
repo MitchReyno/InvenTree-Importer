@@ -246,7 +246,13 @@ const match = (lots: object[]) =>
   }) as unknown as BatchMatchDto
 
 function project(input: Partial<RecordsInput>): BatchRecordsDto {
-  const result = projectRecords({ capture, processing: undefined, lotGroups: null, ...input })
+  const result = projectRecords({
+    capture,
+    processing: undefined,
+    lotGroups: null,
+    stageEffects: true,
+    ...input,
+  })
   validate('BatchRecords', result)
   return result
 }
@@ -863,5 +869,55 @@ test('a Match decision for another Part than the record’s is never shown on it
   assert.equal(
     result.records.some((record) => record.key === 'location:proposed:44'),
     false,
+  )
+})
+
+test('a confirmed Part image or fill on a deployment that can’t apply it says so, not that approval applies it', () => {
+  const input = {
+    match: match([
+      decided(
+        fillLot,
+        'fill_gaps',
+        { pk: '12', name: 'MCU-0012' },
+        {
+          missing: [{ kind: 'part_image' }, { kind: 'parameter', template: '201', name: 'Flash' }],
+        },
+      ),
+    ]),
+    partImageLots: [fillLot],
+    fillConfirmations: [
+      {
+        lot_id: fillLot,
+        part_pk: '12',
+        template_pk: '201',
+        value: '32 KB',
+        source: { kind: 'operator' as const },
+      },
+    ],
+  }
+  const states = (stageEffects: boolean) =>
+    (byKey(project({ ...input, stageEffects }), `part:${fillPart}`).fills ?? []).map((fill) => [
+      fill.kind,
+      fill.state,
+      fill.detail,
+    ])
+  assert.deepEqual(states(false), [
+    [
+      'part_image',
+      'confirmed_unavailable',
+      'Confirmed; this deployment can’t apply it yet: it needs the third effects version.',
+    ],
+    [
+      'parameter',
+      'confirmed_unavailable',
+      'Confirmed; this deployment can’t apply it yet: it needs the third effects version.',
+    ],
+  ])
+  assert.deepEqual(
+    states(true).map(([kind, state]) => [kind, state]),
+    [
+      ['part_image', 'ready'],
+      ['parameter', 'ready'],
+    ],
   )
 })

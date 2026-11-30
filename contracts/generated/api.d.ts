@@ -8947,7 +8947,7 @@ export interface components {
             fills?: {
                 kind: "part_image" | "datasheet" | "parameter";
                 label: string;
-                state: "ready" | "needs_confirmation" | "needs_file";
+                state: "ready" | "confirmed_unavailable" | "needs_confirmation" | "needs_file";
                 detail: string;
                 lot_id?: string;
                 /** Format: int64 */
@@ -9701,7 +9701,7 @@ export interface components {
                 fills?: {
                     kind: "part_image" | "datasheet" | "parameter";
                     label: string;
-                    state: "ready" | "needs_confirmation" | "needs_file";
+                    state: "ready" | "confirmed_unavailable" | "needs_confirmation" | "needs_file";
                     detail: string;
                     lot_id?: string;
                     /** Format: int64 */

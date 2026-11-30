@@ -280,6 +280,42 @@ describe('ProposedValues', () => {
     expect(within(unsupported).getByText('Instead: Edit RES-0144 in InvenTree.')).toBeTruthy()
   })
 
+  it('a confirmed fill this deployment can’t apply says so instead of one approval applying it', () => {
+    const record = {
+      key: `part:${id(12)}`,
+      type: 'part',
+      label: 'RES-0144',
+      state: 'exists',
+      target: null,
+      fields: [],
+      part_ids: [id(12)],
+      lot_ids: [lotId],
+      decision: null,
+      match_target: { decision: 'add_stock', part_pk: '144', name: 'RES-0144' },
+      fills: [
+        {
+          kind: 'part_image',
+          label: 'Part image',
+          state: 'confirmed_unavailable',
+          detail:
+            'Confirmed; this deployment can’t apply it yet: it needs the third effects version.',
+        },
+      ],
+    } as unknown as BatchRecordDto
+    render(
+      <RecordDetail
+        batch={batch}
+        record={record}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const fills = screen.getByRole('region', { name: 'Match decision' })
+    expect(within(fills).getByText('Confirmed; not applicable here yet')).toBeTruthy()
+    expect(within(fills).queryByText('One approval applies it')).toBeNull()
+  })
+
   it('names each lot’s key parameter fill when several lots fill one Part', () => {
     const second = id(102)
     const twoLots = {
