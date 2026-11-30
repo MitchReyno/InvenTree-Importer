@@ -565,17 +565,22 @@ export function projectRecords({
     }
   }
 
-  /** An existing Part a `/7` decision adds stock to or fills: its target and what can be added. */
-  const existingOf = (part: (typeof parts)[number]) => {
-    const targets = existingTargets(matchLotsOf(part.id))
+  /**
+   * An existing Part a `/7` decision adds stock to or fills: its target and what can be added.
+   * Only decisions for the Part Capture maps the record to count, so a Match read taken apart
+   * from the capture read can't put another Part's decision on it.
+   */
+  const existingOf = (part: (typeof parts)[number], mappedPk: string) => {
+    const targets = existingTargets(matchLotsOf(part.id)).filter(
+      (item) => item.target.part_pk === mappedPk,
+    )
     const found = targets[0]
     if (!found) {
       return {}
     }
     const entry = currentResearch(part.id)
-    // Every lot deciding for the same Part adds its fills; they are grouped at the Part.
-    const same = targets.filter((item) => item.target.part_pk === found.target.part_pk)
-    const fills = existingPartFills(same, part.id, (lotId) => lotResearch(lotId, part.id), {
+    // Every lot deciding for the Part adds its fills; they are grouped at the Part.
+    const fills = existingPartFills(targets, part.id, (lotId) => lotResearch(lotId, part.id), {
       partImageLots: new Set(partImageLots),
       datasheetSubjects: new Set(datasheetSubjects),
       fills: fillConfirmations,
@@ -784,7 +789,7 @@ export function projectRecords({
         target: null,
         part_ids: [part.id],
         mapped: { model: 'part', pk: part.choice.value.pk },
-        ...existingOf(part),
+        ...existingOf(part, part.choice.value.pk),
       })
     } else {
       // Unset, unknown or cleared: no Part is chosen yet.

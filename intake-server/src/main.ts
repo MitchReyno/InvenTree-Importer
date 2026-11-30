@@ -225,13 +225,7 @@ async function main() {
           `${process.env.INTAKE_BLOB_ROOT!.replace(/\/+$/, '')}-region-crops`,
         )
       }
-      const readRecords = recordsReader(
-        db.pool,
-        config,
-        processing,
-        lockCaptureForEdit,
-        runtime.mediaEnabled,
-      )
+      const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled)
       registerAttention(
         server,
         config,

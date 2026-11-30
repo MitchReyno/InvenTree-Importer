@@ -841,3 +841,27 @@ test('two lots filling one shared Part each show their own confirmed parameter, 
     )
   }
 })
+
+test('a Match decision for another Part than the record’s is never shown on it', () => {
+  // The lot's decision targets Part 999, but Capture's Part for it is RES-0144 (144).
+  const result = project({
+    match: match([
+      decided(
+        stockedLot,
+        'add_stock',
+        { pk: '999', name: 'Other part' },
+        { stock_locations: [{ pk: '44' }] },
+      ),
+    ]),
+    partImageLots: [stockedLot],
+  })
+  const part = byKey(result, `part:${stockedPart}`)
+  assert.deepEqual(part.mapped, { model: 'part', pk: '144' })
+  assert.equal(part.match_target, undefined)
+  assert.equal(part.fills, undefined)
+  // Nor are that Part's stock locations proposed for the lot.
+  assert.equal(
+    result.records.some((record) => record.key === 'location:proposed:44'),
+    false,
+  )
+})
