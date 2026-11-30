@@ -551,6 +551,94 @@ const researchAttempts = new Map<string, { id: string; sequence: number }>()
  * A representative `research/1` of the lot's Research under its current outcome, naming a
  * datasheet: only the rows Review reads, written with constraint triggers off.
  */
+test('an operator lot set to an existing Part records an add-stock decision pinned to its identity, prepared without a search and approved', async (t) => {
+  const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
+  // The fixture's lots are added without evidence, and their Part is then set to Part 29.
+  const capture = await fixture.seedCapture()
+  const batchId = capture.batch.id
+  const lotOf = async (lotId: string) =>
+    (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === lotId)!
+  const first = await lotOf(capture.a.id)
+  assert.equal(first.identity.kind, 'operator')
+  assert.equal(first.state, 'decided')
+  assert.equal(first.target?.part_pk, '29')
+  // Later edits of the lots' quantity and location don't decide again.
+  assert.equal(first.outcome?.revision, '1')
+
+  // Choosing another existing Part decides again for it, in the edit's own transaction.
+  const observed = await fixture.http(`/batches/${batchId}/observations`, {
+    model: 'part',
+    pk: '144',
+  })
+  assert.equal(observed.status, 201, JSON.stringify(observed.value))
+  const observation = observed.value as CaptureObservationDto
+  await capture.edit({
+    kind: 'part',
+    id: capture.partId,
+    choice: {
+      mode: 'set',
+      value: {
+        observation_id: observation.id,
+        target_context_id: observation.target_context_id,
+        model: 'part',
+        pk: '144',
+      },
+    },
+  })
+  for (const lotId of [capture.a.id, capture.b.id]) {
+    const lot = await lotOf(lotId)
+    assert.equal(lot.state, 'decided')
+    assert.equal(lot.generation, lot.settled_generation)
+    assert.deepEqual(lot.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
+    assert.deepEqual(lot.outcome?.research, { stage: 'research', mode: 'skipped' })
+    assert.equal(lot.outcome?.images.mode, 'stock')
+    assert.equal(lot.outcome?.revision, '2')
+    assert.equal(lot.target?.part_pk, '144')
+    assert.equal(lot.identity_revision, first.identity_revision)
+    assert.deepEqual(lot.waits, [])
+  }
+  // Pinned to the identity revision and key digest of the lot's settled request.
+  const pins = await fixture.db.pool.query<{ pinned: boolean }>(
+    `SELECT o.identity_revision=m.identity_revision AND o.keys_digest=s.keys_digest AS pinned
+     FROM processing_match m
+     JOIN processing_match_outcome o ON o.lot_id=m.lot_id AND o.revision=m.outcome_revision
+     JOIN processing_match_search s ON s.lot_id=m.lot_id AND s.generation=m.settled_generation
+     WHERE m.lot_id = ANY($1::uuid[])`,
+    [[capture.a.id, capture.b.id]],
+  )
+  assert.deepEqual(
+    pins.rows.map((row) => row.pinned),
+    [true, true],
+  )
+  // Nothing is left for the sweep: no search was requested and Capture's binding is Match's.
+  const decidedAt = (await lotOf(capture.a.id)).generation
+  await settle(fixture)
+  assert.equal((await lotOf(capture.a.id)).generation, decidedAt)
+
+  const [stock] = await crops(fixture, batchId, capture.a.id, 1)
+  await confirmImages(fixture, batchId, capture.a.id, null, [stock])
+  const preview = await prepared(fixture, batchId, [capture.a.id])
+  const validation = await fixture.db.pool.query<{ kind: string; result: string }>(
+    'SELECT kind,result FROM manual_match_validation WHERE lot_id=$1',
+    [capture.a.id],
+  )
+  assert.deepEqual(validation.rows, [{ kind: 'operator_choice', result: 'passed' }])
+  // Pass 3 searches nothing: its one read is the chosen Part's detail, for whether it has an image.
+  const reads = await fixture.db.pool.query<{ intent_bytes: Buffer; outcome: string }>(
+    `SELECT i.intent_bytes,r.outcome FROM manual_list_read_intent i
+     JOIN manual_list_read_result r ON r.intent_id=i.id WHERE i.lot_id=$1`,
+    [capture.a.id],
+  )
+  assert.deepEqual(
+    reads.rows.map((row) => [JSON.parse(row.intent_bytes.toString('utf8')).read, row.outcome]),
+    [['get_part', 'found']],
+  )
+  // The Part has an image, so none is planned for it.
+  assert.deepEqual((await plan(fixture, preview)).partImages, [])
+  const run = await approveAndRun(fixture, preview)
+  assert.equal(run.preparation_id, preview.id)
+})
+
 async function researchDatasheet(
   fixture: Fixture,
   batchId: string,

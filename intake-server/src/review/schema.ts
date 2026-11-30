@@ -177,7 +177,7 @@ export const manualMatchValidations = pgTable(
     prepareCommandId: uuid('prepare_command_id').notNull(),
     batchId: uuid('batch_id').notNull(),
     lotId: uuid('lot_id').notNull(),
-    kind: text('kind').$type<'search' | 'no_searchable_key'>().notNull(),
+    kind: text('kind').$type<'search' | 'no_searchable_key' | 'operator_choice'>().notNull(),
     result: text('result').$type<'passed' | 'blocked' | 'unavailable'>().notNull(),
     searchGeneration: bigint('search_generation', { mode: 'bigint' }).notNull(),
     identityRevision: bigint('identity_revision', { mode: 'bigint' }).notNull(),

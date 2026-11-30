@@ -334,6 +334,32 @@ Match SHALL record the lot's Capture binding with each search and each binding d
 - **WHEN** Capture binds it to another Part or moves it off every Part
 - **THEN** Images waits, Match searches and asks again, and an answer of new Part gives the lot a draft of its own.
 
+### Requirement: Confirming a proposed Part keeps the binding
+
+Mitch's decision (2026-11-30). When the operator confirms a lot's own proposed Part, creating the Part subject whose identifiers are the ones Match already searched for, the lot's Capture binding SHALL compare equal to the binding with no Part subject: no search SHALL be requested, Research and Images SHALL NOT be queued again, and proposals published under the earlier binding SHALL stay current. The rule SHALL be part of the binding comparison used by the gate, the queue scans, the drift sweep, proposal currentness and answers. A confirmation, or a later edit, that changes those identifiers or chooses another Part, and a lot moved onto another lot's draft, SHALL rebind the lot and search it again.
+
+#### Scenario: Confirm all with the searched identifiers
+
+- **GIVEN** an Examine lot cleared by Match on its merged MPN and maker, with Research's proposal published
+- **WHEN** the operator confirms its proposed Part with that MPN and maker
+- **THEN** Match requests no search, its stages aren't queued again, and Research's proposal stays current.
+
+#### Scenario: Confirmed with another MPN, or another Part
+
+- **GIVEN** that lot on its confirmed draft
+- **WHEN** the operator changes the draft's MPN, or sets it to an existing InvenTree Part, or another lot is moved onto that draft
+- **THEN** the lot whose binding changed is rebound and searched again.
+
+### Requirement: Choosing an existing Part for an operator lot is a Match decision
+
+Mitch's decision (2026-11-30). When the operator sets a lot they added without evidence to an existing InvenTree Part, that SHALL record an operator Match decision, add stock to that Part, pinned to the lot's identity revision and key digest, in the same transaction as the Capture edit and with no remote read. Pass 3 SHALL validate that decision without a search, recording an operator-choice validation that reads the chosen Part by PK and checks the retained contribution history, and approval SHALL accept it. A Part that can't be read, or is gone, SHALL block.
+
+#### Scenario: Operator lot on an existing Part
+
+- **GIVEN** an operator lot with no evidence
+- **WHEN** the operator sets its Part to RES-0144
+- **THEN** Match records add stock to RES-0144 for the lot's identity, nothing is searched, pass 3 makes no list read for it and approval accepts its preparation.
+
 ### Requirement: Stage work is sealed with the binding
 
 Each queued `/7` Research or Images attempt SHALL seal the lot's Capture binding with its Match outcome. An attempt sealed under another binding or outcome revision, or without a Match outcome, SHALL NOT start or resume and SHALL NOT hold a place in the slot queue. When Match's search settles, each stage whose current work was sealed under another binding SHALL be queued again under the outcome left in force.

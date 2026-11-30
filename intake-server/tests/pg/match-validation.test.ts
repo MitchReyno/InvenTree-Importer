@@ -668,55 +668,6 @@ test('a lot decided as new Part with no strong key gets a no-searchable-key vali
   assert.equal(approved.status, 200, JSON.stringify(approved.value))
 })
 
-test('an operator lot set to an existing Part records an add-stock decision pinned to its identity, prepared without a search and approved', async (t) => {
-  const fixture = await matchFixture(t, RES_0144)
-  // The fixture's lots are added without evidence, and their Part is then set to Part 29.
-  const capture = await fixture.seedCapture()
-  const batchId = capture.batch.id
-  const match = await matchOf(fixture, batchId)
-  for (const lotId of [capture.a.id, capture.b.id]) {
-    const lot = match.lots.find((item) => item.lot_id === lotId)!
-    // Decided in the edit's own transaction: nothing searched, nothing pending.
-    assert.equal(lot.identity.kind, 'operator')
-    assert.equal(lot.state, 'decided')
-    assert.equal(lot.generation, lot.settled_generation)
-    assert.deepEqual(lot.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
-    assert.deepEqual(lot.outcome?.research, { stage: 'research', mode: 'skipped' })
-    assert.equal(lot.outcome?.images.mode, 'stock')
-    // Later edits of the lot's quantity and location record it again only for another Part.
-    assert.equal(lot.outcome?.revision, '1')
-    assert.equal(lot.target?.part_pk, '29')
-    assert.deepEqual(lot.waits, [])
-  }
-  // Pinned to the identity revision and key digest of the lot's settled request.
-  const pins = await fixture.db.pool.query<{ pinned: boolean }>(
-    `SELECT o.identity_revision=m.identity_revision AND o.keys_digest=s.keys_digest AS pinned
-     FROM processing_match m
-     JOIN processing_match_outcome o ON o.lot_id=m.lot_id AND o.revision=m.outcome_revision
-     JOIN processing_match_search s ON s.lot_id=m.lot_id AND s.generation=m.settled_generation
-     WHERE m.lot_id = ANY($1::uuid[])`,
-    [[capture.a.id, capture.b.id]],
-  )
-  assert.deepEqual(
-    pins.rows.map((row) => row.pinned),
-    [true, true],
-  )
-  // Nothing is left for the sweep: no search was requested and Capture's binding is Match's.
-  assert.deepEqual(await settle(fixture), [])
-
-  await review(fixture, batchId, [capture.a.id])
-  const preview = await prepared(fixture, batchId, [capture.a.id])
-  assert.equal(preview.effects[0].part_id, '29')
-  assert.deepEqual(
-    (await validations(fixture, capture.a.id)).map((row) => [row.kind, row.result]),
-    [['operator_choice', 'passed']],
-  )
-  // Pass 3 accepts the operator's choice without a search.
-  assert.deepEqual(await listReads(fixture, capture.a.id), [])
-  const approved = await approve(fixture, preview)
-  assert.equal(approved.status, 200, JSON.stringify(approved.value))
-})
-
 /**
  * A representative approval of a lot's original contribution in the execution journal, written
  * with constraint triggers off: only the rows the history and import reference lookups read.

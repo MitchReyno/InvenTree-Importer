@@ -14,7 +14,6 @@ import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { lockCaptureForEdit } from '#/capture/repository.ts'
-import { transaction } from '#/db/database.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
@@ -447,8 +446,9 @@ test('confirming a lot’s own proposed Part keeps its Match binding; another MP
       tags: [],
     },
   })
-  const draft = (await snapshot(fixture, batchId)).lots.find((lot) => lot.id === reel.id)!
-    .part_subject_id!
+  const draft = (await snapshot(fixture, batchId)).lots.find(
+    (lot) => lot.id === reel.id,
+  )!.part_subject_id!
   assert.ok(draft)
   // The binding counts as the same: nothing is searched or requeued, and Research's work stays
   // current.
@@ -464,16 +464,21 @@ test('confirming a lot’s own proposed Part keeps its Match binding; another MP
     'searching',
   )
 
-  // Another lot moved onto that draft has changed what it is bound to, and is searched again.
+  // Another lot moved onto that draft has changed what it is bound to: its stages wait for Match
+  // (the relink corrects its identity, so it is searched once Examine identifies it again).
   assert.equal((await matchBinding(fixture, other.id)).drifted, false)
   await edit(fixture, batchId, { kind: 'lot', id: other.id, part_subject_id: draft })
   assert.equal((await matchBinding(fixture, other.id)).drifted, true)
-  assert.deepEqual(await requestDriftedSearches(fixture.api.pool, fixture.config), [other.id])
+  const moved = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === other.id)!
+  assert.equal(moved.state, 'searching')
+  assert.deepEqual([...moved.waits].sort(), ['images', 'research'])
   await settleMatch(fixture, reader)
-  assert.equal((await matchBinding(fixture, other.id)).part_subject_id, draft)
   // The reel's own binding still holds.
   assert.equal((await matchBinding(fixture, reel.id)).drifted, false)
-  assert.equal((await lotWork(fixture, reel.id)).match.search_generation, before.match.search_generation)
+  assert.equal(
+    (await lotWork(fixture, reel.id)).match.search_generation,
+    before.match.search_generation,
+  )
 
   // Changing the draft's MPN changes its identifiers: the reel is rebound and searched again.
   const spec = (mpn: string) => ({
@@ -505,7 +510,6 @@ test('confirming a lot’s own proposed Part keeps its Match binding; another MP
      VALUES ($1,$2,$3,$4,'part','3104','1N4148WS-7-F',now())`,
     [part, batchId, fixture.config.targetId, fixture.config.targetContextId],
   )
-  const settled = await lotWork(fixture, reel.id)
   await edit(fixture, batchId, {
     kind: 'part',
     id: draft,
@@ -519,16 +523,13 @@ test('confirming a lot’s own proposed Part keeps its Match binding; another MP
       },
     },
   })
+  // Its stages wait for Match, which searches it once Examine identifies it again: choosing
+  // another Part made its identity stale.
   assert.equal((await matchBinding(fixture, reel.id)).drifted, true)
-  assert.equal(
-    (await requestDriftedSearches(fixture.api.pool, fixture.config)).includes(reel.id),
-    true,
-  )
-  assert.equal(
-    BigInt((await lotWork(fixture, reel.id)).match.search_generation) >
-      BigInt(settled.match.search_generation),
-    true,
-  )
+  await requestDriftedSearches(fixture.api.pool, fixture.config)
+  const rebound = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+  assert.equal(rebound.state, 'searching')
+  assert.deepEqual([...rebound.waits].sort(), ['images', 'research'])
 })
 
 test('a proposed location absent from Capture is retained through a scoped read, and refused after a context change', async () => {

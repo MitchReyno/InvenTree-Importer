@@ -25,6 +25,8 @@ export type MatchRequestReason =
   | 'note'
   /** An amendment's question, opened at a generation that searched nothing. */
   | 'amendment_question'
+  /** The operator set their lot's Part to an existing one: decided at once, searching nothing. */
+  | 'operator_choice'
 
 const REQUEST_REASONS: readonly string[] = [
   'examine',
@@ -34,6 +36,7 @@ const REQUEST_REASONS: readonly string[] = [
   'amendment',
   'note',
   'amendment_question',
+  'operator_choice',
 ]
 
 /** A committed search request: the identity and keys searched, sealed with the request. */
@@ -297,7 +300,7 @@ export async function latestOutcome(client: PoolClient, lotId: string) {
   }
   const value: unknown = strictJson(latest.outcomeBytes.toString('utf8'))
   validate('MatchOutcome', value)
-  return value as MatchOutcomeDto
+  return { outcome: value as MatchOutcomeDto, generation: latest.generation }
 }
 
 /** The lot's Capture binding now, as Match and stage attempts record it. */
@@ -311,7 +314,11 @@ export async function currentBinding(client: PoolClient, lotId: string): Promise
   )
 }
 
-/** Whether two bindings name the same Part subject, InvenTree Part, origin and identifiers. */
+/**
+ * Whether two bindings name the same Part subject, InvenTree Part, origin and identifiers. An
+ * Examine lot on its own confirmed draft, while the draft keeps the identifiers it confirmed, is
+ * bound as one with no Part (`processing_match_binding`), so confirming it compares equal here.
+ */
 export function sameBinding(a: MatchBindingDto | undefined, b: MatchBindingDto | undefined) {
   return (
     a !== undefined &&
