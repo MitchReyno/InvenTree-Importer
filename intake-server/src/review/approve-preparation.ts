@@ -26,7 +26,7 @@ import { materializeWithMedia } from './media-material.ts'
 import { retainedPreparation } from './runs.ts'
 import { commandScope, warningIssues } from './selection.ts'
 import { requireMatchValidations, type MatchGateDeps } from './match-gate.ts'
-import { stageScope } from './stage-plan.ts'
+import { datasheetSubjects, stageScope } from './stage-plan.ts'
 import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 
 /**
@@ -167,6 +167,12 @@ export async function approvePreparation(
           parts,
           stageFacts,
           binding.capability === STAGE_EFFECTS_CAPABILITY,
+          match.confirmedFills,
+        )
+        const datasheets = datasheetSubjects(
+          capture.snapshot,
+          material,
+          new Map([...stageFacts].map(([lotId, facts]) => [lotId, facts.decision])),
         )
         if (stage.issues.length) {
           fail(stage.issues[0].code, 409)
@@ -179,7 +185,9 @@ export async function approvePreparation(
                 capture.originalSourceKey,
                 material,
                 parts,
-                await selectedPartTransfers(client, capture.source, material, parts),
+                (await selectedPartTransfers(client, capture.source, material, parts)).filter(
+                  (transfer) => !datasheets.has(transfer.partSubjectId),
+                ),
                 await knownRecordBindings(client, capture.source, material),
                 stage,
               )

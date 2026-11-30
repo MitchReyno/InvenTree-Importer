@@ -17,6 +17,7 @@ import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
+import type { ConfirmedFillReader, ConfirmedParameter } from '#/review/stage-plan.ts'
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { manualFixture } from '../support/manual.ts'
 
@@ -49,10 +50,12 @@ async function stageFixture(
   t: TestContext,
   records: MatchFakeRecords = {},
   deployment: 'stage' | 'records' = 'stage',
+  confirmedFills?: ConfirmedFillReader,
 ) {
   const fixture = await manualFixture({
     media: true,
     match: true,
+    confirmedFills,
     ...(deployment === 'stage' ? { stage: true } : { records: true }),
   })
   t.after(() => fixture.dispose())
@@ -547,40 +550,47 @@ async function researchDatasheet(
   }
 }
 
-test('fill what’s missing adds the datasheet once per Part from a retained PDF, and leaves the Part’s link', async (t) => {
+/** The PDF the operator selects as the Part attachment of the lot's Part: its datasheet. */
+async function selectDatasheet(fixture: Fixture, batchId: string, lotId: string, pdf: Original) {
+  const partSubjectId = (await snapshot(fixture, batchId)).lots.find((lot) => lot.id === lotId)!
+    .part_subject_id!
+  await fixture.db.pool.query(
+    `INSERT INTO media_attachment_selection(id,batch_id,subject_id,subject_kind,mode,version_id,destination,revision,actor_id)
+     VALUES($1,$2,$3,'part','selected',$4,'part_attachment',
+       (SELECT coalesce(max(revision),0)+1 FROM media_attachment_selection WHERE subject_id=$3),$5)`,
+    [randomUUID(), batchId, partSubjectId, pdf.version, fixture.identity.actor],
+  )
+}
+
+test('fill what’s missing adds the selected datasheet once for the Part, and leaves its link', async (t) => {
   const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
   const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
-  const [a, b] = lots
   for (const lotId of lots) {
     await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
   }
-  const first = await seedOriginal(fixture, batchId, 'application/pdf')
-  const second = await seedOriginal(fixture, batchId, 'application/pdf')
-  const named = (pdf: Original) => ({
-    version: { kind: 'media_version', evidence_id: pdf.evidence, version_id: pdf.version, sha256: pdf.digest },
-    sources: [],
-  })
-  await researchDatasheet(fixture, batchId, a, named(first))
-  await researchDatasheet(fixture, batchId, b, named(second))
-  assert.deepEqual(await blockedCodes(fixture, batchId, [a, b]), ['datasheet_choice_required'])
-  // Both name the same file: one fill for the Part.
-  await researchDatasheet(fixture, batchId, b, named(first))
-  const preview = await prepared(fixture, batchId, [a, b])
+  const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+  // Both lots were relinked to one Part subject for RES-0144, so one selection serves both.
+  await selectDatasheet(fixture, batchId, lots[0], pdf)
+  const preview = await prepared(fixture, batchId, lots)
   const stored = await plan(fixture, preview)
   assert.deepEqual(
     stored.gapsFills.map((fill) => [fill.kind, fill.part, fill.version?.versionId]),
-    [['datasheet', '144', first.version]],
+    [['datasheet', '144', pdf.version]],
   )
+  // It isn't also planned as an ordinary Part attachment.
+  assert.deepEqual((stored as { partAttachments?: unknown[] }).partAttachments, [])
   const run = await approveAndRun(fixture, preview)
   assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
-  const uploads = (await fixture.fake.records()).filter(
+  const records = await fixture.fake.records()
+  const uploads = records.filter(
     (record) => record.method === 'POST' && record.path === '/api/attachment/',
   )
   assert.equal(uploads.length, 1)
-  assert.equal((await fixture.fake.records()).some((record) => record.method === 'PATCH'), false)
+  assert.match(uploads[0].body.toString('utf8'), /Datasheet/)
+  assert.equal(records.some((record) => record.method === 'PATCH'), false)
 })
 
-test('a datasheet Research found only as a web page blocks the fill until the operator adds the file to the lot', async (t) => {
+test('a datasheet Research found but none selected blocks the fill until the operator selects the file', async (t) => {
   const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
   const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
   const [a] = lots
@@ -590,12 +600,62 @@ test('a datasheet Research found only as a web page blocks the fill until the op
     sources: [],
   })
   assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['datasheet_file_required'])
-  const pdf = await seedOriginal(fixture, batchId, 'application/pdf', [a])
+  const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+  await selectDatasheet(fixture, batchId, a, pdf)
   const preview = await prepared(fixture, batchId, [a])
   assert.deepEqual(
     (await plan(fixture, preview)).gapsFills.map((fill) => fill.version?.versionId),
     [pdf.version],
   )
+})
+
+test('two lots filling one Part parameter are coalesced when equal and blocked when different, and fills create or update', async (t) => {
+  const confirmed = new Map<string, ConfirmedParameter[]>()
+  const reader: ConfirmedFillReader = async (_client, _batchId, lotIds) =>
+    new Map(lotIds.flatMap((lotId) => (confirmed.has(lotId) ? [[lotId, confirmed.get(lotId)!]] : [])))
+  const fixture = await stageFixture(
+    t,
+    {
+      ...res0144('/media/part_images/r.png'),
+      // Template 201 has no row on the Part; 202 has an empty one.
+      parameters: [{ pk: 3002, model_type: 'part', model_id: 144, template: 202, data: '' }],
+      categoryParameters: [
+        { pk: 311, category: 90, template: 201 },
+        { pk: 312, category: 90, template: 202 },
+      ],
+    },
+    'stage',
+    reader,
+  )
+  const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
+  const [a, b] = lots
+  for (const lotId of lots) {
+    await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
+  }
+  confirmed.set(a, [
+    { template: '201', value: '10k' },
+    { template: '202', value: '1%' },
+  ])
+  confirmed.set(b, [{ template: '201', value: '4k7' }])
+  assert.deepEqual(await blockedCodes(fixture, batchId, [a, b]), ['parameter_choice_required'])
+  confirmed.set(b, [{ template: '201', value: '10k' }])
+  const preview = await prepared(fixture, batchId, [a, b])
+  const stored = (await plan(fixture, preview)) as unknown as {
+    gapsFills: { kind: string; template: string; value: string; expected: unknown }[]
+  }
+  assert.deepEqual(
+    stored.gapsFills.map((fill) => [fill.kind, fill.template, fill.value, fill.expected]),
+    [
+      ['parameter', '201', '10k', { row: null }],
+      ['parameter', '202', '1%', { row: '3002', data: '' }],
+    ],
+  )
+  const run = await approveAndRun(fixture, preview)
+  assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
+  const writes = (await fixture.fake.records())
+    .filter((record) => record.method !== 'GET' && record.path.includes('/parameter/'))
+    .map((record) => `${record.method} ${record.path}`)
+  assert.deepEqual(writes.sort(), ['PATCH /api/parameter/3002/', 'POST /api/parameter/'])
 })
 
 test('a lot whose confirmed crop failed to derive is blocked', async (t) => {

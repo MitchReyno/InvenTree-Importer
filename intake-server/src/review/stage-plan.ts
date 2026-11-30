@@ -28,7 +28,13 @@ import type { ManualConfig } from './authority.ts'
  */
 export interface StageFacts {
   decision: 'new_part' | 'add_stock' | 'fill_gaps'
-  target: { pk: string; has_image: boolean; missing_datasheet: boolean } | null
+  target: {
+    pk: string
+    has_image: boolean
+    missing_datasheet: boolean
+    /** Key parameters the Part lacks: no row for the template, or the empty row to fill. */
+    missing_parameters: { template: string; row: string | null }[]
+  } | null
   outcome_revision: string
   identity_revision: string
 }
@@ -55,10 +61,6 @@ export const EMPTY_STAGE_SCOPE: StageScope = {
 /** The stock attachment key of a confirmed stock image: one per lot and crop. */
 export function stockImageKey(lotId: string, versionId: string) {
   return logicalEffectKey(lotId, 'stock_image', versionId)
-}
-
-function datasheetKey(partSubjectId: string, versionId: string) {
-  return logicalEffectKey(partSubjectId, 'datasheet', versionId)
 }
 
 type Evidence = MediaSnapshotDto['evidence'][number]
@@ -98,37 +100,61 @@ function croppedVersion(
   return { versions: [inputOf(evidence, derived), inputOf(evidence, original)] }
 }
 
-/** A ready original PDF of the batch, as a datasheet fill uploads it. */
-function retainedPdf(media: MediaSnapshotDto, versionId: string) {
-  for (const evidence of media.evidence) {
-    const version = evidence.versions.find((item) => item.id === versionId)
-    if (
-      version &&
-      version.kind === 'original' &&
-      version.state === 'ready' &&
-      version.media_type === 'application/pdf'
-    ) {
-      return inputOf(evidence, version)
-    }
+/**
+ * The PDF the operator selected as the Part attachment of the lot's Part subject: what confirms a
+ * datasheet. None when the selection isn't a PDF.
+ */
+export function selectedDatasheet(material: ManualMaterial, partSubjectId: string) {
+  const inputs = material.mediaInputs?.get(partSubjectId)
+  const selection = inputs?.attachments.find(
+    (item) =>
+      item.subject_id === partSubjectId &&
+      item.destination === 'part_attachment' &&
+      item.mode === 'selected',
+  )
+  const version = inputs?.versions.find((item) => item.versionId === selection?.version_id)
+  if (!selection || !version || version.mediaType !== 'application/pdf') {
+    return undefined
   }
-  return undefined
+  return { artifactKey: selection.id, version }
 }
 
-/** The lot's linked original PDFs, which the operator added in Capture. */
-function linkedPdfs(media: MediaSnapshotDto, lotId: string) {
-  return media.evidence
-    .filter((evidence) => evidence.linked_subject_ids.includes(lotId))
-    .flatMap((evidence) =>
-      evidence.versions
-        .filter(
-          (version) =>
-            version.kind === 'original' &&
-            version.state === 'ready' &&
-            version.media_type === 'application/pdf',
-        )
-        .map((version) => inputOf(evidence, version)),
-    )
+/**
+ * The Part subjects whose selected PDF becomes a fill lot's datasheet fill rather than an
+ * ordinary Part attachment: preparation leaves them out of its Part attachment transfers.
+ */
+export function datasheetSubjects(
+  snapshot: CaptureSnapshotDto,
+  material: ManualMaterial,
+  decisions: ReadonlyMap<string, StageFacts['decision']>,
+) {
+  const subjects = new Set<string>()
+  for (const [lotId, decision] of decisions) {
+    const partSubjectId = snapshot.lots.find((lot) => lot.id === lotId)?.part_subject_id
+    if (decision === 'fill_gaps' && partSubjectId && selectedDatasheet(material, partSubjectId)) {
+      subjects.add(partSubjectId)
+    }
+  }
+  return subjects
 }
+
+/** A key parameter value the operator confirmed for a fill lot. */
+export interface ConfirmedParameter {
+  template: string
+  value: string
+}
+
+/**
+ * Reads the operator's confirmed key-parameter values for fill lots, per lot. The Records slice
+ * owns that confirmation; until its reader is wired in here, none are confirmed.
+ */
+export type ConfirmedFillReader = (
+  client: PoolClient,
+  batchId: string,
+  lotIds: readonly string[],
+) => Promise<Map<string, ConfirmedParameter[]>>
+
+export const noConfirmedFills: ConfirmedFillReader = async () => new Map()
 
 /** Research's datasheet for the lot: its current `research/1` under the lot's outcome. */
 async function researchDatasheet(client: PoolClient, lotId: string, facts: StageFacts) {
@@ -178,6 +204,7 @@ export async function stageScope(
   parts: readonly PartBinding[],
   lots: ReadonlyMap<string, StageFacts>,
   stageCapable: boolean,
+  confirmedFills: ConfirmedFillReader = noConfirmedFills,
 ): Promise<StageScope> {
   if (!lots.size) {
     return EMPTY_STAGE_SCOPE
@@ -189,8 +216,26 @@ export async function stageScope(
   const images: PlannedImage[] = []
   const attachments: AttachmentOperation[] = []
   const versions: MediaInputVersion[] = []
-  const datasheets: { lotId: string; partSubjectId: string; part: string; pdf: MediaInputVersion }[] =
-    []
+  const datasheets: {
+    lotId: string
+    partSubjectId: string
+    part: string
+    pdf: MediaInputVersion
+    artifactKey: string
+  }[] = []
+  const parameters: {
+    lotId: string
+    partSubjectId: string
+    part: string
+    template: string
+    value: string
+    row: string | null
+  }[] = []
+  const fills = await confirmedFills(
+    client,
+    snapshot.id,
+    [...lots].filter(([, facts]) => facts.decision === 'fill_gaps').map(([lotId]) => lotId),
+  )
 
   const effects = [...material.effects].sort((a, b) => (a.lot_id < b.lot_id ? -1 : 1))
   for (const effect of effects) {
@@ -298,30 +343,40 @@ export async function stageScope(
         })
       }
     }
-    if (facts.decision === 'fill_gaps' && facts.target?.missing_datasheet && partSubjectId) {
-      const datasheet = await researchDatasheet(client, lotId, facts)
-      if (datasheet?.version) {
-        const pdf = media ? retainedPdf(media, datasheet.version.version_id) : undefined
-        if (pdf) {
-          datasheets.push({ lotId, partSubjectId, part: facts.target.pk, pdf })
-        } else {
-          issues.push(datasheetFileRequired(lotId))
-        }
-      } else if (datasheet?.url) {
-        // Research found only a page: the operator adds the file to the lot in Capture.
-        const linked = media ? linkedPdfs(media, lotId) : []
-        if (linked.length === 1) {
-          datasheets.push({ lotId, partSubjectId, part: facts.target.pk, pdf: linked[0] })
-        } else {
-          issues.push(
-            linked.length
-              ? issue(
-                  'datasheet_choice_required',
-                  'This lot has several PDFs; keep only its datasheet linked to it in Capture.',
-                  lotId,
-                )
-              : datasheetFileRequired(lotId),
-          )
+    if (facts.decision === 'fill_gaps' && facts.target && partSubjectId) {
+      const selected = selectedDatasheet(material, partSubjectId)
+      if (selected && facts.target.missing_datasheet) {
+        datasheets.push({
+          lotId,
+          partSubjectId,
+          part: facts.target.pk,
+          pdf: selected.version,
+          artifactKey: selected.artifactKey,
+        })
+      } else if (selected) {
+        issues.push(
+          issue(
+            'datasheet_present',
+            'The Part already has a datasheet. Clear the PDF selected as its Part attachment.',
+            lotId,
+          ),
+        )
+      } else if (facts.target.missing_datasheet && (await researchDatasheet(client, lotId, facts))) {
+        issues.push(datasheetFileRequired(lotId))
+      }
+      for (const confirmed of fills.get(lotId) ?? []) {
+        const missing = facts.target.missing_parameters.find(
+          (item) => item.template === confirmed.template,
+        )
+        if (missing) {
+          parameters.push({
+            lotId,
+            partSubjectId,
+            part: facts.target.pk,
+            template: confirmed.template,
+            value: confirmed.value,
+            row: missing.row,
+          })
         }
       }
     }
@@ -382,12 +437,40 @@ export async function stageScope(
       kind: 'datasheet',
       partSubjectId: first.partSubjectId,
       part: first.part,
-      artifactKey: datasheetKey(first.partSubjectId, first.pdf.versionId),
+      artifactKey: first.artifactKey,
       version: evidenceVersion(first.pdf, [first.pdf]),
       expected: { datasheet: null },
     })
   }
 
+  const byField = new Map<string, typeof parameters>()
+  for (const parameter of parameters) {
+    const field = `${parameter.part}:${parameter.template}`
+    byField.set(field, [...(byField.get(field) ?? []), parameter])
+  }
+  for (const planned of byField.values()) {
+    if (new Set(planned.map((item) => item.value)).size > 1) {
+      for (const item of planned) {
+        issues.push(
+          issue(
+            'parameter_choice_required',
+            'Lots for the same Part confirm different values for one of its parameters. Confirm the same value for each.',
+            item.lotId,
+          ),
+        )
+      }
+      continue
+    }
+    const first = planned[0]
+    gapsFills.push({
+      kind: 'parameter',
+      partSubjectId: first.partSubjectId,
+      part: first.part,
+      template: first.template,
+      value: first.value,
+      expected: first.row === null ? { row: null } : { row: first.row, data: '' },
+    })
+  }
   if (!stageCapable && (partImages.length || gapsFills.length || attachments.length)) {
     if (partImages.length) {
       issues.push(
@@ -434,7 +517,7 @@ export async function stageScope(
 function datasheetFileRequired(lotId: string) {
   return issue(
     'datasheet_file_required',
-    'Research found the datasheet only as a web page. Add the datasheet PDF to this lot in Capture.',
+    'Research found a datasheet, but none is selected as the Part’s attachment. Add the datasheet PDF in Capture and select it.',
     lotId,
   )
 }

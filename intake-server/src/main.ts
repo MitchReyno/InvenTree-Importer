@@ -256,7 +256,7 @@ async function main() {
         read,
         targetReads?.attachments,
         processing,
-        reader,
+        { reader },
       )
     }
     if (existsSync(FRONTEND_ASSETS)) {

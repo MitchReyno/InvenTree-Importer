@@ -26,7 +26,7 @@ import {
 } from '#/processing/match/validation.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import { redactRuns } from './run-access.ts'
-import type { StageFacts } from './stage-plan.ts'
+import type { ConfirmedFillReader, StageFacts } from './stage-plan.ts'
 import { manualListReadIntents, manualListReadResults, manualMatchValidations } from './schema.ts'
 import type { ManualConfig } from './authority.ts'
 
@@ -36,6 +36,8 @@ export interface MatchGateDeps {
   processing?: ProcessingConfig
   /** Match's InvenTree reads, bound to the configured target; none makes every read unavailable. */
   reader?: MatchReader
+  /** The operator's confirmed key-parameter values for fill lots (the Records slice's reader). */
+  confirmedFills?: ConfirmedFillReader
 }
 
 const LIST_READ_VERSION = 'bench-preparation-list-read/1'
@@ -275,13 +277,61 @@ export interface LotValidation {
   stage: StageFacts
 }
 
-/** The lot's plan facts: its decision, and pass 3's read of the Part it adds stock to. */
-function stageFactsOf(standing: ValidationStanding, search: ValidationSearch): StageFacts {
+/** Rows a key parameter read takes per page, the transport's largest. */
+const PARAMETER_PAGE = 100
+/** Pages of a Part's parameters read for its fills; more makes the fills unavailable. */
+const PARAMETER_PAGES = 10
+
+/**
+ * The Part's parameter rows by template, read in full as journalled preparation reads, or
+ * undefined when a read fails or the Part has more than the bound.
+ */
+async function parameterRows(reader: MatchReader, part: string, deadline: number) {
+  const rows: { pk: string; template: string; data: string }[] = []
+  for (let page = 0; page < PARAMETER_PAGES; page += 1) {
+    const left = deadline - Date.now()
+    if (left < 1) {
+      return undefined
+    }
+    const read = await reader.list(
+      { kind: 'list_part_parameters', part, limit: PARAMETER_PAGE, offset: rows.length },
+      Math.min(left, 5000),
+    )
+    if (read.kind !== 'found') {
+      return undefined
+    }
+    rows.push(...read.rows)
+    if (rows.length >= read.count) {
+      return rows
+    }
+    if (!read.rows.length) {
+      return undefined
+    }
+  }
+  return undefined
+}
+
+/** What the plan does with a lot: a new Part for a clear verdict or New Part, else its decision. */
+export function decisionOf(standing: Pick<ValidationStanding, 'outcome'>): StageFacts['decision'] {
   const basis = standing.outcome.basis
-  const decision =
-    basis.kind === 'decision' && (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
-      ? basis.decision
-      : 'new_part'
+  return basis.kind === 'decision' &&
+    (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
+    ? basis.decision
+    : 'new_part'
+}
+
+/**
+ * The lot's plan facts: its decision, and pass 3's read of the Part it adds stock to. For a fill
+ * lot, the key parameters that Part lacks are read with their rows, so a fill knows whether it
+ * creates a value or fills an empty row.
+ */
+async function stageFactsOf(
+  standing: ValidationStanding,
+  search: ValidationSearch,
+  reader: MatchReader | undefined,
+  deadline: number,
+): Promise<StageFacts> {
+  const decision = decisionOf(standing)
   const found =
     Array.isArray(search.candidates) && standing.targetPartPk !== null
       ? search.candidates.find(
@@ -289,16 +339,31 @@ function stageFactsOf(standing: ValidationStanding, search: ValidationSearch): S
             candidate.kind === 'part' && candidate.part.pk === standing.targetPartPk,
         )
       : undefined
+  let target: StageFacts['target'] = null
+  if (found && found.kind === 'part') {
+    const templates = found.missing.flatMap((missing) =>
+      missing.kind === 'parameter' ? [missing.template] : [],
+    )
+    const rows =
+      decision === 'fill_gaps' && templates.length && reader
+        ? await parameterRows(reader, found.part.pk, deadline)
+        : []
+    target = {
+      pk: found.part.pk,
+      has_image: found.part.has_image,
+      missing_datasheet: found.missing.some((missing) => missing.kind === 'datasheet'),
+      // Without a complete read of the Part's rows, no parameter is filled.
+      missing_parameters: rows
+        ? templates.map((template) => ({
+            template,
+            row: rows.find((row) => row.template === template && row.data.trim() === '')?.pk ?? null,
+          }))
+        : [],
+    }
+  }
   return {
     decision,
-    target:
-      found && found.kind === 'part'
-        ? {
-            pk: found.part.pk,
-            has_image: found.part.has_image,
-            missing_datasheet: found.missing.some((missing) => missing.kind === 'datasheet'),
-          }
-        : null,
+    target,
     outcome_revision: standing.pin.outcomeRevision.toString(),
     identity_revision: standing.pin.identityRevision.toString(),
   }
@@ -321,17 +386,14 @@ export async function runValidations(
       ? journalledReader(pool, deps.reader, { ...scope, lotId: standing.lotId }, deadline)
       : undefined
     let search: ValidationSearch
+    let stage: StageFacts
     try {
       search = await validationSearch(pool, deps.processing!, journal?.reader, standing, deadline)
+      stage = await stageFactsOf(standing, search, journal?.reader, deadline)
     } finally {
       await journal?.settled()
     }
-    validations.push({
-      standing,
-      search,
-      findings: validationFindings(standing, search),
-      stage: stageFactsOf(standing, search),
-    })
+    validations.push({ standing, search, findings: validationFindings(standing, search), stage })
   }
   return validations
 }

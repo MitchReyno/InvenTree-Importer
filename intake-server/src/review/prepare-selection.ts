@@ -64,13 +64,14 @@ import {
 import { materializeWithMedia } from './media-material.ts'
 import { commandScope, normalizedScope, warningIssues, checkedSelection } from './selection.ts'
 import {
+  decisionOf,
   matchStandings,
   publishValidations,
   runValidations,
   type MatchGateDeps,
 } from './match-gate.ts'
 import type { ValidationStanding } from '#/processing/match/validation.ts'
-import { EMPTY_STAGE_SCOPE, stageScope } from './stage-plan.ts'
+import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.ts'
 
 /** Report an oversized selection as a typed issue before the plan decoder refuses it. */
 export function planCapacityIssue(plan: ExecutablePlan) {
@@ -327,8 +328,16 @@ export async function prepareSelection(
         const parts = effectsCapable(binding.capability)
           ? await knownPartBindings(client, selected.capture.source, selected.material)
           : []
+        // A fill lot's selected datasheet PDF becomes its datasheet fill, not a Part attachment.
+        const datasheets = datasheetSubjects(
+          selected.capture.snapshot,
+          selected.material,
+          new Map(gate.standings.map((standing) => [standing.lotId, decisionOf(standing)])),
+        )
         const partTransfers = effectsCapable(binding.capability)
-          ? await selectedPartTransfers(client, selected.capture.source, selected.material, parts)
+          ? (
+              await selectedPartTransfers(client, selected.capture.source, selected.material, parts)
+            ).filter((transfer) => !datasheets.has(transfer.partSubjectId))
           : []
         await executeDatabaseQuery(
           queryDatabase(client)
@@ -444,6 +453,7 @@ export async function prepareSelection(
           retained.parts,
           new Map(validations.map((validation) => [validation.standing.lotId, validation.stage])),
           binding.capability === STAGE_EFFECTS_CAPABILITY,
+          match.confirmedFills,
         )
       : EMPTY_STAGE_SCOPE
     issues.push(...stage.issues)
