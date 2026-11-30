@@ -143,8 +143,8 @@ export interface ConfirmedParameter {
 }
 
 /**
- * Reads the operator's confirmed key-parameter values for fill lots, per lot. The Records slice
- * owns that confirmation; until its reader is wired in here, none are confirmed.
+ * Reads the operator's confirmed key-parameter values for the fill lots given, in the caller's
+ * transaction: per lot, each template's latest confirmed value for its decided Part.
  */
 export type ConfirmedFillReader = (
   client: PoolClient,
@@ -152,6 +152,7 @@ export type ConfirmedFillReader = (
   lotIds: readonly string[],
 ) => Promise<Map<string, ConfirmedParameter[]>>
 
+/** No fills confirmed: the reader for a setup without the Records reader, such as tests. */
 export const noConfirmedFills: ConfirmedFillReader = async () => new Map()
 
 /** The Records slice's confirmed fills, as preparation plans them: each lot's parameter values. */

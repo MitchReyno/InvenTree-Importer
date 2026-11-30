@@ -47,6 +47,21 @@ const MAX_CATEGORY_DEPTH = 16
 /** One search's reads must finish within this budget, or it settles as unavailable. */
 export const MATCH_SEARCH_BUDGET_MS = 30_000
 
+/**
+ * How much of a search's result is kept. A question shows the operator at most five Parts, each
+ * with at most five stock items; pass 3 keeps every Part and stock item the bounded reads return,
+ * so nothing past what a question showed can escape its comparison.
+ */
+export type CandidateScope = 'question' | 'validation'
+
+function partCap(scope: CandidateScope) {
+  return scope === 'question' ? MAX_MATCH_CANDIDATES : Number.POSITIVE_INFINITY
+}
+
+function stockCap(scope: CandidateScope) {
+  return scope === 'question' ? MAX_MATCH_CANDIDATE_STOCK : Number.POSITIVE_INFINITY
+}
+
 /** A read that failed: the whole search settles as couldn't search. */
 class Unavailable extends Error {}
 
@@ -268,6 +283,23 @@ function requireCandidate(candidate: MatchCandidateDto) {
   }
 }
 
+/**
+ * Pass 3's candidate, whose stock may run past the question's five: each item is still checked
+ * against the contract, in question-sized chunks.
+ */
+function requireValidatedCandidate(candidate: MatchCandidateDto) {
+  if (candidate.kind !== 'part' || candidate.stock.length <= MAX_MATCH_CANDIDATE_STOCK) {
+    requireCandidate(candidate)
+    return
+  }
+  for (let start = 0; start < candidate.stock.length; start += MAX_MATCH_CANDIDATE_STOCK) {
+    requireCandidate({
+      ...candidate,
+      stock: candidate.stock.slice(start, start + MAX_MATCH_CANDIDATE_STOCK),
+    })
+  }
+}
+
 /** A single read within the search's remaining budget; past it, the search is unavailable. */
 async function withinBudget<T>(read: Promise<T>, deadline: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined
@@ -367,6 +399,7 @@ async function candidate(
   keys: readonly MatchKeyDto[],
   supplierPk: string | undefined,
   deadline: number,
+  scope: CandidateScope,
 ): Promise<MatchPartCandidateDto | undefined> {
   // A Part the list named but its own read can't find is gone: never offered to add stock to.
   const part = await single(withinBudget(reader.part(hit.part.pk), deadline))
@@ -406,8 +439,9 @@ async function candidate(
   const parameters = await missingParameters(reader, part, deadline)
   missing.push(...parameters.missing)
   const stock: MatchPartCandidateDto['stock'] = []
+  const stockLimit = stockCap(scope)
   for (const key of keys) {
-    if (key.kind !== 'batch_code' || stock.length >= MAX_MATCH_CANDIDATE_STOCK) {
+    if (key.kind !== 'batch_code' || stock.length >= stockLimit) {
       continue
     }
     // Read in full, so a short page can't hide stock with the batch code.
@@ -418,11 +452,7 @@ async function candidate(
       ),
     )
     for (const row of found.rows) {
-      if (
-        row.batch &&
-        stock.length < MAX_MATCH_CANDIDATE_STOCK &&
-        !stock.some((item) => item.pk === row.pk)
-      ) {
+      if (row.batch && stock.length < stockLimit && !stock.some((item) => item.pk === row.pk)) {
         stock.push({
           pk: row.pk,
           batch: row.batch,
@@ -545,8 +575,9 @@ async function contributionHit(
 
 /**
  * The InvenTree Parts a request's strong keys find, each with what it lacks and its stock with
- * the lot's batch codes, then the other batches' competing lots. Any failed read, or the budget
- * running out, makes the whole search unavailable rather than partial.
+ * the lot's batch codes, then the other batches' competing lots. A question keeps five Parts with
+ * five stock items each; pass 3 keeps them all. Any failed read, or the budget running out,
+ * makes the whole search unavailable rather than partial.
  */
 export async function remoteCandidates(
   pool: Pool,
@@ -554,6 +585,7 @@ export async function remoteCandidates(
   reader: MatchReader,
   request: MatchRequest,
   deadline: number,
+  scope: CandidateScope = 'question',
 ): Promise<MatchCandidateDto[] | 'unavailable'> {
   try {
     const hits = new Map<string, Hit>()
@@ -569,11 +601,12 @@ export async function remoteCandidates(
     // The cap applies to Parts that still exist: one gone since it was listed makes room for
     // the next, so a live match is never dropped behind gone ones.
     const candidates: MatchCandidateDto[] = []
+    const limit = partCap(scope)
     for (const hit of ranked) {
-      if (candidates.length >= MAX_MATCH_CANDIDATES) {
+      if (candidates.length >= limit) {
         break
       }
-      const found = await candidate(reader, hit, request.keys, supplierPk, deadline)
+      const found = await candidate(reader, hit, request.keys, supplierPk, deadline, scope)
       if (found) {
         candidates.push(found)
       }
@@ -583,7 +616,7 @@ export async function remoteCandidates(
       throw new Unavailable()
     }
     for (const lot of lots) {
-      if (candidates.length >= MAX_MATCH_CANDIDATES) {
+      if (candidates.length >= limit) {
         break
       }
       candidates.push({
@@ -597,7 +630,11 @@ export async function remoteCandidates(
     }
     // Whatever InvenTree sent must fit the contract before it is stored in a question.
     for (const found of candidates) {
-      requireCandidate(found)
+      if (scope === 'question') {
+        requireCandidate(found)
+      } else {
+        requireValidatedCandidate(found)
+      }
     }
     return candidates
   } catch (error) {

@@ -53,6 +53,22 @@ export interface MaterialCompany {
   logoVersions?: MediaInputVersion[]
 }
 
+/**
+ * What a `/7` lot's plan takes from outside its Capture facts: its confirmed images (each role,
+ * place and crop) and its confirmed key-parameter fills. Bound into the lot's review facts, so
+ * changing either needs that lot reviewed again.
+ */
+export interface LotStageInputs {
+  /** In the selection's order; canonical fact bytes hold no numbers, so the order is the place. */
+  images: {
+    role: 'part_image' | 'stock_image'
+    evidence_id: string
+    version_id: string
+    recipe_sha256: string
+  }[]
+  fills: { part_pk: string; template_pk: string; value: string }[]
+}
+
 export interface ManualMaterial {
   selected: string[]
   parts: { subjectId: string; spec: InventoryPartSpecDto }[]
@@ -240,6 +256,17 @@ function locationSourceFact(resolution: LotLocationResolution) {
   return {}
 }
 
+/**
+ * `/1` without media, `/2` with its media digest, `/3` once it also has confirmed images or
+ * fills; earlier versions' bytes are unchanged, so their retained reviews still verify.
+ */
+function lotFactsVersion(hasMedia: boolean, hasStageInputs: boolean) {
+  if (hasStageInputs) {
+    return 'manual-lot-review/3'
+  }
+  return hasMedia ? 'manual-lot-review/2' : 'manual-lot-review/1'
+}
+
 /** Exact selected dependency closure: explicit overrides exclude irrelevant default changes. */
 export function materialize(
   snapshot: CaptureSnapshotDto,
@@ -250,6 +277,8 @@ export function materialize(
   linkedMediaSubjects: ReadonlySet<string> = new Set(),
   /** Groups holding each lot's linked evidence; null while media membership is unknown. */
   lotGroups: LotLocationGroups | null = null,
+  /** `/7` lots' confirmed images and fills; a lot with neither keeps its earlier fact bytes. */
+  stageInputs: ReadonlyMap<string, LotStageInputs> = new Map(),
 ): ManualMaterial {
   const selected = [...selectedIds].sort()
   const locationDraft = defaultLocationDraft(snapshot)
@@ -440,9 +469,11 @@ export function materialize(
       retain(part.id, null, partFacts, partWarnings)
     }
     const lotContext = captureContextRecords(snapshot, lotId)
+    const lotStage = stageInputs.get(lotId)
     const lotFacts = {
       ...(lotContext.length ? { captureContext: lotContext } : {}),
-      version: mediaDigests.has(lotId) ? 'manual-lot-review/2' : 'manual-lot-review/1',
+      version: lotFactsVersion(mediaDigests.has(lotId), lotStage !== undefined),
+      ...(lotStage ? { stageInputs: lotStage } : {}),
       ...(mediaDigests.has(lotId) ? { mediaDigest: mediaDigests.get(lotId) } : {}),
       batchId: snapshot.id,
       title: snapshot.title,

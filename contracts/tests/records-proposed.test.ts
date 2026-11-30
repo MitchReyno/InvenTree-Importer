@@ -634,7 +634,7 @@ test('a /7 batch proposes its matched Part’s stock location with its reason, a
   assert.deepEqual(proposed.location_proposal, {
     pk: '44',
     target_context_id: context,
-    reasons: [{ lot_id: stockedLot, reason: 'from RES-0144’s existing stock' }],
+    reasons: [{ lot_id: stockedLot, reason: 'from RES-0144’s existing stock', part_pk: '144' }],
     observation_id: null,
   })
   // A lot whose location Capture already holds is not proposed one.
@@ -751,4 +751,93 @@ test('a fill-what’s-missing lot lists each missing key parameter, ready once t
   assert.equal(confirmed[0].state, 'needs_confirmation')
   assert.equal(confirmed[1].state, 'ready')
   assert.deepEqual(confirmed[1].confirmed, { value: '2 KB', source: { kind: 'operator' } })
+})
+
+test('a shared Part lists each lot’s fills, whichever lot comes first', () => {
+  const secondLot = id(115)
+  const mcu = { pk: '12', name: 'MCU-0012' }
+  const lacking = {
+    part: { pk: '12', name: 'MCU-0012', has_image: true },
+    missing: [{ kind: 'datasheet' }, { kind: 'parameter', template: '201', name: 'Flash' }],
+  }
+  const gaps = research(secondLot, {
+    datasheet: { url: 'https://example.com/mcu.pdf', sources: [note] },
+    parameters: [
+      {
+        name: 'Flash',
+        value: '32 KB',
+        template: ref(903, 'parameter_template'),
+        category_mapping: ref(905, 'category_parameter'),
+        sources: [note],
+      },
+    ],
+  })
+  const plain = decided(fillLot, 'add_stock', mcu, { part: lacking.part })
+  const filling = decided(secondLot, 'fill_gaps', mcu, lacking)
+  const lotsFor = (order: string[]) =>
+    order.map((lotId) => agentLot(lotId, fillPart, lotId === fillLot ? 'MCU tube' : 'MCU tray'))
+  for (const order of [
+    [fillLot, secondLot],
+    [secondLot, fillLot],
+  ]) {
+    const result = project({
+      capture: captureWith(capture.parts as unknown as object[], lotsFor(order)),
+      processing: processing([job(703, secondLot, 'research', [proposal(750, gaps)])]),
+      match: match(order.map((lotId) => (lotId === fillLot ? plain : filling))),
+    })
+    const fills = byKey(result, `part:${fillPart}`).fills ?? []
+    assert.deepEqual(
+      fills.map((fill) => [
+        fill.kind,
+        fill.state,
+        fill.lot_id ?? null,
+        fill.proposed?.value ?? null,
+      ]),
+      [
+        ['datasheet', 'needs_file', null, null],
+        ['parameter', 'needs_confirmation', secondLot, '32 KB'],
+      ],
+      `lots in order ${order.join(', ')}`,
+    )
+  }
+})
+
+test('two lots filling one shared Part each show their own confirmed parameter, in either order', () => {
+  const secondLot = id(115)
+  const mcu = { pk: '12', name: 'MCU-0012' }
+  const lacking = {
+    part: { pk: '12', name: 'MCU-0012', has_image: true },
+    missing: [{ kind: 'parameter', template: '201', name: 'Flash' }],
+  }
+  const confirmation = (lotId: string, value: string) => ({
+    lot_id: lotId,
+    part_pk: '12',
+    template_pk: '201',
+    value,
+    source: { kind: 'operator' as const },
+  })
+  for (const order of [
+    [fillLot, secondLot],
+    [secondLot, fillLot],
+  ]) {
+    const result = project({
+      capture: captureWith(
+        capture.parts as unknown as object[],
+        order.map((lotId) => agentLot(lotId, fillPart, lotId)),
+      ),
+      match: match(order.map((lotId) => decided(lotId, 'fill_gaps', mcu, lacking))),
+      fillConfirmations: [confirmation(fillLot, '32 KB'), confirmation(secondLot, '64 KB')],
+    })
+    const fills = byKey(result, `part:${fillPart}`).fills ?? []
+    assert.deepEqual(
+      fills
+        .map((fill) => [fill.lot_id, fill.state, fill.confirmed?.value])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      [
+        [fillLot, 'ready', '32 KB'],
+        [secondLot, 'ready', '64 KB'],
+      ],
+      `lots in order ${order.join(', ')}`,
+    )
+  }
 })

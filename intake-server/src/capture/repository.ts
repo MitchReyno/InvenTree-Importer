@@ -23,6 +23,7 @@ import {
   validate,
   type CaptureEditDto,
   type ConfirmFillChangeDto,
+  type ConfirmLocationChangeDto,
   type CaptureLotContextDto,
   type CaptureListQueryDto,
   type CaptureSnapshotDto,
@@ -580,6 +581,26 @@ async function confirmFill(
   )
 }
 
+/**
+ * A location confirmed from a proposal must still be proposed: the lot's Match decision in force
+ * targets that Part, whose stock is there. A Review panel opened before a rebind can't save it.
+ */
+async function requireLocationProposal(c: PoolClient, change: ConfirmLocationChangeDto) {
+  // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+  const { locationProposalOf } = await import('#/processing/match/read.ts')
+  const privilege = await c.query<{ match: boolean }>(
+    "SELECT has_table_privilege('processing_match', 'SELECT') AS match",
+  )
+  const proposal = privilege.rows[0]?.match ? await locationProposalOf(c, change.lot_id) : undefined
+  const proposed =
+    proposal !== undefined &&
+    proposal.partPk === change.part_pk &&
+    proposal.locationPks.includes(change.location.pk)
+  if (!proposed) {
+    fail('location_proposal_stale', 409)
+  }
+}
+
 /** A proposal named as a fill's source must be a research/1 of the batch giving that value. */
 async function requireProposedFill(
   c: PoolClient,
@@ -803,6 +824,21 @@ async function applyLockedCaptureEdit(
         fail('lot_retired', 409)
       }
       await confirmFill(c, b, change, nextRevision)
+      break
+    case 'confirm_location':
+      subject(change.lot_id, 'lot')
+      if (retired.has(change.lot_id)) {
+        fail('lot_retired', 409)
+      }
+      await requireLocationProposal(c, change)
+      await markLotEdited(c, change.lot_id, BigInt(nextRevision))
+      await select(change.lot_id, 'location', { mode: 'set', value: change.location })
+      await executeDatabaseQuery(
+        queryDatabase(c)
+          .update(captureSubjects)
+          .set({ revision: sql`${captureSubjects.revision}+1` })
+          .where(eq(captureSubjects.id, change.lot_id)),
+      )
       break
     case 'lot':
       subject(change.id, 'lot')

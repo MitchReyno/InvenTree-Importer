@@ -1,13 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { canonical } from '@invimport/contracts/json'
 import { CutoverBlockedError, requireCutoverWriter } from '#/execution/cutover.ts'
 import { transaction } from '#/db/database.ts'
 import { loadRun } from '#/execution/authority.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
-import { ExternalGate, WriterConnection } from '#/execution/ownership.ts'
+import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.ts'
+import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
+import { switchManualEffectsDeployment } from '#/review/cutover.ts'
 import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-entry.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { manualFixture } from '../support/manual.ts'
@@ -373,6 +378,161 @@ test(
         'matches',
       )
     } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+/** A second, independently provisioned gate directory enabling the `/3` deployment. */
+async function stageGate(
+  fixture: Awaited<ReturnType<typeof manualFixture>>,
+  cutover: Awaited<ReturnType<typeof cutoverFixture>>,
+) {
+  const root = join(fixture.root, 'stage-gate')
+  await mkdir(join(root, 'witnesses'), { recursive: true, mode: 0o700 })
+  await durableExclusive(
+    join(root, 'activation.json'),
+    canonical({
+      enabled: true,
+      deploymentId: cutover.stage.id,
+      epoch: cutover.stage.epoch,
+      targetId: cutover.earlier.target_id,
+      contextId: cutover.earlier.context_id,
+      origin: cutover.earlier.origin,
+      continuity: cutover.earlier.continuity,
+      build: STAGE_EFFECTS_BUILD,
+      capability: STAGE_EFFECTS_CAPABILITY,
+    }),
+  )
+  return root
+}
+
+test(
+  'with an earlier deployment the /3 writer waits for the recorded switch, and the switch checks the target’s claim, not a caller path',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const stageRoot = await stageGate(fixture, cutover)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      const earlierPlan = (await loadRun(fixture.db.pool, runId)).plan
+      const stagePlan = {
+        ...earlierPlan,
+        deploymentId: cutover.stage.id,
+        epoch: cutover.stage.epoch,
+        build: STAGE_EFFECTS_BUILD,
+        capability: STAGE_EFFECTS_CAPABILITY,
+      } as typeof earlierPlan
+      await start(fixture, runId)
+      await fixture.fake.fault('hold_response')
+      const applying = dispatch(fixture, runId)
+      applying.catch(() => undefined)
+      const deadline = Date.now() + 30000
+      while (!(await fixture.fake.records()).some((record) => record.method === 'POST')) {
+        assert.ok(Date.now() < deadline, 'the held create never arrived')
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      const stageGateCheck = new ExternalGate(stageRoot)
+      const stageClaim = await stageGateCheck.claim()
+      try {
+        await assert.rejects(
+          stageGateCheck.check(fixture.apply.pool, stagePlan),
+          /cutover_not_switched/,
+          'no cutover recorded: the /3 writer may not write beside the earlier deployment',
+        )
+        await cutover.fence()
+        await assert.rejects(
+          stageGateCheck.check(fixture.apply.pool, stagePlan),
+          /cutover_not_switched/,
+        )
+        // A caller can't point the switch at a directory without the earlier writer's claim.
+        const misdirected = { cutoverId: cutover.cutoverId, gateRoot: stageRoot }
+        await stageClaim.releaseAfterReap()
+        const held = await blockers(switchManualEffectsDeployment(fixture.db.pool, misdirected))
+        assert.ok(held.includes('writer_claim_held'), held.join(','))
+      } finally {
+        await stageClaim.releaseAfterReap().catch(() => undefined)
+      }
+      await fixture.fake.fault('none')
+      assert.equal((await applying).state, 'settled_complete')
+      assert.equal(
+        (await fixture.fake.records()).filter((record) => record.method === 'POST').length,
+        1,
+        'only the earlier writer sent',
+      )
+      await cutover.switchDeployment()
+      await assert.rejects(
+        new ExternalGate(stageRoot).check(fixture.apply.pool, stagePlan),
+        /writer_claim_location_mismatch/,
+        'after the switch the /3 writer must use the target’s claim directory',
+      )
+      await cutover.provisionStage()
+      await new ExternalGate(fixture.gateRoot).check(fixture.apply.pool, stagePlan)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'read-only verification refuses a profile that is not the retained deployment’s before any intent or request',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    const stray: string[] = []
+    const other = createServer((request, response) => {
+      stray.push(`${request.method} ${request.url}`)
+      response.writeHead(503).end()
+    })
+    await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve))
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      const stock = (await run(fixture, runId)).supported_effects!.find(
+        (effect) => effect.kind === 'create_stock',
+      )!
+      await cutover.fence()
+      await cutover.switchDeployment()
+      const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
+      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      const recoveryIds = (
+        await fixture.db.pool.query(
+          "SELECT id FROM executor_supported_recovery WHERE run_id=$1 AND kind='verify_effect'",
+          [runId],
+        )
+      ).rows.map((row) => row.id as string)
+      const requestsBefore = (await fixture.fake.records()).length
+      const intents = async () =>
+        (
+          await fixture.db.pool.query(
+            'SELECT count(*)::int AS n FROM executor_supported_intent WHERE run_id=$1',
+            [runId],
+          )
+        ).rows[0].n
+      const intentsBefore = await intents()
+      const address = other.address() as AddressInfo
+      const elsewhere = {
+        ...fixture.runnerConfig.profile,
+        origin: `http://127.0.0.1:${address.port}`,
+      }
+      await assert.rejects(
+        verifyEarlierRun(
+          { pool: fixture.apply.pool, profile: elsewhere, stopped: () => false },
+          runId,
+          recoveryIds,
+        ),
+        /apply_profile_mismatch/,
+      )
+      assert.deepEqual(stray, [], 'the second fake received nothing')
+      assert.equal((await fixture.fake.records()).length, requestsBefore, 'nor did the first')
+      assert.equal(await intents(), intentsBefore, 'no read intent was journalled')
+    } finally {
+      await new Promise((resolve) => other.close(resolve))
       await fixture.dispose()
     }
   },

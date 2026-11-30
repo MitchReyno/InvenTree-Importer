@@ -454,6 +454,75 @@ test(
 )
 
 test(
+  'an incomplete re-read of attachments or parameters proves nothing absent: no fill or stock is sent',
+  { timeout: 180000 },
+  async () => {
+    for (const kind of ['datasheet', 'parameter'] as const) {
+      const stage = await stageEffectsFixture()
+      try {
+        await existingPart(stage)
+        // One unrelated row each: the first page holds it and the next comes back empty.
+        await stage.fixture.fake.seedMatch({
+          attachments: [
+            {
+              pk: 6602,
+              model_type: 'part',
+              model_id: 144,
+              attachment: '/media/attachments/part/144/photo.png',
+              comment: 'Bench photo',
+            },
+          ],
+          parameters: [{ pk: 5503, model_type: 'part', model_id: 144, template: 202, data: '1%' }],
+        })
+        const datasheet = await stage.seedVersion('application/pdf', pdf('RES-0144'))
+        const fill =
+          kind === 'datasheet'
+            ? {
+                kind: 'datasheet' as const,
+                partSubjectId: stage.capture.partId,
+                part: '144',
+                artifactKey: randomUUID(),
+                version: datasheet,
+                expected: { datasheet: null },
+              }
+            : {
+                kind: 'parameter' as const,
+                partSubjectId: stage.capture.partId,
+                part: '144',
+                template: '201',
+                value: '4.7 kΩ',
+                expected: { row: null },
+              }
+        const { runId, plan } = await stage.reserve({
+          evidence: kind === 'datasheet' ? [datasheet] : [],
+          gapsFills: [fill],
+        })
+        // Every page says one more row exists than any page returns, as after a concurrent insert.
+        await stage.fixture.fake.fault('list_count_ahead')
+        const result = await stage.apply(runId).catch((error: unknown) => error)
+        await stage.fixture.fake.fault('none')
+        const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
+        assert.deepEqual(writes, [], `${kind}: nothing is written`)
+        const listed = (await stage.requests('GET')).filter((record) =>
+          record.path.startsWith(kind === 'datasheet' ? '/api/attachment/?' : '/api/parameter/?'),
+        )
+        assert.ok(listed.length >= 2, `${kind}: the executor asked for the page after the first`)
+        const state = (await stage.states(runId)).find(
+          (item) => item.operationKey === gapsFillKey(plan.gapsFills![0]),
+        )!
+        assert.deepEqual(
+          [state.certainty, state.conflict ?? null],
+          ['none', null],
+          `${kind}: unavailable, not filled and not a conflict (${JSON.stringify(result)})`,
+        )
+      } finally {
+        await stage.dispose()
+      }
+    }
+  },
+)
+
+test(
   'a datasheet upload interrupted after its PK is retained settles through attachment verification',
   { timeout: 120000 },
   async () => {

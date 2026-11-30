@@ -138,7 +138,8 @@ function recordReceipt(result: MatchRecordResult<{ pk: string }>): {
 /**
  * Match's reader with every read journalled as a preparation target read: an intent committed
  * before the read and its result after, within the preparation's read budget. A read the budget
- * cuts short is retained as unavailable. `settled` waits for every result to be written.
+ * cuts short is retained as unavailable. `settled` waits for every result to be written, and
+ * `anyUnavailable` says whether any read was unavailable.
  */
 export function journalledReader(
   pool: Pool,
@@ -147,6 +148,7 @@ export function journalledReader(
   deadline: number,
 ) {
   let sequence = 0
+  let unavailableReads = 0
   const pending = new Set<Promise<unknown>>()
 
   async function journal<T>(
@@ -190,6 +192,9 @@ export function journalledReader(
       }
     } finally {
       clearTimeout(timer)
+    }
+    if (receipt.outcome === 'unavailable') {
+      unavailableReads += 1
     }
     const receiptBytes = Buffer.from(canonicalRecord(receipt.receipt))
     await transaction(pool, (client) =>
@@ -265,6 +270,10 @@ export function journalledReader(
         await Promise.allSettled([...pending])
       }
     },
+    /** Whether any read so far was unavailable: the validation can't stand on what it read. */
+    anyUnavailable() {
+      return unavailableReads > 0
+    },
   }
 }
 
@@ -273,8 +282,11 @@ export interface LotValidation {
   standing: ValidationStanding
   search: ValidationSearch
   findings: ValidationFinding[]
-  /** What the plan does with the lot, from its outcome and what pass 3 read of its target. */
-  stage: StageFacts
+  /**
+   * What the plan does with the lot, from its outcome and what pass 3 read of its target; null
+   * when a read it needs was unavailable.
+   */
+  stage: StageFacts | null
 }
 
 /** Rows a key parameter read takes per page, the transport's largest. */
@@ -323,14 +335,15 @@ export function decisionOf(standing: Pick<ValidationStanding, 'outcome'>): Stage
 /**
  * The lot's plan facts: its decision, and pass 3's read of the Part it adds stock to. For a fill
  * lot, the key parameters that Part lacks are read with their rows, so a fill knows whether it
- * creates a value or fills an empty row.
+ * creates a value or fills an empty row; when those rows can't be read in full, there are no
+ * facts to plan from.
  */
 async function stageFactsOf(
   standing: ValidationStanding,
   search: ValidationSearch,
   reader: MatchReader | undefined,
   deadline: number,
-): Promise<StageFacts> {
+): Promise<StageFacts | null> {
   const decision = decisionOf(standing)
   const found =
     Array.isArray(search.candidates) && standing.targetPartPk !== null
@@ -353,22 +366,23 @@ async function stageFactsOf(
     const templates = found.missing.flatMap((missing) =>
       missing.kind === 'parameter' ? [missing.template] : [],
     )
-    const rows =
-      decision === 'fill_gaps' && templates.length && reader
-        ? await parameterRows(reader, found.part.pk, deadline)
-        : []
+    const fills = decision === 'fill_gaps' && templates.length > 0
+    let rows: { pk: string; template: string; data: string }[] = []
+    if (fills) {
+      const read = reader ? await parameterRows(reader, found.part.pk, deadline) : undefined
+      if (!read) {
+        return null
+      }
+      rows = read
+    }
     target = {
       pk: found.part.pk,
       has_image: found.part.has_image,
       missing_datasheet: found.missing.some((missing) => missing.kind === 'datasheet'),
-      // Without a complete read of the Part's rows, no parameter is filled.
-      missing_parameters: rows
-        ? templates.map((template) => ({
-            template,
-            row:
-              rows.find((row) => row.template === template && row.data.trim() === '')?.pk ?? null,
-          }))
-        : [],
+      missing_parameters: templates.map((template) => ({
+        template,
+        row: rows.find((row) => row.template === template && row.data.trim() === '')?.pk ?? null,
+      })),
     }
   }
   return {
@@ -396,14 +410,20 @@ export async function runValidations(
       ? journalledReader(pool, deps.reader, { ...scope, lotId: standing.lotId }, deadline)
       : undefined
     let search: ValidationSearch
-    let stage: StageFacts
+    let stage: StageFacts | null
     try {
       search = await validationSearch(pool, deps.processing!, journal?.reader, standing, deadline)
       stage = await stageFactsOf(standing, search, journal?.reader, deadline)
     } finally {
       await journal?.settled()
     }
-    validations.push({ standing, search, findings: validationFindings(standing, search), stage })
+    const findings = validationFindings(standing, search)
+    // Any read pass 3 couldn't complete, a follow-up read included, leaves it unavailable.
+    const incomplete = stage === null || journal?.anyUnavailable() === true
+    if (incomplete && !findings.some((finding) => finding.kind === 'unavailable')) {
+      findings.push({ kind: 'unavailable' })
+    }
+    validations.push({ standing, search, findings, stage })
   }
   return validations
 }

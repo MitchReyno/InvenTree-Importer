@@ -451,7 +451,11 @@ export async function prepareSelection(
           capture.snapshot,
           material,
           retained.parts,
-          new Map(validations.map((validation) => [validation.standing.lotId, validation.stage])),
+          new Map(
+            validations.flatMap((validation) =>
+              validation.stage ? [[validation.standing.lotId, validation.stage] as const] : [],
+            ),
+          ),
           binding.capability === STAGE_EFFECTS_CAPABILITY,
           match.confirmedFills,
         )

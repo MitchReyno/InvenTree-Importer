@@ -697,7 +697,7 @@ async function createdListRows(pool: Pool, path: string, query: URLSearchParams)
   return []
 }
 
-async function matchList(pool: Pool, path: string, query: URLSearchParams) {
+async function matchList(pool: Pool, path: string, query: URLSearchParams, fault: string) {
   const page = MATCH_LIST_ROUTES[path](query)
   let rows: Record<string, unknown>[]
   try {
@@ -716,8 +716,10 @@ async function matchList(pool: Pool, path: string, query: URLSearchParams) {
     return results
   }
   const offset = Number(query.get('offset') ?? '0')
+  // `list_count_ahead` reports one row more than any page will hold, as a concurrent insert can.
+  const count = fault === 'list_count_ahead' ? results.length + 1 : results.length
   return {
-    count: results.length,
+    count,
     next: null,
     previous: null,
     results: results.slice(offset, offset + Number(limit)),
@@ -774,7 +776,7 @@ async function matchFakeRequest(
   let body: unknown
   try {
     body = listed
-      ? await matchList(pool, url.pathname, url.searchParams)
+      ? await matchList(pool, url.pathname, url.searchParams, fault)
       : await matchRecord(pool, request.url ?? '/')
   } catch (error) {
     if (!(error instanceof FakeBadRequest)) {

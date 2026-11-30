@@ -20,6 +20,8 @@ import { startMatchSweep } from '#/processing/match/sweep.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
 import { transaction } from '#/db/database.ts'
+import { recordsReader } from '#/records/reader.ts'
+import { lockCaptureForEdit } from '#/capture/repository.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { processingFixture } from '../support/processing.ts'
 import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
@@ -1133,6 +1135,98 @@ test('a lot relinked in Capture away from its decided Part is asked about again 
   assert.deepEqual(await settleMatch(fixture, reader), ['question'])
   assert.equal((await lot()).state, 'question')
   assert.equal((await gate()).allowed, false)
+})
+
+test('a lot relinked before its drift search settles offers no old target or location, and confirming it is refused', async (t) => {
+  const { fixture, reader } = await matchFixture(t, {
+    ...RES_0144,
+    stock: [{ pk: 7201, part: 144, quantity: '20', location: 44 }],
+  })
+  const { capture, part, a, b } = await operatorLots(fixture, MPN)
+  const batchId = capture.batch.id
+  await settleMatch(fixture, reader)
+  for (const lot of [a, b]) {
+    const question = openQuestion(await readMatch(fixture, batchId), lot.id)!
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      answer(question, 'add_stock_1'),
+    )
+    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  }
+  const context = fixture.config.targetContextId
+  const drawer = randomUUID()
+  await fixture.db.pool.query(
+    `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label)
+     VALUES($1,$2,$3,$4,'location','44','Drawer 4')`,
+    [drawer, batchId, fixture.config.targetId, context],
+  )
+  const records = recordsReader(
+    fixture.api.pool,
+    {
+      actorId: fixture.config.actorId,
+      targetId: fixture.config.targetId,
+      targetContextId: context,
+    },
+    fixture.config,
+    lockCaptureForEdit,
+    false,
+  )
+  const proposedFor = async () =>
+    (await records(batchId)).records
+      .find((record) => record.key === 'location:proposed:44')
+      ?.location_proposal?.reasons.map((reason) => [reason.lot_id, reason.part_pk])
+      .sort((x, y) => String(x[0]).localeCompare(String(y[0])))
+  assert.deepEqual(
+    await proposedFor(),
+    [
+      [a.id, '144'],
+      [b.id, '144'],
+    ].sort((x, y) => x[0].localeCompare(y[0])),
+  )
+
+  // The operator moves A back to the shared draft before the drift search settles.
+  const edit = async (change: unknown) => {
+    const current = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+    return fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: current.revision,
+      change,
+    })
+  }
+  const moved = await edit({ kind: 'lot', id: a.id, part_subject_id: part.id })
+  assert.equal(moved.status, 200, JSON.stringify(moved.value))
+  const drifted = (await readMatch(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
+  assert.equal(drifted.state, 'searching')
+  assert.equal(drifted.target, undefined)
+  assert.equal(drifted.outcome, undefined)
+  assert.deepEqual(drifted.candidates, [])
+  assert.deepEqual(await proposedFor(), [[b.id, '144']])
+
+  // An already open panel's confirmation of the overtaken proposal is refused; B's still saves.
+  const confirm = (lotId: string) =>
+    edit({
+      kind: 'confirm_location',
+      lot_id: lotId,
+      part_pk: '144',
+      location: { observation_id: drawer, target_context_id: context, model: 'location', pk: '44' },
+    })
+  const stale = await confirm(a.id)
+  assert.equal(stale.status, 409, JSON.stringify(stale.value))
+  assert.equal((stale.value as { code: string }).code, 'location_proposal_stale')
+  const saved = await confirm(b.id)
+  assert.equal(saved.status, 200, JSON.stringify(saved.value))
+  const lotB = (saved.value as CaptureSnapshotDto).lots.find((lot) => lot.id === b.id)!
+  assert.deepEqual(lotB.location, {
+    mode: 'set',
+    value: { observation_id: drawer, target_context_id: context, model: 'location', pk: '44' },
+  })
+  // A location nothing proposes for the lot is refused too.
+  const elsewhere = await edit({
+    kind: 'confirm_location',
+    lot_id: b.id,
+    part_pk: '144',
+    location: { observation_id: drawer, target_context_id: context, model: 'location', pk: '45' },
+  })
+  assert.equal(elsewhere.status, 409, JSON.stringify(elsewhere.value))
 })
 
 test('a lot Match holds keeps no place in the slot queue ahead of runnable work', async (t) => {

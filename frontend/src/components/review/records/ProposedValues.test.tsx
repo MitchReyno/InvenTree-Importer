@@ -279,6 +279,50 @@ describe('ProposedValues', () => {
     const unsupported = screen.getByRole('region', { name: 'Not supported yet' })
     expect(within(unsupported).getByText('Instead: Edit RES-0144 in InvenTree.')).toBeTruthy()
   })
+
+  it('names each lot’s key parameter fill when several lots fill one Part', () => {
+    const second = id(102)
+    const twoLots = {
+      ...batch,
+      lots: [...batch.lots, { ...batch.lots[0], id: second, label: 'MCU tray' }],
+    } as unknown as CaptureSnapshotDto
+
+    const fill = (lot: string) => ({
+      kind: 'parameter',
+      label: 'Flash',
+      state: 'needs_confirmation',
+      detail: 'Enter the value to fill, or leave it empty.',
+      lot_id: lot,
+      part_pk: '12',
+      template_pk: '201',
+    })
+
+    const record = {
+      key: `part:${id(12)}`,
+      type: 'part',
+      label: 'MCU-0012',
+      state: 'exists',
+      target: null,
+      fields: [],
+      part_ids: [id(12)],
+      lot_ids: [lotId, second],
+      decision: null,
+      match_target: { decision: 'fill_gaps', part_pk: '12', name: 'MCU-0012' },
+      fills: [fill(lotId), fill(second)],
+    } as unknown as BatchRecordDto
+    render(
+      <RecordDetail
+        batch={twoLots}
+        record={record}
+        save={vi.fn()}
+        disabled={false}
+        reportFor={reportFor}
+      />,
+    )
+    const fills = screen.getByRole('region', { name: 'Match decision' })
+    expect(within(fills).getByText('Flash · Crystal tray')).toBeTruthy()
+    expect(within(fills).getByText('Flash · MCU tray')).toBeTruthy()
+  })
 })
 
 describe('LocationProposal', () => {
@@ -296,7 +340,7 @@ describe('LocationProposal', () => {
     location_proposal: {
       pk: '44',
       target_context_id: context,
-      reasons: [{ lot_id: lotId, reason: 'from RES-0144’s existing stock' }],
+      reasons: [{ lot_id: lotId, reason: 'from RES-0144’s existing stock', part_pk: '144' }],
       observation_id: null,
     },
   } as unknown as BatchRecordDto
@@ -331,11 +375,14 @@ describe('LocationProposal', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Confirm for Crystal tray' }))
     expect(observe).toHaveBeenCalledWith('location', '44', context)
     expect(save).toHaveBeenCalledWith({
-      kind: 'lot',
-      id: lotId,
+      kind: 'confirm_location',
+      lot_id: lotId,
+      part_pk: '144',
       location: {
-        mode: 'set',
-        value: { observation_id: id(950), target_context_id: context, model: 'location', pk: '44' },
+        observation_id: id(950),
+        target_context_id: context,
+        model: 'location',
+        pk: '44',
       },
     })
   })
