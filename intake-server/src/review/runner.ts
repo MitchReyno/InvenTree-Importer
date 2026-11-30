@@ -1,8 +1,6 @@
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { Pool } from 'pg'
 import { publishManualRun } from './events.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
-import { supportedVerificationOnly } from '#/execution/effects/effects-recovery.ts'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { database, executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { and, eq, isNull } from 'drizzle-orm'
@@ -17,9 +15,8 @@ import {
 import { dispatchColumns } from './row-projections.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { loadRun, snapshot } from '#/execution/authority.ts'
-import { attachmentVerificationOnly } from '#/execution/attachments/attachment-recovery.ts'
 import { startApply } from '#/execution/supervisor.ts'
-import { verifyEarlierRun } from '#/execution/verification-entry.ts'
+import { verificationOnlySelection, verifyEarlierRun } from '#/execution/verification-entry.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
@@ -148,11 +145,12 @@ export async function executeManualDispatch(
       throw new Error('manual_dispatch_binding_mismatch')
     }
     const original = await snapshot(client, row.run_id)
-    const verificationOnly =
-      (authority.plan.version !== 'bench-stock-plan/1' &&
-        (await attachmentVerificationOnly(client, row.run_id, recoveryIds))) ||
-      (isEffectsPlan(authority.plan) &&
-        (await supportedVerificationOnly(client, row.run_id, recoveryIds)))
+    const verificationOnly = await verificationOnlySelection(
+      client,
+      row.run_id,
+      authority.plan,
+      recoveryIds,
+    )
     if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
       await executeDatabaseQuery(
         queryDatabase(client)

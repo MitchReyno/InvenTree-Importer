@@ -537,3 +537,99 @@ test(
     }
   },
 )
+
+test(
+  'one origin serves one target: neither build can be provisioned on it under another target id',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const earlier = (
+        await fixture.db.pool.query('SELECT * FROM executor_deployment WHERE id=$1', [
+          fixture.runnerConfig.deploymentId,
+        ])
+      ).rows[0]
+      async function target() {
+        const ids = { target: randomUUID(), context: randomUUID() }
+        // The target and its current context reference each other; the check waits for COMMIT.
+        await transaction(fixture.db.pool, async (client) => {
+          await client.query(
+            'INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)',
+            [ids.target, ids.context, 'owned-disposable'],
+          )
+          await client.query('INSERT INTO target_context VALUES ($1,$2,1,$3)', [
+            ids.context,
+            ids.target,
+            Buffer.alloc(32),
+          ])
+        })
+        return ids
+      }
+      async function deployment(
+        ids: { target: string; context: string },
+        origin: string,
+        build: string,
+        capability: string,
+      ) {
+        return fixture.db.pool.query(
+          'INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+          [randomUUID(), randomUUID(), ids.target, ids.context, origin, 'other', build, capability],
+        )
+      }
+      // A /3 deployment for another target on the earlier deployment's origin.
+      const other = await target()
+      await assert.rejects(
+        deployment(other, earlier.origin, STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY),
+        /deployment_origin_bound_to_another_target/,
+      )
+      // And the other way round: an earlier build beside a /3 deployment of another target.
+      const origin = 'http://127.0.0.1:1'
+      await deployment(other, origin, STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY)
+      const third = await target()
+      await assert.rejects(
+        deployment(third, origin, earlier.build, earlier.capability),
+        /deployment_origin_bound_to_another_target/,
+      )
+      // The same target may hold both builds on its origin.
+      await deployment(
+        { target: earlier.target_id, context: earlier.context_id },
+        earlier.origin,
+        STAGE_EFFECTS_BUILD,
+        STAGE_EFFECTS_CAPABILITY,
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a queued verification of an earlier run does not block the switch; it stays queued for the verifier',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      const stock = (await run(fixture, runId)).supported_effects!.find(
+        (effect) => effect.kind === 'create_stock',
+      )!
+      await cutover.fence()
+      const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
+      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      assert.equal((await run(fixture, runId)).dispatch_state, 'queued')
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
+      await dispatch(fixture, runId, { ...fixture.runnerConfig, verifyOnly: true })
+      assert.equal(
+        (await run(fixture, runId)).supported_effects!.find((e) => e.kind === 'create_stock')!
+          .verification,
+        'matches',
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
