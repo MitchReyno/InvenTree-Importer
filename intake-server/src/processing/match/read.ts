@@ -28,6 +28,7 @@ import {
   currentOutcome,
   decodeIdentity,
   decodeRequest,
+  readMatch,
   sameBinding,
   searchPending,
   type MatchRow,
@@ -275,4 +276,27 @@ export async function readMatchLots(client: PoolClient, batchId: string, lotId: 
     lots.push(await lotOf(client, row))
   }
   return lots
+}
+
+/**
+ * The existing Part a lot's Match decision fills what's missing on, with the key parameter
+ * templates its latest settled search found missing; undefined for any other lot.
+ */
+export async function fillTargetOf(client: PoolClient, lotId: string) {
+  const row = await readMatch(client, lotId)
+  if (!row) {
+    return undefined
+  }
+  const lot = await lotOf(client, row)
+  const basis = lot.outcome?.basis
+  if (basis?.kind !== 'decision' || basis.decision !== 'fill_gaps' || !lot.target) {
+    return undefined
+  }
+  const partPk = lot.target.part_pk
+  const candidate = lot.candidates.find((item) => item.kind === 'part' && item.part.pk === partPk)
+  const missing =
+    candidate?.kind === 'part'
+      ? candidate.missing.flatMap((item) => (item.kind === 'parameter' ? [item.template] : []))
+      : []
+  return { partPk, missingTemplates: missing }
 }

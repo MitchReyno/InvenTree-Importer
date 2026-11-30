@@ -1,7 +1,30 @@
 import styled from 'styled-components'
-import type { BatchRecordDto } from '@invimport/contracts'
+import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { Pill, Small } from '#/components/ui'
 import { color, radius, space, type } from '#/theme/generated/tokens'
+import { ParameterFillEditor } from './ParameterFillEditor'
+import type { Save } from './draft'
+
+type Fill = NonNullable<BatchRecordDto['fills']>[number]
+type ParameterFill = Fill & { lot_id: string; part_pk: string; template_pk: string }
+
+type Props = {
+  batch: CaptureSnapshotDto
+  record: BatchRecordDto
+  save: Save
+  disabled: boolean
+  reportFor: (source: string) => (dirty: boolean) => void
+}
+
+/** A key parameter fill the operator can confirm: one naming its lot, Part and template. */
+function confirmable(fill: Fill): fill is ParameterFill {
+  return (
+    fill.kind === 'parameter' &&
+    fill.lot_id !== undefined &&
+    fill.part_pk !== undefined &&
+    fill.template_pk !== undefined
+  )
+}
 
 const DECISIONS: Record<NonNullable<BatchRecordDto['match_target']>['decision'], string> = {
   add_stock: 'Add stock to',
@@ -18,7 +41,7 @@ const STATES: Record<NonNullable<BatchRecordDto['fills']>[number]['state'], stri
  * The existing Part a `/7` lot's Match decision targets, and what one approval can add to it: a
  * confirmed Part image, or under fill what's missing a confirmed datasheet or key parameter.
  */
-export function ExistingPartFills({ record }: { record: BatchRecordDto }) {
+export function ExistingPartFills({ batch, record, save, disabled, reportFor }: Props) {
   const target = record.match_target
   if (!target) {
     return null
@@ -34,10 +57,19 @@ export function ExistingPartFills({ record }: { record: BatchRecordDto }) {
           <Heading>What approval can add</Heading>
           <List>
             {fills.map((fill) => (
-              <Item key={`${fill.kind}:${fill.label}`}>
+              <Item key={`${fill.kind}:${fill.lot_id ?? ''}:${fill.template_pk ?? fill.label}`}>
                 <span>{fill.label}</span>
                 <Pill tone={fill.state === 'ready' ? 'ok' : 'warn'}>{STATES[fill.state]}</Pill>
                 <Small>{fill.detail}</Small>
+                {confirmable(fill) && (
+                  <ParameterFillEditor
+                    batch={batch}
+                    fill={fill}
+                    save={save}
+                    disabled={disabled}
+                    report={reportFor(`fill:${fill.lot_id}:${fill.template_pk}`)}
+                  />
+                )}
               </Item>
             ))}
           </List>

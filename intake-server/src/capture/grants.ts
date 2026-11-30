@@ -12,7 +12,7 @@ export async function grantCaptureRead(pool: Pool, role: string): Promise<void> 
     capture_settings_intent,capture_setting_note,capture_reference_draft_identity,capture_reference_draft,
     capture_group_location,capture_evidence_observation,capture_lot_evidence_observation,
     capture_evidence_observation_correction,capture_evidence_observation_unkept_correction,
-    capture_lot_reexamine TO ${role}`)
+    capture_lot_reexamine,capture_fill_confirmation TO ${role}`)
   // The snapshot leaves out observations on removed evidence.
   await pool.query(`GRANT SELECT(id,batch_id,evidence_id) ON media_version TO ${role};
     GRANT SELECT ON media_evidence_removal TO ${role}`)
@@ -44,7 +44,9 @@ export async function grantCapture(pool: Pool, role: string) {
       ON capture_evidence_observation TO ${role};
     GRANT INSERT,DELETE,UPDATE(status,revision) ON capture_lot_evidence_observation TO ${role};
     -- A correction keeps the reading it replaced, and why a lot is flagged is kept.
-    GRANT INSERT ON capture_evidence_observation_correction,capture_lot_reexamine TO ${role};`)
+    GRANT INSERT ON capture_evidence_observation_correction,capture_lot_reexamine TO ${role};
+    -- The operator confirms or clears a key parameter fill on a lot.
+    GRANT INSERT ON capture_fill_confirmation TO ${role};`)
 }
 
 /**

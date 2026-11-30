@@ -14,6 +14,7 @@ import {
   existingPartFills,
   existingPartUnsupported,
   existingTarget,
+  type FillConfirmation,
   lotEstimate,
   lotProposedValues,
   partProposedValues,
@@ -130,6 +131,8 @@ export interface RecordsInput {
   partImageLots?: readonly string[]
   /** Lots and Parts with a datasheet PDF selected as their Part attachment. */
   datasheetSubjects?: readonly string[]
+  /** The operator's current key parameter fill confirmations, by lot. */
+  fillConfirmations?: readonly FillConfirmation[]
 }
 
 function stepOf(stage: string): Step {
@@ -502,6 +505,7 @@ export function projectRecords({
   match,
   partImageLots = [],
   datasheetSubjects = [],
+  fillConfirmations = [],
 }: RecordsInput): BatchRecordsDto {
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
@@ -533,7 +537,7 @@ export function projectRecords({
         (entry) =>
           entry.current &&
           (entry.proposal.value as { schema_version: string }).schema_version === 'research/1',
-      )?.proposal.value as ResearchV1Dto | undefined
+      )
 
   /** `/7` values proposed for a Part being created, or for one with no spec yet. */
   const proposedOf = (part: (typeof parts)[number]) => {
@@ -557,12 +561,16 @@ export function projectRecords({
     if (!found) {
       return {}
     }
-    const research = currentResearch(part.id)
+    const entry = currentResearch(part.id)
+    const research = entry
+      ? { id: entry.proposal.id, value: entry.proposal.value as ResearchV1Dto }
+      : undefined
     const fills = existingPartFills(found, lotsOf([part.id]), part.id, research, {
       partImageLots: new Set(partImageLots),
       datasheetSubjects: new Set(datasheetSubjects),
+      fills: fillConfirmations,
     })
-    const unsupported = existingPartUnsupported(research, found.target.name)
+    const unsupported = existingPartUnsupported(research?.value, found.target.name)
     return {
       match_target: { decision: found.decision, ...found.target },
       ...(fills.length ? { fills } : {}),

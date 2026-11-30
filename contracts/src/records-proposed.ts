@@ -3,7 +3,12 @@ import type { InventoryPartSpecDto } from './effects.ts'
 import type { BatchMatchDto, MatchLotDto } from './match.ts'
 import type { CatalogueProposalDto, ProcessingSnapshotDto, ResearchV1Dto } from './processing.ts'
 import { assessCatalogue } from './catalogue-assessment.ts'
-import type { BatchRecordDto, RecordConfirmChangeDto, RecordProposedValueDto } from './records.ts'
+import type {
+  BatchRecordDto,
+  FillSourceDto,
+  RecordConfirmChangeDto,
+  RecordProposedValueDto,
+} from './records.ts'
 
 type Proposal = ProcessingSnapshotDto['jobs'][number]['proposals'][number]
 type Part = CaptureSnapshotDto['parts'][number]
@@ -13,6 +18,15 @@ type Reference = InventoryPartSpecDto['category']
 type CompanyReference = NonNullable<InventoryPartSpecDto['manufacturer']>['company']
 type Fill = NonNullable<BatchRecordDto['fills']>[number]
 type Unsupported = NonNullable<BatchRecordDto['unsupported']>[number]
+
+/** A key parameter fill the operator confirmed on a lot, as the records read takes it. */
+export interface FillConfirmation {
+  lot_id: string
+  part_pk: string
+  template_pk: string
+  value: string
+  source: FillSourceDto
+}
 
 /** A retained proposal with the step that made it and whether it still holds. */
 export interface StepProposal {
@@ -526,9 +540,15 @@ export function existingPartFills(
   found: NonNullable<ReturnType<typeof existingTarget>>,
   lotIds: readonly string[],
   partId: string,
-  research: ResearchV1Dto | undefined,
-  confirmed: { partImageLots: ReadonlySet<string>; datasheetSubjects: ReadonlySet<string> },
+  /** The current research/1 about the Part or its lots. */
+  current: { id: string; value: ResearchV1Dto } | undefined,
+  confirmed: {
+    partImageLots: ReadonlySet<string>
+    datasheetSubjects: ReadonlySet<string>
+    fills: readonly FillConfirmation[]
+  },
 ): Fill[] {
+  const research = current?.value
   const fills: Fill[] = []
   const name = found.target.name
   const missing = found.candidate?.missing ?? []
@@ -571,16 +591,31 @@ export function existingPartFills(
     const value = research?.parameters?.find(
       (parameter) => parameter.template?.pk === item.template,
     )
-    if (!value) {
-      continue
-    }
+    const confirmation = confirmed.fills.find(
+      (entry) =>
+        entry.lot_id === found.lot.lot_id &&
+        entry.part_pk === found.target.part_pk &&
+        entry.template_pk === item.template,
+    )
+    const label = clip(item.name ?? value?.name ?? `Parameter ${item.template}`)
     fills.push({
       kind: 'parameter',
-      label: clip(item.name ?? value.name),
-      state: 'needs_confirmation',
-      detail: clip(
-        `Research proposes ${value.value}; confirming a parameter fill isn’t recorded yet.`,
-      ),
+      label,
+      state: confirmation ? 'ready' : 'needs_confirmation',
+      detail: confirmation
+        ? clip(`One approval sets ${label} to ${confirmation.value} on ${name}.`)
+        : value
+          ? clip(`Research proposes ${value.value}; confirm it, or enter the value.`)
+          : 'Enter the value to fill, or leave it empty.',
+      lot_id: found.lot.lot_id,
+      part_pk: found.target.part_pk,
+      template_pk: item.template,
+      ...(value && current
+        ? { proposed: { value: clip(value.value), proposal_id: current.id } }
+        : {}),
+      ...(confirmation
+        ? { confirmed: { value: confirmation.value, source: confirmation.source } }
+        : {}),
     })
   }
   return fills.slice(0, 40)

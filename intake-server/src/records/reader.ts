@@ -1,16 +1,12 @@
 import type { Pool } from 'pg'
-import {
-  lotLocationGroups,
-  projectRecords,
-  type BatchRecordsDto,
-  type MediaSnapshotDto,
-} from '@invimport/contracts'
+import { lotLocationGroups, projectRecords, type BatchRecordsDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
 import { currentImageSelections } from '#/media/image-selections.ts'
 import { mediaSnapshot } from '#/media/read.ts'
 import { readBatchMatch } from '#/processing/match/read.ts'
+import { datasheetVersions, fillConfirmations } from './fills.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import type { LockCapture } from '#/processing/capture.ts'
 import { ProcessingError } from '#/processing/model.ts'
@@ -48,6 +44,10 @@ export function recordsReader(
       processingConfig && processingSnapshot?.pipeline === 'match'
         ? await readBatchMatch(pool, processingConfig, batchId).catch(unreadProcessing)
         : undefined
+    const lotIds = snapshot.lots.map((lot) => lot.id)
+    const fills = match
+      ? await transaction(pool, (client) => fillConfirmations(client, batchId, lotIds))
+      : []
     return projectRecords({
       capture: snapshot,
       processing: processingSnapshot,
@@ -56,7 +56,8 @@ export function recordsReader(
       partImageLots: (media?.images ?? [])
         .filter((selection) => selection.images.some((image) => image.role === 'part_image'))
         .map((selection) => selection.lotId),
-      datasheetSubjects: media ? datasheetSubjects(media.snapshot) : [],
+      datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
+      fillConfirmations: fills,
     })
   }
 }
@@ -67,24 +68,4 @@ function unreadProcessing(error: unknown): undefined {
     return undefined
   }
   throw error
-}
-
-/** Lots and Parts with a PDF selected as their Part attachment: a confirmed datasheet. */
-function datasheetSubjects(media: MediaSnapshotDto) {
-  const pdfs = new Set(
-    media.evidence.flatMap((evidence) =>
-      evidence.versions
-        .filter((version) => version.media_type === 'application/pdf')
-        .map((version) => version.id),
-    ),
-  )
-  return media.attachments
-    .filter(
-      (selection) =>
-        selection.mode === 'selected' &&
-        selection.destination === 'part_attachment' &&
-        selection.version_id !== null &&
-        pdfs.has(selection.version_id),
-    )
-    .map((selection) => selection.subject_id)
 }

@@ -8,7 +8,7 @@ import {
   EvidenceRegion,
 } from './evidence-observations.ts'
 import { InventoryModel, InventoryPartSpec, InventoryMapping, mappedReference } from './effects.ts'
-import { RecordChange, StartPartChange } from './records.ts'
+import { ConfirmFillChange, RecordChange, StartPartChange } from './records.ts'
 import {
   CaptureAssignedLocation,
   CaptureAssignedLocationChange,
@@ -128,6 +128,7 @@ export const CaptureEdit = object({
     CaptureBatchSettingsChange,
     RecordChange,
     StartPartChange,
+    ConfirmFillChange,
     /** Creates a region (no `observation_id`) or adjusts one; either marks it operator-edited. */
     object({
       kind: Type.Literal('observation'),
