@@ -86,7 +86,8 @@ export function coveredOf(result: Pick<MatchResult, 'candidates' | 'contribution
 
 /**
  * What an open question shows, as canonical text: what a decision covers, and each candidate's
- * verdict, matched keys and gaps, so a repeat search that changes any of them asks afresh.
+ * verdict, matched keys, gaps and stock quantities, so a repeat search that changes any of them
+ * asks afresh rather than leaving a question answerable for figures it no longer shows.
  */
 export function questionCoveredOf(result: Pick<MatchResult, 'candidates' | 'contribution'>) {
   // Each candidate as the question quotes it: its verdict, what matched and every gap.
@@ -99,6 +100,7 @@ export function questionCoveredOf(result: Pick<MatchResult, 'candidates' | 'cont
             matched_by: candidate.matched_by,
             missing: candidate.missing,
             parameters_known: candidate.parameters_known,
+            stock: candidate.stock.map((item) => `${item.pk}:${item.quantity}`).sort(),
           }
         : { lot_id: candidate.lot_id, matched_by: candidate.matched_by },
     ),
