@@ -1208,18 +1208,23 @@ test('a current brief past the page bound is refused while earlier views still p
     const republished = await call(lead, 'propose', { proposal: value.rows[0].value })
     assert.equal(republished.ok, true, JSON.stringify(republished))
     await settleMatch(fixture)
-    const after = await batch.successors(crystal.id)
-    assert.deepEqual(
-      after.map((item) => [item.attempt_id, item.attempt_state]),
-      before.map((item) => [item.attempt_id, 'superseded']),
+    // The earlier attempts are superseded; the requeued lots wait for a claim, which can't seal
+    // an input past capacity, so each fails alone.
+    const attempts = await fixture.db.pool.query<{ id: string; state: string }>(
+      'SELECT id, state FROM processing_attempt WHERE id = ANY($1::uuid[]) ORDER BY id',
+      [before.map((item) => item.attempt_id)],
     )
-    const started = await fixture.http(`/batches/${batchId}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
-      subject_ids: [crystal.id],
-      stages: ['research'],
-    })
-    assert.equal((started.value as { code?: string }).code, 'processing_input_capacity')
+    assert.deepEqual(
+      attempts.rows.map((item) => item.state),
+      before.map(() => 'superseded'),
+    )
+    // Research's brief carries the long notes; its sealing fails, and only that lot's job fails.
+    const research = before.find((item) => item.stage === 'research')!
+    const jobs = await fixture.db.pool.query<{ state: string }>(
+      'SELECT state FROM processing_job WHERE id=$1',
+      [research.job_id],
+    )
+    assert.equal(jobs.rows[0].state, 'failed')
   })
 })
 
@@ -1761,8 +1766,9 @@ test('ungrouping withdraws a group’s unread instruction from /7 sessions and r
   receipt.attempt_ids = await receiptAttempts(fixture, receipt)
   const copies = await fixture.db.pool.query<{ text: string }>(
     `SELECT payload->>'text' AS text FROM agent_session_inbox
-     WHERE session_lineage_id=$1 AND kind='instruction' AND idempotency_key LIKE $2`,
-    [row.job_id, `%:${receipt.attempt_ids[0]}`],
+     WHERE session_lineage_id=$1 AND kind='instruction' AND idempotency_key LIKE 'instruction:%:%'`,
+    // The requeued lot's copies, keyed by its queueing; its new attempt is claimed later.
+    [row.job_id],
   )
   assert.deepEqual(
     copies.rows.map((item) => item.text),

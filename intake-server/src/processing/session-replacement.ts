@@ -26,7 +26,7 @@ import {
   sealedMatch,
   subjectRetired,
 } from './start-fresh-eligibility.ts'
-import { instructNewSession } from '#/agents/instructions.ts'
+import { instructNewSession, withdrawRetiredInstructions } from '#/agents/instructions.ts'
 
 /** Explicit replacement retains the lineage, inbox cursor and historical attempt effects. */
 export async function replaceSession(
@@ -163,6 +163,8 @@ export async function replaceSession(
             [jobId],
           )
           await instructNewSession(client, config, batchId, jobId, randomUUID())
+          // Its next conversation isn't given what this one left pending for a retired group.
+          await withdrawRetiredInstructions(client, jobId)
           await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
           return {
             schema_version: 'bench-intake-processing-receipt/2' as const,
