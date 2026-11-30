@@ -48,8 +48,15 @@ const binding = (fixture: Fixture) => ({
   targetContextId: fixture.config.targetContextId,
 })
 
-async function records(fixture: Fixture, batchId: string): Promise<BatchRecordsDto> {
-  return recordsReader(fixture.api.pool, binding(fixture), fixture.config, false)(batchId)
+/** The Records read; `stageEffects` is whether the deployment can apply fills (`/3`). */
+async function records(
+  fixture: Fixture,
+  batchId: string,
+  stageEffects = true,
+): Promise<BatchRecordsDto> {
+  return recordsReader(fixture.api.pool, binding(fixture), fixture.config, false, {
+    stageEffects: async () => stageEffects,
+  })(batchId)
 }
 
 async function edit(fixture: Fixture, batchId: string, change: Record<string, unknown>) {
@@ -209,6 +216,12 @@ test('a key parameter fill is confirmed only for a fill-what’s-missing lot and
     .fills?.find((item) => item.kind === 'parameter')
   assert.equal(ready?.state, 'ready')
   assert.deepEqual(ready?.confirmed, { value: '16 MHz', source: { kind: 'operator' } })
+  // A deployment that can't apply fills shows it confirmed, not as one approval applies.
+  const older = (await records(fixture, batchId, false)).records
+    .find((record) => record.match_target?.decision === 'fill_gaps')!
+    .fills?.find((item) => item.kind === 'parameter')
+  assert.equal(older?.state, 'confirmed_unavailable')
+  assert.deepEqual(older?.confirmed, { value: '16 MHz', source: { kind: 'operator' } })
 
   // Clearing it leaves nothing confirmed; the history row stays.
   const cleared = await edit(fixture, batchId, fill(reel.id, '205', null))

@@ -1,4 +1,4 @@
-import { effectsCapable } from '#/execution/effects/effects-plan.ts'
+import { effectsCapable, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { and, desc, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { manualReviews } from './schema.ts'
@@ -51,6 +51,12 @@ export async function deploymentBinding(
     return stock
   }
   return (await mediaDeployment(client, input)) ?? (await effectsDeployment(client, input))
+}
+
+/** Whether this deployment can apply `/3`'s Part images and gaps fills, as preparation decides. */
+export function stageEffectsDeployed(config: ManualConfig) {
+  return async (client: PoolClient) =>
+    (await deploymentBinding(client, config))?.capability === STAGE_EFFECTS_CAPABILITY
 }
 
 export async function lockedCapture(client: PoolClient, config: ManualConfig, batchId: string) {

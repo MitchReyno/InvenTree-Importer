@@ -23595,6 +23595,10 @@
                       "type": "string"
                     },
                     {
+                      "const": "confirmed_unavailable",
+                      "type": "string"
+                    },
+                    {
                       "const": "needs_confirmation",
                       "type": "string"
                     },
@@ -27435,6 +27439,10 @@
                         "anyOf": [
                           {
                             "const": "ready",
+                            "type": "string"
+                          },
+                          {
+                            "const": "confirmed_unavailable",
                             "type": "string"
                           },
                           {

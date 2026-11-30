@@ -550,6 +550,9 @@ export function existingTarget(lots: readonly MatchLotDto[]) {
   return existingTargets(lots)[0]
 }
 
+const UNAVAILABLE =
+  'Confirmed; this deployment can’t apply it yet: it needs the third effects version.'
+
 /** Research's current research/1 for a lot: about the lot itself, else about its Part. */
 type ResearchOf = (lotId: string) => { id: string; value: ResearchV1Dto } | undefined
 
@@ -568,12 +571,20 @@ export function existingPartFills(
     partImageLots: ReadonlySet<string>
     datasheetSubjects: ReadonlySet<string>
     fills: readonly FillConfirmation[]
+    /** Whether this deployment can apply them; a confirmed one waits for a deployment that can. */
+    stageEffects: boolean
   },
 ): Fill[] {
   const fills: Fill[] = []
   if (!found.length) {
     return fills
   }
+
+  const applies = (fill: Fill): Fill =>
+    fill.state === 'ready' && !confirmed.stageEffects
+      ? { ...fill, state: 'confirmed_unavailable', detail: UNAVAILABLE }
+      : fill
+
   const name = found[0].target.name
   const lotIds = found.map((item) => item.lot.lot_id)
   const filling = found.filter((item) => item.decision === 'fill_gaps')
@@ -614,7 +625,7 @@ export function existingPartFills(
   for (const item of filling) {
     fills.push(...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills))
   }
-  return fills.slice(0, 40)
+  return fills.slice(0, 40).map(applies)
 }
 
 /** One fill lot's key parameters Match found missing, each with Research's value and its own. */

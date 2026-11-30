@@ -33,13 +33,15 @@ const DECISIONS: Record<NonNullable<BatchRecordDto['match_target']>['decision'],
 
 const STATES: Record<NonNullable<BatchRecordDto['fills']>[number]['state'], string> = {
   ready: 'One approval applies it',
+  confirmed_unavailable: 'Confirmed; not applicable here yet',
   needs_confirmation: 'Waits for you',
   needs_file: 'Needs a file',
 }
 
 /**
  * The existing Part a `/7` lot's Match decision targets, and what one approval can add to it: a
- * confirmed Part image, or under fill what's missing a confirmed datasheet or key parameter.
+ * confirmed Part image, or under fill what's missing a confirmed datasheet or key parameter. On a
+ * deployment that can't apply them, a confirmed one says so rather than promising approval does.
  */
 export function ExistingPartFills({ batch, record, save, disabled, reportFor }: Props) {
   const target = record.match_target

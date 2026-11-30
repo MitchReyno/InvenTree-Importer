@@ -133,6 +133,11 @@ export interface RecordsInput {
   datasheetSubjects?: readonly string[]
   /** The operator's current key parameter fill confirmations, by lot. */
   fillConfirmations?: readonly FillConfirmation[]
+  /**
+   * Whether the deployment can apply Part images and gaps fills (`owned-fake-effects/3`). Without
+   * it a confirmed one reads as confirmed but not yet applicable, never as one approval applies.
+   */
+  stageEffects?: boolean
 }
 
 function stepOf(stage: string): Step {
@@ -506,6 +511,7 @@ export function projectRecords({
   partImageLots = [],
   datasheetSubjects = [],
   fillConfirmations = [],
+  stageEffects = false,
 }: RecordsInput): BatchRecordsDto {
   const label = (observationId: string, fallback: string) =>
     capture.observations.find((item) => item.id === observationId)?.label ?? fallback
@@ -584,6 +590,7 @@ export function projectRecords({
       partImageLots: new Set(partImageLots),
       datasheetSubjects: new Set(datasheetSubjects),
       fills: fillConfirmations,
+      stageEffects,
     })
     const unsupported = existingPartUnsupported(
       entry?.proposal.value as ResearchV1Dto | undefined,
