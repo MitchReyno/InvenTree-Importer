@@ -107,6 +107,7 @@ test('a Part and its variant sharing a batch code: only the Part stock is read',
         pk: '9001',
         part: '12',
         batch: 'B7',
+        location: null,
         quantity: '500',
         part_detail: {
           pk: '12',
