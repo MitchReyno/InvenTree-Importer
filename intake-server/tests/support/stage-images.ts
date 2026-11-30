@@ -74,8 +74,11 @@ export async function seedOriginal(
 
 export type Original = Awaited<ReturnType<typeof seedOriginal>>
 
-/** A crop of the original, decoded as the media worker leaves it, or failed. */
-export async function seedCrop(
+/**
+ * A crop of the original as the media worker leaves it once decoded (or failed), with the recipe
+ * `select_images` names to reuse it.
+ */
+export async function seedDecodedCrop(
   fixture: Fixture,
   batchId: string,
   original: Original,
@@ -150,7 +153,17 @@ export async function seedCrop(
       [ids.decode, state],
     )
   })
-  return ids.derivation
+  return { derivation: ids.derivation, recipe }
+}
+
+/** A crop of the original, decoded as the media worker leaves it, or failed. */
+export async function seedCrop(
+  fixture: Fixture,
+  batchId: string,
+  original: Original,
+  state = 'ready',
+) {
+  return (await seedDecodedCrop(fixture, batchId, original, state)).derivation
 }
 
 /** The lot's confirmed images, as `select_images` appends them: a Part image and stock images. */

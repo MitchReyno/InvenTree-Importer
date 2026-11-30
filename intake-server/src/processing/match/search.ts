@@ -48,18 +48,31 @@ const MAX_CATEGORY_DEPTH = 16
 export const MATCH_SEARCH_BUDGET_MS = 30_000
 
 /**
- * How much of a search's result is kept. A question shows the operator at most five Parts, each
- * with at most five stock items; pass 3 keeps every Part and stock item the bounded reads return,
- * so nothing past what a question showed can escape its comparison.
+ * How much of a search's result is kept, and read. A question shows the operator at most five
+ * Parts, each with at most five stock items and what it lacks. Pass 3 keeps every Part and stock
+ * item the bounded reads return, so nothing past what a question showed can escape its
+ * comparison; it reads what a Part lacks only for the lot's target, the one its plan writes to.
  */
-export type CandidateScope = 'question' | 'validation'
+export type CandidateScope =
+  | { kind: 'question' }
+  | {
+      kind: 'validation'
+      /** The lot's add-stock or fill target, or null. */ target: string | null
+    }
+
+export const QUESTION_SCOPE: CandidateScope = { kind: 'question' }
 
 function partCap(scope: CandidateScope) {
-  return scope === 'question' ? MAX_MATCH_CANDIDATES : Number.POSITIVE_INFINITY
+  return scope.kind === 'question' ? MAX_MATCH_CANDIDATES : Number.POSITIVE_INFINITY
 }
 
 function stockCap(scope: CandidateScope) {
-  return scope === 'question' ? MAX_MATCH_CANDIDATE_STOCK : Number.POSITIVE_INFINITY
+  return scope.kind === 'question' ? MAX_MATCH_CANDIDATE_STOCK : Number.POSITIVE_INFINITY
+}
+
+/** Whether a candidate Part's gaps and stock locations are read: always for a question. */
+function detailed(scope: CandidateScope, partPk: string) {
+  return scope.kind === 'question' || scope.target === partPk
 }
 
 /** A read that failed: the whole search settles as couldn't search. */
@@ -406,6 +419,37 @@ async function candidate(
   if (!part) {
     return undefined
   }
+  const gaps = detailed(scope, part.pk)
+    ? await partGaps(reader, part, supplierPk, deadline)
+    : { missing: [], parameters_known: false }
+  const stock = await batchStock(reader, part.pk, keys, stockCap(scope), deadline)
+  const locations = detailed(scope, part.pk)
+    ? { stock_locations: await stockLocations(reader, part.pk, deadline) }
+    : {}
+  return {
+    kind: 'part',
+    part: {
+      pk: part.pk,
+      name: part.name,
+      ...(part.IPN ? { ipn: part.IPN } : {}),
+      has_image: part.has_image,
+    },
+    verdict: stock.length ? 'duplicate' : hit.exact ? 'exact' : 'possible',
+    matched_by: hit.matched,
+    missing: gaps.missing,
+    parameters_known: gaps.parameters_known,
+    stock,
+    ...locations,
+  }
+}
+
+/** What InvenTree lacks for a Part: a datasheet, its image, maker and supplier Parts, key parameters. */
+async function partGaps(
+  reader: MatchReader,
+  part: MatchPart,
+  supplierPk: string | undefined,
+  deadline: number,
+) {
   const missing: MatchMissingDto[] = []
   const attachments = await everyRow((page) =>
     reader.list({ kind: 'list_part_attachments', part: part.pk, ...page }, budgeted(deadline)),
@@ -438,8 +482,18 @@ async function candidate(
   }
   const parameters = await missingParameters(reader, part, deadline)
   missing.push(...parameters.missing)
+  return { missing, parameters_known: parameters.known }
+}
+
+/** The Part's stock with the lot's batch codes, read in full, up to `stockLimit` items. */
+async function batchStock(
+  reader: MatchReader,
+  partPk: string,
+  keys: readonly MatchKeyDto[],
+  stockLimit: number,
+  deadline: number,
+) {
   const stock: MatchPartCandidateDto['stock'] = []
-  const stockLimit = stockCap(scope)
   for (const key of keys) {
     if (key.kind !== 'batch_code' || stock.length >= stockLimit) {
       continue
@@ -447,7 +501,7 @@ async function candidate(
     // Read in full, so a short page can't hide stock with the batch code.
     const found = await everyRow((page) =>
       reader.list(
-        { kind: 'list_stock', part: part.pk, batch: sendable(key.batch_code), ...page },
+        { kind: 'list_stock', part: partPk, batch: sendable(key.batch_code), ...page },
         budgeted(deadline),
       ),
     )
@@ -461,22 +515,7 @@ async function candidate(
       }
     }
   }
-  const locations = await stockLocations(reader, part.pk, deadline)
-  return {
-    kind: 'part',
-    part: {
-      pk: part.pk,
-      name: part.name,
-      ...(part.IPN ? { ipn: part.IPN } : {}),
-      has_image: part.has_image,
-    },
-    verdict: stock.length ? 'duplicate' : hit.exact ? 'exact' : 'possible',
-    matched_by: hit.matched,
-    missing,
-    parameters_known: parameters.known,
-    stock,
-    stock_locations: locations,
-  }
+  return stock
 }
 
 /**
@@ -585,7 +624,7 @@ export async function remoteCandidates(
   reader: MatchReader,
   request: MatchRequest,
   deadline: number,
-  scope: CandidateScope = 'question',
+  scope: CandidateScope = QUESTION_SCOPE,
 ): Promise<MatchCandidateDto[] | 'unavailable'> {
   try {
     const hits = new Map<string, Hit>()
@@ -630,7 +669,7 @@ export async function remoteCandidates(
     }
     // Whatever InvenTree sent must fit the contract before it is stored in a question.
     for (const found of candidates) {
-      if (scope === 'question') {
+      if (scope.kind === 'question') {
         requireCandidate(found)
       } else {
         requireValidatedCandidate(found)

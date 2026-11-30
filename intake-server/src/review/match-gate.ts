@@ -418,21 +418,68 @@ export async function runValidations(
   return validations
 }
 
+/** Characters of a Part's name an issue quotes, within the issue message's 256. */
+const QUOTED_NAME_CHARACTERS = 80
+
+function quoted(name: string) {
+  const characters = [...name]
+  return characters.length > QUOTED_NAME_CHARACTERS
+    ? `${characters.slice(0, QUOTED_NAME_CHARACTERS - 1).join('')}…`
+    : name
+}
+
+/** One issue for every Part the outcome didn't cover, naming the first. */
+function partsNotCoveredIssue(lotId: string, names: readonly string[]) {
+  const more = names.length - 1
+  const subject =
+    more > 0
+      ? `InvenTree Part ${quoted(names[0])} and ${more} more now match this lot, and its Match outcome didn’t cover them.`
+      : `InvenTree Part ${quoted(names[0])} now matches this lot, and its Match outcome didn’t cover it.`
+  return issue('match_part_not_covered', `${subject} Decide again in the Match step.`, lotId)
+}
+
+/** One issue for every stock item the decision didn't cover. */
+function stockNotCoveredIssue(lotId: string, count: number) {
+  const items = count === 1 ? 'a stock item' : `${count} stock items`
+  return issue(
+    'match_stock_not_covered',
+    `InvenTree has ${items} with this lot’s batch code that its Match decision didn’t cover. Decide again in the Match step.`,
+    lotId,
+  )
+}
+
+/**
+ * The issues a lot's findings raise, one per kind, so a blocked response stays within its bound
+ * however many Parts or stock items pass 3 found; the recorded findings keep each one.
+ */
+function findingIssues(lotId: string, findings: readonly ValidationFinding[]) {
+  const issues: ManualIssueDto[] = []
+  const raised = new Set<ValidationFinding['kind']>()
+  for (const finding of findings) {
+    if (raised.has(finding.kind)) {
+      continue
+    }
+    raised.add(finding.kind)
+    if (finding.kind === 'part_not_covered') {
+      const names = findings.flatMap((item) => (item.kind === finding.kind ? [item.name] : []))
+      issues.push(partsNotCoveredIssue(lotId, names))
+    } else if (finding.kind === 'stock_not_covered') {
+      const count = findings.filter((item) => item.kind === finding.kind).length
+      issues.push(stockNotCoveredIssue(lotId, count))
+    } else {
+      issues.push(findingIssue(lotId, finding))
+    }
+  }
+  return issues
+}
+
 /** The issue a finding raises; an earlier approval names its run only when it is readable. */
 function findingIssue(lotId: string, finding: ValidationFinding): ManualIssueDto {
   switch (finding.kind) {
     case 'part_not_covered':
-      return issue(
-        'match_part_not_covered',
-        `InvenTree Part ${finding.name} now matches this lot, and its Match outcome didn’t cover it. Decide again in the Match step.`,
-        lotId,
-      )
+      return partsNotCoveredIssue(lotId, [finding.name])
     case 'stock_not_covered':
-      return issue(
-        'match_stock_not_covered',
-        'InvenTree has stock with this lot’s batch code that its Match decision didn’t cover. Decide again in the Match step.',
-        lotId,
-      )
+      return stockNotCoveredIssue(lotId, 1)
     case 'target_not_found':
       return issue(
         'match_target_not_found',
@@ -498,7 +545,7 @@ export async function publishValidations(
         ),
       )
     }
-    issues.push(...validation.findings.map((finding) => findingIssue(lotId, finding)))
+    issues.push(...findingIssues(lotId, validation.findings))
     const local = Buffer.from(
       canonicalRecord({
         kind: 'contribution_history',
