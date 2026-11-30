@@ -28,6 +28,7 @@ import {
   currentOutcome,
   decodeIdentity,
   decodeRequest,
+  outcomePinned,
   readMatch,
   sameBinding,
   searchPending,
@@ -95,14 +96,20 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
     settled?.resultBytes && settled.resultDigest
       ? decodeResult(settled.resultBytes, settled.resultDigest)
       : undefined
-  const outcome = await currentOutcome(client, row)
-  // Capture rebound the lot since Match saw it: it waits for the search the sweep requests.
+  const recorded = await currentOutcome(client, row)
+  // Capture rebound the lot since Match saw it: it waits for the search the sweep requests, and
+  // what Match decided for the old binding is no longer the lot's.
   const drifted = !sameBinding(await currentBinding(client, row.lotId), row.binding)
-  const target = outcome?.targetPartPk
-    ? result?.candidates.find(
-        (candidate) => candidate.kind === 'part' && candidate.part.pk === outcome.targetPartPk,
-      )
-    : undefined
+  const outcome = drifted ? undefined : recorded
+  // A target is actionable only while its outcome is pinned to the lot's identity and keys now.
+  const inForce =
+    outcome !== undefined && !searchPending(row) && (await outcomePinned(client, row, outcome))
+  const target =
+    inForce && outcome?.targetPartPk
+      ? result?.candidates.find(
+          (candidate) => candidate.kind === 'part' && candidate.part.pk === outcome.targetPartPk,
+        )
+      : undefined
   const identity = decodeIdentity(row)
   const suggestion = await labelSuggestion(client, row, identity)
   const merged = mergeIdentity(
@@ -123,11 +130,11 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
     settled_generation: row.settledGeneration.toString() as MatchLotDto['settled_generation'],
     keys,
     searchable: searchable(keys),
-    ...(result && result.searched !== 'unavailable' ? { verdict: result.verdict } : {}),
-    candidates: result?.candidates ?? [],
-    ...(result?.contribution ? { contribution: result.contribution } : {}),
+    ...(result && result.searched !== 'unavailable' && !drifted ? { verdict: result.verdict } : {}),
+    candidates: drifted ? [] : (result?.candidates ?? []),
+    ...(result?.contribution && !drifted ? { contribution: result.contribution } : {}),
     ...(outcome ? { outcome: outcome.outcome } : {}),
-    ...(outcome?.targetPartPk
+    ...(inForce && outcome?.targetPartPk
       ? {
           target: {
             part_pk: outcome.targetPartPk,
@@ -299,4 +306,25 @@ export async function fillTargetOf(client: PoolClient, lotId: string) {
       ? candidate.missing.flatMap((item) => (item.kind === 'parameter' ? [item.template] : []))
       : []
   return { partPk, missingTemplates: missing }
+}
+
+/**
+ * The existing Part an add stock or fill what's missing decision in force targets for the lot,
+ * with the stock locations its latest settled search read: what Review may propose for it.
+ */
+export async function locationProposalOf(client: PoolClient, lotId: string) {
+  const row = await readMatch(client, lotId)
+  if (!row) {
+    return undefined
+  }
+  const lot = await lotOf(client, row)
+  const basis = lot.outcome?.basis
+  const adds = basis?.kind === 'decision' && basis.decision !== 'new_part'
+  if (!adds || basis.decision === 'already_imported' || !lot.target) {
+    return undefined
+  }
+  const partPk = lot.target.part_pk
+  const candidate = lot.candidates.find((item) => item.kind === 'part' && item.part.pk === partPk)
+  const locations = candidate?.kind === 'part' ? (candidate.stock_locations ?? []) : []
+  return { partPk, locationPks: locations.map((location) => location.pk) }
 }

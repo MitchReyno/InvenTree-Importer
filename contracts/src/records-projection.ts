@@ -12,8 +12,8 @@ import type { BatchMatchDto } from './match.ts'
 import type { ResearchV1Dto } from './processing.ts'
 import {
   existingPartFills,
+  existingTargets,
   existingPartUnsupported,
-  existingTarget,
   type FillConfirmation,
   lotEstimate,
   lotProposedValues,
@@ -529,15 +529,25 @@ export function projectRecords({
   const matchLotsOf = (partId: string) =>
     (match?.lots ?? []).filter((item) => lotsOf([partId]).includes(item.lot_id))
 
-  /** A current research/1 about the Part or one of its lots, the Part's first. */
-  const currentResearch = (partId: string) =>
-    [partId, ...lotsOf([partId])]
+  const currentOf = (subjects: readonly string[]) =>
+    subjects
       .flatMap((subject) => proposals.get(subject) ?? [])
       .find(
         (entry) =>
           entry.current &&
           (entry.proposal.value as { schema_version: string }).schema_version === 'research/1',
       )
+
+  /** A current research/1 about the Part or one of its lots, the Part's first. */
+  const currentResearch = (partId: string) => currentOf([partId, ...lotsOf([partId])])
+
+  /** A lot's current research/1: about the lot itself, else about its Part. */
+  const lotResearch = (lotId: string, partId: string) => {
+    const entry = currentOf([lotId, partId])
+    return entry
+      ? { id: entry.proposal.id, value: entry.proposal.value as ResearchV1Dto }
+      : undefined
+  }
 
   /** `/7` values proposed for a Part being created, or for one with no spec yet. */
   const proposedOf = (part: (typeof parts)[number]) => {
@@ -557,20 +567,23 @@ export function projectRecords({
 
   /** An existing Part a `/7` decision adds stock to or fills: its target and what can be added. */
   const existingOf = (part: (typeof parts)[number]) => {
-    const found = existingTarget(matchLotsOf(part.id))
+    const targets = existingTargets(matchLotsOf(part.id))
+    const found = targets[0]
     if (!found) {
       return {}
     }
     const entry = currentResearch(part.id)
-    const research = entry
-      ? { id: entry.proposal.id, value: entry.proposal.value as ResearchV1Dto }
-      : undefined
-    const fills = existingPartFills(found, lotsOf([part.id]), part.id, research, {
+    // Every lot deciding for the same Part adds its fills; they are grouped at the Part.
+    const same = targets.filter((item) => item.target.part_pk === found.target.part_pk)
+    const fills = existingPartFills(same, part.id, (lotId) => lotResearch(lotId, part.id), {
       partImageLots: new Set(partImageLots),
       datasheetSubjects: new Set(datasheetSubjects),
       fills: fillConfirmations,
     })
-    const unsupported = existingPartUnsupported(research?.value, found.target.name)
+    const unsupported = existingPartUnsupported(
+      entry?.proposal.value as ResearchV1Dto | undefined,
+      found.target.name,
+    )
     return {
       match_target: { decision: found.decision, ...found.target },
       ...(fills.length ? { fills } : {}),

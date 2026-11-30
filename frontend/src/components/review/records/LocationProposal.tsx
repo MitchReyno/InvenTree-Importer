@@ -36,7 +36,8 @@ function heldObservation(batch: CaptureSnapshotDto, proposal: Proposal) {
 /**
  * A location the app proposes for `/7` lots, each with its reason, until the operator confirms
  * it. Confirming one Capture doesn't hold first reads it through the bounded location read in
- * the proposal's target context, which a changed context refuses, then sets the lot's location.
+ * the proposal's target context, which a changed context refuses, then sets the lot's location
+ * with `confirm_location`, which the server refuses once the proposal no longer stands.
  */
 export function LocationProposal({ batch, record, proposal, save, disabled }: Props) {
   const { observe } = useBatchCommands()
@@ -57,24 +58,23 @@ export function LocationProposal({ batch, record, proposal, save, disabled }: Pr
     }
   }
 
-  async function confirm(lotId: string) {
+  async function confirm(reason: Proposal['reasons'][number]) {
     setUnread(false)
     const observation = await retainedObservation()
     if (!observation) {
       setUnread(true)
       return
     }
+    // The server checks the lot's Match decision still proposes it, so a stale panel can't save it.
     await send({
-      kind: 'lot',
-      id: lotId,
+      kind: 'confirm_location',
+      lot_id: reason.lot_id,
+      part_pk: reason.part_pk,
       location: {
-        mode: 'set',
-        value: {
-          observation_id: observation.id,
-          target_context_id: observation.target_context_id,
-          model: 'location',
-          pk: observation.pk,
-        },
+        observation_id: observation.id,
+        target_context_id: observation.target_context_id,
+        model: 'location',
+        pk: observation.pk,
       },
     })
   }
@@ -97,7 +97,7 @@ export function LocationProposal({ batch, record, proposal, save, disabled }: Pr
                 size="sm"
                 disabled={disabled || busy || reading}
                 busy={reading}
-                onClick={() => void confirm(reason.lot_id)}
+                onClick={() => void confirm(reason)}
               >
                 Confirm for {label}
               </Button>

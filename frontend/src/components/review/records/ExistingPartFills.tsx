@@ -47,6 +47,14 @@ export function ExistingPartFills({ batch, record, save, disabled, reportFor }: 
     return null
   }
   const fills = record.fills ?? []
+  // Each fill lot confirms its own key parameters, so with several the row names its lot.
+  const fillLots = new Set(fills.flatMap((fill) => (fill.lot_id ? [fill.lot_id] : [])))
+
+  const labelOf = (fill: Fill) => {
+    const lot = fill.lot_id ? batch.lots.find((item) => item.id === fill.lot_id) : undefined
+    return fillLots.size > 1 && lot ? `${fill.label} · ${lot.label}` : fill.label
+  }
+
   return (
     <Section aria-label="Match decision">
       <Small>
@@ -58,7 +66,7 @@ export function ExistingPartFills({ batch, record, save, disabled, reportFor }: 
           <List>
             {fills.map((fill) => (
               <Item key={`${fill.kind}:${fill.lot_id ?? ''}:${fill.template_pk ?? fill.label}`}>
-                <span>{fill.label}</span>
+                <span>{labelOf(fill)}</span>
                 <Pill tone={fill.state === 'ready' ? 'ok' : 'warn'}>{STATES[fill.state]}</Pill>
                 <Small>{fill.detail}</Small>
                 {confirmable(fill) && (

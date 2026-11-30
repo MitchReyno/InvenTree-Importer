@@ -243,7 +243,7 @@ test('confirming a different MPN on a shared Part corrects each lot’s identity
   assert.equal(read.pipeline, 'match')
   const location = read.records.find((record) => record.key === 'location:proposed:44')
   assert.deepEqual(location?.location_proposal?.reasons, [
-    { lot_id: reel.id, reason: 'from 1N4148WS-7-F’s existing stock' },
+    { lot_id: reel.id, reason: 'from 1N4148WS-7-F’s existing stock', part_pk: '3104' },
   ])
   assert.equal(location?.location_proposal?.target_context_id, fixture.config.targetContextId)
   const target = read.records.find((record) => record.type === 'part' && record.match_target)

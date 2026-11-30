@@ -12730,6 +12730,60 @@
                 "type": "object",
                 "required": [
                   "kind",
+                  "lot_id",
+                  "part_pk",
+                  "location"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "confirm_location",
+                    "type": "string"
+                  },
+                  "lot_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "part_pk": {
+                    "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                    "format": "int64",
+                    "type": "string"
+                  },
+                  "location": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "observation_id",
+                      "target_context_id",
+                      "model",
+                      "pk"
+                    ],
+                    "properties": {
+                      "observation_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "target_context_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "model": {
+                        "const": "location",
+                        "type": "string"
+                      },
+                      "pk": {
+                        "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "kind",
                   "evidence_version_id",
                   "region"
                 ],
@@ -23669,7 +23723,8 @@
                   "type": "object",
                   "required": [
                     "lot_id",
-                    "reason"
+                    "reason",
+                    "part_pk"
                   ],
                   "properties": {
                     "lot_id": {
@@ -23679,6 +23734,11 @@
                     "reason": {
                       "minLength": 1,
                       "maxLength": 512,
+                      "type": "string"
+                    },
+                    "part_pk": {
+                      "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                      "format": "int64",
                       "type": "string"
                     }
                   }
@@ -27506,7 +27566,8 @@
                         "type": "object",
                         "required": [
                           "lot_id",
-                          "reason"
+                          "reason",
+                          "part_pk"
                         ],
                         "properties": {
                           "lot_id": {
@@ -27516,6 +27577,11 @@
                           "reason": {
                             "minLength": 1,
                             "maxLength": 512,
+                            "type": "string"
+                          },
+                          "part_pk": {
+                            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+                            "format": "int64",
                             "type": "string"
                           }
                         }
@@ -36696,7 +36762,8 @@
         "required": [
           "preparation_id",
           "plan_version",
-          "nodes"
+          "nodes",
+          "complete"
         ],
         "properties": {
           "preparation_id": {
@@ -36911,6 +36978,9 @@
                 "type": "null"
               }
             ]
+          },
+          "complete": {
+            "type": "boolean"
           }
         }
       },

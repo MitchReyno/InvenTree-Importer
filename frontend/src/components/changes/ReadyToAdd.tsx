@@ -141,7 +141,9 @@ export function ReadyToAdd({
     }
   }
 
-  const approvable = !busy && current && matches && !batch.archived
+  // Approval waits until the tree shows every write the plan makes; a preview alone never does.
+  const shown = tree?.complete === true
+  const approvable = !busy && current && matches && shown && !batch.archived
   // The lots the operator ticked, which approval waits to match the shown preparation.
   const lots = preview ? ticked.length : 0
 
@@ -284,7 +286,15 @@ export function ReadyToAdd({
         ) : (
           <>
             {(treeQuery.isError || tree?.nodes === null) && (
-              <Small>The full list isn’t available, so only stock, Parts and locations show.</Small>
+              <Small role="status">
+                The full list isn’t available, so only stock, Parts and locations show. Approval
+                waits until every change can be shown.
+              </Small>
+            )}
+            {tree?.nodes && !tree.complete && (
+              <Small role="status">
+                This preparation makes changes this page can’t show, so it can’t be approved here.
+              </Small>
             )}
             {untickedSincePrepared && (
               <Small role="status">
