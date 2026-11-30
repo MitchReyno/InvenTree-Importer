@@ -536,7 +536,7 @@ async function insertSelection(
 /**
  * Confirms or clears a key parameter fill on a lot. Refused unless the lot's Match decision is
  * fill what's missing for that Part and Match found the template missing there; a value taken
- * from a proposal must be that proposal's value for the template.
+ * from a proposal must be that proposal's value for the template, from the lot's current Research.
  */
 async function confirmFill(
   c: PoolClient,
@@ -560,7 +560,17 @@ async function confirmFill(
     if (change.value === null) {
       fail('fill_source_mismatch', 409)
     }
-    await requireProposedFill(c, b.id, change.source.proposal_id, change.template_pk, change.value)
+    // Loaded on use: records reads Processing, which depends on capture.
+    const { proposalBacksFill } = await import('#/records/fills.ts')
+    const backed = await proposalBacksFill(c, b.id, {
+      lotId: change.lot_id,
+      proposalId: change.source.proposal_id,
+      templatePk: change.template_pk,
+      value: change.value,
+    })
+    if (!backed) {
+      fail('fill_source_mismatch', 409)
+    }
   }
   await c.query(
     `INSERT INTO public.capture_fill_confirmation
@@ -598,33 +608,6 @@ async function requireLocationProposal(c: PoolClient, change: ConfirmLocationCha
     proposal.locationPks.includes(change.location.pk)
   if (!proposed) {
     fail('location_proposal_stale', 409)
-  }
-}
-
-/** A proposal named as a fill's source must be a research/1 of the batch giving that value. */
-async function requireProposedFill(
-  c: PoolClient,
-  batchId: string,
-  proposalId: string,
-  templatePk: string,
-  value: string,
-) {
-  const found = await c.query<{ value: { schema_version?: string; parameters?: unknown } }>(
-    `SELECT convert_from(p.value_bytes,'UTF8')::jsonb AS value
-     FROM public.processing_proposal p
-     JOIN public.processing_attempt a ON a.id=p.attempt_id
-     JOIN public.processing_job j ON j.id=a.job_id
-     WHERE p.id=$1 AND j.batch_id=$2`,
-    [proposalId, batchId],
-  )
-  const proposal = found.rows[0]?.value
-  const parameters = Array.isArray(proposal?.parameters) ? proposal.parameters : []
-  const matches = parameters.some(
-    (item: { template?: { pk?: string } | null; value?: string }) =>
-      item.template?.pk === templatePk && item.value === value,
-  )
-  if (proposal?.schema_version !== 'research/1' || !matches) {
-    fail('fill_source_mismatch', 409)
   }
 }
 
