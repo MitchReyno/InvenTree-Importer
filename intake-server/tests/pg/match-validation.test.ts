@@ -431,8 +431,10 @@ test('a decision covers what its question showed, and a lot whose target disagre
   await review(fixture, batchId, [capture.a.id])
   await review(fixture, batchId, [capture.b.id])
   await prepared(fixture, batchId, [capture.a.id])
-  const stock = await prepared(fixture, batchId, [capture.b.id])
-  assert.equal(stock.effects[0].part_id, '144')
+  // B passes pass 3 for RES-0144, which has an image; with no media here it can't have the stock
+  // photo it needs.
+  assert.deepEqual(codes(await blocked(fixture, batchId, [capture.b.id])), ['stock_image_required'])
+  assert.equal((await validations(fixture, capture.b.id))[0].result, 'passed')
 
   // A moved to a subject selecting another existing Part disagrees with its New Part decision.
   const current = await snapshot(fixture, batchId)
