@@ -290,6 +290,20 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Obsolete `match` items are delivered as sent** (should-fix from review round 2): an item a newer search or decision overtook still names its mode when read; acknowledging it applies nothing and the claim gate holds the session, but the item isn't marked obsolete for the agent.
 - PR-B and PR-C open items not taken here stay open as recorded above.
 
+## Task 6 (PR-F): outputs into records and approval, and validation before approval
+
+### Execution
+
+### Preparation and approval
+
+### Records and Review
+
+### Open items taken here
+
+### Departures
+
+### Open items
+
 ## Task 8 (PR-H): the brief on the session page
 
 - **Where the brief travels.** The history read says where each `/7` attempt's brief sits, as `briefs` beside the page's entries: the attempt id, its queue time, and the brief's stage and section counts as sealed, from the manifest the page already decodes. The entries are a read of their own (`GET …/processing/:jobId/attempts/:attemptId/brief`). Not a history entry: a brief is the attempt's input, not an inbox or outbox row, and an entry would have reached every reader of history entries (the drawer, the batch activity read) and the page's 200-row count. Not the entries inline either, as first built: review found that a page could carry any number of briefs (attempts with no rows of their own), each up to 64 stored pages, read again on every poll, the drawer's included, and that one unreadable stored page would fail the whole history. A brief sorts before every row at its attempt's queue time, and its place comes on the page whose span holds that time. Earlier inputs had no brief, so their responses keep their shape: no `briefs` key, and the brief read is not found.
