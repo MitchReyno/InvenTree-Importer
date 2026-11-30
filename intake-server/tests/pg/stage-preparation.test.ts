@@ -17,7 +17,6 @@ import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
-import type { ConfirmedFillReader, ConfirmedParameter } from '#/review/stage-plan.ts'
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { manualFixture } from '../support/manual.ts'
 
@@ -50,12 +49,10 @@ async function stageFixture(
   t: TestContext,
   records: MatchFakeRecords = {},
   deployment: 'stage' | 'records' = 'stage',
-  confirmedFills?: ConfirmedFillReader,
 ) {
   const fixture = await manualFixture({
     media: true,
     match: true,
-    confirmedFills,
     ...(deployment === 'stage' ? { stage: true } : { records: true }),
   })
   t.after(() => fixture.dispose())
@@ -118,7 +115,12 @@ async function draftLots(fixture: Fixture, extra = 0) {
   const lots = [capture.a.id, capture.b.id]
   for (let index = 0; index < extra; index += 1) {
     const label = `Packet ${String.fromCharCode(67 + index)}`
-    await capture.edit({ kind: 'add_lot', label, note: '3 counted.', part_subject_id: capture.partId })
+    await capture.edit({
+      kind: 'add_lot',
+      label,
+      note: '3 counted.',
+      part_subject_id: capture.partId,
+    })
     const lot = capture.batch.lots.find((item) => item.label === label)!
     await capture.edit({ kind: 'lot', id: lot.id, quantity: { mode: 'set', value: '3' } })
     lots.push(lot.id)
@@ -171,7 +173,9 @@ async function prepared(fixture: Fixture, batchId: string, lotIds: string[]) {
 async function blockedCodes(fixture: Fixture, batchId: string, lotIds: string[]) {
   const result = await prepare(fixture, batchId, lotIds)
   assert.equal(result.status, 'blocked', JSON.stringify(result))
-  return [...new Set((result as { issues: ManualIssueDto[] }).issues.map((value) => value.code))].sort()
+  return [
+    ...new Set((result as { issues: ManualIssueDto[] }).issues.map((value) => value.code)),
+  ].sort()
 }
 
 async function approveAndRun(fixture: Fixture, preview: ManualPreviewDto) {
@@ -208,7 +212,9 @@ async function approveAndRun(fixture: Fixture, preview: ManualPreviewDto) {
 
 async function plan(fixture: Fixture, preview: ManualPreviewDto) {
   const row = (
-    await fixture.db.pool.query('SELECT plan_bytes FROM manual_preparation WHERE id=$1', [preview.id])
+    await fixture.db.pool.query('SELECT plan_bytes FROM manual_preparation WHERE id=$1', [
+      preview.id,
+    ])
   ).rows[0]
   return JSON.parse(row.plan_bytes.toString('utf8')) as {
     version: string
@@ -235,17 +241,17 @@ async function seedOriginal(
   const digest = createHash('sha256').update(bytes).digest()
   await transaction(fixture.db.pool, async (client) => {
     await fixture.store!.publish(client, bytes)
-    await client.query('INSERT INTO media_batch(batch_id) VALUES($1) ON CONFLICT DO NOTHING', [batchId])
-    await client.query('INSERT INTO media_blob(digest,byte_size) VALUES($1,$2) ON CONFLICT DO NOTHING', [
-      digest,
-      String(bytes.length),
-    ])
-    await client.query('INSERT INTO media_evidence(id,batch_id,label,actor_id) VALUES($1,$2,$3,$4)', [
-      ids.evidence,
+    await client.query('INSERT INTO media_batch(batch_id) VALUES($1) ON CONFLICT DO NOTHING', [
       batchId,
-      `Photo ${unique}`,
-      fixture.identity.actor,
     ])
+    await client.query(
+      'INSERT INTO media_blob(digest,byte_size) VALUES($1,$2) ON CONFLICT DO NOTHING',
+      [digest, String(bytes.length)],
+    )
+    await client.query(
+      'INSERT INTO media_evidence(id,batch_id,label,actor_id) VALUES($1,$2,$3,$4)',
+      [ids.evidence, batchId, `Photo ${unique}`, fixture.identity.actor],
+    )
     await client.query(
       `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,actor_id)
        VALUES($1,$2,$3,'original',$4,$5,$6)`,
@@ -289,7 +295,12 @@ async function seedCrop(fixture: Fixture, batchId: string, original: Original, s
       quarter_turns: 0,
       straighten_millidegrees: 0,
     },
-    light: { white_balance: false, contrast_clip_permille: null, gamma_thousandths: null, sharpen: false },
+    light: {
+      white_balance: false,
+      contrast_clip_permille: null,
+      gamma_thousandths: null,
+      sharpen: false,
+    },
   }
   const recipeBytes = Buffer.from(canonicalMedia(recipe))
   const recipeDigest = createHash('sha256').update(recipeBytes).digest()
@@ -298,7 +309,15 @@ async function seedCrop(fixture: Fixture, batchId: string, original: Original, s
     await client.query(
       `INSERT INTO media_derivation(id,batch_id,evidence_id,source_version_id,recipe_bytes,recipe_digest,actor_id)
        VALUES($1,$2,$3,$4,$5,$6,$7)`,
-      [ids.derivation, batchId, original.evidence, original.version, recipeBytes, recipeDigest, fixture.identity.actor],
+      [
+        ids.derivation,
+        batchId,
+        original.evidence,
+        original.version,
+        recipeBytes,
+        recipeDigest,
+        fixture.identity.actor,
+      ],
     )
     await client.query(
       "INSERT INTO media_decode_command(id,batch_id,version_id,derivation_id,build) VALUES($1,$2,$3,$4,'stage-preparation/1')",
@@ -306,14 +325,23 @@ async function seedCrop(fixture: Fixture, batchId: string, original: Original, s
     )
     if (state === 'ready') {
       await fixture.store!.publish(client, bytes)
-      await client.query('INSERT INTO media_blob(digest,byte_size) VALUES($1,$2) ON CONFLICT DO NOTHING', [
-        digest,
-        String(bytes.length),
-      ])
+      await client.query(
+        'INSERT INTO media_blob(digest,byte_size) VALUES($1,$2) ON CONFLICT DO NOTHING',
+        [digest, String(bytes.length)],
+      )
       await client.query(
         `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,source_version_id,recipe_bytes,recipe_digest,actor_id)
          VALUES($1,$2,$3,'derived',$4,'image/png',$5,$6,$7,$8)`,
-        [ids.derivation, batchId, original.evidence, digest, original.version, recipeBytes, recipeDigest, fixture.identity.actor],
+        [
+          ids.derivation,
+          batchId,
+          original.evidence,
+          digest,
+          original.version,
+          recipeBytes,
+          recipeDigest,
+          fixture.identity.actor,
+        ],
       )
     }
     await client.query(
@@ -341,7 +369,9 @@ async function confirmImages(
     )
     const items: [string, number, string][] = [
       ...(partImage ? [['part_image', 0, partImage] as [string, number, string]] : []),
-      ...stockImages.map((derivation, index) => ['stock_image', index + 1, derivation] as [string, number, string]),
+      ...stockImages.map(
+        (derivation, index) => ['stock_image', index + 1, derivation] as [string, number, string],
+      ),
     ]
     for (const [role, position, derivation] of items) {
       await client.query(
@@ -357,7 +387,9 @@ async function confirmImages(
 async function crops(fixture: Fixture, batchId: string, lotId: string, count: number) {
   const made: string[] = []
   for (let index = 0; index < count; index += 1) {
-    made.push(await seedCrop(fixture, batchId, await seedOriginal(fixture, batchId, 'image/png', [lotId])))
+    made.push(
+      await seedCrop(fixture, batchId, await seedOriginal(fixture, batchId, 'image/png', [lotId])),
+    )
   }
   return made
 }
@@ -376,7 +408,10 @@ test('an add-stock lot needs a stock photo, and a Part photo only when its Part 
   const fixture = await stageFixture(t, res0144())
   const { batchId, lots } = await decided(fixture, 'add_stock_1')
   const [a] = lots
-  assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['part_image_required', 'stock_image_required'])
+  assert.deepEqual(await blockedCodes(fixture, batchId, [a]), [
+    'part_image_required',
+    'stock_image_required',
+  ])
   const [stock] = await crops(fixture, batchId, a, 1)
   await confirmImages(fixture, batchId, a, null, [stock])
   assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['part_image_required'])
@@ -443,44 +478,48 @@ test('eight stock photos on a lot are accepted, and its attachment as a ninth is
   assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['stock_image_limit'])
 })
 
-test('a preparation at exactly 64 evidence versions is approved and run, its full run read over HTTP, and one more is blocked', { timeout: 600000 }, async (t) => {
-  const fixture = await stageFixture(t)
-  const { batchId, lots } = await draftLots(fixture, 2)
-  await settle(fixture)
-  // Four lots, each with eight stock photos cropped from photos of their own: 64 versions.
-  const originals = new Map<string, Original>()
-  for (const lotId of lots) {
-    const made: string[] = []
-    for (let index = 0; index < 8; index += 1) {
-      const original = await seedOriginal(fixture, batchId, 'image/png', [lotId])
-      originals.set(lotId, original)
-      made.push(await seedCrop(fixture, batchId, original))
+test(
+  'a preparation at exactly 64 evidence versions is approved and run, its full run read over HTTP, and one more is blocked',
+  { timeout: 600000 },
+  async (t) => {
+    const fixture = await stageFixture(t)
+    const { batchId, lots } = await draftLots(fixture, 2)
+    await settle(fixture)
+    // Four lots, each with eight stock photos cropped from photos of their own: 64 versions.
+    const originals = new Map<string, Original>()
+    for (const lotId of lots) {
+      const made: string[] = []
+      for (let index = 0; index < 8; index += 1) {
+        const original = await seedOriginal(fixture, batchId, 'image/png', [lotId])
+        originals.set(lotId, original)
+        made.push(await seedCrop(fixture, batchId, original))
+      }
+      await confirmImages(fixture, batchId, lotId, null, made)
     }
-    await confirmImages(fixture, batchId, lotId, null, made)
-  }
-  const preview = await prepared(fixture, batchId, lots)
-  const stored = await plan(fixture, preview)
-  assert.equal(stored.evidence.length, 64)
-  assert.equal(stored.attachments.length, 32)
-  const run = await approveAndRun(fixture, preview)
-  assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
-  assert.equal(run.attachments?.length, 32)
-  assert.ok((run.attachments ?? []).every((item) => item.certainty === 'confirmed'))
-  // A Part photo cropped from a photo already counted adds one version: 65.
-  const fresh = await draftLots(fixture, 2)
-  await settle(fixture)
-  for (const lotId of fresh.lots) {
-    const made: string[] = []
-    let last: Original | undefined
-    for (let index = 0; index < 8; index += 1) {
-      last = await seedOriginal(fixture, fresh.batchId, 'image/png', [lotId])
-      made.push(await seedCrop(fixture, fresh.batchId, last))
+    const preview = await prepared(fixture, batchId, lots)
+    const stored = await plan(fixture, preview)
+    assert.equal(stored.evidence.length, 64)
+    assert.equal(stored.attachments.length, 32)
+    const run = await approveAndRun(fixture, preview)
+    assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
+    assert.equal(run.attachments?.length, 32)
+    assert.ok((run.attachments ?? []).every((item) => item.certainty === 'confirmed'))
+    // A Part photo cropped from a photo already counted adds one version: 65.
+    const fresh = await draftLots(fixture, 2)
+    await settle(fixture)
+    for (const lotId of fresh.lots) {
+      const made: string[] = []
+      let last: Original | undefined
+      for (let index = 0; index < 8; index += 1) {
+        last = await seedOriginal(fixture, fresh.batchId, 'image/png', [lotId])
+        made.push(await seedCrop(fixture, fresh.batchId, last))
+      }
+      const part = lotId === fresh.lots[0] ? await seedCrop(fixture, fresh.batchId, last!) : null
+      await confirmImages(fixture, fresh.batchId, lotId, part, made)
     }
-    const part = lotId === fresh.lots[0] ? await seedCrop(fixture, fresh.batchId, last!) : null
-    await confirmImages(fixture, fresh.batchId, lotId, part, made)
-  }
-  assert.deepEqual(await blockedCodes(fixture, fresh.batchId, fresh.lots), ['media_scope_limit'])
-})
+    assert.deepEqual(await blockedCodes(fixture, fresh.batchId, fresh.lots), ['media_scope_limit'])
+  },
+)
 
 test('two lots for one image-less Part with different Part photos are blocked until they agree, then set it once', async (t) => {
   const fixture = await stageFixture(t, res0144())
@@ -552,8 +591,9 @@ async function researchDatasheet(
 
 /** The PDF the operator selects as the Part attachment of the lot's Part: its datasheet. */
 async function selectDatasheet(fixture: Fixture, batchId: string, lotId: string, pdf: Original) {
-  const partSubjectId = (await snapshot(fixture, batchId)).lots.find((lot) => lot.id === lotId)!
-    .part_subject_id!
+  const partSubjectId = (await snapshot(fixture, batchId)).lots.find(
+    (lot) => lot.id === lotId,
+  )!.part_subject_id!
   await fixture.db.pool.query(
     `INSERT INTO media_attachment_selection(id,batch_id,subject_id,subject_kind,mode,version_id,destination,revision,actor_id)
      VALUES($1,$2,$3,'part','selected',$4,'part_attachment',
@@ -587,7 +627,10 @@ test('fill what’s missing adds the selected datasheet once for the Part, and l
   )
   assert.equal(uploads.length, 1)
   assert.match(uploads[0].body.toString('utf8'), /Datasheet/)
-  assert.equal(records.some((record) => record.method === 'PATCH'), false)
+  assert.equal(
+    records.some((record) => record.method === 'PATCH'),
+    false,
+  )
 })
 
 test('a datasheet Research found but none selected blocks the fill until the operator selects the file', async (t) => {
@@ -610,35 +653,41 @@ test('a datasheet Research found but none selected blocks the fill until the ope
 })
 
 test('two lots filling one Part parameter are coalesced when equal and blocked when different, and fills create or update', async (t) => {
-  const confirmed = new Map<string, ConfirmedParameter[]>()
-  const reader: ConfirmedFillReader = async (_client, _batchId, lotIds) =>
-    new Map(lotIds.flatMap((lotId) => (confirmed.has(lotId) ? [[lotId, confirmed.get(lotId)!]] : [])))
-  const fixture = await stageFixture(
-    t,
-    {
-      ...res0144('/media/part_images/r.png'),
-      // Template 201 has no row on the Part; 202 has an empty one.
-      parameters: [{ pk: 3002, model_type: 'part', model_id: 144, template: 202, data: '' }],
-      categoryParameters: [
-        { pk: 311, category: 90, template: 201 },
-        { pk: 312, category: 90, template: 202 },
-      ],
-    },
-    'stage',
-    reader,
-  )
+  const fixture = await stageFixture(t, {
+    ...res0144('/media/part_images/r.png'),
+    // Template 201 has no row on the Part; 202 has an empty one.
+    parameters: [{ pk: 3002, model_type: 'part', model_id: 144, template: 202, data: '' }],
+    categoryParameters: [
+      { pk: 311, category: 90, template: 201 },
+      { pk: 312, category: 90, template: 202 },
+    ],
+  })
   const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
   const [a, b] = lots
   for (const lotId of lots) {
     await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
   }
-  confirmed.set(a, [
-    { template: '201', value: '10k' },
-    { template: '202', value: '1%' },
-  ])
-  confirmed.set(b, [{ template: '201', value: '4k7' }])
+  // The operator confirms each lot's values in Records, as `confirm_fill` edits.
+  const confirm = async (lotId: string, template: string, value: string) => {
+    const latest = await snapshot(fixture, batchId)
+    const result = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: latest.revision,
+      change: {
+        kind: 'confirm_fill',
+        lot_id: lotId,
+        part_pk: '144',
+        template_pk: template,
+        value,
+        source: { kind: 'operator' },
+      },
+    })
+    assert.equal(result.status, 200, JSON.stringify(result.value))
+  }
+  await confirm(a, '201', '10k')
+  await confirm(a, '202', '1%')
+  await confirm(b, '201', '4k7')
   assert.deepEqual(await blockedCodes(fixture, batchId, [a, b]), ['parameter_choice_required'])
-  confirmed.set(b, [{ template: '201', value: '10k' }])
+  await confirm(b, '201', '10k')
   const preview = await prepared(fixture, batchId, [a, b])
   const stored = (await plan(fixture, preview)) as unknown as {
     gapsFills: { kind: string; template: string; value: string; expected: unknown }[]
@@ -742,5 +791,8 @@ test('a retained /6 lot prepared on the /3 deployment keeps its single attachmen
   assert.equal(stored.version, 'bench-effects-plan/3')
   assert.deepEqual(stored.partImages, [])
   assert.deepEqual(stored.gapsFills, [])
-  assert.deepEqual(stored.attachments.map((item) => item.versionId), [attached.version])
+  assert.deepEqual(
+    stored.attachments.map((item) => item.versionId),
+    [attached.version],
+  )
 })

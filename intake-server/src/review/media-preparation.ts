@@ -90,7 +90,9 @@ export async function requirePreparationMedia(
   const expected = new Map(
     [
       ...retainedEvidence(inputsBySubject),
-      ...plan.evidence.filter((item) => logoIds.has(item.versionId) || stageIds.has(item.versionId)),
+      ...plan.evidence.filter(
+        (item) => logoIds.has(item.versionId) || stageIds.has(item.versionId),
+      ),
     ].map((item) => [item.versionId, item]),
   )
   const sameEvidence =

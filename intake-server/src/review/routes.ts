@@ -11,6 +11,7 @@ import type { ManualConfig } from './authority.ts'
 import { manualRepository } from './repository.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import type { MatchGateDeps } from './match-gate.ts'
+import { recordsConfirmedFills } from './stage-plan.ts'
 import { inboxProjection } from '#/inbox/projection.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 
@@ -43,7 +44,8 @@ export function registerManual(
 ) {
   const repository = manualRepository(pool, config, read, attachmentRead, {
     processing,
-    ...match,
+    reader: match.reader,
+    confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
   })
   const configured = bootstrap(config).status === 'configured'
   registerOperatorReview(app, pool, config)

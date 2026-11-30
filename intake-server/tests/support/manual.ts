@@ -48,7 +48,6 @@ import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { matchCaptureHooks } from '#/processing/match/commands.ts'
-import type { ConfirmedFillReader } from '#/review/stage-plan.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
@@ -69,8 +68,6 @@ export async function manualFixture(
     match?: boolean
     /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
     wrapMatchReader?: (reader: MatchReader) => MatchReader
-    /** Stands in for the Records slice's reader of confirmed key-parameter fills. */
-    confirmedFills?: ConfirmedFillReader
     retainedRoot?: string
   } = {},
 ) {
@@ -254,12 +251,7 @@ export async function manualFixture(
           ),
       },
       options.match ? (config as never) : undefined,
-      options.match
-        ? {
-            reader: (options.wrapMatchReader ?? ((value) => value))(matchReads),
-            confirmedFills: options.confirmedFills,
-          }
-        : {},
+      options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
     )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)

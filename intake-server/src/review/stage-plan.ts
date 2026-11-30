@@ -1,9 +1,5 @@
 import type { PoolClient } from 'pg'
-import type {
-  CaptureSnapshotDto,
-  ManualIssueDto,
-  MediaSnapshotDto,
-} from '@invimport/contracts'
+import type { CaptureSnapshotDto, ManualIssueDto, MediaSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
@@ -17,6 +13,8 @@ import { currentImageSelections, type CurrentImage } from '#/media/image-selecti
 import type { MediaInputVersion } from '#/media/inputs.ts'
 import { mediaSnapshot } from '#/media/read.ts'
 import { requireBoundedClosure } from './media-material.ts'
+import { confirmedFills } from '#/records/fills.ts'
+import type { CaptureBinding } from '#/capture/model.ts'
 import { evidenceVersion } from './media-plan.ts'
 import { issue, type ManualMaterial } from './model.ts'
 import type { ManualConfig } from './authority.ts'
@@ -156,6 +154,22 @@ export type ConfirmedFillReader = (
 
 export const noConfirmedFills: ConfirmedFillReader = async () => new Map()
 
+/** The Records slice's confirmed fills, as preparation plans them: each lot's parameter values. */
+export function recordsConfirmedFills(binding: CaptureBinding): ConfirmedFillReader {
+  return async (client, batchId, lotIds) => {
+    const fills = await confirmedFills(client, binding, batchId, lotIds)
+    return new Map(
+      fills.map((fill) => [
+        fill.lotId,
+        fill.parameters.map((parameter) => ({
+          template: parameter.templatePk,
+          value: parameter.value,
+        })),
+      ]),
+    )
+  }
+}
+
 /** Research's datasheet for the lot: its current `research/1` under the lot's outcome. */
 async function researchDatasheet(client: PoolClient, lotId: string, facts: StageFacts) {
   const rows = await client.query<{ value_bytes: Buffer; value_digest: Buffer }>(
@@ -244,8 +258,7 @@ export async function stageScope(
       continue
     }
     const lotId = effect.lot_id
-    const partSubjectId =
-      snapshot.lots.find((item) => item.id === lotId)?.part_subject_id ?? null
+    const partSubjectId = snapshot.lots.find((item) => item.id === lotId)?.part_subject_id ?? null
     const selection = selections.find((item) => item.lotId === lotId)
     const partImage = selection?.images.find((image) => image.role === 'part_image')
     const stockImages = selection?.images.filter((image) => image.role === 'stock_image') ?? []
@@ -361,7 +374,10 @@ export async function stageScope(
             lotId,
           ),
         )
-      } else if (facts.target.missing_datasheet && (await researchDatasheet(client, lotId, facts))) {
+      } else if (
+        facts.target.missing_datasheet &&
+        (await researchDatasheet(client, lotId, facts))
+      ) {
         issues.push(datasheetFileRequired(lotId))
       }
       for (const confirmed of fills.get(lotId) ?? []) {
@@ -529,10 +545,12 @@ export function stageEvidenceIds(scope: {
   attachments: readonly AttachmentOperation[]
 }) {
   const ids = new Set<string>()
+
   const add = (version: MediaPlanEvidence) => {
     ids.add(version.versionId)
     ids.add(version.originalVersionId)
   }
+
   for (const image of scope.partImages) {
     add(image.version)
   }
@@ -542,7 +560,9 @@ export function stageEvidenceIds(scope: {
     }
   }
   for (const attachment of scope.attachments) {
-    if (attachment.artifactKey === stockImageKey(attachment.stockOperationKey, attachment.versionId)) {
+    if (
+      attachment.artifactKey === stockImageKey(attachment.stockOperationKey, attachment.versionId)
+    ) {
       add(attachment)
     }
   }

@@ -335,8 +335,7 @@ async function stageFactsOf(
   const found =
     Array.isArray(search.candidates) && standing.targetPartPk !== null
       ? search.candidates.find(
-          (candidate) =>
-            candidate.kind === 'part' && candidate.part.pk === standing.targetPartPk,
+          (candidate) => candidate.kind === 'part' && candidate.part.pk === standing.targetPartPk,
         )
       : undefined
   let target: StageFacts['target'] = null
@@ -356,7 +355,8 @@ async function stageFactsOf(
       missing_parameters: rows
         ? templates.map((template) => ({
             template,
-            row: rows.find((row) => row.template === template && row.data.trim() === '')?.pk ?? null,
+            row:
+              rows.find((row) => row.template === template && row.data.trim() === '')?.pk ?? null,
           }))
         : [],
     }
