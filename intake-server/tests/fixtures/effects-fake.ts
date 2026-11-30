@@ -22,6 +22,7 @@ export const FIRST_RECORD_PK = 12001
 export async function initializeEffectsFake(pool: Pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS fake_part(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 8101) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_supported(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 9101) PRIMARY KEY,family text NOT NULL,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
+  CREATE TABLE IF NOT EXISTS fake_part_image(path text PRIMARY KEY,part text NOT NULL,bytes bytea NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_RECORD_PK}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);`)
   await initializePartAttachmentFake(pool)
 }
@@ -84,6 +85,18 @@ export async function effectsFakeRequest(
       return true
     }
     response.end(JSON.stringify(body))
+    return true
+  }
+  const partImage = /^\/media\/part_images\/[a-z0-9-]+\.png$/.exec(path)
+  if (request.method === 'GET' && partImage) {
+    const row = (await pool.query('SELECT bytes FROM fake_part_image WHERE path=$1', [path]))
+      .rows[0]
+    if (!row) {
+      response.writeHead(404).end('{}')
+      return true
+    }
+    response.writeHead(200, { 'content-type': 'image/png' })
+    response.end(fault === 'part_image_wrong_content' ? Buffer.from('another image') : row.bytes)
     return true
   }
   const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(path)
@@ -239,6 +252,10 @@ async function updateFakeRequest(
     }
     const digest = createHash('sha256').update(image).digest('hex').slice(0, 16)
     const url = `/media/part_images/bench-${part[1]}-${digest}.png`
+    await pool.query(
+      'INSERT INTO fake_part_image(path,part,bytes) VALUES($1,$2,$3) ON CONFLICT (path) DO NOTHING',
+      [url, part[1], image],
+    )
     const seeded = await pool.query(
       'UPDATE fake_match_part SET image=$2 WHERE pk=$1 RETURNING pk,name',
       [part[1], url],

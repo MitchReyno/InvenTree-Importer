@@ -158,6 +158,12 @@ test(
         ['PATCH /api/part/144/', 'POST /api/stock/', 'POST /api/stock/attachment/'],
       )
       assert.ok(writes[0].body.includes(image('part')), 'the approved bytes are uploaded')
+      assert.ok(
+        (await stage.requests('GET')).some((record) =>
+          record.path.startsWith('/media/part_images/'),
+        ),
+        'the image is confirmed by downloading it',
+      )
       const reads = (await stage.requests('GET')).map((record) => record.path)
       assert.ok(
         reads.indexOf('/api/part/144/') < reads.length,
@@ -569,17 +575,15 @@ test(
       await stage.apply(runId)
       await stage.fixture.fake.fault('none')
       const key = partImageKey(plan.partImages![0])
-      let effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
-      assert.equal(effect.certainty, 'unknown')
+      const effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
       assert.deepEqual(effect.remotePks, ['144'], 'an update is attributed to the Part it changes')
+      assert.deepEqual(
+        [effect.certainty, effect.verification],
+        ['confirmed', 'matches'],
+        'the lost response is settled by downloading the image, not by resending it',
+      )
       await stage.apply(runId)
       assert.equal((await stage.requests('PATCH')).length, 1, 'no blind replay')
-      const recovery = await stage.recover(runId, key, 'verify_effect')
-      await stage.apply(runId, { recoveryIds: [recovery] })
-      effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
-      assert.equal(effect.verification, 'matches')
-      assert.equal(effect.certainty, 'confirmed')
-      assert.equal((await stage.requests('PATCH')).length, 1)
     } finally {
       await stage.dispose()
     }
@@ -667,6 +671,44 @@ test(
       assert.equal((await wide.requests('POST', '/api/stock/attachment/')).length, 12)
     } finally {
       await wide.dispose()
+    }
+  },
+)
+
+test(
+  'a Part image is confirmed only by its downloaded bytes; wrong bytes stay unknown and are never resent',
+  { timeout: 120000 },
+  async () => {
+    const stage = await stageEffectsFixture()
+    try {
+      await existingPart(stage)
+      const version = await stage.seedVersion('image/png', image('approved'))
+      const { runId, plan } = await stage.reserve({
+        evidence: [version],
+        partImages: [partImage(stage, version)],
+      })
+      await stage.fixture.fake.fault('part_image_wrong_content')
+      const result = await stage.apply(runId)
+      assert.equal(result.state, 'recovery_required', JSON.stringify(result))
+      const key = partImageKey(plan.partImages![0])
+      let effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
+      assert.equal(effect.certainty, 'unknown')
+      assert.equal(effect.verification, 'missing_or_changed')
+      const downloads = (await stage.requests('GET')).filter((record) =>
+        record.path.startsWith('/media/part_images/'),
+      )
+      assert.equal(downloads.length, 1, 'the uploaded image is downloaded to confirm it')
+      assert.equal((await stage.requests('POST', '/api/stock/')).length, 0)
+      await stage.apply(runId)
+      assert.equal((await stage.requests('PATCH')).length, 1, 'never resent')
+      await stage.fixture.fake.fault('none')
+      const recovery = await stage.recover(runId, key, 'verify_effect')
+      await stage.apply(runId, { recoveryIds: [recovery] })
+      effect = (await stage.states(runId)).find((state) => state.operationKey === key)!
+      assert.deepEqual([effect.certainty, effect.verification], ['confirmed', 'matches'])
+      assert.equal((await stage.requests('PATCH')).length, 1)
+    } finally {
+      await stage.dispose()
     }
   },
 )

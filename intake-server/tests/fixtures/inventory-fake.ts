@@ -136,6 +136,10 @@ export async function inventoryFake(
           await new Promise((resolve) => setTimeout(resolve, 25))
       }
       response.statusCode = 201
+      if (fault === 'stock_multiple') {
+        response.end(JSON.stringify([{ pk: stock.pk }, { pk: '7777' }]))
+        return
+      }
       response.end(
         JSON.stringify(
           fault === 'malformed'

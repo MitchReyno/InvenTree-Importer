@@ -617,6 +617,14 @@ export function inventoryTransport(
       const path = qualifiedAttachmentPath(input.path, destination)
       return request(path, 'GET')
     },
+    /** The file a Part's retained `image` field names, only under same-origin `/media/part_images/`. */
+    async readPartImageFile(binding: TargetBinding, input: { partPk: string; path: string }) {
+      assertBinding(binding)
+      if (!isPk(input.partPk)) {
+        throw new Error('part_image_read_refused')
+      }
+      return request(qualifiedMediaPath(input.path, destination, '/media/part_images/'), 'GET')
+    },
     async sendPartAttachment(binding: TargetBinding, body: Buffer, contentType: string) {
       assertBinding(binding)
       requireOwnedMutationTarget()
@@ -871,6 +879,10 @@ const SUPPORTED_PATHS = {
 
 /** Only metadata-bound same-origin local media is supported; signed/custom storage URLs fail closed. */
 export function qualifiedAttachmentPath(value: string, destination: URL) {
+  return qualifiedMediaPath(value, destination, '/media/attachments/')
+}
+
+function qualifiedMediaPath(value: string, destination: URL, prefix: string) {
   if (typeof value !== 'string' || value.length > 2048 || /[\\\x00-\x20\x7f]/.test(value)) {
     throw new Error('part_attachment_path_refused')
   }
@@ -893,7 +905,7 @@ export function qualifiedAttachmentPath(value: string, destination: URL) {
     url.password ||
     url.search ||
     url.hash ||
-    !url.pathname.startsWith('/media/attachments/')
+    !url.pathname.startsWith(prefix)
   ) {
     throw new Error('part_attachment_path_refused')
   }
