@@ -22,7 +22,7 @@ import type {
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { identityProposals } from './identity.ts'
 import { companiesAgree, mpnKey, searchable, searchedKeys } from './keys.ts'
-import { competingLots, contributionApprovals } from './local-reads.ts'
+import { competingLots, contributionApprovals, type ContributionApproval } from './local-reads.ts'
 import { verdictOf, type MatchResult } from './outcome.ts'
 import type { MatchRequest } from './state.ts'
 
@@ -468,15 +468,10 @@ async function identityNotes(pool: Pool, request: MatchRequest): Promise<MatchQu
 }
 
 /** The hit's status as the operator may see it: the run and its stock only when readable. */
-async function contributionHit(
-  pool: Pool,
-  config: ProcessingConfig,
+export async function contributionHitOf(
+  approvals: readonly ContributionApproval[],
   reader: MatchReader | undefined,
-  lotId: string,
 ): Promise<MatchContributionHitDto | undefined> {
-  const approvals = await transaction(pool, (client) =>
-    contributionApprovals(client, config, lotId),
-  )
   if (!approvals.length) {
     return undefined
   }
@@ -503,6 +498,83 @@ async function contributionHit(
     run_id: readable.runId,
     batch_id: readable.batchId,
     stock: readable.uncertain ? 'uncertain' : 'not_created',
+  }
+}
+
+async function contributionHit(
+  pool: Pool,
+  config: ProcessingConfig,
+  reader: MatchReader | undefined,
+  lotId: string,
+): Promise<MatchContributionHitDto | undefined> {
+  const approvals = await transaction(pool, (client) =>
+    contributionApprovals(client, config, lotId),
+  )
+  return contributionHitOf(approvals, reader)
+}
+
+/**
+ * The InvenTree Parts a request's strong keys find, each with what it lacks and its stock with
+ * the lot's batch codes, then the other batches' competing lots. Any failed read, or the budget
+ * running out, makes the whole search unavailable rather than partial.
+ */
+export async function remoteCandidates(
+  pool: Pool,
+  config: ProcessingConfig,
+  reader: MatchReader,
+  request: MatchRequest,
+  deadline: number,
+): Promise<MatchCandidateDto[] | 'unavailable'> {
+  try {
+    const hits = new Map<string, Hit>()
+    for (const key of searchedKeys(request.keys)) {
+      await searchKey(reader, key, hits, deadline)
+    }
+    const snapshot = await transaction(
+      pool,
+      async (client) => (await captureInTransaction(client, config, request.batch_id)).snapshot,
+    )
+    const supplierPk = batchSupplierPk(snapshot)
+    const ranked = [...hits.values()].sort((a, b) => Number(b.exact) - Number(a.exact))
+    // The cap applies to Parts that still exist: one gone since it was listed makes room for
+    // the next, so a live match is never dropped behind gone ones.
+    const candidates: MatchCandidateDto[] = []
+    for (const hit of ranked) {
+      if (candidates.length >= MAX_MATCH_CANDIDATES) {
+        break
+      }
+      const found = await candidate(reader, hit, request.keys, supplierPk, deadline)
+      if (found) {
+        candidates.push(found)
+      }
+    }
+    const lots = await transaction(pool, (client) => competingLots(client, config, request))
+    if (lots === 'incomplete') {
+      throw new Unavailable()
+    }
+    for (const lot of lots) {
+      if (candidates.length >= MAX_MATCH_CANDIDATES) {
+        break
+      }
+      candidates.push({
+        kind: 'lot',
+        batch_id: lot.batchId,
+        batch_title: lot.batchTitle,
+        lot_id: lot.lotId,
+        lot_label: lot.lotLabel,
+        matched_by: lot.matched,
+      })
+    }
+    // Whatever InvenTree sent must fit the contract before it is stored in a question.
+    for (const found of candidates) {
+      requireCandidate(found)
+    }
+    return candidates
+  } catch (error) {
+    if (error instanceof Unavailable) {
+      return 'unavailable'
+    }
+    throw error
   }
 }
 
@@ -536,57 +608,10 @@ export function matchSearch(
     if (!reader) {
       return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
     }
-    const deadline = Date.now() + budgetMs
-    try {
-      const hits = new Map<string, Hit>()
-      for (const key of searchedKeys(request.keys)) {
-        await searchKey(reader, key, hits, deadline)
-      }
-      const snapshot = await transaction(
-        pool,
-        async (client) => (await captureInTransaction(client, config, request.batch_id)).snapshot,
-      )
-      const supplierPk = batchSupplierPk(snapshot)
-      const ranked = [...hits.values()].sort((a, b) => Number(b.exact) - Number(a.exact))
-      // The cap applies to Parts that still exist: one gone since it was listed makes room for
-      // the next, so a live match is never dropped behind gone ones.
-      const candidates: MatchCandidateDto[] = []
-      for (const hit of ranked) {
-        if (candidates.length >= MAX_MATCH_CANDIDATES) {
-          break
-        }
-        const found = await candidate(reader, hit, request.keys, supplierPk, deadline)
-        if (found) {
-          candidates.push(found)
-        }
-      }
-      const lots = await transaction(pool, (client) => competingLots(client, config, request))
-      if (lots === 'incomplete') {
-        throw new Unavailable()
-      }
-      for (const lot of lots) {
-        if (candidates.length >= MAX_MATCH_CANDIDATES) {
-          break
-        }
-        candidates.push({
-          kind: 'lot',
-          batch_id: lot.batchId,
-          batch_title: lot.batchTitle,
-          lot_id: lot.lotId,
-          lot_label: lot.lotLabel,
-          matched_by: lot.matched,
-        })
-      }
-      // Whatever InvenTree sent must fit the contract before it is stored in a question.
-      for (const found of candidates) {
-        requireCandidate(found)
-      }
-      return { ...base, searched: 'remote', candidates, verdict: verdictOf(candidates, undefined) }
-    } catch (error) {
-      if (error instanceof Unavailable) {
-        return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
-      }
-      throw error
+    const candidates = await remoteCandidates(pool, config, reader, request, Date.now() + budgetMs)
+    if (candidates === 'unavailable') {
+      return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
     }
+    return { ...base, searched: 'remote', candidates, verdict: verdictOf(candidates, undefined) }
   }
 }

@@ -1,0 +1,464 @@
+import { randomUUID } from 'node:crypto'
+import { and, eq } from 'drizzle-orm'
+import type { Pool, PoolClient } from 'pg'
+import type { ManualIssueDto } from '@invimport/contracts'
+import { canonicalRecord } from '@invimport/contracts/json'
+import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { sha256, verifyBytes } from '#/db/authority.ts'
+import { fail } from '#/capture/model.ts'
+import type {
+  MatchListResult,
+  MatchReader,
+  MatchRecordResult,
+  MatchRowsByKind,
+} from '#/inventory/match-reads.ts'
+import type { MatchListKind, MatchListOperation } from '#/inventory/transport.ts'
+import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { batchInputVersion } from '#/processing/stage-policy.ts'
+import {
+  pinnedValidationRefusal,
+  validationFindings,
+  validationSearch,
+  validationStanding,
+  type ValidationFinding,
+  type ValidationSearch,
+  type ValidationStanding,
+} from '#/processing/match/validation.ts'
+import { issue, type ManualMaterial } from './model.ts'
+import { redactRuns } from './run-access.ts'
+import { manualListReadIntents, manualListReadResults, manualMatchValidations } from './schema.ts'
+import type { ManualConfig } from './authority.ts'
+
+/** What preparation and approval need to apply Match's gate: absent in a manual-only setup. */
+export interface MatchGateDeps {
+  /** The Processing configuration Start uses to tell a batch's pipeline version. */
+  processing?: ProcessingConfig
+  /** Match's InvenTree reads, bound to the configured target; none makes every read unavailable. */
+  reader?: MatchReader
+}
+
+const LIST_READ_VERSION = 'bench-preparation-list-read/1'
+
+/**
+ * Whether the batch follows the `/7` pipeline, by the rule Start uses: its lead's sealed input
+ * version, or the configuration's for a batch with no lead. Without a Processing profile there is
+ * no Match step, and the gate doesn't apply.
+ */
+export async function matchPipelineActive(
+  client: PoolClient,
+  processing: ProcessingConfig | undefined,
+  batchId: string,
+) {
+  if (!processing?.profileId) {
+    return false
+  }
+  return (await batchInputVersion(client, processing, batchId)) === 'bench-intake-input/7'
+}
+
+/**
+ * Preparation's first, locked step for a `/7` batch: each selected lot's settled Match outcome,
+ * taken under its Match lock in lot order, or the issue that blocks it without a validation
+ * search. Unselected lots are never looked at.
+ */
+export async function matchStandings(
+  client: PoolClient,
+  deps: MatchGateDeps,
+  batchId: string,
+  material: ManualMaterial,
+): Promise<{ standings: ValidationStanding[]; issues: ManualIssueDto[] }> {
+  if (!(await matchPipelineActive(client, deps.processing, batchId))) {
+    return { standings: [], issues: [] }
+  }
+  const effects = [...material.effects].sort((a, b) => (a.lot_id < b.lot_id ? -1 : 1))
+  const standings: ValidationStanding[] = []
+  const issues: ManualIssueDto[] = []
+  for (const effect of effects) {
+    const standing = await validationStanding(client, effect.lot_id, effect.part_id)
+    if ('refusal' in standing) {
+      issues.push(issue(standing.refusal.code, standing.refusal.message, effect.lot_id))
+    } else {
+      standings.push(standing.standing)
+    }
+  }
+  return { standings, issues }
+}
+
+type JournalOutcome = 'found' | 'empty' | 'unavailable'
+
+/** One read's committed intent: its kind, named filters and page. */
+function listIntent(operation: MatchListOperation) {
+  const { kind, ...rest } = operation
+  const { limit, offset, ...filters } = rest as Record<string, unknown> & {
+    limit?: number
+    offset?: number
+  }
+  return {
+    schema_version: LIST_READ_VERSION,
+    read: kind,
+    filters,
+    page: limit === undefined ? null : { limit, offset: offset ?? 0 },
+  }
+}
+
+function recordIntent(read: 'get_part' | 'get_category' | 'get_stock', pk: string) {
+  return { schema_version: LIST_READ_VERSION, read, filters: { pk }, page: null }
+}
+
+/** A list read's retained receipt: how many rows matched and which this page brought. */
+function listReceipt(result: MatchListResult<{ pk: string }>): {
+  outcome: JournalOutcome
+  receipt: Record<string, unknown>
+} {
+  if (result.kind !== 'found') {
+    return { outcome: 'unavailable', receipt: { outcome: 'unavailable', reason: result.reason } }
+  }
+  const outcome = result.count === 0 && !result.rows.length ? 'empty' : 'found'
+  return {
+    outcome,
+    receipt: { outcome, count: result.count, pks: result.rows.map((row) => row.pk) },
+  }
+}
+
+function recordReceipt(result: MatchRecordResult<{ pk: string }>): {
+  outcome: JournalOutcome
+  receipt: Record<string, unknown>
+} {
+  if (result.kind === 'found') {
+    return { outcome: 'found', receipt: { outcome: 'found', pk: result.value.pk } }
+  }
+  if (result.kind === 'not_found') {
+    return { outcome: 'empty', receipt: { outcome: 'empty' } }
+  }
+  return { outcome: 'unavailable', receipt: { outcome: 'unavailable', reason: result.reason } }
+}
+
+/**
+ * Match's reader with every read journalled as a preparation target read: an intent committed
+ * before the read and its result after, within the preparation's read budget. A read the budget
+ * cuts short is retained as unavailable. `settled` waits for every result to be written.
+ */
+export function journalledReader(
+  pool: Pool,
+  reader: MatchReader,
+  scope: { batchId: string; commandId: string; lotId: string },
+  deadline: number,
+) {
+  let sequence = 0
+  const pending = new Set<Promise<unknown>>()
+
+  async function journal<T>(
+    intent: Record<string, unknown>,
+    read: () => Promise<T>,
+    receiptOf: (result: T) => { outcome: JournalOutcome; receipt: Record<string, unknown> },
+    unavailable: T,
+  ): Promise<T> {
+    const intentId = randomUUID()
+    sequence += 1
+    const bytes = Buffer.from(canonicalRecord(intent))
+    await transaction(pool, (client) =>
+      executeDatabaseQuery(
+        queryDatabase(client)
+          .insert(manualListReadIntents)
+          .values({
+            id: intentId,
+            batchId: scope.batchId,
+            prepareCommandId: scope.commandId,
+            lotId: scope.lotId,
+            sequence,
+            intentBytes: bytes,
+            intentDigest: sha256(bytes),
+          }),
+      ),
+    )
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const budget = new Promise<'budget'>((resolve) => {
+      timer = setTimeout(() => resolve('budget'), Math.max(0, deadline - Date.now()))
+    })
+    let result: T
+    let receipt: { outcome: JournalOutcome; receipt: Record<string, unknown> }
+    try {
+      const raced = await Promise.race([read(), budget])
+      if (raced === 'budget') {
+        result = unavailable
+        receipt = { outcome: 'unavailable', receipt: { outcome: 'unavailable', reason: 'budget' } }
+      } else {
+        result = raced
+        receipt = receiptOf(raced)
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+    const receiptBytes = Buffer.from(canonicalRecord(receipt.receipt))
+    await transaction(pool, (client) =>
+      executeDatabaseQuery(
+        queryDatabase(client)
+          .insert(manualListReadResults)
+          .values({
+            intentId,
+            outcome: receipt.outcome,
+            receiptBytes,
+            receiptDigest: sha256(receiptBytes),
+          }),
+      ),
+    )
+    return result
+  }
+
+  function tracked<T>(work: Promise<T>) {
+    pending.add(work)
+    void work.finally(() => pending.delete(work)).catch(() => undefined)
+    return work
+  }
+
+  const unavailableList = { kind: 'unavailable', reason: 'transport' } as const
+  const unavailableRecord = { kind: 'unavailable', reason: 'transport' } as const
+  const journalled: MatchReader = {
+    targetContextId: reader.targetContextId,
+    list<K extends MatchListKind>(
+      operation: Extract<MatchListOperation, { kind: K }>,
+      timeoutMs?: number,
+    ): Promise<MatchListResult<MatchRowsByKind[K]>> {
+      return tracked(
+        journal(
+          listIntent(operation),
+          () => reader.list(operation, timeoutMs),
+          (result) => listReceipt(result as MatchListResult<{ pk: string }>),
+          unavailableList as MatchListResult<MatchRowsByKind[K]>,
+        ),
+      )
+    },
+    category: (pk) =>
+      tracked(
+        journal(
+          recordIntent('get_category', pk),
+          () => reader.category(pk),
+          recordReceipt,
+          unavailableRecord,
+        ),
+      ),
+    part: (pk) =>
+      tracked(
+        journal(
+          recordIntent('get_part', pk),
+          () => reader.part(pk),
+          recordReceipt,
+          unavailableRecord,
+        ),
+      ),
+    stock: (pk) =>
+      tracked(
+        journal(
+          recordIntent('get_stock', pk),
+          () => reader.stock(pk),
+          recordReceipt,
+          unavailableRecord,
+        ),
+      ),
+  }
+  return {
+    reader: journalled,
+    async settled() {
+      while (pending.size) {
+        await Promise.allSettled([...pending])
+      }
+    },
+  }
+}
+
+/** One lot's pass 3: the outcome it ran from, what it found and its findings. */
+export interface LotValidation {
+  standing: ValidationStanding
+  search: ValidationSearch
+  findings: ValidationFinding[]
+}
+
+/**
+ * Pass 3 for each standing, outside any lock, within the preparation's read budget. Each lot's
+ * reads are journalled under its own sequence; Match's state is read only.
+ */
+export async function runValidations(
+  pool: Pool,
+  deps: MatchGateDeps,
+  scope: { batchId: string; commandId: string },
+  standings: readonly ValidationStanding[],
+  deadline: number,
+): Promise<LotValidation[]> {
+  const validations: LotValidation[] = []
+  for (const standing of standings) {
+    const journal = deps.reader
+      ? journalledReader(pool, deps.reader, { ...scope, lotId: standing.lotId }, deadline)
+      : undefined
+    let search: ValidationSearch
+    try {
+      search = await validationSearch(pool, deps.processing!, journal?.reader, standing, deadline)
+    } finally {
+      await journal?.settled()
+    }
+    validations.push({ standing, search, findings: validationFindings(standing, search) })
+  }
+  return validations
+}
+
+/** The issue a finding raises; an earlier approval names its run only when it is readable. */
+function findingIssue(lotId: string, finding: ValidationFinding): ManualIssueDto {
+  switch (finding.kind) {
+    case 'part_not_covered':
+      return issue(
+        'match_part_not_covered',
+        `InvenTree Part ${finding.name} now matches this lot, and its Match outcome didn’t cover it. Decide again in the Match step.`,
+        lotId,
+      )
+    case 'stock_not_covered':
+      return issue(
+        'match_stock_not_covered',
+        'InvenTree has stock with this lot’s batch code that its Match decision didn’t cover. Decide again in the Match step.',
+        lotId,
+      )
+    case 'target_not_found':
+      return issue(
+        'match_target_not_found',
+        'Match no longer finds the Part this lot was decided for under its identifiers. Decide again in the Match step.',
+        lotId,
+      )
+    case 'contribution':
+      return finding.hit.readable
+        ? issue(
+            'match_contribution_approved',
+            `An earlier run already approved this lot’s original contribution (its stock: ${finding.hit.stock.replace('_', ' ')}). Inspect that run; stock is never replenished.`,
+            lotId,
+            finding.hit.run_id,
+          )
+        : issue(
+            'match_contribution_approved',
+            'This lot’s original contribution was already approved.',
+            lotId,
+          )
+    case 'unavailable':
+      return issue(
+        'match_validation_unavailable',
+        'Match’s check of InvenTree couldn’t be completed. No executable preparation was created; prepare again.',
+        lotId,
+      )
+    case 'unsearchable':
+      return issue(
+        'match_validation_unsearchable',
+        'This lot has nothing Match can search InvenTree with. Decide it as a new Part, or give it identifiers.',
+        lotId,
+      )
+  }
+}
+
+function resultOf(findings: readonly ValidationFinding[], changed: boolean) {
+  if (findings.some((finding) => finding.kind === 'unavailable')) {
+    return 'unavailable' as const
+  }
+  return findings.length || changed ? ('blocked' as const) : ('passed' as const)
+}
+
+/**
+ * Preparation's publication step: under each lot's Match lock again, checks the Match state the
+ * validation ran from is still the lot's, records each lot's validation with its local
+ * contribution-history result, and returns the issues its findings raise.
+ */
+export async function publishValidations(
+  client: PoolClient,
+  config: ManualConfig,
+  scope: { batchId: string; commandId: string },
+  validations: readonly LotValidation[],
+): Promise<ManualIssueDto[]> {
+  const issues: ManualIssueDto[] = []
+  for (const validation of validations) {
+    const lotId = validation.standing.lotId
+    const changed = await pinnedValidationRefusal(client, lotId, validation.standing.pin)
+    if (changed) {
+      issues.push(
+        issue(
+          'match_changed',
+          'Match’s state for this lot changed while preparation was checking it. Prepare again.',
+          lotId,
+        ),
+      )
+    }
+    issues.push(...validation.findings.map((finding) => findingIssue(lotId, finding)))
+    const local = Buffer.from(
+      canonicalRecord({
+        kind: 'contribution_history',
+        approvals: validation.search.approvals.map((approval) => ({
+          run_id: approval.runId,
+          readable: approval.readable,
+          confirmed_stock: approval.confirmedStock,
+          uncertain: approval.uncertain,
+        })),
+      }),
+    )
+    const findings = Buffer.from(
+      canonicalRecord({ findings: validation.findings, changed: changed ?? null }),
+    )
+    const pin = validation.standing.pin
+    await executeDatabaseQuery(
+      queryDatabase(client)
+        .insert(manualMatchValidations)
+        .values({
+          prepareCommandId: scope.commandId,
+          batchId: scope.batchId,
+          lotId,
+          kind: validation.search.kind,
+          result: resultOf(validation.findings, changed !== null),
+          searchGeneration: pin.generation,
+          identityRevision: pin.identityRevision,
+          outcomeRevision: pin.outcomeRevision,
+          keysDigest: pin.keysDigest,
+          localBytes: local,
+          localDigest: sha256(local),
+          findingsBytes: findings,
+          findingsDigest: sha256(findings),
+        }),
+    )
+  }
+  return redactRuns(client, config, issues)
+}
+
+/**
+ * Approval's Match check for a `/7` batch, by the pipeline rule Start uses now: each selected lot
+ * needs this preparation's recorded successful validation, and the Match state it pinned must
+ * still be the lot's, checked under the lot's Match lock. A preparation made before the batch
+ * followed `/7` has none, and is refused.
+ */
+export async function requireMatchValidations(
+  client: PoolClient,
+  deps: MatchGateDeps,
+  batchId: string,
+  prepareCommandId: string,
+  lotIds: readonly string[],
+) {
+  if (!(await matchPipelineActive(client, deps.processing, batchId))) {
+    return
+  }
+  const rows = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(manualMatchValidations)
+      .where(
+        and(
+          eq(manualMatchValidations.batchId, batchId),
+          eq(manualMatchValidations.prepareCommandId, prepareCommandId),
+        ),
+      ),
+  )
+  for (const lotId of [...lotIds].sort()) {
+    const recorded = rows.find((row) => row.lotId === lotId)
+    if (!recorded || recorded.result !== 'passed') {
+      fail('match_validation_required', 409)
+    }
+    verifyBytes(recorded.localBytes, recorded.localDigest)
+    verifyBytes(recorded.findingsBytes, recorded.findingsDigest)
+    const refusal = await pinnedValidationRefusal(client, lotId, {
+      generation: recorded.searchGeneration,
+      identityRevision: recorded.identityRevision,
+      outcomeRevision: recorded.outcomeRevision,
+    })
+    if (refusal) {
+      fail(refusal, 409)
+    }
+  }
+}

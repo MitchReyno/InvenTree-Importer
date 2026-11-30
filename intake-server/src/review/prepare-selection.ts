@@ -62,6 +62,13 @@ import {
 } from './authority.ts'
 import { materializeWithMedia } from './media-material.ts'
 import { commandScope, normalizedScope, warningIssues, checkedSelection } from './selection.ts'
+import {
+  matchStandings,
+  publishValidations,
+  runValidations,
+  type MatchGateDeps,
+} from './match-gate.ts'
+import type { ValidationStanding } from '#/processing/match/validation.ts'
 
 /** Report an oversized selection as a typed issue before the plan decoder refuses it. */
 export function planCapacityIssue(plan: ExecutablePlan) {
@@ -88,6 +95,8 @@ interface PreparationContext {
   reviewBytes: Buffer
   parts: PartBinding[]
   partTransfers: PartTransfer[]
+  /** Each selected `/7` lot's settled Match outcome, which pass 3 measures against. */
+  matchStandings: ValidationStanding[]
 }
 
 async function boundedRead(
@@ -280,6 +289,7 @@ export async function prepareSelection(
   key: string,
   input: ManualScopeDto,
   attachmentRead?: ManualAttachmentRead,
+  match: MatchGateDeps = {},
 ): Promise<ManualPreparationResultDto> {
   let context: PreparationContext | undefined
   const started = (await transaction(pool, (client) =>
@@ -302,6 +312,12 @@ export async function prepareSelection(
               ),
             ],
           }
+        }
+        // A `/7` lot with an open question, a pending search or identity work, no settled
+        // outcome, or a target its outcome didn't decide is blocked without a validation search.
+        const gate = await matchStandings(client, match, batchId, selected.material)
+        if (gate.issues.length) {
+          return { issues: gate.issues }
         }
         const commandId = randomUUID()
         const reviewBytes = Buffer.from(canonical(reviews))
@@ -337,6 +353,7 @@ export async function prepareSelection(
           reviewBytes,
           parts,
           partTransfers,
+          matchStandings: gate.standings,
         }
         await appendEvent(client, selected.capture.streamId, 'manual_preparation_started', {
           batch_id: batchId,
@@ -385,6 +402,14 @@ export async function prepareSelection(
       deadline,
     )),
   )
+  // Pass 3: Match's search rerun as preparation target reads, within the same read budget.
+  const validations = await runValidations(
+    pool,
+    match,
+    { batchId, commandId: retained.commandId },
+    retained.matchStandings,
+    deadline,
+  )
   return transaction(pool, async (client) => {
     const capture = await lockedCapture(client, config, batchId)
     const material = await materializeWithMedia(
@@ -397,7 +422,15 @@ export async function prepareSelection(
     const reviews = await currentReviews(client, batchId, material)
     const issues = [...readIssues, ...material.issues, ...warningIssues(material)]
     issues.push(
-      ...(await historyIssues(client, capture.source, material, capture.guard.activeRunId)),
+      ...(await historyIssues(client, config, capture.source, material, capture.guard.activeRunId)),
+    )
+    issues.push(
+      ...(await publishValidations(
+        client,
+        config,
+        { batchId, commandId: retained.commandId },
+        validations,
+      )),
     )
     const changed =
       !material.bytes.equals(retained.material.bytes) ||

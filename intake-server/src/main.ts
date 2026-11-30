@@ -249,7 +249,15 @@ async function main() {
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
       )
-      registerManual(server, db.pool, manualConfig, read, targetReads?.attachments, processing)
+      registerManual(
+        server,
+        db.pool,
+        manualConfig,
+        read,
+        targetReads?.attachments,
+        processing,
+        reader,
+      )
     }
     if (existsSync(FRONTEND_ASSETS)) {
       await registerFrontendAssets(server, FRONTEND_ASSETS, secretsDir)

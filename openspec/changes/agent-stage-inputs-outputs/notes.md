@@ -296,13 +296,31 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 
 ### Preparation and approval
 
+- **Where the gate sits.** Preparation's first locked step takes each selected `/7` lot's Match row (lot order, after the capture and source locks) and blocks the lot without searching when it has no Match row, an open question, a pending search, pending identity work, a changed binding, or no outcome in force for its identity revision and key digest (`identify` and `held` count as none). The lot's executable target is compared with the outcome in the same step: already imported is never prepared, add stock and fill what's missing need the lot's existing Part to be the decided one, and New Part or a clear verdict need a draft (`match_target_disagrees`). Nothing in it writes Match state. The pipeline version is `batchInputVersion`, the rule Start uses; a deployment whose manual API has no Processing profile has no gate.
+- **Pass 3 reuses Match's search.** `remoteCandidates` (split out of `matchSearch`) reruns the search with the latest settled request's keys, through a reader that journals every call (`journalledReader` in `review/match-gate.ts`): list reads, the category and Part detail reads, and the stock-by-PK status read. Its import reference check runs after the remote reads, the local check closest to publication, and is recorded as the validation's local result. Reads share preparation's 30-second deadline with the Part and location reads; a read the deadline cuts short is retained as unavailable with reason `budget`.
+- **The journal.** Migration `0052` adds `manual_list_read_intent` (per command, lot and sequence; `bench-preparation-list-read/1` bytes naming the read kind, its named filters and its page, or `null` for a detail read) and `manual_list_read_result` (`found`, `empty` or `unavailable`, with a receipt of the count and row PKs), beside `0004`'s model and PK journal, which `retainedPreparation` still checks exactly. `manual_match_validation` records, per command and lot, the kind (`search` or `no_searchable_key`), the result, the generation, identity revision, outcome revision and key digest it was built from, the local contribution-history result and the findings. All three are immutable.
+- **What counts as covered.** A clear verdict covers no candidate. A decision covers the Parts in its covered text and their stock PKs, with the quantities from the search it was decided on when that result is retained; a new stock PK, or a covered one whose quantity changed, on any covered Part is a finding ("materially changed" is read as a quantity change, since the stock read is already filtered by batch code). An add-stock or fill target no longer found is the identity no longer fitting. Competing lots in other batches aren't findings: the spec's list names candidate Parts and stock only.
+- **Without a strong key** only a New Part decision is validated (`no_searchable_key`); any other outcome without one is `match_validation_unsearchable`.
+- **Publication** re-takes each lot's Match lock and refuses (`match_changed`) when anything pinned moved during the reads, then records the validation whatever the response.
+- **Approval** checks, after the replay branch and before anything else, under the lot's Match lock: a recorded `passed` validation for this preparation's command (`match_validation_required` otherwise, which covers a `/6` or pre-activation preparation), then an open question, pending identity work, a newer search generation (pending, settled, or an equivalent Check again), and the identity and outcome revisions, in that order.
+- **Run redaction** (`review/run-access.ts`): an issue names a run only when its executor approval has the operator's actor and current target context, as the run read requires. `historyIssues` (now taking the config), pass 3's `match_contribution_approved` and the Changes workspace projection all go through it; an unreadable hit's message gives no stock status.
+
 ### Records and Review
 
 ### Open items taken here
 
+- **Preparation and approval while an amendment is pending** (PR-D): blocked and refused (`match_identity_work_pending`).
+- **Already imported on a candidates question** (PR-C): never prepared (`match_already_imported`).
+- **Operator-chosen existing Part** (PR-C), Preparation: the gate needs it only in that such a lot on a `/7` batch has no Match row, so it is blocked (`match_not_searched`), as the spec requires of a lot with no validation. Recording that choice as an add stock decision isn't settled by the spec and stays open.
+
 ### Departures
 
+- **2026-11-30, Preparation:** the implementation was drafted before its tests. Negative controls run afterwards: findings disabled (four pass-3 tests failed), the approval check and run redaction disabled (five approval and redaction tests and the identity-work test failed), the first-step refusals dropped (three tests failed); each restored from a backup copy.
+- **2026-11-30, Preparation:** NSN stock, covered and changed stock, and the read budget are tested on `validationSearch`, `validationFindings` and `journalledReader` directly with a constructed request, since operator lots carry no batch code or NSN and the synthetic lead scripts neither. Identity work and the conflict question are tested on the gate's functions over a formed Examine batch with a representative preparation command row. The `/6`-lead upgrade is simulated with representative lead rows.
+
 ### Open items
+
+- **Preparation:** the Match read and Review don't show pass-3 findings beyond the preparation's blocked issues.
 
 ## Task 8 (PR-H): the brief on the session page
 
