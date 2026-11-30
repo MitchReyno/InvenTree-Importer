@@ -126,11 +126,18 @@ export async function fenceEffectsCutover(
   return { cutoverId: input.cutoverId }
 }
 
-/** Approval refuses an earlier-build plan once its target is fenced. Call under the target lock. */
+/**
+ * Approval refuses an earlier-build plan once its target is fenced, and a `/3` plan while its
+ * deployment may not write yet, so nothing is reserved that its writer would refuse. Call under
+ * the target lock.
+ */
 export async function requireApprovalBuild(client: PoolClient, plan: ExecutablePlan) {
   const cutover = await targetCutover(client, plan.targetId)
   if (cutover && plan.build !== cutover.build) {
     throw new Error('earlier_build_fenced')
+  }
+  if (plan.build === STAGE_EFFECTS_BUILD) {
+    await requireCutoverWriter(client, plan)
   }
 }
 
@@ -148,6 +155,20 @@ export async function requireEarlierWriteOpen(client: Pool | PoolClient, plan: E
  * `/3` deployment only after it. A target with one deployment needs no cutover.
  */
 export async function requireCutoverWriter(pool: Pick<Pool, 'query'>, plan: ExecutablePlan) {
+  const refusal = await cutoverWriterRefusal(pool, plan)
+  if (refusal) {
+    throw new Error(refusal)
+  }
+}
+
+/**
+ * Why this deployment's build may not write to its target now, or null when it may. Preparation
+ * reports `cutover_not_switched` for its own deployment as an issue rather than preparing.
+ */
+export async function cutoverWriterRefusal(
+  pool: Pick<Pool, 'query'>,
+  plan: Pick<ExecutablePlan, 'targetId' | 'build' | 'deploymentId'>,
+): Promise<'earlier_build_fenced' | 'cutover_not_switched' | null> {
   const result = await pool.query<{
     deployment_id: string | null
     switched: boolean
@@ -166,15 +187,10 @@ export async function requireCutoverWriter(pool: Pick<Pool, 'query'>, plan: Exec
   )
   const { deployment_id: cutoverDeployment, switched, other_build: otherBuild } = result.rows[0]
   if (plan.build !== STAGE_EFFECTS_BUILD) {
-    if (switched) {
-      throw new Error('earlier_build_fenced')
-    }
-    return
+    return switched ? 'earlier_build_fenced' : null
   }
   const switchedToThisDeployment = switched && cutoverDeployment === plan.deploymentId
-  if (otherBuild && !switchedToThisDeployment) {
-    throw new Error('cutover_not_switched')
-  }
+  return otherBuild && !switchedToThisDeployment ? 'cutover_not_switched' : null
 }
 
 /** The host claim directory exists from claim to the supervisor's confirmed reap of its child. */
