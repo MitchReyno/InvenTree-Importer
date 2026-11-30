@@ -3,6 +3,7 @@ import type { FillSourceDto, MediaSnapshotDto } from '@invimport/contracts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { mediaSnapshot } from '#/media/read.ts'
 import { fillTargetOf } from '#/processing/match/read.ts'
+import { proposalCurrentnessFacts } from '#/processing/read.ts'
 
 /** A lot's confirmed fills of what its fill-what's-missing Part lacks, as preparation plans them. */
 export interface ConfirmedFill {
@@ -50,6 +51,67 @@ interface ConfirmationRow {
   source_proposal_id: string | null
 }
 
+/**
+ * Whether a proposal backs a key parameter value for a lot's fill: a current research/1 the lot's
+ * Research published under the lot's Match outcome, identity revision and Capture binding now,
+ * not stale by the rule proposed values follow, giving that value for the template.
+ */
+export async function proposalBacksFill(
+  client: PoolClient,
+  batchId: string,
+  fill: { lotId: string; proposalId: string; templatePk: string; value: string },
+) {
+  const found = await client.query<{ value: { schema_version?: string; parameters?: unknown } }>(
+    `SELECT convert_from(p.value_bytes,'UTF8')::jsonb AS value
+     FROM public.processing_proposal p
+     JOIN public.processing_attempt a ON a.id=p.attempt_id
+     JOIN public.processing_job j ON j.id=a.job_id
+     JOIN public.processing_proposal_match pm ON pm.proposal_id=p.id
+     JOIN public.processing_match m ON m.lot_id=pm.lot_id
+     WHERE p.id=$1 AND j.batch_id=$2 AND pm.lot_id=$3
+       AND m.outcome_revision=pm.outcome_revision
+       AND m.identity_revision=pm.identity_revision
+       AND public.processing_match_binding(pm.lot_id) IS NOT DISTINCT FROM pm.binding`,
+    [fill.proposalId, batchId, fill.lotId],
+  )
+  const proposal = found.rows[0]?.value
+  const parameters = Array.isArray(proposal?.parameters) ? proposal.parameters : []
+  const gives = parameters.some(
+    (item: { template?: { pk?: string } | null; value?: string }) =>
+      item.template?.pk === fill.templatePk && item.value === fill.value,
+  )
+  if (proposal?.schema_version !== 'research/1' || !gives) {
+    return false
+  }
+  const facts = await proposalCurrentnessFacts(client, batchId, [fill.proposalId])
+  // A proposal relying on nothing has no currentness facts, and reads as current, as in Review.
+  return (facts.get(fill.proposalId)?.stale ?? null) === null
+}
+
+/**
+ * Confirmations that still stand: an operator's value, or a proposal's while that proposal still
+ * backs it. One whose proposal went stale waits for the operator again.
+ */
+async function standing(client: PoolClient, batchId: string, rows: ConfirmationRow[]) {
+  const kept: ConfirmationRow[] = []
+  for (const row of rows) {
+    const backed =
+      row.source_kind !== 'proposal' ||
+      row.value === null ||
+      (row.source_proposal_id !== null &&
+        (await proposalBacksFill(client, batchId, {
+          lotId: row.lot_id,
+          proposalId: row.source_proposal_id,
+          templatePk: row.template_pk,
+          value: row.value,
+        })))
+    if (backed) {
+      kept.push(row)
+    }
+  }
+  return kept
+}
+
 /** The latest fill confirmation per lot, Part and template, a cleared one included. */
 async function latestConfirmations(client: PoolClient, batchId: string, lotIds: string[]) {
   const latest = await client.query<ConfirmationRow>(
@@ -68,7 +130,7 @@ async function latestConfirmations(client: PoolClient, batchId: string, lotIds: 
  * read; it matches them to each lot's Match decision itself.
  */
 export async function fillConfirmations(client: PoolClient, batchId: string, lotIds: string[]) {
-  const rows = await latestConfirmations(client, batchId, lotIds)
+  const rows = await standing(client, batchId, await latestConfirmations(client, batchId, lotIds))
   return rows.flatMap((row) =>
     row.value === null
       ? []
@@ -115,7 +177,11 @@ export async function confirmedFills(
   if (!targets.size) {
     return []
   }
-  const latest = await latestConfirmations(client, batchId, [...targets.keys()])
+  const latest = await standing(
+    client,
+    batchId,
+    await latestConfirmations(client, batchId, [...targets.keys()]),
+  )
   const parts = await client.query<{ id: string; part_subject_id: string | null }>(
     'SELECT id, part_subject_id FROM public.capture_lot WHERE batch_id=$1 AND id = ANY($2::uuid[])',
     [batchId, [...targets.keys()]],

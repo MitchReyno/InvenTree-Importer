@@ -6,7 +6,7 @@ import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
 import { transaction } from '#/db/database.ts'
 import { recordsReader } from '#/records/reader.ts'
-import { confirmedFills } from '#/records/fills.ts'
+import { confirmedFills, fillConfirmations } from '#/records/fills.ts'
 import { lockCaptureForEdit } from '#/capture/repository.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
@@ -74,8 +74,8 @@ async function fills(fixture: Fixture, batchId: string, lotIds: string[]) {
  * A `/7` reel the operator confirmed as 1N4148W-7-F, which InvenTree holds as Part 3104 with no
  * Frequency value for its category's template 205: Match asks, and the lot is still undecided.
  */
-async function askedReel(t: TestContext) {
-  const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
+async function askedReel(t: TestContext, note = REEL) {
+  const batch = await formedBatch(t, { stageInputs: true, identify: true, note })
   const { fixture, batchId } = batch
   const reader = await fakeReader(t, fixture, {
     parts: [{ pk: 3104, name: 'XTAL-0016', category: 84, image: 'part.png' }],
@@ -91,7 +91,8 @@ async function askedReel(t: TestContext) {
     categories: [{ pk: 84, name: 'Crystals' }],
     categoryParameters: [{ pk: 307, category: 84, template: 205 }],
   })
-  const reel = (await snapshot(fixture, batchId)).lots.find((lot) => lot.origin === 'agent')!
+  const agentLots = (await snapshot(fixture, batchId)).lots.filter((lot) => lot.origin === 'agent')
+  const reel = agentLots.find((lot) => lot.label.includes('tk-1n4148')) ?? agentLots[0]
   // Research identifies the reel as 1N4148W-7-F; the operator then confirms 1N4148WS-7-F.
   const research = await fixture.db.pool.query<{ attempt_id: string }>(
     "SELECT current_attempt_id AS attempt_id FROM processing_job WHERE subject_id=$1 AND stage='research'",
@@ -230,4 +231,116 @@ test('a key parameter fill is confirmed only for a fill-what’s-missing lot and
   )
   // A lot not asked about has no fills.
   assert.deepEqual(await fills(fixture, batchId, []), [])
+})
+
+/**
+ * A research/1 proposal giving `value` for template 205, published for `lotId` under the given
+ * Match pins (the lot's current ones unless overridden), as a Research session records it.
+ */
+async function researchProposal(
+  fixture: Fixture,
+  batchId: string,
+  lotId: string,
+  value: string,
+  pins: { outcomeRevision?: string } = {},
+) {
+  const lot = (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === lotId)!
+  const attempt = await fixture.db.pool.query<{ id: string }>(
+    "SELECT current_attempt_id AS id FROM processing_job WHERE subject_id=$1 AND stage='research'",
+    [lotId],
+  )
+  const ids = { message: randomUUID(), proposal: randomUUID() }
+  const bytes = Buffer.from(
+    JSON.stringify({
+      schema_version: 'research/1',
+      subject_id: lotId,
+      parameters: [{ name: 'Frequency', value, template: { pk: '205' } }],
+    }),
+  )
+  const client = await fixture.db.pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query('SET LOCAL session_replication_role = replica')
+    await client.query(
+      `INSERT INTO processing_message(id,attempt_id,sequence,envelope_bytes,envelope_digest,disposition)
+       VALUES($1,$2,(SELECT coalesce(max(sequence),0)+1000 FROM processing_message WHERE attempt_id=$2),
+              '\\x7b7d',sha256('\\x7b7d'),'accepted')`,
+      [ids.message, attempt.rows[0].id],
+    )
+    await client.query(
+      `INSERT INTO processing_proposal(id,attempt_id,message_id,value_bytes,value_digest,relies_on)
+       VALUES($1,$2,$3,$4,sha256($4),'{"fields":["research"],"sources":[]}')`,
+      [ids.proposal, attempt.rows[0].id, ids.message, bytes],
+    )
+    await client.query(
+      `INSERT INTO processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision,binding)
+       VALUES($1,$2,$3,$4,public.processing_match_binding($2))`,
+      [ids.proposal, lotId, pins.outcomeRevision ?? lot.outcome!.revision, lot.identity_revision],
+    )
+    await client.query('COMMIT')
+  } finally {
+    client.release()
+  }
+  return ids.proposal
+}
+
+test('a fill confirmed from a proposal needs the deciding lot’s current Research, and stops counting once it goes stale', async (t) => {
+  const { fixture, batchId, reel, question } = await askedReel(t, `${REEL}; Reel TK-0000`)
+  const other = (await snapshot(fixture, batchId)).lots.find(
+    (lot) => lot.origin === 'agent' && lot.id !== reel.id,
+  )!
+  const answered = await fixture.http(
+    `/batches/${batchId}/match/questions/${question.id}/answers`,
+    {
+      expected_question_revision: question.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'fill_gaps_1' } }],
+    },
+  )
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  const fromProposal = (proposalId: string, value: string) => ({
+    ...fill(reel.id, '205', value),
+    source: { kind: 'proposal', proposal_id: proposalId },
+  })
+  const refused = async (proposalId: string, value: string) => {
+    const result = await edit(fixture, batchId, fromProposal(proposalId, value))
+    assert.equal(result.status, 409, JSON.stringify(result.value))
+    assert.equal((result.value as { code: string }).code, 'fill_source_mismatch')
+  }
+
+  // Another lot's Research, though it gives the value for the same template, is refused.
+  await refused(await researchProposal(fixture, batchId, other.id, '16 MHz'), '16 MHz')
+  // So is the lot's own Research published under an earlier outcome.
+  const decided = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+  const earlier = (BigInt(decided.outcome!.revision) - 1n).toString()
+  await refused(
+    await researchProposal(fixture, batchId, reel.id, '16 MHz', { outcomeRevision: earlier }),
+    '16 MHz',
+  )
+  assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [])
+
+  // The lot's current Research is accepted, and preparation plans it.
+  const current = await researchProposal(fixture, batchId, reel.id, '16 MHz')
+  const accepted = await edit(fixture, batchId, fromProposal(current, '16 MHz'))
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+  assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [
+    { templatePk: '205', value: '16 MHz', source: { kind: 'proposal', proposal_id: current } },
+  ])
+
+  // Once that proposal goes stale, its confirmation no longer plans a fill or reads as ready.
+  await fixture.db.pool.query(
+    "INSERT INTO processing_proposal_stale(proposal_id,reason) VALUES($1,'source_superseded')",
+    [current],
+  )
+  assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [])
+  // Review's read of confirmations leaves it out too, so the fill waits for the operator.
+  const shown = await transaction(fixture.api.pool, (client) =>
+    fillConfirmations(client, batchId, [reel.id]),
+  )
+  assert.deepEqual(shown, [])
+  // The operator's own value stands on its own.
+  const typed = await edit(fixture, batchId, fill(reel.id, '205', '16 MHz'))
+  assert.equal(typed.status, 200, JSON.stringify(typed.value))
+  assert.deepEqual((await fills(fixture, batchId, [reel.id]))[0].parameters, [
+    { templatePk: '205', value: '16 MHz', source: { kind: 'operator' } },
+  ])
 })
