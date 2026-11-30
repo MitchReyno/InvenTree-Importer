@@ -24,9 +24,6 @@ async function activeManualDispatches(client: PoolClient, targetId: string) {
 }
 
 /** The trusted switch for a manual deployment, checking its own dispatches as the runner sees them. */
-export function switchManualEffectsDeployment(
-  pool: Pool,
-  input: { cutoverId: string; gateRoot: string },
-) {
+export function switchManualEffectsDeployment(pool: Pool, input: { cutoverId: string }) {
   return switchEffectsDeployment(pool, { ...input, activeDispatches: activeManualDispatches })
 }

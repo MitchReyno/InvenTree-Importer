@@ -4,7 +4,7 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { BlobStore } from '#/media/blob-store.ts'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 import { checkDeployment, loadRun } from './authority.ts'
-import type { ApplyDependencies } from './apply.ts'
+import { requireRunProfile, type ApplyDependencies } from './apply.ts'
 import { applySupportedEffects } from './effects/effects-apply.ts'
 import { isEffectsPlan } from './effects/effects-plan.ts'
 import { executorAttachmentRecoveries, supportedRecoveries } from './schema.ts'
@@ -95,8 +95,11 @@ export async function verifyEarlierRun(
   if (!isEffectsPlan(authority.plan)) {
     throw new Error('verification_entry_unsupported_plan')
   }
-  await requireVerificationOnly(deps.pool, runId, recoveryIds)
   const plan = authority.plan
+  // Before any intent or request: reads go only to the run's own retained deployment.
+  const deployment = await checkDeployment(deps.pool, plan)
+  requireRunProfile(deps.profile, plan, deployment.origin)
+  await requireVerificationOnly(deps.pool, runId, recoveryIds)
 
   const health = async () => {
     if (deps.stopped()) {

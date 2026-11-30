@@ -1,4 +1,4 @@
-import { canonical, strictJson } from '@invimport/contracts/json'
+import { canonical } from '@invimport/contracts/json'
 import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
 import { sha256 } from '#/db/authority.ts'
 import type { ApplyDependencies } from '#/execution/apply.ts'
@@ -11,6 +11,11 @@ import {
 } from '#/execution/attachments/part-attachment-apply.ts'
 import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
 import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
+import {
+  decodeMatchListPage,
+  type MatchAttachment,
+  type MatchParameter,
+} from '#/inventory/match-reads.ts'
 import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
 import { confirmedPartPk } from './effects-body.ts'
 import {
@@ -180,27 +185,31 @@ async function rereadPrecondition(
   }
   const kind = effect.kind === 'datasheet_fill' ? 'list_part_attachments' : 'list_part_parameters'
   let offset = 0
-  for (let page = 0; page < PRECONDITION_MAX_PAGES; page += 1) {
+  let firstCount: number | null = null
+  for (let pageIndex = 0; pageIndex < PRECONDITION_MAX_PAGES; pageIndex += 1) {
     const operation: MatchListOperation = { kind, part, limit: LIST_MAX_PAGE_SIZE, offset }
     // Journal bytes are canonical text, so the page bounds are retained as decimal strings.
     const specification = { kind, part, limit: String(LIST_MAX_PAGE_SIZE), offset: String(offset) }
     const listed = await read(specification, () => transport.matchList(context.plan, operation))
-    const rows = listedRows(listed)
-    if (!listed || !rows) {
+    const page = listed?.status === 200 ? fillPage(effect, part, offset, listed.bytes) : null
+    if (!listed || !page) {
       return { state: 'unavailable' }
     }
-    const finding =
-      effect.kind === 'datasheet_fill'
-        ? datasheetConflict(rows.results)
-        : parameterConflict(effect.fill, rows.results)
-    if (finding === 'expected_row_empty') {
+    // A count that moves between pages, or a page that ends short of it, proves nothing absent.
+    const countChanged = firstCount !== null && page.count !== firstCount
+    const endedShort = page.size === 0 && offset < page.count
+    if (countChanged || endedShort) {
+      return { state: 'unavailable' }
+    }
+    firstCount = page.count
+    if (page.finding === 'expected_row_empty') {
       return { state: 'empty' }
     }
-    if (finding) {
-      return { state: 'conflict', reason: finding, intentId: listed.intentId }
+    if (page.finding) {
+      return { state: 'conflict', reason: page.finding, intentId: listed.intentId }
     }
-    offset += rows.results.length
-    if (offset >= rows.count || rows.results.length === 0) {
+    offset += page.size
+    if (offset === page.count) {
       return effect.kind === 'parameter_fill' && effect.fill.expected.row !== null
         ? { state: 'conflict', reason: 'parameter_missing', intentId: listed.intentId }
         : { state: 'empty' }
@@ -209,42 +218,44 @@ async function rereadPrecondition(
   return { state: 'unavailable' }
 }
 
-function listedRows(listed: { status: number; bytes: Buffer } | null) {
-  if (!listed || listed.status !== 200) {
-    return null
-  }
-  try {
-    const value: unknown = strictJson(
-      new TextDecoder('utf-8', { fatal: true }).decode(listed.bytes),
+/** One re-read page of the Part's attachments or parameters, strictly decoded and scoped to it. */
+function fillPage(
+  effect: Exclude<StageEffect, { kind: 'part_image' }>,
+  part: string,
+  offset: number,
+  bytes: Buffer,
+) {
+  const bounds = { part, limit: LIST_MAX_PAGE_SIZE, offset }
+  if (effect.kind === 'datasheet_fill') {
+    const page = decodeMatchListPage({ kind: 'list_part_attachments', ...bounds }, bytes)
+    return (
+      page && { count: page.count, size: page.rows.length, finding: datasheetConflict(page.rows) }
     )
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      return null
-    }
-    const envelope = value as Record<string, unknown>
-    if (
-      typeof envelope.count !== 'number' ||
-      !Number.isSafeInteger(envelope.count) ||
-      !Array.isArray(envelope.results) ||
-      envelope.results.some((item) => !item || typeof item !== 'object' || Array.isArray(item))
-    ) {
-      return null
-    }
-    return { count: envelope.count, results: envelope.results as Record<string, unknown>[] }
-  } catch {
-    return null
   }
+  const page = decodeMatchListPage({ kind: 'list_part_parameters', ...bounds }, bytes)
+  return (
+    page && {
+      count: page.count,
+      size: page.rows.length,
+      finding: parameterConflict(effect.fill, page.rows),
+    }
+  )
 }
 
 /** As the importer does, any attachment whose comment starts "Datasheet" counts as present. */
-function datasheetConflict(rows: Record<string, unknown>[]): SupportedConflictReason | null {
+function datasheetConflict(rows: MatchAttachment[]): SupportedConflictReason | null {
   const present = rows.some(
     (row) =>
-      typeof row.comment === 'string' &&
+      row.comment !== null &&
       row.comment.trim().toLowerCase().startsWith(DATASHEET_COMMENT.toLowerCase()),
   )
   return present ? 'datasheet_present' : null
 }
 
+/**
+ * A create expects no row for the template on any page; an update expects its row, still for the
+ * template, with an empty value. A missing expected row is reported once every page has been read.
+ */
 function samePk(value: unknown, expected: string) {
   try {
     return responsePk(value) === expected
@@ -253,28 +264,22 @@ function samePk(value: unknown, expected: string) {
   }
 }
 
-/**
- * A create expects no row for the template on any page; an update expects its row, still for the
- * template, with an empty value. A missing expected row is reported once every page has been read.
- */
 function parameterConflict(
   fill: ParameterFill,
-  rows: Record<string, unknown>[],
+  rows: MatchParameter[],
 ): SupportedConflictReason | 'expected_row_empty' | null {
   const expected = fill.expected
   if (expected.row === null) {
-    return rows.some((row) => samePk(row.template, fill.template)) ? 'parameter_present' : null
+    return rows.some((row) => row.template === fill.template) ? 'parameter_present' : null
   }
-  const row = rows.find((item) => samePk(item.pk, expected.row as string))
+  const row = rows.find((item) => item.pk === expected.row)
   if (!row) {
     return null
   }
-  if (!samePk(row.template, fill.template)) {
+  if (row.template !== fill.template) {
     return 'parameter_missing'
   }
-  return typeof row.data === 'string' && row.data.trim() === ''
-    ? 'expected_row_empty'
-    : 'parameter_filled'
+  return row.data.trim() === '' ? 'expected_row_empty' : 'parameter_filled'
 }
 
 async function sendStageWrite(

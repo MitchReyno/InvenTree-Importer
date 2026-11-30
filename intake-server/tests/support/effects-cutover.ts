@@ -52,7 +52,7 @@ export async function cutoverFixture(fixture: Fixture) {
   }
 
   async function switchDeployment() {
-    return switchManualEffectsDeployment(fixture.db.pool, { cutoverId, gateRoot: fixture.gateRoot })
+    return switchManualEffectsDeployment(fixture.db.pool, { cutoverId })
   }
 
   /** The trusted provisioning step: revoke the earlier activation and enable `/3`. */

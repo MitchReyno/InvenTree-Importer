@@ -421,6 +421,22 @@ function decodeRows<K extends MatchListKind>(
   return { count, rows }
 }
 
+/**
+ * One already-received list page, such as a journalled executor read, decoded with the same strict
+ * scoped checks as `list`; null when the page is unusable.
+ */
+export function decodeMatchListPage<K extends MatchListKind>(
+  operation: Extract<MatchListOperation, { kind: K }>,
+  bytes: Buffer,
+): { count: number; rows: MatchRowsByKind[K][] } | null {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return decodeRows(operation, strictJson(text, PAGE_BODY_MAX_BYTES))
+  } catch {
+    return null
+  }
+}
+
 function unavailable(error: unknown): MatchUnavailable {
   if (error instanceof Unavailable) {
     return { kind: 'unavailable', reason: error.reason }

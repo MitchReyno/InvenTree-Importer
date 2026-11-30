@@ -24,6 +24,7 @@ import { sha256 } from '#/db/authority.ts'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 import { loadRun, lockRun, snapshot, type RunAuthority } from './authority.ts'
 import { stockBytes, type StockOperation } from './plan.ts'
+import type { ExecutablePlan } from './media-plan.ts'
 import { ExternalGate, WriterConnection } from './ownership.ts'
 import { inventoryBody, responseObject, responsePk, stockMatches } from './response.ts'
 
@@ -38,6 +39,22 @@ export interface ApplyDependencies {
   stopped: () => boolean
   mediaStore?: BlobStore
   checkpoint?: (phase: Checkpoint, kind: string, intentId?: string) => Promise<void>
+}
+
+/** The runner's profile must name the run's retained deployment: its origin, target and context. */
+export function requireRunProfile(
+  profile: TargetProfile,
+  plan: ExecutablePlan,
+  deploymentOrigin: string,
+) {
+  if (
+    profile.origin !== deploymentOrigin ||
+    profile.targetId !== plan.targetId ||
+    profile.contextId !== plan.contextId ||
+    profile.kind !== 'owned-disposable'
+  ) {
+    throw new Error('apply_profile_mismatch')
+  }
 }
 
 /** One serial physical child only. Callers cannot supply a URL, raw request or new approval.
@@ -58,14 +75,7 @@ export async function executeRun(
         .where(eq(executorDeployments.id, authority.plan.deploymentId)),
     )
   )[0]
-  if (
-    profile.origin !== deployment.origin ||
-    profile.targetId !== authority.plan.targetId ||
-    profile.contextId !== authority.plan.contextId ||
-    profile.kind !== 'owned-disposable'
-  ) {
-    throw new Error('apply_profile_mismatch')
-  }
+  requireRunProfile(profile, authority.plan, deployment.origin)
   if (
     authority.plan.version === 'bench-media-plan/1' ||
     (isEffectsPlan(authority.plan) && authority.plan.mediaConfigured)
