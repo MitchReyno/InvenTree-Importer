@@ -10,8 +10,22 @@ CREATE UNIQUE INDEX executor_deployment_earlier_origin ON executor_deployment(or
 CREATE UNIQUE INDEX executor_deployment_stage_origin ON executor_deployment(origin) WHERE build='bench-effects/3';
 -- An origin is one physical inventory, so it serves one target whatever the build: a second
 -- deployment on an origin must name the same target. The lock serializes concurrent provisioning.
--- Owned deployments use one spelling of the loopback, so [::1] or localhost can't name the same
--- listener as a different origin.
+-- New owned deployments use one spelling of the loopback. A deployment retained from before this
+-- migration may spell it [::1], localhost or another 127/8 address, so retained origins are
+-- compared by the listener they name, never rewritten.
+CREATE FUNCTION executor_origin_listener(origin text) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT CASE
+    WHEN parsed.m IS NULL THEN lower(origin)
+    ELSE 'http://127.0.0.1:' || coalesce((parsed.m[2])::int, 80)::text
+  END
+  FROM (
+    SELECT regexp_match(
+      lower(origin),
+      '^http://(localhost\.?|127(?:\.[0-9]{1,3}){3}|\[::1\]|\[(?:0{1,4}:){7}0{0,3}1\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|\[::ffff:127(?:\.[0-9]{1,3}){3}\])(?::([0-9]{1,5}))?/?$'
+    ) AS m
+  ) parsed
+$$;
 CREATE FUNCTION executor_deployment_origin_target() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
@@ -20,7 +34,8 @@ BEGIN
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('executor-deployment-origin:' || NEW.origin, 0));
   IF EXISTS (
-    SELECT 1 FROM public.executor_deployment WHERE origin=NEW.origin AND target_id<>NEW.target_id
+    SELECT 1 FROM public.executor_deployment
+    WHERE public.executor_origin_listener(origin)=NEW.origin AND target_id<>NEW.target_id
   ) THEN
     RAISE EXCEPTION 'deployment_origin_bound_to_another_target' USING ERRCODE='23505';
   END IF;

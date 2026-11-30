@@ -1,15 +1,24 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import type { Pool } from 'pg'
 import { canonical } from '@invimport/contracts/json'
-import { CutoverBlockedError, requireCutoverWriter } from '#/execution/cutover.ts'
+import {
+  CutoverBlockedError,
+  fenceEffectsCutover,
+  requireCutoverWriter,
+} from '#/execution/cutover.ts'
 import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
 import { transaction } from '#/db/database.ts'
-import { loadRun } from '#/execution/authority.ts'
+import { loadRun, reserveApprovedStock } from '#/execution/authority.ts'
+import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts'
+import { contributionBarcode } from '#/execution/plan.ts'
+import { migrate } from '#/operations/migrate.ts'
+import { isolatedDatabase } from '../support/database.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
 import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
@@ -741,3 +750,306 @@ test(
     }
   },
 )
+
+/** A `/3` plan for lot A of a seeded batch on the cutover's `/3` deployment, as preparation builds. */
+async function stageReservation(
+  fixture: Awaited<ReturnType<typeof manualFixture>>,
+  cutover: Awaited<ReturnType<typeof cutoverFixture>>,
+  capture: Awaited<ReturnType<Awaited<ReturnType<typeof manualFixture>>['seedCapture']>>,
+) {
+  const source = (
+    await fixture.db.pool.query<{ source_id: string; original_key: string }>(
+      `SELECT s.source_id,s.original_key FROM executor_source s
+       JOIN capture_batch b ON b.source_id=s.source_id WHERE b.id=$1`,
+      [capture.batch.id],
+    )
+  ).rows[0]
+  const built = buildStageEffectsPlan({
+    deploymentId: cutover.stage.id,
+    targetId: cutover.earlier.target_id,
+    contextId: cutover.earlier.context_id,
+    epoch: cutover.stage.epoch,
+    continuity: cutover.earlier.continuity,
+    sourceId: source.source_id,
+    originalSourceKey: source.original_key,
+    mediaConfigured: false,
+    mediaInputsDigest: 'e'.repeat(64),
+    parts: [],
+    partAttachments: [],
+    locations: [],
+    companies: [],
+    operations: [
+      {
+        operationKey: capture.a.id,
+        contributionKey: capture.a.contribution_key,
+        part: '144',
+        partOperationKey: null,
+        location: '43',
+        locationOperationKey: null,
+        quantity: '17',
+        barcode: contributionBarcode(source.original_key, capture.a.contribution_key),
+      },
+    ],
+    evidence: [],
+    attachments: [],
+    partImages: [],
+    gapsFills: [],
+  })
+  const reservation = {
+    approvalId: randomUUID(),
+    preparationId: randomUUID(),
+    runId: randomUUID(),
+    commandId: randomUUID(),
+    actorId: fixture.identity.actor,
+    bytes: built.bytes,
+    digest: built.digest,
+  }
+  return () => transaction(fixture.db.pool, (client) => reserveApprovedStock(client, reservation))
+}
+
+test(
+  'a /3 plan is refused at preparation and reservation until the switch is recorded, and replays after it',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const reserve = await stageReservation(fixture, cutover, capture)
+      await assert.rejects(reserve(), /cutover_not_switched/, 'no cutover recorded')
+      // Preparation configured with the /3 deployment reports it rather than preparing.
+      const scope = {
+        expected_batch_revision: capture.batch.revision,
+        selected_lot_ids: [capture.a.id],
+      }
+      const reviewed = await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)
+      assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+      const earlierDeploymentId = fixture.config.deploymentId
+      fixture.config.deploymentId = cutover.stage.id
+      try {
+        const again = await fixture.http(`/batches/${capture.batch.id}/reviews`, scope)
+        assert.equal(again.status, 409, JSON.stringify(again.value))
+        assert.equal(again.value.code, 'effects_cutover_pending')
+        const result = await fixture.http(`/batches/${capture.batch.id}/preparations`, scope)
+        assert.equal(result.value.status, 'blocked', JSON.stringify(result.value))
+        assert.ok(
+          (result.value.issues as { code: string }[]).some(
+            (item) => item.code === 'effects_cutover_pending',
+          ),
+          JSON.stringify(result.value.issues),
+        )
+      } finally {
+        fixture.config.deploymentId = earlierDeploymentId
+      }
+      await cutover.fence()
+      await assert.rejects(reserve(), /cutover_not_switched/, 'fenced, not switched')
+      assert.equal(
+        (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_run')).rows[0].n,
+        0,
+      )
+      await cutover.switchDeployment()
+      const reserved = await reserve()
+      assert.deepEqual(await reserve(), reserved, 'a committed approval replays')
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'an approval waiting on the target lock held by the fence is refused once the fence commits',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const preview = await prepared(fixture, capture.batch, capture.a.id)
+      const fencing = await fixture.db.pool.connect()
+      try {
+        await fencing.query('BEGIN')
+        const fencePid = (await fencing.query('SELECT pg_backend_pid() AS pid')).rows[0].pid
+        await fenceEffectsCutover(fencing, {
+          cutoverId: cutover.cutoverId,
+          targetId: cutover.earlier.target_id,
+          deploymentId: cutover.stage.id,
+          actorId: fixture.identity.actor,
+        })
+        const approving = fixture.http(
+          `/preparations/${preview.id}/approvals`,
+          approval(preview),
+          randomUUID(),
+        )
+        approving.catch(() => undefined)
+        const deadline = Date.now() + 30000
+        for (;;) {
+          const waiting = await fixture.db.pool.query(
+            'SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+            [fencePid],
+          )
+          if (waiting.rows[0].n > 0) {
+            break
+          }
+          assert.ok(Date.now() < deadline, 'the approval never waited on the fence')
+          await new Promise((resolve) => setTimeout(resolve, 25))
+        }
+        await fencing.query('COMMIT')
+        const refused = await approving
+        assert.equal(refused.status, 409, JSON.stringify(refused.value))
+        assert.equal(refused.value.code, 'earlier_build_fenced')
+      } finally {
+        await fencing.query('ROLLBACK').catch(() => undefined)
+        fencing.release()
+      }
+      assert.equal(
+        (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_run')).rows[0].n,
+        0,
+        'no run was reserved',
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a pending attachment repair alone blocks the switch; the earlier runner repairs only the attachment',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true, media: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      await stockAttachment(fixture, capture.batch, capture.a.id)
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      await fixture.fake.fault('attachment_no_effect')
+      await dispatch(fixture, runId).catch(() => undefined)
+      await fixture.fake.fault('none')
+      const incomplete = await run(fixture, runId)
+      const stock = incomplete.supported_effects!.find((effect) => effect.kind === 'create_stock')!
+      assert.equal(stock.certainty, 'confirmed')
+      assert.equal(incomplete.attachments![0].certainty, 'none')
+      assert.equal(incomplete.attachments![0].recovery_action, 'repair_attachment')
+      await cutover.fence()
+      assert.deepEqual(await blockers(cutover.switchDeployment()), ['write_recovery_offered'])
+      const stockPosts = async () =>
+        (await fixture.fake.records()).filter(
+          (record) => record.method === 'POST' && record.path === '/api/stock/',
+        ).length
+      assert.equal(await stockPosts(), 1)
+      const repair = await recover(fixture, runId, {
+        attachment_keys: [incomplete.attachments![0].artifact_key],
+      })
+      assert.equal(repair.status, 200, JSON.stringify(repair.value))
+      await dispatch(fixture, runId)
+      const repaired = await run(fixture, runId)
+      assert.equal(repaired.attachments![0].certainty, 'confirmed')
+      assert.equal(await stockPosts(), 1, 'no second stock POST')
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a deployment retained before 0056 on another loopback spelling keeps its origin from another target',
+  { timeout: 120000 },
+  async () => {
+    const db = await isolatedDatabase({ migrate: false })
+    try {
+      await migrateBefore(db.pool, '0056_effects_cutover.sql')
+      const port = 47123
+      async function target() {
+        const ids = { target: randomUUID(), context: randomUUID() }
+        await transaction(db.pool, async (client) => {
+          await client.query(
+            'INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)',
+            [ids.target, ids.context, 'owned-disposable'],
+          )
+          await client.query('INSERT INTO target_context VALUES ($1,$2,1,$3)', [
+            ids.context,
+            ids.target,
+            Buffer.alloc(32),
+          ])
+        })
+        return ids
+      }
+      async function deployment(
+        ids: { target: string; context: string },
+        origin: string,
+        build: string,
+        capability: string,
+      ) {
+        return db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
+          randomUUID(),
+          randomUUID(),
+          ids.target,
+          ids.context,
+          origin,
+          'retained',
+          build,
+          capability,
+        ])
+      }
+      const ipv6 = await target()
+      const named = await target()
+      await deployment(ipv6, `http://[::1]:${port}`, 'bench-effects/2', 'owned-fake-effects/2')
+      await deployment(
+        named,
+        `http://localhost:${port + 1}`,
+        'bench-effects/2',
+        'owned-fake-effects/2',
+      )
+      await migrate(db.pool)
+      const other = await target()
+      for (const listener of [port, port + 1]) {
+        await assert.rejects(
+          deployment(
+            other,
+            `http://127.0.0.1:${listener}`,
+            STAGE_EFFECTS_BUILD,
+            STAGE_EFFECTS_CAPABILITY,
+          ),
+          /deployment_origin_bound_to_another_target/,
+          String(listener),
+        )
+      }
+      // The retained targets themselves may add /3 on the canonical spelling, and a free port is free.
+      await deployment(
+        ipv6,
+        `http://127.0.0.1:${port}`,
+        STAGE_EFFECTS_BUILD,
+        STAGE_EFFECTS_CAPABILITY,
+      )
+      await deployment(
+        other,
+        `http://127.0.0.1:${port + 2}`,
+        STAGE_EFFECTS_BUILD,
+        STAGE_EFFECTS_CAPABILITY,
+      )
+    } finally {
+      await db.dispose()
+    }
+  },
+)
+
+/** Applies the reviewed migrations before `stop`, as a database deployed before it. */
+async function migrateBefore(pool: Pool, stop: string) {
+  const directory = new URL('../../migrations/', import.meta.url)
+  await pool.query(
+    'CREATE TABLE IF NOT EXISTS schema_migration (name text PRIMARY KEY, sha256 text NOT NULL)',
+  )
+  const names = (await readdir(directory))
+    .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name) && name < stop)
+    .sort()
+  for (const name of names) {
+    const sql = await readFile(new URL(name, directory), 'utf8')
+    await pool.query(sql)
+    await pool.query('INSERT INTO schema_migration VALUES ($1,$2)', [
+      name,
+      createHash('sha256').update(sql).digest('hex'),
+    ])
+  }
+}
