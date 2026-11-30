@@ -365,6 +365,7 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Operator-chosen existing Part** (PR-C): Mitch decided it is an add stock decision (Records and Review below); pass 3 validates it as `operator_choice`.
 - **Execution's open item 1**, Preparation: the 64-version preparation in `stage-preparation.test.ts` (four lots, 32 stock attachments) is approved, run and its full run read over HTTP.
 - **Records and Review's prepared-again seam**, Preparation: completed in `records-proposed.test.ts` through the real Review, Prepare and Approve routes (review round 1), on a manual fixture whose Examine lead forms the lots (`manualFixture({ sessions })`, `formedBatch` given that fixture); the approved plan's stock and Part image go to the Part the corrected MPN found.
+- **The `/3` preparation tree**, Records and Review: every `/3` effect is shown in Ready to add, and approval waits for a tree that accounts for the whole plan (`accountsForPlan`).
 
 ### Departures
 
@@ -388,8 +389,6 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 
 - **Execution:** a gaps fill on a Part with more than 100 attachments or parameter rows can't be proved absent by one page and stops the run unavailable. Lifting that needs an exact scoped read (for example a parameter list filtered by template), which the transport doesn't offer yet.
 - **Records and Review:** the Match read now leaves out a rebound lot's outcome; a frontend view that showed the old decision while searching shows none until the search settles.
-- **Execution:** the full run of a plan with more than ten attachments read over HTTP after approval needs a retained preparation, which only Preparation's `/7` assembly can make with more than one stock image per lot; the executor test applies a twelve-attachment `/3` plan directly and a contract test validates the projection. The HTTP case should be added once Preparation builds multi-image plans.
-- **Execution:** `review/preparation-tree.ts` returns no tree for `/3` plans; the Part image and fill nodes are for Records and Review. Done by Records and Review in the review fixes.
 - **Preparation:** the Match read and Review don't show pass-3 findings beyond the preparation's blocked issues.
 - **Preparation:** `research/1`'s datasheet is read by schema version and field only, to decide that a missing file blocks; it isn't validated against the full contract.
 - **Preparation:** a lot whose Match search finds more than five Parts, or more than five stock items with its batch code on a Part, can't pass pass 3, since its question couldn't show them all to decide on. It blocks, so nothing unsafe is approved. Mitch's decision (2026-12-01): it ships in PR-F as an open item, and a small follow-up PR lets the Match question page through every candidate or offer "none of these".
@@ -399,8 +398,6 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Records and Review:** a Review move, or any path without the capture hook, that sets an operator lot to an existing Part still reaches Match through the drift sweep, which searches and asks as before.
 - **Records and Review:** migration `0054` (this slice's) also holds the binding change and the `manual_match_validation.kind` addition, so its name is now narrower than its contents.
 - **Records and Review:** a proposed location's target context is the batch's, not recorded by Match with the read.
-- **Records and Review:** the prepared-again step after a corrected lot's new search is left as a seam in `tests/pg/records-proposed.test.ts` for after the Preparation slice merges.
-- **Execution:** retained `/1` and `/2` plans are covered by the unchanged `supported-effects`, `record-effects`, `executor` and `media-executor` PG files.
 - **Execution:** the cutover is a trusted seam with no operator command or route yet; PR-G2's activation needs to call it and provision the activation. The verification entry point covers effects plans only (`bench-effects-plan/*`); earlier stock and media plans of a cut-over target keep their write fence but have no read-only verifier.
 
 ## Task 8 (PR-H): the brief on the session page
