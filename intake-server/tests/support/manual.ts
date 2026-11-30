@@ -251,7 +251,7 @@ export async function manualFixture(
           ),
       },
       options.match ? (config as never) : undefined,
-      options.match ? (options.wrapMatchReader ?? ((value) => value))(matchReads) : undefined,
+      options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
     )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)

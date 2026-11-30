@@ -26,6 +26,8 @@ import { materializeWithMedia } from './media-material.ts'
 import { retainedPreparation } from './runs.ts'
 import { commandScope, warningIssues } from './selection.ts'
 import { requireMatchValidations, type MatchGateDeps } from './match-gate.ts'
+import { datasheetSubjects, stageScope } from './stage-plan.ts'
+import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 
 /**
  * Removed evidence can't be approved. Checked before the plan is materialized again, which would
@@ -117,7 +119,7 @@ export async function approvePreparation(
           }
         }
         // A `/7` batch's lots need this preparation's successful pass 3, still current.
-        await requireMatchValidations(
+        const stageFacts = await requireMatchValidations(
           client,
           match,
           preview.batch_id,
@@ -156,6 +158,25 @@ export async function approvePreparation(
           fail('stale_preparation', 409)
         }
         requireReviews(material, reviews)
+        const parts = await knownPartBindings(client, capture.source, material)
+        const stage = await stageScope(
+          client,
+          config,
+          capture.snapshot,
+          material,
+          parts,
+          stageFacts,
+          binding.capability === STAGE_EFFECTS_CAPABILITY,
+          match.confirmedFills,
+        )
+        const datasheets = datasheetSubjects(
+          capture.snapshot,
+          material,
+          new Map([...stageFacts].map(([lotId, facts]) => [lotId, facts.decision])),
+        )
+        if (stage.issues.length) {
+          fail(stage.issues[0].code, 409)
+        }
         const currentPlan = encodeExecutablePlan(
           isEffectsBinding(binding)
             ? supportedPlan(
@@ -163,14 +184,12 @@ export async function approvePreparation(
                 capture.sourceId,
                 capture.originalSourceKey,
                 material,
-                await knownPartBindings(client, capture.source, material),
-                await selectedPartTransfers(
-                  client,
-                  capture.source,
-                  material,
-                  await knownPartBindings(client, capture.source, material),
+                parts,
+                (await selectedPartTransfers(client, capture.source, material, parts)).filter(
+                  (transfer) => !datasheets.has(transfer.partSubjectId),
                 ),
                 await knownRecordBindings(client, capture.source, material),
+                stage,
               )
             : preparedPlan(binding, capture.sourceId, capture.originalSourceKey, material),
         )

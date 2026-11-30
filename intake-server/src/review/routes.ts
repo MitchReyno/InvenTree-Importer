@@ -10,7 +10,8 @@ import type { ApprovalInput } from './approve-preparation.ts'
 import type { ManualConfig } from './authority.ts'
 import { manualRepository } from './repository.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
-import type { MatchReader } from '#/inventory/match-reads.ts'
+import type { MatchGateDeps } from './match-gate.ts'
+import { recordsConfirmedFills } from './stage-plan.ts'
 import { inboxProjection } from '#/inbox/projection.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 
@@ -35,12 +36,16 @@ export function registerManual(
   read?: CaptureRead,
   attachmentRead?: ManualAttachmentRead,
   processing: ProcessingConfig = { ...config, channelSecret: '' },
-  /** Match's InvenTree reads, for the validation preparation runs before approval. */
-  matchReader?: MatchReader,
+  /**
+   * Match's InvenTree reads, for the validation preparation runs before approval, and the reader
+   * of the operator's confirmed key-parameter fills.
+   */
+  match: Pick<MatchGateDeps, 'reader' | 'confirmedFills'> = {},
 ) {
   const repository = manualRepository(pool, config, read, attachmentRead, {
     processing,
-    reader: matchReader,
+    reader: match.reader,
+    confirmedFills: match.confirmedFills ?? recordsConfirmedFills(config),
   })
   const configured = bootstrap(config).status === 'configured'
   registerOperatorReview(app, pool, config)

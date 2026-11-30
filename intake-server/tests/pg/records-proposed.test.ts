@@ -20,6 +20,14 @@ import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
 import { manualFixture } from '../support/manual.ts'
+import { transaction } from '#/db/database.ts'
+import type { ManualMaterial } from '#/review/model.ts'
+import {
+  matchStandings,
+  publishValidations,
+  requireMatchValidations,
+  runValidations,
+} from '#/review/match-gate.ts'
 
 /** A reel whose note names its MPN and maker, which Research's amendment merges. */
 const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
@@ -281,8 +289,61 @@ test('confirming a different MPN on a shared Part corrects each lot’s identity
     part_pk: '3104',
     name: '1N4148WS-7-F',
   })
-  // Seam: once Preparation's pass 3 lands, this lot is prepared again from the settled search.
+  // The lot is prepared again from the settled search: pass 3 passes for the confirmed MPN.
+  const deps = { processing: fixture.config, reader }
+  const material = { effects: [{ lot_id: reel.id, part_id: '3104' }] } as unknown as ManualMaterial
+  const gate = await transaction(fixture.db.pool, (client) =>
+    matchStandings(client, deps, batchId, material),
+  )
+  assert.deepEqual(gate.issues, [])
+  const commandId = await prepareCommand(fixture, batchId)
+  const validations = await runValidations(
+    fixture.db.pool,
+    deps,
+    { batchId, commandId },
+    gate.standings,
+    Date.now() + 30_000,
+  )
+  assert.deepEqual(validations[0].findings, [])
+  const issues = await transaction(fixture.db.pool, (client) =>
+    publishValidations(client, fixture.config, { batchId, commandId }, validations),
+  )
+  assert.deepEqual(issues, [])
+  await transaction(fixture.db.pool, (client) =>
+    requireMatchValidations(client, deps, batchId, commandId, [reel.id]),
+  )
 })
+
+/**
+ * A representative preparation command for the batch: only the rows the validation journal's
+ * keys need, written with constraint triggers off.
+ */
+async function prepareCommand(fixture: Fixture, batchId: string) {
+  const id = randomUUID()
+  const client = await fixture.db.pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query('SET LOCAL session_replication_role = replica')
+    const bytes = "'\\x7b7d'"
+    await client.query(
+      `INSERT INTO manual_prepare_command(id,batch_id,actor_id,deployment_id,target_id,context_id,
+         dependency_bytes,dependency_digest,review_bytes,review_digest)
+       VALUES ($1,$2,$3,$4,$5,$6,${bytes},sha256(${bytes}),${bytes},sha256(${bytes}))`,
+      [
+        id,
+        batchId,
+        fixture.config.actorId,
+        randomUUID(),
+        fixture.config.targetId,
+        fixture.config.targetContextId,
+      ],
+    )
+    await client.query('COMMIT')
+  } finally {
+    client.release()
+  }
+  return id
+}
 
 test('confirming the merged identity’s own MPN records no correction', async (t) => {
   const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })

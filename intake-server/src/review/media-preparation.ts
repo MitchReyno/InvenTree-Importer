@@ -7,6 +7,7 @@ import { decodeMediaInputs, type MediaInputs } from '#/media/inputs.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import { mediaManifestDigest, retainedEvidence } from './media-plan.ts'
 import type { ManualMaterial } from './model.ts'
+import { stageEvidenceIds, stockImageKey } from './stage-plan.ts'
 
 export async function retainPreparationMedia(
   client: PoolClient,
@@ -77,10 +78,21 @@ export async function requirePreparationMedia(
       company.spec.logo ? [company.spec.logo.versionId, company.spec.logo.originalVersionId] : [],
     ),
   )
+  // A `/3` plan's Part images, datasheets and confirmed stock images also add their versions.
+  const stageIds =
+    'partImages' in plan && plan.partImages
+      ? stageEvidenceIds({
+          partImages: plan.partImages,
+          gapsFills: plan.gapsFills ?? [],
+          attachments: plan.attachments,
+        })
+      : new Set<string>()
   const expected = new Map(
     [
       ...retainedEvidence(inputsBySubject),
-      ...plan.evidence.filter((item) => logoIds.has(item.versionId)),
+      ...plan.evidence.filter(
+        (item) => logoIds.has(item.versionId) || stageIds.has(item.versionId),
+      ),
     ].map((item) => [item.versionId, item]),
   )
   const sameEvidence =
@@ -91,6 +103,13 @@ export async function requirePreparationMedia(
     throw new Error('prepared_media_authority_changed')
   }
   for (const attachment of plan.attachments) {
+    if (
+      'partImages' in plan &&
+      plan.partImages &&
+      attachment.artifactKey === stockImageKey(attachment.stockOperationKey, attachment.versionId)
+    ) {
+      continue
+    }
     const inputs = inputsBySubject.get(attachment.stockOperationKey)
     const selection = inputs?.attachments.find(
       (candidate) => candidate.id === attachment.artifactKey,
