@@ -44,7 +44,7 @@ export interface ApplyDependencies {
 /** The runner's profile must name the run's retained deployment: its origin, target and context. */
 export function requireRunProfile(
   profile: TargetProfile,
-  plan: ExecutablePlan,
+  plan: Pick<ExecutablePlan, 'targetId' | 'contextId'>,
   deploymentOrigin: string,
 ) {
   if (

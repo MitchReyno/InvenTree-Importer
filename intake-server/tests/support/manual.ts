@@ -34,7 +34,8 @@ import type {
   CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
-import { isolatedDatabase, seedAuthority } from './database.ts'
+import { migrateBefore, isolatedDatabase, seedAuthority } from './database.ts'
+import { migrate } from '#/operations/migrate.ts'
 import { inventoryFake } from '../fixtures/inventory-fake.ts'
 import { database } from '#/db/database.ts'
 import { grantFoundation } from '#/operations/grants.ts'
@@ -76,6 +77,11 @@ export async function manualFixture(
     /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
     wrapMatchReader?: (reader: MatchReader) => MatchReader
     retainedRoot?: string
+    /**
+     * The earlier deployment as one retained from before migration 0056: provisioned at
+     * `http://[::1]:<port>` on a dual-stack fake, then migrated.
+     */
+    retainedIpv6?: boolean
   } = {},
 ) {
   if (options.sessions) {
@@ -92,7 +98,12 @@ export async function manualFixture(
       : options.effects
         ? EFFECTS_CAPABILITY
         : undefined
-  const db = await isolatedDatabase(options.retainedRoot ? { retainedDev: true } : {})
+  const db = await isolatedDatabase(
+    options.retainedIpv6 ? { migrate: false } : options.retainedRoot ? { retainedDev: true } : {},
+  )
+  if (options.retainedIpv6) {
+    await migrateBefore(db.pool, '0056_effects_cutover.sql')
+  }
   const identity = await seedAuthority(db.pool)
   const root = options.retainedRoot
     ? await realpath(options.retainedRoot)
@@ -117,7 +128,17 @@ export async function manualFixture(
     : undefined
   const roles: string[] = []
   const connections: ReturnType<typeof database>[] = []
-  let fake = await inventoryFake(db.pool, 0, true, options.media, Boolean(effectsCapability))
+  const fakeHost = options.retainedIpv6 ? '::' : '127.0.0.1'
+  let fake = await inventoryFake(
+    db.pool,
+    0,
+    true,
+    options.media,
+    Boolean(effectsCapability),
+    true,
+    fakeHost,
+  )
+  const origin = options.retainedIpv6 ? `http://[::1]:${fake.port}` : fake.origin
   const deploymentId = randomUUID()
   const epoch = randomUUID()
   await db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
@@ -125,11 +146,15 @@ export async function manualFixture(
     epoch,
     identity.target,
     identity.context,
-    fake.origin,
+    origin,
     'manual-owned-fake-1',
     build,
     capability,
   ])
+  if (options.retainedIpv6) {
+    // The deployment was provisioned before 0056; the rest of the migrations come after it.
+    await migrate(db.pool)
+  }
   const gateRoot = join(root, 'gate')
   await mkdir(gateRoot, { mode: 0o700 })
   await mkdir(join(gateRoot, 'witnesses'), { mode: 0o700 })
@@ -141,7 +166,7 @@ export async function manualFixture(
       epoch,
       targetId: identity.target,
       contextId: identity.context,
-      origin: fake.origin,
+      origin,
       continuity: 'manual-owned-fake-1',
       build,
       capability,
@@ -193,7 +218,7 @@ export async function manualFixture(
     kind: 'owned-disposable' as const,
     targetId: identity.target,
     contextId: identity.context,
-    origin: fake.origin,
+    origin,
     protectedOrigins: ['https://protected.invalid'],
     credential: 'owned-fake-token',
     ...(options.media ? { attachmentCapability: MEDIA_CAPABILITY } : {}),
@@ -218,7 +243,7 @@ export async function manualFixture(
     credentialRef: 'owned_manual_fixture',
     apiKey: 'owned-fake-token',
     deploymentId,
-    readOrigin: fake.origin,
+    readOrigin: origin,
     ...(options.media ? { mediaEnabled: true } : {}),
     ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
     ...(options.match
@@ -349,7 +374,15 @@ export async function manualFixture(
     async restartFake() {
       const port = fake.port
       await fake.close()
-      fake = await inventoryFake(db.pool, port, true, options.media, Boolean(effectsCapability))
+      fake = await inventoryFake(
+        db.pool,
+        port,
+        true,
+        options.media,
+        Boolean(effectsCapability),
+        true,
+        fakeHost,
+      )
     },
     async seedCapture() {
       const created = await http('/batches', {

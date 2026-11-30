@@ -90,7 +90,8 @@ async function readConfig(): Promise<ManualRunnerConfig> {
     profile.kind !== 'owned-disposable' ||
     origin.origin !== profile.origin ||
     origin.protocol !== 'http:' ||
-    origin.hostname !== '127.0.0.1'
+    // [::1] only for a deployment retained from before 0056; apply checks the row's exact origin.
+    !['127.0.0.1', '[::1]'].includes(origin.hostname)
   ) {
     throw new Error('owned_fake_manual_runner_required')
   }

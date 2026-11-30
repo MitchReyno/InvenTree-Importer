@@ -1,11 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
-import type { Pool } from 'pg'
+import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import {
   CutoverBlockedError,
@@ -18,13 +17,14 @@ import { loadRun, reserveApprovedStock } from '#/execution/authority.ts'
 import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { migrate } from '#/operations/migrate.ts'
-import { isolatedDatabase } from '../support/database.ts'
+import { isolatedDatabase, migrateBefore } from '../support/database.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
 import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { switchManualEffectsDeployment } from '#/review/cutover.ts'
 import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-entry.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
+import { requireRunProfile } from '#/execution/apply.ts'
 import { manualFixture } from '../support/manual.ts'
 import {
   approval,
@@ -408,7 +408,7 @@ async function stageGate(
       epoch: cutover.stage.epoch,
       targetId: cutover.earlier.target_id,
       contextId: cutover.earlier.context_id,
-      origin: cutover.earlier.origin,
+      origin: cutover.stage.origin,
       continuity: cutover.earlier.continuity,
       build: STAGE_EFFECTS_BUILD,
       capability: STAGE_EFFECTS_CAPABILITY,
@@ -695,7 +695,7 @@ test(
 )
 
 test(
-  'an owned deployment writes only to the canonical 127.0.0.1 origin; another spelling of the same fake is refused',
+  "a new deployment uses the canonical 127.0.0.1 origin, and a runner can't reach it through another spelling",
   { timeout: 120000 },
   async () => {
     const fixture = await manualFixture({ records: true })
@@ -735,16 +735,17 @@ test(
           origin,
         )
       }
-      const before = (await fixture.fake.records()).length
-      const ipv6 = inventoryTransport({
-        ...fixture.runnerConfig.profile,
-        origin: `http://[::1]:${port}`,
-      })
-      await assert.rejects(
-        ipv6.sendStock(fixture.runnerConfig.profile, '{}'),
-        /mutation_target_refused/,
+      // A runner may not reach the canonical deployment through another spelling of its listener.
+      const ipv6 = { ...fixture.runnerConfig.profile, origin: `http://[::1]:${port}` }
+      assert.throws(
+        () =>
+          requireRunProfile(
+            ipv6,
+            { targetId: earlier.target_id, contextId: earlier.context_id },
+            earlier.origin,
+          ),
+        /apply_profile_mismatch/,
       )
-      assert.equal((await fixture.fake.records()).length, before, 'nothing reached the fake')
     } finally {
       await fixture.dispose()
     }
@@ -1035,21 +1036,38 @@ test(
   },
 )
 
-/** Applies the reviewed migrations before `stop`, as a database deployed before it. */
-async function migrateBefore(pool: Pool, stop: string) {
-  const directory = new URL('../../migrations/', import.meta.url)
-  await pool.query(
-    'CREATE TABLE IF NOT EXISTS schema_migration (name text PRIMARY KEY, sha256 text NOT NULL)',
-  )
-  const names = (await readdir(directory))
-    .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name) && name < stop)
-    .sort()
-  for (const name of names) {
-    const sql = await readFile(new URL(name, directory), 'utf8')
-    await pool.query(sql)
-    await pool.query('INSERT INTO schema_migration VALUES ($1,$2)', [
-      name,
-      createHash('sha256').update(sql).digest('hex'),
-    ])
-  }
-}
+test(
+  'a /2 deployment retained at [::1] from before 0056 drains on its own runner, then switches and verifies read-only',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true, retainedIpv6: true })
+    try {
+      assert.match(fixture.runnerConfig.profile.origin, /^http:\/\/\[::1\]:/)
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await cutover.fence()
+      assert.deepEqual(await blockers(cutover.switchDeployment()), ['queued'])
+      await start(fixture, runId)
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      const stock = (await run(fixture, runId)).supported_effects!.find(
+        (effect) => effect.kind === 'create_stock',
+      )!
+      assert.equal(stock.certainty, 'confirmed')
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
+      await cutover.provisionStage()
+      const writes = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
+      const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
+      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      await dispatch(fixture, runId, { ...fixture.runnerConfig, verifyOnly: true })
+      assert.equal(
+        (await run(fixture, runId)).supported_effects!.find((e) => e.kind === 'create_stock')!
+          .verification,
+        'matches',
+      )
+      assert.equal((await fixture.fake.records()).filter((r) => r.method !== 'GET').length, writes)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
