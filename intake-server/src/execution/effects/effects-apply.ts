@@ -37,11 +37,11 @@ export async function applySupportedEffects(
   plan: EffectsPlan,
   recoveryIds: readonly string[],
   health: () => Promise<void>,
+  transport: ReturnType<typeof inventoryTransport> = inventoryTransport(deps.profile),
 ) {
   if (deps.profile.effectsCapability !== plan.capability) {
     throw new Error('effects_apply_capability_unavailable')
   }
-  const transport = inventoryTransport(deps.profile)
   const selected = await selectedRecoveries(deps, recoveryIds)
   const attachmentRecoveries = await executeDatabaseQuery(
     queryDatabase(deps.pool)

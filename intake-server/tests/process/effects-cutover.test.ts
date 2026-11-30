@@ -1,0 +1,81 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { ExternalGate, WriterConnection } from '#/execution/ownership.ts'
+import { manualProcess, until } from '../support/manual-process.ts'
+import {
+  approved,
+  cutoverFixture,
+  prepared,
+  recover,
+  run,
+  start,
+} from '../support/effects-cutover.ts'
+
+test(
+  'a fenced /2 command settles through the real scheduler on its own runner; after the switch a verify-only runner checks it beside the /3 writer',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualProcess(undefined, { records: true })
+    try {
+      await fixture.startWeb()
+      await fixture.startRunner()
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await cutover.fence()
+      await start(fixture, runId)
+      const settled = await until(
+        () => run(fixture, runId),
+        (value) => value.state === 'settled_complete' && value.dispatch_state === 'finished',
+        60000,
+      )
+      const stock = settled.supported_effects!.find((effect) => effect.kind === 'create_stock')!
+      assert.equal(stock.recovery_action, 'verify_effect')
+      await fixture.stopRunner()
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
+      await cutover.provisionStage()
+
+      const gate = new ExternalGate(fixture.gateRoot)
+      const claim = await gate.claim()
+      const writer = new WriterConnection(fixture.apply.url)
+      await writer.acquire(cutover.stage.id)
+      const owner = await readFile(join(fixture.gateRoot, 'writer', 'owner'), 'utf8')
+      try {
+        // The earlier deployment's runner restarts verify-only, for its retained build.
+        await writeFile(
+          fixture.runnerConfigPath,
+          JSON.stringify({ ...fixture.runnerConfig, verifyOnly: true }),
+          { mode: 0o600 },
+        )
+        await fixture.startRunner()
+        const writes = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
+        const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
+        assert.equal(selected.status, 200, JSON.stringify(selected.value))
+        const verified = await until(
+          () => run(fixture, runId),
+          (value) =>
+            value.dispatch_state === 'finished' &&
+            value.supported_effects!.some(
+              (effect) => effect.kind === 'create_stock' && effect.verification === 'matches',
+            ),
+          60000,
+        )
+        assert.equal(verified.state, 'settled_complete')
+        assert.equal(
+          (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
+          writes,
+          'the verify-only runner sends only reads',
+        )
+        assert.equal(await readFile(join(fixture.gateRoot, 'writer', 'owner'), 'utf8'), owner)
+        await writer.check()
+      } finally {
+        await writer.close()
+        await claim.releaseAfterReap()
+      }
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)

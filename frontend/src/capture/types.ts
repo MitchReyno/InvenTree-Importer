@@ -25,6 +25,8 @@ export type CaptureEdit = (
 export type CaptureObserve = (
   model: InventoryModelDto,
   pk: string,
+  /** The target context a proposal named the record in; another current context refuses it. */
+  targetContextId?: string,
 ) => Promise<CaptureObservationDto | null>
 export type CaptureWorkspaceProps = {
   batch: Snapshot

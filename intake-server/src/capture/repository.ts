@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { streams } from '#/db/schema.ts'
 import {
@@ -667,6 +667,57 @@ async function applyLockedCaptureEdit(
           }),
         )
         await note(c, b, sid, change.note)
+      }
+      break
+    }
+    case 'start_part': {
+      // Confirming a proposed Part: a new Part subject with its first spec, linked to lots that
+      // have none, in one revision.
+      if (subjects.length >= 100) {
+        fail('capture_capacity', 409)
+      }
+      for (const lotId of change.lot_ids) {
+        subject(lotId, 'lot')
+        if (retired.has(lotId)) {
+          fail('lot_retired', 409)
+        }
+      }
+      // A lot that has a Part is decided through the Part editor, not by starting another.
+      const linked = await executeDatabaseQuery(
+        queryDatabase(c)
+          .select({ id: captureLots.id })
+          .from(captureLots)
+          .where(
+            and(inArray(captureLots.id, [...change.lot_ids]), isNotNull(captureLots.partSubjectId)),
+          ),
+      )
+      if (linked.length) {
+        fail('lot_has_part', 409)
+      }
+      const partId = randomUUID()
+      await executeDatabaseQuery(
+        queryDatabase(c)
+          .insert(captureSubjects)
+          .values({ batchId: id, id: partId, kind: 'part', label: change.label }),
+      )
+      await executeDatabaseQuery(
+        queryDatabase(c).insert(captureParts).values({ batchId: id, id: partId }),
+      )
+      await select(partId, 'choice', { mode: 'create', spec: change.spec })
+      for (const lotId of [...change.lot_ids].sort()) {
+        await markLotEdited(c, lotId, BigInt(nextRevision))
+        await executeDatabaseQuery(
+          queryDatabase(c)
+            .update(captureLots)
+            .set({ partSubjectId: partId })
+            .where(eq(captureLots.id, lotId)),
+        )
+        await executeDatabaseQuery(
+          queryDatabase(c)
+            .update(captureSubjects)
+            .set({ revision: sql`${captureSubjects.revision}+1` })
+            .where(eq(captureSubjects.id, lotId)),
+        )
       }
       break
     }
@@ -1425,6 +1476,29 @@ function choiceText(choice: CaptureSnapshotDto['parts'][number]['choice'] | unde
 }
 
 /** Tells what relied on the identity of each lot linked to a Part whose choice changed. */
+/**
+ * What of a Part choice identifies the Part: an existing Part's PK, or a draft's identifiers (its
+ * MPN and maker, SKU and supplier, and its name only when it has neither).
+ */
+function identifyingChoice(choice: CaptureSnapshotDto['parts'][number]['choice'] | undefined) {
+  if (!choice) {
+    return null
+  }
+  if (choice.mode === 'set') {
+    return { mode: 'set', pk: choice.value.pk }
+  }
+  if (choice.mode !== 'create') {
+    return { mode: choice.mode }
+  }
+  const { manufacturer, supplier, name } = choice.spec
+  return {
+    mode: 'create',
+    manufacturer: manufacturer ? [manufacturer.company.pk, manufacturer.mpn] : null,
+    supplier: supplier ? [supplier.company.pk, supplier.sku] : null,
+    name: manufacturer || supplier ? null : name,
+  }
+}
+
 async function tellPartChoice(
   client: PoolClient,
   batchId: string,
@@ -1435,12 +1509,18 @@ async function tellPartChoice(
 ) {
   const was = before.parts.find((part) => part.id === partId)?.choice
   const now = after.parts.find((part) => part.id === partId)?.choice
-  if (canonicalRecord(was ?? null) === canonicalRecord(now ?? null)) {
+  // Only what identifies the Part counts: a description, tags or parameters say nothing of it.
+  if (canonicalRecord(identifyingChoice(was)) === canonicalRecord(identifyingChoice(now))) {
     return
   }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
   const { fieldsSuperseded } = await import('#/processing/currentness.ts')
+  const { confirmsMergedIdentity } = await import('#/processing/match/correction.ts')
   for (const lot of after.lots.filter((item) => item.part_subject_id === partId)) {
+    // Confirming what the lot's merged identity already says leaves Examine's identity standing.
+    if (await confirmsMergedIdentity(client, after, lot)) {
+      continue
+    }
     await fieldsSuperseded(client, {
       batchId,
       subjectId: lot.id,

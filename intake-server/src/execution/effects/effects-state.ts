@@ -12,7 +12,7 @@ import {
   supportedResults,
   type SupportedConflictReason,
 } from '#/execution/schema.ts'
-import { gapsFillKey } from './stage-effects-scope.ts'
+import { gapsFillKey, partImageKey } from './stage-effects-scope.ts'
 
 export interface SupportedState {
   operationKey: string
@@ -27,7 +27,7 @@ export interface SupportedState {
   conflict: SupportedConflictReason | null
 }
 
-/** A file effect is confirmed only by a verified download from its expected Part. */
+/** A file effect (attachment, datasheet, Part image) is confirmed only by a verified download from its expected Part. */
 function fileExpectation(plan: EffectsPlan, operation: { operationKey: string; kind: string }) {
   if (operation.kind === 'part_attachment') {
     const transfer = plan.partAttachments.find(
@@ -38,6 +38,16 @@ function fileExpectation(plan: EffectsPlan, operation: { operationKey: string; k
           part: transfer.part,
           partOperationKey: transfer.partOperationKey,
           blobDigest: transfer.version.blobDigest,
+        }
+      : undefined
+  }
+  if (operation.kind === 'part_image') {
+    const binding = plan.partImages?.find((item) => partImageKey(item) === operation.operationKey)
+    return binding
+      ? {
+          part: binding.part,
+          partOperationKey: binding.partOperationKey,
+          blobDigest: binding.version.blobDigest,
         }
       : undefined
   }

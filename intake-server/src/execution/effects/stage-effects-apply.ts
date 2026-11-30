@@ -1,4 +1,6 @@
 import { canonical, strictJson } from '@invimport/contracts/json'
+import { MEDIA_SOURCE_MAX_BYTES } from '@invimport/contracts/media'
+import { sha256 } from '#/db/authority.ts'
 import type { ApplyDependencies } from '#/execution/apply.ts'
 import { partImageMultipart } from '#/execution/company-wire.ts'
 import { responseObject, responsePk } from '#/execution/response.ts'
@@ -37,6 +39,9 @@ type StageEffect =
   | { kind: 'part_image'; binding: PartImageBinding }
   | { kind: 'datasheet_fill'; fill: DatasheetFill }
   | { kind: 'parameter_fill'; fill: ParameterFill }
+
+/** The largest retained original, which is the most a Part image download can need. */
+const PART_IMAGE_DOWNLOAD_BYTES = MEDIA_SOURCE_MAX_BYTES
 
 /** At most this many pages of a Part's attachments or parameters are re-read before a fill. */
 const PRECONDITION_MAX_PAGES = 10
@@ -341,6 +346,8 @@ async function sendStageWrite(
       () => transport.sendPartImage(context.plan, part, multipart.body, multipart.contentType),
       recovery,
     )
+    // As with an attachment, only the downloaded image can confirm the upload.
+    await verifyPartImage(deps, context, transport, step, effect.binding, part, recovery)
     return
   }
   const fill = effect.fill
@@ -432,6 +439,10 @@ async function verifyStageEffect(
     await verifyDatasheet(deps, context, transport, step, effect.fill, part, recovery)
     return
   }
+  if (effect.kind === 'part_image') {
+    await verifyPartImage(deps, context, transport, step, effect.binding, part, recovery)
+    return
+  }
   const remotePk = current.remotePks[0]
   const result = await performSupportedRequest(
     deps,
@@ -471,11 +482,103 @@ async function verifyStageEffect(
 }
 
 function writeObserved(effect: StageEffect, row: Record<string, unknown>) {
-  if (effect.kind === 'part_image') {
-    return typeof row.image === 'string' && row.image.length > 0
-  }
   if (effect.kind === 'parameter_fill') {
     return samePk(row.template, effect.fill.template) && row.data === effect.fill.value
   }
   return false
+}
+
+/**
+ * Reads the Part and downloads the file its `image` names: the image is confirmed only when those
+ * bytes are the approved version's. A different or unreadable image stays unknown.
+ */
+async function verifyPartImage(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  transport: Transport,
+  step: StageStep,
+  binding: PartImageBinding,
+  part: string,
+  recovery: SupportedRecovery | undefined,
+) {
+  const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
+    (item) => item.operationKey === step.operationKey,
+  )!
+  if (state.remotePks.length !== 1 || !state.createIntentId) {
+    return
+  }
+  const createIntentId = state.createIntentId
+
+  const assess = async (
+    outcome: 'matches' | 'missing_or_changed' | 'unavailable',
+    resultIntentId: string,
+    metadataIntentId: string,
+    verifiedDigest: ReturnType<typeof sha256> | null,
+  ) => {
+    await recordPartAttachmentAssessment(
+      deps.pool,
+      context.runId,
+      step.operationKey,
+      createIntentId,
+      part,
+      part,
+      { outcome, resultIntentId, metadataIntentId, verifiedDigest },
+    )
+  }
+
+  const read = await performSupportedRequest(
+    deps,
+    context,
+    step,
+    'verify',
+    { kind: 'get_part', pk: part },
+    () => transport.read(context.plan, { kind: 'get_part', pk: part }),
+    recovery,
+  )
+  if (!read) {
+    return
+  }
+  let path: string
+  try {
+    const row = responseObject(read.bytes)
+    if (read.status !== 200 || responsePk(row.pk) !== part || typeof row.image !== 'string') {
+      throw new Error('part_image_missing')
+    }
+    path = row.image
+  } catch {
+    const outcome =
+      read.status === 200 || read.status === 404 ? 'missing_or_changed' : 'unavailable'
+    await assess(outcome, read.intentId, read.intentId, null)
+    return
+  }
+  const file = await performSupportedRequest(
+    deps,
+    context,
+    step,
+    'verify',
+    {
+      kind: 'download_part_image',
+      partPk: part,
+      path,
+      metadataIntentId: read.intentId,
+      blobDigest: binding.version.blobDigest,
+    },
+    () => transport.readPartImageFile(context.plan, { partPk: part, path }),
+    recovery,
+    PART_IMAGE_DOWNLOAD_BYTES,
+  )
+  if (!file) {
+    return
+  }
+  const digest = sha256(file.bytes)
+  const matches =
+    file.status === 200 &&
+    String(file.bytes.length) === binding.version.byteSize &&
+    digest.toString('hex') === binding.version.blobDigest
+  const outcome = matches
+    ? 'matches'
+    : file.status === 200 || file.status === 404
+      ? 'missing_or_changed'
+      : 'unavailable'
+  await assess(outcome, file.intentId, read.intentId, matches ? digest : null)
 }
