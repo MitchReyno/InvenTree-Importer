@@ -1016,3 +1016,92 @@ test('the preparation read budget running out makes pass 3 unavailable, with the
   assert.equal(reads[0].outcome, 'unavailable')
   assert.deepEqual(reads[0].receipt, { outcome: 'unavailable', reason: 'budget' })
 })
+
+/** A decided add-stock standing for `target`, covering the Parts and stock given. */
+function decidedFor(
+  lotId: string,
+  target: string,
+  covered: [string, [string, string][]][],
+): Pick<ValidationStanding, 'outcome' | 'targetPartPk' | 'covered'> {
+  return {
+    outcome: {
+      schema_version: 'bench-intake-match-outcome/1',
+      lot_id: lotId,
+      revision: '2',
+      basis: { kind: 'decision', decision: 'add_stock' },
+      research: { stage: 'research', mode: 'skipped' },
+      images: { stage: 'images', mode: 'stock', part_image: false },
+    },
+    targetPartPk: target,
+    covered: new Map(covered.map(([pk, stock]) => [pk, { stock: new Map(stock) }])),
+  }
+}
+
+test('pass 3 compares every Part its search finds, not only the five a question shows', async (t) => {
+  // Six Parts under the lot's MPN and maker; the decision covered the first five.
+  const parts = [401, 402, 403, 404, 405, 406].map((pk) => ({ pk, name: `Resistor ${pk}` }))
+  const fixture = await matchFixture(t, {
+    parts,
+    manufacturerParts: parts.map((part) => ({
+      pk: part.pk + 200,
+      part: part.pk,
+      mpn: MPN,
+      manufacturer: 61,
+      manufacturer_name: 'Company 61',
+    })),
+  })
+  const capture = await draftLots(fixture, { a: MPN, b: MPN })
+  const keys = [{ kind: 'mpn', mpn: MPN, manufacturer: 'Company 61', manufacturer_pk: MAKER }]
+  const found = await validationSearch(
+    fixture.api.pool,
+    processing(fixture),
+    fixture.matchReader,
+    { lotId: capture.a.id, request: requestFor(capture.batch.id, capture.a.id, keys) },
+    Date.now() + 30_000,
+  )
+  // The question still shows five.
+  const question = await matchSearch(
+    fixture.api.pool,
+    processing(fixture),
+    fixture.matchReader,
+  )(requestFor(capture.batch.id, capture.a.id, keys))
+  assert.equal(question.candidates.length, 5)
+  const covered = parts.slice(0, 5).map((part): [string, [string, string][]] => [`${part.pk}`, []])
+  assert.deepEqual(validationFindings(decidedFor(capture.a.id, '401', covered), found), [
+    { kind: 'part_not_covered', part_pk: '406', name: 'Resistor 406' },
+  ])
+})
+
+test('pass 3 compares all of a covered Part’s stock with the batch code, past the question’s five', async (t) => {
+  const stock = [900, 901, 902, 903, 904, 905].map((pk) => ({
+    pk,
+    part: 144,
+    batch: 'B1',
+    quantity: '5',
+  }))
+  const fixture = await matchFixture(t, { ...RES_0144, stock })
+  const capture = await draftLots(fixture, { a: MPN, b: MPN })
+  const keys = [
+    { kind: 'mpn', mpn: MPN, manufacturer: 'Company 61', manufacturer_pk: MAKER },
+    { kind: 'batch_code', batch_code: 'B1' },
+  ]
+  const found = await validationSearch(
+    fixture.api.pool,
+    processing(fixture),
+    fixture.matchReader,
+    { lotId: capture.a.id, request: requestFor(capture.batch.id, capture.a.id, keys) },
+    Date.now() + 30_000,
+  )
+  const question = await matchSearch(
+    fixture.api.pool,
+    processing(fixture),
+    fixture.matchReader,
+  )(requestFor(capture.batch.id, capture.a.id, keys))
+  const shownStock = question.candidates.flatMap((item) => (item.kind === 'part' ? item.stock : []))
+  assert.equal(shownStock.length, 5)
+  // The decision covered the five stock items its question showed; the sixth is new.
+  const shown = stock.slice(0, 5).map((item): [string, string] => [`${item.pk}`, '5'])
+  assert.deepEqual(validationFindings(decidedFor(capture.a.id, '144', [['144', shown]]), found), [
+    { kind: 'stock_not_covered', part_pk: '144', stock_pk: '905' },
+  ])
+})
