@@ -101,6 +101,8 @@ export async function checkedSelection(
       ),
     )
   }
-  issues.push(...(await historyIssues(client, capture.source, material, capture.guard.activeRunId)))
+  issues.push(
+    ...(await historyIssues(client, config, capture.source, material, capture.guard.activeRunId)),
+  )
   return { capture, material, binding, issues }
 }

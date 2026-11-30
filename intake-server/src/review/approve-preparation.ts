@@ -25,6 +25,7 @@ import {
 import { materializeWithMedia } from './media-material.ts'
 import { retainedPreparation } from './runs.ts'
 import { commandScope, warningIssues } from './selection.ts'
+import { requireMatchValidations, type MatchGateDeps } from './match-gate.ts'
 
 /**
  * Removed evidence can't be approved. Checked before the plan is materialized again, which would
@@ -58,6 +59,7 @@ export async function approvePreparation(
   config: ManualConfig,
   key: string,
   input: ApprovalInput,
+  match: MatchGateDeps = {},
 ) {
   const payload = { ...input, selected_lot_ids: [...input.selected_lot_ids].sort() }
   return transaction(pool, (client) =>
@@ -114,6 +116,14 @@ export async function approvePreparation(
             preparation_id: preview.id,
           }
         }
+        // A `/7` batch's lots need this preparation's successful pass 3, still current.
+        await requireMatchValidations(
+          client,
+          match,
+          preview.batch_id,
+          preparation.row.prepare_command_id,
+          preview.selected_lot_ids,
+        )
         await requirePresentPreparationEvidence(client, preview.batch_id, preparation.plan)
         const material = await materializeWithMedia(
           client,
@@ -126,7 +136,13 @@ export async function approvePreparation(
         const problems = [
           ...material.issues,
           ...warningIssues(material),
-          ...(await historyIssues(client, capture.source, material, capture.guard.activeRunId)),
+          ...(await historyIssues(
+            client,
+            config,
+            capture.source,
+            material,
+            capture.guard.activeRunId,
+          )),
         ]
         if (problems.length) {
           fail(problems[0].code, 409)

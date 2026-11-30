@@ -46,6 +46,8 @@ import { registerManual } from '#/review/routes.ts'
 import { captureRead } from '#/capture/read.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
+import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
+import { matchCaptureHooks } from '#/processing/match/commands.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
@@ -58,9 +60,20 @@ export async function manualFixture(
     stage?: boolean
     /** Also serves synthetic Processing on the same disposable database, for connected journeys. */
     processing?: boolean
+    /**
+     * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
+     * the test-only switch on, Capture's Match hooks, and Match's reads over the fake for both
+     * the sweep and preparation's validation. Implies `processing`.
+     */
+    match?: boolean
+    /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
+    wrapMatchReader?: (reader: MatchReader) => MatchReader
     retainedRoot?: string
   } = {},
 ) {
+  if (options.match) {
+    options = { ...options, processing: true }
+  }
   // Record creation is a separate `/2` deployment; it includes every `/1` effect, and `/3` both.
   const effectsCapability = options.stage
     ? STAGE_EFFECTS_CAPABILITY
@@ -193,29 +206,53 @@ export async function manualFixture(
     readOrigin: fake.origin,
     ...(options.media ? { mediaEnabled: true } : {}),
     ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
+    ...(options.match
+      ? { profileId: 'synthetic-session/1' as const, stageInputs: 'local' as 'local' | undefined }
+      : {}),
   }
   const transport = inventoryTransport({ ...profile, kind: 'protected-read-only' })
   const read = captureRead((operation) =>
     transport.read({ targetId: identity.target, contextId: identity.context }, operation),
   )
+  const targetBinding = { targetId: identity.target, contextId: identity.context }
+  const matchReads = matchReader({
+    matchList: (operation, timeoutMs) => transport.matchList(targetBinding, operation, timeoutMs),
+    read: (operation) => transport.read(targetBinding, operation),
+    targetContextId: identity.context,
+  })
   let app: ReturnType<typeof createServer> | undefined
   let token = ''
   async function start() {
     app = createServer(config, { mediaEnabled: Boolean(store) })
     registerLive(app, api.pool, config)
-    registerCapture(app, api.pool, config, read)
-    registerManual(app, api.pool, config, read, {
-      metadata: (pk) =>
-        transport.readPartAttachmentMetadata(
-          { targetId: identity.target, contextId: identity.context },
-          pk,
-        ),
-      file: (input) =>
-        transport.readPartAttachmentFile(
-          { targetId: identity.target, contextId: identity.context },
-          input,
-        ),
-    })
+    registerCapture(
+      app,
+      api.pool,
+      config,
+      read,
+      undefined,
+      options.match ? matchCaptureHooks(config as never) : undefined,
+    )
+    registerManual(
+      app,
+      api.pool,
+      config,
+      read,
+      {
+        metadata: (pk) =>
+          transport.readPartAttachmentMetadata(
+            { targetId: identity.target, contextId: identity.context },
+            pk,
+          ),
+        file: (input) =>
+          transport.readPartAttachmentFile(
+            { targetId: identity.target, contextId: identity.context },
+            input,
+          ),
+      },
+      options.match ? (config as never) : undefined,
+      options.match ? (options.wrapMatchReader ?? ((value) => value))(matchReads) : undefined,
+    )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)
     }
@@ -280,6 +317,8 @@ export async function manualFixture(
     runnerConfig,
     runnerConfigPath,
     processingRunner,
+    /** Match's reads over the fake, as the API's sweep uses them. */
+    matchReader: matchReads,
     http,
     start,
     stop,

@@ -17,6 +17,7 @@ import { stockSourceHistory } from '#/execution/source.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
 import { deploymentBinding, currentReviews, type ManualConfig } from './authority.ts'
 import { issue } from './model.ts'
+import { redactRuns } from './run-access.ts'
 import { materializeWithMedia } from './media-material.ts'
 import { manualRunSnapshot, retainedPreparation } from './runs.ts'
 import { preparationTree, type UntickedLot } from './preparation-tree.ts'
@@ -24,6 +25,7 @@ import { operatorReview } from '#/operator-review/projection.ts'
 import { captureObservations } from '#/capture/schema.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { approvePreparation } from './approve-preparation.ts'
+import type { MatchGateDeps } from './match-gate.ts'
 import { markReviewed } from './mark-reviewed.ts'
 import { prepareSelection } from './prepare-selection.ts'
 import { warningIssues } from './selection.ts'
@@ -49,6 +51,7 @@ export function manualRepository(
   config: ManualConfig,
   read?: CaptureRead,
   attachmentRead?: ManualAttachmentRead,
+  match: MatchGateDeps = {},
 ) {
   return {
     async activity() {
@@ -131,9 +134,9 @@ export function manualRepository(
     review: (batchId: string, key: string, input: Parameters<typeof markReviewed>[4]) =>
       markReviewed(pool, config, batchId, key, input),
     prepare: (batchId: string, key: string, input: Parameters<typeof prepareSelection>[5]) =>
-      prepareSelection(pool, config, read, batchId, key, input, attachmentRead),
+      prepareSelection(pool, config, read, batchId, key, input, attachmentRead, match),
     approve: (key: string, input: Parameters<typeof approvePreparation>[3]) =>
-      approvePreparation(pool, config, key, input),
+      approvePreparation(pool, config, key, input, match),
     command: (
       runId: string,
       key: string,
@@ -218,7 +221,8 @@ export function manualRepository(
           lots.push({
             lot_id: lot.id,
             reviewed: reviews.length === material.subjects.length && !material.issues.length,
-            issues,
+            // An earlier run is named only when the operator may read it; the issue still blocks.
+            issues: await redactRuns(client, config, issues),
           })
         }
         const runsResult = await executeDatabaseQuery(
