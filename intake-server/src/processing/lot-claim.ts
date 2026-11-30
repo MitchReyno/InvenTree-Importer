@@ -37,6 +37,8 @@ const GROUPS_PER_PAIR = 10
 
 interface Candidate {
   jobId: string
+  /** The queue entry the claim saw, so a failure never ends a newer one. */
+  unclaimedSince: string
   lotId: string
   pins: string[]
   match: SealedMatchDto
@@ -82,7 +84,7 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
       ).catch(async (error: unknown) => {
         // A lot whose own input can't be sealed fails alone, and the next round claims the rest.
         if (error instanceof UnsealableLot) {
-          await failUnsealable(writerPool, error.jobId)
+          await failUnsealable(writerPool, error)
           return true
         }
         process.stderr.write(`${JSON.stringify({ event: 'lot_claim_retrying' })}\n`)
@@ -123,8 +125,8 @@ async function claimGroup(
   if (capture.snapshot.archived) {
     return false
   }
-  const jobs = await client.query<{ id: string; subject_id: string }>(
-    `SELECT id, subject_id FROM public.processing_job
+  const jobs = await client.query<{ id: string; subject_id: string; unclaimed_since: string }>(
+    `SELECT id, subject_id, unclaimed_since::text AS unclaimed_since FROM public.processing_job
      WHERE batch_id=$1 AND stage=$2 AND state='unclaimed'
      ORDER BY unclaimed_since, id`,
     [batchId, stage],
@@ -198,7 +200,7 @@ async function claimGroup(
   )
   const members: GroupMemberInput[] = []
   for (const candidate of chosen) {
-    const prepared = await sealLot(candidate.jobId, () =>
+    const prepared = await sealLot(candidate.jobId, candidate.unclaimedSince, () =>
       prepareSessionAttempt(
         client,
         config,
@@ -244,14 +246,15 @@ async function claimGroup(
 /**
  * Whether Match lets the lot's stage start now, and with what: its outcome and mode, the identity
  * it is pinned to and the lot's media. A lot Match holds, whose identity isn't current or whose
- * media isn't ready or is over the limits stays unclaimed.
+ * media isn't ready stays unclaimed; one whose own media is over the limits fails, and one whose
+ * stage the outcome skips ends.
  */
 async function claimable(
   client: PoolClient,
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
   stage: LotGroupStage,
-  job: { id: string; subject_id: string },
+  job: { id: string; subject_id: string; unclaimed_since: string },
 ): Promise<Candidate | undefined> {
   const row = await lockMatch(client, job.subject_id)
   if (!row) {
@@ -311,6 +314,7 @@ async function claimable(
   )
   return {
     jobId: job.id,
+    unclaimedSince: job.unclaimed_since,
     lotId: job.subject_id,
     pins,
     match,
@@ -391,28 +395,36 @@ async function claimOneLot(
 
 /** A lot whose own input is over the retained-input limits, which no group can carry. */
 class UnsealableLot extends Error {
-  constructor(readonly jobId: string) {
+  constructor(
+    readonly jobId: string,
+    readonly unclaimedSince: string,
+  ) {
     super('lot_input_unsealable')
   }
 }
 
 /** Seals one lot's input; a lot over the input limits fails the claim as `UnsealableLot`. */
-async function sealLot<T>(jobId: string, seal: () => Promise<T>): Promise<T> {
+async function sealLot<T>(
+  jobId: string,
+  unclaimedSince: string,
+  seal: () => Promise<T>,
+): Promise<T> {
   try {
     return await seal()
   } catch (error) {
     if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
-      throw new UnsealableLot(jobId)
+      throw new UnsealableLot(jobId, unclaimedSince)
     }
     throw error
   }
 }
 
 /** Fails an unclaimed lot whose input can't be sealed, in its own transaction. */
-async function failUnsealable(writerPool: Pool, jobId: string) {
+async function failUnsealable(writerPool: Pool, lot: UnsealableLot) {
+  // Only the queue entry the claim saw: a Start since then queued a new one, claimed afresh.
   await writerPool.query(
     `UPDATE public.processing_job SET state='failed', unclaimed_since=NULL, revision=revision+1
-     WHERE id=$1 AND state='unclaimed'`,
-    [jobId],
+     WHERE id=$1 AND state='unclaimed' AND unclaimed_since=$2::timestamptz`,
+    [lot.jobId, lot.unclaimedSince],
   )
 }

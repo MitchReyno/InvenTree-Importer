@@ -59,7 +59,11 @@ async function stageJob(client: PoolClient, batchId: string, lotId: string, stag
     manifest_digest: Buffer
     turn_count: string | null
   }>(
-    `SELECT j.id AS job_id, a.id AS attempt_id, a.state AS attempt_state, i.manifest_bytes, i.manifest_digest,
+    // A lot that left its group has no live work there: an attempt holds it only while its
+    // membership is active, so a lot that left is queued afresh rather than sent a mode.
+    `SELECT j.id AS job_id, a.id AS attempt_id,
+       CASE WHEN m.state='active' THEN a.state ELSE 'superseded' END AS attempt_state,
+       i.manifest_bytes, i.manifest_digest,
        s.turn_count::text AS turn_count
      FROM public.processing_job j
      JOIN public.processing_attempt a ON a.id=j.current_attempt_id

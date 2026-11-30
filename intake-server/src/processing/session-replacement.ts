@@ -1,3 +1,4 @@
+import { configuredInputVersion, stagePacks } from './stage-policy.ts'
 import { randomUUID } from 'node:crypto'
 import { groupHolding } from './lot-groups.ts'
 import type { MatchStage } from './match-outcome.ts'
@@ -156,6 +157,13 @@ export async function replaceSession(
         }
         // A `/7` lot moves to a new session: it waits unclaimed for the next group, sealed then.
         if (lotStage && inputVersion === 'bench-intake-input/7') {
+          // Only a configuration that seals `/7` claims lot groups; any other would never take it.
+          if (
+            configuredInputVersion(config) !== 'bench-intake-input/7' ||
+            !(stagePacks as Record<string, unknown>)[profileId]
+          ) {
+            fail('unsupported_processing_profile', 422)
+          }
           await supersedeJobAttempts(client, jobId)
           await client.query(
             `UPDATE processing_job SET current_attempt_id=NULL,state='unclaimed',unclaimed_since=now(),
