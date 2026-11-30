@@ -63,16 +63,15 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
     return 0
   }
   await settleFailedGroups(writerPool, config)
-  // Every pair the actor has waiting, bounded well above a real queue, so pairs Match holds can't
-  // keep a ready pair behind them out of the pass.
+  // Every pair the actor has waiting, so pairs Match holds never keep a ready pair out of a pass.
   const pairs = await writerPool.query<{ batch_id: string; stage: LotGroupStage }>(
     `SELECT j.batch_id, j.stage FROM public.processing_job j
      JOIN public.capture_batch b ON b.id=j.batch_id
      WHERE j.state='unclaimed' AND j.stage IN ('research','images') AND NOT b.archived
        AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
        AND NOT EXISTS (SELECT 1 FROM public.agent_batch_pause p WHERE p.batch_id=j.batch_id)
-     GROUP BY j.batch_id, j.stage ORDER BY min(j.unclaimed_since), j.batch_id, j.stage LIMIT $4`,
-    [config.actorId, config.targetId, config.targetContextId, PAIRS_PER_PASS],
+     GROUP BY j.batch_id, j.stage ORDER BY min(j.unclaimed_since), j.batch_id, j.stage`,
+    [config.actorId, config.targetId, config.targetContextId],
   )
   let created = 0
   for (const pair of pairs.rows) {
@@ -270,6 +269,16 @@ async function claimable(
       job.subject_id,
     )
   } catch (error) {
+    // A lot whose own media is over one input's limits can never be claimed: it fails, as a
+    // one-lot session over them always has, and Start fresh retries it once it fits.
+    if (error instanceof MediaInputUnavailableError && error.reason !== 'not_ready') {
+      await client.query(
+        `UPDATE public.processing_job SET state='failed', unclaimed_since=NULL, revision=revision+1
+         WHERE id=$1 AND state='unclaimed'`,
+        [job.id],
+      )
+      return undefined
+    }
     if (error instanceof MediaInputUnavailableError || error instanceof ProcessingError) {
       return undefined
     }

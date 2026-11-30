@@ -45,6 +45,7 @@ import { canCancelProcessingAttempt } from './state.ts'
 import {
   processingJobs,
   processingAttempts,
+  processingAttemptLots,
   processingInputs,
   processingProposals,
   processingQuestions,
@@ -81,7 +82,8 @@ async function proposalsForJob(
     queryDatabase(client)
       .select({
         ...getTableColumns(processingProposals),
-        jobId: processingAttempts.jobId,
+        // The lot's own job and sealed input: a lot group's envelopes name the lot's.
+        jobId: processingAttemptLots.jobId,
         commandId: processingAttempts.commandId,
         manifestDigest: processingInputs.manifestDigest,
         envelopeBytes: processingMessages.envelopeBytes,
@@ -90,7 +92,14 @@ async function proposalsForJob(
       })
       .from(processingProposals)
       .innerJoin(processingAttempts, eq(processingAttempts.id, processingProposals.attemptId))
-      .innerJoin(processingInputs, eq(processingInputs.id, processingAttempts.inputId))
+      .innerJoin(
+        processingAttemptLots,
+        and(
+          eq(processingAttemptLots.attemptId, processingAttempts.id),
+          eq(processingAttemptLots.jobId, job.id),
+        ),
+      )
+      .innerJoin(processingInputs, eq(processingInputs.id, processingAttemptLots.inputId))
       .innerJoin(processingMessages, eq(processingMessages.id, processingProposals.messageId))
       // A lot group's attempt publishes for several lots; each job lists its own lot's.
       .where(

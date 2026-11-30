@@ -1,3 +1,4 @@
+import { receiptAttempts } from '../support/stage-sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -548,7 +549,7 @@ async function requeueResearch(fixture: Fixture, batchId: string, lotId: string)
     stages: ['research'],
   })
   assert.equal(started.status, 202, JSON.stringify(started.value))
-  return (started.value as { attempt_ids: string[] }).attempt_ids[0]
+  return (await receiptAttempts(fixture, started.value))[0]
 }
 
 /** Every page of a `/7` lead's current brief, through read_batch. */
@@ -864,7 +865,7 @@ test('replacement follows the lead’s sealed version, not the configuration', a
     expected_revision: job.rows[0].revision,
     attempt_id: row.attempt_id,
   })
-  const replaced = await sealedInput(fixture, (receipt as { attempt_ids: string[] }).attempt_ids[0])
+  const replaced = await sealedInput(fixture, (await receiptAttempts(fixture, receipt))[0])
   assert.equal(replaced.manifest.schema_version, 'bench-intake-input/6')
 })
 
@@ -943,7 +944,7 @@ test('Start before a lead follows the configuration on both synthetic routes', a
         stages: ['research', 'images'],
       })
       assert.equal(research.status, 202, JSON.stringify(research.value))
-      const ids = (research.value as { attempt_ids: string[] }).attempt_ids
+      const ids = await receiptAttempts(fixture, research.value)
       assert.deepEqual(await stageInputsOf(fixture, ids), [
         ['images', 'bench-intake-input/6'],
         ['research', 'bench-intake-input/6'],
@@ -1597,7 +1598,8 @@ test('a replacement seals its brief with the questions it supersedes as supersed
       expected_revision: job.rows[0].revision,
       attempt_id: row.attempt_id,
     },
-  )) as { attempt_ids: string[] }
+  )) as { attempt_ids: string[]; job_ids: string[] }
+  receipt.attempt_ids = await receiptAttempts(fixture, receipt)
   const replaced = stageInput((await sealedInput(fixture, receipt.attempt_ids[0])).manifest)
   const [question] = ofKind(
     replaced.brief.pages.flatMap((page) => page.entries ?? []),
@@ -1755,7 +1757,8 @@ test('ungrouping withdraws a group’s unread instruction from /7 sessions and r
       expected_revision: job.rows[0].revision,
       attempt_id: row.attempt_id,
     },
-  )) as { attempt_ids: string[] }
+  )) as { attempt_ids: string[]; job_ids: string[] }
+  receipt.attempt_ids = await receiptAttempts(fixture, receipt)
   const copies = await fixture.db.pool.query<{ text: string }>(
     `SELECT payload->>'text' AS text FROM agent_session_inbox
      WHERE session_lineage_id=$1 AND kind='instruction' AND idempotency_key LIKE $2`,
@@ -2099,7 +2102,8 @@ test('a sealed brief keeps a group’s instruction after the ungroup; its curren
       expected_revision: job.rows[0].revision,
       attempt_id: row.attempt_id,
     },
-  )) as { attempt_ids: string[] }
+  )) as { attempt_ids: string[]; job_ids: string[] }
+  receipt.attempt_ids = await receiptAttempts(fixture, receipt)
   const sealed = (await sealedInput(fixture, receipt.attempt_ids[0])).manifest
   const texts = (entries: readonly BriefEntryDto[]) =>
     ofKind(entries, 'instruction')

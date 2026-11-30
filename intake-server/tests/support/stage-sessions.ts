@@ -1,3 +1,4 @@
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { SealedMatchDto, SessionToolResultDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
@@ -116,4 +117,25 @@ export async function requeueLot(
     )
     return queued.attemptId!
   })
+}
+
+/**
+ * The attempts a Start or Start fresh receipt led to: those it names, or, for `/7` lots that waited
+ * unclaimed (a `/2` receipt names none), the attempts the session worker's claim gave their jobs.
+ */
+export async function receiptAttempts(fixture: Fixture, receipt: unknown): Promise<string[]> {
+  const { job_ids: jobIds, attempt_ids: attemptIds } = receipt as {
+    job_ids: string[]
+    attempt_ids: string[]
+  }
+  if (attemptIds.length) {
+    return attemptIds
+  }
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+  const rows = await fixture.db.pool.query<{ id: string; attempt: string }>(
+    'SELECT id, current_attempt_id AS attempt FROM processing_job WHERE id = ANY($1::uuid[])',
+    [jobIds],
+  )
+  const byJob = new Map(rows.rows.map((row) => [row.id, row.attempt]))
+  return jobIds.map((jobId) => byJob.get(jobId)!)
 }

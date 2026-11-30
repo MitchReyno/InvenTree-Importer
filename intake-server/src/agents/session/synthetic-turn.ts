@@ -437,10 +437,20 @@ async function syntheticGroupTurn(
     items.push(...(again.items ?? []))
     token = again.read_token
   }
+  const failures: unknown[] = []
   for (const lot of lots) {
     // A lot relies only on its own items; the group's (a lot leaving, a hold) are no lot's.
     const own = items.filter((item) => item.lot_id === lot.lotId)
-    await lotWork(turn, lot.manifest, own, call, modes.get(lot.lotId))
+    // A lot Match holds refuses its publication; the session goes on with its other lots.
+    try {
+      await lotWork(turn, lot.manifest, own, call, modes.get(lot.lotId))
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+  // Every lot failing fails the turn; one lot held leaves the others' work standing.
+  if (failures.length === lots.length && failures.length) {
+    throw failures[0]
   }
   for (const item of items.filter((entry) => entry.kind === 'chat')) {
     await call('reply', { inbox_item_id: item.id, text: 'Synthetic reply: noted.' })

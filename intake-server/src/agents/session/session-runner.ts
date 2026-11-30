@@ -5,7 +5,12 @@ import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing
 import { matchGate } from '#/processing/match/gate.ts'
 import { continuationOwed, markModesContinued, owedModes } from '#/processing/match/modes.ts'
 import { supersedeJobAttempts } from '#/processing/jobs.ts'
-import { lotGroupOf, lotGroupOfLineage, sessionLineageFor } from '#/processing/lot-groups.ts'
+import {
+  lotGroupOf,
+  lotGroupOfLineage,
+  sessionLineageFor,
+  type LotGroup,
+} from '#/processing/lot-groups.ts'
 import {
   claimGroupLots,
   deliveryLineages,
@@ -812,6 +817,21 @@ async function stateBeforeWake(
   return (await openQuestionsOf(client, attemptId, jobId)) ? 'waiting_input' : 'finished'
 }
 
+/**
+ * Whether the session is owed a turn in a mode it acknowledged. A lot group is owed one only for a
+ * lot it can work on now: a held lot's debt waits for its hold to end, so it never spins the group.
+ */
+async function turnOwed(client: PoolClient, attemptId: string, group: LotGroup | undefined) {
+  if (!group) {
+    return continuationOwed(client, attemptId)
+  }
+  const runnable = new Set(await deliveryLineages(client, group, true))
+  const lots = (await memberWork(client, attemptId))
+    .filter((lot) => runnable.has(lot.jobId))
+    .map((lot) => lot.lotId)
+  return (await owedModes(client, attemptId, lots)).length > 0
+}
+
 /** Open questions of the session: its job's, or for a lot group any of its active lots'. */
 async function openQuestionsOf(client: PoolClient, attemptId: string, jobId: string) {
   if (await lotGroupOf(client, attemptId)) {
@@ -1513,7 +1533,7 @@ export async function runSessionTurn(
           next = 'queued'
         } else if (await openQuestionsOf(client, attemptId, current.jobId)) {
           next = 'waiting_input'
-        } else if (live && (await continuationOwed(client, attemptId))) {
+        } else if (live && (await turnOwed(client, attemptId, current.group))) {
           // A mode this turn acknowledged unlocks work the session hasn't done: it continues
           // once, in the new mode, with no further message.
           next = 'queued'

@@ -1,3 +1,4 @@
+import { receiptAttempts } from '../support/stage-sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -2005,7 +2006,8 @@ test('a count-only correction stales what relied on the observation; Start fresh
       expected_revision: job.rows[0].revision,
       attempt_id: gapsAttempt,
     },
-  )) as { attempt_ids: string[] }
+  )) as { attempt_ids: string[]; job_ids: string[] }
+  receipt.attempt_ids = await receiptAttempts(fixture, receipt)
   // Start fresh keeps the sealed mode, with the lot's identity revision the restart starts from.
   assert.deepEqual((await inputOf(fixture, receipt.attempt_ids[0])).manifest.match, {
     ...gapsMatch,

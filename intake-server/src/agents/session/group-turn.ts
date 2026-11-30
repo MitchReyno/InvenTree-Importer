@@ -201,6 +201,12 @@ export async function settleFailedGroup(
          AND convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id'=$2::text
          AND convert_from(p.value_bytes,'UTF8')::jsonb->>'schema_version' = ANY($3::text[])
          AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
+         -- Published under the lot's Match outcome and identity now: one from an earlier outcome
+         -- doesn't finish the lot.
+         AND EXISTS (SELECT 1 FROM public.processing_proposal_match pm
+                     JOIN public.processing_match m ON m.lot_id=pm.lot_id
+                     WHERE pm.proposal_id=p.id AND pm.outcome_revision=m.outcome_revision
+                       AND pm.identity_revision=m.identity_revision)
        LIMIT 1`,
       [group.attemptId, member.lotId, ['research/1', 'images/1']],
     )
