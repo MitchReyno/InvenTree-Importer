@@ -6,7 +6,8 @@ import { registerRecords } from '#/records/routes.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.ts'
-import { grantProcessing } from '#/processing/grants.ts'
+import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
+import { registerAgents } from '#/agents/routes.ts'
 import { lockCaptureForEdit } from '#/capture/repository.ts'
 import {
   EFFECTS_BUILD,
@@ -66,11 +67,19 @@ export async function manualFixture(
      * the sweep and preparation's validation. Implies `processing`.
      */
     match?: boolean
+    /**
+     * Also gives the Examine lead and lot sessions their roles and agent settings, so a test can
+     * form agent-made lots with `formedBatch` on this fixture. Implies `match`.
+     */
+    sessions?: boolean
     /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
     wrapMatchReader?: (reader: MatchReader) => MatchReader
     retainedRoot?: string
   } = {},
 ) {
+  if (options.sessions) {
+    options = { ...options, match: true }
+  }
   if (options.match) {
     options = { ...options, processing: true }
   }
@@ -137,7 +146,9 @@ export async function manualFixture(
       capability,
     }),
   )
-  async function role(purpose: 'api' | 'runner' | 'apply' | 'scheduler' | 'processing') {
+  async function role(
+    purpose: 'api' | 'runner' | 'apply' | 'scheduler' | 'processing' | 'agent_writer',
+  ) {
     const name = `intake_${randomUUID().replaceAll('-', '')}`
     const password = randomUUID()
     roles.push(name)
@@ -157,6 +168,8 @@ export async function manualFixture(
     }
     if (purpose === 'processing') {
       await grantProcessing(db.pool, name, 'runner')
+    } else if (purpose === 'agent_writer') {
+      await grantAgentWriter(db.pool, name)
     } else if (purpose === 'scheduler') {
       await db.pool.query(`GRANT CREATE ON DATABASE ${db.name} TO ${name}`)
     } else {
@@ -174,6 +187,7 @@ export async function manualFixture(
   const apply = await role('apply')
   const scheduler = await role('scheduler')
   const processingRunner = options.processing ? await role('processing') : undefined
+  const writer = options.sessions ? await role('agent_writer') : undefined
   const profile: TargetProfile = {
     kind: 'owned-disposable' as const,
     targetId: identity.target,
@@ -271,6 +285,9 @@ export async function manualFixture(
       }),
       fence: () => requireCurrentTargetContext(api.pool, config),
     })
+    if (options.sessions) {
+      registerAgents(app, api.pool, config as never)
+    }
     if (options.processing) {
       registerProcessing(app, api.pool, config as never, lockCaptureForEdit)
       registerAttention(
@@ -317,6 +334,8 @@ export async function manualFixture(
     runnerConfig,
     runnerConfigPath,
     processingRunner,
+    /** The lead session's `agent_writer` role, with `sessions`. */
+    writer,
     /** Match's reads over the fake, as the API's sweep uses them. */
     matchReader: matchReads,
     http,

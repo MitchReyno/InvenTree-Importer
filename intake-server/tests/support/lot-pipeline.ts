@@ -127,6 +127,8 @@ export async function formedBatch(
     note = '16 MHz crystal; LED 0603 red ×500',
     profileId = 'synthetic-session/1',
     beforeExamine,
+    fixture: given,
+    store: givenStore,
   }: {
     stageInputs?: boolean
     images?: boolean
@@ -141,19 +143,25 @@ export async function formedBatch(
     profileId?: 'synthetic-session/1' | 'shared-vm-agent/4'
     /** Runs after the batch is created and before its lead seals, such as to observe records. */
     beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
+    /** A fixture to form the batch on instead of a new Processing one; it is disposed after. */
+    fixture?: Fixture
+    /** The blob store the photo's bytes go to, instead of a new one under `images`. */
+    store?: BlobStore
   } = {},
 ) {
-  const fixture = await processingFixture({ profileId })
+  const fixture = given ?? (await processingFixture({ profileId }))
   if (stageInputs) {
     fixture.config.stageInputs = 'local'
   }
   const stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
-  const store = images
-    ? await BlobStore.initialize(
-        join(stateRoot, 'blobs'),
-        await readMediaStoreIdentity(fixture.db.pool),
-      )
-    : undefined
+  const store = givenStore
+    ? givenStore
+    : images
+      ? await BlobStore.initialize(
+          join(stateRoot, 'blobs'),
+          await readMediaStoreIdentity(fixture.db.pool),
+        )
+      : undefined
   const serverOptions = {
     pool: fixture.runner.pool,
     writerPool: fixture.writer.pool,

@@ -246,7 +246,8 @@ export interface ValidationSearch {
 }
 
 /**
- * Reruns Match's search for one lot with its final identifiers, outside any transaction, then
+ * Reruns Match's search for one lot with its final identifiers, outside any transaction, keeping
+ * every Part and stock item it finds rather than the five a question shows, then
  * looks up its import reference in the retained contribution history, the local check closest to
  * publication. Every remote read goes through `reader`, including the stock read that reports a
  * readable hit's stock status.
@@ -262,7 +263,7 @@ export async function validationSearch(
   let candidates: ValidationSearch['candidates'] = 'not_searched'
   if (strong) {
     candidates = reader
-      ? await remoteCandidates(pool, config, reader, standing.request, deadline)
+      ? await remoteCandidates(pool, config, reader, standing.request, deadline, 'validation')
       : 'unavailable'
   }
   const approvals = await transaction(pool, (client) =>

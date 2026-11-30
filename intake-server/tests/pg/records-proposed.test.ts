@@ -6,6 +6,7 @@ import type {
   BatchRecordsDto,
   CaptureObservationDto,
   CaptureSnapshotDto,
+  ManualPreviewDto,
 } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
@@ -16,14 +17,7 @@ import { lockCaptureForEdit } from '#/capture/repository.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
 import { manualFixture } from '../support/manual.ts'
-import { transaction } from '#/db/database.ts'
-import type { ManualMaterial } from '#/review/model.ts'
-import {
-  matchStandings,
-  publishValidations,
-  requireMatchValidations,
-  runValidations,
-} from '#/review/match-gate.ts'
+import { confirmImages, crops } from '../support/stage-images.ts'
 
 /** A reel whose note names its MPN and maker, which Research's amendment merges. */
 const REEL = 'Reel TK-1N4148 MPN=1N4148W-7-F MAKER=Diodes_Inc. ALIAS=TK-1N4148'
@@ -112,16 +106,36 @@ async function observeCompany(fixture: Fixture, batchId: string) {
   return { category: ref(category, 'category', '81'), company: ref(company, 'company', '61') }
 }
 
-test('confirming a different MPN on a shared Part corrects each lot’s identity and searches again', async (t) => {
-  const batch = await formedBatch(t, {
-    stageInputs: true,
-    identify: true,
-    note: `${REEL}; ${UNKNOWN}`,
-  })
-  const { fixture, batchId } = batch
-  const reader = await fakeReader(t, fixture, {
-    // InvenTree holds the confirmed part, so the new search finds it.
-    parts: [{ pk: 3104, name: '1N4148WS-7-F' }],
+/**
+ * A `/3` manual fixture, with media and Match, shaped as the lot pipeline's fixture so the Examine
+ * lead can form agent-made lots on it; Review, Prepare and Approve are its real routes.
+ */
+async function pipelineFixture(records: MatchFakeRecords) {
+  const manual = await manualFixture({ media: true, stage: true, sessions: true })
+  await manual.fake.seedMatch(records)
+  const fixture = {
+    db: manual.db,
+    identity: manual.identity,
+    api: manual.api,
+    runner: manual.processingRunner!,
+    writer: manual.writer!,
+    config: manual.config,
+    http: manual.http,
+    async seedCapture() {
+      const created = await manual.http('/batches', { title: 'Reels', note: 'Two reels.' })
+      assert.equal(created.status, 201, JSON.stringify(created.value))
+      return { batch: created.value as CaptureSnapshotDto }
+    },
+    dispose: () => manual.dispose(),
+  } as unknown as Fixture
+  return { manual, fixture }
+}
+
+test('confirming a different MPN on a shared Part corrects each lot’s identity, searches again, and its approval adds stock to the Part it found', async (t) => {
+  const { manual, fixture: pipeline } = await pipelineFixture({
+    // InvenTree holds the confirmed part, with no image, so the new search finds it.
+    categories: [{ pk: 90, name: 'Diodes' }],
+    parts: [{ pk: 3104, name: '1N4148WS-7-F', category: 90 }],
     manufacturerParts: [
       {
         pk: 5104,
@@ -133,6 +147,15 @@ test('confirming a different MPN on a shared Part corrects each lot’s identity
     ],
     stock: [{ pk: 7201, part: 3104, quantity: '20', location: 44 }],
   })
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    identify: true,
+    note: `${REEL}; ${UNKNOWN}`,
+    fixture: pipeline,
+    store: manual.store,
+  })
+  const { fixture, batchId } = batch
+  const reader = manual.matchReader
   const lots = (await snapshot(fixture, batchId)).lots.filter((item) => item.origin === 'agent')
   const reel = lots.find((lot) => lot.label.includes('tk-1n4148'))!
   const other = lots.find((lot) => lot.id !== reel.id)!
@@ -252,61 +275,71 @@ test('confirming a different MPN on a shared Part corrects each lot’s identity
     part_pk: '3104',
     name: '1N4148WS-7-F',
   })
-  // The lot is prepared again from the settled search: pass 3 passes for the confirmed MPN.
-  const deps = { processing: fixture.config, reader }
-  const material = { effects: [{ lot_id: reel.id, part_id: '3104' }] } as unknown as ManualMaterial
-  const gate = await transaction(fixture.db.pool, (client) =>
-    matchStandings(client, deps, batchId, material),
+  // The corrected lot is prepared again through the real routes, with the photos it needs.
+  const located = await fixture.http(`/batches/${batchId}/observations`, {
+    model: 'location',
+    pk: '44',
+  })
+  assert.equal(located.status, 201, JSON.stringify(located.value))
+  const observed = located.value as CaptureObservationDto
+  await edit(fixture, batchId, {
+    kind: 'lot',
+    id: reel.id,
+    quantity: { mode: 'set', value: '20' },
+    location: {
+      mode: 'set',
+      value: {
+        observation_id: observed.id,
+        target_context_id: observed.target_context_id,
+        model: 'location',
+        pk: '44',
+      },
+    },
+  })
+  const [partImage, stockImage] = await crops(manual, batchId, reel.id, 2)
+  await confirmImages(manual, batchId, reel.id, partImage, [stockImage])
+  const scope = {
+    expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+    selected_lot_ids: [reel.id],
+  }
+  const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
+  assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+  const prepared = await fixture.http(`/batches/${batchId}/preparations`, scope)
+  assert.equal(prepared.status, 200, JSON.stringify(prepared.value))
+  const result = prepared.value as { status: string; preparation: ManualPreviewDto }
+  assert.equal(result.status, 'prepared', JSON.stringify(result))
+  const preview = result.preparation
+  assert.deepEqual(
+    preview.effects.map((effect) => [effect.lot_id, effect.part_id]),
+    [[reel.id, '3104']],
   )
-  assert.deepEqual(gate.issues, [])
-  const commandId = await prepareCommand(fixture, batchId)
-  const validations = await runValidations(
-    fixture.db.pool,
-    deps,
-    { batchId, commandId },
-    gate.standings,
-    Date.now() + 30_000,
+  const approved = await fixture.http(`/preparations/${preview.id}/approvals`, {
+    preparation_id: preview.id,
+    expected_plan_sha256: preview.plan_sha256,
+    expected_review_fingerprint: preview.review_fingerprint,
+    selected_lot_ids: preview.selected_lot_ids,
+    expected_target_revision: preview.target_revision,
+  })
+  assert.equal(approved.status, 200, JSON.stringify(approved.value))
+  // The approved plan's stock goes to the Part the corrected MPN found, which gets its image.
+  const sealed = await fixture.db.pool.query<{ plan_bytes: Buffer }>(
+    `SELECT p.plan_bytes FROM manual_preparation p JOIN manual_approval a ON a.preparation_id=p.id
+     WHERE p.id=$1`,
+    [preview.id],
   )
-  assert.deepEqual(validations[0].findings, [])
-  const issues = await transaction(fixture.db.pool, (client) =>
-    publishValidations(client, fixture.config, { batchId, commandId }, validations),
+  const plan = JSON.parse(sealed.rows[0].plan_bytes.toString('utf8')) as {
+    operations: { contributionKey: string; part: string | null }[]
+    partImages: { part: string | null }[]
+  }
+  assert.deepEqual(
+    plan.operations.map((operation) => operation.part),
+    ['3104'],
   )
-  assert.deepEqual(issues, [])
-  await transaction(fixture.db.pool, (client) =>
-    requireMatchValidations(client, deps, batchId, commandId, [reel.id]),
+  assert.deepEqual(
+    plan.partImages.map((image) => image.part),
+    ['3104'],
   )
 })
-
-/**
- * A representative preparation command for the batch: only the rows the validation journal's
- * keys need, written with constraint triggers off.
- */
-async function prepareCommand(fixture: Fixture, batchId: string) {
-  const id = randomUUID()
-  const client = await fixture.db.pool.connect()
-  try {
-    await client.query('BEGIN')
-    await client.query('SET LOCAL session_replication_role = replica')
-    const bytes = "'\\x7b7d'"
-    await client.query(
-      `INSERT INTO manual_prepare_command(id,batch_id,actor_id,deployment_id,target_id,context_id,
-         dependency_bytes,dependency_digest,review_bytes,review_digest)
-       VALUES ($1,$2,$3,$4,$5,$6,${bytes},sha256(${bytes}),${bytes},sha256(${bytes}))`,
-      [
-        id,
-        batchId,
-        fixture.config.actorId,
-        randomUUID(),
-        fixture.config.targetId,
-        fixture.config.targetContextId,
-      ],
-    )
-    await client.query('COMMIT')
-  } finally {
-    client.release()
-  }
-  return id
-}
 
 test('confirming the merged identity’s own MPN records no correction', async (t) => {
   const batch = await formedBatch(t, { stageInputs: true, identify: true, note: REEL })
