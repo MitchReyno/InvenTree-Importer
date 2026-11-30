@@ -1,0 +1,481 @@
+import { canonical, strictJson } from '@invimport/contracts/json'
+import type { ApplyDependencies } from '#/execution/apply.ts'
+import { partImageMultipart } from '#/execution/company-wire.ts'
+import { responseObject, responsePk } from '#/execution/response.ts'
+import type { SupportedConflictReason } from '#/execution/schema.ts'
+import {
+  recordPartAttachmentAssessment,
+  verifyPartAttachment,
+} from '#/execution/attachments/part-attachment-apply.ts'
+import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
+import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
+import { LIST_MAX_PAGE_SIZE } from '#/inventory/transport.ts'
+import { confirmedPartPk } from './effects-body.ts'
+import {
+  recordSupportedAssessment,
+  recordSupportedConflict,
+  type SupportedJournalContext,
+  type SupportedRecovery,
+} from './effects-journal.ts'
+import type { EffectOperation, EffectsPlan } from './effects-plan.ts'
+import { performSupportedRequest } from './effects-request.ts'
+import { supportedStates, type SupportedState } from './effects-state.ts'
+import {
+  DATASHEET_COMMENT,
+  STAGE_EFFECT_KINDS,
+  gapsFillKey,
+  partImageKey,
+  type DatasheetFill,
+  type ParameterFill,
+  type PartImageBinding,
+  type StageEffectKind,
+} from './stage-effects-scope.ts'
+
+type Transport = ReturnType<typeof inventoryTransport>
+type StageStep = EffectOperation & { kind: StageEffectKind }
+type StageEffect =
+  | { kind: 'part_image'; binding: PartImageBinding }
+  | { kind: 'datasheet_fill'; fill: DatasheetFill }
+  | { kind: 'parameter_fill'; fill: ParameterFill }
+
+/** At most this many pages of a Part's attachments or parameters are re-read before a fill. */
+const PRECONDITION_MAX_PAGES = 10
+
+type Precondition =
+  | { state: 'empty' }
+  | { state: 'conflict'; reason: SupportedConflictReason; intentId: string }
+  | { state: 'unavailable' }
+
+export function isStageStep(step: { kind?: string }): step is StageStep {
+  return STAGE_EFFECT_KINDS.includes(step.kind as StageEffectKind)
+}
+
+function stageEffect(plan: EffectsPlan, step: StageStep): StageEffect {
+  if (step.kind === 'part_image') {
+    const binding = plan.partImages?.find((item) => partImageKey(item) === step.operationKey)
+    if (binding) {
+      return { kind: 'part_image', binding }
+    }
+  } else {
+    const fill = plan.gapsFills?.find((item) => gapsFillKey(item) === step.operationKey)
+    if (fill?.kind === 'datasheet' && step.kind === 'datasheet_fill') {
+      return { kind: 'datasheet_fill', fill }
+    }
+    if (fill?.kind === 'parameter' && step.kind === 'parameter_fill') {
+      return { kind: 'parameter_fill', fill }
+    }
+  }
+  throw new Error('stage_effect_binding_missing')
+}
+
+/** The Part the effect changes: an existing PK, or this run's confirmed create (else it waits). */
+async function targetPart(context: SupportedJournalContext, effect: StageEffect) {
+  if (effect.kind !== 'part_image') {
+    return effect.fill.part
+  }
+  if (effect.binding.part !== null) {
+    return effect.binding.part
+  }
+  return confirmedPartPk(context.pool, context.runId, context.plan, effect.binding.partSubjectId)
+}
+
+/**
+ * A Part image or gaps fill: re-read the field it expects to be empty, record a conflict when it
+ * is not, otherwise send the one write. InvenTree has no conditional update, so a competing write
+ * between that re-read and the write can still be overwritten; the window is stated in the
+ * `/3` capability manifest and accepted, not prevented.
+ */
+export async function applyStageEffect(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  transport: Transport,
+  step: StageStep,
+  recovery: SupportedRecovery | undefined,
+  current: SupportedState,
+  states: SupportedState[],
+): Promise<'continue' | 'stop'> {
+  const effect = stageEffect(context.plan, step)
+  const part = await targetPart(context, effect)
+  if (!part) {
+    return 'continue'
+  }
+  if (recovery?.kind === 'verify_effect') {
+    await verifyStageEffect(deps, context, transport, step, effect, part, recovery, current)
+    return 'continue'
+  }
+  if (current.conflict || current.certainty === 'confirmed') {
+    return 'continue'
+  }
+  if (current.certainty === 'unknown' || states.some((state) => state.certainty === 'unknown')) {
+    return 'stop'
+  }
+  const precondition = await rereadPrecondition(
+    deps,
+    context,
+    transport,
+    step,
+    effect,
+    part,
+    recovery,
+  )
+  if (precondition.state === 'unavailable') {
+    return 'stop'
+  }
+  if (precondition.state === 'conflict') {
+    await recordSupportedConflict(
+      context.pool,
+      context.runId,
+      step.operationKey,
+      precondition.intentId,
+      precondition.reason,
+    )
+    return 'continue'
+  }
+  await sendStageWrite(deps, context, transport, step, effect, part, recovery)
+  return 'continue'
+}
+
+async function rereadPrecondition(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  transport: Transport,
+  step: StageStep,
+  effect: StageEffect,
+  part: string,
+  recovery: SupportedRecovery | undefined,
+): Promise<Precondition> {
+  const read = (specification: unknown, send: () => Promise<Response>) =>
+    performSupportedRequest(deps, context, step, 'read', specification, send, recovery)
+
+  const destination = await read({ kind: 'get_part', pk: part }, () =>
+    transport.read(context.plan, { kind: 'get_part', pk: part }),
+  )
+  let row: Record<string, unknown>
+  try {
+    if (!destination || destination.status !== 200) {
+      return { state: 'unavailable' }
+    }
+    row = responseObject(destination.bytes)
+    if (responsePk(row.pk) !== part) {
+      return { state: 'unavailable' }
+    }
+  } catch {
+    return { state: 'unavailable' }
+  }
+  if (effect.kind === 'part_image') {
+    if (!Object.hasOwn(row, 'image')) {
+      return { state: 'unavailable' }
+    }
+    if (row.image === null || row.image === '') {
+      return { state: 'empty' }
+    }
+    return typeof row.image === 'string'
+      ? { state: 'conflict', reason: 'image_present', intentId: destination.intentId }
+      : { state: 'unavailable' }
+  }
+  const kind = effect.kind === 'datasheet_fill' ? 'list_part_attachments' : 'list_part_parameters'
+  let offset = 0
+  for (let page = 0; page < PRECONDITION_MAX_PAGES; page += 1) {
+    const operation: MatchListOperation = { kind, part, limit: LIST_MAX_PAGE_SIZE, offset }
+    // Journal bytes are canonical text, so the page bounds are retained as decimal strings.
+    const specification = { kind, part, limit: String(LIST_MAX_PAGE_SIZE), offset: String(offset) }
+    const listed = await read(specification, () => transport.matchList(context.plan, operation))
+    const rows = listedRows(listed)
+    if (!listed || !rows) {
+      return { state: 'unavailable' }
+    }
+    const finding =
+      effect.kind === 'datasheet_fill'
+        ? datasheetConflict(rows.results)
+        : parameterConflict(effect.fill, rows.results)
+    if (finding === 'expected_row_empty') {
+      return { state: 'empty' }
+    }
+    if (finding) {
+      return { state: 'conflict', reason: finding, intentId: listed.intentId }
+    }
+    offset += rows.results.length
+    if (offset >= rows.count || rows.results.length === 0) {
+      return effect.kind === 'parameter_fill' && effect.fill.expected.row !== null
+        ? { state: 'conflict', reason: 'parameter_missing', intentId: listed.intentId }
+        : { state: 'empty' }
+    }
+  }
+  return { state: 'unavailable' }
+}
+
+function listedRows(listed: { status: number; bytes: Buffer } | null) {
+  if (!listed || listed.status !== 200) {
+    return null
+  }
+  try {
+    const value: unknown = strictJson(
+      new TextDecoder('utf-8', { fatal: true }).decode(listed.bytes),
+    )
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return null
+    }
+    const envelope = value as Record<string, unknown>
+    if (
+      typeof envelope.count !== 'number' ||
+      !Number.isSafeInteger(envelope.count) ||
+      !Array.isArray(envelope.results) ||
+      envelope.results.some((item) => !item || typeof item !== 'object' || Array.isArray(item))
+    ) {
+      return null
+    }
+    return { count: envelope.count, results: envelope.results as Record<string, unknown>[] }
+  } catch {
+    return null
+  }
+}
+
+/** As the importer does, any attachment whose comment starts "Datasheet" counts as present. */
+function datasheetConflict(rows: Record<string, unknown>[]): SupportedConflictReason | null {
+  const present = rows.some(
+    (row) =>
+      typeof row.comment === 'string' &&
+      row.comment.trim().toLowerCase().startsWith(DATASHEET_COMMENT.toLowerCase()),
+  )
+  return present ? 'datasheet_present' : null
+}
+
+function samePk(value: unknown, expected: string) {
+  try {
+    return responsePk(value) === expected
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A create expects no row for the template on any page; an update expects its row, still for the
+ * template, with an empty value. A missing expected row is reported once every page has been read.
+ */
+function parameterConflict(
+  fill: ParameterFill,
+  rows: Record<string, unknown>[],
+): SupportedConflictReason | 'expected_row_empty' | null {
+  const expected = fill.expected
+  if (expected.row === null) {
+    return rows.some((row) => samePk(row.template, fill.template)) ? 'parameter_present' : null
+  }
+  const row = rows.find((item) => samePk(item.pk, expected.row as string))
+  if (!row) {
+    return null
+  }
+  if (!samePk(row.template, fill.template)) {
+    return 'parameter_missing'
+  }
+  return typeof row.data === 'string' && row.data.trim() === ''
+    ? 'expected_row_empty'
+    : 'parameter_filled'
+}
+
+async function sendStageWrite(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  transport: Transport,
+  step: StageStep,
+  effect: StageEffect,
+  part: string,
+  recovery: SupportedRecovery | undefined,
+) {
+  if (effect.kind === 'parameter_fill') {
+    const fill = effect.fill
+    if (fill.expected.row === null) {
+      const body = {
+        template: fill.template,
+        data: fill.value,
+        model_type: 'part.part',
+        model_id: part,
+      }
+      await performSupportedRequest(
+        deps,
+        context,
+        step,
+        'create',
+        { kind: step.kind, body },
+        () => transport.sendParameterFill(context.plan, { mode: 'create' }, canonical(body)),
+        recovery,
+      )
+      return
+    }
+    const row = fill.expected.row
+    const sent = { data: fill.value }
+    await performSupportedRequest(
+      deps,
+      context,
+      step,
+      'create',
+      { kind: step.kind, updatedPk: row, sent, body: { pk: row, data: fill.value } },
+      () => transport.sendParameterFill(context.plan, { mode: 'update', pk: row }, canonical(sent)),
+      recovery,
+    )
+    return
+  }
+  if (!deps.mediaStore) {
+    throw new Error('media_storage_unavailable')
+  }
+  if (effect.kind === 'part_image') {
+    const version = effect.binding.version
+    const multipart = partImageMultipart(
+      step.operationKey,
+      version,
+      await deps.mediaStore.read(version.blobDigest),
+    )
+    await performSupportedRequest(
+      deps,
+      context,
+      step,
+      'create',
+      {
+        kind: step.kind,
+        updatedPk: part,
+        versionId: version.versionId,
+        blobDigest: version.blobDigest,
+        multipartDigest: multipart.digest,
+        contentType: multipart.contentType,
+        body: { pk: part, image: true },
+      },
+      () => transport.sendPartImage(context.plan, part, multipart.body, multipart.contentType),
+      recovery,
+    )
+    return
+  }
+  const fill = effect.fill
+  const multipart = partAttachmentMultipart(
+    {
+      artifactKey: fill.artifactKey,
+      partPk: part,
+      version: fill.version,
+      comment: DATASHEET_COMMENT,
+    },
+    await deps.mediaStore.read(fill.version.blobDigest),
+  )
+  await performSupportedRequest(
+    deps,
+    context,
+    step,
+    'create',
+    {
+      kind: step.kind,
+      partPk: part,
+      artifactKey: fill.artifactKey,
+      versionId: fill.version.versionId,
+      blobDigest: fill.version.blobDigest,
+      multipartDigest: multipart.digest,
+      contentType: multipart.contentType,
+      body: {},
+    },
+    () => transport.sendDatasheet(context.plan, multipart.body, multipart.contentType),
+    recovery,
+  )
+  // A datasheet is confirmed only by its downloaded bytes, so verify it now when its PK came back.
+  await verifyDatasheet(deps, context, transport, step, fill, part, recovery)
+}
+
+async function verifyDatasheet(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  transport: Transport,
+  step: StageStep,
+  fill: DatasheetFill,
+  part: string,
+  recovery: SupportedRecovery | undefined,
+) {
+  const state = (await supportedStates(context.pool, context.runId, context.plan)).find(
+    (item) => item.operationKey === step.operationKey,
+  )!
+  if (state.remotePks.length !== 1 || !state.createIntentId) {
+    return
+  }
+  const verification = await verifyPartAttachment({
+    transfer: { version: fill.version },
+    partPk: part,
+    remotePk: state.remotePks[0],
+    artifactKey: fill.artifactKey,
+    comment: DATASHEET_COMMENT,
+    request: (requestKind, spec, send, max) =>
+      performSupportedRequest(deps, context, step, requestKind, spec, send, recovery, max),
+    metadata: (pk) => transport.readPartAttachmentMetadata(context.plan, pk),
+    file: (input) => transport.readPartAttachmentFile(context.plan, input),
+  })
+  if (verification) {
+    await recordPartAttachmentAssessment(
+      deps.pool,
+      context.runId,
+      step.operationKey,
+      state.createIntentId,
+      state.remotePks[0],
+      part,
+      verification,
+    )
+  }
+}
+
+/** An explicit check of the one record an uncertain write could have changed; never a resend. */
+async function verifyStageEffect(
+  deps: ApplyDependencies,
+  context: SupportedJournalContext,
+  transport: Transport,
+  step: StageStep,
+  effect: StageEffect,
+  part: string,
+  recovery: SupportedRecovery,
+  current: SupportedState,
+) {
+  if (current.remotePks.length !== 1 || !current.createIntentId) {
+    throw new Error('unattributed_effect_not_verifiable')
+  }
+  if (effect.kind === 'datasheet_fill') {
+    await verifyDatasheet(deps, context, transport, step, effect.fill, part, recovery)
+    return
+  }
+  const remotePk = current.remotePks[0]
+  const result = await performSupportedRequest(
+    deps,
+    context,
+    step,
+    'verify',
+    { kind: step.kind, pk: remotePk },
+    () => transport.readSupported(context.plan, step.kind, remotePk),
+    recovery,
+  )
+  if (!result) {
+    return
+  }
+  let outcome: 'matches' | 'missing_or_changed' | 'unavailable' = 'unavailable'
+  try {
+    if (result.status === 404) {
+      outcome = 'missing_or_changed'
+    } else if (result.status === 200) {
+      const row = responseObject(result.bytes)
+      outcome =
+        responsePk(row.pk) === remotePk && writeObserved(effect, row)
+          ? 'matches'
+          : 'missing_or_changed'
+    }
+  } catch {
+    outcome = 'unavailable'
+  }
+  await recordSupportedAssessment(
+    deps.pool,
+    context.runId,
+    step.operationKey,
+    result.intentId,
+    current.createIntentId,
+    outcome,
+    remotePk,
+  )
+}
+
+function writeObserved(effect: StageEffect, row: Record<string, unknown>) {
+  if (effect.kind === 'part_image') {
+    return typeof row.image === 'string' && row.image.length > 0
+  }
+  if (effect.kind === 'parameter_fill') {
+    return samePk(row.template, effect.fill.template) && row.data === effect.fill.value
+  }
+  return false
+}

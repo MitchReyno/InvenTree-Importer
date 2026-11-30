@@ -21956,6 +21956,42 @@
           {
             "const": "create_company",
             "type": "string"
+          },
+          {
+            "const": "part_image",
+            "type": "string"
+          },
+          {
+            "const": "datasheet_fill",
+            "type": "string"
+          },
+          {
+            "const": "parameter_fill",
+            "type": "string"
+          }
+        ]
+      },
+      "SupportedEffectConflict": {
+        "anyOf": [
+          {
+            "const": "image_present",
+            "type": "string"
+          },
+          {
+            "const": "datasheet_present",
+            "type": "string"
+          },
+          {
+            "const": "parameter_present",
+            "type": "string"
+          },
+          {
+            "const": "parameter_filled",
+            "type": "string"
+          },
+          {
+            "const": "parameter_missing",
+            "type": "string"
           }
         ]
       },
@@ -22011,6 +22047,18 @@
               },
               {
                 "const": "create_company",
+                "type": "string"
+              },
+              {
+                "const": "part_image",
+                "type": "string"
+              },
+              {
+                "const": "datasheet_fill",
+                "type": "string"
+              },
+              {
+                "const": "parameter_fill",
                 "type": "string"
               }
             ]
@@ -22178,6 +22226,18 @@
               {
                 "const": "create_company",
                 "type": "string"
+              },
+              {
+                "const": "part_image",
+                "type": "string"
+              },
+              {
+                "const": "datasheet_fill",
+                "type": "string"
+              },
+              {
+                "const": "parameter_fill",
+                "type": "string"
               }
             ]
           },
@@ -22265,6 +22325,34 @@
             ]
           },
           "rejected": {
+            "const": true,
+            "type": "boolean"
+          },
+          "conflict": {
+            "anyOf": [
+              {
+                "const": "image_present",
+                "type": "string"
+              },
+              {
+                "const": "datasheet_present",
+                "type": "string"
+              },
+              {
+                "const": "parameter_present",
+                "type": "string"
+              },
+              {
+                "const": "parameter_filled",
+                "type": "string"
+              },
+              {
+                "const": "parameter_missing",
+                "type": "string"
+              }
+            ]
+          },
+          "manual_inspection": {
             "const": true,
             "type": "boolean"
           }
@@ -22546,11 +22634,15 @@
               {
                 "const": "owned-fake-effects/2",
                 "type": "string"
+              },
+              {
+                "const": "owned-fake-effects/3",
+                "type": "string"
               }
             ]
           },
           "attachments": {
-            "maxItems": 10,
+            "maxItems": 80,
             "type": "array",
             "items": {
               "additionalProperties": false,
@@ -23074,6 +23166,18 @@
                     },
                     {
                       "const": "create_company",
+                      "type": "string"
+                    },
+                    {
+                      "const": "part_image",
+                      "type": "string"
+                    },
+                    {
+                      "const": "datasheet_fill",
+                      "type": "string"
+                    },
+                    {
+                      "const": "parameter_fill",
                       "type": "string"
                     }
                   ]
@@ -23789,11 +23893,15 @@
                       {
                         "const": "owned-fake-effects/2",
                         "type": "string"
+                      },
+                      {
+                        "const": "owned-fake-effects/3",
+                        "type": "string"
                       }
                     ]
                   },
                   "attachments": {
-                    "maxItems": 10,
+                    "maxItems": 80,
                     "type": "array",
                     "items": {
                       "additionalProperties": false,
@@ -24317,6 +24425,18 @@
                             },
                             {
                               "const": "create_company",
+                              "type": "string"
+                            },
+                            {
+                              "const": "part_image",
+                              "type": "string"
+                            },
+                            {
+                              "const": "datasheet_fill",
+                              "type": "string"
+                            },
+                            {
+                              "const": "parameter_fill",
                               "type": "string"
                             }
                           ]
@@ -25252,6 +25372,18 @@
                     {
                       "const": "create_company",
                       "type": "string"
+                    },
+                    {
+                      "const": "part_image",
+                      "type": "string"
+                    },
+                    {
+                      "const": "datasheet_fill",
+                      "type": "string"
+                    },
+                    {
+                      "const": "parameter_fill",
+                      "type": "string"
                     }
                   ]
                 },
@@ -25341,6 +25473,34 @@
                 "rejected": {
                   "const": true,
                   "type": "boolean"
+                },
+                "conflict": {
+                  "anyOf": [
+                    {
+                      "const": "image_present",
+                      "type": "string"
+                    },
+                    {
+                      "const": "datasheet_present",
+                      "type": "string"
+                    },
+                    {
+                      "const": "parameter_present",
+                      "type": "string"
+                    },
+                    {
+                      "const": "parameter_filled",
+                      "type": "string"
+                    },
+                    {
+                      "const": "parameter_missing",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "manual_inspection": {
+                  "const": true,
+                  "type": "boolean"
                 }
               }
             }
@@ -25389,7 +25549,7 @@
             ]
           },
           "attachments": {
-            "maxItems": 10,
+            "maxItems": 80,
             "type": "array",
             "items": {
               "additionalProperties": false,
@@ -25640,6 +25800,10 @@
                   },
                   {
                     "const": "owned-fake-effects/2",
+                    "type": "string"
+                  },
+                  {
+                    "const": "owned-fake-effects/3",
                     "type": "string"
                   }
                 ]
@@ -26233,6 +26397,18 @@
                           {
                             "const": "create_company",
                             "type": "string"
+                          },
+                          {
+                            "const": "part_image",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet_fill",
+                            "type": "string"
+                          },
+                          {
+                            "const": "parameter_fill",
+                            "type": "string"
                           }
                         ]
                       },
@@ -26322,6 +26498,34 @@
                       "rejected": {
                         "const": true,
                         "type": "boolean"
+                      },
+                      "conflict": {
+                        "anyOf": [
+                          {
+                            "const": "image_present",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet_present",
+                            "type": "string"
+                          },
+                          {
+                            "const": "parameter_present",
+                            "type": "string"
+                          },
+                          {
+                            "const": "parameter_filled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "parameter_missing",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "manual_inspection": {
+                        "const": true,
+                        "type": "boolean"
                       }
                     }
                   }
@@ -26370,7 +26574,7 @@
                   ]
                 },
                 "attachments": {
-                  "maxItems": 10,
+                  "maxItems": 80,
                   "type": "array",
                   "items": {
                     "additionalProperties": false,
@@ -26649,11 +26853,15 @@
                     {
                       "const": "owned-fake-effects/2",
                       "type": "string"
+                    },
+                    {
+                      "const": "owned-fake-effects/3",
+                      "type": "string"
                     }
                   ]
                 },
                 "attachments": {
-                  "maxItems": 10,
+                  "maxItems": 80,
                   "type": "array",
                   "items": {
                     "additionalProperties": false,
@@ -27177,6 +27385,18 @@
                           },
                           {
                             "const": "create_company",
+                            "type": "string"
+                          },
+                          {
+                            "const": "part_image",
+                            "type": "string"
+                          },
+                          {
+                            "const": "datasheet_fill",
+                            "type": "string"
+                          },
+                          {
+                            "const": "parameter_fill",
                             "type": "string"
                           }
                         ]

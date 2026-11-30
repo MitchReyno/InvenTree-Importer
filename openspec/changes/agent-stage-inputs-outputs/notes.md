@@ -294,6 +294,15 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 
 ### Execution
 
+- **Three new kinds.** `/3` adds `part_image`, `datasheet_fill` and `parameter_fill` (create or update chosen by `expected`), each with its own fixed transport send (`sendPartImage`, `sendDatasheet`, `sendParameterFill`); `sendSupported` refuses them. The Part image and parameter update are `PATCH`es, the transport's first; core HTTP still sends exactly one request.
+- **The mutation is the journal's `create` request.** An update is journalled as the effect's one `create` intent, so the existing certainty, witness, no-replay and recovery rules apply unchanged. It answers 200 rather than 201, and is attributed to the record it was sent to even when its response is lost, so `verify_effect` can settle it by reading that record.
+- **Conflicts are their own rows.** A refused write is recorded in `executor_supported_conflict` (migration `0053`), bound to the re-read that found the field filled; the effect stays `none`, offers no recovery (resume is refused with `effect_conflict_recorded`) and the run settles incomplete. Stock and other effects still run.
+- **Re-reads.** A Part image re-reads `get_part`; a missing `image` field is unavailable, not empty. Fills read `get_part`, then up to ten pages of `list_part_attachments` or `list_part_parameters`. A datasheet counts as present when any attachment comment starts with "Datasheet" (case-insensitive), as the importer's own check does, which is broader than the spec's exact comment; it only refuses more. An update whose expected row is gone, or now has another template, is `parameter_missing`.
+- **Confirmations.** A Part image is confirmed by a 200 naming the Part with an image, as the `/2` company logo is (no download). A datasheet is confirmed only by the existing Part attachment verification (metadata plus downloaded bytes, comment "Datasheet").
+- **Limits.** `/3` allows up to eight stock attachments per stock line, each a distinct version (80 per plan); the 64-version evidence cap and byte limits are unchanged. `ManualPreview.attachments` and `ManualRun.attachments` now allow 80. `ManualActivity` carries no attachments.
+- **Seam for Preparation.** `buildStageEffectsPlan(input: StageEffectsPlanInput)` in `execution/effects/stage-effects-plan.ts` takes everything but the derived fields and returns `{ plan, bytes, digest }`, validated by `decodeEffectsPlan`. `review/effects-plan.ts`'s `supportedPlan` now emits `/3` bytes (with empty Part images and fills) on a `/3` deployment, and `recordCreationCapable` lets record drafts prepare on `/2` or `/3`; building Part images and fills from `/7` lots stays with Preparation.
+- **Manual inspection.** A `/3` effect left unknown with no attributed record reads `manual_inspection: true` in the run (`review/supported-effect-result.ts`); earlier kinds keep their projection.
+
 ### Preparation and approval
 
 ### Records and Review
@@ -302,7 +311,13 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 
 ### Departures
 
+- **Execution:** the PG tests were written first and failed at import (the new modules did not exist yet), not at their assertions; four negative controls (image re-read, parameter re-read, transport gating, the per-stock limit) were run after implementation, each restored from a backup copy.
+
 ### Open items
+
+- **Execution:** the full run of a plan with more than ten attachments read over HTTP after approval needs a retained preparation, which only Preparation's `/7` assembly can make with more than one stock image per lot; the executor test applies a twelve-attachment `/3` plan directly and a contract test validates the projection. The HTTP case should be added once Preparation builds multi-image plans.
+- **Execution:** `review/preparation-tree.ts` returns no tree for `/3` plans; the Part image and fill nodes are for Records and Review.
+- **Execution:** retained `/1` and `/2` plans are covered by the unchanged `supported-effects`, `record-effects`, `executor` and `media-executor` PG files; the cutover and read-only verification entry point are phase 2.
 
 ## Task 8 (PR-H): the brief on the session page
 

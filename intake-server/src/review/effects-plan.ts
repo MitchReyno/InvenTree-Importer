@@ -12,6 +12,7 @@ import { fail } from '#/capture/model.ts'
 import {
   EFFECTS_VERSIONS,
   RECORD_EFFECTS_CAPABILITY,
+  STAGE_EFFECTS_CAPABILITY,
   companyCreateKey,
   locationCreateKey,
   recordEffects,
@@ -185,8 +186,14 @@ export function supportedPlan(
   partAttachments: PartTransfer[],
   records: RecordBindings = { locations: [], companies: [] },
 ): EffectsPlan {
-  const recordPlan = binding.capability === RECORD_EFFECTS_CAPABILITY
-  const version = recordPlan ? 'bench-effects-plan/2' : 'bench-effects-plan/1'
+  // A `/3` deployment prepares `/3` bytes; Part images and gaps fills come from `/7` lots only.
+  const stagePlan = binding.capability === STAGE_EFFECTS_CAPABILITY
+  const recordPlan = binding.capability === RECORD_EFFECTS_CAPABILITY || stagePlan
+  const version = stagePlan
+    ? 'bench-effects-plan/3'
+    : recordPlan
+      ? 'bench-effects-plan/2'
+      : 'bench-effects-plan/1'
   const effects = [
     ...(recordPlan ? recordEffects(records.locations, records.companies) : []),
     ...parts.flatMap(partEffects),
@@ -236,6 +243,7 @@ export function supportedPlan(
       }
     }),
     ...(recordPlan ? { locations: records.locations, companies: records.companies } : {}),
+    ...(stagePlan ? { partImages: [], gapsFills: [] } : {}),
     evidence,
     attachments: selectedAttachments(material, evidence),
     mediaInputsDigest: mediaManifestDigest(material.mediaInputs ?? new Map()),

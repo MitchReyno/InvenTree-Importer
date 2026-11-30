@@ -35,10 +35,12 @@ export interface PartAttachmentRequest {
   ): Promise<{ status: number; bytes: Buffer; intentId: string } | null>
 }
 interface VerificationContext {
-  transfer: PartTransfer
+  transfer: Pick<PartTransfer, 'version'>
   partPk: string
   remotePk: string
   artifactKey: string
+  /** A datasheet fill's comment; omitted for other Part attachments. */
+  comment?: string
   request: PartAttachmentRequest
   metadata: (pk: string) => Promise<Response>
   file: (input: { pk: string; partPk: string; path: string }) => Promise<Response>
@@ -50,6 +52,7 @@ export async function verifyPartAttachment(context: VerificationContext) {
     artifactKey: context.artifactKey,
     partPk: context.partPk,
     version: context.transfer.version,
+    ...(context.comment === undefined ? {} : { comment: context.comment }),
   }
   const metadata = await context.request(
     'verify',

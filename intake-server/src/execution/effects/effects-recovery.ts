@@ -24,6 +24,9 @@ export async function selectSupportedRecovery(
   if (!state) {
     throw new Error('recovery_scope_mismatch')
   }
+  if (state.conflict) {
+    throw new Error('effect_conflict_recorded')
+  }
   if (kind === 'verify_effect') {
     if (!state.createIntentId || state.remotePks.length !== 1 || state.certainty === 'none') {
       throw new Error('unattributed_effect_not_verifiable')

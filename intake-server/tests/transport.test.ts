@@ -374,3 +374,97 @@ test('record creates need the /2 capability on an owned loopback target and neve
     await new Promise<void>((resolve) => endpoint.close(() => resolve()))
   }
 })
+
+test('Part image and gaps fills need the /3 capability; record creates accept /2 or /3', async () => {
+  const observed: string[] = []
+  const endpoint = createServer((req, res) => {
+    observed.push(`${req.method} ${req.url}`)
+    res.writeHead(200).end('{"pk":"144"}')
+  })
+  await new Promise<void>((resolve) => endpoint.listen(0, '127.0.0.1', resolve))
+  const address = endpoint.address()
+  assert(address && typeof address !== 'string')
+  const binding = { targetId: 'owned-fixture', contextId: 'owned-context' }
+  const owned = {
+    ...binding,
+    kind: 'owned-disposable' as const,
+    origin: `http://127.0.0.1:${address.port}`,
+    protectedOrigins: ['https://protected.invalid'],
+    credential: 'fake-only',
+  }
+  const multipart = 'multipart/form-data; boundary=bench-0a1b'
+  try {
+    for (const capability of ['owned-fake-effects/1', 'owned-fake-effects/2'] as const) {
+      const earlier = inventoryTransport({ ...owned, effectsCapability: capability })
+      await assert.rejects(
+        earlier.sendPartImage(binding, '144', Buffer.from('x'), multipart),
+        /effects_capability_refused/,
+      )
+      await assert.rejects(
+        earlier.sendDatasheet(binding, Buffer.from('x'), multipart),
+        /effects_capability_refused/,
+      )
+      await assert.rejects(
+        earlier.sendParameterFill(binding, { mode: 'create' }, '{}'),
+        /effects_capability_refused/,
+      )
+      await assert.rejects(
+        earlier.sendParameterFill(binding, { mode: 'update', pk: '5501' }, '{}'),
+        /effects_capability_refused/,
+      )
+      await assert.rejects(
+        earlier.readSupported(binding, 'part_image', '144'),
+        /effects_read_refused/,
+      )
+      await assert.rejects(
+        earlier.sendSupported(binding, 'parameter_fill', '{}'),
+        /effects_capability_refused/,
+      )
+    }
+    const refused = inventoryTransport({
+      ...owned,
+      kind: 'protected-read-only',
+      effectsCapability: 'owned-fake-effects/3',
+    })
+    await assert.rejects(
+      refused.sendPartImage(binding, '144', Buffer.from('x'), multipart),
+      /mutation_target_refused/,
+    )
+    assert.deepEqual(observed, [], 'no refused send reaches any endpoint')
+    const stage = inventoryTransport({ ...owned, effectsCapability: 'owned-fake-effects/3' })
+    await assert.rejects(
+      stage.sendPartImage(binding, '0', Buffer.from('x'), multipart),
+      /effects_capability_refused|part_image_send_refused/,
+    )
+    await assert.rejects(
+      stage.sendPartImage(binding, '144', Buffer.from('x'), 'application/json'),
+      /part_image_send_refused/,
+    )
+    await assert.rejects(
+      stage.sendSupported(binding, 'part_image', '{}'),
+      /effects_capability_refused/,
+      'the new kinds have their own sends',
+    )
+    assert.deepEqual(observed, [])
+    await (await stage.sendSupported(binding, 'create_location', '{"name":"Shelf"}')).text()
+    await (await stage.sendPartImage(binding, '144', Buffer.from('x'), multipart)).text()
+    await (await stage.sendDatasheet(binding, Buffer.from('x'), multipart)).text()
+    await (await stage.sendParameterFill(binding, { mode: 'create' }, '{"data":"1"}')).text()
+    await (
+      await stage.sendParameterFill(binding, { mode: 'update', pk: '5501' }, '{"data":"1"}')
+    ).text()
+    await (await stage.readSupported(binding, 'part_image', '144')).text()
+    await (await stage.readSupported(binding, 'parameter_fill', '5501')).text()
+    assert.deepEqual(observed, [
+      'POST /api/stock/location/',
+      'PATCH /api/part/144/',
+      'POST /api/attachment/',
+      'POST /api/parameter/',
+      'PATCH /api/parameter/5501/',
+      'GET /api/part/144/',
+      'GET /api/parameter/5501/',
+    ])
+  } finally {
+    await new Promise<void>((resolve) => endpoint.close(() => resolve()))
+  }
+})
