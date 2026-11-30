@@ -186,7 +186,7 @@ export async function effectsFakeRequest(
   if (request.method === 'GET' && effect && effect[1] === 'parameter') {
     const seeded = await seededParameter(pool, effect[2])
     if (seeded) {
-      response.end(JSON.stringify(seeded))
+      response.end(JSON.stringify(onAnotherPart(seeded, fault)))
       return true
     }
   }
@@ -221,7 +221,8 @@ async function seededParameter(pool: Pool, pk: string) {
     ? {
         pk: Number(row.pk),
         template: Number(row.template),
-        model_type: row.model_type,
+        // InvenTree's serializer names the model by its content type; seeds may say `part`.
+        model_type: row.model_type === 'part' ? 'part.part' : row.model_type,
         model_id: Number(row.model_id),
         data: row.data,
       }
@@ -299,10 +300,15 @@ async function updateFakeRequest(
     const row = created?.rows[0]
       ? { pk: created.rows[0].pk, ...created.rows[0].body }
       : await seededParameter(pool, parameter[1])
-    response.writeHead(row ? 200 : 404).end(JSON.stringify(row ?? {}))
+    response.writeHead(row ? 200 : 404).end(JSON.stringify(row ? onAnotherPart(row, fault) : {}))
     return true
   }
   return false
+}
+
+/** `parameter_wrong_part` answers a parameter row as if it belonged to Part 145. */
+function onAnotherPart(row: Record<string, unknown>, fault: string) {
+  return fault === 'parameter_wrong_part' ? { ...row, model_id: 145 } : row
 }
 
 /** Minimal multipart reader for the owned fake: text fields plus one `image` file. */
