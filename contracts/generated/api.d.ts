@@ -6713,6 +6713,23 @@ export interface components {
                 lot_ids: string[];
             } | {
                 /** @constant */
+                kind: "confirm_fill";
+                lot_id: string;
+                /** Format: int64 */
+                part_pk: string;
+                /** Format: int64 */
+                template_pk: string;
+                value: string | null;
+                source: {
+                    /** @constant */
+                    kind: "proposal";
+                    proposal_id: string;
+                } | {
+                    /** @constant */
+                    kind: "operator";
+                };
+            } | {
+                /** @constant */
                 kind: "observation";
                 observation_id?: string;
                 evidence_version_id: string;
@@ -8918,6 +8935,26 @@ export interface components {
                 label: string;
                 state: "ready" | "needs_confirmation" | "needs_file";
                 detail: string;
+                lot_id?: string;
+                /** Format: int64 */
+                part_pk?: string;
+                /** Format: int64 */
+                template_pk?: string;
+                proposed?: {
+                    value: string;
+                    proposal_id: string;
+                };
+                confirmed?: {
+                    value: string;
+                    source: {
+                        /** @constant */
+                        kind: "proposal";
+                        proposal_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "operator";
+                    };
+                };
             }[];
             location_proposal?: {
                 /** Format: int64 */
@@ -9650,6 +9687,26 @@ export interface components {
                     label: string;
                     state: "ready" | "needs_confirmation" | "needs_file";
                     detail: string;
+                    lot_id?: string;
+                    /** Format: int64 */
+                    part_pk?: string;
+                    /** Format: int64 */
+                    template_pk?: string;
+                    proposed?: {
+                        value: string;
+                        proposal_id: string;
+                    };
+                    confirmed?: {
+                        value: string;
+                        source: {
+                            /** @constant */
+                            kind: "proposal";
+                            proposal_id: string;
+                        } | {
+                            /** @constant */
+                            kind: "operator";
+                        };
+                    };
                 }[];
                 location_proposal?: {
                     /** Format: int64 */

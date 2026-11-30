@@ -155,6 +155,25 @@ export const StartPartChange = object({
   lot_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
 })
 
+/** Where a confirmed fill value came from: a Research proposal, or the operator's own. */
+export const FillSource = Type.Union([
+  object({ kind: Type.Literal('proposal'), proposal_id: Id }),
+  object({ kind: Type.Literal('operator') }),
+])
+
+/**
+ * Confirms, or with a null value clears, a key parameter fill on a lot decided as fill what's
+ * missing: the value approval may write into that existing Part's empty parameter.
+ */
+export const ConfirmFillChange = object({
+  kind: Type.Literal('confirm_fill'),
+  lot_id: Id,
+  part_pk: PositivePk,
+  template_pk: PositivePk,
+  value: Type.Union([text, Type.Null()]),
+  source: FillSource,
+})
+
 /**
  * The capture change that confirms a proposed value, sent as the operator's own edit: a record
  * edit on a Part with a spec, a Part's first spec, or a lot's label or quantity.
@@ -208,6 +227,14 @@ export const RecordFill = object({
   /** `ready`: confirmed, so approval applies it; otherwise it waits for the operator. */
   state: choice(['ready', 'needs_confirmation', 'needs_file']),
   detail: reasonText,
+  /** A parameter fill: the lot it is confirmed for, the Part and the template Match found missing. */
+  lot_id: Type.Optional(Id),
+  part_pk: Type.Optional(PositivePk),
+  template_pk: Type.Optional(PositivePk),
+  /** Research's value for the template, when it proposed one. */
+  proposed: Type.Optional(object({ value: text, proposal_id: Id })),
+  /** The operator's confirmed value. */
+  confirmed: Type.Optional(object({ value: text, source: FillSource })),
 })
 
 /** Where the app proposes a `/7` lot's stock goes, and why, until the operator confirms it. */
@@ -366,6 +393,8 @@ export type RecordTypeDto = Static<typeof RecordType>
 export type RecordStateDto = Static<typeof RecordState>
 export type RecordOriginDto = Static<typeof RecordOrigin>
 export type RecordFieldDto = Static<typeof RecordField>
+export type ConfirmFillChangeDto = Static<typeof ConfirmFillChange>
+export type FillSourceDto = Static<typeof FillSource>
 export type RecordConfirmChangeDto = Static<typeof RecordConfirmChange>
 export type RecordProposedValueDto = Static<typeof RecordProposedValue>
 export type BatchRecordDto = Static<typeof BatchRecord>

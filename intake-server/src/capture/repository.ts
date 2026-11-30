@@ -22,6 +22,7 @@ import {
   applyRecordChange,
   validate,
   type CaptureEditDto,
+  type ConfirmFillChangeDto,
   type CaptureLotContextDto,
   type CaptureListQueryDto,
   type CaptureSnapshotDto,
@@ -531,6 +532,81 @@ async function insertSelection(
   )
 }
 
+/**
+ * Confirms or clears a key parameter fill on a lot. Refused unless the lot's Match decision is
+ * fill what's missing for that Part and Match found the template missing there; a value taken
+ * from a proposal must be that proposal's value for the template.
+ */
+async function confirmFill(
+  c: PoolClient,
+  b: Batch,
+  change: ConfirmFillChangeDto,
+  revision: string,
+) {
+  // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+  const { fillTargetOf } = await import('#/processing/match/read.ts')
+  const privilege = await c.query<{ match: boolean }>(
+    "SELECT has_table_privilege('processing_match', 'SELECT') AS match",
+  )
+  const target = privilege.rows[0]?.match ? await fillTargetOf(c, change.lot_id) : undefined
+  if (!target || target.partPk !== change.part_pk) {
+    fail('fill_not_decided', 409)
+  }
+  if (!target.missingTemplates.includes(change.template_pk)) {
+    fail('fill_template_not_missing', 409)
+  }
+  if (change.source.kind === 'proposal') {
+    if (change.value === null) {
+      fail('fill_source_mismatch', 409)
+    }
+    await requireProposedFill(c, b.id, change.source.proposal_id, change.template_pk, change.value)
+  }
+  await c.query(
+    `INSERT INTO public.capture_fill_confirmation
+       (id,batch_id,lot_id,part_pk,template_pk,value,source_kind,source_proposal_id,revision,actor_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [
+      randomUUID(),
+      b.id,
+      change.lot_id,
+      change.part_pk,
+      change.template_pk,
+      change.value,
+      change.source.kind,
+      change.source.kind === 'proposal' ? change.source.proposal_id : null,
+      revision,
+      b.actor_id,
+    ],
+  )
+}
+
+/** A proposal named as a fill's source must be a research/1 of the batch giving that value. */
+async function requireProposedFill(
+  c: PoolClient,
+  batchId: string,
+  proposalId: string,
+  templatePk: string,
+  value: string,
+) {
+  const found = await c.query<{ value: { schema_version?: string; parameters?: unknown } }>(
+    `SELECT convert_from(p.value_bytes,'UTF8')::jsonb AS value
+     FROM public.processing_proposal p
+     JOIN public.processing_attempt a ON a.id=p.attempt_id
+     JOIN public.processing_job j ON j.id=a.job_id
+     WHERE p.id=$1 AND j.batch_id=$2`,
+    [proposalId, batchId],
+  )
+  const proposal = found.rows[0]?.value
+  const parameters = Array.isArray(proposal?.parameters) ? proposal.parameters : []
+  const matches = parameters.some(
+    (item: { template?: { pk?: string } | null; value?: string }) =>
+      item.template?.pk === templatePk && item.value === value,
+  )
+  if (proposal?.schema_version !== 'research/1' || !matches) {
+    fail('fill_source_mismatch', 409)
+  }
+}
+
 async function applyLockedCaptureEdit(
   c: PoolClient,
   b: Batch,
@@ -721,6 +797,13 @@ async function applyLockedCaptureEdit(
       }
       break
     }
+    case 'confirm_fill':
+      subject(change.lot_id, 'lot')
+      if (retired.has(change.lot_id)) {
+        fail('lot_retired', 409)
+      }
+      await confirmFill(c, b, change, nextRevision)
+      break
     case 'lot':
       subject(change.id, 'lot')
       // Any operator change to a lot keeps the lead session to suggestions for it.
