@@ -10,6 +10,7 @@ import {
   type PartImageBinding,
 } from '#/execution/effects/stage-effects-plan.ts'
 import { currentImageSelections, type CurrentImage } from '#/media/image-selections.ts'
+import { imageSourceInLot } from '#/media/image-selection-edit.ts'
 import type { MediaInputVersion } from '#/media/inputs.ts'
 import { mediaSnapshot } from '#/media/read.ts'
 import { requireBoundedClosure } from './media-material.ts'
@@ -76,11 +77,18 @@ function inputOf(evidence: Evidence, version: Version): MediaInputVersion {
   }
 }
 
-/** A confirmed crop as plan evidence with its original, or why it can't be used yet. */
+/**
+ * A confirmed crop as plan evidence with its original, or why it can't be used: still decoding,
+ * failed, or from a photo that is no longer one of the lot's.
+ */
 function croppedVersion(
   media: MediaSnapshotDto,
   image: CurrentImage,
-): { versions: [MediaInputVersion, MediaInputVersion] } | { problem: 'failed' | 'not_ready' } {
+  lotId: string,
+):
+  | { versions: [MediaInputVersion, MediaInputVersion] }
+  | { problem: 'failed' | 'not_ready' }
+  | { problem: 'outside_lot'; label: string } {
   if (image.state !== null && image.state !== 'ready') {
     return { problem: 'failed' }
   }
@@ -88,6 +96,10 @@ function croppedVersion(
   const derived = evidence?.versions.find((version) => version.id === image.derivationId)
   if (!evidence || !derived || derived.state !== 'ready') {
     return { problem: 'not_ready' }
+  }
+  // The photo must still be the lot's own, as when it was confirmed.
+  if (!imageSourceInLot(evidence, lotId)) {
+    return { problem: 'outside_lot', label: evidence.label }
   }
   const original = evidence.versions.find(
     (version) => version.id === derived.recipe?.source_version_id,
@@ -277,22 +289,10 @@ export async function stageScope(
 
     let usable = true
     for (const image of [...(partImage ? [partImage] : []), ...stockImages]) {
-      const resolved = croppedVersion(media!, image)
+      const resolved = croppedVersion(media!, image, lotId)
       if ('problem' in resolved) {
         usable = false
-        issues.push(
-          resolved.problem === 'failed'
-            ? issue(
-                'image_derivation_failed',
-                'A confirmed image of this lot couldn’t be cropped. Confirm its images again in Processing › Images.',
-                lotId,
-              )
-            : issue(
-                'image_not_ready',
-                'A confirmed image of this lot is still being cropped. Prepare again once it is ready.',
-                lotId,
-              ),
-        )
+        issues.push(imageIssue(lotId, resolved))
       }
     }
     if (existing && !stockImages.length) {
@@ -332,7 +332,7 @@ export async function stageScope(
       continue
     }
     for (const image of stockImages) {
-      const resolved = croppedVersion(media!, image) as {
+      const resolved = croppedVersion(media!, image, lotId) as {
         versions: [MediaInputVersion, MediaInputVersion]
       }
       versions.push(...resolved.versions)
@@ -346,7 +346,7 @@ export async function stageScope(
     }
     // A Part image goes to the created Part, or to an existing one that has none.
     if (partImage && !partHasImage && partSubjectId) {
-      const resolved = croppedVersion(media!, partImage) as {
+      const resolved = croppedVersion(media!, partImage, lotId) as {
         versions: [MediaInputVersion, MediaInputVersion]
       }
       const binding = parts.find((part) => part.subjectId === partSubjectId)
@@ -539,6 +539,42 @@ export async function stageScope(
     attachments: attachments.sort((a, b) => a.artifactKey.localeCompare(b.artifactKey)),
     versions,
     issues,
+  }
+}
+
+/** Characters of a photo's label an issue quotes, within the issue message's 256. */
+const QUOTED_LABEL_CHARACTERS = 80
+
+/** Why a confirmed image of the lot can't be planned. */
+function imageIssue(
+  lotId: string,
+  problem: { problem: 'failed' | 'not_ready' } | { problem: 'outside_lot'; label: string },
+) {
+  switch (problem.problem) {
+    case 'failed':
+      return issue(
+        'image_derivation_failed',
+        'A confirmed image of this lot couldn’t be cropped. Confirm its images again in Processing › Images.',
+        lotId,
+      )
+    case 'not_ready':
+      return issue(
+        'image_not_ready',
+        'A confirmed image of this lot is still being cropped. Prepare again once it is ready.',
+        lotId,
+      )
+    case 'outside_lot': {
+      const characters = [...problem.label]
+      const label =
+        characters.length > QUOTED_LABEL_CHARACTERS
+          ? `${characters.slice(0, QUOTED_LABEL_CHARACTERS - 1).join('')}…`
+          : problem.label
+      return issue(
+        'image_source_outside_lot',
+        `A confirmed image of this lot comes from “${label}”, which is no longer one of its photos. Confirm its images again in Processing › Images.`,
+        lotId,
+      )
+    }
   }
 }
 

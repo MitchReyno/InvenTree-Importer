@@ -476,6 +476,37 @@ test('two lots for one image-less Part with different Part photos are blocked un
   assert.equal(patches.length, 1)
 })
 
+test('a confirmed photo moved to another lot no longer counts for its old lot, which must confirm again', async (t) => {
+  const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
+  const { batchId, lots } = await decided(fixture, 'add_stock_1')
+  const [a, b] = lots
+  const photo = await lotPhoto(fixture, batchId, a, 51)
+  const stock = await seedDecodedCrop(fixture, batchId, photo)
+  const selected = await selectImages(fixture, batchId, a, null, [stock.recipe])
+  assert.equal(selected.status, 200, JSON.stringify(selected.value))
+  // The photo moves from A to B through the public link edits; A's selection stays as it was.
+  for (const [lotId, linked] of [
+    [a, false],
+    [b, true],
+  ] as const) {
+    const moved = await mediaCommand(fixture, batchId, {
+      kind: 'link',
+      evidence_id: photo.evidence,
+      subject_id: lotId,
+      linked,
+    })
+    assert.equal(moved.status, 200, JSON.stringify(moved.value))
+  }
+  const result = await prepare(fixture, batchId, [a])
+  assert.equal(result.status, 'blocked', JSON.stringify(result))
+  const issues = (result as { issues: ManualIssueDto[] }).issues
+  assert.deepEqual(
+    issues.map((value) => [value.code, value.lot_id]),
+    [['image_source_outside_lot', a]],
+  )
+  assert.match(issues[0].message, /Photo of lot 51/)
+})
+
 /** Each lot's representative Research attempt and its last message sequence. */
 const researchAttempts = new Map<string, { id: string; sequence: number }>()
 
