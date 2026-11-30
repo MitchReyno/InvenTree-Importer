@@ -379,6 +379,59 @@ test(
       await confirmImages(fixture, fresh.batchId, lotId, part, made)
     }
     assert.deepEqual(await blockedCodes(fixture, fresh.batchId, fresh.lots), ['media_scope_limit'])
+    // 64 crop versions again, and the batch's new supplier with a logo of a photo of its own: 65.
+    const logoBatch = await draftLots(fixture, 2)
+    await settle(fixture)
+    // The last batch's lots are still unapproved with the same MPN: each is decided a new Part.
+    for (const lotId of logoBatch.lots) {
+      const open = (await matchOf(fixture, logoBatch.batchId)).questions.some(
+        (question) => question.lot_id === lotId && question.state === 'open',
+      )
+      if (open) {
+        await answer(fixture, logoBatch.batchId, lotId, 'new_part')
+      }
+    }
+    for (const lotId of logoBatch.lots) {
+      const made: string[] = []
+      for (let index = 0; index < 8; index += 1) {
+        const original = await seedOriginal(fixture, logoBatch.batchId, 'image/png', [lotId])
+        made.push(await seedCrop(fixture, logoBatch.batchId, original))
+      }
+      await confirmImages(fixture, logoBatch.batchId, lotId, null, made)
+    }
+    const logo = await seedOriginal(fixture, logoBatch.batchId, 'image/png')
+    const current = await snapshot(fixture, logoBatch.batchId)
+    const defaults = current.defaults.location as Extract<
+      CaptureSnapshotDto['defaults']['location'],
+      { mode: 'set' }
+    >
+    const supplier = randomUUID()
+    await logoBatch.capture.edit({
+      kind: 'batch_settings',
+      title: current.title,
+      default_location: { mode: 'set', value: defaults.value },
+      intent: {
+        supplier: { absent: false, selection: { mode: 'draft', draft_id: supplier } },
+        order: { reference: { mode: 'auto' }, purchase_date: { mode: 'auto' } },
+        shared_tags: { manual: [], auto: false },
+      },
+      notes: { batch: null, order: null },
+      drafts: [
+        {
+          draft_id: supplier,
+          kind: 'company',
+          value: {
+            name: 'Acme Reels',
+            description: '',
+            also_manufacturer: false,
+            logo: { evidence_id: logo.evidence, version_id: logo.version },
+          },
+        },
+      ],
+    } as never)
+    assert.deepEqual(await blockedCodes(fixture, logoBatch.batchId, logoBatch.lots), [
+      'media_scope_limit',
+    ])
   },
 )
 
@@ -586,6 +639,36 @@ test('two lots disagreeing on many parameters of one Part get one issue each, an
   const replay = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
   assert.equal(replay.status, 200, JSON.stringify(replay.value))
   assert.deepEqual(replay.value, first.value)
+})
+
+test('a crop confirmed in Images and also selected as the lot’s attachment is uploaded once', async (t) => {
+  const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
+  const { batchId, lots } = await decided(fixture, 'add_stock_1')
+  const [a] = lots
+  const photo = await lotPhoto(fixture, batchId, a, 61)
+  const stock = await seedDecodedCrop(fixture, batchId, photo)
+  const confirmed = await selectImages(fixture, batchId, a, null, [stock.recipe])
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+  const attached = await mediaCommand(fixture, batchId, {
+    kind: 'select_attachment',
+    subject_id: a,
+    mode: 'selected',
+    version_id: stock.derivation,
+    destination: 'lot_attachment',
+  })
+  assert.equal(attached.status, 200, JSON.stringify(attached.value))
+  const preview = await prepared(fixture, batchId, [a])
+  const stored = await plan(fixture, preview)
+  assert.deepEqual(
+    stored.attachments.map((item) => [item.stockOperationKey, item.versionId]),
+    [[a, stock.derivation]],
+  )
+  const run = await approveAndRun(fixture, preview)
+  assert.equal(run.state, 'settled_complete', JSON.stringify(run.state))
+  const uploads = (await fixture.fake.records()).filter(
+    (record) => record.method === 'POST' && record.path === '/api/stock/attachment/',
+  )
+  assert.equal(uploads.length, 1)
 })
 
 /** Each lot's representative Research attempt and its last message sequence. */
