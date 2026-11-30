@@ -1,3 +1,4 @@
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { canonical } from '@invimport/contracts/json'
 import { id, pk } from '#/execution/plan.ts'
 import { validateEvidence, type MediaPlanEvidence } from '#/execution/media-plan.ts'
@@ -23,7 +24,7 @@ export const MAX_STOCK_ATTACHMENTS_PER_STOCK = 8
 export const MAX_PART_IMAGES = 10
 export const MAX_GAPS_FILLS = 32
 /** The comment the importer gives a datasheet attachment; the fill adds the same. */
-export const DATASHEET_COMMENT = 'Datasheet'
+export { DATASHEET_COMMENT }
 const PARAMETER_VALUE_MAX = 256
 
 export interface PartImageBinding {

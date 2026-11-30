@@ -539,6 +539,55 @@ test('more confirmed fills than one preparation can carry block it by name, not 
   assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['gaps_fill_capacity'])
 })
 
+test('two lots disagreeing on many parameters of one Part get one issue each, and the blocked response replays', async (t) => {
+  const templates = Array.from({ length: 51 }, (_, index) => 201 + index)
+  const fixture = await stageFixture(t, {
+    ...res0144('/media/part_images/r.png'),
+    categoryParameters: templates.map((template) => ({
+      pk: template + 110,
+      category: 90,
+      template,
+    })),
+  })
+  const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
+  for (const lotId of lots) {
+    await confirmImages(fixture, batchId, lotId, null, await crops(fixture, batchId, lotId, 1))
+    for (const template of templates) {
+      const latest = await snapshot(fixture, batchId)
+      const confirmed = await fixture.http(`/batches/${batchId}/edits`, {
+        expected_revision: latest.revision,
+        change: {
+          kind: 'confirm_fill',
+          lot_id: lotId,
+          part_pk: '144',
+          template_pk: String(template),
+          value: `${lotId.slice(0, 4)}-${template}`,
+          source: { kind: 'operator' },
+        },
+      })
+      assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+    }
+  }
+  const scope = {
+    expected_batch_revision: (await snapshot(fixture, batchId)).revision,
+    selected_lot_ids: lots,
+  }
+  const reviewed = await fixture.http(`/batches/${batchId}/reviews`, scope)
+  assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
+  const key = randomUUID()
+  const first = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
+  assert.equal(first.status, 200, JSON.stringify(first.value))
+  const issues = (first.value as { issues: ManualIssueDto[] }).issues
+  assert.deepEqual(
+    issues.map((value) => [value.code, value.lot_id]).sort(),
+    lots.map((lotId) => ['parameter_choice_required', lotId]).sort(),
+  )
+  assert.match(issues[0].message, /201 and 50 more/)
+  const replay = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
+  assert.equal(replay.status, 200, JSON.stringify(replay.value))
+  assert.deepEqual(replay.value, first.value)
+})
+
 /** Each lot's representative Research attempt and its last message sequence. */
 const researchAttempts = new Map<string, { id: string; sequence: number }>()
 

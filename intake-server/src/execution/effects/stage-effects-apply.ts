@@ -11,6 +11,7 @@ import {
 } from '#/execution/attachments/part-attachment-apply.ts'
 import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
 import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
+import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
 import {
   decodeMatchListPage,
   PART_PARAMETER_MODEL,
@@ -229,14 +230,9 @@ function fillPage(
   )
 }
 
-/** As the importer does, any attachment whose comment starts "Datasheet" counts as present. */
+/** A datasheet is present by the rule Match and preparation use (`isDatasheetAttachment`). */
 function datasheetConflict(rows: MatchAttachment[]): SupportedConflictReason | null {
-  const present = rows.some(
-    (row) =>
-      row.comment !== null &&
-      row.comment.trim().toLowerCase().startsWith(DATASHEET_COMMENT.toLowerCase()),
-  )
-  return present ? 'datasheet_present' : null
+  return rows.some(isDatasheetAttachment) ? 'datasheet_present' : null
 }
 
 /**
