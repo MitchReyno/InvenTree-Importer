@@ -24,6 +24,7 @@ import {
 import { decodeSessionInput } from './session-input.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.ts'
 import { matchGate } from './match/gate.ts'
+import { effectiveMatch, restartIdentity } from './match/modes.ts'
 
 /** Session states an explicit Start fresh may replace. */
 export const REPLACEABLE_STATES: ReadonlySet<string> = new Set([
@@ -78,13 +79,14 @@ interface CurrentJob {
   subject_id: string | null
   stage: JobStage
   session_state: SessionStateDto | null
+  attempt_id: string
   manifest_bytes: Buffer
   manifest_digest: Buffer
 }
 
 async function currentJobs(client: PoolClient, jobIds: readonly string[]) {
   const rows = await client.query<CurrentJob>(
-    `SELECT j.id, j.batch_id, j.subject_id, j.stage, s.session_state,
+    `SELECT j.id, j.batch_id, j.subject_id, j.stage, s.session_state, a.id AS attempt_id,
             i.manifest_bytes, i.manifest_digest
        FROM public.processing_job j
        JOIN public.processing_attempt a ON a.id=j.current_attempt_id
@@ -250,11 +252,13 @@ async function jobEligibility(
   ) {
     return refused('inventory_waiting')
   }
-  const pinned = pinnedProposals(job)
+  // The lot's identity now, with the amendments merged since, as replacement seals it.
+  const pinned = (await restartIdentity(client, job.subject_id, pinnedProposals(job))).pins
   if (!(await pinnedIdentityCurrent(client, pinned))) {
     return refused('identity_waiting')
   }
-  const match = sealedMatch(job)
+  // The mode the attempt works in now: one a `match` item gave it replaces the sealed one.
+  const match = await effectiveMatch(client, job.attempt_id, sealedMatch(job))
   const lotStage = job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
   // Work sealed without a Match outcome goes through Match before a `/7` restart.
   if (

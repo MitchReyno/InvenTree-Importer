@@ -1,5 +1,12 @@
 import { MAX_MATCH_KEYS } from '@invimport/contracts'
-import type { CaptureSnapshotDto, ExamineIdentityV1Dto, MatchKeyDto } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  ExamineIdentityV1Dto,
+  MatchKeyDto,
+  IdentifierKindDto,
+  MatchNoteDto,
+  ResearchIdentityV1Dto,
+} from '@invimport/contracts'
 
 /** A lot's identity carries at most this many keys into a search. */
 /** The longest identity text Examine or a draft can give, so no key is dropped as too long. */
@@ -38,8 +45,8 @@ const COMPANY_SUFFIXES = new Set([
   'group',
 ])
 
-/** A company name as Match compares it: case-folded words without legal or trade suffixes. */
-export function companyKey(name: string) {
+/** A company name's case-folded words, without trailing legal or trade suffixes. */
+export function companyWords(name: string) {
   const words = name
     .normalize('NFKC')
     .toLowerCase()
@@ -48,7 +55,12 @@ export function companyKey(name: string) {
   while (words.length > 1 && COMPANY_SUFFIXES.has(words[words.length - 1])) {
     words.pop()
   }
-  return words.join('')
+  return words
+}
+
+/** A company name as Match compares it: case-folded words without legal or trade suffixes. */
+export function companyKey(name: string) {
+  return companyWords(name).join('')
 }
 
 /** Two company names agree when their keys are equal or one starts the other (three or more). */
@@ -70,14 +82,24 @@ export function strongKey(key: MatchKeyDto) {
   switch (key.kind) {
     case 'mpn':
       return key.manufacturer !== undefined || key.manufacturer_pk !== undefined
+    case 'sku':
+      // A house or distributor number with no supplier can't find a Part alone.
+      return key.house_number !== true
     case 'type':
     case 'nsn':
     case 'ipn':
-    case 'sku':
       return true
     case 'batch_code':
       return false
   }
+}
+
+/**
+ * The keys a remote search reads InvenTree by: every strong key, and a house or distributor
+ * number alongside them, though alone it wouldn't make the lot searchable.
+ */
+export function searchedKeys(keys: readonly MatchKeyDto[]) {
+  return keys.filter((key) => strongKey(key) || (key.kind === 'sku' && key.house_number === true))
 }
 
 export function searchable(keys: readonly MatchKeyDto[]) {
@@ -85,7 +107,7 @@ export function searchable(keys: readonly MatchKeyDto[]) {
 }
 
 /** Trimmed text a key can carry, or nothing when it is blank or too long to search with. */
-function keyText(value: string | undefined) {
+export function keyText(value: string | undefined) {
   const trimmed = value?.trim().replace(/\s+/g, ' ')
   if (!trimmed || [...trimmed].length > KEY_MAX_CHARACTERS || /[\x00-\x1f\x7f]/.test(trimmed)) {
     return undefined
@@ -110,19 +132,23 @@ function identityOf(key: MatchKeyDto) {
   }
 }
 
-/** Keys without repeats, in first-seen order, within the search's bound. */
-export function distinctKeys(keys: readonly MatchKeyDto[]) {
+/**
+ * Keys without repeats, within the search's bound: strong keys first in first-seen order, then
+ * the weak ones, so a batch code never crowds out a key that could find the Part.
+ */
+export function distinctKeys(keys: readonly MatchKeyDto[], bound = MAX_MATCH_KEYS) {
   const seen = new Set<string>()
-  const kept: MatchKeyDto[] = []
-  for (const key of keys) {
+  const unique: MatchKeyDto[] = []
+  // Strong keys first, so a weak key never stands in for a strong one with the same value.
+  const ordered = [...keys.filter(strongKey), ...keys.filter((key) => !strongKey(key))]
+  for (const key of ordered) {
     const id = identityOf(key)
-    if (seen.has(id) || kept.length >= MAX_MATCH_KEYS) {
-      continue
+    if (!seen.has(id)) {
+      seen.add(id)
+      unique.push(key)
     }
-    seen.add(id)
-    kept.push(key)
   }
-  return kept
+  return [...unique.filter(strongKey), ...unique.filter((key) => !strongKey(key))].slice(0, bound)
 }
 
 /** Keys from one of an Examine identity's ranked candidates. */
@@ -144,17 +170,26 @@ function candidateKeys(
   return keys
 }
 
-/** A match note's key, for the kinds Match searches by. */
-function noteKey(
-  note: NonNullable<ExamineIdentityV1Dto['match_notes']>[number],
+/**
+ * The one map from an identifier kind to the key Match searches it by, for every source: Examine's
+ * match notes, Research's amendment aliases and match notes, alike. A part number, cross-reference
+ * or alternate marking is an MPN with the lot's maker; a label's SKU is strong; a house or
+ * distributor number is searched as a SKU but, with no supplier, can't find a Part alone; a maker
+ * or packaging code isn't searched.
+ */
+export function aliasKey(
+  kind: IdentifierKindDto,
+  text: string | undefined,
   maker: string | undefined,
 ): MatchKeyDto[] {
-  const value = keyText(note.key?.value)
-  if (!note.key || !value || note.kind === 'negative') {
+  const value = keyText(text)
+  if (!value) {
     return []
   }
-  switch (note.key.kind) {
+  switch (kind) {
     case 'mpn':
+    case 'cross_reference':
+    case 'alternate_marking':
       return [{ kind: 'mpn', mpn: value, ...(maker ? { manufacturer: maker } : {}) }]
     case 'nsn':
       return /^[0-9]{4}-[0-9]{2}-[0-9]{3}-[0-9]{4}$/.test(value)
@@ -164,17 +199,23 @@ function noteKey(
       return [{ kind: 'ipn', ipn: value }]
     case 'sku':
       return [{ kind: 'sku', sku: value }]
+    case 'house_number':
+    case 'distributor_code':
+      return [{ kind: 'sku', sku: value, house_number: true }]
     case 'batch_code':
       return [{ kind: 'batch_code', batch_code: value }]
-    // Aliases Match doesn't search by alone: a maker, house numbers, codes and cross-references.
     case 'manufacturer':
-    case 'house_number':
     case 'packaging_code':
-    case 'distributor_code':
-    case 'cross_reference':
-    case 'alternate_marking':
       return []
   }
+}
+
+/** A match note's key; a note saying a record is not this Part adds none. */
+function noteKey(note: MatchNoteDto, maker: string | undefined): MatchKeyDto[] {
+  if (!note.key || note.kind === 'negative') {
+    return []
+  }
+  return aliasKey(note.key.kind, note.key.value, maker)
 }
 
 /**
@@ -193,6 +234,32 @@ export function examineKeys(identity: ExamineIdentityV1Dto): MatchKeyDto[] {
     keys.push(...noteKey(note, maker))
   }
   return distinctKeys(keys)
+}
+
+/** Match notes' keys, by the one alias map, with the lot's maker for a part number. */
+export function noteKeys(notes: readonly MatchNoteDto[] | undefined, maker: string | undefined) {
+  return (notes ?? []).flatMap((note) => noteKey(note, maker))
+}
+
+/**
+ * The keys a Research amendment adds: its MPN with its manufacturer (or the lot's maker), and its
+ * aliases and match notes' keys by the one alias map.
+ */
+export function amendmentKeys(
+  amendment: ResearchIdentityV1Dto,
+  maker: string | undefined,
+): MatchKeyDto[] {
+  const manufacturer = keyText(amendment.manufacturer) ?? maker
+  const keys: MatchKeyDto[] = []
+  const mpn = keyText(amendment.mpn)
+  if (mpn) {
+    keys.push({ kind: 'mpn', mpn, ...(manufacturer ? { manufacturer } : {}) })
+  }
+  for (const alias of amendment.aliases ?? []) {
+    keys.push(...aliasKey(alias.kind, alias.value, manufacturer))
+  }
+  keys.push(...noteKeys(amendment.match_notes, manufacturer))
+  return keys
 }
 
 type Lot = CaptureSnapshotDto['lots'][number]

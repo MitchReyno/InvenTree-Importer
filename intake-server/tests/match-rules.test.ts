@@ -3,9 +3,18 @@ import { test } from 'node:test'
 import type {
   ExamineIdentityV1Dto,
   MatchPartCandidateDto,
-  MatchOutcomeDto,
+  ResearchIdentityV1Dto,
 } from '@invimport/contracts'
 import {
+  amendmentKind,
+  identifiedLabel,
+  identityKeys,
+  mergeIdentity,
+} from '#/processing/match/identity.ts'
+import {
+  amendmentKeys,
+  noteKeys,
+  searchedKeys,
   companiesAgree,
   examineKeys,
   mpnKey,
@@ -15,6 +24,8 @@ import {
 import {
   coveredOf,
   decisionModes,
+  IDENTIFY_MODES,
+  outcomeRecord,
   questionCoveredOf,
   nextStep,
   type MatchResult,
@@ -60,16 +71,14 @@ function result(overrides: Partial<MatchResult> = {}): MatchResult {
 }
 
 function decided(decision: 'add_stock' | 'new_part', covered: string): MatchStanding {
-  const outcome: MatchOutcomeDto = {
-    schema_version: 'bench-intake-match-outcome/1',
-    lot_id: LOT,
-    revision: '2',
-    basis: { kind: 'decision', decision },
-    ...decisionModes(decision, part()),
-  }
+  const outcome = outcomeRecord(
+    LOT,
+    2n,
+    { kind: 'decision', decision },
+    decisionModes(decision, part()),
+  )
   return {
     identity: { kind: 'examine', proposal_id: PROPOSAL },
-    outcomeIdentity: { kind: 'examine', proposal_id: PROPOSAL },
     outcome: { outcome, covered, targetPartPk: decision === 'add_stock' ? '144' : null },
   }
 }
@@ -232,14 +241,14 @@ test('settling follows the rules: equivalent results keep, a lost target asks, a
     kind: 'question',
     questionKind: 'contribution',
   })
-  // An operator's lot with nothing strong is asked about; an Examine lot without a key clears
-  // until identify mode exists.
+  // An operator's lot with nothing strong is asked about; an Examine lot without a key is
+  // identified by Research first.
   const weak = result({ searched: 'local_only', keys: [{ kind: 'mpn', mpn: '1N4148' }] })
   assert.deepEqual(nextStep(weak, { identity: { kind: 'operator', revision: '1' } }), {
     kind: 'question',
     questionKind: 'unresolved',
   })
-  assert.deepEqual(nextStep(weak, none), { kind: 'clear' })
+  assert.deepEqual(nextStep(weak, none), { kind: 'identify' })
   // A question already open on the same candidates is kept.
   assert.deepEqual(
     nextStep(found, {
@@ -263,28 +272,27 @@ test('a lost target stays asked about, weak operator keys ask, and a new identit
   }
   assert.deepEqual(nextStep(result(), asking), { kind: 'keep_question' })
   const operator = { kind: 'operator' as const, revision: '2' }
-  const clearOutcome: MatchOutcomeDto = {
-    schema_version: 'bench-intake-match-outcome/1',
-    lot_id: LOT,
-    revision: '1',
-    basis: { kind: 'clear' },
-    ...decisionModes('new_part', undefined),
-  }
+  const clearOutcome = outcomeRecord(
+    LOT,
+    1n,
+    { kind: 'clear' },
+    decisionModes('new_part', undefined),
+  )
   const cleared: MatchStanding = {
     identity: operator,
     outcome: { outcome: clearOutcome, covered: coveredOf(result()), targetPartPk: null },
-    outcomeIdentity: { kind: 'operator', revision: '1' },
   }
   const weak = result({ searched: 'local_only', keys: [{ kind: 'mpn', mpn: '1N4148' }] })
   assert.deepEqual(nextStep(weak, cleared), { kind: 'question', questionKind: 'unresolved' })
-  assert.deepEqual(nextStep(result(), cleared), { kind: 'renew' })
-  assert.deepEqual(
-    nextStep(found, { ...decided('add_stock', coveredOf(found)), identity: operator }),
-    {
-      kind: 'renew',
-    },
-  )
-  assert.deepEqual(nextStep(result(), { ...cleared, outcomeIdentity: operator }), { kind: 'keep' })
+  // The outcome stands for the identity it was decided for.
+  assert.deepEqual(nextStep(result(), cleared), { kind: 'keep' })
+  // Under a new identity no outcome carries over: it is decided afresh, a decision included.
+  const renewed: MatchStanding = { identity: operator, recorded: { outcome: clearOutcome } }
+  assert.deepEqual(nextStep(result(), renewed), { kind: 'clear' })
+  assert.deepEqual(nextStep(found, { identity: operator, recorded: { outcome: added } }), {
+    kind: 'question',
+    questionKind: 'candidates',
+  })
 })
 
 test('what a Part lacks is part of what a decision covers', () => {
@@ -322,5 +330,218 @@ test('a Start counts every new job of every lot against the batch limit at once'
       { subjectId: 'a', stage: 'images' },
     ]),
     100,
+  )
+})
+
+function identifying(identity: MatchStanding['identity']): MatchStanding {
+  const outcome = outcomeRecord(LOT, 1n, { kind: 'identify' }, IDENTIFY_MODES)
+  return {
+    identity,
+    outcome: { outcome, covered: coveredOf(result()), targetPartPk: null },
+  }
+}
+
+test('identify mode: a weak-key lot is identified, then cleared, asked about or kept', () => {
+  const weak = result({ searched: 'local_only', keys: [] })
+  const base = { kind: 'examine' as const, proposal_id: PROPOSAL }
+  const amended = { ...base, amendments: [LOT] }
+  // A replacing amendment's question isn't settled away by a search, even a clear one.
+  assert.deepEqual(
+    nextStep(result(), {
+      identity: base,
+      openQuestion: {
+        kind: 'conflict',
+        covered: questionCoveredOf(result()),
+        identity: base,
+        fromAmendment: true,
+      },
+    }),
+    { kind: 'keep_question' },
+  )
+  // Once Examine's identity is another one, the new identity is searched afresh.
+  assert.deepEqual(
+    nextStep(result(), {
+      identity: { kind: 'examine', proposal_id: LOT },
+      openQuestion: {
+        kind: 'conflict',
+        covered: questionCoveredOf(result()),
+        identity: base,
+        fromAmendment: true,
+      },
+    }),
+    { kind: 'clear' },
+  )
+  // A cross-reference Research sourced is searched as a part number with the lot's maker.
+  assert.deepEqual(
+    noteKeys(
+      [{ kind: 'alias', text: 'Equivalent', key: { kind: 'cross_reference', value: '1N914' } }],
+      'Diodes',
+    ),
+    [{ kind: 'mpn', mpn: '1N914', manufacturer: 'Diodes' }],
+  )
+  // A contribution hit is asked about before any identification.
+  assert.deepEqual(
+    nextStep(result({ searched: 'local_only', contribution: { readable: false } }), {
+      identity: base,
+    }),
+    {
+      kind: 'question',
+      questionKind: 'contribution',
+    },
+  )
+  // The same identity searched again stays in identify mode.
+  assert.deepEqual(nextStep(weak, identifying(base)), { kind: 'keep' })
+  // An amendment that still leaves nothing to search with is the operator's to decide.
+  assert.deepEqual(nextStep(weak, identifying(amended)), {
+    kind: 'question',
+    questionKind: 'unresolved',
+  })
+  // Searched on the identified keys: nothing found is a clear verdict, a candidate asks.
+  assert.deepEqual(nextStep(result(), identifying(amended)), { kind: 'clear' })
+  assert.deepEqual(nextStep(result({ candidates: [part()] }), identifying(amended)), {
+    kind: 'question',
+    questionKind: 'candidates',
+  })
+})
+
+test('amendments refine, replace or leave unresolved, and the label names the identified part', () => {
+  const amendment = (values: Partial<ResearchIdentityV1Dto>): ResearchIdentityV1Dto => ({
+    schema_version: 'research-identity/1',
+    subject_id: LOT,
+    summary: 'Amended.',
+    sources: [],
+    relies_on: { fields: ['identity'], sources: [] },
+    resolution: 'resolved',
+    ...values,
+  })
+  const examine = [
+    { field: 'mpn' as const, value: '1N4148', stage: 'examine' as const, proposal_id: PROPOSAL },
+    { field: 'manufacturer' as const, value: 'Diodes Inc.', stage: 'examine' as const },
+  ]
+  assert.equal(amendmentKind(examine, amendment({ mpn: '1N4148W-7-F' })), 'refinement')
+  assert.equal(amendmentKind(examine, amendment({ mpn: '1N914' })), 'replacing')
+  assert.equal(amendmentKind(examine, amendment({ manufacturer: 'Vishay' })), 'replacing')
+  assert.equal(
+    amendmentKind(examine, amendment({ manufacturer: 'Diodes Incorporated' })),
+    'refinement',
+  )
+  assert.equal(amendmentKind([], amendment({ mpn: '1N914' })), 'refinement')
+  // A maker named only on Examine's candidate counts as the identity's.
+  const lm358: ExamineIdentityV1Dto = {
+    schema_version: 'examine-identity/1',
+    subject_id: LOT,
+    summary: 'An op-amp.',
+    sources: [],
+    relies_on: { fields: ['identity'], sources: [] },
+    markings: [{ observation_id: PROPOSAL, text: ['LM358'] }],
+    candidates: [{ mpn: 'LM358', manufacturer: 'Texas Instruments', confidence: 'high' }],
+  }
+  const examined = mergeIdentity({ base: lm358, amendments: [], notes: [] }, PROPOSAL)
+  assert.equal(
+    amendmentKind(examined, amendment({ mpn: 'LM358', manufacturer: 'STMicroelectronics' })),
+    'replacing',
+  )
+  assert.equal(amendmentKind(examine, amendment({ resolution: 'unresolved' })), 'unresolved')
+  // An unresolved amendment that names another part is a replacement all the same.
+  assert.equal(
+    amendmentKind(examined, amendment({ resolution: 'unresolved', mpn: 'LM324' })),
+    'replacing',
+  )
+  const merged = mergeIdentity(
+    {
+      amendments: [
+        {
+          id: LOT,
+          value: amendment({
+            mpn: '1N4148W-7-F',
+            manufacturer: 'Diodes Inc.',
+            aliases: [{ value: 'TK-1N4148', kind: 'house_number', sources: [] }],
+          }),
+        },
+      ],
+      notes: [],
+    },
+    undefined,
+  )
+  assert.equal(identifiedLabel(merged), '1N4148W-7-F diodes (TK-1N4148)')
+  assert.equal(identifiedLabel([]), undefined)
+  // The amendment's MPN with its maker is a strong key; a house number isn't searched.
+  const reel = amendment({
+    mpn: '1N4148W-7-F',
+    manufacturer: 'Diodes Inc.',
+    aliases: [{ value: 'TK-1N4148', kind: 'house_number', sources: [] }],
+  })
+  // The house number is searched as a distributor's SKU, but can't make a lot searchable alone.
+  assert.deepEqual(amendmentKeys(reel, undefined), [
+    { kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' },
+    { kind: 'sku', sku: 'TK-1N4148', house_number: true },
+  ])
+  assert.equal(strongKey({ kind: 'sku', sku: 'TK-1N4148', house_number: true }), false)
+  assert.deepEqual(
+    searchedKeys([
+      { kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' },
+      { kind: 'sku', sku: 'TK-1N4148', house_number: true },
+      { kind: 'batch_code', batch_code: '2241' },
+    ]).length,
+    2,
+  )
+  // One map for every source: a full-mode note's house number is the same key as an amendment's.
+  assert.deepEqual(
+    noteKeys(
+      [{ kind: 'alias', text: 'House number', key: { kind: 'house_number', value: 'TK-1N4148' } }],
+      undefined,
+    ),
+    [{ kind: 'sku', sku: 'TK-1N4148', house_number: true }],
+  )
+  // An operator's confirmed MPN or maker is never overwritten, even by a more specific one.
+  const confirmed = [
+    { field: 'mpn' as const, value: '1N4148', stage: 'operator' as const },
+    { field: 'manufacturer' as const, value: 'Diodes Inc.', stage: 'operator' as const },
+  ]
+  assert.equal(amendmentKind(confirmed, amendment({ mpn: '1N4148W-7-F' })), 'replacing')
+  assert.equal(amendmentKind(confirmed, amendment({ mpn: '1n4148' })), 'refinement')
+  assert.equal(amendmentKind(confirmed, amendment({ manufacturer: 'Vishay' })), 'replacing')
+  // Even an unresolved amendment can't put another value over the operator's.
+  assert.equal(
+    amendmentKind(confirmed, amendment({ resolution: 'unresolved', mpn: '1N4148W-7-F' })),
+    'replacing',
+  )
+  // Two of Examine's candidates are never paired into a key neither had.
+  const split: ExamineIdentityV1Dto = {
+    schema_version: 'examine-identity/1',
+    subject_id: LOT,
+    summary: 'Two readings.',
+    sources: [],
+    relies_on: { fields: ['identity'], sources: [] },
+    markings: [{ observation_id: PROPOSAL, text: ['ABC123'] }],
+    candidates: [
+      { mpn: 'ABC123', confidence: 'medium' },
+      { manufacturer: 'Beta', description: 'Another reading', confidence: 'low' },
+    ],
+  }
+  assert.deepEqual(
+    identityKeys({ base: split, amendments: [], notes: [] }, []).filter(strongKey),
+    [],
+  )
+  // Examine read the MPN without its maker; an amendment naming only the maker makes it strong.
+  const base: ExamineIdentityV1Dto = {
+    schema_version: 'examine-identity/1',
+    subject_id: LOT,
+    summary: 'A diode.',
+    sources: [],
+    relies_on: { fields: ['identity'], sources: [] },
+    markings: [{ observation_id: PROPOSAL, text: ['1N4148W-7-F'] }],
+    candidates: [{ mpn: '1N4148W-7-F', confidence: 'medium' }],
+  }
+  assert.deepEqual(
+    identityKeys(
+      {
+        base,
+        amendments: [{ id: LOT, value: amendment({ manufacturer: 'Diodes Inc.' }) }],
+        notes: [],
+      },
+      [],
+    ).filter(strongKey),
+    [{ kind: 'mpn', mpn: '1N4148W-7-F', manufacturer: 'Diodes Inc.' }],
   )
 })

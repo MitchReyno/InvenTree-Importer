@@ -154,16 +154,44 @@ async function deliveredPhoto(manifest: SessionDriverContext['manifest'], call: 
 }
 
 /**
- * A `/7` Research session's typed output, in the mode it was queued in: an unresolved identity
- * amendment in identify mode, or `research/1` from the delivered note, with only notes in gaps
- * mode since the note names no datasheet or parameter. Images publishes its recipes with its own
- * tool, so it publishes nothing here.
+ * What the delivered note scripts for identify mode: `MPN=…`, `MAKER=…` (underscores for spaces)
+ * and `ALIAS=…`, a house number. Without an MPN the amendment is unresolved.
+ */
+function scriptedIdentity(text: string) {
+  const token = (name: string) => new RegExp(`\\b${name}=(\\S+)`).exec(text)?.[1]
+
+  const mpn = token('MPN')
+  const maker = token('MAKER')?.replace(/_/g, ' ')
+  const alias = token('ALIAS')
+  return { mpn, maker, alias }
+}
+
+/** The mode of the newest `match` item among the items read, which the session acknowledges. */
+function deliveredMode(items: NonNullable<SyntheticResult['items']>) {
+  for (const item of [...items].reverse()) {
+    const changes = (item.payload?.changes ?? []) as { kind?: string; mode?: { mode?: string } }[]
+    const match = changes.find((change) => change.kind === 'match' && change.mode)
+    if (item.kind === 'revision' && match?.mode?.mode) {
+      return { seq: item.seq, mode: match.mode.mode }
+    }
+  }
+  return undefined
+}
+
+/**
+ * A `/7` Research session's typed output, in the mode it works in: in identify mode an identity
+ * amendment, resolved from what the delivered note scripts or else unresolved; otherwise
+ * `research/1` from the delivered note, with only notes in gaps mode since the note names no
+ * datasheet or parameter. Images publishes its recipes with its own tool, so it publishes nothing
+ * here.
  */
 async function publishStageOutput(
   manifest: SessionDriverContext['manifest'],
   note: { id: string; text: string },
   items: NonNullable<SyntheticResult['items']>,
   call: Call,
+  /** A mode a `match` item gave the session, which it has acknowledged. */
+  delivered?: string,
 ) {
   if (manifest.schema_version !== 'bench-intake-input/7' || manifest.stage !== 'research') {
     return
@@ -186,16 +214,30 @@ async function publishStageOutput(
   }
   const base = { subject_id: lot.subject_id, sources, relies_on }
   // A lot input sealed before Match state works in full mode.
-  const mode = lot.match?.mode.mode ?? 'full'
+  const mode = delivered ?? lot.match?.mode.mode ?? 'full'
   if (mode === 'identify') {
+    // Any delivered note may script the identity, such as the photo's.
+    const script =
+      evidenceNotes(manifest.notes, manifest.batch_id).find((entry) => /\bMPN=/.test(entry.text)) ??
+      note
+    const scripted = scriptedIdentity(script.text)
+    const resolved = scripted.mpn
+      ? {
+          summary: `The note identifies the item as ${scripted.mpn}.`,
+          resolution: 'resolved',
+          mpn: scripted.mpn,
+          ...(scripted.maker ? { manufacturer: scripted.maker } : {}),
+          ...(scripted.alias
+            ? { aliases: [{ value: scripted.alias, kind: 'house_number', sources: [source] }] }
+            : {}),
+        }
+      : {
+          summary: 'The synthetic session found no part number in the note.',
+          resolution: 'unresolved',
+          tried: ['Read the delivered note.'],
+        }
     const amended = await call('propose', {
-      proposal: {
-        schema_version: 'research-identity/1',
-        ...base,
-        summary: 'The synthetic session found no part number in the note.',
-        resolution: 'unresolved',
-        tried: ['Read the delivered note.'],
-      },
+      proposal: { schema_version: 'research-identity/1', ...base, ...resolved },
     })
     if (!amended.ok) {
       throw new Error('synthetic_research_refused')
@@ -351,6 +393,11 @@ export async function syntheticTurn(
     context.manifest.schema_version === 'bench-intake-input/7' &&
     context.manifest.stage === 'images' &&
     context.manifest.subject_id !== null
+  // A `match` item's mode applies once acknowledged, so the session reads past it first.
+  const delivered = deliveredMode(items)
+  if (delivered) {
+    await call('read_inbox', { after_seq: delivered.seq })
+  }
   if (stageImages) {
     await publishImages(context.manifest, items, call)
   } else if (
@@ -358,7 +405,7 @@ export async function syntheticTurn(
     context.manifest.subject_id &&
     context.manifest.schema_version === 'bench-intake-input/7'
   ) {
-    await publishStageOutput(context.manifest, note, items, call)
+    await publishStageOutput(context.manifest, note, items, call, delivered?.mode)
   } else if (note && context.manifest.subject_id) {
     const source = {
       kind: 'note',

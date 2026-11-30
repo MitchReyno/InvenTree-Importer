@@ -864,13 +864,17 @@ test('a request the session worker committed settles through the API sweep after
     matchSweep: { reader: undefined, report: (event) => assert.fail(event) },
   })
   const deadline = Date.now() + 30_000
+  const research = before.find((row) => row.stage === 'research')!
   for (;;) {
     const after = await batch.successors(crystal.id)
-    if (after.every((row, index) => row.attempt_id !== before[index].attempt_id)) {
+    const queued = after.find((row) => row.stage === 'research')
+    if (queued && queued.attempt_id !== research.attempt_id) {
+      // A new identity with nothing to search with is identified first: Research identifies it
+      // and Images waits, its earlier work stopped.
       assert.deepEqual(
         after.map((row) => [row.stage, row.attempt_state]),
         [
-          ['images', 'queued'],
+          ['images', 'superseded'],
           ['research', 'queued'],
         ],
       )
@@ -907,7 +911,7 @@ test('a repeat search that can’t read InvenTree leaves the open question unans
   assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
 })
 
-test('a decision stands for a new operator identity, recorded again so old work waits', async (t) => {
+test('a decision doesn’t carry to a new operator identity: it is decided afresh, and old work waits', async (t) => {
   const { fixture, reader } = await matchFixture(t)
   const { capture, part, a } = await operatorLots(fixture, null)
   await settleMatch(fixture, reader)
@@ -932,8 +936,10 @@ test('a decision stands for a new operator identity, recorded again so old work 
     })
   }
   await settleMatch(fixture, reader)
+  // The New Part decision was for the earlier identifiers; the new ones are decided afresh.
   const renewed = (await readMatch(fixture, capture.batch.id)).lots.find((l) => l.lot_id === a.id)!
-  assert.deepEqual(renewed.outcome?.basis, decided.outcome?.basis)
+  assert.deepEqual(decided.outcome?.basis, { kind: 'decision', decision: 'new_part' })
+  assert.deepEqual(renewed.outcome?.basis, { kind: 'clear' })
   assert.notEqual(renewed.outcome?.revision, decided.outcome?.revision)
   const gate = await transaction(fixture.runner.pool, (client) =>
     matchGate(client, a.id, 'research', research.match),
@@ -1310,8 +1316,8 @@ test('an operator lot moved to another draft by any path waits, then is searched
     (item) => item.lot_id === a.id,
   )!
   assert.deepEqual([waiting.state, waiting.waits], ['searching', ['research', 'images']])
-  // The sweep searches the new draft's identifiers; the stale attempt is replaced.
-  assert.deepEqual(await settleMatch(fixture, reader), ['renew'])
+  // The sweep searches the new draft's identifiers, decided afresh; the stale attempt is replaced.
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
   const after = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'research')!
   assert.notEqual(after.attemptId, before.attemptId)
   assert.equal(after.match?.binding?.part_subject_id, other.id)
@@ -1701,4 +1707,37 @@ test('checking a whole batch skips a lot with nothing to search with, and one lo
     lot_ids: [randomUUID()],
   })
   assert.equal((alone.value as { code: string }).code, 'match_not_searchable')
+})
+
+test('a question asked for other identifiers is asked anew, and an answer from it is stale', async (t) => {
+  const { fixture, reader } = await matchFixture(t, RES_0144)
+  const { capture, part, a } = await operatorLots(fixture, MPN)
+  await settleMatch(fixture, reader)
+  const asked = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+  // The operator confirms the MPN spelled another way: the same Part matches, but the lot's
+  // identifiers and keys are new.
+  const spec = (await fixture.http(`/batches/${capture.batch.id}`)).value as CaptureSnapshotDto
+  const choice = spec.parts.find((item) => item.id === part.id)!.choice
+  assert.equal(choice.mode, 'create')
+  if (choice.mode === 'create') {
+    await capture.edit({
+      kind: 'part',
+      id: part.id,
+      choice: {
+        mode: 'create',
+        spec: {
+          ...choice.spec,
+          manufacturer: { ...choice.spec.manufacturer!, mpn: MPN.toLowerCase() },
+        },
+      },
+    })
+  }
+  await settleMatch(fixture, reader)
+  const now = openQuestion(await readMatch(fixture, capture.batch.id), a.id)!
+  assert.notEqual(now.id, asked.id)
+  const stale = await fixture.http(
+    `/batches/${capture.batch.id}/match/questions/${asked.id}/answers`,
+    answer(asked, 'add_stock_1'),
+  )
+  assert.equal((stale.value as { code: string }).code, 'stale_question')
 })

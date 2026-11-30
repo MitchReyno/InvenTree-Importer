@@ -16,6 +16,7 @@ import {
   type WebPageSourceDto,
   type ProcessingRelianceDto,
   type RetainedSessionProposalDto,
+  type SealedMatchDto,
   type SessionAskArgsV2Dto,
   type SessionStageAskArgsDto,
   type SessionStageProposeArgsDto,
@@ -77,6 +78,15 @@ import { sha256 } from '#/db/authority.ts'
 import { capabilityDigest, resolveSessionCapability, type SessionPrincipal } from './capability.ts'
 import { refuse, ToolRefusal } from './refusal.ts'
 import { stageOutputRefusal } from './stage-outputs.ts'
+import { matchGate } from '#/processing/match/gate.ts'
+import { recordIdentityWork } from '#/processing/match/identity-work.ts'
+import {
+  effectiveMatch,
+  markModesContinued,
+  reliesOnMovedOutcome,
+} from '#/processing/match/modes.ts'
+import { readMatch } from '#/processing/match/state.ts'
+import type { MatchStage } from '#/processing/match-outcome.ts'
 import {
   coveringQuestion,
   questionSubject,
@@ -989,13 +999,17 @@ async function refuseRemovedSources(
  * A `/7` session publishes its stage's typed output, refused as correctable when its kind or a
  * field isn't its stage's or its mode's; earlier sessions publish `/5` or `/6`.
  */
-function publishedProposal(principal: SessionPrincipal, args: unknown): RetainedSessionProposalDto {
+function publishedProposal(
+  principal: SessionPrincipal,
+  args: unknown,
+  current: SealedMatchDto | undefined,
+): RetainedSessionProposalDto {
   if (principal.manifest.schema_version !== 'bench-intake-input/7') {
     return validated<{ proposal: SessionProposalDto }>('SessionProposeArgs', args).proposal
   }
   const { proposal } = validated<SessionStageProposeArgsDto>('SessionStageProposeArgs', args)
   refuseUnstorableText(proposal, '/proposal')
-  const refusal = stageOutputRefusal(principal.manifest, proposal)
+  const refusal = stageOutputRefusal(principal.manifest, proposal, current)
   if (refusal) {
     throw refusal
   }
@@ -1003,7 +1017,11 @@ function publishedProposal(principal: SessionPrincipal, args: unknown): Retained
 }
 
 /** An Images session's `images/1`, refused unless this is a `/7` Images session. */
-function imagesProposal(principal: SessionPrincipal, args: unknown): ImagesProposalDto {
+function imagesProposal(
+  principal: SessionPrincipal,
+  args: unknown,
+  current: SealedMatchDto | undefined,
+): ImagesProposalDto {
   if (
     principal.manifest.schema_version !== 'bench-intake-input/7' ||
     principal.manifest.stage !== 'images'
@@ -1014,11 +1032,98 @@ function imagesProposal(principal: SessionPrincipal, args: unknown): ImagesPropo
   refuseUnstorableText(proposal, '/proposal')
   refuseRepeatedRecipes(proposal)
   refuseUncitedRecipeSources(proposal)
-  const refusal = stageOutputRefusal(principal.manifest as ProcessingInputV7Dto, proposal)
+  const refusal = stageOutputRefusal(principal.manifest as ProcessingInputV7Dto, proposal, current)
   if (refusal) {
     throw refusal
   }
   return proposal
+}
+
+/**
+ * Keeps what a `/7` research/1 or images/1 was published under: the lot's Match outcome revision,
+ * as the session works under it, and the lot's identity revision then.
+ */
+async function recordPublishedUnder(
+  client: PoolClient,
+  principal: SessionPrincipal,
+  proposal: RetainedSessionProposalDto,
+  proposalId: string,
+) {
+  const pinned = proposal.schema_version === 'research/1' || proposal.schema_version === 'images/1'
+  const row = pinned ? await readMatch(client, proposal.subject_id) : undefined
+  const outcome = (await currentMatch(client, principal))?.outcome?.revision
+  if (!row || !outcome) {
+    return
+  }
+  await client.query(
+    `INSERT INTO public.processing_proposal_match(proposal_id,lot_id,outcome_revision,identity_revision,binding)
+     VALUES ($1,$2,$3,$4,public.processing_match_binding($2))`,
+    [proposalId, proposal.subject_id, outcome, row.identityRevision.toString()],
+  )
+}
+
+/** The Match mode a `/7` lot session works in now: the one it last acknowledged, else sealed. */
+async function currentMatch(client: PoolClient, principal: SessionPrincipal) {
+  const manifest = principal.manifest
+  if (manifest.schema_version !== 'bench-intake-input/7' || !('match' in manifest)) {
+    return undefined
+  }
+  return effectiveMatch(client, principal.attemptId, manifest.match)
+}
+
+/**
+ * A `/7` Research or Images session publishes nothing for a lot Match holds (a question, a
+ * pending search or amendment, or a stage the outcome skips or holds): it stops work on the lot
+ * until its mode arrives. A lot Match has never seen is left to the claim gate.
+ */
+async function refuseHeldLot(
+  client: PoolClient,
+  principal: SessionPrincipal,
+  proposal: RetainedSessionProposalDto,
+) {
+  const manifest = principal.manifest
+  const lotStage = manifest.stage === 'research' || manifest.stage === 'images'
+  if (
+    manifest.schema_version !== 'bench-intake-input/7' ||
+    principal.subjectId === null ||
+    !lotStage
+  ) {
+    return
+  }
+  const row = await readMatch(client, principal.subjectId)
+  if (!row) {
+    return
+  }
+  // An amendment may land while a search is in flight: it replaces that search. While the
+  // operator is asked, or the lot is held, it waits like any other work.
+  if (proposal.schema_version === 'research-identity/1') {
+    if (row.state === 'question' || row.state === 'held') {
+      refuse(
+        'stale',
+        'Match holds this lot until the operator decides. Stop work on it; a match item in your inbox will give your mode.',
+      )
+    }
+    return
+  }
+  const gate = await matchGate(
+    client,
+    principal.subjectId,
+    manifest.stage as MatchStage,
+    'match' in manifest ? manifest.match : undefined,
+    manifest.schema_version,
+    { attemptId: principal.attemptId, lineageId: principal.jobId },
+  )
+  // Work under an earlier outcome goes stale when its mode changes; what stops it here is the
+  // lot being held, its identity having moved on, or Capture having rebound it.
+  if (gate.allowed || gate.reason === 'outcome_changed') {
+    return
+  }
+  refuse(
+    'stale',
+    gate.reason === 'searching'
+      ? 'Match is applying your last proposal or searching this lot. Stop work on it until a match item in your inbox gives your mode, then read_inbox again.'
+      : 'Match holds this lot until the operator decides or a new search settles. Stop work on it; a match item in your inbox will give your mode.',
+  )
 }
 
 type ImagesProposalDto = SessionProposeImagesArgsDto['proposal']
@@ -1436,6 +1541,10 @@ async function requireCurrentReliance(
   // Stale, or resting on an identity whose lot no longer matches Capture, at any depth.
   if (proposals.length && (await notCurrent(client, proposals)).size) {
     refuse('stale', 'A relied-on proposal is no longer current; read your brief again and revise.')
+  }
+  // Or published under a Match outcome, identity or binding its lot has moved on from.
+  if (proposals.length && (await reliesOnMovedOutcome(client, proposals))) {
+    refuse('stale', 'A relied-on proposal was published under an earlier Match outcome; revise it.')
   }
   // A suggestion isn't Capture's yet and may be dismissed, so only an active observation is current.
   const changed = await client.query(
@@ -2554,6 +2663,7 @@ export function sessionTools(context: SessionToolContext) {
       refuse('stale', 'Your lot was retired in Review; there is nothing more to publish for it.')
     }
     await requireCurrentReliance(client, principal, proposal)
+    await refuseHeldLot(client, principal, proposal)
     await requireOwnMarkings(client, principal.batchId, proposal)
     requireOwnObservationSet(principal, proposal)
     await refuseRemovedSources(client, principal.batchId, [
@@ -2595,6 +2705,27 @@ export function sessionTools(context: SessionToolContext) {
       kind: 'proposal',
       payload: { proposal_id: id },
     })
+    if (
+      principal.manifest.schema_version === 'bench-intake-input/7' &&
+      principal.subjectId !== null
+    ) {
+      // Research's amendment or match notes wait for the writer loop to apply them.
+      await recordIdentityWork(
+        client,
+        {
+          snapshot: capture.snapshot,
+          batchId: principal.batchId,
+          lineageId: principal.jobId,
+          attemptId: principal.attemptId,
+          manifest: principal.manifest,
+        },
+        proposal,
+        id,
+      )
+      // The session has worked in any mode it acknowledged: no continuation is owed.
+      await markModesContinued(client, principal.attemptId)
+      await recordPublishedUnder(client, principal, proposal, id)
+    }
     // Every `/7` identity keeps its lot as it saw it, stable or not, for the claim and Review
     // gate to compare: an identity built on it rests on that lot too.
     if (
@@ -2826,7 +2957,7 @@ export function sessionTools(context: SessionToolContext) {
         token,
         { capture: true, leadWriter: true },
         async (client, principal, capture, onWriter) => {
-          const proposal = publishedProposal(principal, args)
+          const proposal = publishedProposal(principal, args, await currentMatch(client, principal))
           const { id, streamId } = await publish(client, principal, capture!, onWriter, proposal)
           await appendEvent(client, streamId, 'processing_changed', { batch_id: principal.batchId })
           return ok(client, principal, { id })
@@ -3002,7 +3133,7 @@ export function sessionTools(context: SessionToolContext) {
         token,
         { capture: true },
         async (client, principal, capture, onWriter) => {
-          const proposal = imagesProposal(principal, args)
+          const proposal = imagesProposal(principal, args, await currentMatch(client, principal))
           const deliverable = await deliverableVersions(client, principal)
           const { pages, pageOf } = await recipePages(
             client,

@@ -1,6 +1,7 @@
 import type {
   BriefStageDto,
   ProcessingInputV7Dto,
+  SealedMatchDto,
   StageModeDto,
   StageProposalDto,
   ValidationIssue,
@@ -146,6 +147,8 @@ function researchModeRefusal(mode: StageModeDto, proposal: StageProposalDto) {
 export function stageOutputRefusal(
   manifest: ProcessingInputV7Dto,
   proposal: StageProposalDto,
+  /** The mode the session works in now, when a `match` item it acknowledged changed it. */
+  current?: SealedMatchDto,
 ): ToolRefusal | null {
   const stage = manifest.stage
   // A `/7` input is never sealed for Inventory; its type is wider than its schema.
@@ -155,13 +158,14 @@ export function stageOutputRefusal(
   if (!STAGE_KINDS[stage].includes(proposal.schema_version)) {
     return wrongKind(stage, proposal)
   }
+  const match = current ?? ('match' in manifest ? manifest.match : undefined)
   // A mode sealed for another stage grants this one nothing.
-  if ('match' in manifest && manifest.match && manifest.match.mode.stage !== stage) {
+  if (match && match.mode.stage !== stage) {
     return new ToolRefusal('tool_not_allowed', 'This session’s sealed mode is for another stage.')
   }
   // A lot input sealed before Match state was sealed works in full mode.
-  if (stage === 'research' && 'match' in manifest && manifest.match) {
-    return researchModeRefusal(manifest.match.mode, proposal)
+  if (stage === 'research' && match) {
+    return researchModeRefusal(match.mode, proposal)
   }
   return null
 }

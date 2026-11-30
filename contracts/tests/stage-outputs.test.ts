@@ -157,7 +157,26 @@ test('a lot input seals its Match outcome and mode; an outcome carries its revis
     research: { stage: 'research', mode: 'skipped' },
     images: { stage: 'images', mode: 'stock', part_image: false },
   })
-  // Identify mode comes before Match has a key, so no outcome sets it.
+  // Identifying the lot is an outcome of its own: Research identifies and Images waits.
+  validate('MatchOutcome', {
+    schema_version: 'bench-intake-match-outcome/1',
+    lot_id: id(10),
+    revision: '2',
+    basis: { kind: 'identify' },
+    research: { stage: 'research', mode: 'identify' },
+    images: { stage: 'images', mode: 'waiting' },
+  })
+  assert.throws(() =>
+    validate('MatchOutcome', {
+      schema_version: 'bench-intake-match-outcome/1',
+      lot_id: id(10),
+      revision: '2',
+      basis: { kind: 'identify' },
+      research: { stage: 'research', mode: 'full' },
+      images: { stage: 'images', mode: 'waiting' },
+    }),
+  )
+  // A clear verdict or decision never sets identify mode.
   assert.throws(() =>
     validate('MatchOutcome', {
       schema_version: 'bench-intake-match-outcome/1',

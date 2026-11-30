@@ -3,8 +3,8 @@ import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureSnapshotDto,
-  type ExamineIdentityV1Dto,
   type MatchCheckDto,
+  type MatchBindingDto,
   type MatchIdentityDto,
   type MatchKeyDto,
 } from '@invimport/contracts'
@@ -16,7 +16,9 @@ import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.ts'
-import { examineKeys, operatorKeys, operatorLot } from './keys.ts'
+import { keysOfIdentity, searchKeysOf } from './identity.ts'
+import { questionAmendmentCurrent } from './modes.ts'
+import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { openMatchQuestion, standingOf } from './settle.ts'
@@ -30,17 +32,6 @@ import {
   searchPending,
   type MatchRow,
 } from './state.ts'
-
-/** The keys of an Examine identity proposal, read from its retained bytes. */
-async function examineIdentityKeys(client: PoolClient, proposalId: string) {
-  const rows = await client.query<{ value_bytes: Buffer }>(
-    'SELECT value_bytes FROM public.processing_proposal WHERE id=$1',
-    [proposalId],
-  )
-  const value: unknown = strictJson(rows.rows[0].value_bytes.toString('utf8'))
-  validate('ExamineIdentityV1', value)
-  return examineKeys(value as ExamineIdentityV1Dto)
-}
 
 /** The keys the lot's latest request searched with. */
 async function requestedKeys(client: PoolClient, row: MatchRow) {
@@ -79,7 +70,9 @@ async function operatorIdentity(
   }
   const identity = decodeIdentity(row)
   const before = await requestedKeys(client, row)
-  const same = canonicalRecord(before) === canonicalRecord(keys)
+  // Compared with the keys searched last, which carry any merged amendments' keys too.
+  const merged = identity.kind === 'operator' ? await keysOfIdentity(client, identity, keys) : keys
+  const same = canonicalRecord(before) === canonicalRecord(merged)
   if (identity.kind === 'operator' && same) {
     return { identity, changed: false }
   }
@@ -105,14 +98,52 @@ async function identityNow(
   }
   if (operatorLot(lot)) {
     const keys = await operatorKeysNow(client, snapshot, lot, row)
-    return { ...(await operatorIdentity(client, row, keys)), keys }
+    const next = await operatorIdentity(client, row, keys)
+    // The amendments merged into an unchanged operator identity add their keys.
+    return { ...next, ...(await searchKeysOf(client, next.identity, keys)) }
   }
   const [stable] = await stableIdentityOf(client, snapshot.id, lotId)
   if (!stable) {
     return undefined
   }
-  const identity: MatchIdentityDto = { kind: 'examine', proposal_id: stable }
-  return { identity, keys: await examineIdentityKeys(client, stable), changed: true }
+  // Research's amendments and notes stay merged while Examine's identity is the same one.
+  const known = row ? decodeIdentity(row) : undefined
+  const identity: MatchIdentityDto =
+    known?.kind === 'examine' && known.proposal_id === stable
+      ? known
+      : { kind: 'examine', proposal_id: stable }
+  return { identity, ...(await searchKeysOf(client, identity)), changed: true }
+}
+
+/**
+ * Whether the lot's open question is an amendment's, opened with no search, that still holds: its
+ * amendment current and Capture binding the lot as when it was asked.
+ */
+async function openConflict(client: PoolClient, row: MatchRow) {
+  if (!row.questionId) {
+    return false
+  }
+  const rows = await client.query<{
+    binding: MatchBindingDto | null
+    request_bytes: Buffer | null
+  }>(
+    `SELECT q.binding, s.request_bytes FROM public.processing_match_question q
+     LEFT JOIN public.processing_match_search s ON s.lot_id=q.lot_id AND s.generation=q.generation
+     WHERE q.id=$1 AND q.state='open'`,
+    [row.questionId],
+  )
+  const found = rows.rows[0]
+  if (!found?.request_bytes) {
+    return false
+  }
+  if (decodeRequest(found.request_bytes).reason !== 'amendment_question') {
+    return false
+  }
+  const binding = await currentBinding(client, row.lotId)
+  if (found.binding && !sameBinding(found.binding, binding)) {
+    return false
+  }
+  return questionAmendmentCurrent(client, row.questionId)
 }
 
 /**
@@ -146,11 +177,19 @@ export async function checkMatches(
         if (!now) {
           fail('match_not_searchable', 409)
         }
+        // An amendment's question waits for its answer: Check again searches nothing.
+        if (row && (await openConflict(client, row))) {
+          if (several) {
+            continue
+          }
+          fail('match_waiting', 409)
+        }
         const requested = await requestSearch(client, {
           batchId,
           lotId,
           identity: now.identity,
           keys: now.keys,
+          coreKeys: now.coreKeys,
           reason: 'check_again',
         })
         lots.push({ lot_id: lotId, generation: requested.generation })
@@ -295,6 +334,7 @@ export async function requestDriftedSearches(
           lotId,
           identity: now.identity,
           keys: now.keys,
+          coreKeys: now.coreKeys,
           reason: 'operator',
         })
         searched.push(lotId)
@@ -345,7 +385,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
           batchId: after.id,
           lotId: lot.id,
           identity: next.identity,
-          keys,
+          ...(await searchKeysOf(client, next.identity, keys)),
           reason: 'operator',
         })
       }

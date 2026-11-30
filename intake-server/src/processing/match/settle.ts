@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, isNull } from 'drizzle-orm'
 import { canonicalRecord } from '@invimport/contracts/json'
-import type { CaptureSnapshotDto, MatchOutcomeDto } from '@invimport/contracts'
+import type { CaptureSnapshotDto, MatchIdentityDto, MatchOutcomeDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import { captureInTransaction, lockCaptureForInputs } from '#/capture/repository.ts'
@@ -16,6 +16,7 @@ import { CaptureError } from '#/capture/model.ts'
 import { configuredInputVersion } from '#/processing/stage-policy.ts'
 import {
   coveredOf,
+  IDENTIFY_MODES,
   nextStep,
   outcomeRecord,
   questionCoveredOf,
@@ -23,6 +24,7 @@ import {
   type MatchStanding,
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
+import { questionAmendmentCurrent } from './modes.ts'
 import { queueOutcomeStages, stageSettings } from './queue.ts'
 import {
   processingMatches,
@@ -31,9 +33,13 @@ import {
   processingMatchSearches,
 } from './schema.ts'
 import {
+  requestKeysDigest,
+  outcomePinned,
+  currentBinding,
   currentOutcome,
   decodeIdentity,
   latestOutcome,
+  sameBinding,
   decodeRequest,
   lockMatch,
   type MatchRequest,
@@ -78,13 +84,15 @@ export async function standingOf(
   row: MatchRow,
   snapshot?: CaptureSnapshotDto,
 ): Promise<MatchStanding> {
-  const outcome = await currentOutcome(client, row)
+  // Only an outcome decided for this identity and key set stands; none is carried to another.
+  const inForce = await currentOutcome(client, row)
+  const outcome =
+    inForce && (await outcomePinned(client, row, inForce, row.searchGeneration))
+      ? inForce
+      : undefined
   const recorded = await latestOutcome(client, row.lotId)
   const question = await openQuestion(client, row)
   const content = question ? decodeQuestionContent(question) : undefined
-  const outcomeIdentity = outcome
-    ? await requestIdentity(client, row.lotId, outcome.generation)
-    : undefined
   return {
     identity: decodeIdentity(row),
     ...(outcome
@@ -97,10 +105,22 @@ export async function standingOf(
         }
       : {}),
     ...(recorded ? { recorded: { outcome: recorded } } : {}),
-    ...(outcomeIdentity ? { outcomeIdentity } : {}),
     ...(snapshot ? { captureTarget: captureTargetOf(snapshot, row.lotId) } : {}),
     ...(question && content
-      ? { openQuestion: { kind: question.kind, covered: questionCoveredOf(content) } }
+      ? {
+          openQuestion: {
+            kind: question.kind,
+            covered: questionCoveredOf(content),
+            identity: await requestIdentity(client, row.lotId, question.generation),
+            pinned: await questionPinned(client, row, question.generation, row.searchGeneration),
+            bindingCurrent:
+              question.binding === null ||
+              sameBinding(question.binding, await currentBinding(client, row.lotId)),
+            fromAmendment:
+              (await requestReason(client, row.lotId, question.generation)) ===
+                'amendment_question' && (await questionAmendmentCurrent(client, question.id)),
+          },
+        }
       : {}),
   }
 }
@@ -112,6 +132,48 @@ async function requestIdentity(client: PoolClient, lotId: string, generation: bi
     [lotId, generation.toString()],
   )
   return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).identity : undefined
+}
+
+/**
+ * Whether a question asked at one generation was asked for the same identity core and key set as
+ * the lot's request at another: its pin. A question asked for another identity is asked anew.
+ */
+export async function questionPinned(
+  client: PoolClient,
+  row: MatchRow,
+  asked: bigint,
+  now: bigint,
+) {
+  const [askedIdentity, nowIdentity] = await Promise.all([
+    requestIdentity(client, row.lotId, asked),
+    requestIdentity(client, row.lotId, now),
+  ])
+
+  const core = (identity: MatchIdentityDto | undefined) => {
+    if (!identity) {
+      return null
+    }
+    const { notes: _notes, ...rest } = identity
+    return canonicalRecord(rest)
+  }
+
+  if (core(askedIdentity) !== core(nowIdentity)) {
+    return false
+  }
+  const [askedDigest, nowDigest] = await Promise.all([
+    requestKeysDigest(client, row.lotId, asked),
+    requestKeysDigest(client, row.lotId, now),
+  ])
+  return askedDigest !== undefined && nowDigest !== undefined && askedDigest.equals(nowDigest)
+}
+
+/** Why a request of the lot was made. */
+async function requestReason(client: PoolClient, lotId: string, generation: bigint) {
+  const rows = await client.query<{ request_bytes: Buffer }>(
+    'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
+    [lotId, generation.toString()],
+  )
+  return rows.rows[0] ? decodeRequest(rows.rows[0].request_bytes).reason : undefined
 }
 
 /** Closes the lot's open question, if any: answered, or superseded by a newer one. */
@@ -175,6 +237,13 @@ export async function recordOutcome(
   const revision = row.outcomeRevision + 1n
   const outcome = outcomeRecord(row.lotId, revision, input.basis, input.modes)
   const bytes = Buffer.from(canonicalRecord(outcome))
+  // Pinned to the identity and key set it was decided for: the lot's now, and its request's.
+  const pin = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ identityRevision: processingMatches.identityRevision })
+      .from(processingMatches)
+      .where(eq(processingMatches.lotId, row.lotId)),
+  )
   await executeDatabaseQuery(
     queryDatabase(client)
       .insert(processingMatchOutcomes)
@@ -187,6 +256,8 @@ export async function recordOutcome(
         targetPartPk: input.targetPartPk ?? null,
         coveredBytes: Buffer.from(input.covered),
         questionId: input.questionId ?? null,
+        identityRevision: pin[0]?.identityRevision ?? row.identityRevision,
+        keysDigest: (await requestKeysDigest(client, row.lotId, input.generation)) ?? null,
       }),
   )
   return outcome
@@ -212,7 +283,8 @@ export async function tellOutcome(
   }
   const batchId = snapshot.id
   const briefRevision = snapshot.revision
-  // Work already sealed under the new outcome reads it from its own input.
+  // Work already sealed under the new outcome reads it from its own input, and a session given
+  // the outcome's mode as a `match` item reads it there.
   const lineages = await client.query<{ id: string }>(
     `SELECT j.id FROM public.processing_job j
      JOIN public.processing_attempt a ON a.id=j.current_attempt_id
@@ -221,6 +293,14 @@ export async function tellOutcome(
        AND NOT (j.stage = ANY($3::text[]))
        AND (convert_from(i.manifest_bytes,'UTF8')::jsonb #>> '{match,outcome,revision}')
            IS DISTINCT FROM $4
+       AND NOT EXISTS (
+         SELECT 1 FROM public.agent_session_inbox x
+         CROSS JOIN LATERAL jsonb_array_elements(
+           CASE WHEN jsonb_typeof(x.payload->'changes')='array' THEN x.payload->'changes' ELSE '[]'::jsonb END
+         ) AS c(change)
+         WHERE x.session_lineage_id=j.id AND x.kind='revision'
+           AND c.change->>'kind'='match' AND c.change ? 'mode'
+           AND c.change->>'lot_id'=$2::text AND c.change->>'to'=$4)
      ORDER BY j.id`,
     [batchId, lotId, [...skipped], to.toString()],
   )
@@ -292,6 +372,23 @@ export async function queueWithinSavepoint(
     await client.query('ROLLBACK TO SAVEPOINT match_queue')
     return []
   }
+}
+
+/** The Match state an outcome in force leaves the lot in. */
+export function outcomeState(outcome: MatchOutcomeDto) {
+  switch (outcome.basis.kind) {
+    case 'clear':
+      return 'clear' as const
+    case 'decision':
+      return 'decided' as const
+    case 'identify':
+      return 'identifying' as const
+  }
+}
+
+/** The stages an outcome in force still holds: Images while Research identifies the lot. */
+export function outcomeWaits(outcome: MatchOutcomeDto): ('research' | 'images')[] {
+  return outcome.images.mode === 'waiting' ? ['images'] : []
 }
 
 /** The stages an outcome skips. */
@@ -443,38 +540,59 @@ export async function settleInTransaction(
       const kept = (await currentOutcome(client, row))!
       await updateRow(client, row.lotId, {
         settledGeneration: generation,
-        state: kept.outcome.basis.kind === 'clear' ? 'clear' : 'decided',
-        waits: [],
+        state: outcomeState(kept.outcome),
+        waits: outcomeWaits(kept.outcome),
       })
       await recordSettlement(client, request, 'settled', result)
       await queueWithinSavepoint(client, config, snapshot, row.lotId, kept.outcome, row, media)
       break
     }
-    case 'clear':
-    case 'renew': {
-      // A renewed outcome is the one in force again, under the lot's new identity, so work
-      // sealed for the old identity stops; a clear verdict runs both stages in full.
-      const renewed = step.kind === 'renew' ? (await currentOutcome(client, row))! : undefined
+    case 'identify': {
       const outcome = await recordOutcome(client, row, {
-        basis: renewed ? renewed.outcome.basis : { kind: 'clear' },
-        modes: renewed
-          ? { research: renewed.outcome.research, images: renewed.outcome.images }
-          : {
-              research: { stage: 'research', mode: 'full' },
-              images: { stage: 'images', mode: 'full' },
-            },
-        covered: renewed ? renewed.covered : covered,
+        basis: { kind: 'identify' },
+        modes: IDENTIFY_MODES,
+        covered,
         generation,
-        ...(renewed?.targetPartPk ? { targetPartPk: renewed.targetPartPk } : {}),
-        ...(renewed?.questionId ? { questionId: renewed.questionId } : {}),
       })
       outcomeRevision = BigInt(outcome.revision)
       await closeQuestion(client, row, 'superseded')
       await updateRow(client, row.lotId, {
         settledGeneration: generation,
         outcomeRevision,
-        state: outcome.basis.kind === 'clear' ? 'clear' : 'decided',
-        waits: [],
+        state: 'identifying',
+        waits: outcomeWaits(outcome),
+        questionId: null,
+      })
+      await recordSettlement(client, request, 'settled', result)
+      await queueWithinSavepoint(
+        client,
+        config,
+        snapshot,
+        row.lotId,
+        outcome,
+        { ...row, outcomeRevision },
+        media,
+      )
+      break
+    }
+    case 'clear': {
+      // A clear verdict runs both stages in full.
+      const outcome = await recordOutcome(client, row, {
+        basis: { kind: 'clear' },
+        modes: {
+          research: { stage: 'research', mode: 'full' },
+          images: { stage: 'images', mode: 'full' },
+        },
+        covered,
+        generation,
+      })
+      outcomeRevision = BigInt(outcome.revision)
+      await closeQuestion(client, row, 'superseded')
+      await updateRow(client, row.lotId, {
+        settledGeneration: generation,
+        outcomeRevision,
+        state: outcomeState(outcome),
+        waits: outcomeWaits(outcome),
         questionId: null,
       })
       await recordSettlement(client, request, 'settled', result)

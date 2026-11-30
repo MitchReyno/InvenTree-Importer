@@ -10,7 +10,7 @@ import {
   type SessionInboxItemDto,
   type SessionRevisionV2Dto,
 } from '@invimport/contracts'
-import { formedBatch, photoWithNote, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
+import { formedBatch, photoWithNote, type Fixture, settleClear } from '../support/lot-pipeline.ts'
 import { requeueLot, running, type StageToolResult } from '../support/stage-sessions.ts'
 import { syntheticQuestion } from '#/agents/session/synthetic-turn.ts'
 import { transaction } from '#/db/database.ts'
@@ -166,14 +166,15 @@ test('a /7 stage publishes only its own kind, and Research only what its mode al
   const research = await stageJob(batch, '16 mhz crystal', 'research')
   const images = await stageJob(batch, '16 mhz crystal', 'images')
   const { manifest } = await inputOf(fixture, research.attemptId)
-  // Match found nothing to search with, so the lot's stages run as after a clear search, sealed
-  // with the lot's Capture binding.
+  // Match found nothing, so the lot's stages run as after a clear search, sealed with the lot's
+  // Capture binding and the identity revision its amendments would build on.
   assert.deepEqual(manifest.match, {
     outcome: { revision: '1', basis: { kind: 'clear' } },
     mode: { stage: 'research', mode: 'full' },
     binding: await transaction(fixture.db.pool, (client) =>
       currentBinding(client, research.lot.id),
     ),
+    identity_revision: '1',
   })
   const { note, reliesOn } = citations(manifest)
   const full = researchOutput(research.lot.id, manifest, CATEGORY_AND_DESCRIPTION(note))
@@ -254,21 +255,6 @@ test('a /7 stage publishes only its own kind, and Research only what its mode al
   )
   const early = await result(session.propose(identifying, { proposal: full }))
   assert.deepEqual(paths(early), ['/proposal/schema_version'])
-  const amendment = await result(
-    session.propose(identifying, {
-      proposal: {
-        schema_version: 'research-identity/1',
-        subject_id: research.lot.id,
-        summary: 'No part number found yet.',
-        sources: [note],
-        relies_on: reliesOn,
-        resolution: 'unresolved',
-        tried: ['Read the note.'],
-      },
-    }),
-  )
-  assert.equal(amendment.ok, true, JSON.stringify(amendment))
-
   // Gaps mode: only the fields the outcome names.
   const gapsMatch: SealedMatchDto = {
     outcome: { revision: '9007199254740993', basis: { kind: 'decision', decision: 'fill_gaps' } },
@@ -290,6 +276,27 @@ test('a /7 stage publishes only its own kind, and Research only what its mode al
     }),
   )
   assert.equal(datasheet.ok, true, JSON.stringify(datasheet))
+  // Last, since the amendment holds the lot until the writer loop applies it.
+  const identifyingAgain = await running(
+    fixture,
+    await requeueLot(fixture, batchId, research.lot.id, 'research', identifyMatch, [
+      ...manifest.pinned_proposal_ids,
+    ]),
+  )
+  const amendment = await result(
+    session.propose(identifyingAgain, {
+      proposal: {
+        schema_version: 'research-identity/1',
+        subject_id: research.lot.id,
+        summary: 'No part number found yet.',
+        sources: [note],
+        relies_on: reliesOn,
+        resolution: 'unresolved',
+        tried: ['Read the note.'],
+      },
+    }),
+  )
+  assert.equal(amendment.ok, true, JSON.stringify(amendment))
 })
 
 test('a /7 lead forms a lot without a count, and its identity’s estimate reaches Review', async (t) => {
@@ -732,7 +739,7 @@ test('each revision sender names its changes, who made them and the brief revisi
       reason: 'source_superseded',
     },
   ])
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const requeued = await stageJob(batch, 'led 0603 red', 'research')
   assert.equal(requeued.jobId, led.jobId)
   assert.notEqual(requeued.attemptId, led.attemptId)
@@ -1999,7 +2006,11 @@ test('a count-only correction stales what relied on the observation; Start fresh
       attempt_id: gapsAttempt,
     },
   )) as { attempt_ids: string[] }
-  assert.deepEqual((await inputOf(fixture, receipt.attempt_ids[0])).manifest.match, gapsMatch)
+  // Start fresh keeps the sealed mode, with the lot's identity revision the restart starts from.
+  assert.deepEqual((await inputOf(fixture, receipt.attempt_ids[0])).manifest.match, {
+    ...gapsMatch,
+    identity_revision: '1',
+  })
 })
 
 test('marking observations as the same item stales what relied on them', async (t) => {
@@ -2010,7 +2021,7 @@ test('marking observations as the same item stales what relied on them', async (
   await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const led = await batch.lot('led 0603 red')
   const [first, second] = led.evidence_observation_ids!
   assert.ok(first && second)
@@ -2243,7 +2254,7 @@ test('an unassigned observation joining a lot stales what relied on it', async (
     }),
   )
   assert.equal(published.ok, true, JSON.stringify(published))
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const pinned = (
     await inputOf(fixture, (await stageJob(batch, 'led 0603 red', 'research')).attemptId)
   ).manifest.pinned_proposal_ids
@@ -2477,7 +2488,7 @@ test('a successor pinned to an identity resting on a broken one doesn’t start'
     }),
   )
   assert.equal(onLed.ok, true, JSON.stringify(onLed))
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const research = await stageJob(batch, '16 mhz crystal', 'research')
   assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
     onLed.id,
@@ -2541,7 +2552,7 @@ test('removing a photo of a member no identity cites still stales the identity o
     }),
   )
   assert.equal(identity.ok, true, JSON.stringify(identity))
-  await settleMatch(fixture)
+  await settleClear(fixture)
   const research = await stageJob(batch, 'led 0603 red', 'research')
   assert.deepEqual((await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids, [
     identity.id,
@@ -2685,7 +2696,7 @@ test('an identity built on one that isn’t stable still rests on that lot as it
     }),
   )
   assert.equal(onIt.ok, true, JSON.stringify(onIt))
-  await settleMatch(fixture)
+  await settleClear(fixture)
   // The marked observation leaves the LED lot.
   await edit(fixture, batchId, {
     kind: 'observation_move',

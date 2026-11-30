@@ -15,6 +15,7 @@ import { batchInputVersion } from './stage-policy.ts'
 import { createSessionAttempt, prepareSessionAttempt } from './session-attempts.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.ts'
 import { matchGate } from './match/gate.ts'
+import { effectiveMatch, restartIdentity } from './match/modes.ts'
 import { supersedeJobAttempts } from './supersede.ts'
 import {
   REPLACEABLE_STATES,
@@ -108,8 +109,19 @@ export async function replaceSession(
           [prior.input_id],
         )
         const inputRow = inputs.rows[0] ?? fail('processing_input_missing', 409)
-        const pinned = pinnedProposals(inputRow)
-        const match = sealedMatch(inputRow)
+        // The lot's identity now, with the amendments merged since, and the mode the attempt
+        // works in now: one a `match` item gave it replaces the sealed one.
+        const restart = await restartIdentity(client, job.subject_id, pinnedProposals(inputRow))
+        const pinned = restart.pins
+        const effective = await effectiveMatch(
+          client,
+          prior.current_attempt_id,
+          sealedMatch(inputRow),
+        )
+        const match =
+          effective && restart.identityRevision
+            ? { ...effective, identity_revision: restart.identityRevision }
+            : effective
         if (!(await pinnedIdentityCurrent(client, pinned))) {
           fail('identity_waiting', 409)
         }

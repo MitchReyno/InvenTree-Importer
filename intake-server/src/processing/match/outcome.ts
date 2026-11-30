@@ -10,7 +10,7 @@ import type {
   MatchQuestionKindDto,
   MatchQuestionNoteDto,
 } from '@invimport/contracts'
-import { RESEARCH_GAP_FIELDS } from '@invimport/contracts'
+import { RESEARCH_GAP_FIELDS, validate } from '@invimport/contracts'
 import { searchable } from './keys.ts'
 
 /** What one settled search found, retained with its request. */
@@ -106,6 +106,12 @@ export function questionCoveredOf(result: Pick<MatchResult, 'candidates' | 'cont
   return canonicalRecord([coveredOf(result), ...quoted.sort()])
 }
 
+/** The modes identifying a lot sets: Research identifies it, and Images waits for Match. */
+export const IDENTIFY_MODES: Pick<MatchOutcomeDto, 'research' | 'images'> = {
+  research: { stage: 'research', mode: 'identify' },
+  images: { stage: 'images', mode: 'waiting' },
+}
+
 /** The stage modes a decision sets, given the Part it targets. */
 export function decisionModes(
   decision: MatchDecisionDto,
@@ -146,34 +152,51 @@ export function decisionModes(
   }
 }
 
+/**
+ * An outcome record, checked against the contract: identifying pairs only with Research
+ * identifying and Images waiting, a clear verdict or decision with the other modes.
+ */
 export function outcomeRecord(
   lotId: string,
   revision: bigint,
   basis: MatchOutcomeDto['basis'],
   modes: Pick<MatchOutcomeDto, 'research' | 'images'>,
 ): MatchOutcomeDto {
-  return {
+  const outcome: unknown = {
     schema_version: 'bench-intake-match-outcome/1',
     lot_id: lotId,
     revision: revision.toString(),
     basis,
     ...modes,
   }
+  validate('MatchOutcome', outcome)
+  return outcome as MatchOutcomeDto
 }
 
 /** What the lot had when its search settled. */
 export interface MatchStanding {
-  /** The outcome in force; none while a question is open or after one was left held. */
+  /**
+   * The outcome in force for the lot's current identity and key set; none while a question is
+   * open, after one was left held, or when the outcome was decided for another identity.
+   */
   outcome?: { outcome: MatchOutcomeDto; covered: string; targetPartPk: string | null }
   /**
    * The latest outcome recorded, in force or not: a question opened after an add stock decision
    * leaves that decision here, so a later clear search still can't drop its target.
    */
   recorded?: { outcome: MatchOutcomeDto }
-  /** The identity the outcome in force was recorded under. */
-  outcomeIdentity?: MatchIdentityDto
-  /** The open question, with what it shows (`questionCoveredOf`). */
-  openQuestion?: { kind: MatchQuestionKindDto; covered: string }
+  /** The open question, with what it shows (`questionCoveredOf`) and the identity it asked of. */
+  openQuestion?: {
+    kind: MatchQuestionKindDto
+    covered: string
+    identity?: MatchIdentityDto
+    /** Opened by an amendment with no search: an unresolved or replacing one. */
+    fromAmendment?: boolean
+    /** Whether Capture still binds the lot as it did when the question was asked. */
+    bindingCurrent?: boolean
+    /** Whether it was asked for the lot's current identity revision and key set. */
+    pinned?: boolean
+  }
   identity: MatchIdentityDto
   /**
    * The InvenTree Part the lot is bound to in Capture now, or null for a draft or none; omitted
@@ -207,13 +230,8 @@ export type MatchStep =
   | { kind: 'keep_question' }
   | { kind: 'question'; questionKind: MatchQuestionKindDto }
   | { kind: 'clear' }
-  /** The outcome in force stands, recorded again under the lot's new identity. */
-  | { kind: 'renew' }
-
-/** Whether the outcome in force was recorded under the lot's current identity. */
-function sameIdentity(standing: MatchStanding) {
-  return canonicalRecord(standing.outcomeIdentity ?? null) === canonicalRecord(standing.identity)
-}
+  /** Nothing to search with yet: Research identifies the lot first, and Images waits. */
+  | { kind: 'identify' }
 
 /** Whether the lot's outcome sends stock to an existing Part. */
 function targetsExistingPart(standing: MatchStanding) {
@@ -238,12 +256,28 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   const shown = questionCoveredOf(result)
 
   const asking = (questionKind: MatchQuestionKindDto): MatchStep => {
-    if (standing.openQuestion?.kind === questionKind && standing.openQuestion.covered === shown) {
+    // Kept only for the identity and key set it was asked for; under another it is asked anew.
+    if (
+      standing.openQuestion?.kind === questionKind &&
+      standing.openQuestion.covered === shown &&
+      standing.openQuestion.pinned !== false
+    ) {
       return { kind: 'keep_question' }
     }
     return { kind: 'question', questionKind }
   }
 
+  // An amendment's question (replacing or unresolved) stands until it is answered, while the
+  // identity it asked about is still the lot's: a new identity from Examine or the operator is
+  // searched afresh.
+  if (
+    standing.openQuestion?.fromAmendment === true &&
+    standing.openQuestion.bindingCurrent !== false &&
+    standing.openQuestion.pinned !== false &&
+    canonicalRecord(standing.openQuestion.identity ?? null) === canonicalRecord(standing.identity)
+  ) {
+    return { kind: 'keep_question' }
+  }
   if (result.contribution) {
     if (
       standing.outcome?.outcome.basis.kind === 'decision' &&
@@ -268,12 +302,30 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
       standing.outcome?.outcome.basis.kind === 'decision' &&
       standing.outcome.covered === covered
     ) {
-      return sameIdentity(standing) ? { kind: 'keep' } : { kind: 'renew' }
+      return { kind: 'keep' }
     }
     return asking('candidates')
   }
   if (targetsExistingPart(standing)) {
     return asking('target_lost')
+  }
+  const identifying = standing.outcome?.outcome.basis.kind === 'identify'
+  // Examine's identity had nothing to search with: Research identifies the lot first, unless an
+  // amendment already tried and still left nothing to search with, which the operator decides.
+  // An outcome decided for another identity isn't in `standing.outcome`, so none carries over.
+  if (
+    standing.identity.kind === 'examine' &&
+    result.searched === 'local_only' &&
+    (!standing.outcome || identifying)
+  ) {
+    if (standing.identity.amendments?.length) {
+      return asking('unresolved')
+    }
+    return identifying ? { kind: 'keep' } : { kind: 'identify' }
+  }
+  // Identification gave Match keys that found nothing: a clear verdict, run in full.
+  if (identifying) {
+    return { kind: 'clear' }
   }
   const decided = standing.outcome?.outcome.basis.kind === 'decision'
   // An operator's lot with no strong key is asked about rather than identified by Research,
@@ -283,11 +335,6 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
   }
   if (!standing.outcome) {
     return { kind: 'clear' }
-  }
-  // The outcome stands, but under a new identity it is recorded again, so work sealed for the
-  // old identity (an operator's has no proposal pin to tell them apart) stops.
-  if (!sameIdentity(standing)) {
-    return { kind: 'renew' }
   }
   return { kind: 'keep' }
 }

@@ -34,7 +34,8 @@ export function sealedMatchFor(
     return { outcome: null, mode: { stage, mode: 'full' } }
   }
   const mode = stage === 'research' ? outcome.research : outcome.images
-  if (mode.mode === 'skipped') {
+  // A stage the outcome skips, or holds while Research identifies the lot, is never sealed.
+  if (mode.mode === 'skipped' || mode.mode === 'waiting') {
     return fail('unsupported_processing_stage', 422)
   }
   return {

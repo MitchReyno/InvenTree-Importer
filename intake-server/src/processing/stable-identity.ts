@@ -2,7 +2,6 @@ import type { PoolClient } from 'pg'
 import { and, eq, notExists } from 'drizzle-orm'
 import type {
   CaptureSnapshotDto,
-  ExamineIdentityV1Dto,
   RetainedSessionProposalDto,
   RevisionChangeDto,
 } from '@invimport/contracts'
@@ -15,7 +14,7 @@ import { prepareMediaTransaction } from '#/media/transaction.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { checkJobCapacity, queueJob, supersedeJobAttempts } from './jobs.ts'
 import { requestSearch } from './match/state.ts'
-import { examineKeys } from './match/keys.ts'
+import { searchKeysOf } from './match/identity.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.ts'
 import {
   processingAttempts,
@@ -249,7 +248,8 @@ export async function onLeadIdentity(
       batchId: snapshot.id,
       lotId,
       identity: { kind: 'examine', proposal_id: proposalId },
-      keys: examineKeys(proposal as ExamineIdentityV1Dto),
+      // The one builder every search request uses.
+      ...(await searchKeysOf(client, { kind: 'examine', proposal_id: proposalId })),
       reason: 'examine',
     })
     return 'searching'

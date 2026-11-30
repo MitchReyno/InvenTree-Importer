@@ -1,7 +1,13 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { Id, IsoTime, PositivePk, Quantity, Revision } from './scalars.ts'
 import { MatchDecision, MatchOutcome } from './match-outcome.ts'
-import { QuestionStepId, QuestionStepValue, QuestionSteps, QuestionTitle } from './processing.ts'
+import {
+  IdentifierKind,
+  QuestionStepId,
+  QuestionStepValue,
+  QuestionSteps,
+  QuestionTitle,
+} from './processing.ts'
 
 const object = <T extends TProperties>(properties: T) =>
   Type.Object(properties, { additionalProperties: false })
@@ -12,8 +18,9 @@ const label = Type.String({ minLength: 1, maxLength: 256 })
 const shown = Type.String({ minLength: 1, maxLength: 512 })
 
 /**
- * A key Match searches with. An MPN or type with a manufacturer, an NSN, an IPN or a SKU is
- * strong; an MPN alone is weak, and a batch code only narrows a candidate Part's stock.
+ * A key Match searches with. An MPN or type with a manufacturer, an NSN, an IPN or a label's SKU
+ * is strong; an MPN alone or a house number is weak, and a batch code only narrows a candidate
+ * Part's stock.
  */
 export const MatchKey = Type.Union([
   object({
@@ -34,6 +41,11 @@ export const MatchKey = Type.Union([
     sku: keyText,
     supplier: Type.Optional(keyText),
     supplier_pk: Type.Optional(PositivePk),
+    /**
+     * A house or distributor number: searched as a SKU alongside a strong key, but with no
+     * supplier it can't make a lot searchable alone.
+     */
+    house_number: Type.Optional(Type.Literal(true)),
   }),
   object({ kind: Type.Literal('batch_code'), batch_code: keyText }),
 ])
@@ -131,16 +143,43 @@ export const MatchContributionHit = Type.Union([
   object({ readable: Type.Literal(false) }),
 ])
 
-/** What a lot's identity is, for Match: Examine's, the operator's confirmed one, or none yet. */
+/** Research proposals a lot's identity takes in, in the order the app applied them. */
+const identityProposals = Type.Array(Id, { minItems: 1, maxItems: 32 })
+
+/**
+ * What a lot's identity is, for Match: Examine's or the operator's confirmed one, with the
+ * Research amendments merged into it and the full-mode proposals whose match notes add keys.
+ */
 export const MatchIdentity = Type.Union([
-  object({ kind: Type.Literal('examine'), proposal_id: Id }),
-  object({ kind: Type.Literal('operator'), revision: Revision }),
+  object({
+    kind: Type.Literal('examine'),
+    proposal_id: Id,
+    amendments: Type.Optional(identityProposals),
+    notes: Type.Optional(identityProposals),
+  }),
+  object({
+    kind: Type.Literal('operator'),
+    revision: Revision,
+    amendments: Type.Optional(identityProposals),
+    notes: Type.Optional(identityProposals),
+  }),
 ])
 
+/** One field of a lot's merged identity, with the stage and proposal it came from. */
+export const MergedIdentityField = object({
+  field: Type.Union([Type.Literal('mpn'), Type.Literal('manufacturer'), Type.Literal('alias')]),
+  value: keyText,
+  /** What kind of identifier an alias is, as the amendment named it. */
+  kind: Type.Optional(IdentifierKind),
+  stage: Type.Union([Type.Literal('examine'), Type.Literal('research'), Type.Literal('operator')]),
+  /** The proposal the value came from; an operator's identifier has none. */
+  proposal_id: Type.Optional(Id),
+})
+
 export const MatchState = Type.Union(
-  (['searching', 'unavailable', 'clear', 'question', 'decided', 'held'] as const).map((state) =>
-    Type.Literal(state),
-  ),
+  (
+    ['searching', 'unavailable', 'clear', 'question', 'decided', 'held', 'identifying'] as const
+  ).map((state) => Type.Literal(state)),
 )
 
 export const MatchStage = Type.Union([Type.Literal('research'), Type.Literal('images')])
@@ -149,6 +188,10 @@ export const MatchStage = Type.Union([Type.Literal('research'), Type.Literal('im
 export const MatchLot = object({
   lot_id: Id,
   identity: MatchIdentity,
+  /** Advances when Examine's identity, the operator's identifiers or an amendment change it. */
+  identity_revision: Type.Optional(Revision),
+  /** The identity's fields, each with where it came from: Examine's base, then amendments. */
+  merged: Type.Optional(Type.Array(MergedIdentityField, { maxItems: 64 })),
   /** `searching` while a search is requested and not settled; `held` after Something else. */
   state: MatchState,
   /** The latest requested search, and the latest one that settled. */
@@ -176,7 +219,7 @@ export const MatchLot = object({
 
 /** What a match question asks about. */
 export const MatchQuestionKind = Type.Union(
-  (['candidates', 'contribution', 'unresolved', 'target_lost'] as const).map((kind) =>
+  (['candidates', 'contribution', 'unresolved', 'target_lost', 'conflict'] as const).map((kind) =>
     Type.Literal(kind),
   ),
 )
@@ -295,6 +338,7 @@ export type MatchLotCandidateDto = Static<typeof MatchLotCandidate>
 export type MatchCandidateDto = Static<typeof MatchCandidate>
 export type MatchContributionHitDto = Static<typeof MatchContributionHit>
 export type MatchIdentityDto = Static<typeof MatchIdentity>
+export type MergedIdentityFieldDto = Static<typeof MergedIdentityField>
 export type MatchStateDto = Static<typeof MatchState>
 export type MatchStageDto = Static<typeof MatchStage>
 export type MatchLotDto = Static<typeof MatchLot>

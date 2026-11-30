@@ -209,7 +209,7 @@ async function leadVersion(fixture: Fixture, batchId: string) {
 }
 
 test(
-  'under the switch a worker’s fake sessions start from sealed briefs and read them',
+  'under the switch a worker’s fake Research session starts from its sealed brief and identifies the lot',
   { timeout: 180000 },
   async (t) => {
     const own = ownedResources(t)
@@ -230,20 +230,29 @@ test(
     const worker = await startWorker(fixture, root, true)
     own(() => worker.stop())
 
-    // The worker's sweep starts a `/7` lead, which forms the lot and queues its successors.
-    // Both ask the same quantity question; the first asks it and waits, and the other is given
-    // that question instead and finishes.
-    const settled = ['waiting_input', 'finished']
-    const rows = await worker.until(
-      () => successors(fixture, batchId, '16 mhz crystal'),
-      (found) =>
-        found.length === 2 &&
-        found.every((row) => settled.includes(row.sessionState)) &&
-        found.some((row) => row.sessionState === 'waiting_input'),
-      'the lot’s sessions read their briefs, and one asks',
+    // The worker's sweep starts a `/7` lead, which forms the lot. Its identity names no strong
+    // key, so Match has Research identify the lot first while Images waits. Research reads its
+    // brief, asks its quantity question and publishes an unresolved amendment, which the worker's
+    // writer loop turns into the operator's match question.
+    const asked = await worker.until(
+      async () =>
+        (
+          await fixture.db.pool.query<{ kind: string }>(
+            `SELECT q.kind FROM processing_match_question q JOIN processing_match m ON m.lot_id=q.lot_id
+             WHERE m.batch_id=$1 AND q.state='open'`,
+            [batchId],
+          )
+        ).rows,
+      (found) => found.length === 1,
+      'the writer loop asks the operator about the unresolved identification',
     )
-    const research = rows[1]
+    assert.equal(asked[0].kind, 'unresolved')
+    // Research has run its turn; Match now holds it, queued without a slot, for the answer.
+    const rows = await successors(fixture, batchId, '16 mhz crystal')
+    assert.equal(rows.length, 1)
+    const research = rows[0]
     assert.equal(research.stage, 'research')
+    assert.ok(['waiting_input', 'queued'].includes(research.sessionState), research.sessionState)
     assert.equal(await leadVersion(fixture, batchId), 'bench-intake-input/7')
     assert.equal(research.version, 'bench-intake-input/7')
 
@@ -258,15 +267,15 @@ test(
       [research.attemptId],
     )
     assert.equal(kept.rowCount, 1)
-    const asked = await fixture.db.pool.query(
+    const questions = await fixture.db.pool.query(
       'SELECT 1 FROM processing_question WHERE batch_id=$1',
       [batchId],
     )
-    assert.equal(asked.rowCount, 1)
+    assert.equal(questions.rowCount, 1)
     // The lead formed the lot without a count and published Examine's typed identity, and
-    // Research published its own typed output, both accepted.
+    // Research published its identify-mode amendment, both accepted.
     assert.deepEqual(await publishedKinds(fixture, batchId, 'examine'), ['examine-identity/1'])
-    assert.deepEqual(await publishedKinds(fixture, batchId, 'research'), ['research/1'])
+    assert.deepEqual(await publishedKinds(fixture, batchId, 'research'), ['research-identity/1'])
     const formed = await fixture.db.pool.query<{ command: { tool: string } }>(
       `SELECT convert_from(command_bytes,'UTF8')::jsonb AS command FROM capture_revision
        WHERE batch_id=$1 AND agent_session_id IS NOT NULL`,

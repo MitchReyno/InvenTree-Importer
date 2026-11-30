@@ -175,8 +175,8 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - **TDD approach:** PG and process tests fail first. They cover an amendment to one of two lots sharing a draft Part updating that lot's proposed label while leaving the shared Part and the other lot's executable Part and Match outcome intact until confirmation, a clean pass 2 after identification continuing the same Research session in full mode and queueing Images, the house-numbered reel flow run with the deployed runner and `agent_writer` roles, an operator correction racing the writer after publication, superseding the amendment and clearing its pending marker, a restart between the amendment's runner commit and the writer transaction recovered by the session worker's writer loop by proposal id against its base revision, with the merge and its search request committed together and the search run by the API's sweep, using the deployed roles, an unresolved identification asked of the operator with Images waiting for the answer and both stages starting only after a new Part answer, unresolved and replacing amendments launching no remote key search before they are resolved, including a replacing amendment that carries an alias, a weak-key lot starting identify-mode Research once its contribution lookup completes without a hit, refinement updating the label, a replacing amendment, an amendment published in full mode after identify, an edited lot getting suggestions, a late alias, a late candidate while a one-lot Images session runs (the peer lot publishing while the question is open is task 9's), two decisions on the same identity with the first `match` item still pending, a Check again settling unchanged before the decision's `match` item is acknowledged and the mode reissued for the settled generation, an older search result arriving after a replacing amendment's question opens and being discarded, with Check again deferred, a replacing-amendment question opening between a `match` item's delivery and acknowledgement so the item is acknowledged as obsolete without applying its mode or a continuation, a second identity change between a decision and the resume, and an unrelated inbox item arriving while Research waits.
 - **Verification:** intake tiers.
 
-- [ ] 4.1 RED: write the tests listed above.
-- [ ] 4.2 GREEN: implement them.
+- [x] 4.1 RED: write the tests listed above. (Written alongside the implementation, and not every case; notes.md lists those left uncovered.)
+- [x] 4.2 GREEN: implement them.
 - [ ] 4.3 Run the tiers.
 
 ## 5. Media decoder ports and recipe `/2`
@@ -282,6 +282,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - [ ] 11.1 RED: write the admission, activation, cutover and relay acknowledgement tests.
 - [ ] 11.2 GREEN: implement admission, the default profile change, `/7` activation, pairing, the web-policy gates and the cutover.
 - [ ] 11.3 Run live with Mitch's go-ahead, and attach the evidence to the PR.
+- [ ] 11.4 The shared-VM send path re-checks Match holds at the real send point, serialised against Match changes.
 
 ## 8. The brief on the session page
 

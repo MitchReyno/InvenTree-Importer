@@ -7,6 +7,7 @@ const object = <T extends TProperties>(properties: T) =>
 /** The Part fields gaps mode may fill through Research; Images fills the Part image. */
 export const RESEARCH_GAP_FIELDS = ['datasheet', 'parameters'] as const
 
+const researchIdentify = object({ stage: Type.Literal('research'), mode: Type.Literal('identify') })
 const researchFull = object({ stage: Type.Literal('research'), mode: Type.Literal('full') })
 const researchGaps = object({
   stage: Type.Literal('research'),
@@ -30,7 +31,7 @@ const imagesStock = object({
  * has a key to search with; full and gaps follow a clean search or a decision.
  */
 export const StageMode = Type.Union([
-  object({ stage: Type.Literal('research'), mode: Type.Literal('identify') }),
+  researchIdentify,
   researchFull,
   researchGaps,
   imagesFull,
@@ -43,33 +44,52 @@ export const MatchDecision = Type.Union(
   ),
 )
 
-/** A clear search, or the operator's decision on the candidates. */
+/** A clear search, the operator's decision on the candidates, or identifying the lot first. */
 export const MatchOutcomeBasis = Type.Union([
   object({ kind: Type.Literal('clear') }),
   object({ kind: Type.Literal('decision'), decision: MatchDecision }),
+  /** Nothing to search with yet: Research identifies the lot first, and Images waits. */
+  object({ kind: Type.Literal('identify') }),
 ])
 
-/**
- * A lot's persisted Match outcome: a clear verdict or a decision, with the stage modes it sets.
- * Its revision advances only when the outcome changes, so a search with an equivalent result
- * keeps the proposals pinned to it current.
- */
-export const MatchOutcome = object({
+const outcomeBase = {
   schema_version: Type.Literal('bench-intake-match-outcome/1'),
   lot_id: Id,
   revision: Revision,
-  basis: MatchOutcomeBasis,
-  research: Type.Union([
-    researchFull,
-    researchGaps,
-    object({ stage: Type.Literal('research'), mode: Type.Literal('skipped') }),
-  ]),
-  images: Type.Union([
-    imagesFull,
-    imagesStock,
-    object({ stage: Type.Literal('images'), mode: Type.Literal('skipped') }),
-  ]),
-})
+}
+
+/**
+ * A lot's persisted Match outcome: a clear verdict or a decision, with the stage modes it sets,
+ * or identifying the lot first, where Research identifies and Images waits. Its revision advances
+ * only when the outcome changes, so a search with an equivalent result keeps the proposals pinned
+ * to it current.
+ */
+export const MatchOutcome = Type.Union([
+  object({
+    ...outcomeBase,
+    basis: Type.Union([
+      object({ kind: Type.Literal('clear') }),
+      object({ kind: Type.Literal('decision'), decision: MatchDecision }),
+    ]),
+    research: Type.Union([
+      researchFull,
+      researchGaps,
+      object({ stage: Type.Literal('research'), mode: Type.Literal('skipped') }),
+    ]),
+    images: Type.Union([
+      imagesFull,
+      imagesStock,
+      object({ stage: Type.Literal('images'), mode: Type.Literal('skipped') }),
+    ]),
+  }),
+  object({
+    ...outcomeBase,
+    basis: object({ kind: Type.Literal('identify') }),
+    research: researchIdentify,
+    /** Images waits while Research identifies the lot. */
+    images: object({ stage: Type.Literal('images'), mode: Type.Literal('waiting') }),
+  }),
+])
 
 /**
  * What a `/7` Research or Images input seals of Match: the outcome it was queued under, or null
@@ -93,6 +113,8 @@ export const SealedMatch = object({
   mode: StageMode,
   /** The lot's Capture binding the attempt was queued under; a changed one holds the attempt. */
   binding: Type.Optional(MatchBinding),
+  /** The lot's identity revision the attempt was queued under, which its amendments build on. */
+  identity_revision: Type.Optional(Revision),
 })
 
 export const matchOutcomeSchemas = { StageMode, MatchOutcome, MatchBinding, SealedMatch }

@@ -19,6 +19,7 @@ import {
 } from '#/processing/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import {
   heldCapacityChecked,
@@ -333,6 +334,11 @@ async function main() {
       if (writer) {
         // Lead jobs and evidence notices first, so this pass dispatches and wakes them.
         await triggerExamine(writer.pool, config, { skipped: examineSkipped })
+        // Research's amendments and match notes, recorded on the runner connection, are merged
+        // here; a piece that fails stays pending for the next pass.
+        await applyPendingIdentityWork(writer.pool, config).catch(() => {
+          process.stderr.write(`${JSON.stringify({ event: 'identity_work_retrying' })}\n`)
+        })
       }
       await dispatchProcessingCommands(db.pool, scheduler, config)
       // A failed relay pass is retried next pass; it must not stop dispatch or wake-ups.

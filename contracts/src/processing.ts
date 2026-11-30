@@ -1378,4 +1378,5 @@ export type StageProposalDto = Static<typeof StageProposal>
 export type StagePublishedProposalDto = Static<typeof StagePublishedProposal>
 export type RetainedSessionProposalDto = Static<typeof RetainedSessionProposal>
 export type MatchNoteDto = Static<typeof MatchNote>
+export type IdentifierKindDto = Static<typeof IdentifierKind>
 export type SessionProposalDto = Static<typeof SessionProposal>

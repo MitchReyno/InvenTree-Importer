@@ -3,6 +3,7 @@ import { retainSessionFailure } from '#/agents/failures.ts'
 import type { AgentSelectionDto, SessionFailureDto } from '@invimport/contracts'
 import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
 import { matchGate } from '#/processing/match/gate.ts'
+import { continuationOwed, markModesContinued, owedModes } from '#/processing/match/modes.ts'
 import { supersedeJobAttempts } from '#/processing/jobs.ts'
 import { join } from 'node:path'
 import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
@@ -501,7 +502,12 @@ export async function queueSessionResume(client: PoolClient, lineageId: string) 
   // The batch row orders this against an ungroup that withdraws the only pending item: with the
   // share lock held, a session with nothing left to deliver isn't woken.
   await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [session.batchId])
-  if ((await pendingSessionInbox(client, lineageId)) === 0) {
+  // A mode the session acknowledged and hasn't worked in is owed a turn too, even with nothing
+  // left to deliver, as after a crash between the acknowledgement and the turn's settlement.
+  if (
+    (await pendingSessionInbox(client, lineageId)) === 0 &&
+    !(await continuationOwed(client, session.attemptId))
+  ) {
     return undefined
   }
   if (
@@ -953,6 +959,7 @@ export async function runSessionTurn(
             manifest.stage,
             'match' in manifest ? manifest.match : undefined,
             manifest.schema_version,
+            { attemptId, lineageId: row.jobId },
           )
         ).allowed
       ) {
@@ -987,7 +994,13 @@ export async function runSessionTurn(
       // A first turn requeued after a startup timeout never reached the provider, so it still
       // owes the session its opening and isn't such a resume.
       const openingOwed = row.startupTimeouts > 0 && row.providerSessionId === null
-      if (row.turnCount > 0n && !openingOwed && (await withdrawnOnly(client, row.jobId))) {
+      if (
+        row.turnCount > 0n &&
+        !openingOwed &&
+        (await withdrawnOnly(client, row.jobId)) &&
+        // A mode it acknowledged is still owed a turn, whatever was withdrawn.
+        !(await continuationOwed(client, attemptId))
+      ) {
         const idle = await stateBeforeWake(client, attemptId, row.jobId)
         const settled = await setSessionState(client, attemptId, row.jobId, idle, ['queued'])
         // The retry it was queued for is abandoned, and with it any run of startup timeouts.
@@ -1068,6 +1081,9 @@ export async function runSessionTurn(
     return 'queued' as const
   }
   const current = claimed
+  // The modes this turn starts owing a continuation for: spent only when it settles having run,
+  // so a turn that never reached the provider leaves them owed.
+  const owedAtStart = await transaction(pool, (client) => owedModes(client, attemptId))
 
   // Read lazily, inside the turn's error handling, so a failure here still settles the claim.
   let delivered: bigint | undefined
@@ -1160,7 +1176,7 @@ export async function runSessionTurn(
         accepted = seq
       }
     },
-    onStarted: (started) => {
+    onStarted: async (started) => {
       diagnosticStage = 'turn'
       providerSessionId = started.providerSessionId
       actualModel = started.actualModel
@@ -1212,6 +1228,10 @@ export async function runSessionTurn(
       }
     }
 
+    // A Match question or new identity since the claim holds the turn before it is sent.
+    if (await matchHoldsTurn(pool, current.manifest, attemptId, current.jobId)) {
+      throw new SessionCapacityUnavailable()
+    }
     const driver = deps.drivers?.[current.manifest.profile_id] ?? builtInDriver(host, current)
     await driver(turn, {
       manifest: current.manifest,
@@ -1343,11 +1363,19 @@ export async function runSessionTurn(
       if (next === 'finished' && accepted > 0n && live) {
         await acknowledgeSessionInbox(client, current.jobId, accepted)
       }
+      // The turn ran in the modes it started owing, so those continuations are spent.
+      if (next === 'finished' && live) {
+        await markModesContinued(client, attemptId, owedAtStart)
+      }
       if (next === 'finished') {
         if ((await pendingSessionInbox(client, current.jobId)) > 0) {
           next = 'queued'
         } else if (await openQuestions(client, current.jobId)) {
           next = 'waiting_input'
+        } else if (live && (await continuationOwed(client, attemptId))) {
+          // A mode this turn acknowledged unlocks work the session hasn't done: it continues
+          // once, in the new mode, with no further message.
+          next = 'queued'
         }
       }
       // Job and attempt first, then the session row, as the tool handlers lock them.
@@ -1373,6 +1401,37 @@ export async function runSessionTurn(
     attemptId,
     deps.settlementFenceRetryMs ?? SETTLEMENT_FENCE_RETRY_MS,
   )
+}
+
+/** Whether Match no longer allows a claimed `/7` lot stage's turn, checked just before it is sent. */
+async function matchHoldsTurn(
+  pool: Pool,
+  manifest: SessionInputDto,
+  attemptId: string,
+  lineageId: string,
+) {
+  if (
+    manifest.schema_version !== 'bench-intake-input/7' ||
+    manifest.subject_id === null ||
+    (manifest.stage !== 'research' && manifest.stage !== 'images')
+  ) {
+    return false
+  }
+  const { subject_id: lotId, stage } = manifest
+  const gate = await transaction(pool, (client) =>
+    matchGate(
+      client,
+      lotId,
+      stage,
+      'match' in manifest ? manifest.match : undefined,
+      manifest.schema_version,
+      {
+        attemptId,
+        lineageId,
+      },
+    ),
+  )
+  return !gate.allowed
 }
 
 /**

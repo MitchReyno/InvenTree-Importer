@@ -1,5 +1,6 @@
 import {
   bigint,
+  boolean,
   customType,
   integer,
   jsonb,
@@ -10,11 +11,11 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 
-import type { MatchBindingDto } from '@invimport/contracts'
+import type { MatchBindingDto, StageModeDto } from '@invimport/contracts'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
 
-/** Driver mappings of migration 0050's Match tables; the SQL is the DDL authority. */
+/** Driver mappings of migrations 0050 and 0051's Match tables; the SQL is the DDL authority. */
 export const processingMatches = pgTable('processing_match', {
   lotId: uuid('lot_id').primaryKey(),
   batchId: uuid('batch_id').notNull(),
@@ -27,9 +28,11 @@ export const processingMatches = pgTable('processing_match', {
   binding: jsonb().$type<MatchBindingDto>().notNull(),
   questionId: uuid('question_id'),
   updatedAt: timestamp('updated_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  identityRevision: bigint('identity_revision', { mode: 'bigint' }).notNull().default(1n),
 })
 
-export type MatchRowState = 'searching' | 'unavailable' | 'clear' | 'question' | 'decided' | 'held'
+export type MatchRowState =
+  'searching' | 'unavailable' | 'clear' | 'question' | 'decided' | 'held' | 'identifying'
 
 export const processingMatchSearches = pgTable(
   'processing_match_search',
@@ -47,6 +50,7 @@ export const processingMatchSearches = pgTable(
     resultDigest: bytea('result_digest'),
     settledAt: timestamp('settled_at', { withTimezone: true, precision: 3 }),
     attempts: integer().notNull().default(0),
+    keysDigest: bytea('keys_digest'),
     retryAfter: timestamp('retry_after', { withTimezone: true, precision: 3 }),
   },
   (table) => [primaryKey({ columns: [table.lotId, table.generation] })],
@@ -63,6 +67,8 @@ export const processingMatchOutcomes = pgTable(
     targetPartPk: text('target_part_pk'),
     coveredBytes: bytea('covered_bytes').notNull(),
     questionId: uuid('question_id'),
+    identityRevision: bigint('identity_revision', { mode: 'bigint' }),
+    keysDigest: bytea('keys_digest'),
     recordedAt: timestamp('recorded_at', { withTimezone: true, precision: 3 })
       .notNull()
       .defaultNow(),
@@ -76,12 +82,15 @@ export const processingMatchQuestions = pgTable('processing_match_question', {
   batchId: uuid('batch_id').notNull(),
   generation: bigint({ mode: 'bigint' }).notNull(),
   outcomeRevision: bigint('outcome_revision', { mode: 'bigint' }).notNull(),
-  kind: text().$type<'candidates' | 'contribution' | 'unresolved' | 'target_lost'>().notNull(),
+  kind: text()
+    .$type<'candidates' | 'contribution' | 'unresolved' | 'target_lost' | 'conflict'>()
+    .notNull(),
   questionBytes: bytea('question_bytes').notNull(),
   questionDigest: bytea('question_digest').notNull(),
   state: text().$type<'open' | 'answered' | 'superseded'>().notNull().default('open'),
   askedAt: timestamp('asked_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   closedAt: timestamp('closed_at', { withTimezone: true, precision: 3 }),
+  binding: jsonb().$type<MatchBindingDto>(),
 })
 
 export const processingMatchAnswers = pgTable('processing_match_answer', {
@@ -91,4 +100,41 @@ export const processingMatchAnswers = pgTable('processing_match_answer', {
   answerBytes: bytea('answer_bytes').notNull(),
   answerDigest: bytea('answer_digest').notNull(),
   answeredAt: timestamp('answered_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+})
+
+export const processingIdentityWork = pgTable('processing_identity_work', {
+  proposalId: uuid('proposal_id').primaryKey(),
+  kind: text().$type<'amendment' | 'note'>().notNull(),
+  lotId: uuid('lot_id').notNull(),
+  batchId: uuid('batch_id').notNull(),
+  lineageId: uuid('lineage_id').notNull(),
+  attemptId: uuid('attempt_id').notNull(),
+  baseRevision: bigint('base_revision', { mode: 'bigint' }).notNull(),
+  binding: jsonb().$type<MatchBindingDto>().notNull(),
+  recordedAt: timestamp('recorded_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+})
+
+export const processingIdentityWorkSettlements = pgTable('processing_identity_work_settlement', {
+  proposalId: uuid('proposal_id').primaryKey(),
+  outcome: text().$type<'merged' | 'question' | 'superseded' | 'ignored'>().notNull(),
+  identityRevision: bigint('identity_revision', { mode: 'bigint' }).notNull(),
+  labelSuggestion: text('label_suggestion'),
+  questionId: uuid('question_id'),
+  settledAt: timestamp('settled_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+})
+
+export const processingAttemptModes = pgTable('processing_attempt_mode', {
+  inboxItemId: uuid('inbox_item_id').primaryKey(),
+  attemptId: uuid('attempt_id').notNull(),
+  lotId: uuid('lot_id').notNull(),
+  outcomeRevision: bigint('outcome_revision', { mode: 'bigint' }).notNull(),
+  generation: bigint({ mode: 'bigint' }).notNull(),
+  identityRevision: bigint('identity_revision', { mode: 'bigint' }).notNull(),
+  mode: jsonb().$type<StageModeDto>().notNull(),
+  binding: jsonb().$type<MatchBindingDto>(),
+  applied: boolean().notNull(),
+  continued: boolean().notNull().default(false),
+  acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true, precision: 3 })
+    .notNull()
+    .defaultNow(),
 })

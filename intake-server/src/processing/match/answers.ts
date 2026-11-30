@@ -22,6 +22,8 @@ import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
+import { identitySources } from './identity.ts'
+import { notesCurrent, questionAmendmentCurrent } from './modes.ts'
 import { coveredOf, decisionModes } from './outcome.ts'
 import { MATCH_STEP_ID, questionOptions, type MatchOptionEffect } from './questions.ts'
 import { processingMatchAnswers, processingMatchQuestions } from './schema.ts'
@@ -32,6 +34,7 @@ import {
   recordOutcome,
   skippedStages,
   tellOutcome,
+  questionPinned,
 } from './settle.ts'
 import {
   adoptBinding,
@@ -137,10 +140,31 @@ async function requireAnswerable(
   }
   // Asked of an Examine identity no longer current (its lot regrouped, say): the next identity
   // is searched again before anything is decided for the lot.
+  // Every proposal the identity rests on, Research's amendments and notes included, since they
+  // supplied keys the question's candidates were found by.
   const identity = decodeIdentity(row!)
+  if (!(await pinnedIdentityCurrent(client, identitySources(identity)))) {
+    fail('match_waiting', 409)
+  }
+  // Its candidates may have come from a note published under another identity or binding.
+  if (!(await notesCurrent(client, row!, identity.notes ?? []))) {
+    fail('stale_question', 409)
+  }
+  // Asked for another identity or key set than the lot's now: answered from that one, it would
+  // stamp a decision with the new identity's pin.
+  if (!(await questionPinned(client, row!, planned.question.generation, row!.settledGeneration))) {
+    fail('stale_question', 409)
+  }
+  // The amendment that opened the question went stale, or Capture rebound the lot since it was
+  // asked: a search asks afresh.
+  if (!(await questionAmendmentCurrent(client, planned.question.id))) {
+    fail('match_waiting', 409)
+  }
+  const askedUnder = planned.question.binding
   if (
-    identity.kind === 'examine' &&
-    !(await pinnedIdentityCurrent(client, [identity.proposal_id]))
+    checkBinding &&
+    askedUnder &&
+    !sameBinding(askedUnder, await currentBinding(client, row!.lotId))
   ) {
     fail('match_waiting', 409)
   }
@@ -416,14 +440,8 @@ async function settleAnswer(
        question_id=NULL, updated_at=now() WHERE lot_id=$1`,
     [row.lotId, revision.toString()],
   )
-  await tellOutcome(
-    client,
-    snapshot,
-    row.lotId,
-    row.outcomeRevision,
-    revision,
-    skippedStages(outcome),
-  )
+  // Queued first: a session already working on the lot is sent its mode as a `match` item,
+  // which the plain notice below then leaves out.
   await queueWithinSavepoint(
     client,
     config,
@@ -432,6 +450,14 @@ async function settleAnswer(
     outcome,
     { ...row, outcomeRevision: revision },
     media,
+  )
+  await tellOutcome(
+    client,
+    snapshot,
+    row.lotId,
+    row.outcomeRevision,
+    revision,
+    skippedStages(outcome),
   )
 }
 

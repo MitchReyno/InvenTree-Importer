@@ -162,6 +162,8 @@ function titleOf(
       return `What is ${lotLabel}?`.slice(0, 120)
     case 'target_lost':
       return 'The Part this lot was going to add stock to no longer matches'
+    case 'conflict':
+      return `Research says ${lotLabel} is a different part`.slice(0, 120)
     case 'candidates':
       if (parts.length === 1) {
         const verb = parts[0].verdict === 'exact' ? 'looks like' : 'may be'
@@ -189,6 +191,9 @@ function reasonOf(
   }
   if (kind === 'target_lost') {
     return 'Match searched again and found no candidates, so the add stock decision no longer has its Part. Research and Images wait for your answer.'
+  }
+  if (kind === 'conflict') {
+    return "Research's identification disagrees with what the lot was identified as, so its identity was not changed and Match searched nothing. Correct the lot in Capture if Research is right. Research and Images wait for your answer."
   }
   const lines = candidates.map((candidate) =>
     candidate.kind === 'part'

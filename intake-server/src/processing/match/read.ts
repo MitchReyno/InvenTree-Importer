@@ -13,6 +13,7 @@ import { sha256 } from '#/db/authority.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
+import { identityProposals, mergeIdentity } from './identity.ts'
 import { searchable } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import {
@@ -77,9 +78,20 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
         (candidate) => candidate.kind === 'part' && candidate.part.pk === outcome.targetPartPk,
       )
     : undefined
+  const identity = decodeIdentity(row)
+  const merged = mergeIdentity(
+    await identityProposals(client, identity),
+    identity.kind === 'examine' ? identity.proposal_id : undefined,
+    // The operator's own identifiers name the company they confirmed; amendments' don't.
+    identity.kind === 'operator'
+      ? keys.filter((key) => key.kind === 'mpn' && key.manufacturer_pk !== undefined)
+      : [],
+  )
   return {
     lot_id: row.lotId,
-    identity: decodeIdentity(row),
+    identity,
+    identity_revision: row.identityRevision.toString(),
+    ...(merged.length ? { merged } : {}),
     state: searchPending(row) || drifted ? 'searching' : row.state,
     generation: row.searchGeneration.toString(),
     settled_generation: row.settledGeneration.toString() as MatchLotDto['settled_generation'],
