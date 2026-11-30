@@ -214,7 +214,14 @@ export interface MatchFakeRecords {
     supplier: number
     supplier_name: string
   }[]
-  stock?: { pk: number; part: number; batch?: string | null; quantity: string; tags?: string[] }[]
+  stock?: {
+    pk: number
+    part: number
+    batch?: string | null
+    quantity: string
+    tags?: string[]
+    location?: number | null
+  }[]
   parameters?: {
     pk: number
     model_type: string
@@ -272,7 +279,8 @@ async function initializeMatchFake(pool: Pool) {
       part bigint NOT NULL,
       batch text,
       quantity text NOT NULL,
-      tags text[] NOT NULL DEFAULT '{}'
+      tags text[] NOT NULL DEFAULT '{}',
+      location bigint
     );
     CREATE TABLE IF NOT EXISTS fake_match_parameter (
       pk bigint PRIMARY KEY,
@@ -339,9 +347,9 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
     }
     for (const row of records.stock ?? []) {
       await client.query(
-        `INSERT INTO fake_match_stock (pk, part, batch, quantity, tags)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [row.pk, row.part, row.batch ?? null, row.quantity, row.tags ?? []],
+        `INSERT INTO fake_match_stock (pk, part, batch, quantity, tags, location)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [row.pk, row.part, row.batch ?? null, row.quantity, row.tags ?? [], row.location ?? null],
       )
     }
     for (const row of records.parameters ?? []) {
@@ -607,6 +615,7 @@ async function matchRows(
       batch: row.batch,
       // InvenTree serializes quantity as a JSON number.
       quantity: Number(row.quantity),
+      location: row.location === null ? null : Number(row.location),
       ...detail(row),
     }))
   }

@@ -112,6 +112,7 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 
 ### Departures
 
+
 - **2026-11-25, task 2:** the PG tests were written after the implementation, not before it, and the contract tests with their schemas, as in task 5. So the tests did not fail first; the PR lists the negative controls run against them instead.
 - **2026-11-25, task 2:** a worktree whose `node_modules` are symlinks to the main checkout resolves `@invimport/contracts` to the main checkout's package (pnpm's workspace links are relative to their real location), so contract changes in the worktree are invisible to the server. The worktree was installed with `pnpm install --frozen-lockfile --offline` instead; the lockfile is unchanged.
 
@@ -316,6 +317,15 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 
 ### Records and Review
 
+- **Proposed values.** Current `/7` typed outputs propose values on the Part they're about or their lot's Part (`proposed_values`, `contracts/src/records-proposed.ts`): Research's `research/1` name, category, description, parameters and MPN with its company; else the lot's merged identity MPN from the Match read (`via: 'match'`), with the observed manufacturer its maker names by Match's company rule. Research's values go through the `/5` catalogue shape (`researchCatalogue`), so attribution and BI-006's `assessCatalogue` apply unchanged. A value differing from the operator's is a `suggestion`; Confirm all applies only `proposed` ones.
+- **An agent-made lot has no Part subject** (the lead forms lots without one), so its proposed values sit on a proposed Part record (`part:proposed:<lot>`), confirmed by a new capture edit, `start_part` (label, first spec, lots), which creates the Part subject and links the lots in one revision. A Part with no spec needs an existing category before Confirm all can start it; single values are confirmable once it has a spec.
+- **Identity correction.** `recordIdentityCorrections` (`match/correction.ts`) runs in the Match capture hook: confirmed identifiers on a draft Part (an MPN with its company, a SKU with its supplier) that contradict a lot's merged identity (another MPN or maker, or a SKU where it names others) give every Examine lot on that Part subject an operator identity (`kind: 'operator'`), advancing its identity revision and committing a search for the sweep. NSN isn't a Part spec field, so it can't be confirmed or corrected here. An identifier the identity lacks isn't a contradiction: Examine's identity stands, and PR-D's conflict question protects the confirmed value. The correction stands while the draft keeps those identifiers: Check again, the drift sweep and an Examine republish use it.
+- **Part choice staleness narrowed** (PR-B's open item): a Part choice change stales linked lots' identities only when what identifies the Part changes, and not for a lot whose draft confirms nothing its merged identity doesn't already say, so confirming a description, a parameter or the identity's own MPN leaves Examine's identity current.
+- **The estimate is tied to its identity** (PR-B's open item): a lot's `/7` estimate shows only while an `examine-identity/1` giving that value is current, as a proposed quantity naming it; once stale the quantity reads unset and needs a decision. Preparation already refuses an AI lot taking an unaccepted estimate (`quantity_required`), so no `src/review/` change was needed.
+- **Label suggestions** (PR-D's open item) are on the Match read (`label_suggestion`, from the latest merged amendment still in the identity) and show as a suggestion on the lot's stock item.
+- **Existing-Part targets and fills.** A Part a lot adds stock to or fills carries `match_target` and `fills`: its image under either decision when Match found it image-less (ready once a Part image is confirmed), and under fill what's missing a datasheet (ready once a PDF is selected as the lot's or Part's Part attachment; a URL-only datasheet says to add the file) and key parameters Research proposes for a template Match found missing. Research's other values for an existing Part read "Changing fields of an existing Part is not supported yet".
+- **`/7` locations.** Match's candidate read now keeps the distinct locations of a Part's first stock page (`stock_locations`, at most 5, outside result equivalence). For a `/7` batch (`pipeline: 'match'`, from the Processing read, by Start's rule) a lot adding stock to an existing Part, with no location of its own, is proposed each of them ("from RES-0144’s existing stock"). Lots on the batch default stay as they are: the default is already Capture's, so it isn't proposed again. Confirming one Capture doesn't hold calls the observation command with the proposal's `target_context_id`, refused as `target_context_changed` unless it is the current context, before and after the read; then a lot edit sets the location.
+
 ### Open items taken here
 
 - **Preparation and approval while an amendment is pending** (PR-D): blocked and refused (`match_identity_work_pending`).
@@ -327,6 +337,8 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Execution:** the PG tests were written first and failed at import (the new modules did not exist yet), not at their assertions; four negative controls (image re-read, parameter re-read, transport gating, the per-stock limit) were run after implementation, each restored from a backup copy.
 - **2026-11-30, Preparation:** the implementation was drafted before its tests. Negative controls run afterwards: findings disabled (four pass-3 tests failed), the approval check and run redaction disabled (five approval and redaction tests and the identity-work test failed), the first-step refusals dropped (three tests failed); each restored from a backup copy.
 - **2026-11-30, Preparation:** NSN stock, covered and changed stock, and the read budget are tested on `validationSearch`, `validationFindings` and `journalledReader` directly with a constructed request, since operator lots carry no batch code or NSN and the synthetic lead scripts neither. Identity work and the conflict question are tested on the gate's functions over a formed Examine batch with a representative preparation command row. The `/6`-lead upgrade is simulated with representative lead rows.
+- **Records and Review, 2026-11-30:** the contracts projection tests were written first and failed for the missing fields; the proposed-Part, PG and frontend tests were written alongside their implementation, so they didn't fail first. Negative controls are listed in the PR.
+- **Records and Review, 2026-11-30:** the worktree was installed with `pnpm install --frozen-lockfile --offline`, as in tasks 2–4; the lockfile is unchanged.
 
 ### Open items
 
@@ -334,6 +346,11 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Execution:** `review/preparation-tree.ts` returns no tree for `/3` plans; the Part image and fill nodes are for Records and Review.
 - **Execution:** retained `/1` and `/2` plans are covered by the unchanged `supported-effects`, `record-effects`, `executor` and `media-executor` PG files; the cutover and read-only verification entry point are phase 2.
 - **Preparation:** the Match read and Review don't show pass-3 findings beyond the preparation's blocked issues.
+- **Records and Review:** confirming a proposed Part rebinds the lot in Capture (a new Part subject), so Match's drift search requeues its stages, and Research's output published under the old binding reads stale. Whether confirming should keep the lot's binding is a decision for the coordinator.
+- **Records and Review:** a gaps fill of a key parameter has no confirmation of its own yet; Review lists it as waiting for the operator. How a parameter fill is confirmed (and recorded for preparation) needs deciding.
+- **Records and Review:** a confirmed datasheet is read as a PDF selected as the lot's or Part's Part attachment; the Preparation slice should confirm that is what it plans from.
+- **Records and Review:** a proposed location's target context is the batch's, not recorded by Match with the read.
+- **Records and Review:** the prepared-again step after a corrected lot's new search is left as a seam in `tests/pg/records-proposed.test.ts` for after the Preparation slice merges.
 
 ## Task 8 (PR-H): the brief on the session page
 
@@ -427,6 +444,7 @@ The guide table's rows can't be changed or deleted, but a row could still be add
 - **2026-11-27, task 10:** the relay stages the image tools' replies on the `shared-vm-agent/3` tool-worker route the coordinator has today; the packaged `/4` worker and the dispatcher in the coordinator are task 11's, as the task says.
 
 ### Open items
+
 
 - An extra crop has no way to be attached; attaching one to the Part would need a selection role and a PR-F effect.
 - The coordinator doesn't yet refuse image tools without a dispatcher socket; that comes with mounting the socket (task 11).

@@ -1,5 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox'
-import { Id, PositivePk, Revision } from './scalars.ts'
+import { Id, PositivePk, Quantity, Revision } from './scalars.ts'
 import {
   InventoryPartSpec,
   PartDescription,
@@ -106,8 +106,15 @@ export const RecordOrigin = Type.Union([
     ),
     chosen_because: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
   }),
-  /** The Examine lead session's estimate, which the operator accepts or replaces. */
-  object({ kind: Type.Literal('estimate'), step: Type.Literal('examine') }),
+  /**
+   * The Examine lead session's estimate, which the operator accepts or replaces; under `/7` it
+   * names the identity that gave it, and is withdrawn once that identity goes stale.
+   */
+  object({
+    kind: Type.Literal('estimate'),
+    step: Type.Literal('examine'),
+    proposal_id: Type.Optional(Id),
+  }),
 ])
 export const RecordField = object({
   name: Type.String({ minLength: 1, maxLength: 64 }),
@@ -133,6 +140,84 @@ export const RecordUnsupported = object({
   value: text,
   why: reasonText,
   reason: Type.Union([reasonText, Type.Null()]),
+  /** The nearest choice the app supports instead, when there is one. */
+  nearest: Type.Optional(reasonText),
+})
+
+/**
+ * Starts a Part with its first spec for lots that have none, and links them to it, as one
+ * operator edit: how an agent-made lot's proposed Part is confirmed.
+ */
+export const StartPartChange = object({
+  kind: Type.Literal('start_part'),
+  label: text,
+  spec: InventoryPartSpec,
+  lot_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
+})
+
+/**
+ * The capture change that confirms a proposed value, sent as the operator's own edit: a record
+ * edit on a Part with a spec, a Part's first spec, or a lot's label or quantity.
+ */
+export const RecordConfirmChange = Type.Union([
+  RecordChange,
+  object({
+    kind: Type.Literal('part'),
+    id: Id,
+    choice: object({ mode: Type.Literal('create'), spec: InventoryPartSpec }),
+  }),
+  StartPartChange,
+  object({ kind: Type.Literal('lot'), id: Id, label: text }),
+  object({
+    kind: Type.Literal('lot'),
+    id: Id,
+    quantity: object({ mode: Type.Literal('set'), value: Quantity }),
+  }),
+])
+
+/**
+ * A value a `/7` stage proposed for a record, shown with its stage and source until the
+ * operator confirms it. `proposed`: the record has no value of its own for the field yet;
+ * `suggestion`: the operator's value stands and differs.
+ */
+export const RecordProposedValue = object({
+  field: choice(['name', 'description', 'category', 'mpn', 'parameter', 'label', 'quantity']),
+  /** A parameter's template. */
+  template_pk: Type.Optional(PositivePk),
+  /** The field as Records names it, such as a parameter's template. */
+  label: text,
+  value: text,
+  /** The stage that owns the field. */
+  step: choice(['examine', 'research']),
+  /** Set when the value is the lot's merged identity, as Match merged Research's amendments. */
+  via: Type.Optional(Type.Literal('match')),
+  proposal_id: Id,
+  ...valueEvidence,
+  state: choice(['proposed', 'suggestion']),
+  /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
+  confirm: Type.Union([RecordConfirmChange, Type.Null()]),
+  blocked: Type.Optional(reasonText),
+  /** Confirming it differs from the lot's merged identity, so Match searches again. */
+  identity_correction: Type.Optional(Type.Literal(true)),
+})
+
+/** What one approval can add to an existing Part a `/7` lot adds stock to or fills. */
+export const RecordFill = object({
+  kind: choice(['part_image', 'datasheet', 'parameter']),
+  label: text,
+  /** `ready`: confirmed, so approval applies it; otherwise it waits for the operator. */
+  state: choice(['ready', 'needs_confirmation', 'needs_file']),
+  detail: reasonText,
+})
+
+/** Where the app proposes a `/7` lot's stock goes, and why, until the operator confirms it. */
+export const RecordLocationProposal = object({
+  pk: PositivePk,
+  /** The target context Match read it in; confirming in another is refused. */
+  target_context_id: Id,
+  reasons: Type.Array(object({ lot_id: Id, reason: reasonText }), { minItems: 1, maxItems: 100 }),
+  /** The batch's observation of it, when Capture already holds one. */
+  observation_id: Type.Union([Id, Type.Null()]),
 })
 /** The target record a record already is, so its current values can be read beside the batch's. */
 export const RecordMapped = object({
@@ -169,6 +254,17 @@ export const BatchRecord = object({
   unsupported: Type.Optional(Type.Array(RecordUnsupported, { maxItems: 40 })),
   /** Present when the record already exists in the target. */
   mapped: Type.Optional(RecordMapped),
+  /** `/7` values proposed for the record until the operator confirms them. */
+  proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),
+  /** Confirms every proposed (not suggested) value in one edit. */
+  confirm_all: Type.Optional(RecordConfirmChange),
+  /** The Match decision of the lots taking an existing Part. */
+  match_target: Type.Optional(
+    object({ decision: choice(['add_stock', 'fill_gaps']), part_pk: PositivePk, name: text }),
+  ),
+  /** What one approval can add to that existing Part. */
+  fills: Type.Optional(Type.Array(RecordFill, { minItems: 1, maxItems: 40 })),
+  location_proposal: Type.Optional(RecordLocationProposal),
   /** The nearest existing Part its step chose not to reuse, and why. */
   reuse: Type.Optional(
     object({
@@ -213,6 +309,8 @@ export const BatchRecords = object({
   // supplier parts, 32 parameters) and up to 67 shared ones (32 templates, 32 tags, a category,
   // two companies): 102 × 100 = 10,200. A lot yields a stock item and at most one location.
   records: Type.Array(BatchRecord, { maxItems: 12000 }),
+  /** Present when the batch follows `/7`'s pipeline: Match in place of the Inventory step. */
+  pipeline: Type.Optional(Type.Literal('match')),
 })
 
 /** At most this many mapped records are read from the target in one request. */
@@ -253,6 +351,8 @@ export const recordSchemas = {
   RecordState,
   RecordOrigin,
   RecordField,
+  RecordConfirmChange,
+  RecordProposedValue,
   BatchRecord,
   BatchRecords,
   RecordMapped,
@@ -266,6 +366,8 @@ export type RecordTypeDto = Static<typeof RecordType>
 export type RecordStateDto = Static<typeof RecordState>
 export type RecordOriginDto = Static<typeof RecordOrigin>
 export type RecordFieldDto = Static<typeof RecordField>
+export type RecordConfirmChangeDto = Static<typeof RecordConfirmChange>
+export type RecordProposedValueDto = Static<typeof RecordProposedValue>
 export type BatchRecordDto = Static<typeof BatchRecord>
 export type BatchRecordsDto = Static<typeof BatchRecords>
 export type RecordMappedDto = Static<typeof RecordMapped>

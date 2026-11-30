@@ -16,6 +16,7 @@ import { fail } from '#/processing/model.ts'
 import { commandScope } from '#/processing/scope.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import { stableIdentityOf } from '#/processing/stable-identity.ts'
+import { correctedIdentity, correctionStands, recordIdentityCorrections } from './correction.ts'
 import { keysOfIdentity, searchKeysOf } from './identity.ts'
 import { questionAmendmentCurrent } from './modes.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
@@ -95,6 +96,10 @@ async function identityNow(
   )
   if (!lot) {
     return undefined
+  }
+  // An operator's correction of an Examine lot stands while its draft confirms the identifiers.
+  if (row && correctionStands(snapshot, lot, row)) {
+    return correctedIdentity(client, snapshot, lot, row)
   }
   if (operatorLot(lot)) {
     const keys = await operatorKeysNow(client, snapshot, lot, row)
@@ -359,8 +364,10 @@ async function readsMatch(client: PoolClient) {
 /**
  * After an operator's Capture edit: a lot they added without evidence enters Match from the
  * identifiers they confirmed, as a revisioned operator identity, whenever those change, and any
- * lot bound to another Part than its outcome set is searched again, to be decided afresh. Runs in
- * the edit's transaction, before it publishes, for batches whose pipeline is `/7`'s.
+ * lot bound to another Part than its outcome set is searched again, to be decided afresh. An
+ * Examine lot whose draft now confirms identifiers its merged identity contradicts records an
+ * operator identity correction (`recordIdentityCorrections`). Runs in the edit's transaction,
+ * before it publishes, for batches whose pipeline is `/7`'s.
  */
 export function matchCaptureHooks(config: ProcessingConfig) {
   return {
@@ -389,6 +396,7 @@ export function matchCaptureHooks(config: ProcessingConfig) {
           reason: 'operator',
         })
       }
+      await recordIdentityCorrections(client, after)
     },
   }
 }

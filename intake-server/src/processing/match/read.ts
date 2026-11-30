@@ -5,6 +5,7 @@ import {
   validate,
   type BatchMatchDto,
   type MatchAnswerRecordDto,
+  type MatchIdentityDto,
   type MatchLotDto,
   type MatchQuestionDto,
 } from '@invimport/contracts'
@@ -59,6 +60,29 @@ async function searchRow(client: PoolClient, lotId: string, generation: bigint) 
 }
 
 /** One lot as Match has it: its latest request's keys and its latest settled search's findings. */
+/**
+ * The label the latest merged amendment identified for an edited lot that kept its own, while
+ * that amendment is part of the lot's identity now.
+ */
+async function labelSuggestion(client: PoolClient, row: MatchRow, identity: MatchIdentityDto) {
+  const applied = identity.amendments ?? []
+  if (!applied.length) {
+    return undefined
+  }
+  const found = await client.query<{ proposal_id: string; label_suggestion: string }>(
+    `SELECT s.proposal_id, s.label_suggestion
+     FROM public.processing_identity_work_settlement s
+     JOIN public.processing_identity_work w ON w.proposal_id=s.proposal_id
+     WHERE w.lot_id=$1 AND s.outcome='merged' AND s.label_suggestion IS NOT NULL
+       AND s.proposal_id = ANY($2::uuid[])
+     ORDER BY s.settled_at DESC, s.proposal_id
+     LIMIT 1`,
+    [row.lotId, [...applied]],
+  )
+  const latest = found.rows[0]
+  return latest ? { label: latest.label_suggestion, proposal_id: latest.proposal_id } : undefined
+}
+
 async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
   const requested = await searchRow(client, row.lotId, row.searchGeneration)
   const keys = requested ? decodeRequest(requested.requestBytes).keys : []
@@ -79,6 +103,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
       )
     : undefined
   const identity = decodeIdentity(row)
+  const suggestion = await labelSuggestion(client, row, identity)
   const merged = mergeIdentity(
     await identityProposals(client, identity),
     identity.kind === 'examine' ? identity.proposal_id : undefined,
@@ -111,6 +136,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
       : {}),
     waits: drifted ? ['research', 'images'] : row.waits,
     ...(row.questionId ? { question_id: row.questionId } : {}),
+    ...(suggestion ? { label_suggestion: suggestion } : {}),
     ...(settled?.settledAt ? { searched_at: settled.settledAt.toISOString() } : {}),
     ...(outcome?.outcome.basis.kind === 'decision'
       ? { decided_at: outcome.recordedAt.toISOString() }

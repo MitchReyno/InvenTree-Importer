@@ -47,6 +47,8 @@ export interface MatchStock {
   batch: string | null
   /** The target's number as a plain decimal string, such as `500` or `0.5`. */
   quantity: string
+  /** The stock location's PK; null when the item has none. */
+  location: string | null
   part_detail?: MatchPart
 }
 
@@ -281,6 +283,7 @@ function projectStock(value: unknown): MatchStock {
     part,
     batch: blankAsNull(row.batch),
     quantity: quantity(row.quantity),
+    location: row.location === undefined || row.location === null ? null : pk(row.location),
     ...detail,
   }
 }

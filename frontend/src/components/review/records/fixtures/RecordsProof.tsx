@@ -69,6 +69,9 @@ mapping('303', 'Capacitors · Resistance', '82', '201')
 const capacitorsComposition = mapping('304', 'Capacitors · Composition', '82', '202')
 mapping('305', 'Capacitors · Dielectric', '82', '203')
 const resistorsPower = mapping('306', 'Resistors · Power', '81', '204')
+const crystals = observe('category', '84', 'Crystals', { kind: 'category' })
+const frequency = observe('parameter_template', '205', 'Frequency', template)
+const crystalsFrequency = mapping('307', 'Crystals · Frequency', '84', '205')
 
 const company = (pk: string, label: string, manufacturer: boolean, supplier: boolean) =>
   observe('company', pk, label, { kind: 'company', manufacturer, supplier })
@@ -145,6 +148,19 @@ let current: CaptureSnapshotDto = {
     lot(3, '100 nF capacitors (cut tape)', 2),
     lot(4, 'ATmega328P microcontroller', 3),
     lot(5, '1N4148 diodes (loose)', 4),
+    // Examine formed this lot from a photo; it has no Part until the operator confirms one.
+    {
+      id: id('5', 6),
+      label: '16 MHz crystals — tray',
+      revision: '1',
+      contribution_key: id('6', 6),
+      part_subject_id: null,
+      quantity: { mode: 'inherit' as const },
+      location: { mode: 'inherit' as const },
+      origin: 'agent' as const,
+      estimated_quantity: '40',
+      quantity_basis: 'Two rows of 20 in the tray.',
+    },
   ],
   notes: [],
   observations,
@@ -274,6 +290,65 @@ const processing = {
       ],
       questions: [],
     },
+    // A /7 lot's typed outputs: Examine's identity with its estimate, Research's Part values.
+    {
+      id: id('7', 2),
+      subject_id: id('5', 6),
+      stage: 'examine',
+      proposals: [
+        {
+          id: id('8', 3),
+          message_id: id('8', 4),
+          currentness: { state: 'current' },
+          value: {
+            schema_version: 'examine-identity/1',
+            subject_id: id('5', 6),
+            summary: 'HC-49/S crystals marked 16.000.',
+            sources: [],
+            relies_on: { fields: ['identity'], sources: [] },
+            markings: [{ observation_id: id('b', 1), text: ['16.000', 'KDS 3K'] }],
+            candidates: [{ type: 'HC-49/S', confidence: 'medium' }],
+            quantity: { value: '40', basis: 'Two rows of 20 in the tray.' },
+          },
+        },
+      ],
+      questions: [],
+    },
+    {
+      id: id('7', 3),
+      subject_id: id('5', 6),
+      stage: 'research',
+      proposals: [
+        {
+          id: id('8', 5),
+          message_id: id('8', 6),
+          currentness: { state: 'current' },
+          value: {
+            schema_version: 'research/1',
+            subject_id: id('5', 6),
+            summary: 'KDS HC-49/S 16 MHz quartz crystal.',
+            sources: [{ kind: 'web_page', url: 'https://www.kds.info/datasheet/hc-49s.pdf' }],
+            relies_on: { fields: ['research'], sources: [] },
+            name: { text: '16 MHz crystal HC-49/S', sources: [], source_kind: 'label' },
+            category: { choice: 'existing', reference: crystals, sources: [] },
+            description: { text: '16 MHz quartz crystal, HC-49/S, 18 pF load', sources: [] },
+            parameters: [
+              {
+                name: 'Frequency',
+                value: '16 MHz',
+                template: frequency,
+                category_mapping: crystalsFrequency,
+                sources: [],
+                source_kind: 'distributor_page',
+                agreement: 'read',
+                pages: [1],
+              },
+            ],
+          },
+        },
+      ],
+      questions: [],
+    },
   ],
 } as unknown as ProcessingSnapshotDto
 
@@ -291,7 +366,28 @@ function apply(change: CaptureEditDto['change']) {
       item.id === change.id ? { ...item, choice: change.choice! } : item,
     )
   }
-  current = { ...current, parts, revision: String(Number(current.revision) + 1) }
+  let lots = current.lots
+  if (change.kind === 'start_part') {
+    const started = id('a', parts.length + 1)
+    parts = [
+      ...parts,
+      { id: started, label: change.label, revision: '1', choice: { mode: 'create', spec: change.spec } },
+    ]
+    lots = lots.map((item) =>
+      change.lot_ids.includes(item.id) ? { ...item, part_subject_id: started } : item,
+    )
+  } else if (change.kind === 'lot') {
+    lots = lots.map((item) =>
+      item.id === change.id
+        ? {
+            ...item,
+            ...(change.label ? { label: change.label } : {}),
+            ...(change.quantity ? { quantity: change.quantity } : {}),
+          }
+        : item,
+    )
+  }
+  current = { ...current, parts, lots, revision: String(Number(current.revision) + 1) }
   return current
 }
 
