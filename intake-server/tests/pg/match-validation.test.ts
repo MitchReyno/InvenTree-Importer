@@ -1312,3 +1312,47 @@ test('a read after the preparation budget is spent is retained as a budget refus
   assert.equal(reads[0].outcome, 'unavailable')
   assert.deepEqual(reads[0].receipt, { outcome: 'unavailable', reason: 'budget' })
 })
+
+test('Match counts as a datasheet only an attachment whose comment starts “Datasheet”, as the executor does', async (t) => {
+  const fixture = await matchFixture(t, {
+    ...RES_0144,
+    attachments: [
+      { pk: 801, model_type: 'part', model_id: 144, comment: 'Not a datasheet — inspection notes' },
+      {
+        pk: 802,
+        model_type: 'part',
+        model_id: 144,
+        attachment: '/media/attachments/part/144/datasheet-scan.pdf',
+        comment: 'Inspection photo',
+      },
+    ],
+  })
+  const capture = await draftLots(fixture, { a: MPN, b: MPN })
+  const keys = [{ kind: 'mpn', mpn: MPN, manufacturer: 'Company 61', manufacturer_pk: MAKER }]
+  const missingDatasheet = async () => {
+    const found = await validationSearch(
+      fixture.api.pool,
+      processing(fixture),
+      fixture.matchReader,
+      {
+        lotId: capture.a.id,
+        targetPartPk: '144',
+        request: requestFor(capture.batch.id, capture.a.id, keys),
+      },
+      Date.now() + 30_000,
+    )
+    const target = (found.candidates as Exclude<typeof found.candidates, string>).find(
+      (candidate) => candidate.kind === 'part' && candidate.part.pk === '144',
+    )
+    assert.ok(target && target.kind === 'part')
+    return target.missing.some((missing) => missing.kind === 'datasheet')
+  }
+  // A comment or file name merely mentioning a datasheet isn't one.
+  assert.equal(await missingDatasheet(), true)
+  await fixture.fake.seedMatch({
+    attachments: [
+      { pk: 803, model_type: 'part', model_id: 144, comment: 'datasheet (manufacturer)' },
+    ],
+  })
+  assert.equal(await missingDatasheet(), false)
+})

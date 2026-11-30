@@ -16,6 +16,7 @@ import {
   validate,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
+import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import type {
   MatchCategory,
@@ -336,17 +337,6 @@ async function single<T>(
   return result.kind === 'found' ? result.value : undefined
 }
 
-/** Whether an attachment is a datasheet: its comment, file or link says so. */
-function datasheet(attachment: {
-  attachment: string | null
-  link: string | null
-  comment: string | null
-}) {
-  return [attachment.comment, attachment.attachment, attachment.link].some(
-    (text) => text !== null && /datasheet/i.test(text),
-  )
-}
-
 /**
  * The key parameters a Part lacks: its category's mappings, and those of the category's
  * ancestors, that have no value row on the Part. Unknown when the category can't be read, its
@@ -454,7 +444,7 @@ async function partGaps(
   const attachments = await everyRow((page) =>
     reader.list({ kind: 'list_part_attachments', part: part.pk, ...page }, budgeted(deadline)),
   )
-  if (!attachments.rows.some(datasheet)) {
+  if (!attachments.rows.some(isDatasheetAttachment)) {
     missing.push({ kind: 'datasheet' })
   }
   if (!part.has_image) {

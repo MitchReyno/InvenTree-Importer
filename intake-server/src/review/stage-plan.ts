@@ -476,16 +476,13 @@ export async function stageScope(
     const field = `${parameter.part}:${parameter.template}`
     byField.set(field, [...(byField.get(field) ?? []), parameter])
   }
+  // Each lot's disagreeing templates, raised as one issue per lot so a blocked response stays
+  // within its bound however many parameters disagree.
+  const disagreements = new Map<string, string[]>()
   for (const planned of byField.values()) {
     if (new Set(planned.map((item) => item.value)).size > 1) {
       for (const item of planned) {
-        issues.push(
-          issue(
-            'parameter_choice_required',
-            'Lots for the same Part confirm different values for one of its parameters. Confirm the same value for each.',
-            item.lotId,
-          ),
-        )
+        disagreements.set(item.lotId, [...(disagreements.get(item.lotId) ?? []), item.template])
       }
       continue
     }
@@ -498,6 +495,9 @@ export async function stageScope(
       value: first.value,
       expected: first.row === null ? { row: null } : { row: first.row, data: '' },
     })
+  }
+  for (const [lotId, templates] of disagreements) {
+    issues.push(parameterChoiceIssue(lotId, templates))
   }
   if (!stageCapable && (partImages.length || gapsFills.length || attachments.length)) {
     if (partImages.length) {
@@ -576,6 +576,18 @@ function imageIssue(
       )
     }
   }
+}
+
+/** One issue for a lot whose confirmed values for its Part disagree with another lot's. */
+function parameterChoiceIssue(lotId: string, templates: readonly string[]) {
+  const more = templates.length - 1
+  const which =
+    more > 0 ? `parameter ${templates[0]} and ${more} more` : `parameter ${templates[0]}`
+  return issue(
+    'parameter_choice_required',
+    `Lots for the same Part confirm different values for its ${which}. Confirm the same value for each.`,
+    lotId,
+  )
 }
 
 function datasheetFileRequired(lotId: string) {
