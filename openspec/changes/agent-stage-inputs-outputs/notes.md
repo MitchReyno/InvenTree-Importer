@@ -349,6 +349,7 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 
 ### Departures
 
+- **Execution (review round 1, process tier):** the `main.ts` process fixture's web role lacked Processing's grants. Since preparation's Match gate reads the batch's lead attempt whenever a Processing profile is configured, and `main.ts` always configures one, preparation failed with `internal_error` in `tests/process/effects-cutover`. `manualProcess` now grants them, as every real setup does.
 - **Execution (review round 1):** migration `0056` gained `executor_target_claim` in place rather than in a new migration, since it has not merged. The three regressions (two gate roots with the earlier request held open, a verify-only profile at a second fake, an incomplete fill re-read) were written first and failed on their assertions before the fixes.
 - **Execution (phase 2):** the cutover PG tests were written first and failed at import; the Part image download test failed on its assertion (`settled_complete` instead of `recovery_required`) before the change. Negative controls were run after implementation, each file restored from a backup copy.
 - **Execution:** the PG tests were written first and failed at import (the new modules did not exist yet), not at their assertions; four negative controls (image re-read, parameter re-read, transport gating, the per-stock limit) were run after implementation, each restored from a backup copy.
