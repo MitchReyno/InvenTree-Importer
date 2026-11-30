@@ -371,3 +371,25 @@ export const executorAttachmentVerifications = pgTable('executor_attachment_veri
   observedArtifactKey: uuid('observed_artifact_key'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+// Migration 0056: the effects cutover, its recorded switch and runs retired by it.
+export const effectsCutovers = pgTable('executor_effects_cutover', {
+  id: uuid().primaryKey(),
+  targetId: uuid('target_id').notNull(),
+  deploymentId: uuid('deployment_id').notNull(),
+  build: text().notNull(),
+  actorId: uuid('actor_id').notNull(),
+  fencedAt: timestamp('fenced_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const effectsSwitches = pgTable('executor_effects_switch', {
+  cutoverId: uuid('cutover_id').primaryKey(),
+  switchedAt: timestamp('switched_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const runRetirements = pgTable('executor_run_retirement', {
+  runId: uuid('run_id').primaryKey(),
+  cutoverId: uuid('cutover_id').notNull(),
+  reason: text().$type<'unattributable_unknown'>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})

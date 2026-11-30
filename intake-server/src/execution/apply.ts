@@ -30,8 +30,9 @@ import { inventoryBody, responseObject, responsePk, stockMatches } from './respo
 export type Checkpoint = 'before_authorize' | 'intent_committed' | 'result_committed'
 export interface ApplyDependencies {
   pool: Pool
-  writer: WriterConnection
-  gate: ExternalGate
+  /** Only the checks and witness the apply loop calls; the read-only verifier refuses them. */
+  writer: Pick<WriterConnection, 'check'>
+  gate: Pick<ExternalGate, 'requireClaim' | 'check' | 'witness'>
   claimToken: string
   profile: TargetProfile
   stopped: () => boolean

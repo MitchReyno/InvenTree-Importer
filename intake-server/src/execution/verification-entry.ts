@@ -1,0 +1,124 @@
+import { and, eq, inArray } from 'drizzle-orm'
+import type { Pool } from 'pg'
+import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import type { BlobStore } from '#/media/blob-store.ts'
+import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
+import { checkDeployment, loadRun } from './authority.ts'
+import type { ApplyDependencies } from './apply.ts'
+import { applySupportedEffects } from './effects/effects-apply.ts'
+import { isEffectsPlan } from './effects/effects-plan.ts'
+import { executorAttachmentRecoveries, supportedRecoveries } from './schema.ts'
+
+type Transport = ReturnType<typeof inventoryTransport>
+
+async function readOnly(): Promise<never> {
+  throw new Error('verification_is_read_only')
+}
+
+/** The transport's reads only; every send refuses before any request. */
+export function readOnlyTransport(transport: Transport): Transport {
+  return Object.freeze({
+    ...transport,
+    sendStock: readOnly,
+    sendPartAttachment: readOnly,
+    sendCompanyWithImage: readOnly,
+    sendPartImage: readOnly,
+    sendDatasheet: readOnly,
+    sendParameterFill: readOnly,
+    sendSupported: readOnly,
+    sendAttachment: readOnly,
+  })
+}
+
+/** Stands in for the writer's claim, connection and witness, none of which verification holds. */
+const NO_WRITER: Pick<ApplyDependencies, 'writer' | 'gate' | 'claimToken'> = {
+  writer: { check: readOnly },
+  gate: { requireClaim: readOnly, check: readOnly, witness: readOnly },
+  claimToken: '',
+}
+
+export interface VerificationDependencies {
+  pool: Pool
+  /** The earlier run's own owned-fake profile; only its reads are used. */
+  profile: TargetProfile
+  mediaStore?: BlobStore
+  stopped: () => boolean
+}
+
+/** Every selected recovery is a verification of this run's effects or attachments. */
+async function requireVerificationOnly(pool: Pool, runId: string, recoveryIds: readonly string[]) {
+  if (!recoveryIds.length) {
+    throw new Error('verification_only_required')
+  }
+  const effects = await executeDatabaseQuery(
+    queryDatabase(pool)
+      .select({ kind: supportedRecoveries.kind })
+      .from(supportedRecoveries)
+      .where(
+        and(
+          eq(supportedRecoveries.runId, runId),
+          inArray(supportedRecoveries.id, [...recoveryIds]),
+        ),
+      ),
+  )
+  const attachments = await executeDatabaseQuery(
+    queryDatabase(pool)
+      .select({ kind: executorAttachmentRecoveries.kind })
+      .from(executorAttachmentRecoveries)
+      .where(
+        and(
+          eq(executorAttachmentRecoveries.runId, runId),
+          inArray(executorAttachmentRecoveries.id, [...recoveryIds]),
+        ),
+      ),
+  )
+  const verifications =
+    effects.every((row) => row.kind === 'verify_effect') &&
+    attachments.every((row) => row.kind === 'verify_attachment')
+  if (!verifications || effects.length + attachments.length !== recoveryIds.length) {
+    throw new Error('verification_only_required')
+  }
+}
+
+/**
+ * The read-only verification entry point for an earlier effects run: it keeps the run's original
+ * build, approval and journal, journals each read intent before sending it, and holds no writer
+ * claim, advisory connection or activation. It cannot send a mutation: its transport refuses
+ * every send and it has no witness to write.
+ */
+export async function verifyEarlierRun(
+  deps: VerificationDependencies,
+  runId: string,
+  recoveryIds: readonly string[],
+) {
+  const authority = await loadRun(deps.pool, runId)
+  if (!isEffectsPlan(authority.plan)) {
+    throw new Error('verification_entry_unsupported_plan')
+  }
+  await requireVerificationOnly(deps.pool, runId, recoveryIds)
+  const plan = authority.plan
+
+  const health = async () => {
+    if (deps.stopped()) {
+      throw new Error('verification_stopping')
+    }
+    // The run's own deployment must still be bound to the target's current context.
+    await checkDeployment(deps.pool, plan)
+  }
+
+  await health()
+  return applySupportedEffects(
+    {
+      ...NO_WRITER,
+      pool: deps.pool,
+      profile: deps.profile,
+      mediaStore: deps.mediaStore,
+      stopped: deps.stopped,
+    },
+    runId,
+    plan,
+    recoveryIds,
+    health,
+    readOnlyTransport(inventoryTransport(deps.profile)),
+  )
+}
