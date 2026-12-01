@@ -605,3 +605,193 @@ An `ask` with `preview: true` SHALL validate and render its figures with their m
 - **GIVEN** an Examine session preparing a question with two figures
 - **WHEN** it calls ask with `preview: true` and then without it
 - **THEN** the first call returns both rendered figures with marks, stores no question and tells the operator nothing, and the second stores one question whose pictures match the preview apart from the marks being an overlay.
+
+### Requirement: Shutdown settles in-flight turns
+
+When a session worker is asked to stop, it SHALL stop each in-flight turn and wait a bounded time for the turn to settle before closing its scheduler, VM bridge, tool server or database connections. A turn whose child's reap is confirmed within that wait SHALL settle through the normal path: its slot released, its capability revoked and its session interrupted. A turn whose reap is not confirmed SHALL keep its slot.
+
+#### Scenario: Reap confirmed during shutdown
+
+- **GIVEN** a running VM tool turn whose guest confirms the worker's removal 12 seconds after the turn is stopped
+- **WHEN** the session worker receives SIGTERM
+- **THEN** the worker waits for that confirmation before exiting, the slot is free, the session is `interrupted` with an `agent_worker_interrupted` failure, and its capability is revoked
+
+#### Scenario: Reap not confirmed during shutdown
+
+- **GIVEN** a running VM tool turn whose guest never confirms the worker's removal
+- **WHEN** the session worker receives SIGTERM
+- **THEN** the worker exits after its bounded wait and the slot stays held by that attempt
+
+### Requirement: Startup confirms held capacity before releasing it
+
+After taking the per-actor supervisor lock, a starting agent worker SHALL check each held slot and the Processing lane. It SHALL release a slot only once confirmed: its turn started nothing outside the worker, or the VM guest confirms removal for the turn's exact command. A released slot's session SHALL then become interrupted through the existing startup recovery. The worker SHALL NOT stop or kill a process to do this.
+
+#### Scenario: VM turn confirmed gone
+
+- **GIVEN** a held slot whose turn dispatched a VM tool command, and a guest whose removal receipt matches that command
+- **WHEN** the session worker starts
+- **THEN** the slot is released, the session becomes `interrupted`, and the worker serves queued work. The turn keeps its first diagnostic: `agent_reap_pending` when the stopped worker recorded its unconfirmed reap, otherwise `agent_worker_interrupted`
+
+#### Scenario: Turn started nothing outside its worker
+
+- **GIVEN** a held slot whose turn was claimed but started no host process and dispatched no VM command
+- **WHEN** a worker starts
+- **THEN** the slot is released and the session becomes `interrupted`
+
+### Requirement: Unconfirmed held capacity keeps refusing
+
+When a held slot or the lane cannot be confirmed, because its turn's child is unrecorded or a host process, the VM is unreachable or the guest gives no proof, the worker SHALL keep that capacity held and refuse to start with `agent_reap_confirmation_required`. It SHALL log each refused attempt with whether it holds a slot or the lane and a fixed reason.
+
+#### Scenario: VM turn not confirmed
+
+- **GIVEN** a held slot whose turn dispatched a VM command, and a guest that is unreachable or has no matching removal receipt within the check's bound
+- **WHEN** the session worker starts
+- **THEN** the slot stays held, the session keeps its state, the worker exits with `agent_reap_confirmation_required`, and the log names the attempt and the reason
+
+#### Scenario: Unverifiable holder
+
+- **GIVEN** a held slot whose turn started a host process, or a held slot claimed before turns were recorded, or an occupied Processing lane
+- **WHEN** a worker starts
+- **THEN** that capacity stays held and the worker refuses with `agent_reap_confirmation_required`, naming the attempt and why it couldn't be confirmed, while any other slot it did confirm is released
+
+#### Scenario: Held by another target or context
+
+- **GIVEN** a held slot whose attempt belongs to another target or context of the same actor
+- **WHEN** a worker starts
+- **THEN** it keeps that slot for a worker of that scope, which can interrupt its session
+
+#### Scenario: Lock lost during the check
+
+- **GIVEN** a starting worker checking held slots
+- **WHEN** its supervisor lock's connection ends before a release
+- **THEN** no slot is released and the worker stops
+
+#### Scenario: Another worker holds the actor
+
+- **GIVEN** a running worker holds the actor's supervisor lock
+- **WHEN** a second worker starts
+- **THEN** it refuses with `agent_supervisor_already_running` and checks or releases nothing
+
+### Requirement: Held capacity writes need the supervisor lock
+
+Before it writes, in the same transaction, a slot claim, a turn child record, a `/1` lane claim or the startup interruption of a running session SHALL check that its worker's own supervisor connection holds the actor's supervisor lock, and a turn's settlement SHALL check that no other worker holds it. A write that fails its check SHALL be refused with `agent_supervisor_lock_lost`, changing nothing. Claims SHALL stay serialized per actor.
+
+#### Scenario: Claim after the lock is lost
+
+- **GIVEN** a worker whose supervisor connection has ended, and a replacement worker that has taken the lock and checked held capacity
+- **WHEN** the old worker tries to claim a slot for a queued session
+- **THEN** the claim is refused with `agent_supervisor_lock_lost`, no slot is held, the session stays queued and no driver runs
+
+#### Scenario: Turn child recorded during the replacement's check
+
+- **GIVEN** a worker holding a slot whose turn recorded nothing outside the worker, and a replacement worker checking held capacity after the first worker lost its lock
+- **WHEN** the old worker records a VM command for that turn while the check runs
+- **THEN** the record is refused with `agent_supervisor_lock_lost`, the slot keeps its `none` record, and the replacement releases the slot, interrupts the session and starts
+
+#### Scenario: Lane claim after the lock is lost
+
+- **GIVEN** a `/1` worker whose supervisor connection has ended, and a replacement that has found the lane free
+- **WHEN** the old worker claims a queued native command
+- **THEN** the claim is refused with `agent_supervisor_lock_lost`, the lane stays free and the attempt stays queued
+
+#### Scenario: Settlement after another worker took the lock
+
+- **GIVEN** a worker whose supervisor connection has ended, and a replacement worker that holds the lock
+- **WHEN** the old worker settles a turn
+- **THEN** the settlement is refused and changes nothing, and is retried within a 20 s bound; while the replacement still holds the lock the slot keeps its record for a start to check
+
+#### Scenario: Settlement after a replacement refused to start
+
+- **GIVEN** a worker whose supervisor connection has ended, whose settlement was refused while a replacement held the lock
+- **WHEN** the replacement refuses to start and releases the lock within the retry bound
+- **THEN** the retried settlement commits and releases the slot
+
+#### Scenario: Startup interruption after the lock is lost
+
+- **GIVEN** a worker whose supervisor connection ends while it interrupts sessions left running, and a replacement that took the lock
+- **WHEN** the old worker interrupts its next session
+- **THEN** the interruption is refused with `agent_supervisor_lock_lost` and the session keeps the state the replacement gave it
+
+#### Scenario: Settlement while no worker holds the lock
+
+- **GIVEN** a worker whose supervisor connection has ended, and no worker holding the lock
+- **WHEN** its turn ends with its child confirmed gone and it settles the turn
+- **THEN** the settlement commits as before and releases the slot, and a worker that takes the lock afterwards sees it settled
+
+#### Scenario: Writes of the lock holder
+
+- **GIVEN** a worker that holds the actor's supervisor lock
+- **WHEN** it claims slots, records turn children, settles turns and claims the lane
+- **THEN** each write commits as before, and concurrent turns' writes do not wait for each other beyond the existing per-actor claim serialization
+
+### Requirement: A new supervisor waits for fenced writes in flight
+
+After taking the supervisor lock and before checking held capacity, a starting worker SHALL wait for fenced writes already past their lock check to finish, so none commits after its check. Past a 10 s bound it SHALL refuse to start with `agent_supervisor_writes_in_flight`. The startup check's decisions SHALL be unchanged.
+
+#### Scenario: Claim in flight when the lock is lost
+
+- **GIVEN** a worker's claim transaction that passed its lock check, then the worker's supervisor connection ends before the claim commits
+- **WHEN** a replacement worker takes the lock
+- **THEN** the replacement waits for the claim to finish before checking held capacity, and its check sees and decides the claimed slot
+
+#### Scenario: Writes still in flight past the bound
+
+- **GIVEN** a fenced transaction of a worker that lost its lock, still open
+- **WHEN** a replacement worker takes the lock and the transaction stays open past the bound
+- **THEN** the replacement refuses to start with `agent_supervisor_writes_in_flight`, releases its lock and changes nothing
+
+### Requirement: A turn without a free VM connection goes back to the queue
+
+A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free connection for its route while one for that route is busy SHALL go back to the queue: slot and capability released, turn not counted, no diagnostic, turn child still `none`, at the back of the queue. A turn whose route had no connection during the wait SHALL fail: a tool turn with `agent_vm_unavailable`, a subscription turn without tools with `agent_login_required` as before.
+
+#### Scenario: All of a provider's connections are busy
+
+- **GIVEN** a relay with turn capacity 1 running one Claude tool turn, and a session limit of 2
+- **WHEN** a second Claude tool session claims a slot and its wait ends with no free connection
+- **THEN** the second session is `queued` again with its turn count unchanged, holds no slot, has no new failure diagnostic, and later runs once a connection is free
+
+#### Scenario: Another route's session is not held back
+
+- **GIVEN** a session limit of 1, an older Claude session requeued because Claude's connections were busy, and a younger queued Codex session
+- **WHEN** the slot is free
+- **THEN** the Codex session claims it first
+
+#### Scenario: No relay for the route
+
+- **GIVEN** no Claude relay connected to the coordinator
+- **WHEN** a Claude tool turn's wait ends
+- **THEN** the session fails with `agent_vm_unavailable`, and its summary and recovery name the agent VM connection rather than the session configuration
+
+#### Scenario: Cancelled while waiting
+
+- **GIVEN** a turn waiting for a free connection
+- **WHEN** its attempt is cancelled
+- **THEN** it settles as cancellation does, sends nothing to any guest and releases its slot
+
+#### Scenario: Supervisor lock lost while waiting
+
+- **GIVEN** a turn waiting for a free connection whose worker has lost its supervisor lock to a replacement
+- **WHEN** the wait ends
+- **THEN** the requeue's settlement is refused by the fence and changes nothing
+
+### Requirement: A startup timeout goes back to the queue a bounded number of times
+
+A turn whose provider CLI's admission times out (Claude's pre-input admission, limit 45 s), directly or as the cause a VM guest reports, SHALL go back to the queue as a turn that ran: turn count kept, no diagnostic, slot and capability released. This SHALL happen at most twice in a row; the next such timeout SHALL fail the session with code `agent_admission_timeout` and a summary naming the CLI start. Any other settled turn SHALL reset the count.
+
+#### Scenario: One startup timeout
+
+- **GIVEN** a running session whose turn's admission times out for the first time
+- **WHEN** the turn settles
+- **THEN** the session is `queued`, its turn count includes the turn, it holds no slot and has no failure diagnostic
+
+#### Scenario: Repeated startup timeouts
+
+- **GIVEN** a session whose two previous turns were requeued after admission timeouts
+- **WHEN** its next turn's admission also times out
+- **THEN** the session fails with code `agent_admission_timeout` and category `timeout`, and its summary names the CLI start rather than the provider connection
+
+#### Scenario: A turn that started resets the count
+
+- **GIVEN** a session requeued once after an admission timeout
+- **WHEN** its next turn finishes
+- **THEN** a later admission timeout is again requeued

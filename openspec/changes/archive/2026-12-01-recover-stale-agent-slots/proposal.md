@@ -16,7 +16,7 @@ It never releases a slot on a guess, and it never stops a process at startup.
 
 Canonical change name: `recover-stale-agent-slots`. Branch `fix/recover-stale-agent-slots`; subjects `type(recover-stale-agent-slots): …`.
 
-Linked item: BI-024 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md). No existing change covers this: `improve-agent-interaction` and `agent-stage-inputs-outputs` only refer to the fence as it is (`agent-stage-inputs-outputs` design, Crash after a decision is acknowledged).
+Linked item: BI-024 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md). No existing change covers this: `improve-agent-interaction` and `agent-stage-inputs-outputs` only refer to the fence as it is (`agent-stage-inputs-outputs` design, Crash after a decision is acknowledged).
 
 ## Current behavior and evidence
 

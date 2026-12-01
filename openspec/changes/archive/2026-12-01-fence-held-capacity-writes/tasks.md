@@ -85,12 +85,12 @@
 
 - PR delivery: PR-A.
 - Outcome: the architecture and session docs describe the fence; the plan records what happened.
-- Scope and approach: `intake-server/src/agents/ARCHITECTURE.md` (slots, worker, held capacity), `docs/agent-sessions.md`, `recover-stale-agent-slots/notes.md` (open item points here), this change's `notes.md`, the BI index.
+- Scope and approach: `intake-server/src/agents/ARCHITECTURE.md` (slots, worker, held capacity), `docs/agent-sessions.md`, `archive/2026-12-01-recover-stale-agent-slots/notes.md` (open item points here), this change's `notes.md`, the BI index.
 - Prerequisites: Tasks 1–4.
 - Verification: link and reference checks; the checks below.
 
 - [x] 5.1 Docs updated and checked against the code.
 - [x] 5.2 Checks: `pnpm -s typecheck`, `pnpm -s lint:readability`, `pnpm -s lint:unused`, `pnpm format:check`, fast intake tests, PG tier, process tier, `openspec validate fence-held-capacity-writes --strict`.
 - [x] 5.3 Independent read-only review rounds on the exact head, findings fixed (round 3 fixes not re-reviewed).
-- [ ] 5.4 PR opened against `interactive-app`.
-- [ ] 5.5 Merged.
+- [x] 5.4 PR opened against `interactive-app`.
+- [x] 5.5 Merged.
