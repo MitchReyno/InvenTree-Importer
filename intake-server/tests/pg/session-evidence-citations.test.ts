@@ -192,10 +192,19 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
         imageBudget: fileBudget,
         deliveredMedia: new Map(),
       })
+      const viewsBefore = await fixture.db.pool.query<{ views: number }>(
+        "SELECT count(*)::int AS views FROM agent_session_outbox WHERE session_id=$1 AND kind='photo_view'",
+        [session.attempt],
+      )
       const deliveredAnyway = await filed.fetch_evidence(token, args)
+      const viewsAfter = await fixture.db.pool.query<{ views: number }>(
+        "SELECT count(*)::int AS views FROM agent_session_outbox WHERE session_id=$1 AND kind='photo_view'",
+        [session.attempt],
+      )
       assert.equal(deliveredAnyway.images?.length, 1)
       assert.equal(deliveredAnyway.result.ok && deliveredAnyway.result.source !== undefined, true)
       assert.equal(fileBudget.get(digest(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
+      assert.equal(viewsAfter.rows[0]!.views, viewsBefore.rows[0]!.views + 1)
       const unsetBudget = new Map([[digest(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
       const unset = sessionTools({
         ...context,

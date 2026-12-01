@@ -1,5 +1,9 @@
 # Notes
 
+## 2026-12-01T16:55+11:00
+
+Local review found two gaps. The task table had a bare pull-request URL, which markdown lint refuses. The file-delivery fetch past a spent budget returned the image but the test did not check that the photo view was recorded. The citation test now counts `photo_view` rows around that fetch.
+
 ## 2026-12-01T16:45+11:00
 
 A missing delivery mode now means file, the same default the guest and the launcher already use. The 8 MiB budget applies only when delivery is explicitly `inline`. A session worker with no VM bridge sets `inline` itself, because that route has no guest file. The citation test covers both: an explicit inline fetch is withheld once the budget is full, and a fetch with no mode is delivered without counting.

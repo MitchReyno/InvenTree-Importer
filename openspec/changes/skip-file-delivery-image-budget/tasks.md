@@ -16,7 +16,7 @@ One behavior change: the coordinator skips the run image budget for file deliver
 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-A | File delivery no longer applies the 8 MiB run image budget | Task 1 | The coordinator, the launcher and the docs describe one decision | None. Base is `interactive-app` | Branch `feat/skip-file-delivery-image-budget`. Subject `feat(skip-file-delivery-image-budget): do not budget images delivered as paths`. Published as https://github.com/MitchReyno/InvenTree-Importer/pull/312 | Intake PG tests for the budget, dev settings tests, typecheck and lint. Independent review before merge. Do not merge from this change. |
+| PR-A | File delivery no longer applies the 8 MiB run image budget | Task 1 | The coordinator, the launcher and the docs describe one decision | None. Base is `interactive-app` | Branch `feat/skip-file-delivery-image-budget`. Subject `feat(skip-file-delivery-image-budget): do not budget images delivered as paths`. Published as <https://github.com/MitchReyno/InvenTree-Importer/pull/312> | Intake PG tests for the budget, dev settings tests, typecheck and lint. Independent review before merge. Do not merge from this change. |
 
 ## 1. Skip the run image budget for file delivery
 
