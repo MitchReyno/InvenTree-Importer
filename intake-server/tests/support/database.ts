@@ -8,6 +8,8 @@ export const TEMPLATE_PREFIX = 'intake_template_'
 const TEMPLATE_BUILD_LOCK = "hashtextextended('bench-intake-test-template',0)"
 /** Bounds waits on the build lock and on database DDL behind another session. */
 const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
+/** Bounds connecting to a loopback server that accepts TCP but never completes startup. */
+const ADMIN_CONNECT_TIMEOUT_MS = 10_000
 const UNDEFINED_DATABASE = '3D000'
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 const MIGRATION_RUNNER = new URL('../../src/operations/migrate.ts', import.meta.url)
@@ -20,10 +22,12 @@ export function testAdminUrl(): URL {
     throw new Error('explicit_owned_test_database_required')
   }
   const parsed = new URL(url)
+  // `socket:` URLs and query parameters such as `host` make the driver connect somewhere other
+  // than the loopback authority checked here.
+  const postgresScheme = ['postgres:', 'postgresql:'].includes(parsed.protocol)
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
-  // Query parameters such as `host` would let the driver connect somewhere other than the authority.
   const endpointOverride = parsed.search !== ''
-  if (!loopback || endpointOverride || parsed.pathname !== '/postgres') {
+  if (!postgresScheme || !loopback || endpointOverride || parsed.pathname !== '/postgres') {
     throw new Error('test_database_must_be_local_admin')
   }
   return parsed
@@ -33,6 +37,7 @@ export function adminPool(adminUrl: URL): Pool {
   return new Pool({
     connectionString: adminUrl.toString(),
     max: 1,
+    connectionTimeoutMillis: ADMIN_CONNECT_TIMEOUT_MS,
     statement_timeout: ADMIN_STATEMENT_TIMEOUT_MS,
   })
 }
@@ -60,23 +65,54 @@ async function migrateStagingDatabase(adminUrl: URL, name: string) {
   }
 }
 
-async function buildTemplateDatabase(client: PoolClient, adminUrl: URL, name: string) {
-  const staging = escapeIdentifier(`${name}_building`)
-  await client.query(`DROP DATABASE IF EXISTS ${staging}`)
-  await client.query(`CREATE DATABASE ${staging}`)
+/** A staging database left by an interrupted build may already be marked as a template. */
+async function dropStagingDatabase(client: PoolClient, staging: string) {
+  const existing = await client.query<{ datistemplate: boolean }>(
+    'SELECT datistemplate FROM pg_database WHERE datname=$1',
+    [staging],
+  )
+  if (!existing.rowCount) {
+    return
+  }
+  if (existing.rows[0].datistemplate) {
+    await client.query(`ALTER DATABASE ${escapeIdentifier(staging)} WITH IS_TEMPLATE false`)
+  }
+  await client.query(`DROP DATABASE ${escapeIdentifier(staging)}`)
+}
+
+/** Cloning fails while anything is connected to the template, so it refuses connections. */
+const TEMPLATE_FLAGS = 'IS_TEMPLATE true ALLOW_CONNECTIONS false'
+
+async function publishTemplate(client: PoolClient, staging: string, name: string) {
+  // One transaction, so the name only ever appears fully migrated and flagged.
+  await client.query('BEGIN')
   try {
-    await migrateStagingDatabase(adminUrl, `${name}_building`)
+    await client.query(`ALTER DATABASE ${escapeIdentifier(staging)} WITH ${TEMPLATE_FLAGS}`)
+    await client.query(
+      `ALTER DATABASE ${escapeIdentifier(staging)} RENAME TO ${escapeIdentifier(name)}`,
+    )
+    await client.query('COMMIT')
   } catch (error) {
-    await client.query(`DROP DATABASE IF EXISTS ${staging}`)
+    await client.query('ROLLBACK')
     throw error
   }
+}
 
-  // Renaming only once migrated means no test can clone a partly migrated template.
-  await client.query(`ALTER DATABASE ${staging} RENAME TO ${escapeIdentifier(name)}`)
-  // Cloning fails while anything is connected to the template, so it refuses connections.
-  await client.query(
-    `ALTER DATABASE ${escapeIdentifier(name)} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`,
-  )
+async function buildTemplateDatabase(client: PoolClient, adminUrl: URL, name: string) {
+  const staging = `${name}_building`
+  await dropStagingDatabase(client, staging)
+  await client.query(`CREATE DATABASE ${escapeIdentifier(staging)}`)
+  try {
+    await migrateStagingDatabase(adminUrl, staging)
+    await publishTemplate(client, staging, name)
+  } catch (error) {
+    try {
+      await dropStagingDatabase(client, staging)
+    } catch (cleanup) {
+      throw new AggregateError([error, cleanup], 'template_build_failed')
+    }
+    throw error
+  }
 }
 
 async function buildMigratedTemplate(adminUrl: URL, name: string) {
@@ -87,9 +123,14 @@ async function buildMigratedTemplate(adminUrl: URL, name: string) {
       // Test files run in parallel processes; the first to take the lock builds the template.
       // Ending the session releases the lock, even if a build step fails.
       await client.query(`SELECT pg_advisory_lock(${TEMPLATE_BUILD_LOCK})`)
-      const existing = await client.query('SELECT 1 FROM pg_database WHERE datname=$1', [name])
+      const existing = await client.query<{ datistemplate: boolean; datallowconn: boolean }>(
+        'SELECT datistemplate, datallowconn FROM pg_database WHERE datname=$1',
+        [name],
+      )
       if (!existing.rowCount) {
         await buildTemplateDatabase(client, adminUrl, name)
+      } else if (!existing.rows[0].datistemplate || existing.rows[0].datallowconn) {
+        await client.query(`ALTER DATABASE ${escapeIdentifier(name)} WITH ${TEMPLATE_FLAGS}`)
       }
     } finally {
       client.release(true)

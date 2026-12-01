@@ -13,12 +13,13 @@ export type SweepPolicy = {
 
 /**
  * Only `intake_test_*` databases are swept. `intake_restore_*` is also the name a real restore
- * uses, and `intake_dev*` belongs to the dev stack. Six hours outlasts any tier, so another
- * checkout's running tier keeps its databases even while a pool has no open connection.
+ * uses, and `intake_dev*` belongs to the dev stack. Databases carry no owner lease, so the age
+ * limit stands in for one: 72 hours outlasts any tier and any manual browser fixture session,
+ * which may hold a database without an open connection between web-child restarts.
  */
 export const STALE_ALLOCATION_POLICY: SweepPolicy = {
   testDatabasePattern: '^intake_test_[0-9a-f]{32}$',
-  testDatabaseHours: 6,
+  testDatabaseHours: 72,
   templatePattern: '^intake_template_[0-9a-f]{32}$',
   templateDays: 7,
 }

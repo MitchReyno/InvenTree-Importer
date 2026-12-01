@@ -9,7 +9,7 @@ import {
   migratedTemplateName,
   testAdminUrl,
 } from '../support/database.ts'
-import { sweepStaleAllocations } from '../support/stale-allocations.ts'
+import { STALE_ALLOCATION_POLICY, sweepStaleAllocations } from '../support/stale-allocations.ts'
 
 async function migrationFiles() {
   const names = await readdir(new URL('../../migrations/', import.meta.url))
@@ -79,30 +79,68 @@ test('an unmigrated test database stays empty for historical-upgrade fixtures', 
   assert.deepEqual(table.rows, [{ name: null }])
 })
 
-test('the stale sweep drops old unconnected databases and keeps connected ones', async (t) => {
+test('the production sweep only matches disposable test databases and other templates', () => {
+  const testDatabase = new RegExp(STALE_ALLOCATION_POLICY.testDatabasePattern)
+  const template = new RegExp(STALE_ALLOCATION_POLICY.templatePattern)
+  const hex = '0123456789abcdef0123456789abcdef'
+
+  assert.equal(testDatabase.test(`intake_test_${hex}`), true)
+  assert.equal(template.test(`intake_template_${hex}`), true)
+  for (const kept of [
+    `intake_restore_${hex}`,
+    `intake_dev_${hex}`,
+    'intake_dev',
+    'inventree',
+    `intake_template_${hex}_building`,
+  ]) {
+    assert.equal(testDatabase.test(kept) || template.test(kept), false, kept)
+  }
+  assert.ok(STALE_ALLOCATION_POLICY.testDatabaseHours >= 72)
+})
+
+test('a socket or endpoint-overriding admin URL is refused before any connection', (t) => {
+  const original = process.env.INTAKE_TEST_ADMIN_URL
+  t.after(() => {
+    process.env.INTAKE_TEST_ADMIN_URL = original
+  })
+  for (const url of [
+    'socket://postgres@localhost/postgres',
+    'postgres://postgres@127.0.0.1:55433/postgres?host=db.example',
+  ]) {
+    process.env.INTAKE_TEST_ADMIN_URL = url
+    assert.throws(() => testAdminUrl(), /test_database_must_be_local_admin/, url)
+  }
+})
+
+test('the stale sweep drops old unconnected databases and keeps connected ones', async () => {
+  const admin = adminPool(testAdminUrl())
   // Pools connect lazily, so `abandoned` has no connection unless it is queried.
   const abandoned = await isolatedDatabase({ migrate: false })
-  const running = await ownedDatabase(t, { migrate: false })
-  await running.pool.query('SELECT 1')
-  const admin = adminPool(testAdminUrl())
-  t.after(() => admin.end())
+  const running = await isolatedDatabase({ migrate: false })
+  const held = await running.pool.connect()
+  try {
+    // Scoped to this test's databases at zero age, so no other allocation is ever a candidate.
+    const sweep = await sweepStaleAllocations(admin, await migratedTemplateName(), {
+      testDatabasePattern: `^(${abandoned.name}|${running.name})$`,
+      testDatabaseHours: 0,
+      templatePattern: '^$',
+      templateDays: 0,
+    })
 
-  // Scoped to this test's databases, at zero age, so other files' allocations are never candidates.
-  const sweep = await sweepStaleAllocations(admin, await migratedTemplateName(), {
-    testDatabasePattern: `^(${abandoned.name}|${running.name})$`,
-    testDatabaseHours: 0,
-    templatePattern: '^$',
-    templateDays: 0,
-  })
-
-  assert.deepEqual(sweep, { dropped: [abandoned.name], failures: [] })
-  const remaining = await admin.query<{ datname: string }>(
-    'SELECT datname FROM pg_database WHERE datname=ANY($1::text[])',
-    [[abandoned.name, running.name]],
-  )
-  assert.deepEqual(
-    remaining.rows.map((row) => row.datname),
-    [running.name],
-  )
-  await abandoned.pool.end()
+    assert.deepEqual(sweep, { dropped: [abandoned.name], failures: [] })
+    const remaining = await admin.query<{ datname: string }>(
+      'SELECT datname FROM pg_database WHERE datname=ANY($1::text[])',
+      [[abandoned.name, running.name]],
+    )
+    assert.deepEqual(
+      remaining.rows.map((row) => row.datname),
+      [running.name],
+    )
+  } finally {
+    held.release()
+    await running.dispose()
+    await abandoned.pool.end()
+    await admin.query(`DROP DATABASE IF EXISTS ${abandoned.name}`)
+    await admin.end()
+  }
 })
