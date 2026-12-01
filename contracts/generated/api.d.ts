@@ -39792,6 +39792,11 @@ export interface components {
                                 /** @constant */
                                 stage: "images";
                                 /** @constant */
+                                mode: "waiting";
+                            } | {
+                                /** @constant */
+                                stage: "images";
+                                /** @constant */
                                 mode: "skipped";
                             };
                         } | {
@@ -45983,6 +45988,11 @@ export interface components {
                                 /** @constant */
                                 stage: "images";
                                 /** @constant */
+                                mode: "waiting";
+                            } | {
+                                /** @constant */
+                                stage: "images";
+                                /** @constant */
                                 mode: "skipped";
                             };
                         } | {
@@ -48903,6 +48913,11 @@ export interface components {
                             /** @constant */
                             stage: "images";
                             /** @constant */
+                            mode: "waiting";
+                        } | {
+                            /** @constant */
+                            stage: "images";
+                            /** @constant */
                             mode: "skipped";
                         };
                     } | {
@@ -50961,6 +50976,11 @@ export interface components {
                                 /** @constant */
                                 stage: "images";
                                 /** @constant */
+                                mode: "waiting";
+                            } | {
+                                /** @constant */
+                                stage: "images";
+                                /** @constant */
                                 mode: "skipped";
                             };
                         } | {
@@ -53004,6 +53024,11 @@ export interface components {
                             /** @constant */
                             mode: "stock";
                             part_image: boolean;
+                        } | {
+                            /** @constant */
+                            stage: "images";
+                            /** @constant */
+                            mode: "waiting";
                         } | {
                             /** @constant */
                             stage: "images";
@@ -55059,6 +55084,11 @@ export interface components {
                             /** @constant */
                             mode: "stock";
                             part_image: boolean;
+                        } | {
+                            /** @constant */
+                            stage: "images";
+                            /** @constant */
+                            mode: "waiting";
                         } | {
                             /** @constant */
                             stage: "images";
@@ -57254,6 +57284,11 @@ export interface components {
                                     /** @constant */
                                     stage: "images";
                                     /** @constant */
+                                    mode: "waiting";
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
                                     mode: "skipped";
                                 };
                             } | {
@@ -59427,6 +59462,11 @@ export interface components {
                                     /** @constant */
                                     stage: "images";
                                     /** @constant */
+                                    mode: "waiting";
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
                                     mode: "skipped";
                                 };
                             } | {
@@ -61912,6 +61952,11 @@ export interface components {
                                     /** @constant */
                                     mode: "stock";
                                     part_image: boolean;
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
+                                    mode: "waiting";
                                 } | {
                                     /** @constant */
                                     stage: "images";
@@ -64095,6 +64140,11 @@ export interface components {
                                     /** @constant */
                                     stage: "images";
                                     /** @constant */
+                                    mode: "waiting";
+                                } | {
+                                    /** @constant */
+                                    stage: "images";
+                                    /** @constant */
                                     mode: "skipped";
                                 };
                             } | {
@@ -64523,6 +64573,11 @@ export interface components {
                 /** @constant */
                 mode: "stock";
                 part_image: boolean;
+            } | {
+                /** @constant */
+                stage: "images";
+                /** @constant */
+                mode: "waiting";
             } | {
                 /** @constant */
                 stage: "images";
@@ -65026,6 +65081,11 @@ export interface components {
                     /** @constant */
                     stage: "images";
                     /** @constant */
+                    mode: "waiting";
+                } | {
+                    /** @constant */
+                    stage: "images";
+                    /** @constant */
                     mode: "skipped";
                 };
             } | {
@@ -65523,6 +65583,11 @@ export interface components {
                         /** @constant */
                         mode: "stock";
                         part_image: boolean;
+                    } | {
+                        /** @constant */
+                        stage: "images";
+                        /** @constant */
+                        mode: "waiting";
                     } | {
                         /** @constant */
                         stage: "images";

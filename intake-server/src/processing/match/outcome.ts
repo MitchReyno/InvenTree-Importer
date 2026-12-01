@@ -26,6 +26,7 @@ export interface MatchResult {
    * import reference was looked up; `unavailable` couldn't read InvenTree.
    */
   searched: 'remote' | 'local_only' | 'unavailable'
+  chosenPartImage?: { pk: string; present: boolean }
   keys: MatchKeyDto[]
   candidates: MatchCandidateDto[]
   contribution?: MatchContributionHitDto

@@ -197569,6 +197569,24 @@
                                               "type": "string"
                                             },
                                             "mode": {
+                                              "const": "waiting",
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "type": "object",
+                                          "required": [
+                                            "stage",
+                                            "mode"
+                                          ],
+                                          "properties": {
+                                            "stage": {
+                                              "const": "images",
+                                              "type": "string"
+                                            },
+                                            "mode": {
                                               "const": "skipped",
                                               "type": "string"
                                             }
@@ -233266,6 +233284,24 @@
                                                   "type": "string"
                                                 },
                                                 "mode": {
+                                                  "const": "waiting",
+                                                  "type": "string"
+                                                }
+                                              }
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "type": "object",
+                                              "required": [
+                                                "stage",
+                                                "mode"
+                                              ],
+                                              "properties": {
+                                                "stage": {
+                                                  "const": "images",
+                                                  "type": "string"
+                                                },
+                                                "mode": {
                                                   "const": "skipped",
                                                   "type": "string"
                                                 }
@@ -250937,6 +250973,24 @@
                                           "type": "string"
                                         },
                                         "mode": {
+                                          "const": "waiting",
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "stage",
+                                        "mode"
+                                      ],
+                                      "properties": {
+                                        "stage": {
+                                          "const": "images",
+                                          "type": "string"
+                                        },
+                                        "mode": {
                                           "const": "skipped",
                                           "type": "string"
                                         }
@@ -262762,6 +262816,24 @@
                                                 "type": "string"
                                               },
                                               "mode": {
+                                                "const": "waiting",
+                                                "type": "string"
+                                              }
+                                            }
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "type": "object",
+                                            "required": [
+                                              "stage",
+                                              "mode"
+                                            ],
+                                            "properties": {
+                                              "stage": {
+                                                "const": "images",
+                                                "type": "string"
+                                              },
+                                              "mode": {
                                                 "const": "skipped",
                                                 "type": "string"
                                               }
@@ -274444,6 +274516,24 @@
                                         },
                                         "part_image": {
                                           "type": "boolean"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "stage",
+                                        "mode"
+                                      ],
+                                      "properties": {
+                                        "stage": {
+                                          "const": "images",
+                                          "type": "string"
+                                        },
+                                        "mode": {
+                                          "const": "waiting",
+                                          "type": "string"
                                         }
                                       }
                                     },
@@ -286264,6 +286354,24 @@
                                         },
                                         "part_image": {
                                           "type": "boolean"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "stage",
+                                        "mode"
+                                      ],
+                                      "properties": {
+                                        "stage": {
+                                          "const": "images",
+                                          "type": "string"
+                                        },
+                                        "mode": {
+                                          "const": "waiting",
+                                          "type": "string"
                                         }
                                       }
                                     },
@@ -298750,6 +298858,24 @@
                                                         "type": "string"
                                                       },
                                                       "mode": {
+                                                        "const": "waiting",
+                                                        "type": "string"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "stage",
+                                                      "mode"
+                                                    ],
+                                                    "properties": {
+                                                      "stage": {
+                                                        "const": "images",
+                                                        "type": "string"
+                                                      },
+                                                      "mode": {
                                                         "const": "skipped",
                                                         "type": "string"
                                                       }
@@ -311098,6 +311224,24 @@
                                                       },
                                                       "part_image": {
                                                         "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "stage",
+                                                      "mode"
+                                                    ],
+                                                    "properties": {
+                                                      "stage": {
+                                                        "const": "images",
+                                                        "type": "string"
+                                                      },
+                                                      "mode": {
+                                                        "const": "waiting",
+                                                        "type": "string"
                                                       }
                                                     }
                                                   },
@@ -324990,6 +325134,24 @@
                                                         "type": "string"
                                                       },
                                                       "mode": {
+                                                        "const": "waiting",
+                                                        "type": "string"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "stage",
+                                                      "mode"
+                                                    ],
+                                                    "properties": {
+                                                      "stage": {
+                                                        "const": "images",
+                                                        "type": "string"
+                                                      },
+                                                      "mode": {
                                                         "const": "skipped",
                                                         "type": "string"
                                                       }
@@ -337382,6 +337544,24 @@
                                                       },
                                                       "part_image": {
                                                         "type": "boolean"
+                                                      }
+                                                    }
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "type": "object",
+                                                    "required": [
+                                                      "stage",
+                                                      "mode"
+                                                    ],
+                                                    "properties": {
+                                                      "stage": {
+                                                        "const": "images",
+                                                        "type": "string"
+                                                      },
+                                                      "mode": {
+                                                        "const": "waiting",
+                                                        "type": "string"
                                                       }
                                                     }
                                                   },
@@ -339363,6 +339543,24 @@
                       },
                       "part_image": {
                         "type": "boolean"
+                      }
+                    }
+                  },
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "stage",
+                      "mode"
+                    ],
+                    "properties": {
+                      "stage": {
+                        "const": "images",
+                        "type": "string"
+                      },
+                      "mode": {
+                        "const": "waiting",
+                        "type": "string"
                       }
                     }
                   },
@@ -342033,6 +342231,24 @@
                           },
                           "part_image": {
                             "type": "boolean"
+                          }
+                        }
+                      },
+                      {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "stage",
+                          "mode"
+                        ],
+                        "properties": {
+                          "stage": {
+                            "const": "images",
+                            "type": "string"
+                          },
+                          "mode": {
+                            "const": "waiting",
+                            "type": "string"
                           }
                         }
                       },
@@ -344786,6 +345002,24 @@
                                 },
                                 "part_image": {
                                   "type": "boolean"
+                                }
+                              }
+                            },
+                            {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "stage",
+                                "mode"
+                              ],
+                              "properties": {
+                                "stage": {
+                                  "const": "images",
+                                  "type": "string"
+                                },
+                                "mode": {
+                                  "const": "waiting",
+                                  "type": "string"
                                 }
                               }
                             },

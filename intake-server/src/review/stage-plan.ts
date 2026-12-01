@@ -420,6 +420,7 @@ export async function stageScope(
         )
         continue
       }
+      const staleTemplates: string[] = []
       for (const confirmed of fills.get(lotId) ?? []) {
         if (!validParameterFillValue(confirmed.value)) {
           issues.push(
@@ -441,7 +442,22 @@ export async function stageScope(
             value: confirmed.value,
             row: missing.row,
           })
+        } else {
+          staleTemplates.push(confirmed.template)
         }
+      }
+      if (staleTemplates.length) {
+        const [first, ...others] = staleTemplates
+        const which = others.length
+          ? `parameter ${first} and ${others.length} more`
+          : `parameter ${first}`
+        issues.push(
+          issue(
+            'parameter_fill_no_longer_missing',
+            `The target no longer lists ${which} as missing. Clear the stale fill confirmation in Records before preparing stock.`,
+            lotId,
+          ),
+        )
       }
     }
   }

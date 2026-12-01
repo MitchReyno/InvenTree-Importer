@@ -29,7 +29,7 @@ import { questionAmendmentCurrent } from './modes.ts'
 import { operatorKeys, operatorLot } from './keys.ts'
 import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
-import { lotsMedia, openMatchQuestion, standingOf } from './settle.ts'
+import { openMatchQuestion, standingOf } from './settle.ts'
 import {
   currentBinding,
   decodeIdentity,
@@ -410,22 +410,18 @@ export function matchCaptureHooks(config: ProcessingConfig) {
       if ((await batchInputVersion(client, config, after.id)) !== 'bench-intake-input/7') {
         return
       }
-      // The capture lock is held: the media the decisions queue with is reserved before any
-      // Match lock is taken, as answers do.
       const choices = await undecidedChoices(client, config, after, change)
-      const media = choices.length ? await lotsMedia(client, config, after, choices) : new Map()
       for (const lot of after.lots.filter(operatorLot)) {
         const row = await lockMatch(client, lot.id)
         const keys = await operatorKeysNow(client, after, lot, row)
         const chosen = choices.includes(lot.id) ? chosenPartPk(after, lot, config) : undefined
         if (chosen) {
           const identity = await operatorIdentity(client, row, keys)
-          await recordOperatorChoice(client, config, after, {
+          await recordOperatorChoice(client, after, {
             lotId: lot.id,
             partPk: chosen,
             identity: identity.identity,
             ...(await searchKeysOf(client, identity.identity, keys)),
-            media: media.get(lot.id),
           })
           continue
         }

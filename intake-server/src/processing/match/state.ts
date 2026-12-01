@@ -48,6 +48,7 @@ export interface MatchRequest {
   identity: MatchIdentityDto
   keys: MatchKeyDto[]
   reason: MatchRequestReason
+  chosen_part_pk?: string
 }
 
 export type MatchRow = typeof processingMatches.$inferSelect
@@ -81,6 +82,7 @@ export async function requestSearch(
      */
     coreKeys?: readonly MatchKeyDto[]
     reason: MatchRequestReason
+    chosenPartPk?: string
   },
 ) {
   if (input.identity.notes?.length && !input.coreKeys) {
@@ -117,6 +119,26 @@ export async function requestSearch(
     [input.lotId, input.batchId, identity, identityRevision.toString()],
   )
   const generation = rows.rows[0].generation
+  // Rechecks retain a chosen Part only while Capture still binds the lot to that decision.
+  let chosenPartPk = input.chosenPartPk
+  if (!chosenPartPk && existing?.binding.operator && existing.binding.part_pk) {
+    const outcome = await currentOutcome(client, existing)
+    if (
+      outcome?.targetPartPk === existing.binding.part_pk &&
+      sameBinding(existing.binding, await currentBinding(client, input.lotId))
+    ) {
+      const origin = await client.query<{ request_bytes: Buffer }>(
+        'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
+        [input.lotId, outcome.generation.toString()],
+      )
+      if (
+        origin.rows[0] &&
+        decodeRequest(origin.rows[0].request_bytes).reason === 'operator_choice'
+      ) {
+        chosenPartPk = outcome.targetPartPk
+      }
+    }
+  }
   const request: MatchRequest = {
     schema_version: 'bench-intake-match-request/1',
     batch_id: input.batchId,
@@ -125,6 +147,7 @@ export async function requestSearch(
     identity: input.identity,
     keys: [...input.keys],
     reason: input.reason,
+    ...(chosenPartPk ? { chosen_part_pk: chosenPartPk } : {}),
   }
   const bytes = Buffer.from(canonicalRecord(request))
   await executeDatabaseQuery(

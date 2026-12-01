@@ -6,31 +6,19 @@ import type {
   MatchKeyDto,
   MatchOutcomeDto,
 } from '@invimport/contracts'
-import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { confirmsMergedIdentity } from './correction.ts'
 import { operatorLot } from './keys.ts'
 import { coveredOf } from './outcome.ts'
-import {
-  closeQuestion,
-  queueWithinSavepoint,
-  recordOutcome,
-  settleWithoutReads,
-  skippedStages,
-  tellOutcome,
-} from './settle.ts'
+import { closeQuestion, recordOutcome, skippedStages, tellOutcome } from './settle.ts'
 import { currentBinding, lockMatch, requestSearch, type MatchRow } from './state.ts'
 
 type Lot = CaptureSnapshotDto['lots'][number]
 
-/**
- * The stage modes the operator's choice of an existing Part sets: add stock skips Research, and
- * Images takes stock photos only. Match read nothing about the Part, so it doesn't ask for a Part
- * image; preparation reads the Part by PK and asks for one when it has none.
- */
+/** Saving an existing Part skips Research. Images waits for the committed choice's detail read. */
 const CHOSEN_MODES: Pick<MatchOutcomeDto, 'research' | 'images'> = {
   research: { stage: 'research', mode: 'skipped' },
-  images: { stage: 'images', mode: 'stock', part_image: false },
+  images: { stage: 'images', mode: 'waiting' },
 }
 
 /**
@@ -93,14 +81,11 @@ export async function choiceChanged(
 
 /**
  * Records the operator's choice of an existing Part for their lot as Match's add stock decision
- * (Mitch's decision, 2026-11-30): a request for the lot's identity and keys, settled at once with
- * no reads, and the decision pinned to its identity revision and key digest, in the Capture
- * edit's transaction. Its stages are queued when the media could be reserved. Caller holds the
- * capture lock and the lot's media, and takes no Match lock before this.
+ * in the Capture transaction. The durable request reads the selected Part after commit, before
+ * Images is queued. A newer choice supersedes that request by generation.
  */
 export async function recordOperatorChoice(
   client: PoolClient,
-  config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
   input: {
     lotId: string
@@ -108,7 +93,6 @@ export async function recordOperatorChoice(
     identity: MatchIdentityDto
     keys: readonly MatchKeyDto[]
     coreKeys: readonly MatchKeyDto[]
-    media: LockedMediaInputs | undefined
   },
 ) {
   const requested = await requestSearch(client, {
@@ -118,9 +102,9 @@ export async function recordOperatorChoice(
     keys: input.keys,
     coreKeys: input.coreKeys,
     reason: 'operator_choice',
+    chosenPartPk: input.partPk,
   })
   const generation = BigInt(requested.generation)
-  await settleWithoutReads(client, config, requested.request)
   const row = (await lockMatch(client, input.lotId))!
   await closeQuestion(client, row, 'superseded')
   const outcome = await recordOutcome(client, row, {
@@ -132,12 +116,10 @@ export async function recordOperatorChoice(
   })
   const revision = BigInt(outcome.revision)
   await client.query(
-    `UPDATE public.processing_match SET settled_generation=$2, state='decided', waits='{}'::text[],
-       outcome_revision=$3, question_id=NULL, updated_at=now() WHERE lot_id=$1`,
-    [input.lotId, generation.toString(), revision.toString()],
+    `UPDATE public.processing_match SET state='decided', waits=ARRAY['images']::text[],
+       outcome_revision=$2, question_id=NULL, updated_at=now() WHERE lot_id=$1`,
+    [input.lotId, revision.toString()],
   )
-  const decided = { ...row, settledGeneration: generation, outcomeRevision: revision }
-  await queueWithinSavepoint(client, config, snapshot, input.lotId, outcome, decided, input.media)
   await tellOutcome(
     client,
     snapshot,

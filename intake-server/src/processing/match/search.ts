@@ -683,7 +683,7 @@ export function matchSearch(
   budgetMs = MATCH_SEARCH_BUDGET_MS,
 ) {
   return async (request: MatchRequest): Promise<MatchResult> => {
-    const base = {
+    const base: Omit<MatchResult, 'searched' | 'candidates' | 'verdict'> = {
       schema_version: 'bench-intake-match-result/1' as const,
       lot_id: request.lot_id,
       generation: request.generation,
@@ -691,20 +691,64 @@ export function matchSearch(
       keys: request.keys,
       notes: await identityNotes(pool, request),
     }
+    if (request.chosen_part_pk) {
+      const part =
+        reader?.targetContextId === config.targetContextId
+          ? await reader.part(request.chosen_part_pk)
+          : undefined
+      if (part?.kind !== 'found' || part.value.pk !== request.chosen_part_pk) {
+        return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
+      }
+      base.chosenPartImage = { pk: part.value.pk, present: part.value.has_image }
+      if (request.reason === 'operator_choice') {
+        return {
+          ...base,
+          searched: 'remote',
+          candidates: [],
+          verdict: 'none',
+        }
+      }
+    }
     const contribution = await contributionHit(pool, config, reader, request.lot_id)
     if (contribution) {
-      return { ...base, searched: 'local_only', candidates: [], contribution, verdict: 'duplicate' }
+      return {
+        ...base,
+        searched: 'local_only',
+        candidates: [],
+        contribution,
+        verdict: 'duplicate',
+      }
     }
     if (!searchable(request.keys)) {
-      return { ...base, searched: 'local_only', candidates: [], verdict: 'none' }
+      return {
+        ...base,
+        searched: 'local_only',
+        candidates: [],
+        verdict: 'none',
+      }
     }
     if (!reader) {
-      return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
+      return {
+        ...base,
+        searched: 'unavailable',
+        candidates: [],
+        verdict: 'none',
+      }
     }
     const candidates = await remoteCandidates(pool, config, reader, request, Date.now() + budgetMs)
     if (candidates === 'unavailable') {
-      return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
+      return {
+        ...base,
+        searched: 'unavailable',
+        candidates: [],
+        verdict: 'none',
+      }
     }
-    return { ...base, searched: 'remote', candidates, verdict: verdictOf(candidates, undefined) }
+    return {
+      ...base,
+      searched: 'remote',
+      candidates,
+      verdict: verdictOf(candidates, undefined),
+    }
   }
 }

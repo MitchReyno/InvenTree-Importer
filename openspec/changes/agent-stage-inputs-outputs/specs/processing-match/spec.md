@@ -386,6 +386,13 @@ Mitch's decision (2026-11-30). When the operator confirms a lot's own proposed P
 
 Mitch's decision (2026-11-30). When the operator sets a lot they added without evidence to an existing InvenTree Part, that SHALL record an operator Match decision, add stock to that Part, pinned to the lot's identity revision and key digest, in the same transaction as the Capture edit and with no remote read. Pass 3 SHALL validate that decision without a search, recording an operator-choice validation that reads the chosen Part by PK and checks the retained contribution history, and approval SHALL accept it. A Part that can't be read, or is gone, SHALL block.
 
+After the choice commits, Match SHALL read the selected Part by PK before starting Images. Images SHALL request stock photos in both cases and SHALL also request a Part photo when the selected Part has no image. The read SHALL apply only while the lot still selects the Part the read was made for.
+
+#### Scenario: Selected Part has no image
+
+- **WHEN** the operator selects an existing Part that has no image
+- **THEN** the add-stock decision is saved immediately, Research is skipped, and after reading the selected Part, Images requests both a Part photo and stock photos.
+
 #### Scenario: Operator lot on an existing Part
 
 - **GIVEN** an operator lot with no evidence

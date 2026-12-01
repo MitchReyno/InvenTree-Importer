@@ -590,13 +590,31 @@ export async function publishValidations(
         })),
       }),
     )
-    const findings = Buffer.from(
+    let findings = Buffer.from(
       canonicalRecord({
         findings: validation.findings,
         changed: changed ?? null,
         stage: validation.stage,
       }),
     )
+    // Keep small validations in their original format. Oversized findings are retained in
+    // ordered immutable pages, together with their validation in this transaction.
+    const pages: Buffer[] = []
+    if (findings.length > 65536) {
+      const contents = Buffer.from(canonicalRecord(validation.findings))
+      for (let offset = 0; offset < contents.length; offset += 65536) {
+        pages.push(contents.subarray(offset, offset + 65536))
+      }
+      findings = Buffer.from(
+        canonicalRecord({
+          finding_pages: pages.length,
+          finding_count: validation.findings.length,
+          findings_digest: sha256(contents).toString('hex'),
+          changed: changed ?? null,
+          stage: validation.stage,
+        }),
+      )
+    }
     const pin = validation.standing.pin
     await executeDatabaseQuery(
       queryDatabase(client)
@@ -617,6 +635,14 @@ export async function publishValidations(
           findingsDigest: sha256(findings),
         }),
     )
+    for (const [index, page] of pages.entries()) {
+      await client.query(
+        `INSERT INTO public.manual_match_finding_page
+          (prepare_command_id,lot_id,page,findings_bytes,findings_digest)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [scope.commandId, lotId, index + 1, page, sha256(page)],
+      )
+    }
   }
   return redactRuns(client, config, issues)
 }

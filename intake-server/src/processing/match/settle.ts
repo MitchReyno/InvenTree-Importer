@@ -571,13 +571,42 @@ export async function settleInTransaction(
     }
     case 'keep': {
       const kept = (await currentOutcome(client, row))!
+      let outcome = kept.outcome
+      const image = result.chosenPartImage
+      if (
+        standing.outcome?.chosen &&
+        image &&
+        image.pk === kept.targetPartPk &&
+        (outcome.images.mode !== 'stock' || outcome.images.part_image === image.present)
+      ) {
+        outcome = await recordOutcome(client, row, {
+          basis: kept.outcome.basis,
+          modes: {
+            research: kept.outcome.research,
+            images: { stage: 'images', mode: 'stock', part_image: !image.present },
+          },
+          covered: kept.covered,
+          generation: kept.generation,
+          targetPartPk: image.pk,
+        })
+        outcomeRevision = BigInt(outcome.revision)
+      }
       await updateRow(client, row.lotId, {
         settledGeneration: generation,
-        state: outcomeState(kept.outcome),
-        waits: outcomeWaits(kept.outcome),
+        outcomeRevision,
+        state: outcomeState(outcome),
+        waits: outcomeWaits(outcome),
       })
       await recordSettlement(client, request, 'settled', result)
-      await queueWithinSavepoint(client, config, snapshot, row.lotId, kept.outcome, row, media)
+      await queueWithinSavepoint(
+        client,
+        config,
+        snapshot,
+        row.lotId,
+        outcome,
+        { ...row, settledGeneration: generation, outcomeRevision },
+        media,
+      )
       break
     }
     case 'identify': {

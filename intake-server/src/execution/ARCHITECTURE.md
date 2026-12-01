@@ -104,7 +104,7 @@ These checks use the owned inventory fake. They do not prove a live InvenTree mu
 
 ## Part images and gaps fills
 
-`bench-effects-plan/3` (build `bench-effects/3`, capability `owned-fake-effects/3`, manifest `bench-effects-capability/3`) admits every `/2` effect and adds three kinds; `/1` and `/2` bytes, digests, manifests and behaviour are unchanged, and their readers refuse `/3`. `effects/stage-effects-scope.ts` validates the new scope and derives its effects; `effects/stage-effects-plan.ts` is the builder preparation calls (`buildStageEffectsPlan(input: StageEffectsPlanInput)`), which encodes the plan and checks it with the same decoder approval and apply use.
+`bench-effects-plan/3` (build `bench-effects/3`, capability `owned-fake-effects/3`, manifest `bench-effects-capability/3`) admits every `/2` effect and adds three kinds; `/1` and `/2` bytes, digests, manifests and behaviour are unchanged, and their readers refuse `/3`. `effects/stage-effects-scope.ts` validates the new scope and derives its effects; preparation calls `supportedPlan` and then `encodeExecutablePlan` to encode the plan and validate it with the decoder used by approval and apply.
 
 - **`part_image`** sets the image of a Part created earlier in the run (it depends on that create) or of an existing Part, as one multipart `PATCH /api/part/<pk>/`.
 - **`datasheet_fill`** adds a retained PDF as a Part attachment commented "Datasheet" on an existing Part. The Part's `link` is never touched.

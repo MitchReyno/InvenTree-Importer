@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type {
   BatchMatchDto,
@@ -1227,7 +1227,7 @@ test('a lot with more findings than a blocked response holds gets one issue per 
   // 100 Parts, as many as one response holds, appear under the lot's MPN after its clear verdict.
   const parts = Array.from({ length: 100 }, (_, index) => ({
     pk: 1000 + index,
-    name: `Resistor ${1000 + index}`,
+    name: `Resistor ${1000 + index} ${'電'.repeat(224)}`,
   }))
   await fixture.fake.seedMatch({
     parts,
@@ -1255,10 +1255,31 @@ test('a lot with more findings than a blocked response holds gets one issue per 
     'SELECT findings_bytes FROM manual_match_validation WHERE lot_id=$1',
     [capture.a.id],
   )
-  const findings = strictJson(recorded.rows[0].findings_bytes.toString('utf8')) as {
-    findings: { kind: string }[]
+  const manifest = JSON.parse(recorded.rows[0].findings_bytes.toString('utf8'))
+  const pages = await fixture.db.pool.query<{ findings_bytes: Buffer; findings_digest: Buffer }>(
+    'SELECT findings_bytes, findings_digest FROM manual_match_finding_page WHERE lot_id=$1 ORDER BY page',
+    [capture.a.id],
+  )
+  assert.ok(pages.rows.length > 1)
+  assert.equal(pages.rows.length, manifest.finding_pages)
+  for (const page of pages.rows) {
+    assert.deepEqual(
+      createHash('sha256').update(page.findings_bytes).digest(),
+      page.findings_digest,
+    )
   }
-  assert.equal(findings.findings.filter((item) => item.kind === 'part_not_covered').length, 100)
+  const all = Buffer.concat(pages.rows.map((page) => page.findings_bytes))
+  assert.equal(createHash('sha256').update(all).digest('hex'), manifest.findings_digest)
+  const findings = JSON.parse(all.toString('utf8')) as {
+    kind: string
+    part_pk: string
+    name: string
+  }[]
+  assert.equal(manifest.finding_count, parts.length)
+  assert.deepEqual(
+    new Map(findings.map((item) => [item.part_pk, item.name])),
+    new Map(parts.map((part) => [String(part.pk), part.name])),
+  )
   // The same command replays its retained response.
   const replay = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
   assert.equal(replay.status, 200, JSON.stringify(replay.value))

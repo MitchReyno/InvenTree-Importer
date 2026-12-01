@@ -107,11 +107,20 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
   // proposals the identity rests on have gone stale (a corrected observation, say).
   const identityCurrent = await matchIdentityCurrent(client, row)
   // A target is actionable only while its outcome is pinned to the lot's identity and keys now.
+  const savingChoice =
+    outcome?.generation === row.searchGeneration &&
+    outcome.outcome.basis.kind === 'decision' &&
+    outcome.outcome.images.mode === 'waiting'
   const inForce =
     identityCurrent &&
     outcome !== undefined &&
-    !searchPending(row) &&
-    (await outcomePinned(client, row, outcome))
+    (savingChoice || !searchPending(row)) &&
+    (await outcomePinned(
+      client,
+      row,
+      outcome,
+      savingChoice ? row.searchGeneration : row.settledGeneration,
+    ))
   const target =
     inForce && outcome?.targetPartPk
       ? result?.candidates.find(
@@ -133,7 +142,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
     identity,
     identity_revision: row.identityRevision.toString(),
     ...(merged.length && identityCurrent ? { merged } : {}),
-    state: searchPending(row) || drifted ? 'searching' : row.state,
+    state: (searchPending(row) && !savingChoice) || drifted ? 'searching' : row.state,
     generation: row.searchGeneration.toString(),
     settled_generation: row.settledGeneration.toString() as MatchLotDto['settled_generation'],
     keys,

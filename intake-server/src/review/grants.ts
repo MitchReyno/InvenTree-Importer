@@ -45,6 +45,15 @@ export async function grantManual(pool: Pool, role: string, purpose: 'api' | 'ru
       )
     }
   }
+  const pages = await pool.query(
+    "SELECT to_regclass('public.manual_match_finding_page') AS relation",
+  )
+  if (pages.rows[0].relation) {
+    await pool.query(`GRANT SELECT ON manual_match_finding_page TO ${role}`)
+    if (purpose === 'api') {
+      await pool.query(`GRANT INSERT ON manual_match_finding_page TO ${role}`)
+    }
+  }
   if (purpose === 'api') {
     const media = await pool.query("SELECT to_regclass('public.media_batch') AS relation")
     if (media.rows[0].relation) {

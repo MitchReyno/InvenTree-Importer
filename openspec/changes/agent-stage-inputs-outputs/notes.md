@@ -593,3 +593,9 @@ Merged in #274. Task 5 (PR-E1) adds recipe `/2` and the decoder operations behin
 ### Task 5 (PR-E1)
 
 - Recipe `/2` is in the decoder's input header only. The retained `MediaRecipe` DTO, its OpenAPI schema and the intake server's parsing of the new output headers (`media/decoder-output.ts`) come with their first consumer in task 10 (PR-E2) or task 6 (PR-F).
+
+### Operator-selected Part photos (Mitch, 2026-12-01)
+
+The Capture edit still records add stock immediately. Before Images starts, read the selected Part by PK and request a Part photo alongside stock photos only when that Part has no image. This supersedes the stock-only assumption in the November 30 decision. Preparation still checks the target independently.
+
+A confirmed parameter fill that preparation can establish is no longer missing blocks the lot until the operator clears the confirmation in Records (Mitch, 2026-12-01).

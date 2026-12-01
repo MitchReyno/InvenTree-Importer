@@ -78,6 +78,12 @@ Preparation SHALL plan at most one Part image effect per target Part. When selec
 
 Preparation SHALL plan at most one gaps fill per target Part and field. Identical confirmed values from several lots SHALL be coalesced into one fill; different values SHALL block preparation until the operator chooses one.
 
+#### Scenario: Someone fills a confirmed parameter before preparation
+
+- **GIVEN** the operator confirmed a parameter fill for an existing Part
+- **WHEN** preparation reads the target and the parameter is already populated
+- **THEN** preparation blocks until the operator clears the stale confirmation in Records. The existing target value is preserved.
+
 #### Scenario: Two lots fill one datasheet
 
 - **GIVEN** lots A and B decided as fill what's missing for MCU-0012, each with a different confirmed datasheet
