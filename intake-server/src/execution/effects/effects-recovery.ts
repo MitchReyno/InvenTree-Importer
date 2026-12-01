@@ -7,7 +7,6 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { supportedRecoveries, executorRuns, executorGuards } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.ts'
 import { supportedStates } from './effects-state.ts'
-import { requireEarlierWriteOpen } from '#/execution/cutover.ts'
 
 export async function selectSupportedRecovery(
   client: PoolClient,
@@ -19,9 +18,6 @@ export async function selectSupportedRecovery(
   const authority = await lockRun(client, runId)
   if (authority.actorId !== actorId || !isEffectsPlan(authority.plan)) {
     throw new Error('recovery_scope_mismatch')
-  }
-  if (kind === 'resume_effect') {
-    await requireEarlierWriteOpen(client, authority.plan)
   }
   const states = await supportedStates(client, runId, authority.plan)
   const state = states.find((item) => item.operationKey === key)

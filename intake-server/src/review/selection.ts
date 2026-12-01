@@ -1,6 +1,5 @@
 import { effectsCapable, recordCreationCapable } from '#/execution/effects/effects-plan.ts'
 import type { PoolClient } from 'pg'
-import { cutoverWriterRefusal } from '#/execution/cutover.ts'
 import type { ManualScopeDto } from '@invimport/contracts'
 import { fail } from '#/capture/model.ts'
 import { issue, unresolvedWarnings, type ManualMaterial } from './model.ts'
@@ -57,15 +56,6 @@ export async function checkedSelection(
       issue(
         'unsupported_capability',
         'Stock execution is available only for a separately configured owned fake target.',
-      ),
-    )
-  }
-  const writerRefusal = binding ? await cutoverWriterRefusal(client, binding) : null
-  if (writerRefusal === 'cutover_not_switched') {
-    issues.push(
-      issue(
-        'effects_cutover_pending',
-        'This target still writes through its earlier deployment. Prepare with it until the switch to the new one is recorded.',
       ),
     )
   }

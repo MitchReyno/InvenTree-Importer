@@ -14,8 +14,6 @@ export async function inventoryFake(
   media = false,
   effects = false,
   initialize = true,
-  /** `::` also answers on IPv6 loopback, as a dual-stack listener a retained `[::1]` origin names. */
-  host: '127.0.0.1' | '::' = '127.0.0.1',
 ) {
   if (initialize) {
     await pool.query(`CREATE TABLE IF NOT EXISTS fake_request (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,method text NOT NULL,path text NOT NULL,body bytea NOT NULL);
@@ -159,7 +157,7 @@ export async function inventoryFake(
       if (!response.destroyed) response.writeHead(500).end('{}')
     })
   })
-  await new Promise<void>((resolve) => server.listen(port, host, resolve))
+  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('fake_listener_missing')
   return {
