@@ -25,7 +25,7 @@ export const STALE_ALLOCATION_POLICY: SweepPolicy = {
   testDatabaseHours: 72,
   templatePattern: '^intake_template_[0-9a-f]{32}$',
   templateDays: 7,
-  stagingPattern: '^intake_template_[0-9a-f]{32}_building$',
+  stagingPattern: '^intake_template_[0-9a-f]{32}_b[0-9a-f]{8}$',
 }
 
 export type SweepResult = {

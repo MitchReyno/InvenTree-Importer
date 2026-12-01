@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
@@ -10,8 +10,8 @@ export const TEMPLATE_PREFIX = 'intake_template_'
 export const TEMPLATE_LOCK = "hashtextextended('bench-intake-test-template',0)"
 /** Bounds waits on the build lock and on database DDL behind another session. */
 const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
-/** Bounds connecting to a loopback server that accepts TCP but never completes startup. */
-const ADMIN_CONNECT_TIMEOUT_MS = 10_000
+/** Bounds connecting to a server that never completes startup; a busy shared one took over 10 s. */
+const ADMIN_CONNECT_TIMEOUT_MS = 60_000
 const INVALID_DATABASE_CONNECTION_LIMIT = -2
 /** `CREATE DATABASE` refusals for a missing template or one an interrupted drop left invalid. */
 const TEMPLATE_UNUSABLE_CODES = ['3D000', '55000']
@@ -109,7 +109,7 @@ async function migrateStagingDatabase(adminUrl: URL, name: string, manifest: Tem
   }
 }
 
-/** A staging database left by an interrupted build may already be marked as a template. */
+/** This attempt's staging database, which a failed publish may have marked as a template. */
 async function dropStagingDatabase(client: PoolClient, staging: string) {
   const existing = await client.query<{ datistemplate: boolean }>(
     'SELECT datistemplate FROM pg_database WHERE datname=$1',
@@ -148,8 +148,9 @@ async function buildTemplateDatabase(
   manifest: TemplateManifest,
 ) {
   const name = manifest.name
-  const staging = `${name}_building`
-  await dropStagingDatabase(client, staging)
+  // Unique per attempt: an earlier builder whose lock session died may still be migrating its
+  // own staging database. The stale sweep reclaims abandoned ones once they disconnect.
+  const staging = `${name}_b${randomBytes(4).toString('hex')}`
   await client.query(`CREATE DATABASE ${escapeIdentifier(staging)}`)
   try {
     await migrateStagingDatabase(adminUrl, staging, manifest)
@@ -236,12 +237,11 @@ async function cloneMigratedTemplate(admin: Pool, adminUrl: URL, name: string) {
     await admin.query(`CREATE DATABASE ${name} TEMPLATE ${escapeIdentifier(template)}`)
   } catch (error) {
     // Another checkout's sweep may have dropped the template, or been interrupted mid-drop,
-    // after this process built it. PostgreSQL said so, or the catalog still shows it; another
-    // worker may already have repaired it, which the rebuild below then reuses.
+    // after this process built it. Only those explicit refusals are retried; the rebuild reuses a
+    // template another worker has already repaired.
     const refusedTemplate =
       error instanceof DatabaseError && TEMPLATE_UNUSABLE_CODES.includes(error.code ?? '')
-    const state = await templateState(admin, template)
-    if (!refusedTemplate && state !== 'missing' && state !== 'invalid') {
+    if (!refusedTemplate) {
       throw error
     }
     migratedTemplate = undefined

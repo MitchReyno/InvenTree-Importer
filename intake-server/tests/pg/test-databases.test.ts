@@ -94,7 +94,7 @@ test('the production sweep only matches disposable test databases and other temp
 
   assert.equal(testDatabase.test(`intake_test_${hex}`), true)
   assert.equal(template.test(`intake_template_${hex}`), true)
-  assert.equal(staging.test(`intake_template_${hex}_building`), true)
+  assert.equal(staging.test(`intake_template_${hex}_b0123abcd`), true)
   for (const kept of [`intake_restore_${hex}`, `intake_dev_${hex}`, 'intake_dev', 'inventree']) {
     const swept = testDatabase.test(kept) || template.test(kept) || staging.test(kept)
     assert.equal(swept, false, kept)
@@ -215,26 +215,31 @@ test('the stale sweep drops an abandoned template staging database at any age', 
   }
 })
 
-test('the stale sweep drops a database an interrupted drop left invalid, whatever its age', async () => {
+test('the stale sweep drops an invalid database at any age but keeps a young valid one', async () => {
   const cleanup = cleanupStack()
   try {
     const admin = adminPool(testAdminUrl())
     cleanup.push(() => admin.end())
-    // Outside the production patterns, so another checkout's sweep never takes it first.
+    // Outside the production patterns, so another checkout's sweep never takes them first.
     const invalid = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}`
-    await admin.query(`CREATE DATABASE ${invalid}`)
-    cleanup.push(async () => {
-      await admin.query(`DROP DATABASE IF EXISTS ${invalid}`)
-    })
+    const young = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}`
+    for (const name of [invalid, young]) {
+      await admin.query(`CREATE DATABASE ${name}`)
+      cleanup.push(async () => {
+        await admin.query(`DROP DATABASE IF EXISTS ${name}`)
+      })
+    }
     // PostgreSQL 17 records an interrupted DROP DATABASE as datconnlimit = -2.
     await admin.query('UPDATE pg_database SET datconnlimit = -2 WHERE datname = $1', [invalid])
 
     const sweep = await sweepStaleAllocations(admin, await migratedTemplateName(), {
-      ...scopedPolicy({ testDatabases: [invalid] }),
+      ...scopedPolicy({ testDatabases: [invalid, young] }),
       testDatabaseHours: 1_000_000,
     })
 
     assert.deepEqual(sweep, { dropped: [invalid], failures: [] })
+    const remaining = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [young])
+    assert.equal(remaining.rowCount, 1)
   } finally {
     await cleanup.run()
   }
