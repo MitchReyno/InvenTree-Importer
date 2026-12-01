@@ -768,7 +768,7 @@ test('a changed gap asks again, and an equivalent repeat search keeps the open q
   assert.equal((stale.value as { code: string }).code, 'stale_question')
 })
 
-test('a search reads every page of its matches before it can settle clear', async (t) => {
+test('a search spanning multiple responses stays unavailable even if a later row would match', async (t) => {
   const crowd = Array.from({ length: 120 }, (_, index) => ({
     pk: 400 + index,
     name: `Aaa crowd ${String(index).padStart(3, '0')}`,
@@ -782,11 +782,9 @@ test('a search reads every page of its matches before it can settle clear', asyn
   const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
     (item) => item.lot_id === a.id,
   )!
-  assert.equal(lot.verdict, 'possible')
-  assert.deepEqual(
-    lot.candidates.map((candidate) => (candidate.kind === 'part' ? candidate.part.pk : null)),
-    ['900'],
-  )
+  assert.equal(lot.state, 'unavailable')
+  assert.equal(lot.verdict, undefined)
+  assert.deepEqual(lot.candidates, [])
 })
 
 test('a generation settles once: a duplicate sweep’s result never replaces it', async (t) => {
