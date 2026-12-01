@@ -11,6 +11,8 @@ export const TEMPLATE_PREFIX = 'intake_template_'
 export const TEMPLATE_LOCK = "hashtextextended('bench-intake-test-template',0)"
 /** Bounds each admin statement, such as database DDL waiting behind another session. */
 const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
+/** Client-side bound, for a connection that stalls without closing; the server's comes first. */
+const ADMIN_QUERY_TIMEOUT_MS = ADMIN_STATEMENT_TIMEOUT_MS + 10_000
 /** Bounds waiting for a lock whose holder may run a whole build of individually bounded steps. */
 export const LOCK_WAIT_MS = 600_000
 const LOCK_RETRY_MS = 250
@@ -82,6 +84,10 @@ export async function lockedSession(
       return null
     }
     await sleep(LOCK_RETRY_MS)
+    // A delayed timer must not start an attempt after the deadline.
+    if (performance.now() > deadline) {
+      return null
+    }
   }
 }
 
@@ -91,6 +97,7 @@ export function adminPool(adminUrl: URL): Pool {
     max: 1,
     connectionTimeoutMillis: ADMIN_CONNECT_TIMEOUT_MS,
     statement_timeout: ADMIN_STATEMENT_TIMEOUT_MS,
+    query_timeout: ADMIN_QUERY_TIMEOUT_MS,
   })
   // The pool discards an idle client whose socket drops; without a listener the event would
   // crash the test worker before its cleanup runs.
@@ -108,6 +115,7 @@ function provisioningPool(url: URL): Pool {
     max: 1,
     connectionTimeoutMillis: ADMIN_CONNECT_TIMEOUT_MS,
     statement_timeout: ADMIN_STATEMENT_TIMEOUT_MS,
+    query_timeout: ADMIN_QUERY_TIMEOUT_MS,
     idle_in_transaction_session_timeout: ADMIN_STATEMENT_TIMEOUT_MS,
   })
   pool.on('error', () => {})
