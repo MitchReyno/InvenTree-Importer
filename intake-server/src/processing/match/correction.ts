@@ -15,6 +15,8 @@ import {
   lockMatch,
   readMatch,
   requestSearch,
+  requestKeysDigest,
+  keysDigest,
   type MatchRow,
 } from './state.ts'
 
@@ -333,7 +335,10 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
       continue
     }
     const lapsed = await lapsedIdentity(client, after.id, lot.id, known.revision)
-    if (lapsed.identity.kind === 'operator' && !(await requestedKeys(client, row)).length) {
+    if (
+      lapsed.identity.kind === 'operator' &&
+      (await requestKeysDigest(client, row.lotId, row.searchGeneration))?.equals(keysDigest([]))
+    ) {
       continue
     }
     await requestSearch(client, {

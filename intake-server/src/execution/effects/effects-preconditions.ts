@@ -1,3 +1,4 @@
+import { priorTransferComment } from '#/execution/attachments/part-attachment-plan.ts'
 import type { CaptureObservationDto, InventoryModelDto } from '@invimport/contracts'
 import { decodeInventoryObservation, readKind } from '#/capture/read.ts'
 import { partSpecReferences, validatePartSpec } from '#/capture/part-spec.ts'
@@ -196,6 +197,7 @@ async function knownPartAttachmentsMatch(
       partPk: body.part as string,
       remotePk: prior.pk,
       artifactKey: prior.artifactKey,
+      comment: priorTransferComment(transfer),
       request: (_requestKind, spec, send, max) =>
         performSupportedRequest(
           deps,

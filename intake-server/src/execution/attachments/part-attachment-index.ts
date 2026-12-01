@@ -6,7 +6,33 @@ import { partTransfers, executorRuns, executorApprovals } from '#/execution/sche
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { supportedStates } from '#/execution/effects/effects-state.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { gapsFillKey } from '#/execution/effects/stage-effects-scope.ts'
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
+
+/** Both upload roles retain the same file identity under their original journal operation. */
+function indexedTransfers(plan: EffectsPlan) {
+  const uploads = plan.partAttachments.map((transfer) => ({
+    transfer,
+    operationKey: partTransferKey(transfer),
+  }))
+  for (const fill of plan.gapsFills ?? []) {
+    if (fill.kind === 'datasheet') {
+      uploads.push({
+        operationKey: gapsFillKey(fill),
+        transfer: {
+          partSubjectId: fill.partSubjectId,
+          destinationKey: `existing:${fill.part}`,
+          part: fill.part,
+          partOperationKey: null,
+          artifactKey: fill.artifactKey,
+          version: fill.version,
+          prior: null,
+        },
+      })
+    }
+  }
+  return uploads
+}
 
 function retainedTransfer(
   plan: Pick<EffectsPlan, 'targetId' | 'originalSourceKey'>,
@@ -56,9 +82,9 @@ export async function priorPartTransfer(
   ) {
     throw new Error('part_transfer_history_invalid')
   }
-  const retained = original.partAttachments.find(
-    (item) => partTransferKey(item) === row.operationKey,
-  )
+  const retained = indexedTransfers(original).find(
+    (item) => item.operationKey === row.operationKey,
+  )?.transfer
   if (
     !retained ||
     retained.prior !== null ||
@@ -90,7 +116,7 @@ export async function priorPartTransfer(
 }
 
 export async function retainPartTransfers(client: PoolClient, runId: string, plan: EffectsPlan) {
-  for (const transfer of plan.partAttachments) {
+  for (const { transfer, operationKey } of indexedTransfers(plan)) {
     if (transfer.prior) {
       await requirePriorPartTransfer(client, plan, transfer)
       continue
@@ -106,7 +132,7 @@ export async function retainPartTransfers(client: PoolClient, runId: string, pla
           versionId: transfer.version.versionId,
           blobDigest: Buffer.from(transfer.version.blobDigest, 'hex'),
           runId,
-          operationKey: partTransferKey(transfer),
+          operationKey,
           artifactKey: transfer.artifactKey,
         }),
     )
@@ -135,7 +161,7 @@ export async function requirePartTransfers(
   runId: string,
   plan: EffectsPlan,
 ) {
-  for (const transfer of plan.partAttachments) {
+  for (const { transfer, operationKey } of indexedTransfers(plan)) {
     if (transfer.prior) {
       await requirePriorPartTransfer(client, plan, transfer)
       continue
@@ -154,7 +180,7 @@ export async function requirePartTransfers(
     if (
       !row ||
       row.runId !== runId ||
-      row.operationKey !== partTransferKey(transfer) ||
+      row.operationKey !== operationKey ||
       row.artifactKey !== transfer.artifactKey
     ) {
       throw new Error('part_transfer_authority_missing')

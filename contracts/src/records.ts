@@ -765,3 +765,12 @@ export function applyRecordChange(
   }
   return { specs: next, partIds, lotIds: lotsOf(snapshot, partIds) }
 }
+
+/** The confirmed, usable crop versions across the lots supplying one Part image. */
+export function partImageChoice(versions: readonly string[]): 'missing' | 'ready' | 'conflict' {
+  const count = new Set(versions).size
+  if (!count) {
+    return 'missing'
+  }
+  return count === 1 ? 'ready' : 'conflict'
+}

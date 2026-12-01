@@ -77,16 +77,18 @@ export function recordsReader(
         processing,
         lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
         ...(match ? { match } : {}),
-        partImageLots: media
-          ? media.images
-              .filter((selection) =>
-                selection.images.some(
-                  (image) =>
-                    image.role === 'part_image' &&
-                    'versions' in croppedVersion(media.snapshot, image, selection.lotId),
-                ),
-              )
-              .map((selection) => selection.lotId)
+        partImages: media
+          ? media.images.flatMap((selection) =>
+              selection.images.flatMap((image) => {
+                if (image.role !== 'part_image') {
+                  return []
+                }
+                const crop = croppedVersion(media.snapshot, image, selection.lotId)
+                return 'versions' in crop
+                  ? [{ lotId: selection.lotId, versionId: crop.versions[0].versionId }]
+                  : []
+              }),
+            )
           : [],
         datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
         fillConfirmations: fills,

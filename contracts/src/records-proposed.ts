@@ -1,3 +1,4 @@
+import { partImageChoice } from './records.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import type { InventoryPartSpecDto } from './effects.ts'
 import type { BatchMatchDto, MatchLotDto } from './match.ts'
@@ -568,7 +569,7 @@ export function existingPartFills(
   partId: string,
   researchOf: ResearchOf,
   confirmed: {
-    partImageLots: ReadonlySet<string>
+    imageVersions: readonly string[]
     datasheetSubjects: ReadonlySet<string>
     fills: readonly FillConfirmation[]
     /** Whether this deployment can apply them; a confirmed one waits for a deployment that can. */
@@ -586,21 +587,23 @@ export function existingPartFills(
       : fill
 
   const name = found[0].target.name
-  const lotIds = found.map((item) => item.lot.lot_id)
   const filling = found.filter((item) => item.decision === 'fill_gaps')
 
   const lacks = (item: ExistingTarget, kind: string) =>
     (item.candidate?.missing ?? []).some((missing) => missing.kind === kind)
 
   if (found.some((item) => item.candidate && !item.candidate.part.has_image)) {
-    const ready = lotIds.some((lotId) => confirmed.partImageLots.has(lotId))
+    const choice = partImageChoice(confirmed.imageVersions)
+    const ready = choice === 'ready'
     fills.push({
       kind: 'part_image',
       label: 'Part image',
       state: ready ? 'ready' : 'needs_confirmation',
       detail: ready
         ? clip(`One approval sets the confirmed image on ${name}.`)
-        : 'Confirm a Part image in Processing › Images.',
+        : choice === 'conflict'
+          ? 'Lots for this Part confirm different photos. Choose one in Processing › Images.'
+          : 'Confirm a Part image in Processing › Images.',
     })
   }
   const lacking = filling.filter((item) => lacks(item, 'datasheet'))
@@ -627,7 +630,8 @@ export function existingPartFills(
   }
 
   // Retained confirmations remain reachable even when a failed recheck lists no gaps.
-  const priority = (fill: Fill) => (fill.state === 'needs_recheck' ? 0 : fill.confirmed ? 1 : 2)
+  const priority = (fill: Fill) =>
+    fill.state === 'needs_recheck' ? 0 : fills.length > 40 && fill.confirmed ? 1 : 2
 
   return fills
     .sort((a, b) => priority(a) - priority(b))

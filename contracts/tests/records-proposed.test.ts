@@ -556,7 +556,7 @@ test('an edited lot’s identified label shows as a suggestion to confirm', () =
 test('an existing-Part target shows its decision, and a confirmed Part image is one approval can set', () => {
   const result = project({
     match: match([decided(stockedLot, 'add_stock', { pk: '144', name: 'RES-0144' }, {})]),
-    partImageLots: [stockedLot],
+    partImages: [{ lotId: stockedLot, versionId: id(783) }],
   })
   const part = byKey(result, `part:${stockedPart}`)
   assert.equal(part.state, 'exists')
@@ -859,7 +859,7 @@ test('a Match decision for another Part than the record’s is never shown on it
         { stock_locations: [{ pk: '44' }] },
       ),
     ]),
-    partImageLots: [stockedLot],
+    partImages: [{ lotId: stockedLot, versionId: id(783) }],
   })
   const part = byKey(result, `part:${stockedPart}`)
   assert.deepEqual(part.mapped, { model: 'part', pk: '144' })
@@ -884,7 +884,7 @@ test('a confirmed Part image or fill on a deployment that can’t apply it says 
         },
       ),
     ]),
-    partImageLots: [fillLot],
+    partImages: [{ lotId: fillLot, versionId: id(783) }],
     fillConfirmations: [
       {
         lot_id: fillLot,
@@ -920,4 +920,25 @@ test('a confirmed Part image or fill on a deployment that can’t apply it says 
       ['parameter', 'ready'],
     ],
   )
+})
+
+test('different confirmed crops for one target require a choice; the same crop is ready', () => {
+  const lots = [fillLot, id(115)]
+  for (const same of [true, false]) {
+    const result = project({
+      capture: captureWith(
+        capture.parts as unknown as object[],
+        lots.map((lot) => agentLot(lot, fillPart, lot)),
+      ),
+      match: match(
+        lots.map((lot) => decided(lot, 'fill_gaps', { pk: '12', name: 'MCU-0012' }, {})),
+      ),
+      partImages: lots.map((lotId, i) => ({ lotId, versionId: id(782 + (same ? 0 : i)) })),
+    })
+    const image = byKey(result, `part:${fillPart}`).fills?.find(
+      (fill) => fill.kind === 'part_image',
+    )
+    assert.equal(image?.state, same ? 'ready' : 'needs_confirmation')
+    if (!same) assert.match(image!.detail, /different photos/)
+  }
 })

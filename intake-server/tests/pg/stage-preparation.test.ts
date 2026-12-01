@@ -1125,6 +1125,66 @@ test('fill what’s missing adds the selected datasheet once for the Part, and l
   )
 })
 
+test('a later add-stock round reuses the verified datasheet PDF on the same Part', async (t) => {
+  const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
+  const {
+    batchId,
+    lots: [first, later],
+  } = await draftLots(fixture)
+  await settle(fixture)
+  await answer(fixture, batchId, first, 'fill_gaps_1')
+  await answer(fixture, batchId, later, 'add_stock_1')
+  for (const lot of [first, later]) {
+    await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
+  }
+  const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+  await selectDatasheet(fixture, batchId, first, pdf)
+  const filled = await approveAndRun(fixture, await prepared(fixture, batchId, [first]))
+  assert.equal(filled.state, 'settled_complete')
+  const next = await prepared(fixture, batchId, [later])
+  const stored = await plan(fixture, next)
+  assert.equal(
+    stored.effects.some((effect) => effect.kind === 'part_attachment'),
+    false,
+  )
+  assert.equal((await approveAndRun(fixture, next)).state, 'settled_complete')
+  const uploads = (await fixture.fake.records()).filter(
+    (record) => record.method === 'POST' && record.path === '/api/attachment/',
+  )
+  assert.equal(uploads.length, 1)
+})
+
+test('an existing ordinary PDF transfer blocks a second upload for a missing datasheet', async (t) => {
+  const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
+  const {
+    batchId,
+    lots: [first, later],
+  } = await draftLots(fixture)
+  await settle(fixture)
+  await answer(fixture, batchId, first, 'add_stock_1')
+  await answer(fixture, batchId, later, 'fill_gaps_1')
+  for (const lot of [first, later]) {
+    await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
+  }
+  await selectDatasheet(
+    fixture,
+    batchId,
+    first,
+    await seedOriginal(fixture, batchId, 'application/pdf'),
+  )
+  assert.equal(
+    (await approveAndRun(fixture, await prepared(fixture, batchId, [first]))).state,
+    'settled_complete',
+  )
+  assert.deepEqual(await blockedCodes(fixture, batchId, [later]), ['datasheet_transfer_conflict'])
+  assert.equal(
+    (await fixture.fake.records()).filter(
+      (r) => r.method === 'POST' && r.path === '/api/attachment/',
+    ).length,
+    1,
+  )
+})
+
 test('a datasheet Research found but none selected blocks the fill until the operator selects the file', async (t) => {
   const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
   const { batchId, lots } = await decided(fixture, 'fill_gaps_1')

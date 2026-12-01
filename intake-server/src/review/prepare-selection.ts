@@ -391,11 +391,12 @@ export async function prepareSelection(
           selected.material,
           new Map(gate.standings.map((standing) => [standing.lotId, decisionOf(standing)])),
         )
-        const partTransfers = effectsCapable(binding.capability)
-          ? (
-              await selectedPartTransfers(client, selected.capture.source, selected.material, parts)
-            ).filter((transfer) => !datasheets.has(transfer.partSubjectId))
+        const selectedTransfers = effectsCapable(binding.capability)
+          ? await selectedPartTransfers(client, selected.capture.source, selected.material, parts)
           : []
+        const partTransfers = selectedTransfers.filter(
+          (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
+        )
         await executeDatabaseQuery(
           queryDatabase(client)
             .insert(manualPrepareCommands)
@@ -521,6 +522,24 @@ export async function prepareSelection(
         )
       : EMPTY_STAGE_SCOPE
     issues.push(...stage.issues)
+    for (const fill of stage.gapsFills) {
+      if (
+        fill.kind === 'datasheet' &&
+        retained.partTransfers.some(
+          (transfer) =>
+            transfer.prior &&
+            transfer.partSubjectId === fill.partSubjectId &&
+            transfer.version.versionId === fill.version.versionId,
+        )
+      ) {
+        issues.push(
+          issue(
+            'datasheet_transfer_conflict',
+            'This PDF already has a recorded upload to the Part. Check the existing attachment before confirming a datasheet.',
+          ),
+        )
+      }
+    }
     const changed =
       !material.bytes.equals(retained.material.bytes) ||
       canonical(reviews) !== retained.reviewBytes.toString('utf8') ||

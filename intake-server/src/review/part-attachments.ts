@@ -13,6 +13,7 @@ import type { PartBinding, EffectsPlan } from '#/execution/effects/effects-plan.
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import {
   partDestinationKey,
+  priorTransferComment,
   partTransferKey,
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
@@ -131,6 +132,7 @@ export async function observePartTransfers(
     const prior = transfer.prior
     const wire: PartAttachmentWire = {
       artifactKey: prior.artifactKey,
+      comment: priorTransferComment(transfer),
       partPk: transfer.part,
       version: transfer.version,
     }

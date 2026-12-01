@@ -1,4 +1,4 @@
-import { validParameterFillValue } from '@invimport/contracts'
+import { partImageChoice, validParameterFillValue } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
 import type { CaptureSnapshotDto, DecidedTarget, ManualIssueDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
@@ -416,8 +416,8 @@ export async function stageScope(
     byTarget.set(target, [...(byTarget.get(target) ?? []), image])
   }
   for (const planned of byTarget.values()) {
-    const chosen = new Set(planned.map((image) => image.versions[0].versionId))
-    if (chosen.size > 1) {
+    const chosen = partImageChoice(planned.map((image) => image.versions[0].versionId))
+    if (chosen === 'conflict') {
       for (const image of planned) {
         issues.push(
           issue(

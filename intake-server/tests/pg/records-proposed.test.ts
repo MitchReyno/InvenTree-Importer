@@ -15,6 +15,7 @@ import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { transaction } from '#/db/database.ts'
+import { requestSearch } from '#/processing/match/state.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
@@ -408,10 +409,22 @@ test('removing the last identifier an operator correction rests on lapses it and
   )
   assert.equal(reverted.state, 'searching')
   assert.equal(reverted.target, undefined)
+  // A weak Research note can expand search terms while the correction's core stays empty.
+  assert.equal(reverted.identity.kind, 'operator')
+  const noted = await transaction(fixture.api.pool, (client) =>
+    requestSearch(client, {
+      batchId,
+      lotId: reel.id,
+      identity: reverted.identity,
+      keys: [{ kind: 'batch_code', batch_code: 'LOT-A17' }],
+      coreKeys: [],
+      reason: 'note',
+    }),
+  )
   await edit(fixture, batchId, { kind: 'lot', id: reel.id, label: 'Relabelled packet' })
   const unchanged = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
   assert.equal(unchanged.identity_revision, reverted.identity_revision)
-  assert.equal(unchanged.generation, reverted.generation)
+  assert.equal(unchanged.generation, noted.generation)
   // Review and approval can't use the corrected outcome: preparation waits for the new search.
   await readyToPrepare(fixture, manual, batchId, reel.id)
   const blocked = await prepareLots(fixture, batchId, [reel.id])

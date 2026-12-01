@@ -129,7 +129,7 @@ export interface RecordsInput {
   /** The batch's Match read, for `/7` batches: merged identities, decisions and targets. */
   match?: BatchMatchDto
   /** Lots whose current image selection holds a confirmed Part image. */
-  partImageLots?: readonly string[]
+  partImages?: readonly { lotId: string; versionId: string }[]
   /** Lots and Parts with a datasheet PDF selected as their Part attachment. */
   datasheetSubjects?: readonly string[]
   /** The operator's current key parameter fill confirmations, by lot. */
@@ -509,7 +509,7 @@ export function projectRecords({
   processing,
   lotGroups,
   match,
-  partImageLots = [],
+  partImages = [],
   datasheetSubjects = [],
   fillConfirmations = [],
   stageEffects = false,
@@ -535,6 +535,24 @@ export function projectRecords({
 
   const matchLotsOf = (partId: string) =>
     (match?.lots ?? []).filter((item) => lotsOf([partId]).includes(item.lot_id))
+
+  // Distinct Capture Part subjects can map to the same remote Part. Its image is shared.
+  const imageVersions = new Map<string, string[]>()
+  const matchTargets = new Map(
+    existingTargets(match?.lots ?? []).map((item) => [item.lot.lot_id, item.target.part_pk]),
+  )
+  const mappedParts = new Map(
+    parts.flatMap((part) =>
+      part.choice.mode === 'set' ? [[part.id, part.choice.value.pk] as const] : [],
+    ),
+  )
+  const lotParts = new Map(activeLots.map((lot) => [lot.id, lot.part_subject_id]))
+  for (const image of partImages) {
+    const pk = matchTargets.get(image.lotId)
+    if (pk && mappedParts.get(lotParts.get(image.lotId) ?? '') === pk) {
+      imageVersions.set(pk, [...(imageVersions.get(pk) ?? []), image.versionId])
+    }
+  }
 
   const currentOf = (subjects: readonly string[]) =>
     subjects
@@ -592,7 +610,7 @@ export function projectRecords({
     const entry = currentResearch(part.id)
     // Every lot deciding for the Part adds its fills; they are grouped at the Part.
     const fills = existingPartFills(targets, part.id, (lotId) => lotResearch(lotId, part.id), {
-      partImageLots: new Set(partImageLots),
+      imageVersions: imageVersions.get(mappedPk) ?? [],
       datasheetSubjects: new Set(datasheetSubjects),
       fills: fillConfirmations,
       stageEffects,
