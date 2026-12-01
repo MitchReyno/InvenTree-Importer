@@ -276,3 +276,35 @@ test('a failed statement inside a sweep section keeps its advisory lock', async 
     await cleanup.run()
   }
 })
+
+test('the stale sweep drops old templates but never the current one', async () => {
+  const cleanup = cleanupStack()
+  try {
+    const admin = adminPool(testAdminUrl())
+    cleanup.push(() => admin.end())
+    // Outside the production patterns, so neither the shared template nor other runs are touched.
+    const current = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}`
+    const old = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}`
+    for (const name of [current, old]) {
+      await admin.query(`CREATE DATABASE ${name} IS_TEMPLATE true ALLOW_CONNECTIONS false`)
+      cleanup.push(async () => {
+        const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [name])
+        if (exists.rowCount) {
+          await admin.query(`ALTER DATABASE ${name} WITH IS_TEMPLATE false`)
+          await admin.query(`DROP DATABASE ${name}`)
+        }
+      })
+    }
+
+    const sweep = await sweepStaleAllocations(admin, current, {
+      ...scopedPolicy({}),
+      templatePattern: `^(${current}|${old})$`,
+    })
+
+    assert.deepEqual(sweep, { dropped: [old], failures: [] })
+    const remaining = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [current])
+    assert.equal(remaining.rowCount, 1)
+  } finally {
+    await cleanup.run()
+  }
+})

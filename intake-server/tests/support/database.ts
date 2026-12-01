@@ -54,12 +54,17 @@ export function adminPool(adminUrl: URL): Pool {
   return pool
 }
 
-/** Connects to a database being provisioned with the same startup budget as the admin pool. */
+/**
+ * Connects to a database being provisioned with the admin pool's bounds, so a stuck migration
+ * fails the build and releases the template lock instead of holding it.
+ */
 function provisioningPool(url: URL): Pool {
   const pool = new Pool({
     connectionString: url.toString(),
     max: 1,
     connectionTimeoutMillis: ADMIN_CONNECT_TIMEOUT_MS,
+    statement_timeout: ADMIN_STATEMENT_TIMEOUT_MS,
+    idle_in_transaction_session_timeout: ADMIN_STATEMENT_TIMEOUT_MS,
   })
   pool.on('error', () => {})
   return pool
