@@ -1,6 +1,6 @@
 # Implementation notes
 
-The removal probe retries until its budget ends, and a session worker that stays up rechecks slots it is no longer driving. Not published yet.
+The removal probe retries until its budget ends, and a session worker that stays up rechecks slots it is no longer driving. Published as https://github.com/MitchReyno/InvenTree-Importer/pull/308. Not merged.
 
 ## Changes to the plan
 
