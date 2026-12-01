@@ -16,9 +16,7 @@ export async function globalSetup() {
       `Swept stale test allocations: ${sweep.dropped.length} databases dropped, ${sweep.failures.length} failed.\n`,
     )
     if (sweep.templatesSkipped) {
-      process.stderr.write(
-        '  templates left for a later run: another template build was in progress\n',
-      )
+      process.stderr.write('  templates left for a later run: the template lock was busy\n')
     }
     for (const failure of sweep.failures) {
       process.stderr.write(`  could not drop ${failure}\n`)

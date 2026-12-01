@@ -1,5 +1,5 @@
 import { escapeIdentifier, type Pool, type PoolClient } from 'pg'
-import { TEMPLATE_LOCK, waitForAdvisoryLock } from './database.ts'
+import { lockedSession, LOCK_WAIT_MS, TEMPLATE_LOCK } from './database.ts'
 
 const SWEEP_LOCK = "hashtextextended('bench-intake-test-sweep',0)"
 
@@ -32,7 +32,7 @@ export type SweepResult = {
   dropped: string[]
   /** `name: SQLSTATE` for each drop that failed. */
   failures: string[]
-  /** True when templates were left for a later run because a build held their lock. */
+  /** True when templates were left for a later run because their lock was busy. */
   templatesSkipped: boolean
 }
 
@@ -89,17 +89,6 @@ async function dropAll(admin: PoolClient, candidates: Candidate[], sweep: SweepR
   }
 }
 
-async function takeAdvisoryLock(session: PoolClient, lock: string, busy: BusyLock) {
-  if (busy === 'wait') {
-    await waitForAdvisoryLock(session, lock)
-    return true
-  }
-  const attempt = await session.query<{ acquired: boolean }>(
-    `SELECT pg_try_advisory_lock(${lock}) AS acquired`,
-  )
-  return attempt.rows[0].acquired
-}
-
 /**
  * Holds `lock` on one checked-out session for the whole of `work`, and reports whether it ran.
  * `Pool.query` discards its session after a failed statement, which would silently release the
@@ -111,13 +100,14 @@ export async function withAdvisoryLock(
   work: (session: PoolClient) => Promise<void>,
   busy: BusyLock = 'wait',
 ): Promise<boolean> {
-  const session = await admin.connect()
-  // A dropped session fails its next query; without a listener its socket error would crash.
-  session.on('error', () => {})
-  try {
-    if (!(await takeAdvisoryLock(session, lock, busy))) {
-      return false
+  const session = await lockedSession(admin, lock, busy === 'wait' ? LOCK_WAIT_MS : 0)
+  if (!session) {
+    if (busy === 'wait') {
+      throw new Error('sweep_lock_wait_timed_out')
     }
+    return false
+  }
+  try {
     await work(session)
     await session.query(`SELECT pg_advisory_unlock(${lock})`)
     return true
@@ -138,7 +128,7 @@ export async function sweepStaleAllocations(
   admin: Pool,
   currentTemplate: string,
   policy: SweepPolicy = STALE_ALLOCATION_POLICY,
-  options: { busyTemplateLock?: BusyLock } = {},
+  options: { busyTemplateLock?: BusyLock; templateLock?: string } = {},
 ): Promise<SweepResult> {
   const sweep: SweepResult = { dropped: [], failures: [], templatesSkipped: false }
 
@@ -153,7 +143,7 @@ export async function sweepStaleAllocations(
 
   const templatesSwept = await withAdvisoryLock(
     admin,
-    TEMPLATE_LOCK,
+    options.templateLock ?? TEMPLATE_LOCK,
     async (session) => {
       const templates = await unconnectedDatabases(
         session,

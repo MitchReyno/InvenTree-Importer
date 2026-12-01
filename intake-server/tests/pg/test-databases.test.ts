@@ -310,3 +310,44 @@ test('the stale sweep drops old templates but never the current one', async () =
     await cleanup.run()
   }
 })
+
+test('a sweep that skips a busy template lock still drops test databases and leaves templates', async () => {
+  const cleanup = cleanupStack()
+  try {
+    const admin = adminPool(testAdminUrl())
+    cleanup.push(() => admin.end())
+    const holder = adminPool(testAdminUrl())
+    cleanup.push(() => holder.end())
+    // An isolated key stands in for the template lock, so no real build is held up.
+    const lock = String(randomInt(1, 2 ** 31))
+    const held = await holder.connect()
+    cleanup.push(() => held.release(true))
+    await held.query(`SELECT pg_advisory_lock(${lock})`)
+
+    const testDatabase = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}`
+    const template = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}`
+    await admin.query(`CREATE DATABASE ${testDatabase}`)
+    await admin.query(`CREATE DATABASE ${template} IS_TEMPLATE true ALLOW_CONNECTIONS false`)
+    cleanup.push(async () => {
+      await admin.query(`DROP DATABASE IF EXISTS ${testDatabase}`)
+      const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [template])
+      if (exists.rowCount) {
+        await admin.query(`ALTER DATABASE ${template} WITH IS_TEMPLATE false`)
+        await admin.query(`DROP DATABASE ${template}`)
+      }
+    })
+
+    const sweep = await sweepStaleAllocations(
+      admin,
+      await migratedTemplateName(),
+      { ...scopedPolicy({ testDatabases: [testDatabase] }), templatePattern: `^${template}$` },
+      { busyTemplateLock: 'skip', templateLock: lock },
+    )
+
+    assert.deepEqual(sweep, { dropped: [testDatabase], failures: [], templatesSkipped: true })
+    const kept = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [template])
+    assert.equal(kept.rowCount, 1)
+  } finally {
+    await cleanup.run()
+  }
+})

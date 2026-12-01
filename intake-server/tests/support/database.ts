@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
@@ -11,7 +12,8 @@ export const TEMPLATE_LOCK = "hashtextextended('bench-intake-test-template',0)"
 /** Bounds each admin statement, such as database DDL waiting behind another session. */
 const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
 /** Bounds waiting for a lock whose holder may run a whole build of individually bounded steps. */
-const LOCK_WAIT_MS = 600_000
+export const LOCK_WAIT_MS = 600_000
+const LOCK_RETRY_MS = 250
 /** Bounds connecting to a server that never completes startup; a busy shared one took over 10 s. */
 const ADMIN_CONNECT_TIMEOUT_MS = 60_000
 const INVALID_DATABASE_CONNECTION_LIMIT = -2
@@ -43,11 +45,43 @@ export function testAdminUrl(): URL {
   return parsed
 }
 
-/** Takes `lock` on `session`, waiting up to `LOCK_WAIT_MS` rather than one statement's bound. */
-export async function waitForAdvisoryLock(session: PoolClient, lock: string) {
-  await session.query(`SELECT set_config('statement_timeout', '${LOCK_WAIT_MS}', false)`)
-  await session.query(`SELECT pg_advisory_lock(${lock})`)
-  await session.query('RESET statement_timeout')
+async function tryLock(session: PoolClient, lock: string): Promise<boolean> {
+  try {
+    const attempt = await session.query<{ acquired: boolean }>(
+      `SELECT pg_try_advisory_lock(${lock}) AS acquired`,
+    )
+    return attempt.rows[0].acquired
+  } catch (error) {
+    session.release(true)
+    throw error
+  }
+}
+
+/**
+ * A checked-out session holding `lock`, or null once `waitMs` passes without it (one attempt when
+ * `waitMs` is 0). Between attempts the session is closed: a waiter holding a connection could take
+ * the last one the lock holder needs. The caller ends the session with `release(true)`, which also
+ * releases the lock.
+ */
+export async function lockedSession(
+  admin: Pool,
+  lock: string,
+  waitMs = LOCK_WAIT_MS,
+): Promise<PoolClient | null> {
+  const deadline = Date.now() + waitMs
+  for (;;) {
+    const session = await admin.connect()
+    // A dropped session fails its next query; without a listener its socket error would crash.
+    session.on('error', () => {})
+    if (await tryLock(session, lock)) {
+      return session
+    }
+    session.release(true)
+    if (Date.now() + LOCK_RETRY_MS > deadline) {
+      return null
+    }
+    await sleep(LOCK_RETRY_MS)
+  }
 }
 
 export function adminPool(adminUrl: URL): Pool {
@@ -220,14 +254,14 @@ async function templateState(session: Pool | PoolClient, name: string): Promise<
 async function buildMigratedTemplate(adminUrl: URL, manifest: TemplateManifest) {
   const admin = adminPool(adminUrl)
   try {
-    const client = await admin.connect()
-    // The session idles while another connection migrates staging. If it drops, its next query
-    // fails the build; without a listener the socket error would crash the test worker instead.
-    client.on('error', () => {})
+    // Test files run in parallel processes; the first to take the lock builds the template.
+    // The session idles while another connection migrates staging; if it drops, its next query
+    // fails the build. Ending the session releases the lock, even if a build step fails.
+    const client = await lockedSession(admin, TEMPLATE_LOCK)
+    if (!client) {
+      throw new Error('template_lock_wait_timed_out')
+    }
     try {
-      // Test files run in parallel processes; the first to take the lock builds the template.
-      // Ending the session releases the lock, even if a build step fails.
-      await waitForAdvisoryLock(client, TEMPLATE_LOCK)
       const state = await templateState(client, manifest.name)
       if (state === 'invalid') {
         // An interrupted sweep leaves a database PostgreSQL will only drop.
