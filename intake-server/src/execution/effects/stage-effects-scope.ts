@@ -1,3 +1,4 @@
+import { validParameterFillValue } from '@invimport/contracts'
 import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { canonical } from '@invimport/contracts/json'
 import { id, pk } from '#/execution/plan.ts'
@@ -25,7 +26,6 @@ export const MAX_PART_IMAGES = 10
 export const MAX_GAPS_FILLS = 32
 /** The comment the importer gives a datasheet attachment; the fill adds the same. */
 export { DATASHEET_COMMENT }
-const PARAMETER_VALUE_MAX = 256
 
 export interface PartImageBinding {
   partSubjectId: string
@@ -243,13 +243,7 @@ function decodeGapsFill(item: unknown, context: StageScopeContext, fields: Set<s
     if (expectsEmpty) {
       pk(expected.row)
     }
-    if (
-      typeof text !== 'string' ||
-      !text.trim() ||
-      [...text].length > PARAMETER_VALUE_MAX ||
-      /[\x00-\x1f\x7f]/.test(text) ||
-      (!expectsNoRow && !expectsEmpty)
-    ) {
+    if (!validParameterFillValue(text) || (!expectsNoRow && !expectsEmpty)) {
       throw new Error('invalid_gaps_fill')
     }
     fill = value as unknown as ParameterFill

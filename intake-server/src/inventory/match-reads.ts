@@ -1,3 +1,4 @@
+import { proveCompleteList } from './complete-list.ts'
 import { PositivePk } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { BoundedBodyError, readBoundedBody } from '#/capture/bounded-body.ts'
@@ -486,10 +487,11 @@ export function matchReader(target: MatchTarget): MatchReader {
       const body = await jsonBody(response, PAGE_BODY_MAX_BYTES, timeoutMs)
       const { count, rows } = decodeRows(operation, body)
       // Mappings come in one response; more than it holds (rows ≤ the bound) is never paged.
-      const mappingsIncomplete =
-        operation.kind === 'list_category_parameters' && count > rows.length
-      if (mappingsIncomplete) {
-        return { kind: 'unavailable', reason: 'over_bound' }
+      if (
+        operation.kind === 'list_category_parameters' &&
+        proveCompleteList([{ count, rows }], null).kind === 'unknown'
+      ) {
+        return { kind: 'unavailable', reason: count > rows.length ? 'over_bound' : 'malformed' }
       }
       return { kind: 'found', count, rows }
     } catch (error) {

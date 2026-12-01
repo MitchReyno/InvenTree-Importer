@@ -211,7 +211,7 @@ async function rereadPrecondition(
 
 /**
  * What the Part's attachments or parameters show about the field: strictly decoded (null when
- * malformed), then `unknown` unless the one page is proved the complete list.
+ * malformed). A scoped row can establish presence. Only a complete page can establish absence.
  */
 function fillPage(
   effect: Exclude<StageEffect, { kind: 'part_image' }>,
@@ -225,16 +225,26 @@ function fillPage(
       return null
     }
     const proof = proveCompleteList([page], { model: PART_ATTACHMENT_MODEL, id: part })
-    return proof.kind === 'complete' ? { finding: datasheetConflict(proof.rows) } : 'unknown'
+    const finding = datasheetConflict(page.rows)
+    if (finding || proof.kind === 'complete') {
+      return { finding }
+    }
+    return 'unknown'
   }
   const page = decodeMatchListPage({ kind: 'list_part_parameters', ...bounds }, bytes)
   if (!page) {
     return null
   }
   const proof = proveCompleteList([page], { model: PART_PARAMETER_MODEL, id: part })
-  return proof.kind === 'complete'
-    ? { finding: parameterConflict(effect.fill, proof.rows) }
-    : 'unknown'
+  const finding = parameterConflict(effect.fill, page.rows)
+  if (
+    proof.kind === 'complete' ||
+    finding === 'parameter_filled' ||
+    finding === 'parameter_present'
+  ) {
+    return { finding }
+  }
+  return 'unknown'
 }
 
 /** A datasheet is present by the rule Match and preparation use (`isDatasheetAttachment`). */

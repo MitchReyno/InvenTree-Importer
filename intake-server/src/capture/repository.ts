@@ -21,6 +21,7 @@ import {
   RecordEditError,
   applyRecordChange,
   validate,
+  validParameterFillValue,
   type CaptureEditDto,
   type ConfirmFillChangeDto,
   type ConfirmLocationChangeDto,
@@ -544,6 +545,9 @@ async function confirmFill(
   change: ConfirmFillChangeDto,
   revision: string,
 ) {
+  if (change.value !== null && !validParameterFillValue(change.value)) {
+    fail('invalid_parameter_fill', 422)
+  }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
   const { fillTargetOf } = await import('#/processing/match/read.ts')
   const privilege = await c.query<{ match: boolean }>(

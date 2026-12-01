@@ -84,11 +84,7 @@ export async function matchStandings(
   const standings: ValidationStanding[] = []
   const issues: ManualIssueDto[] = []
   for (const effect of effects) {
-    const standing = await validationStanding(
-      client,
-      effect.lot_id,
-      resolvedTarget(effect, parts),
-    )
+    const standing = await validationStanding(client, effect.lot_id, resolvedTarget(effect, parts))
     if ('refusal' in standing) {
       issues.push(issue(standing.refusal.code, standing.refusal.message, effect.lot_id))
     } else {
@@ -385,6 +381,12 @@ async function stageFactsOf(
       if (!read) {
         return null
       }
+      for (const template of templates) {
+        const current = read.filter((row) => row.template === template)
+        if (current.length > 1 || current.some((row) => row.data.trim() !== '')) {
+          return null
+        }
+      }
       rows = read
     }
     target = {
@@ -399,8 +401,7 @@ async function stageFactsOf(
             missing: templates.map((template) => ({
               template,
               row:
-                rows.find((row) => row.template === template && row.data.trim() === '')?.pk ??
-                null,
+                rows.find((row) => row.template === template && row.data.trim() === '')?.pk ?? null,
             })),
           }
         : { state: 'unknown' },

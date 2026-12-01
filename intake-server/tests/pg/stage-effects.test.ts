@@ -427,6 +427,8 @@ test(
         parameters: [{ pk: 5502, model_type: 'part', model_id: 144, template: 201, data: '10 kΩ' }],
       })
       await stage.fixture.db.pool.query("UPDATE fake_match_parameter SET data='5%' WHERE pk=5501")
+      // The first scoped response proves each conflict even when the reported total is larger.
+      await stage.fixture.fake.fault('list_count_ahead')
       const result = await stage.apply(runId)
       assert.equal(result.state, 'settled_incomplete', JSON.stringify(result))
       const writes = (await stage.requests()).filter((record) => record.method !== 'GET')

@@ -1,3 +1,4 @@
+import { validParameterFillValue } from '@invimport/contracts'
 import type { PoolClient } from 'pg'
 import type {
   CaptureSnapshotDto,
@@ -26,11 +27,6 @@ import { issue, type ManualMaterial } from './model.ts'
 import type { ManualConfig } from './authority.ts'
 
 /**
- * What a `/7` lot's Match outcome and its pass 3 say the plan does with it: a new Part (a clear
- * verdict or a New Part decision), or stock for an existing Part, with what pass 3 read of that
- * Part. Recorded with the lot's validation, so approval rebuilds the same plan.
- */
-/**
  * A fact pass 3 records about the target: shown present, shown absent, or unknown because no read
  * could establish it. Unknown is never read as absent: a plan that depends on it is blocked.
  */
@@ -38,9 +34,13 @@ export type FactState = 'present' | 'absent' | 'unknown'
 
 /** The key parameters the target lacks, each with the empty row to fill if it has one. */
 export type MissingParameters =
-  | { state: 'known'; missing: { template: string; row: string | null }[] }
-  | { state: 'unknown' }
+  { state: 'known'; missing: { template: string; row: string | null }[] } | { state: 'unknown' }
 
+/**
+ * What a `/7` lot's Match outcome and its pass 3 say the plan does with it: a new Part (a clear
+ * verdict or a New Part decision), or stock for an existing Part, with what pass 3 read of that
+ * Part. Recorded with the lot's validation, so approval rebuilds the same plan.
+ */
 export interface StageFacts {
   decision: 'new_part' | 'add_stock' | 'fill_gaps'
   /** What the outcome decided for the target, which approval checks again (`targetAgrees`). */
@@ -421,9 +421,17 @@ export async function stageScope(
         continue
       }
       for (const confirmed of fills.get(lotId) ?? []) {
-        const missing = known.missing.find(
-          (item) => item.template === confirmed.template,
-        )
+        if (!validParameterFillValue(confirmed.value)) {
+          issues.push(
+            issue(
+              'invalid_parameter_fill',
+              'Edit or clear the confirmed parameter value before preparation.',
+              lotId,
+            ),
+          )
+          continue
+        }
+        const missing = known.missing.find((item) => item.template === confirmed.template)
         if (missing) {
           parameters.push({
             lotId,

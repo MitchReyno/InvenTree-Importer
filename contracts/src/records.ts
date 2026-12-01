@@ -161,6 +161,15 @@ export const FillSource = Type.Union([
   object({ kind: Type.Literal('operator') }),
 ])
 
+export function validParameterFillValue(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    [...value].length <= 256 &&
+    !/[\x00-\x1f\x7f]/.test(value)
+  )
+}
+
 /**
  * Confirms, or with a null value clears, a key parameter fill on a lot decided as fill what's
  * missing: the value approval may write into that existing Part's empty parameter.

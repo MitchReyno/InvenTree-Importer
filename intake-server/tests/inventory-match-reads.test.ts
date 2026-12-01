@@ -583,6 +583,11 @@ test('category mappings over the bound or incomplete are over_bound, never merge
     kind: 'unavailable',
     reason: 'over_bound',
   })
+  const repeated = stubReader(async () => page([mapping(1), mapping(1)], 2))
+  assert.deepEqual(await repeated.list({ kind: 'list_category_parameters', category: '81' }), {
+    kind: 'unavailable',
+    reason: 'malformed',
+  })
   const full = Array.from({ length: CATEGORY_PARAMETERS_MAX }, (_, index) => mapping(index + 1))
   const over = stubReader(async (operation) => {
     sent.push(operation)

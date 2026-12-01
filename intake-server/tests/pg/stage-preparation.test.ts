@@ -691,6 +691,20 @@ test('a confirmed fill whose Part’s key parameters pass 3 can’t establish bl
   const [a] = lots
   await confirmImages(fixture, batchId, a, null, await crops(fixture, batchId, a, 1))
   const latest = await snapshot(fixture, batchId)
+  for (const value of [' ', '4\t7']) {
+    const refused = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: latest.revision,
+      change: {
+        kind: 'confirm_fill',
+        lot_id: a,
+        part_pk: '144',
+        template_pk: '201',
+        value,
+        source: { kind: 'operator' },
+      },
+    })
+    assert.equal(refused.status, 422)
+  }
   const confirmed = await fixture.http(`/batches/${batchId}/edits`, {
     expected_revision: latest.revision,
     change: {
@@ -706,6 +720,16 @@ test('a confirmed fill whose Part’s key parameters pass 3 can’t establish bl
   // RES-0144 still names category 90, but its detail read now finds nothing.
   hideCategory = true
   assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['fill_parameters_unknown'])
+  // An older server could retain whitespace. Preparation names the issue before encoding any plan.
+  hideCategory = false
+  await fixture.db.pool.query(
+    `INSERT INTO capture_fill_confirmation
+     (id,batch_id,lot_id,part_pk,template_pk,value,source_kind,revision,actor_id)
+     SELECT gen_random_uuid(),batch_id,lot_id,part_pk,template_pk,' ','operator',revision+1,actor_id
+     FROM capture_fill_confirmation WHERE lot_id=$1`,
+    [a],
+  )
+  assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['invalid_parameter_fill'])
 })
 
 test('a lot on a draft an earlier run created reuses that Part, but a New Part decision against it is blocked', async (t) => {
@@ -722,10 +746,7 @@ test('a lot on a draft an earlier run created reuses that Part, but a New Part d
   assert.equal(created.length, 1)
   // B, on the same draft with its clear verdict, adds its stock to that Part.
   const reused = await plan(fixture, await prepared(fixture, batchId, [b]))
-  assert.deepEqual(
-    reused.effects.length,
-    0,
-  )
+  assert.deepEqual(reused.effects.length, 0)
   const operations = (reused as unknown as { operations: { part: string | null }[] }).operations
   assert.deepEqual(
     operations.map((operation) => operation.part),
@@ -736,7 +757,13 @@ test('a lot on a draft an earlier run created reuses that Part, but a New Part d
     parts: [{ pk: Number(created[0]), name: MPN, category: 90 }],
     categories: [{ pk: 90, name: 'Passives' }],
     manufacturerParts: [
-      { pk: 9501, part: Number(created[0]), mpn: MPN, manufacturer: 61, manufacturer_name: 'Company 61' },
+      {
+        pk: 9501,
+        part: Number(created[0]),
+        mpn: MPN,
+        manufacturer: 61,
+        manufacturer_name: 'Company 61',
+      },
     ],
   })
   const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [b] })
@@ -1020,14 +1047,29 @@ test('two lots filling one Part parameter are coalesced when equal and blocked w
 
 test('a fill whose follow-up read of the Part’s parameter rows fails is blocked, with no executable preparation', async (t) => {
   // Only the second read of RES-0144's parameters, pass 3's read of the rows to fill, fails.
-  let failRows = false
+  let mode: 'normal' | 'unavailable' | 'populated' = 'normal'
   let rowReads = 0
   const wrap = (reader: MatchReader): MatchReader => ({
     ...reader,
     list: ((operation, timeoutMs) => {
-      if (failRows && operation.kind === 'list_part_parameters') {
+      if (mode !== 'normal' && operation.kind === 'list_part_parameters') {
         rowReads += 1
         if (rowReads > 1) {
+          if (mode === 'populated') {
+            return Promise.resolve({
+              kind: 'found',
+              count: 1,
+              rows: [
+                {
+                  pk: '555',
+                  model_type: 'part.part',
+                  model_id: '144',
+                  template: '201',
+                  data: '4k7',
+                },
+              ],
+            })
+          }
           return Promise.resolve({ kind: 'unavailable', reason: 'transport' })
         }
       }
@@ -1059,7 +1101,7 @@ test('a fill whose follow-up read of the Part’s parameter rows fails is blocke
     },
   })
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
-  failRows = true
+  mode = 'unavailable'
   assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['match_validation_unavailable'])
   assert.equal(rowReads, 2)
   const plans = await fixture.db.pool.query(
@@ -1075,6 +1117,10 @@ test('a fill whose follow-up read of the Part’s parameter rows fails is blocke
     recorded.rows.map((row) => row.result),
     ['unavailable'],
   )
+  rowReads = 0
+  mode = 'populated'
+  assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['match_validation_unavailable'])
+  assert.equal(rowReads, 2)
 })
 
 /** Each lot's review state in operator review. */
