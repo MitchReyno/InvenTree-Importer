@@ -135,11 +135,11 @@ async function main() {
   let owner: PoolClient | undefined
   let scheduler: DBOSClient | undefined
   const evidenceImage = evidenceImageMode(process.env.INTAKE_VM_EVIDENCE_IMAGE)
-  // The guest treats an unset mode as file. Only a VM bridge stages paths, so a host
-  // session keeps the byte budget even when the variable is present.
+  // The guest treats an unset mode as file. A host session has no guest file, so it
+  // keeps inline delivery and the byte budget.
   const evidenceDeliveryMode = vmBridge
     ? evidenceDelivery(process.env.INTAKE_VM_EVIDENCE_DELIVERY)
-    : undefined
+    : 'inline'
   let tools: Awaited<ReturnType<typeof startSessionToolServer>> | undefined
   let bridge: Awaited<ReturnType<typeof startSessionBridge>> | undefined
   let statusRequests: ReturnType<typeof serveProviderStatusRequests> | undefined

@@ -1,5 +1,9 @@
 # Notes
 
+## 2026-12-01T16:45+11:00
+
+A missing delivery mode now means file, the same default the guest and the launcher already use. The 8 MiB budget applies only when delivery is explicitly `inline`. A session worker with no VM bridge sets `inline` itself, because that route has no guest file. The citation test covers both: an explicit inline fetch is withheld once the budget is full, and a fetch with no mode is delivered without counting.
+
 ## 2026-12-01T16:23+11:00
 
 The 8 MiB reservation stays in the coordinator. File delivery skips it by the delivery mode the session worker already can parse, and the development launcher now passes that mode through. Inline delivery and a worker with no VM bridge are unchanged.

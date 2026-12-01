@@ -104,6 +104,7 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
         config: fixture.config,
         store,
         evidenceImage: 'original' as const,
+        evidenceDelivery: 'inline' as const,
         statusIntervalMs: 0,
         imageBudget: new Map<string, number>(),
         deliveredMedia: new Map(),
@@ -195,6 +196,16 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
       assert.equal(deliveredAnyway.images?.length, 1)
       assert.equal(deliveredAnyway.result.ok && deliveredAnyway.result.source !== undefined, true)
       assert.equal(fileBudget.get(digest(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
+      const unsetBudget = new Map([[digest(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
+      const unset = sessionTools({
+        ...context,
+        evidenceDelivery: undefined,
+        imageBudget: unsetBudget,
+        deliveredMedia: new Map(),
+      })
+      const byDefault = await unset.fetch_evidence(token, args)
+      assert.equal(byDefault.images?.length, 1)
+      assert.equal(unsetBudget.get(digest(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
       context.imageBudget.clear()
       const cropped = await restarted.fetch_evidence(token, {
         ...args,

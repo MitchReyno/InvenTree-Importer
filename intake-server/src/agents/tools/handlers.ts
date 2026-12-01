@@ -140,9 +140,10 @@ export function evidenceImageMode(value: string | undefined) {
 export interface SessionToolContext {
   evidenceImage?: ReturnType<typeof evidenceImageMode>
   /**
-   * How a tool-capable VM guest presents images. `file` writes a path the model opens
-   * itself, so the run's byte budget does not count or withhold those images. Unset and
-   * `inline` keep the budget. A session without a VM bridge leaves this unset.
+   * How a tool-capable VM guest presents images. Omitted means `file`: the guest writes
+   * a path and the run's byte budget does not count or withhold the image. `inline`
+   * keeps the image in the tool response and counts it. A session with no VM bridge
+   * sets `inline`, because it has no guest file.
    */
   evidenceDelivery?: 'file' | 'inline'
   pool: Pool
@@ -569,13 +570,13 @@ export function recordMediaDelivery(
 }
 
 /**
- * Inline images share one 8 MiB run budget because they travel in the provider request.
- * File delivery writes a path in the guest, and the model opens that path with its own
- * tool, so those bytes are not counted or withheld here. One reply still has to fit the
- * evidence frame.
+ * Only explicit inline delivery shares the 8 MiB run budget, because those bytes travel
+ * in the provider request. The default is file delivery: the guest writes a path and the
+ * model opens it with its own tool, so those bytes are not counted or withheld here.
+ * One reply still has to fit the evidence frame.
  */
 function imageBudgetApplies(context: SessionToolContext) {
-  return context.evidenceDelivery !== 'file'
+  return context.evidenceDelivery === 'inline'
 }
 
 /** Reserves image bytes for a provider run; false when they would exceed its budget. */
