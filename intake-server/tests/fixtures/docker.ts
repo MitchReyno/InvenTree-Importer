@@ -17,7 +17,7 @@ const scenario: Scenario = process.env.INTAKE_FIXTURE_SCENARIO
   : {}
 const command =
   args[0] === 'compose'
-    ? `compose ${args.find((arg) => !arg.startsWith('-') && arg !== 'compose' && !arg.endsWith('.yaml') && arg !== 'bench-inventree-dev') ?? ''}`
+    ? `compose ${args.find((arg) => !arg.startsWith('-') && arg !== 'compose' && !arg.endsWith('.yaml') && !['bench-inventree-dev', 'bench-intake-test'].includes(arg)) ?? ''}`
     : args[0]
 
 if (scenario.fail?.includes(command)) {
