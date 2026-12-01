@@ -1,11 +1,10 @@
-import { Settings } from './components/settings/Settings'
 import { Banner } from './components/ui/Banner'
-import { AgentSessions } from './components/agents/AgentSessions'
 import { PageTitle, Panel, Paragraph } from './components/ui/primitives'
 import { Button } from './components/ui/Button'
 import { ReadState } from './components/ui/ReadState'
 import { AppSkeleton } from './components/AppSkeleton'
-import { useCallback, useMemo, type ReactNode } from 'react'
+import { RouteChunkBoundary } from './components/RouteChunkBoundary'
+import { lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   agentsClient,
@@ -31,7 +30,6 @@ import { RefreshSignal } from './components/operations/RefreshSignal'
 import { useDebugMode } from './debug/debug-mode'
 import { serverScopeIdentity } from './queries/scope'
 import { Batches } from './components/batches/Batches'
-import { Batch } from './components/batches/Batch'
 import { GlobalStyle } from './components/GlobalStyle'
 import styled from 'styled-components'
 import { color, typeVar } from './theme/generated/tokens'
@@ -49,6 +47,27 @@ import {
   CompactStatusContext,
   HeaderObservationsProvider,
 } from './context'
+
+const loadSettings = () =>
+  import('./components/settings/Settings').then((module) => ({ default: module.Settings }))
+
+const loadAgentSessions = () =>
+  import('./components/agents/AgentSessions').then((module) => ({
+    default: module.AgentSessions,
+  }))
+
+const loadBatch = () =>
+  import('./components/batches/Batch').then((module) => ({ default: module.Batch }))
+
+function createRouteChunks() {
+  return {
+    Settings: lazy(loadSettings),
+    AgentSessions: lazy(loadAgentSessions),
+    Batch: lazy(loadBatch),
+  }
+}
+
+const initialRouteChunks = createRouteChunks()
 
 export default function App() {
   const {
@@ -168,6 +187,28 @@ export default function App() {
   )
   const currentBatch = routeBatchId(route)
   const page = appPage(route)
+  // Recreate lazy wrappers on retry so a failed dynamic import can be attempted again.
+  const [routeChunks, setRouteChunks] = useState(initialRouteChunks)
+  const LazySettings = routeChunks.Settings
+  const LazyAgentSessions = routeChunks.AgentSessions
+  const LazyBatch = routeChunks.Batch
+
+  // Start the deep-linked route's module as soon as the route is known, in parallel with bootstrap.
+  useEffect(() => {
+    if (page === 'settings') {
+      void loadSettings().catch(() => undefined)
+    } else if (page === 'agents') {
+      void loadAgentSessions().catch(() => undefined)
+    } else if (currentBatch) {
+      void loadBatch().catch(() => undefined)
+    }
+  }, [page, currentBatch])
+
+  const retryRouteChunk = useCallback(() => {
+    setRouteChunks(createRouteChunks())
+  }, [])
+  const routeChunkKey = currentBatch ? `batch:${currentBatch}` : (page ?? 'batches')
+
   let content: ReactNode
   let batchPage = false
   if (bootstrapUnavailable && !bootstrap) {
@@ -197,45 +238,51 @@ export default function App() {
     )
   } else if (page === 'settings') {
     content = (
-      <Settings
-        section={settingsSection(route)}
-        subsection={settingsSubsection(route)}
-        routeFromScroll={routeFromScroll}
-        replaceSubsection={replaceSubsection}
-        onSubsectionReopened={reopenSubsection}
-        returnTo={settingsReturn}
-        agents={agents}
-        onDirtyChange={onDirtyChange}
-      />
+      <RouteChunkBoundary
+        routeKey={routeChunkKey}
+        onRetry={retryRouteChunk}
+        onReset={retryRouteChunk}
+      >
+        <LazySettings
+          section={settingsSection(route)}
+          subsection={settingsSubsection(route)}
+          routeFromScroll={routeFromScroll}
+          replaceSubsection={replaceSubsection}
+          onSubsectionReopened={reopenSubsection}
+          returnTo={settingsReturn}
+          agents={agents}
+          onDirtyChange={onDirtyChange}
+        />
+      </RouteChunkBoundary>
     )
   } else if (page === 'agents' && agents) {
     content = (
-      <AgentSessions
-        client={agents}
-        batches={async (batchId) => {
-          const batch = await client.read(batchId)
-          return {
-            title: batch.title,
-            subjects: new Map(
-              [...batch.lots, ...batch.parts].map((subject) => [subject.id, subject.label]),
-            ),
-            liveLots: new Set(batch.lots.filter((lot) => !lot.retired).map((lot) => lot.id)),
-          }
-        }}
-      />
+      <RouteChunkBoundary
+        routeKey={routeChunkKey}
+        onRetry={retryRouteChunk}
+        onReset={retryRouteChunk}
+      >
+        <LazyAgentSessions client={agents} />
+      </RouteChunkBoundary>
     )
   } else if (route && currentBatch && manual) {
     // A batch page draws its full-width header band, then centres its own content.
     batchPage = true
     content = (
-      <Batch
-        key={currentBatch}
-        id={currentBatch}
-        client={client}
-        manual={manual}
-        route={route}
-        onDirtyChange={onDirtyChange}
-      />
+      <RouteChunkBoundary
+        routeKey={routeChunkKey}
+        onRetry={retryRouteChunk}
+        onReset={retryRouteChunk}
+      >
+        <LazyBatch
+          key={currentBatch}
+          id={currentBatch}
+          client={client}
+          manual={manual}
+          route={route}
+          onDirtyChange={onDirtyChange}
+        />
+      </RouteChunkBoundary>
     )
   } else {
     content = <Batches client={client} onDirtyChange={onDirtyChange} />

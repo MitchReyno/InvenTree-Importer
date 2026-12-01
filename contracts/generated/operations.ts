@@ -34,6 +34,14 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/inbox/identities",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "CaptureList"
+    }
+  ],
+  [
     "GET /api/v1/batches",
     {
       "timeoutMs": 10000,
@@ -537,6 +545,15 @@ export const clientOperations = new Map<string, ClientOperation>([
       "timeoutMs": 20000,
       "errorMode": "typed",
       "responseSchema": "RecordExistingValues"
+    }
+  ],
+  [
+    "POST /api/v1/batches/{id}/records/existing/lookup",
+    {
+      "timeoutMs": 20000,
+      "errorMode": "typed",
+      "responseSchema": "RecordExistingValues",
+      "requestSchema": "RecordExistingLookupRequest"
     }
   ],
   [

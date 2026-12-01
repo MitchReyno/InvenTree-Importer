@@ -6,18 +6,20 @@ import { BatchRow } from './BatchRow'
 import type { InboxBatch } from './batchState'
 import { Card, CardTitle } from './Card'
 import { ContinueCard } from './ContinueCard'
-import type { CaptureListQueryDto } from '@invimport/contracts'
+import type { CaptureListDto, CaptureListQueryDto } from '@invimport/contracts'
 import type { BatchCreate } from '@invimport/contracts/api'
 import type { Client } from '#/capture/client'
 import styled from 'styled-components'
 import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 import { serverQueryKey } from '#/queries/scope'
-import { useFreshRead } from '#/queries/useFreshRead'
+import { useFreshRead, type FreshPhase } from '#/queries/useFreshRead'
 import { BatchesSkeleton } from './BatchesSkeleton'
 import { useServerScope } from '#/context'
 
 interface BatchesClient extends Omit<Client, 'list'> {
   list: (query?: CaptureListQueryDto) => Promise<{ batches: InboxBatch[]; truncated: boolean }>
+  /** Optional ten-row identity-only list, resolved independently before workflow enrichment. */
+  listIdentities?: (query?: CaptureListQueryDto) => Promise<CaptureListDto>
 }
 interface Props {
   client: BatchesClient
@@ -25,6 +27,70 @@ interface Props {
 }
 
 const INBOX_PAGE_SIZE = 10
+
+function mergeInboxPages(
+  identities: CaptureListDto | undefined,
+  enriched: { batches: InboxBatch[]; truncated: boolean } | undefined,
+  identitiesUpdatedAt: number,
+  enrichedUpdatedAt: number,
+): { batches: InboxBatch[]; truncated: boolean } | undefined {
+  if (!identities) {
+    return enriched
+  }
+  if (!enriched) {
+    return { batches: identities.batches, truncated: identities.truncated }
+  }
+  const sameMembership =
+    identities.batches.length === enriched.batches.length &&
+    identities.batches.every(
+      (item, index) =>
+        enriched.batches[index]?.id === item.id &&
+        enriched.batches[index]?.revision === item.revision,
+    )
+  if (sameMembership) {
+    return enriched
+  }
+  const enrichedById = new Map(enriched.batches.map((item) => [item.id, item]))
+  const identitiesHasNewerRevision = identities.batches.some((item) => {
+    const match = enrichedById.get(item.id)
+    return match !== undefined && BigInt(item.revision) > BigInt(match.revision)
+  })
+  const enrichedHasNewerRevision = identities.batches.some((item) => {
+    const match = enrichedById.get(item.id)
+    return match !== undefined && BigInt(match.revision) > BigInt(item.revision)
+  })
+  if (enrichedHasNewerRevision && !identitiesHasNewerRevision) {
+    return enriched
+  }
+  if (!identitiesHasNewerRevision && enrichedUpdatedAt >= identitiesUpdatedAt) {
+    return enriched
+  }
+  // Identities is newer than enrichment: attach workflow only where ID and revision still match.
+  return {
+    batches: identities.batches.map((item) => {
+      const match = enrichedById.get(item.id)
+      return match && match.revision === item.revision ? match : item
+    }),
+    truncated: identities.truncated,
+  }
+}
+
+function inboxListPhase(
+  hasBatches: boolean,
+  hasIdentitiesClient: boolean,
+  identitiesPhase: FreshPhase,
+  enrichedPhase: FreshPhase,
+): FreshPhase {
+  const bothFailed =
+    (!hasIdentitiesClient || identitiesPhase === 'failed') && enrichedPhase === 'failed'
+  if (hasBatches) {
+    if (identitiesPhase === 'current' || enrichedPhase === 'current') {
+      return 'current'
+    }
+    return bothFailed ? 'failed' : 'refreshing'
+  }
+  return bothFailed ? 'failed' : 'empty'
+}
 
 export function Batches({ client, onDirtyChange }: Props) {
   const scope = useServerScope()
@@ -38,12 +104,40 @@ export function Batches({ client, onDirtyChange }: Props) {
     archived: archived ? ('include' as const) : ('exclude' as const),
     offset: String(offset),
   }
+  const optionsKey = JSON.stringify(options)
+  const identitiesFresh = useFreshRead({
+    queryKey: serverQueryKey(scope, 'batches-identities', optionsKey),
+    queryFn: () => client.listIdentities!(options),
+    enabled: client.listIdentities !== undefined,
+  })
   const fresh = useFreshRead({
-    queryKey: serverQueryKey(scope, 'batches', JSON.stringify(options)),
+    queryKey: serverQueryKey(scope, 'batches', optionsKey),
     queryFn: () => client.list(options),
   })
+  const identitiesQuery = identitiesFresh.query
   const batchesQuery = fresh.query
-  const batches = batchesQuery.data
+  const batches = mergeInboxPages(
+    identitiesQuery.data,
+    batchesQuery.data,
+    identitiesQuery.dataUpdatedAt,
+    batchesQuery.dataUpdatedAt,
+  )
+  const enrichmentFailed =
+    batches !== undefined && (batchesQuery.isError || batchesQuery.fetchStatus === 'paused')
+  const enrichmentPending =
+    batches !== undefined &&
+    (batchesQuery.isPending || batchesQuery.isFetching) &&
+    !enrichmentFailed
+  const listFailed =
+    batches === undefined &&
+    (batchesQuery.isError || batchesQuery.fetchStatus === 'paused') &&
+    (!client.listIdentities || identitiesQuery.isError || identitiesQuery.fetchStatus === 'paused')
+  const listPhase = inboxListPhase(
+    batches !== undefined,
+    client.listIdentities !== undefined,
+    identitiesFresh.phase,
+    fresh.phase,
+  )
   // Command identity outlives the mountable editor, including discard/reopen after lost ACK.
   const createIntent = useRef({ payload: '', key: crypto.randomUUID() })
 
@@ -80,16 +174,38 @@ export function Batches({ client, onDirtyChange }: Props) {
           New batch
         </Button>
       </PageHead>
-      {(batchesQuery.isError || batchesQuery.fetchStatus === 'paused') && (
+      {listFailed && (
         <Banner
           tone="bad"
           action={
-            <Button size="sm" onClick={() => void batchesQuery.refetch()}>
+            <Button
+              size="sm"
+              onClick={() => {
+                if (client.listIdentities) {
+                  void identitiesQuery.refetch()
+                }
+                void batchesQuery.refetch()
+              }}
+            >
               Retry retained batches
             </Button>
           }
         >
           <span role="alert">Cannot load retained batches. Check the connection and retry.</span>
+        </Banner>
+      )}
+      {enrichmentFailed && (
+        <Banner
+          tone="warn"
+          action={
+            <Button size="sm" onClick={() => void batchesQuery.refetch()}>
+              Retry batch summaries
+            </Button>
+          }
+        >
+          <span role="alert">
+            Workflow summaries could not be loaded. Batch titles and links remain available.
+          </span>
         </Banner>
       )}
       {(creating || (!submitted && offset === 0 && batches?.batches.length === 0)) && (
@@ -102,7 +218,12 @@ export function Batches({ client, onDirtyChange }: Props) {
           />
         </Card>
       )}
-      {continued && <ContinueCard batch={continued} />}
+      {continued && (
+        <ContinueCard
+          batch={continued}
+          enrichmentPending={enrichmentPending && !continued.workflow}
+        />
+      )}
       <ListCard aria-labelledby="retained-batches">
         <ListHead>
           <ListLabel id="retained-batches">All batches · {visible.length}</ListLabel>
@@ -152,16 +273,12 @@ export function Batches({ client, onDirtyChange }: Props) {
             Show archived
           </ArchiveToggle>
         </ListHead>
-        <ReadState
-          phase={fresh.phase}
-          hasData={batches !== undefined}
-          skeleton={<BatchesSkeleton />}
-        >
+        <ReadState phase={listPhase} hasData={batches !== undefined} skeleton={<BatchesSkeleton />}>
           {visible.length > 0 ? (
             <BatchList>
               {visible.map((b) => (
                 <li key={b.id}>
-                  <BatchRow batch={b} />
+                  <BatchRow batch={b} enrichmentPending={enrichmentPending && !b.workflow} />
                 </li>
               ))}
             </BatchList>

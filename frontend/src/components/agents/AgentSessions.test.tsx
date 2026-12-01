@@ -244,7 +244,13 @@ test('every request carries the browser’s local day, so Done today counts the 
   expect(api.sessions).toHaveBeenCalledWith(expect.objectContaining(day))
   expect(screen.getByRole('button', { name: /^Done today/ })).toHaveTextContent('1')
   fireEvent.click(screen.getByRole('button', { name: /^Done today/ }))
-  await waitFor(() => expect(api.sessions).toHaveBeenCalledWith({ filter: 'done_today', ...day }))
+  await waitFor(() =>
+    expect(api.sessions).toHaveBeenCalledWith({
+      filter: 'done_today',
+      include_display: 'true',
+      ...day,
+    }),
+  )
 })
 
 test('an archived batch shows only under All', async () => {
@@ -833,7 +839,11 @@ test('a first visit shows the page’s skeleton, not a loading line, until the l
 test('a return visit shows the cached list at once, with Pause waiting quietly for the read', async () => {
   vi.useRealTimers()
   const cache = createServerQueryClient()
-  const query = { filter: 'needs_attention' as const, ...localDayBounds(new Date()) }
+  const query = {
+    filter: 'needs_attention' as const,
+    include_display: 'true' as const,
+    ...localDayBounds(new Date()),
+  }
   cache.setQueryData(sessionListKey(fixtureScope, query), lists.needs_attention)
   const api = {
     ...client(),
@@ -882,4 +892,104 @@ test('a running batch’s Pause waits for a read started after the last live hin
   await waitFor(() => expect(pause).not.toHaveAttribute('aria-disabled'))
   fireEvent.click(pause)
   await waitFor(() => expect(api.pause).toHaveBeenCalledWith(heyyy, true))
+})
+
+test('enriched session pages render group titles, live/retired lots, shared Parts and missing subjects with zero Capture calls', async () => {
+  vi.useRealTimers()
+  const batchesSpy = vi.fn(batches)
+  const extraBatch = S.batch(9)
+  const page1: AgentSessionListDto = sessionList({
+    filter: 'needs_attention',
+    counts: { needs_attention: 3, working: 1, waiting: 1, queued: 0, all: 4 },
+    batches: [
+      {
+        batch_id: heyyy,
+        archived: false,
+        sessions: 2,
+        matching: 2,
+        first_started_at: null,
+        title: 'Resistor batch',
+      },
+      {
+        batch_id: quiet,
+        archived: false,
+        sessions: 1,
+        matching: 0,
+        first_started_at: null,
+        title: 'Quiet batch',
+      },
+    ],
+    sessions: [
+      sessionRow({
+        attempt_id: S.attempt(21),
+        job_id: S.job(21),
+        batch_id: heyyy,
+        subject_id: S.lot(1),
+        stage: 'research',
+        state: 'failed',
+        session_state: 'failed',
+        batch_title: 'Resistor batch',
+        subject_label: 'Live Lot A',
+        subject_live_lot: true,
+      }),
+      sessionRow({
+        attempt_id: S.attempt(22),
+        job_id: S.job(22),
+        batch_id: heyyy,
+        subject_id: S.lot(2),
+        stage: 'research',
+        state: 'failed',
+        session_state: 'failed',
+        batch_title: 'Resistor batch',
+        subject_label: 'Retired Lot B',
+        subject_live_lot: false,
+      }),
+    ],
+    next_before: 'page2cursor',
+  })
+  const page2: AgentSessionListDto = sessionList({
+    filter: 'needs_attention',
+    counts: { needs_attention: 3, working: 1, waiting: 1, queued: 0, all: 4 },
+    batches: page1.batches,
+    sessions: [
+      sessionRow({
+        attempt_id: S.attempt(23),
+        job_id: S.job(23),
+        batch_id: extraBatch,
+        subject_id: S.lot(9),
+        stage: 'research',
+        state: 'failed',
+        session_state: 'failed',
+        batch_title: 'Beyond summary cap batch',
+        subject_label: null,
+        subject_live_lot: false,
+      }),
+    ],
+    next_before: null,
+  })
+  const sessions = vi.fn(async (query?: AgentSessionQueryDto) =>
+    query?.before === 'page2cursor' ? page2 : page1,
+  )
+  render(
+    <AgentSessions
+      client={{ sessions, settings: vi.fn(async () => agentSettings('1', null)) }}
+      batches={batchesSpy}
+    />,
+  )
+
+  expect(await screen.findByRole('heading', { name: 'Resistor batch' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Quiet batch' })).toBeVisible()
+  expect(screen.getByRole('link', { name: /Research · Live Lot A/ })).toBeVisible()
+  expect(screen.getByRole('link', { name: /Open lot in Review: Live Lot A/ })).toBeVisible()
+  expect(screen.getByRole('link', { name: /Research · Retired Lot B/ })).toBeVisible()
+  expect(
+    screen.queryByRole('link', { name: /Open lot in Review: Retired Lot B/ }),
+  ).not.toBeInTheDocument()
+  expect(sessions).toHaveBeenCalledWith(expect.objectContaining({ include_display: 'true' }))
+  expect(batchesSpy).toHaveBeenCalledTimes(0)
+
+  fireEvent.click(screen.getByRole('button', { name: /Load more/ }))
+  expect(await screen.findByRole('heading', { name: 'Beyond summary cap batch' })).toBeVisible()
+  expect(screen.getByRole('link', { name: /Research · Unknown subject/ })).toBeVisible()
+  expect(batchesSpy).toHaveBeenCalledTimes(0)
 })

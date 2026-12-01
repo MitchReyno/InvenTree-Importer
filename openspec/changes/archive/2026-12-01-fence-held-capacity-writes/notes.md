@@ -24,3 +24,7 @@ Delivered in one PR (PR-A): the supervisor fence, fenced claims, turn child reco
 
 - A lost worker's `interruptProcessing` and lane releases are not fenced; they end ownership, and a startup check keeps the lane anyway.
 - A real network partition, where PostgreSQL keeps the old session alive until TCP times out, is not simulated; until then the old worker still holds the lock and its writes are legitimately permitted.
+
+## Archive
+
+2026-12-01T12:50+1100 — Synced to the main specs and archived. PR-A merged as #286. Tasks 5.4 and 5.5 were already done and are now checked. The open items above remain.

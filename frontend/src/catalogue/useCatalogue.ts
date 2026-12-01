@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { CatalogueModelDto } from '@invimport/contracts'
 import { type PickerSearch } from '#/forms'
@@ -8,10 +8,35 @@ import type { CatalogueClient } from './types'
 
 const CANDIDATE_STALE_MS = 5 * 60_000
 
+export type CatalogueStatus = 'idle' | 'loading' | 'ready' | 'unavailable'
+
+function catalogueStatus(
+  hasClient: boolean,
+  fetchStatus: string,
+  isFetching: boolean,
+  isError: boolean,
+  isSuccess: boolean,
+): CatalogueStatus {
+  if (!hasClient || fetchStatus === 'paused') {
+    return 'unavailable'
+  }
+  if (isFetching) {
+    return 'loading'
+  }
+  if (isError) {
+    return 'unavailable'
+  }
+  if (isSuccess) {
+    return 'ready'
+  }
+  return 'idle'
+}
+
 /**
  * Bounded candidate snapshot plus strict search for one model. Both are scoped to the actor,
  * target and context query key, so a scope change never reuses another target's records.
- * Without a batch (Settings) it reads the same catalogue through the batch-free routes.
+ * Candidates are requested only when an enabled menu opens; without a batch (Settings) it reads
+ * the same catalogue through the batch-free routes.
  */
 export function useCatalogue(
   client: CatalogueClient | undefined,
@@ -20,8 +45,16 @@ export function useCatalogue(
   enabled: boolean,
 ) {
   const scope = useServerScope()
+  const queryKey = serverQueryKey(scope, 'catalogue-candidates', batchId ?? 'settings', model)
+  const identityKey = JSON.stringify(queryKey)
+  const [openDemand, setOpenDemand] = useState<{ key: string; count: number }>({
+    key: '',
+    count: 0,
+  })
+  const isOpen = openDemand.key === identityKey && openDemand.count > 0
+  const queryEnabled = enabled && isOpen && client !== undefined
   const candidates = useQuery({
-    queryKey: serverQueryKey(scope, 'catalogue-candidates', batchId ?? 'settings', model),
+    queryKey,
     queryFn: async () => {
       const result =
         batchId === null
@@ -32,10 +65,24 @@ export function useCatalogue(
       }
       return result
     },
-    enabled: enabled && client !== undefined,
+    enabled: queryEnabled,
     staleTime: CANDIDATE_STALE_MS,
     retry: false,
   })
+  const onMenuOpen = useCallback(() => {
+    setOpenDemand((previous) => ({
+      key: identityKey,
+      count: previous.key === identityKey ? previous.count + 1 : 1,
+    }))
+  }, [identityKey])
+  const onMenuClose = useCallback(() => {
+    setOpenDemand((previous) => {
+      if (previous.key !== identityKey || previous.count <= 0) {
+        return previous
+      }
+      return { key: identityKey, count: previous.count - 1 }
+    })
+  }, [identityKey])
   const search = useCallback<PickerSearch>(
     async (query, signal) => {
       const result =
@@ -52,15 +99,18 @@ export function useCatalogue(
     },
     [batchId, client, model, scope.targetContextId],
   )
-  const unavailable = !client || candidates.isError || candidates.fetchStatus === 'paused'
   return {
     candidates: candidates.data?.candidates ?? [],
     coverage: candidates.data?.coverage ?? null,
-    status: unavailable
-      ? ('unavailable' as const)
-      : candidates.isPending
-        ? ('loading' as const)
-        : ('ready' as const),
+    status: catalogueStatus(
+      client !== undefined,
+      candidates.fetchStatus,
+      candidates.isFetching,
+      candidates.isError,
+      candidates.isSuccess,
+    ),
     search,
+    onMenuOpen,
+    onMenuClose,
   }
 }

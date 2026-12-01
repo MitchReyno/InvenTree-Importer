@@ -11,7 +11,7 @@ import { fixtureScope } from './test/render'
 import { render } from './test/render'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import App from './App'
 import { CaptureEditor } from './components/capture/CaptureEditor'
 import { Batches } from './components/batches/Batches'
@@ -22,6 +22,14 @@ import { ApiClientsProvider, BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { agentSettings } from '#/test/agent-settings'
 import { stubSubsectionLayout } from '#/test/subsection-layout'
+
+// Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
+beforeAll(async () => {
+  await Promise.all([
+    import('./components/settings/Settings'),
+    import('./components/agents/AgentSessions'),
+  ])
+})
 
 /** The revision behind a "<label>: Saved" status; the number is kept off the visible text. */
 function savedRevision(label: string) {
