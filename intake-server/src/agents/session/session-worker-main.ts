@@ -23,7 +23,9 @@ import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import {
   heldCapacityChecked,
+  recheckSettledCapacity,
   requireFreeCapacity,
+  SETTLED_REAP_RECHECK_MS,
   type HeldCapacityChecks,
 } from '#/agents/held-capacity.ts'
 import { evidenceImageMode } from '#/agents/tools/handlers.ts'
@@ -59,6 +61,15 @@ const SHUTDOWN_TURN_SETTLE_MS = 30_000
 /** Time an unconfirmed turn gets to record its pending reap once proof waits end. */
 const UNCONFIRMED_SETTLE_MS = 2_000
 
+/** The attempt a delivered command names, or none when the payload is not a command yet. */
+function commandAttemptId(payload: unknown) {
+  if (!payload || typeof payload !== 'object' || !('attempt_id' in payload)) {
+    return ''
+  }
+  const attemptId = payload.attempt_id
+  return typeof attemptId === 'string' ? attemptId : ''
+}
+
 /** Refuses a turn once shutdown has begun, so none starts after shutdown's wait. */
 async function stoppingCheck(signal: AbortSignal) {
   if (signal.aborted) {
@@ -66,19 +77,27 @@ async function stoppingCheck(signal: AbortSignal) {
   }
 }
 
-/** The turns this worker is running, so shutdown can wait for them to settle. */
+/** The turns this worker is running, so shutdown can wait for them and a recheck can leave them alone. */
 function turnTracker() {
   const turns = new Set<Promise<unknown>>()
+  const driving = new Set<string>()
   return {
-    track<T>(turn: Promise<T>) {
+    track<T>(attemptId: string, turn: Promise<T>) {
+      driving.add(attemptId)
       turns.add(turn)
 
       const forget = () => {
         turns.delete(turn)
+        driving.delete(attemptId)
       }
 
       turn.then(forget, forget)
       return turn
+    },
+
+    /** Attempt ids whose turns have not settled. A recheck must not probe these slots. */
+    drivingAttemptIds() {
+      return driving
     },
 
     /** Waits for every running turn to settle, for at most `boundMs`. */
@@ -157,6 +176,8 @@ async function main() {
   const examineSkipped = new Map<string, string>()
   const turns = turnTracker()
   let ownerLost = false
+  // Declared here so shutdown can wait for it: a `let` inside `try` is not visible to `finally`.
+  let settledRecheck: Promise<void> | undefined
   try {
     if (!(await compatibleSchema(db.pool))) {
       throw new Error('database_version_quarantined')
@@ -287,6 +308,7 @@ async function main() {
           // Checked again inside the step: shutdown may have started while the step was set up.
           () =>
             turns.track(
+              commandAttemptId(payload),
               stoppingCheck(shutdown.signal).then(() =>
                 executeSessionCommand(deps, DBOS.workflowID!, payload, shutdown.signal),
               ),
@@ -305,6 +327,7 @@ async function main() {
         return DBOS.runStep(
           () =>
             turns.track(
+              attemptId,
               stoppingCheck(shutdown.signal).then(() =>
                 runSessionTurn(deps, attemptId, shutdown.signal),
               ),
@@ -330,6 +353,28 @@ async function main() {
     process.stdout.write(
       'Bench Intake session supervisor ready. No session starts until a queued command is claimed.\n',
     )
+    let recheckNotBefore = 0
+
+    const startSettledRecheck = () => {
+      if (settledRecheck || shutdown.signal.aborted || Date.now() < recheckNotBefore || !owner) {
+        return
+      }
+      const supervisor = owner
+      // Snapshot the attempts still in flight. One that ends during this check is left for the next.
+      const driving = new Set(turns.drivingAttemptIds())
+      settledRecheck = recheckSettledCapacity(supervisor, config, capacityChecks, driving)
+        .then(() => undefined)
+        .catch(() => {
+          if (!shutdown.signal.aborted) {
+            process.stderr.write(`${JSON.stringify({ event: 'agent_reap_recheck_retrying' })}\n`)
+          }
+        })
+        .finally(() => {
+          settledRecheck = undefined
+          recheckNotBefore = Date.now() + SETTLED_REAP_RECHECK_MS
+        })
+    }
+
     while (!shutdown.signal.aborted) {
       if (writer) {
         // Lead jobs and evidence notices first, so this pass dispatches and wakes them.
@@ -348,6 +393,8 @@ async function main() {
       await wakePendingSessions(db.pool, config, scheduler)
       // Starts any read that is due and returns; reads run beside the pass, one per provider.
       catalogPass()
+      // A slot whose turn already ended is asked again. The check does not block this pass.
+      startSettledRecheck()
       await delay(500, undefined, { signal: shutdown.signal }).catch(() => undefined)
     }
     if (ownerLost) {
@@ -361,6 +408,8 @@ async function main() {
     // Past the bound no proof counts: an unconfirmed turn settles keeping its slot for the next start.
     bridge?.endProofWaits()
     await turns.settle(UNCONFIRMED_SETTLE_MS)
+    // The recheck uses the supervisor connection. Let it finish, or abort, before that connection closes.
+    await settledRecheck
     // First, so a stopping worker holds no connection it isn't using.
     await statusRequests?.close()
     // Before the bridge closes, so a guest read in flight ends by its abort, not a lost peer.

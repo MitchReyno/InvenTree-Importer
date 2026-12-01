@@ -1206,11 +1206,29 @@ async function probeTerminal(
       claimed = socket
       idle.delete(socket)
       deadline.addEventListener('abort', stop, { once: true })
-      await frames.send({ inspectTerminal: command, ...(requireReap ? { requireReap: true } : {}) })
-      return (await frames.read()).terminalOutcome
+      try {
+        await frames.send({
+          inspectTerminal: command,
+          ...(requireReap ? { requireReap: true } : {}),
+        })
+        const outcome = (await frames.read()).terminalOutcome
+        // A removal receipt can land after one relay has already given up. Ask the next one
+        // until the budget ends; any other probe still takes the first answer it gets.
+        if (!requireReap || outcome === 'worker_removed') {
+          return outcome
+        }
+      } catch {
+        // A dropped relay, or a guest that has not seen the receipt yet.
+      }
+      deadline.removeEventListener('abort', stop)
+      socket.destroy()
+      claimed = undefined
+      if (!requireReap) {
+        return undefined
+      }
     }
   } catch {
-    // Only a terminal outcome can release the host claim.
+    // Waiting for the next relay ended with the deadline. No outcome was confirmed.
   } finally {
     deadline.removeEventListener('abort', stop)
     claimed?.destroy()

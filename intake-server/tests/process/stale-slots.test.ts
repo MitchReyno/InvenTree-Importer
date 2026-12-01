@@ -282,6 +282,82 @@ test(
   },
 )
 
+async function cancelAttempt(fixture: Fixture, attemptId: string) {
+  const attempt = await fixture.db.pool.query<{ job_id: string; batch_id: string }>(
+    'SELECT job_id, batch_id FROM processing_attempt WHERE id=$1',
+    [attemptId],
+  )
+  const job = await fixture.db.pool.query<{ revision: string }>(
+    'SELECT revision::text FROM processing_job WHERE id=$1',
+    [attempt.rows[0].job_id],
+  )
+  const cancelled = await fixture.http(
+    `/batches/${attempt.rows[0].batch_id}/processing/${attempt.rows[0].job_id}/cancellation`,
+    { expected_revision: job.rows[0].revision, attempt_id: attemptId },
+  )
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+}
+
+test(
+  'a dropped removal probe is asked again and the turn releases its slot',
+  { timeout: 120_000 },
+  async (t) => {
+    const { root, fixture, port, first, command, attemptId } = await runningVmTurn(t)
+    await cancelAttempt(fixture, attemptId)
+    const dropped = await guestPeer(t, root, port)
+    assertSameCommand(await dropped.frames.read(), command)
+    dropped.socket.destroy()
+    const confirmed = await guestPeer(t, root, port)
+    assertSameCommand(await confirmed.frames.read(), command)
+    await confirmed.frames.send({ terminalOutcome: 'worker_removed' })
+    await until(
+      async () => heldSlot(fixture),
+      (rows) => rows.length === 0,
+      'slot released by the same turn',
+    )
+    const codes = await failureCodes(fixture, attemptId)
+    // Cancellation wins the diagnostic. A missed reap would have kept the slot and recorded
+    // agent_reap_pending instead of settling.
+    assert.deepEqual(codes, ['agent_cancelled'], JSON.stringify(codes))
+    assert.equal((await session(fixture)).session_state, 'cancelled')
+    assert.equal(first.worker.exitCode, null)
+    first.worker.kill('SIGTERM')
+    assert.equal((await first.exited)[0], 0, first.output())
+  },
+)
+
+test(
+  'a running worker releases a slot once the guest confirms a reap it already missed',
+  { timeout: 180_000 },
+  async (t) => {
+    const { root, fixture, port, first, command, attemptId } = await runningVmTurn(t)
+    await cancelAttempt(fixture, attemptId)
+    // No relay answers during the turn's own budget, so the turn keeps the slot.
+    await until(
+      async () => failureCodes(fixture, attemptId),
+      (codes) => codes.includes('agent_reap_pending'),
+      'reap left pending',
+    )
+    assert.equal((await heldSlot(fixture)).length, 1)
+    assert.equal((await session(fixture)).session_state, 'running')
+    const confirmed = await guestPeer(t, root, port)
+    assertSameCommand(await confirmed.frames.read(), command)
+    await confirmed.frames.send({ terminalOutcome: 'worker_removed' })
+    await until(
+      async () => heldSlot(fixture),
+      (rows) => rows.length === 0,
+      'slot released without a restart',
+    )
+    assert.equal((await session(fixture)).session_state, 'cancelled')
+    const codes = await failureCodes(fixture, attemptId)
+    assert.deepEqual(codes, ['agent_reap_pending'], JSON.stringify(codes))
+    assert.match(first.output(), /"event":"held_capacity_released"/)
+    assert.equal(first.worker.exitCode, null)
+    first.worker.kill('SIGTERM')
+    assert.equal((await first.exited)[0], 0, first.output())
+  },
+)
+
 test(
   'a turn cancelled while its VM command is being recorded sends nothing and frees its slot',
   { timeout: 120_000 },

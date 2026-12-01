@@ -222,8 +222,12 @@ export async function recoverHeldCapacity(
   owner: PoolClient,
   config: ProcessingConfig,
   checks: HeldCapacityChecks = {},
+  /** Attempts this worker is still driving. Their slots are left for that turn to settle. */
+  skipAttemptIds?: ReadonlySet<string>,
 ): Promise<HeldCapacityOutcome[]> {
-  const held = await readHeldCapacity(owner, config)
+  const held = (await readHeldCapacity(owner, config)).filter(
+    (item) => !skipAttemptIds?.has(item.attemptId),
+  )
   // One VM turn at a time, each within its own bound: each proof starts a guest on demand, and
   // starting them all at once would load the small VM the cap protects.
   const proofs: VmReapProof[] = []
@@ -260,6 +264,28 @@ export function reportHeldCapacity(outcomes: HeldCapacityOutcome[]) {
       }) + '\n',
     )
   }
+}
+
+/**
+ * How long a running worker waits after one check before it looks again at slots it is no
+ * longer driving. A receipt that lands after the turn's own budget is picked up on the next check.
+ */
+export const SETTLED_REAP_RECHECK_MS = 15_000
+
+/**
+ * Releases held slots this worker is not driving, once their removal is confirmed. An
+ * unconfirmed slot stays held and the caller keeps serving. Nothing is stopped or killed.
+ * Only releases are logged: a slot that stays held is not news on every check.
+ */
+export async function recheckSettledCapacity(
+  owner: PoolClient,
+  config: ProcessingConfig,
+  checks: HeldCapacityChecks,
+  drivingAttemptIds: ReadonlySet<string>,
+) {
+  const outcomes = await recoverHeldCapacity(owner, config, checks, drivingAttemptIds)
+  reportHeldCapacity(outcomes.filter((outcome) => outcome.released))
+  return outcomes
 }
 
 /** Recovers what it can, logs every outcome, and refuses while anything stays held. */
