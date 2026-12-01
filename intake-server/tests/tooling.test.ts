@@ -283,3 +283,171 @@ test('a server re-created under existing state gets a new identity and keeps its
     rmSync(h.root, { recursive: true })
   }
 })
+
+/** A `pnpm` on PATH that records its arguments and the database endpoints it was given. */
+function fakePnpm(root: string) {
+  const bin = resolve(root, 'bin')
+  mkdirSync(bin)
+  const record = resolve(root, 'pnpm.jsonl')
+  writeFileSync(
+    resolve(bin, 'pnpm'),
+    `#!/usr/bin/env node
+const { appendFileSync } = require('node:fs')
+const admin = process.env.INTAKE_TEST_ADMIN_URL ? new URL(process.env.INTAKE_TEST_ADMIN_URL) : null
+appendFileSync(${JSON.stringify(record)}, JSON.stringify({
+  args: process.argv.slice(2),
+  adminHost: admin ? admin.host + admin.pathname : null,
+  adminPassword: admin ? admin.password : null,
+  sandbox: process.env.INTAKE_TEST_ALLOW_CREATE_DATABASE ?? null,
+  container: process.env.INTAKE_TEST_PG_CONTAINER ?? null,
+  databaseUrl: process.env.INTAKE_DATABASE_URL ?? null,
+}) + '\\n')
+`,
+    { mode: 0o700 },
+  )
+  const calls = () =>
+    existsSync(record)
+      ? readFileSync(record, 'utf8')
+          .trim()
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+      : []
+  return { path: `${bin}:${process.env.PATH}`, calls }
+}
+
+const testServer = {
+  Names: 'bench-intake-test-pg',
+  Image: 'postgres:17',
+  Status: 'Up 1 hour',
+  Ports: '127.0.0.1:55434->5432/tcp',
+}
+const testSecret = '7'.repeat(48)
+const testServerInspect = {
+  Config: {
+    Labels: { 'bench-intake.owner': 'intake-test' },
+    Env: [`POSTGRES_PASSWORD=${testSecret}`, 'PATH=/usr/bin'],
+  },
+}
+
+for (const [action, command] of [
+  ['test', 'test:pg'],
+  ['test:process', 'test:process'],
+]) {
+  test(`${action} runs against the disposable test server, never the shared one`, () => {
+    const h = harness()
+    const pnpm = fakePnpm(h.root)
+    try {
+      const result = h.invoke(
+        {
+          containers: [legacy],
+          volumes: [],
+          inspect: { 'bench-intake-test-pg': testServerInspect },
+        },
+        { action, env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
+      )
+      assert.equal(result.status, 0, result.stderr)
+
+      const ups = h.recorded().filter((call) => call[0] === 'compose' && call.includes('up'))
+      assert.equal(ups.length, 1)
+      const up = ups[0]
+      assert.deepEqual(up.slice(up.indexOf('-p')), [
+        '-p',
+        'bench-intake-test',
+        'up',
+        '-d',
+        '--no-recreate',
+        '--wait',
+        'intake-test-pg',
+      ])
+      assert(up[up.indexOf('-f') + 1].endsWith('tooling/intake-test-pg/compose.yaml'))
+      const calls = h.recorded()
+      const upAt = calls.findIndex((call) => call[0] === 'compose' && call.includes('up'))
+      const probeAt = calls.findIndex(
+        (call) => call[0] === 'exec' && call.includes('pg_isready') && call.includes('127.0.0.1'),
+      )
+      assert(probeAt > upAt, 'TCP readiness is checked after the server starts')
+      assert(
+        !existsSync(resolve(h.directory, 'inventree-db.json')),
+        'shared server state untouched',
+      )
+      assert(!existsSync(resolve(h.directory, 'intake-test-db.json')), 'no checkout state is kept')
+      assert(!JSON.stringify(h.recorded()).includes(testSecret), 'no secret in docker argv')
+      assert(!(result.stdout + result.stderr).includes(testSecret), 'no secret in output')
+
+      assert.deepEqual(pnpm.calls(), [
+        {
+          args: ['--filter', '@invimport/intake-server', command],
+          adminHost: '127.0.0.1:55434/postgres',
+          adminPassword: testSecret,
+          sandbox: 'owned-sandbox',
+          container: 'bench-intake-test-pg',
+          databaseUrl: null,
+        },
+      ])
+    } finally {
+      rmSync(h.root, { recursive: true })
+    }
+  })
+}
+
+test('a test run retries once when another checkout creates the test server first', () => {
+  const h = harness()
+  const pnpm = fakePnpm(h.root)
+  try {
+    const result = h.invoke(
+      {
+        containers: [legacy],
+        inspect: { 'bench-intake-test-pg': testServerInspect },
+        failOnce: ['compose up'],
+      },
+      { action: 'test', env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
+    )
+    assert.equal(result.status, 0, result.stderr)
+    const ups = h.recorded().filter((call) => call[0] === 'compose' && call.includes('up'))
+    assert.equal(ups.length, 2)
+    assert.equal(pnpm.calls()[0].adminPassword, testSecret)
+  } finally {
+    rmSync(h.root, { recursive: true })
+  }
+})
+
+test('the test server is refused when its port, container or secret is not owned', () => {
+  const h = harness()
+  const pnpm = fakePnpm(h.root)
+  try {
+    const env = { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path }
+    const cases: [Record<string, unknown>, RegExp, boolean][] = [
+      [{ containers: [{ ...testServer, Names: 'someone-else' }] }, /test_pg_port_not_owned/, true],
+      [
+        {
+          containers: [testServer],
+          inspect: { 'bench-intake-test-pg': { Config: { Labels: {} } } },
+        },
+        /test_pg_not_owned/,
+        true,
+      ],
+      [
+        {
+          containers: [testServer],
+          inspect: {
+            'bench-intake-test-pg': { Config: { ...testServerInspect.Config, Env: [] } },
+          },
+        },
+        /test_pg_secret_unreadable/,
+        false,
+      ],
+    ]
+    for (const [scenario, refusal, readOnly] of cases) {
+      const result = h.invoke(scenario, { action: 'test', env })
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, refusal)
+      if (readOnly) {
+        assert(h.readOnly(), 'a refusal before starting starts nothing')
+      }
+    }
+    assert.deepEqual(pnpm.calls(), [], 'no tier runs after a refusal')
+  } finally {
+    rmSync(h.root, { recursive: true })
+  }
+})
