@@ -72,6 +72,12 @@ While an actor's cutover drain fence is set, and after it has switched to `/4`, 
 - **WHEN** the operator sends a message from the session drawer
 - **THEN** the message stays queued without taking a slot. When a Match decision lets a member run, the session resumes and receives the message.
 
+#### Scenario: The last runnable lot is held during a turn
+
+- **GIVEN** a running group with unread drawer chat when Match holds its last runnable lot
+- **WHEN** the turn receives a later hold or departure notice through live steering or `read_inbox`
+- **THEN** accepting the notice acknowledges the control independently. The drawer chat stays queued until a member can run. A lost read response redelivers the notice, and a control alone leaves a parked group asleep.
+
 ### Requirement: Authoritative citations for fetched evidence
 
 A successful fetch_evidence delivery SHALL include the complete source reference accepted by proposal validation, including exact evidence/version identity and authoritative SHA-256. Preview and crop bytes MUST NOT be mistaken for the cited original version's digest. Merely receiving a notice or knowing a digest SHALL NOT establish delivery authority.

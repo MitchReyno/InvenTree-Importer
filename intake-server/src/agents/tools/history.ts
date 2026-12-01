@@ -330,6 +330,7 @@ async function historyRows(client: PoolClient, jobId: string, before?: HistoryPo
            JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=$1
             -- A release is the record behind a photo view's citation, not a step of its own.
             AND o.kind<>'photo_release'
+            AND (o.kind<>'proposal' OR public.processing_proposal_job((o.payload->>'proposal_id')::uuid)=m.job_id)
          UNION ALL
          SELECT ${INBOX_STREAM}, NULL, '${INBOX_ORDER_ATTEMPT}'::uuid, NULL, i.seq, i.kind,
                 i.payload, i.created_at, i.id, i.actor_id, i.idempotency_key

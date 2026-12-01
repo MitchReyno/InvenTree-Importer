@@ -1,4 +1,4 @@
-import { leaveGroup } from '#/processing/lot-work.ts'
+import { finishedIn, leaveGroup } from '#/processing/lot-work.ts'
 import type { PoolClient } from 'pg'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { matchGate } from '#/processing/match/gate.ts'
@@ -139,4 +139,21 @@ export async function lockGroupJobs(client: PoolClient, attemptId: string) {
      ORDER BY id FOR UPDATE`,
     [attemptId],
   )
+}
+
+/** The group ended its turn, but a held lot with no current output still waits for Match. */
+export async function retainHeldLotWaits(client: PoolClient, attemptId: string) {
+  for (const member of await memberWork(client, attemptId)) {
+    if (
+      (await memberRunnable(client, attemptId, member, { started: true })) ||
+      (await finishedIn(client, attemptId, member.lotId))
+    ) {
+      continue
+    }
+    await client.query(
+      `UPDATE public.processing_job SET state='waiting_for_user'
+       WHERE id=$1 AND current_attempt_id=$2 AND state='ready'`,
+      [member.jobId, attemptId],
+    )
+  }
 }

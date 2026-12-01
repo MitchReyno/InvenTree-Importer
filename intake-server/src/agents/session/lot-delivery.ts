@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, eq, gt } from 'drizzle-orm'
+import { and, asc, count, eq, gt, not, sql } from 'drizzle-orm'
 import type { SessionInboxItemDto } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
@@ -11,7 +11,6 @@ import {
   deliverableInboxItem,
   deliverablePayload,
   INBOX_READ_LIMIT,
-  pendingSessionInbox,
   releaseInboxItems,
 } from '#/agents/tools/inbox.ts'
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
@@ -36,17 +35,89 @@ export async function deliveryLineages(client: PoolClient, group: LotGroup, star
   return lineages
 }
 
-export async function groupPendingInbox(client: PoolClient, group: LotGroup, started = true) {
-  const lineages = await deliveryLineages(client, group, started)
+export async function groupPendingInbox(client: PoolClient, group: LotGroup, activeTurn = false) {
+  const lineages = await deliveryLineages(client, group, true)
   // The group lineage alone cannot wake a parked conversation.
-  if (lineages.length === 1) {
+  if (lineages.length === 1 && !activeTurn) {
     return 0
   }
   let pending = 0
-  for (const lineageId of lineages) {
-    pending += await pendingSessionInbox(client, lineageId)
+  for (const lane of deliveryLanes(lineages)) {
+    const conditions = await laneConditions(client, group.lineageId, lane)
+    const [row] = await executeDatabaseQuery(
+      queryDatabase(client).select({ total: count() }).from(agentSessionInbox).where(conditions),
+    )
+    pending += row.total
   }
   return pending
+}
+
+// The token and live-turn ledger use this key for group controls. All other keys are lineage UUIDs.
+const CONTROLS = 'controls'
+
+function deliveryLanes(lineages: readonly string[]) {
+  return lineages.length === 1 ? [CONTROLS] : [CONTROLS, ...lineages]
+}
+
+async function laneConditions(
+  client: PoolClient,
+  groupId: string,
+  lane: string,
+  lastGiven?: bigint,
+) {
+  const controls = lane === CONTROLS
+  const lineageId = controls ? groupId : lane
+  const inbox = agentSessionInbox
+  const controlItem = sql`(${inbox.kind}='revision' AND
+    (coalesce(${inbox.payload}->'changes','[]'::jsonb) @> '[{"kind":"match_hold"}]'::jsonb
+     OR coalesce(${inbox.payload}->'changes','[]'::jsonb) @> '[{"kind":"lot_left"}]'::jsonb))`
+  const after = controls
+    ? sql`coalesce((SELECT acked_seq FROM public.processing_group_control_cursor WHERE lineage_id=${groupId}),0)`
+    : sql`${(await ackedSeq(client, lineageId)).toString()}::bigint`
+  return and(
+    eq(inbox.sessionLineageId, lineageId),
+    gt(inbox.seq, after),
+    lastGiven !== undefined ? gt(inbox.seq, lastGiven) : undefined,
+    controls ? controlItem : lane === groupId ? not(controlItem) : undefined,
+    deliverableInboxItem(),
+  )
+}
+
+async function nextItems(
+  client: PoolClient,
+  groupId: string,
+  lane: string,
+  limit: number,
+  lastGiven?: bigint,
+) {
+  const conditions = await laneConditions(client, groupId, lane, lastGiven)
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select()
+      .from(agentSessionInbox)
+      .where(conditions)
+      .orderBy(asc(agentSessionInbox.seq))
+      .limit(limit),
+  )
+}
+
+export async function acknowledgeGroupLane(
+  client: PoolClient,
+  groupId: string,
+  lane: string,
+  upTo: bigint,
+  holdsLot: boolean,
+) {
+  if (lane === CONTROLS) {
+    const result = await client.query(
+      `INSERT INTO public.processing_group_control_cursor(lineage_id,acked_seq) VALUES($1,$2)
+       ON CONFLICT(lineage_id) DO UPDATE SET acked_seq=excluded.acked_seq
+       WHERE processing_group_control_cursor.acked_seq < excluded.acked_seq`,
+      [groupId, upTo.toString()],
+    )
+    return Boolean(result.rowCount)
+  }
+  return (lane === groupId || holdsLot) && acknowledgeSessionInbox(client, lane, upTo)
 }
 
 export class GroupDeliveries {
@@ -105,27 +176,17 @@ export async function nextGroupDelivery(pool: Pool, group: LotGroup, deliveries:
        WHERE l.id=$1 FOR SHARE OF b`,
       [group.lineageId],
     )
-    for (const lineageId of await deliveryLineages(client, group, true)) {
-      const cursor = await client.query<{ acked_seq: string }>(
-        'SELECT acked_seq FROM public.agent_session_cursor WHERE session_lineage_id=$1',
-        [lineageId],
-      )
-      const after = deliveries.lastGiven(lineageId) ?? BigInt(cursor.rows[0]?.acked_seq ?? '0')
-      const rows = await client.query<{ id: string; seq: string; kind: string; payload: unknown }>(
-        `SELECT i.id, i.seq::text AS seq, i.kind, i.payload FROM public.agent_session_inbox i
-         WHERE i.session_lineage_id=$1 AND i.seq > $2::bigint
-           AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=i.id)
-         ORDER BY i.seq LIMIT 1`,
-        [lineageId, after.toString()],
-      )
-      const row = rows.rows[0]
+    const lineages = await deliveryLineages(client, group, true)
+    for (const lane of deliveryLanes(lineages)) {
+      const [row] = await nextItems(client, group.lineageId, lane, 1, deliveries.lastGiven(lane))
       if (!row) {
         continue
       }
       await releaseInboxItems(client, [row.id])
       const payload = await deliverablePayload(client, row.kind, row.payload)
-      const lot = lineageId === group.lineageId ? '' : `, lot ${await lotOfJob(client, lineageId)}`
-      const number = deliveries.give(lineageId, BigInt(row.seq))
+      const lot =
+        lane === CONTROLS || lane === group.lineageId ? '' : `, lot ${await lotOfJob(client, lane)}`
+      const number = deliveries.give(lane, row.seq)
       return {
         text: `Inbox item ${row.id} (sequence ${row.seq}${lot}, ${row.kind}): ${JSON.stringify(payload)}`,
         seq: number,
@@ -218,30 +279,27 @@ export async function readGroupInbox(
   if (readToken !== undefined) {
     const token = decodeReadToken(readToken, group.attemptId, key)
     for (const [lineageId, seq] of Object.entries(token.given)) {
-      if (lineageId === group.lineageId || lots.has(lineageId)) {
-        advanced = (await acknowledgeSessionInbox(client, lineageId, BigInt(seq))) || advanced
-      }
+      advanced =
+        (await acknowledgeGroupLane(
+          client,
+          group.lineageId,
+          lineageId,
+          BigInt(seq),
+          lots.has(lineageId),
+        )) || advanced
     }
   }
   const items: SessionInboxItemDto[] = []
   const given: Record<string, string> = {}
-  for (const lineageId of lineages) {
+  for (const lineageId of deliveryLanes(lineages)) {
     if (items.length >= INBOX_READ_LIMIT) {
       break
     }
-    const rows = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select()
-        .from(agentSessionInbox)
-        .where(
-          and(
-            eq(agentSessionInbox.sessionLineageId, lineageId),
-            gt(agentSessionInbox.seq, await ackedSeq(client, lineageId)),
-            deliverableInboxItem(),
-          ),
-        )
-        .orderBy(asc(agentSessionInbox.seq))
-        .limit(INBOX_READ_LIMIT - items.length),
+    const rows = await nextItems(
+      client,
+      group.lineageId,
+      lineageId,
+      INBOX_READ_LIMIT - items.length,
     )
     await releaseInboxItems(
       client,

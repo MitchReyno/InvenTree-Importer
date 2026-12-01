@@ -7,7 +7,6 @@ import { processingAttempts, processingInputs, processingJobs } from '#/processi
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
 import { lotGroupOf } from '#/processing/lot-groups.ts'
-import { decodeMediaInputs } from '#/media/inputs.ts'
 
 export const capabilityDigest = (token: string) => createHash('sha256').update(token).digest()
 
@@ -147,16 +146,4 @@ export function principalForLot(
     manifest: lot.manifest,
     lotScoped: true as const,
   }
-}
-
-/** The group lot whose sealed media scope holds an evidence version, for evidence tools. */
-export function lotForVersion(principal: SessionPrincipal, versionIds: readonly string[]) {
-  return principal.lots?.find((lot) => {
-    const media = decodeMediaInputs(
-      Buffer.from(lot.manifest.media.manifest, 'utf8'),
-      Buffer.from(lot.manifest.media.sha256, 'hex'),
-    )
-    const scope = new Set(media.versions.map((version) => version.versionId))
-    return versionIds.every((versionId) => scope.has(versionId))
-  })?.lotId
 }

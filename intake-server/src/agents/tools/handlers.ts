@@ -79,7 +79,6 @@ import type { BlobStore } from '#/media/blob-store.ts'
 import { sha256 } from '#/db/authority.ts'
 import {
   capabilityDigest,
-  lotForVersion,
   principalForLot,
   resolveSessionCapability,
   type SessionPrincipal,
@@ -329,7 +328,7 @@ async function fetchEvidenceImage(
   const authorized = await withSession(
     context,
     token,
-    { capture: false, lot: (principal) => lotForEvidence(principal, args) },
+    { capture: false, lot: (principal, client) => lotForEvidence(client, principal, args) },
     async (client, principal) => {
       const request = validated<{
         evidence_id: string
@@ -492,7 +491,12 @@ async function fetchEvidenceImage(
   // commit keeps it: the view may exist for the withheld image.
   let finished: FinalFetchOutcome
   try {
-    finished = await finishEvidenceFetch(context, token, { batchId, versionId }, view)
+    finished = await finishEvidenceFetch(
+      context,
+      token,
+      { batchId, versionId, jobId: plan.jobId },
+      view,
+    )
   } catch (error) {
     if (image) {
       releaseImageBudget(context, run, image.bytes.length)
@@ -632,7 +636,7 @@ type FinalFetchOutcome =
 async function finishEvidenceFetch(
   context: SessionToolContext,
   token: string,
-  target: { batchId: string; versionId: string },
+  target: { batchId: string; versionId: string; jobId: string },
   view: SessionPhotoViewDto | null,
 ): Promise<FinalFetchOutcome> {
   // Set once the transaction's work has returned: a throw after it came from COMMIT, whose
@@ -647,10 +651,19 @@ async function finishEvidenceFetch(
         refuse('capability_refused', 'This session capability is not valid.')
       // A lot group's image is sent only while the lot it was fetched for is still held.
       const found =
-        principalForLot(resolved, lotForVersion(resolved, [target.versionId])) ??
-        refuse('capability_refused', 'This session no longer serves that lot.')
+        principalForLot(
+          resolved,
+          resolved.lots?.find((lot) => lot.jobId === target.jobId)?.lotId,
+        ) ?? refuse('capability_refused', 'This session no longer serves that lot.')
       const streamId = await shareBatchStream(client, found.batchId)
       await requireRunningSession(client, token, found)
+      if (
+        !(await deliverableVersions(client, found)).some(
+          (item) => item.version_id === target.versionId,
+        )
+      ) {
+        refuse('source_not_delivered', 'That evidence is outside this lot’s scope.')
+      }
       await refuseRemovedVersions(client, target.batchId, [target.versionId])
       if (view) {
         const seq = await appendSessionOutbox(client, found.attemptId, {
@@ -738,7 +751,8 @@ function askedLot(args: unknown) {
  * arguments name; with several, the first in the group. A call naming versions of no one lot
  * is refused, since a lot's tools read only its own scope.
  */
-function lotForEvidence(principal: SessionPrincipal, args: unknown) {
+async function lotForEvidence(client: PoolClient, principal: SessionPrincipal, args: unknown) {
+  const evidence = new Set<string>()
   const versions = new Set<string>()
 
   const visit = (value: unknown) => {
@@ -748,7 +762,12 @@ function lotForEvidence(principal: SessionPrincipal, args: unknown) {
     }
     if (value && typeof value === 'object') {
       for (const [key, inner] of Object.entries(value)) {
-        if ((key === 'version_id' || key === 'source_version_id') && typeof inner === 'string') {
+        if (key === 'evidence_id' && typeof inner === 'string') {
+          evidence.add(inner)
+        } else if (
+          (key === 'version_id' || key === 'source_version_id') &&
+          typeof inner === 'string'
+        ) {
           versions.add(inner)
         } else {
           visit(inner)
@@ -758,7 +777,16 @@ function lotForEvidence(principal: SessionPrincipal, args: unknown) {
   }
 
   visit(args)
-  return lotForVersion(principal, [...versions])
+  for (const lot of principal.lots ?? []) {
+    const scope = await deliverableVersions(client, principalForLot(principal, lot.lotId)!)
+    if (
+      [...versions].every((id) => scope.some((item) => item.version_id === id)) &&
+      [...evidence].every((id) => scope.some((item) => item.evidence_id === id))
+    ) {
+      return lot.lotId
+    }
+  }
+  return undefined
 }
 
 /**
@@ -775,7 +803,10 @@ async function withSession(
     leadWriter?: boolean
     batchShare?: boolean
     /** The lot a call is about, for a lot group's session, which then acts as that lot. */
-    lot?: (principal: SessionPrincipal) => string | null | undefined
+    lot?: (
+      principal: SessionPrincipal,
+      client: PoolClient,
+    ) => string | null | undefined | Promise<string | undefined>
   },
   work: (
     client: PoolClient,
@@ -798,7 +829,7 @@ async function withSession(
         refuse('capability_refused', 'This session capability is not valid.')
       // A lot group's session acts as the lot a call names; one it doesn't serve is refused.
       const found =
-        (options.lot ? principalForLot(resolved, options.lot(resolved)) : resolved) ??
+        (options.lot ? principalForLot(resolved, await options.lot(resolved, client)) : resolved) ??
         refuse(
           'validation_failed',
           'That lot isn’t one this session serves now; work only on the lots in your brief.',
@@ -856,7 +887,7 @@ async function requireRunningSession(client: PoolClient, token: string, found: S
 /** Pending items for a session: its lineage's, or for a lot group every lot it can work on. */
 async function principalPending(client: PoolClient, principal: SessionPrincipal) {
   return principal.group
-    ? groupPendingInbox(client, principal.group)
+    ? groupPendingInbox(client, principal.group, true)
     : pendingSessionInbox(client, principal.lineageId!)
 }
 
@@ -2455,6 +2486,7 @@ async function finishImageTool(
   context: SessionToolContext,
   token: string,
   versionIds: readonly string[],
+  lotId: string | null,
 ): Promise<{ kind: 'sent'; pending: number } | { kind: 'refused'; output: SessionToolOutput }> {
   try {
     const pending = await transaction(context.pool, async (client) => {
@@ -2463,10 +2495,14 @@ async function finishImageTool(
         refuse('capability_refused', 'This session capability is not valid.')
       // A lot group's image is sent only while the lot it was made for is still held.
       const found =
-        principalForLot(resolved, lotForVersion(resolved, versionIds)) ??
+        principalForLot(resolved, lotId) ??
         refuse('capability_refused', 'This session no longer serves that lot.')
       await shareBatchStream(client, found.batchId)
       await requireRunningSession(client, token, found)
+      const scope = await deliverableVersions(client, found)
+      if (!versionIds.every((id) => scope.some((item) => item.version_id === id))) {
+        refuse('source_not_delivered', 'That evidence is outside this lot’s scope.')
+      }
       await refuseRemovedVersions(client, found.batchId, versionIds)
       return principalPending(client, found)
     })
@@ -2498,16 +2534,18 @@ async function runImageTool(
 ): Promise<SessionToolOutput> {
   const operations = context.imageOperations
   const store = context.store
+  let lotId: string | null = null
   let checked: ImageToolPlan | undefined
   const authorized = await withSession(
     context,
     token,
-    { capture: false, lot: (principal) => lotForEvidence(principal, args) },
+    { capture: false, lot: (principal, client) => lotForEvidence(client, principal, args) },
     async (client, principal) => {
       if (!operations || !store) {
         refuse('tool_unavailable', 'The image tools are not available on this worker.')
       }
       const deliverable = await deliverableVersions(client, principal)
+      lotId = principal.subjectId
       checked = await plan(client, principal, deliverable, operations!)
       return ok(client, principal)
     },
@@ -2546,7 +2584,7 @@ async function runImageTool(
   // The slot is held until the image is encoded and authorized, or the call fails.
   running.count += 1
   try {
-    return await renderAndDeliver(context, token, run, checked, store!, refused)
+    return await renderAndDeliver(context, token, run, checked, store!, refused, lotId)
   } finally {
     running.count -= 1
   }
@@ -2570,6 +2608,7 @@ async function renderAndDeliver(
   checked: ImageToolPlan,
   store: BlobStore,
   refused: (error: SessionToolErrorDto, message: string) => SessionToolOutput,
+  lotId: string | null,
 ): Promise<SessionToolOutput> {
   let outcome: ImageOperationOutcome
   try {
@@ -2592,7 +2631,7 @@ async function renderAndDeliver(
   }
   // The session may have ended, or the operator removed a photo, while the image was made.
   const versionIds = checked.pages.map((page) => page.versionId)
-  const still = await finishImageTool(context, token, versionIds)
+  const still = await finishImageTool(context, token, versionIds, lotId)
   if (still.kind === 'refused') {
     releaseImageBudget(context, run, image.bytes.length)
     return still.output
@@ -3070,15 +3109,16 @@ export function sessionTools(context: SessionToolContext) {
         if (!known.some(Boolean)) {
           refuse('inbox_item_unknown', 'That inbox item does not belong to this session.')
         }
-        // One reply per inbox item: a redelivered item adopts the reply already published.
+        // A moved lot may redeliver the same item to a different group. Serialize its reply.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          `inbox_reply:${reply.inbox_item_id}`,
+        ])
         const earlier = await executeDatabaseQuery(
           queryDatabase(client)
             .select({ seq: agentSessionOutbox.seq })
             .from(agentSessionOutbox)
-            .innerJoin(agentSessions, eq(agentSessions.attemptId, agentSessionOutbox.sessionId))
             .where(
               and(
-                eq(agentSessions.sessionLineageId, principal.lineageId!),
                 eq(agentSessionOutbox.kind, 'reply'),
                 sql`${agentSessionOutbox.payload}->>'inbox_item_id' = ${reply.inbox_item_id}`,
               ),

@@ -39,7 +39,7 @@ export async function supersedeJobAttempts(
   const whole: string[] = []
   for (const { attempt_id: attemptId, live } of held.rows) {
     const group = await lotGroupOf(client, attemptId)
-    const peers = group ? await endGroupMembership(client, group, jobId, why) : false
+    const peers = group ? (await endGroupMembership(client, group, jobId, why)).peers : false
     if (peers || !live) {
       continue
     }

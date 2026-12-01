@@ -20,6 +20,7 @@ import {
   batchInputVersion,
   configuredInputVersion,
   type SessionInputVersion,
+  stagePacks,
 } from './stage-policy.ts'
 import { decodeSessionInput } from './session-input.ts'
 import { pinnedIdentityCurrent, successorsCurrent } from './stable-identity.ts'
@@ -79,19 +80,22 @@ interface CurrentJob {
   subject_id: string | null
   stage: JobStage
   session_state: SessionStateDto | null
-  attempt_id: string
-  manifest_bytes: Buffer
-  manifest_digest: Buffer
+  attempt_id: string | null
+  job_state: string
+  group_active: boolean
+  manifest_bytes: Buffer | null
+  manifest_digest: Buffer | null
 }
 
 async function currentJobs(client: PoolClient, jobIds: readonly string[]) {
   const rows = await client.query<CurrentJob>(
-    `SELECT j.id, j.batch_id, j.subject_id, j.stage, s.session_state, a.id AS attempt_id,
+    `SELECT j.id, j.batch_id, j.subject_id, j.stage, s.session_state, j.state AS job_state, j.current_attempt_id AS attempt_id,
+            (w.group_lineage_id IS NOT NULL AND w.membership_state='active') AS group_active,
             i.manifest_bytes, i.manifest_digest
        FROM public.processing_job j
-       JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-       JOIN public.processing_input i ON i.id=a.input_id
-       LEFT JOIN public.agent_session s ON s.attempt_id=a.id
+       JOIN public.processing_lot_work w ON w.job_id=j.id
+       LEFT JOIN public.processing_input i ON i.id=w.input_id
+       LEFT JOIN public.agent_session s ON s.attempt_id=w.attempt_id
       WHERE j.id=ANY($1::uuid[])`,
     [jobIds],
   )
@@ -179,7 +183,10 @@ export async function startFreshEligibility(
   const jobs = await currentJobs(client, jobIds)
   // Only a stopped session can start again; nothing more is read for the rest.
   const replaceable = jobs.filter(
-    (job) => job.session_state !== null && REPLACEABLE_STATES.has(job.session_state),
+    (job) =>
+      job.group_active ||
+      (job.attempt_id === null && job.job_state === 'failed') ||
+      (job.session_state !== null && REPLACEABLE_STATES.has(job.session_state)),
   )
   for (const jobId of jobIds) {
     eligibility.set(jobId, refused('session_not_replaceable'))
@@ -220,6 +227,32 @@ export async function startFreshEligibility(
   return eligibility
 }
 
+/** A lot with no sealed input can restart only into a group the current configuration can claim. */
+export async function preclaimRestartRefusal(
+  client: PoolClient,
+  config: ProcessingConfig,
+  lotId: string,
+  stage: MatchStage,
+  version: SessionInputVersion,
+): Promise<StartFreshRefusal | undefined> {
+  if (
+    version !== 'bench-intake-input/7' ||
+    configuredInputVersion(config) !== version ||
+    !config.profileId ||
+    !stagePacks[config.profileId as SessionProfileId]
+  ) {
+    return 'unsupported_processing_profile'
+  }
+  const gate = await matchGate(client, lotId, stage)
+  if (!gate.allowed || !gate.outcome || !gate.binding) {
+    return 'match_waiting'
+  }
+  const { pins } = await restartIdentity(client, lotId, [])
+  if (!(await pinnedIdentityCurrent(client, pins))) {
+    return 'identity_waiting'
+  }
+}
+
 async function jobEligibility(
   client: PoolClient,
   config: ProcessingConfig,
@@ -243,7 +276,7 @@ async function jobEligibility(
   if (media.kind === 'blocked') {
     return refused(media.code)
   }
-  if (held.has(job.id)) {
+  if (!job.group_active && held.has(job.id)) {
     return refused('session_reap_pending')
   }
   if (
@@ -252,13 +285,37 @@ async function jobEligibility(
   ) {
     return refused('inventory_waiting')
   }
+  if (job.attempt_id === null || !job.manifest_bytes || !job.manifest_digest) {
+    if (
+      job.attempt_id !== null ||
+      job.job_state !== 'failed' ||
+      !job.subject_id ||
+      (job.stage !== 'research' && job.stage !== 'images')
+    ) {
+      return refused('session_not_replaceable')
+    }
+    const reason = await preclaimRestartRefusal(
+      client,
+      config,
+      job.subject_id,
+      job.stage,
+      inputVersion,
+    )
+    return reason ? refused(reason) : { allowed: true }
+  }
+  const input = { manifest_bytes: job.manifest_bytes, manifest_digest: job.manifest_digest }
   // The lot's identity now, with the amendments merged since, as replacement seals it.
-  const pinned = (await restartIdentity(client, job.subject_id, pinnedProposals(job))).pins
+  const pinned = (await restartIdentity(client, job.subject_id, pinnedProposals(input))).pins
   if (!(await pinnedIdentityCurrent(client, pinned))) {
     return refused('identity_waiting')
   }
   // The mode the attempt works in now: one a `match` item gave it replaces the sealed one.
-  const match = await effectiveMatch(client, job.attempt_id, sealedMatch(job))
+  const match = await effectiveMatch(
+    client,
+    job.attempt_id,
+    sealedMatch(input),
+    job.subject_id ?? undefined,
+  )
   const lotStage = job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
   // Work sealed without a Match outcome goes through Match before a `/7` restart.
   if (

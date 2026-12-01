@@ -156,6 +156,8 @@ The image tools run the media decoder's operations on a page preview of a photo 
 
 ## Lot groups (`bench-intake-input/7`)
 
+During an active turn a group may acknowledge a hold or departure notice while earlier drawer chat stays unread. Both delivery paths record controls through `processing_group_control_cursor`. A parked group still needs a runnable member to wake.
+
 A `/7` Research or Images session serves a lot group. Its session runs on the group's lineage; each lot's inbox items stay on the lot's own job lineage, so the per-job cursor is the per-lot cursor and a released lot's pending items move with it (Mitch's decision, 2026-11-30). The group's lineage carries only group items: `lot_left`, `match_hold` and chat sent to the session. Batch instructions reach the conversation once per lot.
 
 - **Capability** (`tools/capability.ts`). A group's principal lists its active lots with their sealed inputs; a lot-scoped call (`read_lot`, `propose`, `ask`, `propose_images`, and evidence and image tools by the versions they name) acts as that lot (`principalForLot`), so every per-lot check reads the lot's own input, and a lot the group doesn't hold now is refused.

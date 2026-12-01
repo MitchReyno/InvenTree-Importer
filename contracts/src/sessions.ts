@@ -1112,7 +1112,8 @@ export const BatchActivity = object({
 export const SessionReplacement = object({
   expected_capture_revision: Revision,
   expected_revision: Revision,
-  attempt_id: Id,
+  /** A failed queue entry may never have acquired an attempt. */
+  attempt_id: Type.Union([Id, Type.Null()]),
 })
 export type SessionReplacementDto = Static<typeof SessionReplacement>
 

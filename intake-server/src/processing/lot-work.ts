@@ -157,10 +157,14 @@ export async function leaveGroup(
   jobState: 'superseded' | 'cancelled' | 'failed' | 'ready' = 'superseded',
   { tell = true }: { tell?: boolean } = {},
 ) {
-  const peers = await endGroupMembership(client, group, jobId, why, { tell })
+  const { peers, ended } = await endGroupMembership(client, group, jobId, why, { tell })
+  if (!ended) {
+    return peers
+  }
   await client.query(
     `UPDATE public.processing_job SET state=$3, revision=revision+1
-     WHERE id=$1 AND current_attempt_id=$2 AND state NOT IN ('superseded','cancelled','failed','ready')`,
+     WHERE id=$1 AND current_attempt_id=$2 AND (state NOT IN ('superseded','cancelled','failed','ready')
+       OR (state='failed' AND $3='ready'))`,
     [jobId, group.attemptId, jobState],
   )
   return peers
@@ -227,7 +231,7 @@ export async function settleFailedGroup(
 }
 
 /** Whether the attempt published the lot's stage output under its Match outcome now. */
-async function finishedIn(client: PoolClient, attemptId: string, lotId: string) {
+export async function finishedIn(client: PoolClient, attemptId: string, lotId: string) {
   const finished = await client.query(
     `SELECT 1 FROM public.processing_proposal p
      WHERE p.attempt_id=$1

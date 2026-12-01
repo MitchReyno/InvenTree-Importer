@@ -201,3 +201,7 @@ The complexity is high. The change touches every session's input and output, add
   - caching and how long a decision stays valid;
   - an auto-accept setting;
   - filling a missing manufacturer or supplier Part on an existing Part, which needs related-record effects; this change shows those gaps and doesn't fill them.
+
+### Group notice acknowledgement during a Match hold
+
+Mitch selected independent acknowledgement on 2026-12-01. The live steering ledger and the signed inbox read token track progress for group controls separately from session drawer chat. An active turn can acknowledge a later hold or departure while earlier chat remains queued. When a member becomes runnable, the session receives that chat.

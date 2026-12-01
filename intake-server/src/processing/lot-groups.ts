@@ -154,7 +154,7 @@ export async function endGroupMembership(
   if (lotId && peers > 0 && tell) {
     await tellGroup(client, group, lotId, why === 'failed' ? 'cancelled' : why)
   }
-  return peers > 0
+  return { peers: peers > 0, ended: Boolean(lotId) }
 }
 
 /**

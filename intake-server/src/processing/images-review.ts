@@ -63,12 +63,13 @@ async function imagesProposalRows(client: PoolClient, batchId: string) {
     `SELECT p.id, j.id AS job_id, p.value_bytes, p.value_digest, o.created_at
        FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id
-       JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
+       JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=public.processing_proposal_job(p.id)
+       JOIN public.processing_job j ON j.id=m.job_id
        JOIN public.agent_session_outbox o
          ON o.session_id=p.attempt_id AND o.kind='proposal' AND o.payload->>'proposal_id'=p.id::text
       WHERE j.batch_id=$1 AND j.stage='images'
         AND EXISTS (SELECT 1 FROM public.processing_proposal_image i WHERE i.proposal_id=p.id)
-      ORDER BY j.id, a.number DESC, o.seq DESC`,
+      ORDER BY j.id, m.joined_at DESC, a.number DESC, a.id DESC, o.seq DESC`,
     [batchId],
   )
   return rows.rows

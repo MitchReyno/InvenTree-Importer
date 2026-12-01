@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { and, eq, notExists } from 'drizzle-orm'
+import { and, eq, notExists, sql } from 'drizzle-orm'
 import type {
   CaptureSnapshotDto,
   RetainedSessionProposalDto,
@@ -315,10 +315,9 @@ async function releaseSuccessor(
     queryDatabase(client)
       .select({ id: processingProposals.id })
       .from(processingProposals)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, processingProposals.attemptId))
       .where(
         and(
-          eq(processingAttempts.jobId, jobId),
+          sql`public.processing_proposal_job(${processingProposals.id}) = ${jobId}::uuid`,
           notExists(
             queryDatabase(client)
               .select({ id: processingProposalStale.proposalId })

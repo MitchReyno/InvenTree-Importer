@@ -486,3 +486,5 @@ Merged in #274. Task 5 (PR-E1) adds recipe `/2` and the decoder operations behin
 ### Task 5 (PR-E1)
 
 - Recipe `/2` is in the decoder's input header only. The retained `MediaRecipe` DTO, its OpenAPI schema and the intake server's parsing of the new output headers (`media/decoder-output.ts`) come with their first consumer in task 10 (PR-E2) or task 6 (PR-F).
+
+On 2026-12-01 Mitch confirmed that an active lot group receives hold and departure notices while Match holds every lot. Drawer chat remains unread until a member becomes runnable, even when it predates an acknowledged notice. A parked group stays asleep. Control delivery and drawer chat have independent acknowledgement positions. Start fresh on a failed preclaim entry sends its exact job revision and a null attempt ID, and requeues the lot for sealing at claim.

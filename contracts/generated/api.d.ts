@@ -32166,7 +32166,7 @@ export interface components {
             expected_capture_revision: string;
             /** Format: int64 */
             expected_revision: string;
-            attempt_id: string;
+            attempt_id: string | null;
         };
         SessionLatestStatus: {
             text: string;

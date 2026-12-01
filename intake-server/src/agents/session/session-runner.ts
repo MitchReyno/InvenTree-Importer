@@ -8,6 +8,7 @@ import { supersedeJobAttempts } from '#/processing/jobs.ts'
 import { lotGroupOf, lotGroupOfLineage, sessionLineageFor } from '#/processing/lot-groups.ts'
 import {
   claimGroupLots,
+  retainHeldLotWaits,
   groupLive,
   groupOpenQuestions,
   lockGroupJobs,
@@ -15,6 +16,7 @@ import {
   type MemberWork,
 } from './group-turn.ts'
 import {
+  acknowledgeGroupLane,
   deliveryLineages,
   GroupDeliveries,
   groupPendingInbox,
@@ -316,6 +318,9 @@ async function setSessionState(
   }
   if (!cancelled) {
     await transitionAttempt(client, job, attempt, attemptStateFor[state])
+    if (group && state === 'finished') {
+      await retainHeldLotWaits(client, attemptId)
+    }
   }
   return state
 }
@@ -1174,7 +1179,7 @@ export async function runSessionTurn(
         lots,
         openingLots,
         pending: group
-          ? await groupPendingInbox(client, group)
+          ? await groupPendingInbox(client, group, true)
           : await pendingSessionInbox(client, row.jobId),
       }
     })
@@ -1516,9 +1521,13 @@ export async function runSessionTurn(
             ...(await memberWork(client, attemptId)).map((member) => member.jobId),
           ])
           for (const [lineageId, upTo] of groupDelivery.acknowledged()) {
-            if (held.has(lineageId)) {
-              await acknowledgeSessionInbox(client, lineageId, upTo)
-            }
+            await acknowledgeGroupLane(
+              client,
+              current.group.lineageId,
+              lineageId,
+              upTo,
+              held.has(lineageId),
+            )
           }
         } else if (accepted > 0n) {
           await acknowledgeSessionInbox(client, current.jobId, accepted)

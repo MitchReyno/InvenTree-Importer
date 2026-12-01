@@ -18,7 +18,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
     processing_proposal_image,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
     processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
-    agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart TO ${role};
+    agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
     -- A group's inbox appends lock its lineage row, which FOR UPDATE needs an UPDATE privilege
     -- for; the row itself is immutable. A lot's part in a group ends without its attempt ending.
     GRANT UPDATE(created_at) ON agent_session_lineage TO ${role};
@@ -59,6 +59,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
       -- Without actor_id the runner can write system notices only, never operator chat or answers.
       GRANT INSERT(id,session_lineage_id,seq,kind,payload,idempotency_key) ON agent_session_inbox TO ${role};
       GRANT INSERT, UPDATE(acked_seq,acked_at) ON agent_session_cursor TO ${role};
+      GRANT INSERT, UPDATE(acked_seq) ON processing_group_control_cursor TO ${role};
       -- Group instructions given to a session, and the state each wake left.
       GRANT INSERT ON agent_session_inbox_release TO ${role};
       GRANT INSERT, UPDATE(from_state), DELETE ON agent_session_resume TO ${role};
@@ -134,7 +135,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       agent_session_inbox_release,processing_question_basis,processing_identity_basis,processing_proposal_image,
       processing_match,processing_match_search,processing_match_outcome,processing_match_question,
       processing_identity_work,processing_identity_work_settlement,processing_attempt_mode,
-      processing_proposal_match,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart TO ${role};
+      processing_proposal_match,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
     -- The lot-group claim seals a group, its lineage and memberships; a lot leaves a group by its
     -- membership, and a requeued lot waits unclaimed again.
     GRANT INSERT ON agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};
