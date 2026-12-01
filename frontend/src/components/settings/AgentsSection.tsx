@@ -26,6 +26,7 @@ import { ProvidersAndSteps } from './agents/ProvidersAndSteps'
 import { SessionsForm } from './agents/SessionsForm'
 import { TagSuggestionsForm } from './agents/TagSuggestionsForm'
 import { useDirtyForms } from './agents/useDirtyForms'
+import { useRegionVisible } from './agents/useRegionVisible'
 import { createSaveQueue } from './agents/save-queue'
 import type { SettingsPage } from './agents/useSettingsSave'
 import { sessionListKey } from '#/agents/session-list'
@@ -88,25 +89,12 @@ export function AgentsSection({
     gcTime: Infinity,
   })
   const queryClient = useQueryClient()
-  // Says whether this profile's sessions have web access; until it answers, the form stays usable.
-  const readiness = useReadiness(true)
   const settingsKey = serverQueryKey(scope, 'agent-settings')
   const settingsFresh = useFreshRead({
     queryKey: settingsKey,
     queryFn: () => client.settings(),
   })
   const settings = settingsFresh.query
-  // The session list's totals count every session, whatever page or filter the list shows.
-  const sessionsFresh = useFreshRead({
-    queryKey: sessionListKey(scope, ALL_SESSIONS),
-    queryFn: () => client.sessions(ALL_SESSIONS),
-    refetchInterval: poll === false ? 10000 : poll,
-  })
-  const sessions = sessionsFresh.query
-  // Pause all sends no revision, so it waits for a list read started after the last live hint.
-  const pauseReason = sessionsFresh.settledAfterHint
-    ? undefined
-    : (sessionsFresh.reason ?? 'Updating…')
   // Forms open only once a read has succeeded this visit, never on cached settings after a
   // failed one; a later failed refresh keeps them, and their drafts, open.
   const [readThisVisit, setReadThisVisit] = useState(false)
@@ -117,6 +105,23 @@ export function AgentsSection({
   const ready = Boolean(loaded)
   // Until then, settings cached from an earlier visit show read-only.
   const cached = loaded ? undefined : settings.data
+  const shown = loaded || cached
+  const sessionsVisible = useRegionVisible('sessions', subsection, Boolean(shown))
+  const researchVisible = useRegionVisible('research', subsection, Boolean(shown))
+  // Says whether this profile's sessions have web access; fetched only while Web research is visible.
+  const readiness = useReadiness(researchVisible)
+  // The session list's totals count every session, polled only while Sessions is visible.
+  const sessionsFresh = useFreshRead({
+    queryKey: sessionListKey(scope, ALL_SESSIONS),
+    queryFn: () => client.sessions(ALL_SESSIONS),
+    enabled: sessionsVisible,
+    refetchInterval: sessionsVisible ? (poll === false ? 10000 : poll) : false,
+  })
+  const sessions = sessionsFresh.query
+  // Pause all sends no revision, so it waits for a list read started after the last live hint.
+  const pauseReason = sessionsFresh.settledAfterHint
+    ? undefined
+    : (sessionsFresh.reason ?? 'Updating…')
   useReportRefreshing(settings.data !== undefined && settings.isFetching)
   const focused = useRef<AgentSubsectionId | undefined>(undefined)
   // Every subsection saves through one queue, which owns their debounces.
@@ -231,7 +236,6 @@ export function AgentsSection({
     </div>
   )
   const waiting = settings.isError ? null : <SettingsSkeleton />
-  const shown = loaded || cached
   const page: SettingsPage | undefined = shown
     ? {
         client,

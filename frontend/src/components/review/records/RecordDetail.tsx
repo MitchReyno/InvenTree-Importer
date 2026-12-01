@@ -5,6 +5,7 @@ import type {
   CaptureSnapshotDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
+import type { ExistingValuesState } from '#/records/useBatchRecords'
 import {
   Banner,
   Button,
@@ -74,7 +75,7 @@ type Props = {
   /** Present with agent sessions: sends a message to the step's session working on this record. */
   ask?: (step: string) => ((text: string, key: string) => Promise<void>) | undefined
   /** The target's current values, for a record it already holds. */
-  existing?: UseQueryResult<RecordExistingValuesDto>
+  existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
 }
 
 const EXISTING_COLUMNS: DataColumn[] = [
@@ -89,18 +90,20 @@ function ExistingValues({
   query,
 }: {
   record: BatchRecordDto
-  query: UseQueryResult<RecordExistingValuesDto>
+  query: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
 }) {
   const entry = query.data?.records.find((item) => item.key === record.key)
+  const keyFailed = 'failedKeys' in query && query.failedKeys.has(record.key)
+  const keyPending = 'pendingKeys' in query && query.pendingKeys.has(record.key)
   useReportRefreshing(query.data !== undefined && query.isFetching)
-  if (query.isPending) {
+  if (!entry && (query.isPending || keyPending) && !query.isError && !keyFailed) {
     return (
       <ReadState phase="empty" skeleton={<Skeleton width="100%" height={space[12]} />}>
         {null}
       </ReadState>
     )
   }
-  if (query.isError || entry?.status === 'unavailable') {
+  if ((!entry && (query.isError || keyFailed)) || entry?.status === 'unavailable') {
     return (
       <div role="alert">
         <Banner

@@ -21,10 +21,12 @@ type Props = {
   value: PickerValue | null
   candidates: readonly CatalogueRecordDto[]
   coverage: CatalogueCoverageDto | null
-  status: 'loading' | 'ready' | 'unavailable'
+  status: 'idle' | 'loading' | 'ready' | 'unavailable'
   search: PickerSearch
   onChange: (record: CatalogueRecordDto) => void
   onCreate?: (name: string) => void
+  onMenuOpen?: () => void
+  onMenuClose?: () => void
   createLabel?: string
   disabled?: boolean
   disabledReason?: string
@@ -69,12 +71,15 @@ export function SearchableReferencePicker({
   search,
   onChange,
   onCreate,
+  onMenuOpen,
+  onMenuClose,
   createLabel = 'New',
   disabled = false,
   disabledReason,
 }: Props) {
   const [input, setInput] = useState('')
   const [remote, setRemote] = useState<{
+    search: PickerSearch
     query: string
     results: readonly CatalogueRecordDto[]
     exact: CatalogueRecordDto | null
@@ -96,13 +101,13 @@ export function SearchableReferencePicker({
       search(query, controller.signal).then(
         (result) => {
           if (generation.current === mine) {
-            setRemote({ query, ...result, failed: false })
+            setRemote({ search, query, ...result, failed: false })
             setSearching(false)
           }
         },
         () => {
           if (generation.current === mine) {
-            setRemote({ query, results: [], exact: null, failed: true })
+            setRemote({ search, query, results: [], exact: null, failed: true })
             setSearching(false)
           }
         },
@@ -116,7 +121,7 @@ export function SearchableReferencePicker({
 
   const options = useMemo<Option[]>(() => {
     const query = input.trim()
-    const current = remote?.query === query ? remote : null
+    const current = remote?.search === search && remote.query === query ? remote : null
     const merged = new Map(candidates.map((record) => [record.pk, record]))
     for (const record of current?.results ?? []) {
       merged.set(record.pk, record)
@@ -141,9 +146,10 @@ export function SearchableReferencePicker({
       list.push({ kind: 'create', name: query })
     }
     return list
-  }, [candidates, input, onCreate, remote])
+  }, [candidates, input, onCreate, remote, search])
 
-  const searchFailed = remote?.failed === true && remote.query === input.trim()
+  const searchFailed =
+    remote?.search === search && remote.failed === true && remote.query === input.trim()
   const truncated = coverage?.truncated
     ? `Suggestions use ${coverage.loaded.toLocaleString('en')} of ${coverage.total.toLocaleString('en')} ${noun}. Refine the search or enter an exact ID.`
     : ''
@@ -177,6 +183,8 @@ export function SearchableReferencePicker({
       getOptionValue={optionKey}
       disabled={disabled}
       loading={status === 'loading' || searching}
+      onMenuOpen={onMenuOpen}
+      onMenuClose={onMenuClose}
       loadingMessage={() => `Searching ${noun}…`}
       noOptionsMessage={() =>
         status === 'unavailable'

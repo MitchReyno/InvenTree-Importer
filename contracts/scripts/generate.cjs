@@ -182,6 +182,16 @@ async function main() {
           ],
         },
       },
+      '/api/v1/inbox/identities': {
+        get: {
+          ...get('CaptureList', CAPTURE_TIMEOUT_MS),
+          parameters: [
+            { name: 'q', in: 'query', schema: schemas.CaptureListQuery.properties.q },
+            { name: 'archived', in: 'query', schema: schemas.CaptureListQuery.properties.archived },
+            { name: 'offset', in: 'query', schema: schemas.CaptureListQuery.properties.offset },
+          ],
+        },
+      },
       '/api/v1/batches': {
         get: {
           ...get('CaptureList', CAPTURE_TIMEOUT_MS),
@@ -298,6 +308,13 @@ async function main() {
               in: 'query',
               description: "The end of the browser's local day, exclusive.",
               schema: schemas.AgentSessionQuery.properties.day_end,
+            },
+            {
+              name: 'include_display',
+              in: 'query',
+              description:
+                'Opt in to bulk-resolved batch titles, subject labels and live-lot eligibility.',
+              schema: schemas.AgentSessionQuery.properties.include_display,
             },
           ],
         },
@@ -510,6 +527,14 @@ async function main() {
       // Reads the target record by record, so it takes the catalogue snapshot's budget.
       '/api/v1/batches/{id}/records/existing': {
         get: get('RecordExistingValues', CATALOGUE_SNAPSHOT_TIMEOUT_MS),
+      },
+      '/api/v1/batches/{id}/records/existing/lookup': {
+        post: post(
+          'RecordExistingLookupRequest',
+          'RecordExistingValues',
+          '200',
+          CATALOGUE_SNAPSHOT_TIMEOUT_MS,
+        ),
       },
       '/api/v1/batches/{id}/issue-dispositions': {
         post: post('IssueDisposition', 'OperatorReview'),

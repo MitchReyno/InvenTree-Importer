@@ -2,6 +2,7 @@ import type { Pool } from 'pg'
 import {
   possibleDuplicates,
   validate,
+  type CaptureListDto,
   type CaptureListQueryDto,
   type InboxListDto,
 } from '@invimport/contracts'
@@ -16,6 +17,20 @@ import { latestInboxRound } from '#/review/repository.ts'
 import type { ManualConfig } from '#/review/authority.ts'
 
 const INBOX_PAGE_SIZE = 10
+
+/** Ten-row inbox batch identities and titles without expensive workflow enrichment. */
+export async function inboxIdentityProjection(
+  pool: Pool,
+  config: ManualConfig,
+  query: CaptureListQueryDto,
+): Promise<CaptureListDto> {
+  return transaction(pool, async (client) => {
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    const listed = await listCaptureBatches(client, config, query, INBOX_PAGE_SIZE)
+    validate('CaptureList', listed)
+    return listed
+  })
+}
 
 /** One bounded observation, with all module projections sharing a read-only snapshot. */
 export async function inboxProjection(

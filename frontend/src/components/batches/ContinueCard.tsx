@@ -1,7 +1,7 @@
 import styled from 'styled-components'
 import { color, space, type, typeVar } from '#/theme/generated/tokens'
 import { batchHref } from '#/navigation/batch-route'
-import { Button, media, Pill, RelativeTime } from '#/components/ui'
+import { Button, media, Pill, RelativeTime, Skeleton } from '#/components/ui'
 import { BatchThumbnail } from './BatchThumbnail'
 import { BatchCounts, stageLine, type InboxBatch } from './batchState'
 import { Card, CardTitle } from './Card'
@@ -31,8 +31,15 @@ function resumeAction(batch: InboxBatch) {
 }
 
 /** The most recent batch, with what it needs next and the way back into it. */
-export function ContinueCard({ batch }: { batch: InboxBatch }) {
-  const resume = resumeAction(batch)
+export function ContinueCard({
+  batch,
+  enrichmentPending = false,
+}: {
+  batch: InboxBatch
+  enrichmentPending?: boolean
+}) {
+  const resume = batch.workflow ? resumeAction(batch) : null
+  const openHref = batchHref(batch.id, { tab: 'capture' })
   const lastActivity = (
     <Meta>
       Last activity <RelativeTime at={batch.updated_at} />
@@ -60,13 +67,23 @@ export function ContinueCard({ batch }: { batch: InboxBatch }) {
             {stageLine(batch.workflow) && <Meta>{stageLine(batch.workflow)}</Meta>}
           </>
         ) : (
-          lastActivity
+          <>
+            {lastActivity}
+            {enrichmentPending && <Skeleton width="14rem" height="1rem" />}
+          </>
         )}
         <Actions>
-          <Button as="a" href={resume.href} variant="primary">
-            {resume.label}
+          <Button as="a" href={openHref} variant={resume ? 'ghost' : 'primary'}>
+            Open batch
           </Button>
-          {batch.workflow && batch.workflow.ready > 0 && resume.label.startsWith('Open') && (
+          {resume ? (
+            <Button as="a" href={resume.href} variant="primary">
+              {resume.label}
+            </Button>
+          ) : (
+            enrichmentPending && <Skeleton width="9rem" height="2rem" />
+          )}
+          {batch.workflow && batch.workflow.ready > 0 && resume?.label.startsWith('Open') && (
             // `ready` counts reviewed lots with nothing blocking and not yet approved: Ready to add.
             <Button as="a" href={batchHref(batch.id, { tab: 'changes', view: 'ready' })}>
               Add {batch.workflow.ready} ready {batch.workflow.ready === 1 ? 'lot' : 'lots'}

@@ -15,6 +15,7 @@ import type { HeaderWorkQueryDto, InventoryCredentialReplaceDto } from './header
 import type { CaptureListQueryDto } from './capture.ts'
 import type { CatalogueModelDto } from './catalogue.ts'
 import type { BatchDefaultsUpdateDto } from './batch-defaults.ts'
+import type { RecordExistingLookupRequestDto } from './records.ts'
 import { validate } from './index.ts'
 import { successfulData } from './client-policy.ts'
 import { typedClient, commandHeaders } from './client-runtime.ts'
@@ -233,6 +234,9 @@ export function inboxClient(baseUrl: string, csrfToken: string, transport: typeo
   return {
     list: (query: CaptureListQueryDto = {}) =>
       successfulData(client.GET('/api/v1/inbox', { params: { query } })),
+    /** Ten-row inbox identities and titles without workflow enrichment, for progressive rendering. */
+    listIdentities: (query: CaptureListQueryDto = {}) =>
+      successfulData(client.GET('/api/v1/inbox/identities', { params: { query } })),
   }
 }
 
@@ -263,6 +267,14 @@ export function recordsClient(baseUrl: string, csrfToken: string, transport: typ
       successfulData(
         client.GET('/api/v1/batches/{id}/records/existing', {
           params: { path: { id: batchId } },
+        }),
+      ),
+    /** Targeted current values for requested mapped record keys at the displayed batch revision. */
+    existingLookup: (batchId: string, body: RecordExistingLookupRequestDto) =>
+      successfulData(
+        client.POST('/api/v1/batches/{id}/records/existing/lookup', {
+          params: { path: { id: batchId } },
+          body,
         }),
       ),
   }

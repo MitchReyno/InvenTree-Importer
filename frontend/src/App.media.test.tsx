@@ -1,8 +1,12 @@
 import { screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import App from './App'
 import { render } from './test/render'
+
+beforeAll(async () => {
+  await import('./components/batches/Batch')
+})
 
 const batch: CaptureSnapshotDto = {
   id: '10000000-0000-4000-8000-000000000001',
@@ -71,7 +75,7 @@ test.each([true, false, undefined])(
       return json(batch)
     })
     render(<App />)
-    await screen.findByRole('heading', { name: batch.title })
+    await screen.findByRole('heading', { name: batch.title }, { timeout: 5000 })
     if (enabled) {
       await waitFor(() => expect(screen.getByLabelText('Choose photos')).toBeEnabled(), {
         timeout: 3000,

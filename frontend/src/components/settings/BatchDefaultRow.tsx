@@ -44,7 +44,7 @@ export function BatchDefaultRow({
   onChoose: (field: keyof Draft, record: BatchDefaultRecordDto | null) => void
 }) {
   const { catalogue: client } = useApiClients()
-  const catalogue = useCatalogue(client, null, model, true)
+  const catalogue = useCatalogue(client, null, model, !busy)
   const note = recordNote(field, value)
 
   return (
@@ -58,6 +58,8 @@ export function BatchDefaultRow({
           coverage={catalogue.coverage}
           status={catalogue.status}
           search={catalogue.search}
+          onMenuOpen={catalogue.onMenuOpen}
+          onMenuClose={catalogue.onMenuClose}
           disabled={busy}
           onChange={(record) =>
             onChoose(field, { pk: record.pk, label: record.name, status: 'found' })

@@ -51,6 +51,7 @@ export function sessionListKey(scope: ServerScope, query: AgentSessionQueryDto) 
     query.batch_id ?? 'every-batch',
     query.day_start ?? 'no-day',
     query.before ?? 'newest',
+    query.include_display ?? 'base',
   )
 }
 
