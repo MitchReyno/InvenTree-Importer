@@ -3,27 +3,25 @@ import { retainSessionFailure } from '#/agents/failures.ts'
 import type { AgentSelectionDto, SessionFailureDto } from '@invimport/contracts'
 import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
 import { matchGate } from '#/processing/match/gate.ts'
-import { continuationOwed, markModesContinued, owedModes } from '#/processing/match/modes.ts'
+import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
 import { supersedeJobAttempts } from '#/processing/jobs.ts'
-import {
-  lotGroupOf,
-  lotGroupOfLineage,
-  sessionLineageFor,
-  type LotGroup,
-} from '#/processing/lot-groups.ts'
+import { lotGroupOf, lotGroupOfLineage, sessionLineageFor } from '#/processing/lot-groups.ts'
 import {
   claimGroupLots,
-  deliveryLineages,
-  GroupDeliveries,
   groupLive,
   groupOpenQuestions,
-  groupItemsPending,
-  groupPendingInbox,
   lockGroupJobs,
   memberWork,
-  nextGroupDelivery,
   type MemberWork,
 } from './group-turn.ts'
+import {
+  deliveryLineages,
+  GroupDeliveries,
+  groupItemsPending,
+  groupPendingInbox,
+  nextGroupDelivery,
+  turnOwed,
+} from './lot-delivery.ts'
 import { join } from 'node:path'
 import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
@@ -816,21 +814,6 @@ async function stateBeforeWake(
     return kept.rows[0].from_state
   }
   return (await openQuestionsOf(client, attemptId, jobId)) ? 'waiting_input' : 'finished'
-}
-
-/**
- * Whether the session is owed a turn in a mode it acknowledged. A lot group is owed one only for a
- * lot it can work on now: a held lot's debt waits for its hold to end, so it never spins the group.
- */
-async function turnOwed(client: PoolClient, attemptId: string, group: LotGroup | undefined) {
-  if (!group) {
-    return continuationOwed(client, attemptId)
-  }
-  const runnable = new Set(await deliveryLineages(client, group, true))
-  const lots = (await memberWork(client, attemptId))
-    .filter((lot) => runnable.has(lot.jobId))
-    .map((lot) => lot.lotId)
-  return (await owedModes(client, attemptId, lots)).length > 0
 }
 
 /** Open questions of the session: its job's, or for a lot group any of its active lots'. */

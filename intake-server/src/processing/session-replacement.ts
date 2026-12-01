@@ -1,5 +1,4 @@
-import { configuredInputVersion, stagePacks } from './stage-policy.ts'
-import { randomUUID } from 'node:crypto'
+import { queueLotWork } from './lot-work.ts'
 import { groupHolding } from './lot-groups.ts'
 import type { MatchStage } from './match-outcome.ts'
 import type { Pool } from 'pg'
@@ -27,7 +26,7 @@ import {
   sealedMatch,
   subjectRetired,
 } from './start-fresh-eligibility.ts'
-import { instructNewSession, withdrawRetiredInstructions } from '#/agents/instructions.ts'
+import { instructNewSession } from '#/agents/instructions.ts'
 
 /** Explicit replacement retains the lineage, inbox cursor and historical attempt effects. */
 export async function replaceSession(
@@ -82,9 +81,9 @@ export async function replaceSession(
           input_id: string
           session_state: string
         }>(
-          `SELECT j.revision,j.current_attempt_id,a.number,m.input_id,s.session_state
-         FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
-         JOIN processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=j.id
+          `SELECT j.revision,j.current_attempt_id,a.number,w.input_id,s.session_state
+         FROM processing_job j JOIN processing_lot_work w ON w.job_id=j.id
+         JOIN processing_attempt a ON a.id=w.attempt_id
          JOIN agent_session s ON s.attempt_id=a.id
          WHERE j.id=$1 AND j.batch_id=$2 FOR UPDATE OF j,a`,
           [jobId, batchId],
@@ -157,22 +156,15 @@ export async function replaceSession(
         }
         // A `/7` lot moves to a new session: it waits unclaimed for the next group, sealed then.
         if (lotStage && inputVersion === 'bench-intake-input/7') {
-          // Only a configuration that seals `/7` claims lot groups; any other would never take it.
-          if (
-            configuredInputVersion(config) !== 'bench-intake-input/7' ||
-            !(stagePacks as Record<string, unknown>)[profileId]
-          ) {
-            fail('unsupported_processing_profile', 422)
-          }
-          await supersedeJobAttempts(client, jobId)
-          await client.query(
-            `UPDATE processing_job SET current_attempt_id=NULL,state='unclaimed',unclaimed_since=now(),
-               revision=revision+1 WHERE id=$1`,
-            [jobId],
+          // Start fresh earns the lot a failure retry again, and it waits for its next group.
+          await client.query('INSERT INTO processing_lot_restart(job_id) VALUES($1)', [jobId])
+          await queueLotWork(
+            client,
+            config,
+            batchId,
+            { id: jobId, subject_id: job.subject_id!, stage: job.stage as 'research' | 'images' },
+            { requeue: true },
           )
-          await instructNewSession(client, config, batchId, jobId, randomUUID())
-          // Its next conversation isn't given what this one left pending for a retired group.
-          await withdrawRetiredInstructions(client, jobId)
           await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
           return {
             schema_version: 'bench-intake-processing-receipt/2' as const,

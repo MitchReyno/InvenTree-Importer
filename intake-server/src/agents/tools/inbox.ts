@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto'
 import { randomUUID } from 'node:crypto'
 import { and, asc, count, desc, eq, gt, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
@@ -200,7 +199,7 @@ export function submitSessionInbox(pool: Pool, submission: InboxSubmission) {
   return transaction(pool, (client) => appendSessionInbox(client, submission))
 }
 
-async function ackedSeq(client: PoolClient, lineageId: string) {
+export async function ackedSeq(client: PoolClient, lineageId: string) {
   const rows = await executeDatabaseQuery(
     queryDatabase(client)
       .select({ ackedSeq: agentSessionCursors.ackedSeq })
@@ -423,110 +422,4 @@ export async function sessionInboxItem(client: PoolClient, lineageId: string, it
       ),
   )
   return rows[0]
-}
-
-/** What a lot group's `read_inbox` returned, by lineage: the last sequence it gave of each. */
-interface GroupReadToken {
-  attempt_id: string
-  given: Record<string, string>
-  /** A MAC under the session's channel key, so a token names only what a read really gave. */
-  mac?: string
-}
-
-function readTokenMac(token: GroupReadToken, key: string) {
-  const { mac: _mac, ...body } = token
-  return createHmac('sha256', key).update(canonicalRecord(body)).digest('base64url')
-}
-
-function encodeReadToken(token: GroupReadToken, key: string) {
-  const signed = { ...token, mac: readTokenMac(token, key) }
-  return Buffer.from(canonicalRecord(signed), 'utf8').toString('base64url')
-}
-
-function decodeReadToken(text: string, attemptId: string, key: string): GroupReadToken {
-  try {
-    const token = JSON.parse(Buffer.from(text, 'base64url').toString('utf8')) as GroupReadToken
-    if (
-      token.attempt_id === attemptId &&
-      typeof token.mac === 'string' &&
-      token.mac === readTokenMac(token, key) &&
-      token.given &&
-      typeof token.given === 'object' &&
-      Object.values(token.given).every((seq) => /^\d{1,19}$/.test(seq))
-    ) {
-      return token
-    }
-  } catch {
-    // Refused below.
-  }
-  return fail('read_token_invalid', 422)
-}
-
-/**
- * `read_inbox` for a lot group: acknowledges what the read its token came from gave, each
- * lineage up to the last item it gave (so a lost response's items come again), then returns the
- * group's own pending items and each runnable lot's in sequence, each lot's naming its lot. A lot
- * Match holds gives nothing until its `match` item ends the wait. The caller holds the batch's
- * share lock, as the items returned are given.
- */
-export async function readGroupInbox(
-  client: PoolClient,
-  group: { attemptId: string; lineageId: string },
-  lineages: readonly string[],
-  lots: ReadonlyMap<string, string>,
-  readToken: string | undefined,
-  /** The session's channel key, which signs its tokens. */
-  key: string,
-) {
-  let advanced = false
-  if (readToken !== undefined) {
-    const token = decodeReadToken(readToken, group.attemptId, key)
-    for (const [lineageId, seq] of Object.entries(token.given)) {
-      if (lineageId === group.lineageId || lots.has(lineageId)) {
-        advanced = (await acknowledgeSessionInbox(client, lineageId, BigInt(seq))) || advanced
-      }
-    }
-  }
-  const items: SessionInboxItemDto[] = []
-  const given: Record<string, string> = {}
-  for (const lineageId of lineages) {
-    if (items.length >= INBOX_READ_LIMIT) {
-      break
-    }
-    const rows = await executeDatabaseQuery(
-      queryDatabase(client)
-        .select()
-        .from(agentSessionInbox)
-        .where(
-          and(
-            eq(agentSessionInbox.sessionLineageId, lineageId),
-            gt(agentSessionInbox.seq, await ackedSeq(client, lineageId)),
-            deliverableInboxItem(),
-          ),
-        )
-        .orderBy(asc(agentSessionInbox.seq))
-        .limit(INBOX_READ_LIMIT - items.length),
-    )
-    await releaseInboxItems(
-      client,
-      rows.map((row) => row.id),
-    )
-    const lotId = lots.get(lineageId)
-    for (const row of rows) {
-      items.push({
-        id: row.id,
-        seq: row.seq.toString(),
-        kind: row.kind,
-        payload: await deliverablePayload(client, row.kind, row.payload),
-        created_at: row.createdAt.toISOString(),
-        ...(lotId ? { lot_id: lotId } : {}),
-      } as SessionInboxItemDto)
-      given[lineageId] = row.seq.toString()
-    }
-  }
-  return {
-    items,
-    advanced,
-    readToken: encodeReadToken({ attempt_id: group.attemptId, given }, key),
-  }
 }

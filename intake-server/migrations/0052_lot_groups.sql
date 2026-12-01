@@ -155,3 +155,29 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+-- Each queue entry of a lot job has a generation: queueing advances it, and a claim, or a
+-- failure found while claiming, applies only to the entry it read.
+ALTER TABLE processing_job ADD COLUMN queue_generation bigint NOT NULL DEFAULT 0
+  CHECK (queue_generation >= 0);
+
+-- A lot job's work as one row: its current attempt, its own membership and input in it, and the
+-- session lineage carrying it. Every per-lot reader takes the lot's input from here.
+CREATE VIEW processing_lot_work WITH (security_invoker = true) AS
+SELECT j.id AS job_id, j.batch_id, j.subject_id AS lot_id, j.stage, j.state AS job_state,
+  j.revision, j.queue_generation, j.current_attempt_id AS attempt_id, a.state AS attempt_state,
+  m.state AS membership_state, m.input_id, g.lineage_id AS group_lineage_id,
+  COALESCE(g.lineage_id, j.id) AS session_lineage_id
+FROM processing_job j
+LEFT JOIN processing_attempt a ON a.id=j.current_attempt_id
+LEFT JOIN processing_attempt_lot m ON m.attempt_id=j.current_attempt_id AND m.job_id=j.id
+LEFT JOIN processing_lot_group g ON g.attempt_id=j.current_attempt_id;
+
+-- Each Start fresh of a lot, which earns it a failure retry again.
+CREATE TABLE processing_lot_restart (
+  job_id uuid NOT NULL REFERENCES processing_job(id) ON DELETE RESTRICT,
+  restarted_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX processing_lot_restart_job ON processing_lot_restart(job_id, restarted_at);
+CREATE TRIGGER processing_lot_restart_immutable BEFORE UPDATE OR DELETE ON processing_lot_restart
+  FOR EACH ROW EXECUTE FUNCTION reject_authority_change();

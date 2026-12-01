@@ -11,7 +11,8 @@ import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { checkJobCapacity, queueJob, supersedeJobAttempts } from '#/processing/jobs.ts'
+import { checkJobCapacity, queueJob } from '#/processing/jobs.ts'
+import { endUnclaimedStages, finishLotWork } from '#/processing/lot-work.ts'
 import { sealedMatchFor, type MatchStage } from '#/processing/match-outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
@@ -61,15 +62,14 @@ async function stageJob(client: PoolClient, batchId: string, lotId: string, stag
   }>(
     // A lot that left its group has no live work there: an attempt holds it only while its
     // membership is active, so a lot that left is queued afresh rather than sent a mode.
-    `SELECT j.id AS job_id, a.id AS attempt_id,
-       CASE WHEN m.state='active' THEN a.state ELSE 'superseded' END AS attempt_state,
+    `SELECT j.id AS job_id, w.attempt_id,
+       CASE WHEN w.membership_state='active' THEN w.attempt_state ELSE 'superseded' END AS attempt_state,
        i.manifest_bytes, i.manifest_digest,
        s.turn_count::text AS turn_count
      FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-     JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=j.id
-     JOIN public.processing_input i ON i.id=m.input_id
-     LEFT JOIN public.agent_session s ON s.attempt_id=a.id
+     JOIN public.processing_lot_work w ON w.job_id=j.id
+     JOIN public.processing_input i ON i.id=w.input_id
+     LEFT JOIN public.agent_session s ON s.attempt_id=w.attempt_id
      WHERE j.batch_id=$1 AND j.subject_id=$2 AND j.stage=$3
      FOR UPDATE OF j`,
     [batchId, lotId, stage],
@@ -191,17 +191,9 @@ export async function queueOutcomeStages(
       // amendments kept; a turn still running settles as superseded and keeps its slot till then.
       if (live) {
         // A lot a group holds leaves it finished, and the group goes on with its other lots.
-        await supersedeJobAttempts(client, job.jobId, 'finished')
-        // A lot that left a group still running its other lots no longer follows its state.
-        await client.query(
-          `UPDATE public.processing_job j SET state='superseded', revision=j.revision+1
-           FROM public.processing_attempt_lot m
-           WHERE j.id=$1 AND m.attempt_id=j.current_attempt_id AND m.job_id=j.id
-             AND m.state<>'active' AND j.state NOT IN ('superseded','cancelled','failed','ready')`,
-          [job.jobId],
-        )
+        await finishLotWork(client, job.jobId)
       }
-      await endUnclaimed(client, snapshot.id, lotId, stage)
+      await endUnclaimedStages(client, lotId, [stage], 'superseded')
       continue
     }
     // A stage the outcome holds, as Images while Research identifies the lot, waits unqueued.
@@ -288,14 +280,5 @@ export async function sendMatchItem(
       ],
     },
     { origin: { by: 'match' }, briefRevision: snapshot.revision },
-  )
-}
-
-/** A lot stage waiting unclaimed that an outcome skips never runs: it ends superseded. */
-async function endUnclaimed(client: PoolClient, batchId: string, lotId: string, stage: MatchStage) {
-  await client.query(
-    `UPDATE public.processing_job SET state='superseded', unclaimed_since=NULL, revision=revision+1
-     WHERE batch_id=$1 AND subject_id=$2 AND stage=$3 AND state='unclaimed'`,
-    [batchId, lotId, stage],
   )
 }

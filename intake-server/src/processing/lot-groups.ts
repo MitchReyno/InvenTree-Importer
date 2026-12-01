@@ -101,10 +101,8 @@ export async function attemptMembers(
  */
 export async function groupHolding(client: PoolClient, jobId: string) {
   const rows = await client.query<{ attempt_id: string }>(
-    `SELECT g.attempt_id FROM public.processing_job j
-     JOIN public.processing_lot_group g ON g.attempt_id=j.current_attempt_id
-     JOIN public.processing_attempt_lot m ON m.attempt_id=g.attempt_id AND m.job_id=j.id
-     WHERE j.id=$1 AND m.state='active'`,
+    `SELECT w.attempt_id FROM public.processing_lot_work w
+     WHERE w.job_id=$1 AND w.group_lineage_id IS NOT NULL AND w.membership_state='active'`,
     [jobId],
   )
   const attemptId = rows.rows[0]?.attempt_id

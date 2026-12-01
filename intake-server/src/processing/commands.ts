@@ -15,7 +15,8 @@ import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { checkJobCapacity, queueJob, supersedeJobAttempts } from './jobs.ts'
-import { endGroupMembership, lotGroupOf } from './lot-groups.ts'
+import { lotGroupOf } from './lot-groups.ts'
+import { endUnclaimedLot, leaveGroup } from './lot-work.ts'
 import { successorsCurrent } from './stable-identity.ts'
 import { startMatchedStages } from './match/start.ts'
 import { fail, stageOrder } from './model.ts'
@@ -187,7 +188,9 @@ export async function cancelProcessing(
         // An unclaimed lot has no attempt: under the batch lock the claim also takes, either this
         // cancel wins and no claim takes the job, or the claim won and the job names its attempt.
         if (input.attempt_id === undefined) {
-          await cancelUnclaimed(client, job, capture.snapshot.archived)
+          if (capture.snapshot.archived || !(await endUnclaimedLot(client, jobId, 'cancelled'))) {
+            fail('attempt_terminal')
+          }
           await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
           return {
             schema_version: 'bench-intake-processing-receipt/2' as const,
@@ -202,7 +205,9 @@ export async function cancelProcessing(
         }
         // A lot of a group with other active lots leaves it, cancelled; the group goes on.
         const group = await lotGroupOf(client, input.attempt_id)
-        const peers = group ? await endGroupMembership(client, group, jobId, 'cancelled') : false
+        const peers = group
+          ? await leaveGroup(client, group, jobId, 'cancelled', 'cancelled')
+          : false
         if (!peers) {
           await supersedeJobAttempts(client, jobId, 'cancelled')
           await executeDatabaseQuery(
@@ -223,27 +228,6 @@ export async function cancelProcessing(
       },
     )
   })
-}
-
-/** Cancels a lot job waiting unclaimed, so no claim takes it. */
-async function cancelUnclaimed(
-  client: PoolClient,
-  job: { id: string; state: string },
-  archived: boolean,
-) {
-  if (archived || job.state !== 'unclaimed') {
-    fail('attempt_terminal')
-  }
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .update(processingJobs)
-      .set({
-        state: 'cancelled',
-        unclaimedSince: null,
-        revision: sql`${processingJobs.revision}+1`,
-      })
-      .where(eq(processingJobs.id, job.id)),
-  )
 }
 
 export { answerQuestion } from './answers.ts'

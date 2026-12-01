@@ -1,4 +1,13 @@
-import { bigint, customType, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import {
+  bigint,
+  customType,
+  jsonb,
+  pgTable,
+  pgView,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core'
 import type {
   ProcessingInputV1Dto,
   ProcessingQuestionDto,
@@ -64,6 +73,20 @@ export const processingAttemptLots = pgTable('processing_attempt_lot', {
   joinedAt: timestamp('joined_at', { withTimezone: true }).notNull(),
   endedAt: timestamp('ended_at', { withTimezone: true }),
 })
+
+/** One row per lot job's work (migration 0052's view): every per-lot reader takes its input here. */
+export const processingLotWork = pgView('processing_lot_work', {
+  jobId: uuid('job_id').notNull(),
+  batchId: uuid('batch_id').notNull(),
+  lotId: uuid('lot_id'),
+  stage: text().notNull(),
+  attemptId: uuid('attempt_id'),
+  attemptState: text('attempt_state').$type<ProcessingStateDto>(),
+  membershipState: text('membership_state'),
+  inputId: uuid('input_id'),
+  groupLineageId: uuid('group_lineage_id'),
+  sessionLineageId: uuid('session_lineage_id').notNull(),
+}).existing()
 
 export const processingDependencies = pgTable('processing_dependency', {
   batchId: uuid('batch_id').notNull(),

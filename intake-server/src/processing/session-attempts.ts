@@ -12,6 +12,7 @@ import { MAX_PROCESSING_SNAPSHOT_BYTES } from './limits.ts'
 import { fail, sealed, type Stage } from './model.ts'
 import { processingAttempts, processingInputs } from './schema.ts'
 import { assembleBrief } from './brief.ts'
+import { claimLotWork } from './lot-work.ts'
 import { withdrawRetiredInstructions } from '#/agents/instructions.ts'
 import { briefPages, sealBrief, storeInputPages, type SealedBriefPage } from './brief-pages.ts'
 import {
@@ -323,6 +324,8 @@ export async function createLotGroupAttempt(
   members: readonly GroupMemberInput[],
   /** The group's whole media scope, pinned to its command. */
   groupMedia: LockedMediaInputs,
+  /** The queue entries the claim read, which the attempt takes by their generations. */
+  entries: readonly { jobId: string; generation: string }[],
 ) {
   const db = queryDatabase(client)
   const anchor = members[0]
@@ -412,12 +415,7 @@ export async function createLotGroupAttempt(
       .values({ attemptId, sessionState: 'queued', sessionLineageId: lineageId }),
   )
   await executeDatabaseQuery(db.insert(outbox).values({ commandId }))
-  await client.query(
-    `UPDATE public.processing_job SET current_attempt_id=$1, state='queued', unclaimed_since=NULL,
-       revision=revision+1
-     WHERE id = ANY($2::uuid[])`,
-    [attemptId, members.map((member) => member.job.id)],
-  )
+  await claimLotWork(client, attemptId, entries)
   // Each lot's new conversation isn't given what an earlier one left pending for a retired group.
   for (const member of members) {
     await withdrawRetiredInstructions(client, member.job.id)

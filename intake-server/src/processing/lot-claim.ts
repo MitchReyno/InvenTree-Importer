@@ -24,12 +24,11 @@ import { configuredInputVersion } from './stage-policy.ts'
 import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
 import {
   createLotGroupAttempt,
-  createSessionAttempt,
   prepareSessionAttempt,
   type GroupMemberInput,
 } from './session-attempts.ts'
 import type { LotGroupStage } from './lot-groups.ts'
-import { settleFailedGroup } from '#/agents/session/group-turn.ts'
+import { endUnclaimedLot, settleFailedGroup } from './lot-work.ts'
 
 /** How many (batch, stage) pairs one pass claims for, and groups per pair. */
 const PAIRS_PER_PASS = 500
@@ -37,8 +36,8 @@ const GROUPS_PER_PAIR = 10
 
 interface Candidate {
   jobId: string
-  /** The queue entry the claim saw, so a failure never ends a newer one. */
-  unclaimedSince: string
+  /** The queue entry the claim read, so neither its claim nor a failure changes a newer one. */
+  generation: string
   lotId: string
   pins: string[]
   match: SealedMatchDto
@@ -125,8 +124,8 @@ async function claimGroup(
   if (capture.snapshot.archived) {
     return false
   }
-  const jobs = await client.query<{ id: string; subject_id: string; unclaimed_since: string }>(
-    `SELECT id, subject_id, unclaimed_since::text AS unclaimed_since FROM public.processing_job
+  const jobs = await client.query<{ id: string; subject_id: string; generation: string }>(
+    `SELECT id, subject_id, queue_generation::text AS generation FROM public.processing_job
      WHERE batch_id=$1 AND stage=$2 AND state='unclaimed'
      ORDER BY unclaimed_since, id`,
     [batchId, stage],
@@ -150,11 +149,7 @@ async function claimGroup(
     }
     // A retired lot's job never runs: it ends here, as a regroup ends a queued one.
     if (retired.has(job.subject_id)) {
-      await client.query(
-        `UPDATE public.processing_job SET state='superseded', unclaimed_since=NULL, revision=revision+1
-         WHERE id=$1`,
-        [job.id],
-      )
+      await endUnclaimedLot(client, job.id, 'superseded', job.generation)
       continue
     }
     const candidate = await claimable(client, config, capture.snapshot, stage, job)
@@ -191,6 +186,9 @@ async function claimGroup(
     await client.query('ROLLBACK TO SAVEPOINT group_media')
     chosen.splice(1)
     lotIds = [chosen[0].lotId]
+    ;[groupMedia] = await lockMediaInputScopes(client, config, batchId, [
+      processingSubjectScope(capture.snapshot, chosen[0].lotId),
+    ])
   }
   // Jobs after media, in the global lock order; the batch lock already orders every writer.
   await client.query(
@@ -200,7 +198,7 @@ async function claimGroup(
   )
   const members: GroupMemberInput[] = []
   for (const candidate of chosen) {
-    const prepared = await sealLot(candidate.jobId, candidate.unclaimedSince, () =>
+    const prepared = await sealLot(candidate.jobId, candidate.generation, () =>
       prepareSessionAttempt(
         client,
         config,
@@ -225,20 +223,18 @@ async function claimGroup(
       parentInputId: candidate.parentInputId,
     })
   }
-  if (members.length === 1 || !groupMedia) {
-    await claimOneLot(client, config, profileId, capture.snapshot, members[0])
-  } else {
-    await createLotGroupAttempt(
-      client,
-      config,
-      profileId,
-      capture.snapshot,
-      stage,
-      cap,
-      members,
-      groupMedia,
-    )
-  }
+  // A claim is always a group, of one lot or several (Mitch's decision, 2026-12-01).
+  await createLotGroupAttempt(
+    client,
+    config,
+    profileId,
+    capture.snapshot,
+    stage,
+    cap,
+    members,
+    groupMedia!,
+    chosen.map((candidate) => ({ jobId: candidate.jobId, generation: candidate.generation })),
+  )
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
   return true
 }
@@ -254,7 +250,7 @@ async function claimable(
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
   stage: LotGroupStage,
-  job: { id: string; subject_id: string; unclaimed_since: string },
+  job: { id: string; subject_id: string; generation: string },
 ): Promise<Candidate | undefined> {
   const row = await lockMatch(client, job.subject_id)
   if (!row) {
@@ -263,11 +259,7 @@ async function claimable(
   const gate = await matchGate(client, job.subject_id, stage)
   // A stage the outcome skips never runs: its queue entry ends.
   if (!gate.allowed && gate.reason === 'skipped') {
-    await client.query(
-      `UPDATE public.processing_job SET state='superseded', unclaimed_since=NULL, revision=revision+1
-       WHERE id=$1 AND state='unclaimed'`,
-      [job.id],
-    )
+    await endUnclaimedLot(client, job.id, 'superseded', job.generation)
     return undefined
   }
   if (!gate.allowed || !gate.outcome || !gate.binding) {
@@ -291,11 +283,7 @@ async function claimable(
     // A lot whose own media is over one input's limits can never be claimed: it fails, as a
     // one-lot session over them always has, and Start fresh retries it once it fits.
     if (error instanceof MediaInputUnavailableError && error.reason !== 'not_ready') {
-      await client.query(
-        `UPDATE public.processing_job SET state='failed', unclaimed_since=NULL, revision=revision+1
-         WHERE id=$1 AND state='unclaimed'`,
-        [job.id],
-      )
+      await endUnclaimedLot(client, job.id, 'failed', job.generation)
       return undefined
     }
     if (error instanceof MediaInputUnavailableError || error instanceof ProcessingError) {
@@ -314,7 +302,7 @@ async function claimable(
   )
   return {
     jobId: job.id,
-    unclaimedSince: job.unclaimed_since,
+    generation: job.generation,
     lotId: job.subject_id,
     pins,
     match,
@@ -336,11 +324,9 @@ async function settleFailedGroups(writerPool: Pool, config: ProcessingConfig) {
     `SELECT DISTINCT a.id AS attempt_id, a.batch_id FROM public.processing_attempt a
      JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.state='active'
      JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=a.id
-     JOIN public.processing_input i ON i.id=m.input_id
      JOIN public.capture_batch b ON b.id=a.batch_id
      WHERE a.state='failed' AND NOT b.archived AND j.stage IN ('research','images')
-       AND (EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)
-         OR convert_from(i.manifest_bytes,'UTF8')::jsonb ? 'group')
+       AND EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)
        AND b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
      ORDER BY 1 LIMIT $4`,
     [config.actorId, config.targetId, config.targetContextId, PAIRS_PER_PASS],
@@ -360,71 +346,31 @@ async function settleFailedGroups(writerPool: Pool, config: ProcessingConfig) {
   }
 }
 
-/**
- * A claim that found one lot: a one-lot session on the lot's own lineage, as before groups, so a
- * cap of 1 reproduces one-lot sessions exactly. Its input still names its group of one.
- */
-async function claimOneLot(
-  client: PoolClient,
-  config: ProcessingConfig,
-  profileId: SessionProfileId,
-  snapshot: CaptureSnapshotDto,
-  member: GroupMemberInput,
-) {
-  const numbers = await client.query<{ next: string }>(
-    'SELECT (coalesce(max(number),0)+1)::text AS next FROM public.processing_attempt WHERE job_id=$1',
-    [member.job.id],
-  )
-  const attempt = await createSessionAttempt(
-    client,
-    config,
-    profileId,
-    snapshot,
-    member.job,
-    numbers.rows[0].next,
-    member.media,
-    member.parentInputId,
-    { prepared: member.prepared, inputVersion: 'bench-intake-input/7' },
-  )
-  await client.query(
-    `UPDATE public.processing_job SET current_attempt_id=$1, state='queued', unclaimed_since=NULL,
-       revision=revision+1 WHERE id=$2`,
-    [attempt.attemptId, member.job.id],
-  )
-}
-
 /** A lot whose own input is over the retained-input limits, which no group can carry. */
 class UnsealableLot extends Error {
   constructor(
     readonly jobId: string,
-    readonly unclaimedSince: string,
+    readonly generation: string,
   ) {
     super('lot_input_unsealable')
   }
 }
 
 /** Seals one lot's input; a lot over the input limits fails the claim as `UnsealableLot`. */
-async function sealLot<T>(
-  jobId: string,
-  unclaimedSince: string,
-  seal: () => Promise<T>,
-): Promise<T> {
+async function sealLot<T>(jobId: string, generation: string, seal: () => Promise<T>): Promise<T> {
   try {
     return await seal()
   } catch (error) {
     if (error instanceof ProcessingError && error.code === 'processing_input_capacity') {
-      throw new UnsealableLot(jobId, unclaimedSince)
+      throw new UnsealableLot(jobId, generation)
     }
     throw error
   }
 }
 
-/** Fails an unclaimed lot whose input can't be sealed, in its own transaction. */
+/** Fails the unclaimed entry whose input couldn't be sealed, in its own transaction. */
 async function failUnsealable(writerPool: Pool, lot: UnsealableLot) {
-  // Only the queue entry the claim saw: a Start since then queued a new one, claimed afresh.
-  await writerPool.query(
-    `UPDATE public.processing_job SET state='failed', unclaimed_since=NULL, revision=revision+1
-     WHERE id=$1 AND state='unclaimed' AND unclaimed_since=$2::timestamptz`,
-    [lot.jobId, lot.unclaimedSince],
+  await transaction(writerPool, (client) =>
+    endUnclaimedLot(client, lot.jobId, 'failed', lot.generation),
   )
 }

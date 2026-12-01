@@ -1,3 +1,4 @@
+import { endUnclaimedStages } from './lot-work.ts'
 import type { PoolClient } from 'pg'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
@@ -37,11 +38,7 @@ export async function lotRegrouped(client: PoolClient, lotId: string) {
   )
   // A successor still waiting unclaimed for a group is superseded too, under the batch lock the
   // claim takes, so no claim starts it.
-  await client.query(
-    `UPDATE public.processing_job SET state='superseded', unclaimed_since=NULL, revision=revision+1
-     WHERE subject_id=$1 AND stage = ANY($2::text[]) AND state='unclaimed'`,
-    [lotId, [...SUCCESSOR_STAGES]],
-  )
+  await endUnclaimedStages(client, lotId, SUCCESSOR_STAGES, 'superseded')
   for (const job of jobs) {
     await supersedeJobAttempts(client, job.id)
     await executeDatabaseQuery(

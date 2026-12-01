@@ -163,14 +163,16 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
             GREATEST(s.finished_at,
               (SELECT max(o.created_at) FROM public.agent_session_outbox o
                 WHERE o.session_id=a.id)) AS last_activity_at
-       FROM public.processing_attempt a
+       -- Every attempt that held the job: its own, or a lot group's, with the lot's own input.
+       FROM public.processing_attempt_lot m
+       JOIN public.processing_attempt a ON a.id=m.attempt_id
        JOIN public.agent_session s ON s.attempt_id=a.id
-       JOIN public.processing_input i ON i.id=a.input_id
+       JOIN public.processing_input i ON i.id=m.input_id
        LEFT JOIN LATERAL (
          SELECT t.state, t.created_at FROM public.processing_transition t
           WHERE t.attempt_id=a.id ORDER BY t.sequence DESC LIMIT 1
        ) latest ON true
-      WHERE a.job_id=$1 AND s.session_lineage_id=$1
+      WHERE m.job_id=$1 AND s.session_state IS NOT NULL
       ORDER BY a.number DESC`,
     [job.id],
   )
@@ -323,9 +325,9 @@ async function historyRows(client: PoolClient, jobId: string, before?: HistoryPo
                 o.payload, o.created_at, NULL::uuid AS item_id, NULL::uuid AS actor_id,
                 NULL::text AS idempotency_key
            FROM public.agent_session_outbox o
-           JOIN public.agent_session s ON s.attempt_id=o.session_id
            JOIN public.processing_attempt a ON a.id=o.session_id
-          WHERE s.session_lineage_id=$1 AND a.job_id=$1
+           -- The sessions that held the job, a lot group's included.
+           JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=$1
             -- A release is the record behind a photo view's citation, not a step of its own.
             AND o.kind<>'photo_release'
          UNION ALL
@@ -449,10 +451,10 @@ export async function readSessionBrief(
       manifest_digest: Buffer
     }>(
       `SELECT i.id AS input_id, s.queued_at, i.manifest_bytes, i.manifest_digest
-         FROM public.processing_attempt a
-         JOIN public.agent_session s ON s.attempt_id=a.id
-         JOIN public.processing_input i ON i.id=a.input_id
-        WHERE a.id=$1 AND a.job_id=$2 AND s.session_lineage_id=$2`,
+         FROM public.processing_attempt_lot m
+         JOIN public.agent_session s ON s.attempt_id=m.attempt_id
+         JOIN public.processing_input i ON i.id=m.input_id
+        WHERE m.attempt_id=$1 AND m.job_id=$2`,
       [attemptId, job.id],
     )
     const row = rows.rows[0] ?? fail('session_brief_not_found', 404)

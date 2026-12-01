@@ -13,7 +13,7 @@ import { fail } from '#/processing/model.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
 import { lotGroupOf } from '#/processing/lot-groups.ts'
-import { groupPendingInbox } from './group-turn.ts'
+import { groupPendingInbox } from './lot-delivery.ts'
 import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
 import {
   agentBatchPauses,

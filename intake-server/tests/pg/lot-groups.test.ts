@@ -13,6 +13,7 @@ import { supersedeJobAttempts } from '#/processing/supersede.ts'
 import { cancelProcessing } from '#/processing/commands.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
 import { lotGroupOf } from '#/processing/lot-groups.ts'
+import { claimLotWork } from '#/processing/lot-work.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 type Result = Omit<StageToolResult, 'images'>
@@ -86,9 +87,9 @@ test('a claim groups a stage’s lots up to the sealed cap, one session and slot
   )!
   const group = await transaction(fixture.db.pool, (client) => lotGroupOf(client, pair!))
   assert.equal(group?.lotsPerSession, 2)
-  // A claim that finds one lot runs it as a one-lot session on its own lineage.
+  // A claim that finds one lot is a group of one.
   const single = research.find((row) => row.attempt_id !== pair)!
-  assert.equal(single.lineage_id, null)
+  assert.ok(single.lineage_id)
   assert.deepEqual(sizes.sort(), [1, 2])
   // Images takes all three in one group under its cap of 8.
   const images = await stageJobs(fixture, batchId, 'images')
@@ -378,4 +379,91 @@ test('a failed group requeues its unfinished lots once, and a second failure lea
     memberships.rows.map((row) => row.state),
     ['failed'],
   )
+})
+
+test('read_inbox in a group redelivers after a lost response and acknowledges only what it gave', async (t) => {
+  const batch = await groupBatch(t, { research: 5, images: 8 })
+  const { fixture, batchId } = batch
+  const research = await stageJobs(fixture, batchId, 'research')
+  const attemptId = research[0].attempt_id!
+  const session = tools(batch)
+  const token = await running(fixture, attemptId)
+  const chat = (lineageId: string, text: string) =>
+    transaction(fixture.api.pool, (client) =>
+      appendSessionInbox(client, {
+        binding: fixture.config,
+        lineageId,
+        actorId: fixture.config.actorId,
+        idempotencyKey: randomUUID(),
+        kind: 'chat',
+        payload: { text },
+      }),
+    )
+  await chat(research[0].job_id, 'first lot')
+  await chat(research[1].job_id, 'second lot')
+  type Read = Result & { items?: { id: string; lot_id?: string }[]; read_token?: string }
+  const first = (await result(session.read_inbox(token, { after_seq: '0' }))) as Read
+  const firstChats = first.items!.filter((item) => item.lot_id)
+  assert.deepEqual(
+    firstChats.map((item) => item.lot_id).sort(),
+    [research[0].lot_id, research[1].lot_id].sort(),
+  )
+  // The response was lost: a read without its token gives the same items again.
+  const again = (await result(session.read_inbox(token, { after_seq: '0' }))) as Read
+  assert.deepEqual(
+    again.items!.map((item) => item.id),
+    first.items!.map((item) => item.id),
+  )
+  // Lot A leaves the group before the next read acknowledges: its item stays pending for A's
+  // next session, while B's is acknowledged.
+  await transaction(fixture.writer.pool, (client) => supersedeJobAttempts(client, research[0].job_id))
+  await result(session.read_inbox(token, { after_seq: '0', read_token: again.read_token }))
+  const cursors = await fixture.db.pool.query<{ lineage: string; acked: string }>(
+    `SELECT session_lineage_id AS lineage, acked_seq::text AS acked FROM agent_session_cursor
+     WHERE session_lineage_id = ANY($1::uuid[])`,
+    [[research[0].job_id, research[1].job_id]],
+  )
+  const acked = new Map(cursors.rows.map((row) => [row.lineage, row.acked]))
+  assert.equal(acked.get(research[0].job_id) ?? '0', '0')
+  assert.notEqual(acked.get(research[1].job_id) ?? '0', '0')
+  // A forged token naming more than a read gave is refused.
+  const forged = Buffer.from(
+    JSON.stringify({ attempt_id: attemptId, given: { [research[1].job_id]: '99' }, mac: 'x' }),
+  ).toString('base64url')
+  const refused = await result(session.read_inbox(token, { after_seq: '0', read_token: forged }))
+  assert.equal(refused.ok, false)
+})
+
+test('a claim takes only the queue entry it read: a requeue since then wins', async (t) => {
+  const batch = await groupBatch(t, { research: 1, images: 1 })
+  const { fixture, batchId } = batch
+  const [job] = await stageJobs(fixture, batchId, 'research')
+  await transaction(fixture.writer.pool, async (client) => {
+    await supersedeJobAttempts(client, job.job_id)
+    await client.query(
+      `UPDATE processing_job SET current_attempt_id=NULL, state='unclaimed', unclaimed_since=now(),
+         queue_generation=queue_generation+1, revision=revision+1 WHERE id=$1`,
+      [job.job_id],
+    )
+  })
+  const read = await fixture.db.pool.query<{ generation: string }>(
+    'SELECT queue_generation::text AS generation FROM processing_job WHERE id=$1',
+    [job.job_id],
+  )
+  // A newer entry replaces the one a claim read: claiming the old one fails whole.
+  await fixture.db.pool.query(
+    'UPDATE processing_job SET queue_generation=queue_generation+1 WHERE id=$1',
+    [job.job_id],
+  )
+  await assert.rejects(
+    transaction(fixture.writer.pool, (client) =>
+      claimLotWork(client, job.attempt_id!, [{ jobId: job.job_id, generation: read.rows[0].generation }]),
+    ),
+    /lot_claim_entry_changed/,
+  )
+  // The next pass claims the current entry, as a group of one on its own lineage.
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+  const [claimed] = await stageJobs(fixture, batchId, 'research')
+  assert.equal(claimed.state, 'queued')
+  assert.ok(claimed.lineage_id, 'a one-lot claim is a group')
 })

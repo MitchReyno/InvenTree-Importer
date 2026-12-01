@@ -12,8 +12,8 @@ import { processingJobColumns, requireLotJob } from './state.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import { isSessionProfile } from './session-policy.ts'
 import type { SessionInputVersion } from './stage-policy.ts'
-import { instructNewSession, withdrawRetiredInstructions } from '#/agents/instructions.ts'
-import { configuredInputVersion, stagePacks } from './stage-policy.ts'
+import { instructNewSession } from '#/agents/instructions.ts'
+import { queueLotWork } from './lot-work.ts'
 import { LOT_GROUP_STAGES, type LotGroupStage } from './lot-groups.ts'
 
 export { supersedeJobAttempts } from './supersede.ts'
@@ -71,7 +71,7 @@ export async function queueJob(
     isLotGroupStage(stage) &&
     isSessionProfile(config.profileId ?? mediaProfileId)
   ) {
-    await queueUnclaimedLot(client, config, snapshot.id, job, priorJob !== undefined)
+    await queueLotWork(client, config, snapshot.id, job, { requeue: priorJob !== undefined })
     return { jobId: job.id, attemptId: null }
   }
   let parentInputId: string | null = null
@@ -147,63 +147,6 @@ export async function queueJob(
 
 function isLotGroupStage(stage: Stage): stage is LotGroupStage {
   return (LOT_GROUP_STAGES as readonly string[]).includes(stage)
-}
-
-/**
- * Queues a `/7` lot stage as an unclaimed job: no attempt, input or command until the session
- * worker's claim groups it. A requeued lot leaves the session holding it (a release: the group
- * goes on with its other lots) and waits again; its pending inbox items wait with it, on its own
- * lineage, for its next session. Caller holds the job's row lock.
- */
-async function queueUnclaimedLot(
-  client: PoolClient,
-  config: ProcessingConfig,
-  batchId: string,
-  job: { id: string; subject_id: string; stage: Stage },
-  requeue: boolean,
-) {
-  // Only a configuration that seals `/7` with its stage packs may queue one, as sealing would
-  // refuse later: a Start is refused now rather than accepted for a claim that never comes.
-  const profileId = config.profileId
-  if (
-    !profileId ||
-    configuredInputVersion(config) !== 'bench-intake-input/7' ||
-    !(stagePacks as Record<string, unknown>)[profileId]
-  ) {
-    fail('unsupported_processing_profile', 422)
-  }
-  const db = queryDatabase(client)
-  if (requeue) {
-    await supersedeJobAttempts(client, job.id)
-    await executeDatabaseQuery(
-      db
-        .update(processingJobs)
-        .set({
-          currentAttemptId: null,
-          state: 'unclaimed',
-          unclaimedSince: sql`now()`,
-          revision: sql`${processingJobs.revision}+1`,
-        })
-        .where(eq(processingJobs.id, job.id)),
-    )
-  } else {
-    await executeDatabaseQuery(
-      db.insert(processingJobs).values({
-        id: job.id,
-        batchId,
-        subjectId: job.subject_id,
-        stage: job.stage,
-        currentAttemptId: null,
-        state: 'unclaimed',
-        unclaimedSince: sql`now()`,
-      }),
-    )
-  }
-  // Its next conversation starts past the lineage's read cursor, so it gets its own copies of the
-  // saved instructions, keyed by this queueing.
-  await instructNewSession(client, config, batchId, job.id, requeue ? randomUUID() : undefined)
-  // Its next conversation isn't given what an earlier one left pending for a retired group.
-  await withdrawRetiredInstructions(client, job.id)
 }
 
 export async function checkJobCapacity(

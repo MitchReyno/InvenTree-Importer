@@ -108,14 +108,13 @@ import { agentSessionOutbox, agentSessions } from '#/agents/schema.ts'
 import { appendSessionOutbox, lastStatusAt } from './outbox.ts'
 import sharp from 'sharp'
 import { regionCropCache } from '#/media/region-crops.ts'
+import { lockInboxBatch, pendingSessionInbox, readSessionInbox, sessionInboxItem } from './inbox.ts'
+import { memberWork } from '#/agents/session/group-turn.ts'
 import {
-  lockInboxBatch,
-  pendingSessionInbox,
+  deliveryLineages,
+  groupPendingInbox,
   readGroupInbox,
-  readSessionInbox,
-  sessionInboxItem,
-} from './inbox.ts'
-import { deliveryLineages, groupPendingInbox, memberWork } from '#/agents/session/group-turn.ts'
+} from '#/agents/session/lot-delivery.ts'
 import { stepRefusal, subjectRefusal } from './question-checks.ts'
 import { resolveFigures, type ResolvedFigure } from './figures.ts'
 import {

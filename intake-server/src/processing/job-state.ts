@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type {
   CaptureSnapshotDto,
   ProcessingBlockerDto,
@@ -17,7 +17,7 @@ import {
 import { fail, mediaProfileId } from './model.ts'
 import { decodeJobInput, isSessionInput } from './session-input.ts'
 import {
-  processingAttemptLots,
+  processingLotWork,
   processingAttempts,
   processingInputs,
   processingJobs,
@@ -50,17 +50,11 @@ export async function selectedJobs(client: PoolClient, batchId: string) {
     queryDatabase(client)
       .select(jobColumns)
       .from(processingJobs)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, processingJobs.currentAttemptId))
       // The job's own attempt, or the lot group's it is a member of, with the lot's own input.
       // A lot job waiting unclaimed has no attempt and isn't listed yet.
-      .innerJoin(
-        processingAttemptLots,
-        and(
-          eq(processingAttemptLots.attemptId, processingAttempts.id),
-          eq(processingAttemptLots.jobId, processingJobs.id),
-        ),
-      )
-      .innerJoin(processingInputs, eq(processingInputs.id, processingAttemptLots.inputId))
+      .innerJoin(processingLotWork, eq(processingLotWork.jobId, processingJobs.id))
+      .innerJoin(processingAttempts, eq(processingAttempts.id, processingLotWork.attemptId))
+      .innerJoin(processingInputs, eq(processingInputs.id, processingLotWork.inputId))
       .where(eq(processingJobs.batchId, batchId))
       .orderBy(processingJobs.subjectId, processingJobs.stage),
   )

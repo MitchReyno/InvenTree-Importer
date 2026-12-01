@@ -46,15 +46,14 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
           // The stage's current attempt works under another outcome (the mode it last acknowledged,
           // else the one it was sealed with) with no current `match` item to deliver, or was sealed
           // under another binding.
-          sql`EXISTS (SELECT 1 FROM public.processing_attempt a
-                      JOIN public.processing_attempt_lot ml ON ml.attempt_id=a.id AND ml.job_id=${processingJobs.id}
-                      JOIN public.processing_input i ON i.id=ml.input_id
+          sql`EXISTS (SELECT 1 FROM public.processing_lot_work w
+                      JOIN public.processing_input i ON i.id=w.input_id
                       CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->'match' AS sealed) m
                       LEFT JOIN LATERAL (
                         SELECT pm.outcome_revision, pm.binding FROM public.processing_attempt_mode pm
-                        WHERE pm.attempt_id=a.id AND pm.applied AND pm.lot_id=${processingJobs.subjectId}
+                        WHERE pm.attempt_id=w.attempt_id AND pm.applied AND pm.lot_id=w.lot_id
                         ORDER BY pm.acknowledged_at DESC, pm.inbox_item_id DESC LIMIT 1) ap ON true
-                      WHERE a.id=${processingJobs.currentAttemptId} AND m.sealed IS NOT NULL
+                      WHERE w.job_id=${processingJobs.id} AND m.sealed IS NOT NULL
                         AND ((COALESCE(ap.outcome_revision::text, m.sealed #>> '{outcome,revision}')
                                 IS DISTINCT FROM ${processingMatches.outcomeRevision}::text
                               OR COALESCE(ap.binding, m.sealed->'binding')
@@ -71,11 +70,10 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
  */
 function unseenSealed(): SQL {
   return sql`(${processingJobs.stage} IN ('research','images') AND EXISTS (
-    SELECT 1 FROM public.processing_attempt a
-    JOIN public.processing_attempt_lot ml ON ml.attempt_id=a.id AND ml.job_id=${processingJobs.id}
-                      JOIN public.processing_input i ON i.id=ml.input_id
+    SELECT 1 FROM public.processing_lot_work w
+    JOIN public.processing_input i ON i.id=w.input_id
     CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb AS manifest) m
-    WHERE a.id=${processingJobs.currentAttemptId}
+    WHERE w.job_id=${processingJobs.id}
       AND (m.manifest->>'schema_version' = 'bench-intake-input/7' OR m.manifest ? 'match')
       AND (m.manifest #>> '{match,outcome,revision}') IS NULL))`
 }
