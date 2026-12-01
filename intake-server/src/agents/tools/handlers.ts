@@ -139,6 +139,12 @@ export function evidenceImageMode(value: string | undefined) {
 
 export interface SessionToolContext {
   evidenceImage?: ReturnType<typeof evidenceImageMode>
+  /**
+   * How a tool-capable VM guest presents images. `file` writes a path the model opens
+   * itself, so the run's byte budget does not count or withhold those images. Unset and
+   * `inline` keep the budget. A session without a VM bridge leaves this unset.
+   */
+  evidenceDelivery?: 'file' | 'inline'
   pool: Pool
   /** The `agent_writer` pool for the Examine lead session's capture writes. */
   writerPool?: Pool
@@ -562,8 +568,21 @@ export function recordMediaDelivery(
   media.set(job, versions)
 }
 
+/**
+ * Inline images share one 8 MiB run budget because they travel in the provider request.
+ * File delivery writes a path in the guest, and the model opens that path with its own
+ * tool, so those bytes are not counted or withheld here. One reply still has to fit the
+ * evidence frame.
+ */
+function imageBudgetApplies(context: SessionToolContext) {
+  return context.evidenceDelivery !== 'file'
+}
+
 /** Reserves image bytes for a provider run; false when they would exceed its budget. */
 function reserveImageBudget(context: SessionToolContext, run: string, bytes: number) {
+  if (!imageBudgetApplies(context)) {
+    return true
+  }
   const used = context.imageBudget.get(run) ?? 0
   if (bytes > SESSION_IMAGE_BUDGET_BYTES - used) {
     return false
@@ -573,6 +592,9 @@ function reserveImageBudget(context: SessionToolContext, run: string, bytes: num
 }
 
 function releaseImageBudget(context: SessionToolContext, run: string, bytes: number) {
+  if (!imageBudgetApplies(context)) {
+    return
+  }
   const remaining = (context.imageBudget.get(run) ?? 0) - bytes
   if (remaining > 0) {
     context.imageBudget.set(run, remaining)
@@ -2380,7 +2402,10 @@ async function runImageTool(
 
   // Limits that need no decoding are refused before any page is read.
   const run = capabilityDigest(token).toString('hex')
-  if ((context.imageBudget.get(run) ?? 0) >= SESSION_IMAGE_BUDGET_BYTES) {
+  if (
+    imageBudgetApplies(context) &&
+    (context.imageBudget.get(run) ?? 0) >= SESSION_IMAGE_BUDGET_BYTES
+  ) {
     return refused(
       'capacity_reached',
       'This run’s image budget is used up, so nothing was rendered. Continue without it.',

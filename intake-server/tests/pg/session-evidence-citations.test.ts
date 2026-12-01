@@ -184,6 +184,17 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
       const exhausted = await restarted.fetch_evidence(token, args)
       assert.equal(exhausted.images, undefined)
       assert.ok(exhausted.result.ok && exhausted.result.source === undefined)
+      const fileBudget = new Map([[digest(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
+      const filed = sessionTools({
+        ...context,
+        evidenceDelivery: 'file',
+        imageBudget: fileBudget,
+        deliveredMedia: new Map(),
+      })
+      const deliveredAnyway = await filed.fetch_evidence(token, args)
+      assert.equal(deliveredAnyway.images?.length, 1)
+      assert.equal(deliveredAnyway.result.ok && deliveredAnyway.result.source !== undefined, true)
+      assert.equal(fileBudget.get(digest(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
       context.imageBudget.clear()
       const cropped = await restarted.fetch_evidence(token, {
         ...args,
