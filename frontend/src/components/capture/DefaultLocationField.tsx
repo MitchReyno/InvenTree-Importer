@@ -143,6 +143,8 @@ export function DefaultLocationField({
         coverage={catalogue.coverage}
         status={catalogue.status}
         search={catalogue.search}
+        onMenuOpen={catalogue.onMenuOpen}
+        onMenuClose={catalogue.onMenuClose}
         onChange={(record) => void choose(record)}
         onCreate={create}
         createLabel="New location"
@@ -190,6 +192,8 @@ export function DefaultLocationField({
             coverage={catalogue.coverage}
             status={catalogue.status}
             search={catalogue.search}
+            onMenuOpen={catalogue.onMenuOpen}
+            onMenuClose={catalogue.onMenuClose}
             onChange={(record) => void chooseParent(record)}
             disabled={disabled}
           />

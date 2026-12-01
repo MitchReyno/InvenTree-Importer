@@ -50,6 +50,8 @@ export type SearchablePickerProps<O> = {
   loadingMessage?: () => string
   noOptionsMessage: () => string
   placeholder: string
+  onMenuOpen?: () => void
+  onMenuClose?: () => void
   /** A line below the picker, which also describes it. */
   status?: string
   /** The label names the picker for assistive technology but isn't drawn, as in a table row. */
@@ -88,6 +90,8 @@ export function SearchablePicker<O>({
   loadingMessage,
   noOptionsMessage,
   placeholder,
+  onMenuOpen,
+  onMenuClose,
   status,
   labelHidden = false,
   compact = false,
@@ -167,13 +171,22 @@ export function SearchablePicker<O>({
         {...(ownsMenu
           ? {
               menuIsOpen: menuOpen,
-              onMenuOpen: () => setMenuOpen(true),
-              onMenuClose: () => setMenuOpen(false),
+              onMenuOpen: () => {
+                setMenuOpen(true)
+                onMenuOpen?.()
+              },
+              onMenuClose: () => {
+                setMenuOpen(false)
+                onMenuClose?.()
+              },
               closeMenuOnSelect: false,
               // A touch device's pick would blur the field, closing the menu an in-menu action keeps.
               blurInputOnSelect: false,
             }
-          : {})}
+          : {
+              onMenuOpen,
+              onMenuClose,
+            })}
         filterOption={null}
         // Tab leaves the field, as it does a native select; only Enter or a click picks.
         tabSelectsValue={false}

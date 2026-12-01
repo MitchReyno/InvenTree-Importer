@@ -460,8 +460,16 @@ test('a target-only failure disables search but not title autosave or the curren
     }),
   } as unknown as CatalogueClient
   const { user, title, panel } = setup({ catalogue })
-  expect(await within(panel).findByText(/Supplier search unavailable/)).toBeVisible()
-  expect(within(panel).getByText(/Default location search unavailable/)).toBeVisible()
+  await user.click(within(panel).getByRole('combobox', { name: 'Supplier' }))
+  expect(
+    await within(panel).findByText(/Supplier search unavailable\. The current selection is kept/),
+  ).toBeVisible()
+  await user.click(within(panel).getByRole('combobox', { name: 'Default location' }))
+  expect(
+    await within(panel).findByText(
+      /Default location search unavailable\. The current selection is kept/,
+    ),
+  ).toBeVisible()
   expect(within(panel).queryByText(/No matches/)).not.toBeInTheDocument()
   await user.type(title, ' A')
   await idle()
@@ -958,4 +966,210 @@ test('the instructions lane registers when the review projection arrives after C
   await user.type(screen.getByRole('textbox', { name: 'Custom instructions' }), 'Keep reels apart.')
   await act(() => vi.advanceTimersByTimeAsync(2000))
   expect(instructs.map((item) => item.text)).toEqual(['Keep reels apart.'])
+})
+
+function countingCatalogue() {
+  const candidates = vi.fn<CatalogueClient['candidates']>(async (_batchId, model) => ({
+    model,
+    target_context_id: fixtureScope.targetContextId,
+    candidates:
+      model === 'supplier'
+        ? [
+            {
+              kind: 'supplier',
+              pk: '7',
+              name: 'Mouser Electronics',
+              description: '',
+              manufacturer: false,
+            },
+          ]
+        : [
+            {
+              kind: 'location',
+              pk: '11',
+              name: 'Drawer 4',
+              description: '',
+              path: 'Bench/Drawer 4',
+              parent_pk: null,
+              structural: false,
+            },
+          ],
+    coverage: { loaded: 1, total: 1, truncated: false },
+  }))
+  const search = vi.fn<CatalogueClient['search']>(async (_batchId, model, query) => ({
+    model,
+    target_context_id: fixtureScope.targetContextId,
+    query,
+    results: [],
+    coverage: { loaded: 0, total: 0, truncated: false },
+    exact_id: { status: 'not_requested' as const },
+  }))
+  return {
+    candidates,
+    search,
+    client: { candidates, search } as unknown as CatalogueClient,
+  }
+}
+
+const batchWithSavedChoices: CaptureSnapshotDto = {
+  ...batch,
+  defaults: {
+    quantity: { mode: 'unknown' },
+    location: {
+      mode: 'set',
+      value: {
+        observation_id: 'obs-loc-11',
+        target_context_id: fixtureScope.targetContextId,
+        model: 'location',
+        pk: '11',
+      },
+    },
+  },
+  settings_intent: {
+    version: '1',
+    actor_id: batch.actor_id,
+    created_at: '2026-11-03T00:00:00Z',
+    default_location_draft: null,
+    value: {
+      supplier: {
+        absent: false,
+        selection: {
+          mode: 'existing',
+          reference: {
+            observation_id: 'obs-sup-7',
+            target_context_id: fixtureScope.targetContextId,
+            model: 'company',
+            pk: '7',
+          },
+        },
+      },
+      order: {
+        reference: { mode: 'none' },
+        purchase_date: { mode: 'none' },
+      },
+      shared_tags: { manual: [], auto: false },
+    },
+  },
+  reference_drafts: [],
+  observations: [
+    {
+      id: 'obs-loc-11',
+      target_context_id: fixtureScope.targetContextId,
+      model: 'location',
+      pk: '11',
+      label: 'Drawer 4',
+      observed_at: '2026-11-03T00:00:00Z',
+    },
+    {
+      id: 'obs-sup-7',
+      target_context_id: fixtureScope.targetContextId,
+      model: 'company',
+      pk: '7',
+      label: 'Mouser Electronics',
+      observed_at: '2026-11-03T00:00:00Z',
+    },
+  ],
+}
+
+test('cold mount, focusing a closed field, and clearing a saved choice make zero catalogue candidate calls', async () => {
+  const { candidates, client } = countingCatalogue()
+  const { user, panel } = setup({ initial: batchWithSavedChoices, catalogue: client })
+  await settle()
+
+  expect(within(panel).getByText('Drawer 4 · #11')).toBeVisible()
+  expect(within(panel).getByText('Mouser Electronics · #7')).toBeVisible()
+  expect(candidates).toHaveBeenCalledTimes(0)
+
+  const supplier = within(panel).getByRole('combobox', { name: 'Supplier' })
+  act(() => supplier.focus())
+  await settle()
+  expect(candidates).toHaveBeenCalledTimes(0)
+
+  await user.click(within(panel).getByRole('button', { name: 'Remove default location' }))
+  await user.click(within(panel).getByRole('checkbox', { name: 'No supplier' }))
+  await settle()
+  expect(candidates).toHaveBeenCalledTimes(0)
+})
+
+test('disabled fields make zero catalogue candidate calls', async () => {
+  const { candidates, client } = countingCatalogue()
+  const { panel } = setup({
+    initial: batchWithSavedChoices,
+    connected: false,
+    catalogue: client,
+  })
+  await settle()
+
+  expect(within(panel).getByRole('combobox', { name: 'Supplier' })).toBeDisabled()
+  expect(within(panel).getByRole('combobox', { name: 'Default location' })).toBeDisabled()
+  expect(candidates).toHaveBeenCalledTimes(0)
+})
+
+test('opening Supplier by pointer requests only suppliers, and opening Default location by keyboard requests only locations', async () => {
+  const { candidates, client } = countingCatalogue()
+  const { user, panel } = setup({ initial: batchWithSavedChoices, catalogue: client })
+  await settle()
+  expect(candidates).toHaveBeenCalledTimes(0)
+
+  const supplier = within(panel).getByRole('combobox', { name: 'Supplier' })
+  await user.click(supplier)
+  expect(await screen.findByRole('option', { name: /Mouser Electronics · #7/ })).toBeVisible()
+  expect(candidates).toHaveBeenCalledTimes(1)
+  expect(candidates).toHaveBeenLastCalledWith(batch.id, 'supplier')
+
+  await user.keyboard('{Escape}')
+  const location = within(panel).getByRole('combobox', { name: 'Default location' })
+  act(() => location.focus())
+  await user.keyboard('{ArrowDown}')
+  expect(await screen.findByRole('option', { name: /Drawer 4 · #11/ })).toBeVisible()
+  expect(candidates).toHaveBeenCalledTimes(2)
+  expect(candidates).toHaveBeenLastCalledWith(batch.id, 'location')
+})
+
+test('opening Default location and Parent location shares one location candidate request', async () => {
+  const { candidates, client } = countingCatalogue()
+  const batchWithLocationDraft: CaptureSnapshotDto = {
+    ...batch,
+    defaults: {
+      quantity: { mode: 'unknown' },
+      location: { mode: 'unset' },
+    },
+    settings_intent: {
+      version: '1',
+      actor_id: batch.actor_id,
+      created_at: '2026-11-03T00:00:00Z',
+      default_location_draft: 'draft-loc-1',
+      value: {
+        supplier: { absent: true, selection: { mode: 'unset' } },
+        order: {
+          reference: { mode: 'none' },
+          purchase_date: { mode: 'none' },
+        },
+        shared_tags: { manual: [], auto: false },
+      },
+    },
+    reference_drafts: [
+      {
+        draft_id: 'draft-loc-1',
+        kind: 'location',
+        version: '1',
+        actor_id: batch.actor_id,
+        created_at: '2026-11-03T00:00:00Z',
+        value: { name: 'New Shelf', description: '', parent: null },
+      },
+    ],
+  }
+  const { user, panel } = setup({ initial: batchWithLocationDraft, catalogue: client })
+  await settle()
+  expect(candidates).toHaveBeenCalledTimes(0)
+
+  await user.click(within(panel).getByRole('combobox', { name: 'Default location' }))
+  expect(await screen.findByRole('option', { name: /Drawer 4 · #11/ })).toBeVisible()
+  expect(candidates).toHaveBeenCalledTimes(1)
+  expect(candidates).toHaveBeenLastCalledWith(batch.id, 'location')
+
+  await user.keyboard('{Escape}')
+  await user.click(within(panel).getByRole('combobox', { name: 'Parent location' }))
+  expect(await screen.findByRole('option', { name: /Drawer 4 · #11/ })).toBeVisible()
+  expect(candidates).toHaveBeenCalledTimes(1)
 })

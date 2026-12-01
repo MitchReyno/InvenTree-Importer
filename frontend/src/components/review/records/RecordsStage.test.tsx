@@ -2494,4 +2494,126 @@ describe('CompanyDecision', () => {
     expect(send).toHaveAttribute('aria-disabled', 'true')
     expect(chat).not.toHaveBeenCalled()
   })
+
+  it('requests targeted existing values only for the selected late record and visible location paths', async () => {
+    const user = userEvent.setup()
+    const sixtyCompanies: BatchRecordDto[] = Array.from({ length: 60 }, (_, index) => ({
+      key: `company:supplier:${index + 1}`,
+      type: 'company',
+      label: `Supplier ${index + 1}`,
+      state: 'exists',
+      target: null,
+      fields: [{ name: 'name', value: `Supplier ${index + 1}`, origin: { kind: 'operator' } }],
+      part_ids: [],
+      lot_ids: [],
+      decision: null,
+      mapped: { model: 'company', pk: String(index + 1) },
+    }))
+    const batchRecords: BatchRecordsDto = {
+      batch_id: batch.id,
+      revision: batch.revision,
+      counts: [
+        { type: 'company', new: 0, existing: 60, decide: 0 },
+        { type: 'part', new: 0, existing: 0, decide: 0 },
+      ],
+      records: sixtyCompanies,
+    }
+    const existingLookup = vi.fn(async (_batchId, body: { revision: string; keys: string[] }) => ({
+      target_context_id: context,
+      truncated: false,
+      records: body.keys.map((key) => ({
+        key,
+        status: 'found' as const,
+        fields: [
+          { name: 'name', value: 'Sixtieth Supplier Live' },
+          { name: 'description', value: 'Live description' },
+        ],
+      })),
+    }))
+    render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(async () => batchRecords), existingLookup }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+
+    expect(await screen.findByRole('button', { name: 'Supplier 60' })).toBeVisible()
+    // Empty demand on cold open makes zero targeted lookups.
+    expect(existingLookup).toHaveBeenCalledTimes(0)
+
+    // Opening the 60th mapped company requests only that key.
+    await user.click(screen.getByRole('button', { name: 'Supplier 60' }))
+    expect(await screen.findByText('Sixtieth Supplier Live')).toBeVisible()
+    expect(existingLookup).toHaveBeenCalledTimes(1)
+    expect(existingLookup).toHaveBeenCalledWith(batch.id, {
+      revision: batch.revision,
+      keys: ['company:supplier:60'],
+    })
+
+    // Switching to a filter that hides the selected company still keeps its detail demand.
+    await user.click(screen.getByRole('button', { name: /^New,/ }))
+    expect(screen.getByText('Sixtieth Supplier Live')).toBeVisible()
+    expect(existingLookup).toHaveBeenCalledTimes(1)
+  })
+
+  it('gates Ask Processing reads on eligible details and skips them on ordinary lists and archived batches', async () => {
+    const user = userEvent.setup()
+    const processingRead = vi.fn(async () => ({
+      jobs: [
+        { id: 'research-job', stage: 'research', subject_id: partA, session_state: 'running' },
+      ],
+    }))
+    const processing = {
+      read: processingRead,
+      session: vi.fn(),
+      chat: vi.fn(async () => ({ id: 'inbox' })),
+    } as unknown as ProcessingClient
+
+    const view = render(
+      <RecordsStage
+        batch={batch}
+        client={{ read: vi.fn(async () => records) }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        clients: { processing },
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+
+    // Cold ordinary list makes zero Processing reads for Ask.
+    await user.click(await screen.findByRole('button', { name: /^Parts/ }))
+    expect(await screen.findByRole('button', { name: 'Carbon film resistor' })).toBeVisible()
+    expect(processingRead).toHaveBeenCalledTimes(0)
+
+    // Opening a detail with an agent-attributed field triggers Processing read and shows Ask.
+    await user.click(screen.getByRole('button', { name: 'Carbon film resistor' }))
+    await waitFor(() => expect(processingRead).toHaveBeenCalledTimes(1))
+    expect((await screen.findAllByRole('button', { name: 'Ask Research' })).length).toBeGreaterThan(
+      0,
+    )
+
+    // Archived batch makes zero Processing reads even when opening the same detail.
+    view.unmount()
+    processingRead.mockClear()
+    render(
+      <RecordsStage
+        batch={{ ...batch, archived: true }}
+        client={{ read: vi.fn(async () => records) }}
+        onDirtyChange={vi.fn()}
+      />,
+      {
+        clients: { processing },
+        commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) },
+      },
+    )
+    await user.click(await screen.findByRole('button', { name: /^Parts/ }))
+    await user.click(await screen.findByRole('button', { name: 'Carbon film resistor' }))
+    expect(processingRead).toHaveBeenCalledTimes(0)
+    expect(screen.queryByRole('button', { name: 'Ask Research' })).not.toBeInTheDocument()
+  })
 })

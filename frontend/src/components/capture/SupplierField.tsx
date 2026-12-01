@@ -145,6 +145,8 @@ export function SupplierField({
         coverage={catalogue.coverage}
         status={catalogue.status}
         search={catalogue.search}
+        onMenuOpen={catalogue.onMenuOpen}
+        onMenuClose={catalogue.onMenuClose}
         onChange={(record) => void choose(record)}
         onCreate={create}
         createLabel="New supplier"

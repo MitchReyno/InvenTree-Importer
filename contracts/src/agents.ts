@@ -142,6 +142,8 @@ export const AgentSessionQuery = object({
   batch_id: Type.Optional(Id),
   day_start: Type.Optional(IsoTime),
   day_end: Type.Optional(IsoTime),
+  /** Opt in to bulk-resolved batch titles, subject labels and live-lot link eligibility. */
+  include_display: Type.Optional(Type.Literal('true')),
 })
 const time = Type.String({ maxLength: 40 })
 const sessionCount = Type.Integer({ minimum: 0 })
@@ -204,6 +206,14 @@ export const AgentSessionList = object({
       /** Newest first, at most `MAX_EARLIER_ATTEMPTS`. */
       earlier_attempts: Type.Array(AgentSessionEarlierAttempt, { maxItems: MAX_EARLIER_ATTEMPTS }),
       earlier_attempt_count: sessionCount,
+      /** Opt-in display data (`include_display=true`): batch title for this row's group. */
+      batch_title: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+      /** Opt-in display data: subject label, or null for batch-level/missing subjects. */
+      subject_label: Type.Optional(
+        Type.Union([Type.String({ minLength: 1, maxLength: 256 }), Type.Null()]),
+      ),
+      /** Opt-in display data: true only when the subject is a live (non-retired) lot in the batch. */
+      subject_live_lot: Type.Optional(Type.Boolean()),
     }),
     { maxItems: 50 },
   ),
@@ -236,6 +246,8 @@ export const AgentSessionList = object({
       matching: sessionCount,
       /** The earliest retained start of any of its attempts; a resumed turn doesn't move it. */
       first_started_at: Type.Union([time, Type.Null()]),
+      /** Opt-in display data (`include_display=true`): the batch's current title. */
+      title: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
     }),
     { maxItems: 1000 },
   ),
