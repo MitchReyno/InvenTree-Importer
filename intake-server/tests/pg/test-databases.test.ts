@@ -153,6 +153,7 @@ function scopedPolicy(names: { testDatabases?: string[]; staging?: string[] }) {
 
 test('the stale sweep drops old unconnected databases and keeps connected ones', async () => {
   const cleanup = cleanupStack()
+  const disconnects: Error[] = []
   try {
     const admin = adminPool(testAdminUrl())
     cleanup.push(() => admin.end())
@@ -165,6 +166,7 @@ test('the stale sweep drops old unconnected databases and keeps connected ones',
     const running = await isolatedDatabase({ migrate: false })
     cleanup.push(() => running.dispose())
     const held = await running.pool.connect()
+    held.on('error', (error) => disconnects.push(error))
     cleanup.push(() => held.release())
 
     const sweep = await sweepStaleAllocations(
@@ -182,6 +184,7 @@ test('the stale sweep drops old unconnected databases and keeps connected ones',
       remaining.rows.map((row) => row.datname),
       [running.name],
     )
+    assert.deepEqual(disconnects, [])
   } finally {
     await cleanup.run()
   }
@@ -313,6 +316,7 @@ test('the stale sweep drops old templates but never the current one', async () =
 
 test('a sweep that skips a busy template lock still drops test databases and leaves templates', async () => {
   const cleanup = cleanupStack()
+  const disconnects: Error[] = []
   try {
     const admin = adminPool(testAdminUrl())
     cleanup.push(() => admin.end())
@@ -321,6 +325,7 @@ test('a sweep that skips a busy template lock still drops test databases and lea
     // An isolated key stands in for the template lock, so no real build is held up.
     const lock = String(randomInt(1, 2 ** 31))
     const held = await holder.connect()
+    held.on('error', (error) => disconnects.push(error))
     cleanup.push(() => held.release(true))
     await held.query(`SELECT pg_advisory_lock(${lock})`)
 
@@ -349,6 +354,7 @@ test('a sweep that skips a busy template lock still drops test databases and lea
     assert.deepEqual(sweep, { dropped: [testDatabase], failures: [], templatesSkipped: true })
     const kept = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [template])
     assert.equal(kept.rowCount, 1)
+    assert.deepEqual(disconnects, [])
   } finally {
     await cleanup.run()
   }
