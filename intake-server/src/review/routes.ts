@@ -1,3 +1,4 @@
+import { readPreparationIssues } from './preparation-issues.ts'
 import type { ManualAttachmentRead } from './part-attachments.ts'
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
@@ -107,6 +108,11 @@ export function registerManual(
         }
         return repository.approve(commandKey(request), request.body)
       },
+    )
+    scope.get(
+      '/api/v1/preparation-issue-pages/:id',
+      { schema: { response: { 200: schemas.PreparationIssuePage } } },
+      (request) => readPreparationIssues(pool, config, pathId(request)),
     )
     scope.get(
       '/api/v1/preparations/:id/tree',

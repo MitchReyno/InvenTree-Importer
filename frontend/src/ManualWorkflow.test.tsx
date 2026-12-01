@@ -13,11 +13,13 @@ import {
   validate,
   type CaptureSnapshotDto,
   type ManualWorkspaceDto,
+  type PreparationIssuePageDto,
   type ManualPreviewDto,
   type ManualRunDto,
 } from '@invimport/contracts'
 import type { ManualClient } from './manual/types'
 import { previewNodes } from './changes/model'
+import { PreparationIssues } from './components/review/PreparationIssues'
 import { ManualWorkspace } from './components/review/ManualWorkspace'
 import { Added } from './components/changes/Added'
 import { batchCommands } from './test/batch-commands'
@@ -1080,4 +1082,36 @@ test('Review reopened from cache says “Updating…” quietly, then its comman
   await waitFor(() => expect(client.workspace).toHaveBeenCalledTimes(3))
   expect(mark).toBeEnabled()
   expect(mark).not.toHaveAttribute('aria-disabled')
+})
+
+test('blocked preparation loads each lot’s reason and additional issues on demand', async () => {
+  const pages: Record<string, PreparationIssuePageDto> = {
+    summary: {
+      kind: 'groups',
+      groups: [{ lot_id: a, code: 'stale_fill', count: 2, details: 'first' }],
+      next: null,
+    },
+    first: {
+      kind: 'details',
+      issues: [{ lot_id: a, run_id: null, code: 'stale_fill', message: 'First fill changed' }],
+      next: 'second',
+    },
+    second: {
+      kind: 'details',
+      issues: [{ lot_id: a, run_id: null, code: 'stale_fill', message: 'Second fill changed' }],
+      next: null,
+    },
+  }
+  const read = vi.fn(async (id: string) => pages[id])
+  const user = userEvent.setup()
+  render(<PreparationIssues pageId="summary" batch={batch} read={read} />)
+  const reason = await screen.findByRole('button', { name: 'Packet A · stale fill (2)' })
+  expect(read.mock.calls.flat()).toEqual(['summary'])
+  await user.click(reason)
+  expect(await screen.findByText('First fill changed')).toBeVisible()
+  expect(read.mock.calls.flat()).toEqual(['summary', 'first'])
+  await user.click(screen.getByRole('button', { name: 'Show more issues' }))
+  expect(await screen.findByText('Second fill changed')).toBeVisible()
+  await user.click(reason)
+  expect(screen.queryByText('Second fill changed')).toBeNull()
 })

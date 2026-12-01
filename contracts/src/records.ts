@@ -253,7 +253,13 @@ export const RecordFill = object({
    * `ready`: confirmed, so approval applies it. `confirmed_unavailable`: confirmed, but this
    * deployment can't apply it yet. Otherwise it waits for the operator.
    */
-  state: choice(['ready', 'confirmed_unavailable', 'needs_confirmation', 'needs_file']),
+  state: choice([
+    'ready',
+    'confirmed_unavailable',
+    'needs_confirmation',
+    'needs_file',
+    'needs_recheck',
+  ]),
   detail: reasonText,
   /** A parameter fill: the lot it is confirmed for, the Part and the template Match found missing. */
   lot_id: Type.Optional(Id),

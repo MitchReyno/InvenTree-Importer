@@ -293,7 +293,7 @@ test('a clear lot passes pass 3 with every read journalled, a full page and empt
   const fixture = await matchFixture(t, near)
   const capture = await draftLots(fixture, { a: MPN, b: MPN })
   const batchId = capture.batch.id
-  assert.deepEqual(await settle(fixture), ['clear', 'clear'])
+  assert.deepEqual(await settle(fixture), ['discarded', 'discarded', 'clear', 'clear'])
   await review(fixture, batchId, [capture.a.id])
   const before = await matchState(fixture, batchId, capture.a.id)
   const preview = await prepared(fixture, batchId, [capture.a.id])
@@ -350,7 +350,7 @@ test('a Part appearing after a clear verdict blocks pass 3, and the blocked prep
   const fixture = await matchFixture(t)
   const capture = await draftLots(fixture, { a: MPN, b: MPN })
   const batchId = capture.batch.id
-  assert.deepEqual(await settle(fixture), ['clear', 'clear'])
+  assert.deepEqual(await settle(fixture), ['discarded', 'discarded', 'clear', 'clear'])
   await review(fixture, batchId, [capture.a.id])
   const before = await matchState(fixture, batchId, capture.a.id)
   // RES-0144 is added to InvenTree under the lot's MPN before preparation.
@@ -376,7 +376,7 @@ test('an existing Part newly matching after a clear verdict blocks pass 3', asyn
   const fixture = await matchFixture(t, { ...RES_0144, manufacturerParts: [] })
   const capture = await draftLots(fixture, { a: MPN, b: MPN })
   const batchId = capture.batch.id
-  assert.deepEqual(await settle(fixture), ['clear', 'clear'])
+  assert.deepEqual(await settle(fixture), ['discarded', 'discarded', 'clear', 'clear'])
   await review(fixture, batchId, [capture.a.id])
   await fixture.fake.seedMatch({ manufacturerParts: RES_0144.manufacturerParts })
   assert.deepEqual(codes(await blocked(fixture, batchId, [capture.a.id])), [
@@ -1222,7 +1222,7 @@ test('a lot with more findings than a blocked response holds gets one issue per 
   const fixture = await matchFixture(t)
   const capture = await draftLots(fixture, { a: MPN, b: MPN })
   const batchId = capture.batch.id
-  assert.deepEqual(await settle(fixture), ['clear', 'clear'])
+  assert.deepEqual(await settle(fixture), ['discarded', 'discarded', 'clear', 'clear'])
   await review(fixture, batchId, [capture.a.id])
   // 100 Parts, as many as one response holds, appear under the lot's MPN after its clear verdict.
   const parts = Array.from({ length: 100 }, (_, index) => ({

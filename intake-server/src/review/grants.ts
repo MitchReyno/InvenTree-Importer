@@ -45,6 +45,13 @@ export async function grantManual(pool: Pool, role: string, purpose: 'api' | 'ru
       )
     }
   }
+  if (
+    purpose === 'api' &&
+    (await pool.query("SELECT to_regclass('public.manual_preparation_issue_page') AS relation"))
+      .rows[0].relation
+  ) {
+    await pool.query(`GRANT SELECT, INSERT ON manual_preparation_issue_page TO ${role}`)
+  }
   const pages = await pool.query(
     "SELECT to_regclass('public.manual_match_finding_page') AS relation",
   )

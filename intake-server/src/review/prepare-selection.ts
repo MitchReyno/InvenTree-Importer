@@ -31,6 +31,7 @@ import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.
 import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
+import { blockedPreparation } from './preparation-issues.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import {
@@ -300,6 +301,38 @@ async function observePreparation(
   return issues
 }
 
+/** Older commands retained every issue inline. Page their replay once under the original scope. */
+async function replayPreparation(
+  pool: Pool,
+  config: ManualConfig,
+  batchId: string,
+  key: string,
+  response: unknown,
+): Promise<ManualPreparationResultDto> {
+  if (
+    response &&
+    typeof response === 'object' &&
+    'status' in response &&
+    response.status === 'blocked' &&
+    'issues' in response &&
+    Array.isArray(response.issues) &&
+    response.issues.length > 100
+  ) {
+    const issues = response.issues as ManualIssueDto[]
+    // Each persisted page validates its members before the transaction commits.
+    response = await transaction(pool, (client) =>
+      idempotent(
+        client,
+        commandScope(config, 'manual_prepare_issue_pages', batchId, key),
+        { digest: sha256(Buffer.from(canonical(issues))).toString('hex') },
+        () => blockedPreparation(client, batchId, issues),
+      ),
+    )
+  }
+  validate('ManualPreparationResult', response)
+  return response as ManualPreparationResultDto
+}
+
 export async function prepareSelection(
   pool: Pool,
   config: ManualConfig,
@@ -319,7 +352,7 @@ export async function prepareSelection(
       async () => {
         const selected = await checkedSelection(client, config, batchId, input)
         if (selected.issues.length) {
-          return { issues: selected.issues }
+          return blockedPreparation(client, batchId, selected.issues)
         }
         const reviews = await currentReviews(client, batchId, selected.material)
         if (reviews.length !== selected.material.subjects.length) {
@@ -340,7 +373,7 @@ export async function prepareSelection(
           : []
         const gate = await matchStandings(client, match, batchId, selected.material, parts)
         if (gate.issues.length) {
-          return { issues: gate.issues }
+          return blockedPreparation(client, batchId, gate.issues)
         }
         const commandId = randomUUID()
         const reviewBytes = Buffer.from(canonical(reviews))
@@ -389,9 +422,13 @@ export async function prepareSelection(
         return { command_id: commandId }
       },
     ),
-  )) as { command_id?: string; issues?: ManualIssueDto[] }
+  )) as { command_id?: string; issues?: ManualIssueDto[]; issue_groups?: string }
   if (started.issues) {
-    return { status: 'blocked', issues: started.issues }
+    return replayPreparation(pool, config, batchId, key, {
+      status: 'blocked',
+      issues: started.issues,
+      ...(started.issue_groups ? { issue_groups: started.issue_groups } : {}),
+    })
   }
   const previous = await executeDatabaseQuery(
     queryDatabase(pool)
@@ -405,8 +442,7 @@ export async function prepareSelection(
   if (previous[0]) {
     verifyBytes(previous[0].response_bytes, previous[0].response_digest)
     const retained: unknown = strictJson(previous[0].response_bytes.toString('utf8'))
-    validate('ManualPreparationResult', retained)
-    return retained as ManualPreparationResultDto
+    return replayPreparation(pool, config, batchId, key, retained)
   }
   if (!context) {
     fail('preparation_in_progress', 409)
@@ -511,7 +547,7 @@ export async function prepareSelection(
     }
     let response: ManualPreparationResultDto
     if (issues.length || !plan) {
-      response = { status: 'blocked', issues }
+      response = await blockedPreparation(client, batchId, issues)
     } else {
       const encoded = encodeExecutablePlan(plan)
       const preparationId = randomUUID()
@@ -620,6 +656,7 @@ export async function prepareSelection(
       }
       response = { status: 'prepared', preparation: preview }
     }
+    validate('ManualPreparationResult', response)
     const bytes = Buffer.from(canonical(response))
     await executeDatabaseQuery(
       queryDatabase(client)

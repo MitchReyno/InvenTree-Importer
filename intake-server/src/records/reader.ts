@@ -83,10 +83,12 @@ export function recordsReader(
         fillConfirmations: fills,
         stageEffects,
       })
-      return { records, processing }
+      return { records, processing, match }
     })
+
   const standalone = async (batchId: string): Promise<BatchRecordsDto> =>
     (await read(batchId, false)).records
+
   return Object.assign(standalone, { withProcessing: (batchId: string) => read(batchId, true) })
 }
 

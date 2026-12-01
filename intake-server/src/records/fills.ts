@@ -189,13 +189,7 @@ export async function confirmedFills(
   const datasheets = datasheetVersions(await mediaSnapshot(client, binding, batchId))
   return [...targets].map(([lotId, target]) => {
     const parameters = latest
-      .filter(
-        (row) =>
-          row.lot_id === lotId &&
-          row.part_pk === target.partPk &&
-          row.value !== null &&
-          target.missingTemplates.includes(row.template_pk),
-      )
+      .filter((row) => row.lot_id === lotId && row.part_pk === target.partPk && row.value !== null)
       .map((row) => ({
         templatePk: row.template_pk,
         value: row.value!,

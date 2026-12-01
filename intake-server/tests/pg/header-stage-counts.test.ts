@@ -156,7 +156,8 @@ function attention(fixture: Fixture) {
   const config = headerConfig(fixture)
   // Only the Processing counts are under test; Records reads its own target.
   const jobs = processingRepository(fixture.api.pool, config, lockCaptureForEdit)
-  return attentionReader(fixture.api.pool, config, config, async (batchId) => ({
+  return attentionReader(fixture.api.pool, config, async (batchId) => ({
+    match: undefined,
     records: { records: [] } as unknown as BatchRecordsDto,
     processing: await jobs.read(batchId),
   }))

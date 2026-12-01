@@ -15,6 +15,11 @@ import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
+import { transaction } from '#/db/database.ts'
+import { idempotent } from '#/db/authority.ts'
+import { blockedPreparation, readPreparationIssues } from '#/review/preparation-issues.ts'
+import { commandScope } from '#/review/selection.ts'
+import type { PreparationIssuePageDto } from '@invimport/contracts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import type { MatchReader } from '#/inventory/match-reads.ts'
 import type { MatchFakeRecords } from '../fixtures/inventory-fake.ts'
@@ -671,6 +676,63 @@ test('a crop confirmed in Images and also selected as the lot’s attachment is 
   assert.equal(uploads.length, 1)
 })
 
+test('a blocked preparation retains every overflow issue by lot and reason and replays the same pages', async (t) => {
+  const fixture = await stageFixture(t)
+  const capture = await fixture.seedCapture()
+  const batchId = capture.batch.id
+  const scope = {
+    expected_batch_revision: capture.batch.revision,
+    selected_lot_ids: [capture.a.id],
+  }
+  const key = randomUUID()
+  const issues = Array.from({ length: 153 }, (_, index) => ({
+    lot_id: index % 2 ? capture.a.id : capture.b.id,
+    run_id: null,
+    code: index % 3 ? 'image_not_ready' : 'part_image_required',
+    message: `Resolve image ${index}`,
+  }))
+  const first = (await transaction(fixture.api.pool, (client) =>
+    idempotent(client, commandScope(fixture.config, 'manual_prepare', batchId, key), scope, () =>
+      blockedPreparation(client, batchId, issues),
+    ),
+  )) as { issue_groups: string }
+  const replay = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
+  assert.equal(replay.status, 200)
+  assert.deepEqual(replay.value, first)
+  const fetchPage = async (id: string) => {
+    const res = await fixture.http(`/preparation-issue-pages/${id}`)
+    assert.equal(res.status, 200)
+    return res.value as PreparationIssuePageDto
+  }
+  const summary = await fetchPage(first.issue_groups)
+  assert.equal(summary.kind, 'groups')
+  if (summary.kind !== 'groups') assert.fail()
+  assert.equal(summary.groups.length, 4)
+  for (const group of summary.groups) {
+    const expected = issues.filter(
+      (item) => item.lot_id === group.lot_id && item.code === group.code,
+    )
+    assert.equal(group.count, expected.length)
+    let next: string | null = group.details
+    const actual: ManualIssueDto[] = []
+    while (next) {
+      const details = await fetchPage(next)
+      if (details.kind !== 'details') assert.fail()
+      actual.push(...details.issues)
+      next = details.next
+    }
+    assert.deepEqual(actual, expected)
+  }
+  await assert.rejects(
+    readPreparationIssues(
+      fixture.api.pool,
+      { ...fixture.config, actorId: randomUUID() },
+      first.issue_groups,
+    ),
+    /preparation_issue_page_missing/,
+  )
+})
+
 test('a parameter populated before preparation blocks stock until the stale confirmation is cleared', async (t) => {
   const fixture = await stageFixture(t, {
     ...res0144('/media/part_images/r.png'),
@@ -696,6 +758,17 @@ test('a parameter populated before preparation blocks stock until the stale conf
     assert.equal(response.status, 200, JSON.stringify(response.value))
   }
   await confirm('4k7')
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lotId] })
+  assert.equal(checked.status, 202)
+  await settlePendingSearches(
+    fixture.api.pool,
+    processing(fixture),
+    matchSearch(fixture.api.pool, processing(fixture), undefined),
+  )
+  assert.equal(
+    (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === lotId)?.state,
+    'unavailable',
+  )
   await fixture.fake.seedMatch({
     parameters: [{ pk: 3002, model_type: 'part', model_id: 144, template: 201, data: '10k' }],
   })

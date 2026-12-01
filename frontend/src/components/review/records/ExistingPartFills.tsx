@@ -36,6 +36,7 @@ const STATES: Record<NonNullable<BatchRecordDto['fills']>[number]['state'], stri
   confirmed_unavailable: 'Confirmed; not applicable here yet',
   needs_confirmation: 'Waits for you',
   needs_file: 'Needs a file',
+  needs_recheck: 'Check parameter',
 }
 
 /**

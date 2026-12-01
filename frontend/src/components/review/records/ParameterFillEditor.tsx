@@ -27,6 +27,7 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
   const [value, setValue, dirty, reset] = useDraft(saved, report)
   const { send, problem, busy, retry } = useRecordSave(batch, save)
   const text = value.trim()
+  const canConfirm = fill.state !== 'needs_recheck'
   const proposed = fill.proposed
   const fromProposal = proposed !== undefined && text === proposed.value
 
@@ -67,7 +68,7 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
         id={inputId}
         value={value}
         maxLength={256}
-        disabled={disabled || busy}
+        disabled={disabled || busy || !canConfirm}
         onChange={(event) => setValue(event.target.value)}
       />
       {proposed && (
@@ -87,7 +88,7 @@ export function ParameterFillEditor({ batch, fill, save, disabled, report }: Pro
       )}
       <SaveRow
         label={`Confirm ${fill.label}`}
-        disabled={disabled || !text || (!dirty && fill.confirmed !== undefined)}
+        disabled={disabled || !canConfirm || !text || (!dirty && fill.confirmed !== undefined)}
         busy={busy}
         problem={problem}
         retry={retry}

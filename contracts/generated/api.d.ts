@@ -4214,6 +4214,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/preparation-issue-pages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description PreparationIssuePage */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreparationIssuePage"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preparations/{id}/tree": {
         parameters: {
             query?: never;
@@ -9094,7 +9142,7 @@ export interface components {
             fills?: {
                 kind: "part_image" | "datasheet" | "parameter";
                 label: string;
-                state: "ready" | "confirmed_unavailable" | "needs_confirmation" | "needs_file";
+                state: "ready" | "confirmed_unavailable" | "needs_confirmation" | "needs_file" | "needs_recheck";
                 detail: string;
                 lot_id?: string;
                 /** Format: int64 */
@@ -9848,7 +9896,7 @@ export interface components {
                 fills?: {
                     kind: "part_image" | "datasheet" | "parameter";
                     label: string;
-                    state: "ready" | "confirmed_unavailable" | "needs_confirmation" | "needs_file";
+                    state: "ready" | "confirmed_unavailable" | "needs_confirmation" | "needs_file" | "needs_recheck";
                     detail: string;
                     lot_id?: string;
                     /** Format: int64 */
@@ -10775,6 +10823,28 @@ export interface components {
                 lot_id: string | null;
                 run_id: string | null;
             }[];
+            issue_groups?: string;
+        };
+        PreparationIssuePage: {
+            /** @constant */
+            kind: "groups";
+            groups: {
+                lot_id: string | null;
+                code: string;
+                count: number;
+                details: string;
+            }[];
+            next: string | null;
+        } | {
+            /** @constant */
+            kind: "details";
+            issues: {
+                code: string;
+                message: string;
+                lot_id: string | null;
+                run_id: string | null;
+            }[];
+            next: string | null;
         };
         ManualReviewResult: {
             reviewed_subject_ids: string[];
@@ -66266,6 +66336,7 @@ export type ManualAttachment = components['schemas']['ManualAttachment']
 export type ManualPartAttachment = components['schemas']['ManualPartAttachment']
 export type ManualMediaEvidence = components['schemas']['ManualMediaEvidence']
 export type ManualPreparationResult = components['schemas']['ManualPreparationResult']
+export type PreparationIssuePage = components['schemas']['PreparationIssuePage']
 export type ManualReviewResult = components['schemas']['ManualReviewResult']
 export type ManualAccepted = components['schemas']['ManualAccepted']
 export type ManualRunCommand = components['schemas']['ManualRunCommand']

@@ -557,7 +557,7 @@ async function confirmFill(
   if (!target || target.partPk !== change.part_pk) {
     fail('fill_not_decided', 409)
   }
-  if (!target.missingTemplates.includes(change.template_pk)) {
+  if (change.value !== null && !target.missingTemplates.includes(change.template_pk)) {
     fail('fill_template_not_missing', 409)
   }
   if (change.source.kind === 'proposal') {

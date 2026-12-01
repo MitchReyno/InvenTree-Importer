@@ -92,11 +92,32 @@ export const ManualPreview = object({
   supported_effects: Type.Optional(Type.Array(SupportedEffectPreview, { maxItems: 100 })),
   effects: Type.Array(ManualEffect, { minItems: 1, maxItems: 10 }),
 })
+const issueGroup = object({
+  lot_id: Type.Union([Id, Type.Null()]),
+  code: ManualIssue.properties.code,
+  count: Type.Integer({ minimum: 1 }),
+  details: Id,
+})
+export const PreparationIssuePage = Type.Union([
+  object({
+    kind: Type.Literal('groups'),
+    groups: Type.Array(issueGroup, { minItems: 1, maxItems: 40 }),
+    next: Type.Union([Id, Type.Null()]),
+  }),
+  object({
+    kind: Type.Literal('details'),
+    issues: Type.Array(ManualIssue, { minItems: 1, maxItems: 40 }),
+    next: Type.Union([Id, Type.Null()]),
+  }),
+])
+export type PreparationIssuePageDto = Static<typeof PreparationIssuePage>
+
 export const ManualPreparationResult = Type.Union([
   object({ status: Type.Literal('prepared'), preparation: ManualPreview }),
   object({
     status: Type.Literal('blocked'),
     issues: Type.Array(ManualIssue, { minItems: 1, maxItems: 100 }),
+    issue_groups: Type.Optional(Id),
   }),
 ])
 export const ManualReviewResult = object({ reviewed_subject_ids: Type.Array(Id), cursor })
@@ -215,6 +236,7 @@ export const manualSchemas = {
   ManualPartAttachment,
   ManualMediaEvidence,
   ManualPreparationResult,
+  PreparationIssuePage,
   ManualReviewResult,
   ManualAccepted,
   ManualRunCommand,

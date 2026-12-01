@@ -1,12 +1,10 @@
 import type { Pool } from 'pg'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { operatorRepository } from '#/operator-review/repository.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
 import type { recordsReader } from '#/records/reader.ts'
 import { manualRepository } from '#/review/repository.ts'
 import type { ManualConfig } from '#/review/authority.ts'
 import { projectAttention } from './projection.ts'
-import { readBatchMatch } from '#/processing/match/read.ts'
 
 /**
  * Reads the same processing, review, manual and records projections the batch screens use. Each is its
@@ -15,18 +13,16 @@ import { readBatchMatch } from '#/processing/match/read.ts'
 export function attentionReader(
   pool: Pool,
   manualConfig: ManualConfig,
-  processingConfig: ProcessingConfig,
   readRecords: ReturnType<typeof recordsReader>['withProcessing'],
 ) {
   const review = operatorRepository(pool, manualConfig)
   const manual = manualRepository(pool, manualConfig)
 
   return async (batchId: string): Promise<BatchAttentionDto> => {
-    const [operatorReview, workspace, { records, processing }, match] = await Promise.all([
+    const [operatorReview, workspace, { records, processing, match }] = await Promise.all([
       review.read(batchId),
       manual.workspace(batchId),
       readRecords(batchId),
-      readBatchMatch(pool, processingConfig, batchId),
     ])
 
     return projectAttention({

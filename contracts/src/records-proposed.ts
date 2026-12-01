@@ -625,7 +625,14 @@ export function existingPartFills(
   for (const item of filling) {
     fills.push(...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills))
   }
-  return fills.slice(0, 40).map(applies)
+
+  // Retained confirmations remain reachable even when a failed recheck lists no gaps.
+  const priority = (fill: Fill) => (fill.state === 'needs_recheck' ? 0 : fill.confirmed ? 1 : 2)
+
+  return fills
+    .sort((a, b) => priority(a) - priority(b))
+    .slice(0, 40)
+    .map(applies)
 }
 
 /** One fill lot's key parameters Match found missing, each with Research's value and its own. */
@@ -637,6 +644,30 @@ function parameterFills(
   const research = current?.value
   const name = found.target.name
   const fills: Fill[] = []
+  const missing = new Set(
+    found.candidate?.missing.flatMap((item) =>
+      item.kind === 'parameter' ? [item.template] : [],
+    ) ?? [],
+  )
+  for (const row of confirmations) {
+    if (
+      row.lot_id === found.lot.lot_id &&
+      row.part_pk === found.target.part_pk &&
+      !missing.has(row.template_pk)
+    ) {
+      fills.push({
+        kind: 'parameter',
+        label: `Parameter ${row.template_pk}`,
+        state: 'needs_recheck',
+        detail:
+          'Match could not confirm that this parameter is missing. Check again or clear the confirmation.',
+        lot_id: row.lot_id,
+        part_pk: row.part_pk,
+        template_pk: row.template_pk,
+        confirmed: { value: row.value, source: row.source },
+      })
+    }
+  }
   for (const item of found.candidate?.missing ?? []) {
     if (item.kind !== 'parameter') {
       continue
