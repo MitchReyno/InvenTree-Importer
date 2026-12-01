@@ -1,31 +1,45 @@
 import { escapeIdentifier, type Pool } from 'pg'
 
-/** Longer than any tier, so a database another checkout's running tier still uses is never dropped. */
-const STALE_TEST_DATABASE_HOURS = 6
-/** Other checkouts' branches keep their own templates; only long-unused ones are dropped. */
-const STALE_TEMPLATE_DAYS = 7
-const TEST_DATABASE_PATTERN = '^intake_(test|restore)_[0-9a-f]{32}$'
-const TEMPLATE_PATTERN = '^intake_template_[0-9a-f]{32}(_building)?$'
-/** Fixture and dev-setup login roles, such as `intake_<uuid>` and `intake_media_<uuid>`. */
-const GENERATED_ROLE_PATTERN = '^intake_([a-z]+_)*[0-9a-f]{32}$'
+const SWEEP_LOCK = "hashtextextended('bench-intake-test-sweep',0)"
+
+export type SweepPolicy = {
+  /** Disposable test databases eligible once older than `testDatabaseHours`. */
+  testDatabasePattern: string
+  testDatabaseHours: number
+  /** Templates for other migration digests, eligible once older than `templateDays`. */
+  templatePattern: string
+  templateDays: number
+}
+
+/**
+ * Only `intake_test_*` databases are swept. `intake_restore_*` is also the name a real restore
+ * uses, and `intake_dev*` belongs to the dev stack. Six hours outlasts any tier, so another
+ * checkout's running tier keeps its databases even while a pool has no open connection.
+ */
+export const STALE_ALLOCATION_POLICY: SweepPolicy = {
+  testDatabasePattern: '^intake_test_[0-9a-f]{32}$',
+  testDatabaseHours: 6,
+  templatePattern: '^intake_template_[0-9a-f]{32}$',
+  templateDays: 7,
+}
 
 export type SweepResult = {
-  databases: number
-  roles: number
-  rolesSkipped: boolean
+  dropped: string[]
   /** `name: SQLSTATE` for each drop that failed. */
   failures: string[]
 }
 
-async function staleDatabases(admin: Pool, currentTemplate: string) {
+/** Age comes from the database's `PG_VERSION` file, written when the database was created. */
+async function staleDatabases(admin: Pool, policy: SweepPolicy, currentTemplate: string) {
   const result = await admin.query<{ datname: string; datistemplate: boolean }>(
     `
       SELECT d.datname, d.datistemplate
       FROM pg_database d
       CROSS JOIN LATERAL (
-        SELECT now() - (pg_stat_file('base/' || d.oid || '/PG_VERSION')).modification AS age
+        SELECT now() - (pg_stat_file('base/' || d.oid || '/PG_VERSION', true)).modification AS age
       ) created
-      WHERE (
+      WHERE created.age IS NOT NULL
+        AND (
           (d.datname ~ $1 AND created.age > make_interval(hours => $2))
           OR (d.datname ~ $3 AND d.datname <> $4 AND created.age > make_interval(days => $5))
         )
@@ -33,46 +47,14 @@ async function staleDatabases(admin: Pool, currentTemplate: string) {
       ORDER BY d.datname
     `,
     [
-      TEST_DATABASE_PATTERN,
-      STALE_TEST_DATABASE_HOURS,
-      TEMPLATE_PATTERN,
+      policy.testDatabasePattern,
+      policy.testDatabaseHours,
+      policy.templatePattern,
       currentTemplate,
-      STALE_TEMPLATE_DAYS,
+      policy.templateDays,
     ],
   )
   return result.rows
-}
-
-async function generatedRolesInUse(admin: Pool): Promise<boolean> {
-  const result = await admin.query(
-    `
-      SELECT 1
-      FROM pg_stat_activity
-      WHERE usename ~ $1 OR datname ~ $2
-      LIMIT 1
-    `,
-    [GENERATED_ROLE_PATTERN, TEST_DATABASE_PATTERN],
-  )
-  return Boolean(result.rowCount)
-}
-
-/** Roles that own nothing and hold no privilege in any database are left over from dropped ones. */
-async function orphanedRoles(admin: Pool) {
-  const result = await admin.query<{ rolname: string }>(
-    `
-      SELECT r.rolname
-      FROM pg_roles r
-      WHERE r.rolname ~ $1
-        AND NOT EXISTS (
-          SELECT 1
-          FROM pg_shdepend s
-          WHERE s.refclassid = 'pg_authid'::regclass AND s.refobjid = r.oid
-        )
-      ORDER BY r.rolname
-    `,
-    [GENERATED_ROLE_PATTERN],
-  )
-  return result.rows.map((row) => row.rolname)
 }
 
 function dropFailure(name: string, error: unknown): string {
@@ -89,39 +71,29 @@ async function dropDatabase(admin: Pool, name: string, isTemplate: boolean) {
 }
 
 /**
- * Drops databases and roles that interrupted test runs left on the shared server.
- *
- * Roles are swept only while no generated role has a session and no test database has a
- * connection: a fixture or dev setup creates a role just before granting it anything, and the
- * sweep must not drop one in that gap. A drop that fails, for example because something connected
- * meanwhile, is recorded and left for a later run.
+ * Drops test databases and templates that interrupted runs left on the shared server. Sweeps from
+ * concurrent tiers take turns. A drop that fails, for example because something connected
+ * meanwhile, is recorded and left for a later run. `admin` must hold at most one connection, so
+ * the sweep lock and the drops share a session.
  */
 export async function sweepStaleAllocations(
   admin: Pool,
   currentTemplate: string,
+  policy: SweepPolicy = STALE_ALLOCATION_POLICY,
 ): Promise<SweepResult> {
-  const sweep: SweepResult = { databases: 0, roles: 0, rolesSkipped: false, failures: [] }
-
-  for (const database of await staleDatabases(admin, currentTemplate)) {
-    try {
-      await dropDatabase(admin, database.datname, database.datistemplate)
-      sweep.databases += 1
-    } catch (error) {
-      sweep.failures.push(dropFailure(database.datname, error))
+  const sweep: SweepResult = { dropped: [], failures: [] }
+  await admin.query(`SELECT pg_advisory_lock(${SWEEP_LOCK})`)
+  try {
+    for (const database of await staleDatabases(admin, policy, currentTemplate)) {
+      try {
+        await dropDatabase(admin, database.datname, database.datistemplate)
+        sweep.dropped.push(database.datname)
+      } catch (error) {
+        sweep.failures.push(dropFailure(database.datname, error))
+      }
     }
-  }
-
-  if (await generatedRolesInUse(admin)) {
-    sweep.rolesSkipped = true
-    return sweep
-  }
-  for (const role of await orphanedRoles(admin)) {
-    try {
-      await admin.query(`DROP ROLE ${escapeIdentifier(role)}`)
-      sweep.roles += 1
-    } catch (error) {
-      sweep.failures.push(dropFailure(role, error))
-    }
+  } finally {
+    await admin.query(`SELECT pg_advisory_unlock(${SWEEP_LOCK})`)
   }
   return sweep
 }

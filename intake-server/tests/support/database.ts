@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
-import { escapeIdentifier, Pool, type PoolClient } from 'pg'
-import { database } from '#/db/database.ts'
+import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
+import { database, transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
 
 export const TEMPLATE_PREFIX = 'intake_template_'
 const TEMPLATE_BUILD_LOCK = "hashtextextended('bench-intake-test-template',0)"
+/** Bounds waits on the build lock and on database DDL behind another session. */
+const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
+const UNDEFINED_DATABASE = '3D000'
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 const MIGRATION_RUNNER = new URL('../../src/operations/migrate.ts', import.meta.url)
 let migratedTemplate: Promise<string> | undefined
@@ -18,10 +21,20 @@ export function testAdminUrl(): URL {
   }
   const parsed = new URL(url)
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
-  if (!loopback || parsed.pathname !== '/postgres') {
+  // Query parameters such as `host` would let the driver connect somewhere other than the authority.
+  const endpointOverride = parsed.search !== ''
+  if (!loopback || endpointOverride || parsed.pathname !== '/postgres') {
     throw new Error('test_database_must_be_local_admin')
   }
   return parsed
+}
+
+export function adminPool(adminUrl: URL): Pool {
+  return new Pool({
+    connectionString: adminUrl.toString(),
+    max: 1,
+    statement_timeout: ADMIN_STATEMENT_TIMEOUT_MS,
+  })
 }
 
 /** Names the template after the migrations and their runner, so any schema change builds a new one. */
@@ -36,44 +49,50 @@ export async function migratedTemplateName(): Promise<string> {
   return `${TEMPLATE_PREFIX}${digest.digest('hex').slice(0, 32)}`
 }
 
-async function migrateNewTemplate(client: PoolClient, adminUrl: URL, name: string) {
-  const building = `${name}_building`
-  await client.query(`DROP DATABASE IF EXISTS ${escapeIdentifier(building)}`)
-  await client.query(`CREATE DATABASE ${escapeIdentifier(building)}`)
-
-  const buildingUrl = new URL(adminUrl)
-  buildingUrl.pathname = `/${building}`
-  const template = database(buildingUrl.toString(), 1)
+async function migrateStagingDatabase(adminUrl: URL, name: string) {
+  const stagingUrl = new URL(adminUrl)
+  stagingUrl.pathname = `/${name}`
+  const staging = database(stagingUrl.toString(), 1)
   try {
-    await migrate(template.pool)
+    await migrate(staging.pool)
   } finally {
-    await template.close()
+    await staging.close()
+  }
+}
+
+async function buildTemplateDatabase(client: PoolClient, adminUrl: URL, name: string) {
+  const staging = escapeIdentifier(`${name}_building`)
+  await client.query(`DROP DATABASE IF EXISTS ${staging}`)
+  await client.query(`CREATE DATABASE ${staging}`)
+  try {
+    await migrateStagingDatabase(adminUrl, `${name}_building`)
+  } catch (error) {
+    await client.query(`DROP DATABASE IF EXISTS ${staging}`)
+    throw error
   }
 
+  // Renaming only once migrated means no test can clone a partly migrated template.
+  await client.query(`ALTER DATABASE ${staging} RENAME TO ${escapeIdentifier(name)}`)
   // Cloning fails while anything is connected to the template, so it refuses connections.
   await client.query(
-    `ALTER DATABASE ${escapeIdentifier(building)} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`,
-  )
-  // Renaming last means no test can clone a partly migrated template.
-  await client.query(
-    `ALTER DATABASE ${escapeIdentifier(building)} RENAME TO ${escapeIdentifier(name)}`,
+    `ALTER DATABASE ${escapeIdentifier(name)} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false`,
   )
 }
 
 async function buildMigratedTemplate(adminUrl: URL, name: string) {
-  const admin = new Pool({ connectionString: adminUrl.toString(), max: 1 })
+  const admin = adminPool(adminUrl)
   try {
     const client = await admin.connect()
     try {
       // Test files run in parallel processes; the first to take the lock builds the template.
+      // Ending the session releases the lock, even if a build step fails.
       await client.query(`SELECT pg_advisory_lock(${TEMPLATE_BUILD_LOCK})`)
       const existing = await client.query('SELECT 1 FROM pg_database WHERE datname=$1', [name])
       if (!existing.rowCount) {
-        await migrateNewTemplate(client, adminUrl, name)
+        await buildTemplateDatabase(client, adminUrl, name)
       }
     } finally {
-      await client.query(`SELECT pg_advisory_unlock(${TEMPLATE_BUILD_LOCK})`)
-      client.release()
+      client.release(true)
     }
   } finally {
     await admin.end()
@@ -93,6 +112,47 @@ async function ensureMigratedTemplate(adminUrl: URL): Promise<string> {
   }
 }
 
+function isMissingDatabase(error: unknown): boolean {
+  return error instanceof DatabaseError && error.code === UNDEFINED_DATABASE
+}
+
+async function cloneMigratedTemplate(admin: Pool, adminUrl: URL, name: string) {
+  const template = await ensureMigratedTemplate(adminUrl)
+  try {
+    await admin.query(`CREATE DATABASE ${name} TEMPLATE ${escapeIdentifier(template)}`)
+  } catch (error) {
+    if (!isMissingDatabase(error)) {
+      throw error
+    }
+    // Another checkout's stale sweep dropped the template after this process built it.
+    migratedTemplate = undefined
+    const rebuilt = await ensureMigratedTemplate(adminUrl)
+    await admin.query(`CREATE DATABASE ${name} TEMPLATE ${escapeIdentifier(rebuilt)}`)
+  }
+}
+
+/** Migration 0005 generates the media store identity once per database; a clone needs its own. */
+async function regenerateMediaStoreIdentity(pool: Pool) {
+  await transaction(pool, async (client) => {
+    // The identity is immutable to the application; replica mode skips that guard trigger.
+    await client.query('SET LOCAL session_replication_role = replica')
+    await client.query('UPDATE media_store_identity SET store_id = gen_random_uuid()')
+  })
+}
+
+type Provisioning = 'empty' | 'migrated' | 'cloned'
+
+function provisioningFor(options: { migrate?: boolean; retainedDev?: true }): Provisioning {
+  if (options.migrate === false) {
+    return 'empty'
+  }
+  // Retained dev databases outlive the run, so they keep a full migration history of their own.
+  if (options.retainedDev) {
+    return 'migrated'
+  }
+  return 'cloned'
+}
+
 /**
  * Clones migrated databases from one template per migrations digest instead of replaying every
  * migration per database. Historical-upgrade fixtures pass `migrate: false` for an empty database.
@@ -108,32 +168,46 @@ export async function isolatedDatabase(
     prefix = 'intake_dev'
   }
   const name = `${prefix}_${randomUUID().replaceAll('-', '')}`
-  let createDatabase = `CREATE DATABASE ${name}`
-  if (options.migrate !== false) {
-    const template = await ensureMigratedTemplate(parsed)
-    createDatabase = `CREATE DATABASE ${name} TEMPLATE ${escapeIdentifier(template)}`
-  }
+  const provisioning = provisioningFor(options)
 
-  const admin = new Pool({ connectionString: parsed.toString(), max: 1 })
+  const admin = adminPool(parsed)
   try {
-    await admin.query(createDatabase)
+    if (provisioning === 'cloned') {
+      await cloneMigratedTemplate(admin, parsed, name)
+    } else {
+      await admin.query(`CREATE DATABASE ${name}`)
+    }
   } catch (error) {
     await admin.end()
     throw error
   }
-  parsed.pathname = `/${name}`
-  const db = database(parsed.toString())
-  return {
-    ...db,
-    url: parsed.toString(),
-    name,
-    async dispose() {
+
+  const url = new URL(parsed)
+  url.pathname = `/${name}`
+  const db = database(url.toString())
+
+  async function dispose() {
+    try {
       await db.close()
       await admin.query(`DROP DATABASE ${name}`)
+    } finally {
       await admin.end()
-    },
+    }
   }
+
+  try {
+    if (provisioning === 'migrated') {
+      await migrate(db.pool)
+    } else if (provisioning === 'cloned') {
+      await regenerateMediaStoreIdentity(db.pool)
+    }
+  } catch (error) {
+    await dispose()
+    throw error
+  }
+  return { ...db, url: url.toString(), name, dispose }
 }
+
 export async function seedAuthority(
   pool: Pool,
   options: { profile?: 'protected-read-only' | 'owned-disposable'; contextHash?: Buffer } = {},
