@@ -29,9 +29,13 @@ The memory-derived turn cap, the startup gate, lanes on demand, the startup-time
 - The coordinator can't see a guest's teardown: the 30 s hold after a guest closes before greeting, and the gap between a startup probe's answer and its guest's exit, are time bounds, not confirmations. A relay teardown report would close them (review round 3, finding 1).
 - `pnpm dev`'s longer wait for the worker (`AGENTS_READY_MS`) is checked against its constants, not by a launcher run with a delayed ready line (review round 3, finding 4).
 - A journal probe recovers only the guest's journalled outcome (`agent_turn_failed`), not its cause, so an admission timeout whose final frame was lost fails rather than requeuing. Carrying the cause needs a journal format change that older records must stay readable under; left for a follow-up (review round 1, finding 4).
-- `concurrent-vm-relay-turns` is not archived yet. Its `shared-vm-execution` delta's "Idle relay" (one ready guest connection) and "Older guest image" (one turn at a time without the claim report) scenarios are superseded by this change's "Relays start guests only on demand"; reconcile them when both are archived.
+- `concurrent-vm-relay-turns` archived on 2026-12-01. Its "Relays carry concurrent turns" requirement was reconciled in this change's delta: a current relay keeps open offers and launched lanes instead of a ready guest, and "Older guest image" now describes a TLS-first relay that still keeps its ready lane. Scenario names were kept.
 - The effective VM cap isn't shown in Settings › Agents beside **Sessions at once**.
 - The 768 MiB always-on allowance and the 960 MiB per turn are estimates from the container ceilings; no turn's memory was measured.
 - Live run on `bench-agent-m1-local` after resizing it to 4 CPUs / 4 GiB, with a runner image refresh; and a Pi 5 run.
+
+## Archive
+
+2026-12-01T13:00+1100 — Synced to the main specs and archived. PR-A merged as #303. Tasks 7.1–7.3 were already done and are now checked. BI-027 stays in progress until the live runs above are made. The relay reconciliation is in the shared-vm delta's modified "Relays carry concurrent turns".
 
 - **2026-11-27T17:36+11:00, task 4 (PR-A):** Trunk merged `0048_images_review` (#304) first, so this change's migration is now `0049_startup_timeouts.sql`; it was never applied outside test databases.

@@ -14,7 +14,7 @@ The outcome: every write that establishes or extends ownership of held capacity 
 
 Canonical change name: `fence-held-capacity-writes`. Branch `fix/fence-held-capacity-writes`; subjects `type(fence-held-capacity-writes): …`.
 
-Linked item: BI-025 in [the functionality index](../../../docs/PLANNED_FUNCTIONALITY.md), with BI-024 (`recover-stale-agent-slots`) as its prerequisite. That change's `notes.md` records this race as its open item.
+Linked item: BI-025 in [the functionality index](../../../../docs/PLANNED_FUNCTIONALITY.md), with BI-024 (`recover-stale-agent-slots`) as its prerequisite. That change's `notes.md` records this race as its open item.
 
 ## Current behavior and evidence
 
