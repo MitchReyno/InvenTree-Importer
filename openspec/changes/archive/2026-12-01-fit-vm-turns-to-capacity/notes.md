@@ -11,6 +11,7 @@ The memory-derived turn cap, the startup gate, lanes on demand, the startup-time
 - **2026-11-27T16:20+11:00, tasks 2 and 4 (PR-A, review round 3, not re-reviewed):** The 30 s hold after a guest closes before greeting applies to every route, since all share the VM. A guest still starting at the end of a turn's wait counts as a failed start, so a relay that accepts `go` but never greets reads as unavailable. A session cancelled after its CLI timed out keeps no timeout diagnostic. The architecture describes the withdrawn-wake rule as implemented.
 
 - **2026-11-27T16:50+11:00, task 4 (PR-A):** Trunk gained migrations `0046_stage_outputs` and `0047_model_catalog_not_listed` (#299, #300) while this branch was open, so its migration is now `0048_startup_timeouts.sql` after a rebase onto `548dd9d0`.
+- **2026-11-27T17:36+11:00, task 4 (PR-A):** Trunk merged `0048_images_review` (#304) first, so this change's migration is now `0049_startup_timeouts.sql`; it was never applied outside test databases.
 
 ## Unexpected challenges
 
@@ -37,5 +38,3 @@ The memory-derived turn cap, the startup gate, lanes on demand, the startup-time
 ## Archive
 
 2026-12-01T13:00+1100 — Synced to the main specs and archived. PR-A merged as #303. Tasks 7.1–7.3 were already done and are now checked. BI-027 stays in progress until the live runs above are made. The relay reconciliation is in the shared-vm delta's modified "Relays carry concurrent turns".
-
-- **2026-11-27T17:36+11:00, task 4 (PR-A):** Trunk merged `0048_images_review` (#304) first, so this change's migration is now `0049_startup_timeouts.sql`; it was never applied outside test databases.

@@ -114,9 +114,9 @@ A provider's relay SHALL carry up to its turn capacity (`INTAKE_VM_RELAY_TURNS`,
 
 #### Scenario: Older guest image
 
-- **GIVEN** a runner image whose connection starts with TLS and keeps a ready guest
+- **GIVEN** an older relay whose connection starts with TLS and keeps a ready guest
 - **WHEN** a turn claims that ready connection
-- **THEN** the coordinator admits the connection, and the relay opens the next one only once that turn's guest exits
+- **THEN** the coordinator admits the connection, and the relay keeps serving as before, with its ready lane
 
 #### Scenario: Relay stopped
 
