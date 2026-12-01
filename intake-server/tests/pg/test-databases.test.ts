@@ -156,10 +156,10 @@ test('the stale sweep drops old unconnected databases and keeps connected ones',
   try {
     const admin = adminPool(testAdminUrl())
     cleanup.push(() => admin.end())
-    // Pools connect lazily, so `abandoned` has no connection unless it is queried.
-    const abandoned = await isolatedDatabase({ migrate: false })
+    // Created through this test's admin pool, so nothing else holds a connection to it.
+    const abandoned = { name: `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}` }
+    await admin.query(`CREATE DATABASE ${abandoned.name}`)
     cleanup.push(async () => {
-      await abandoned.pool.end()
       await admin.query(`DROP DATABASE IF EXISTS ${abandoned.name}`)
     })
     const running = await isolatedDatabase({ migrate: false })

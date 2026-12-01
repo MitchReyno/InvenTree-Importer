@@ -40,8 +40,9 @@ type Candidate = { datname: string; datistemplate: boolean }
  * Unconnected databases matching `pattern` created more than `minimumAge` ago, plus any that an
  * interrupted drop left invalid (`datconnlimit = -2`), which PostgreSQL will only drop.
  */
-async function unconnectedDatabases(admin: PoolClient, pattern: string, minimumAge: string) {
-  // Age comes from the `PG_VERSION` file written when the database was created.
+async function unconnectedDatabases(admin: PoolClient, pattern: string, minimumAge: string | null) {
+  // Age comes from the `PG_VERSION` file written at creation, under `base/` (`pg_default`); a
+  // database in another tablespace has no age and is only dropped if invalid.
   const result = await admin.query<Candidate>(
     `
       SELECT d.datname, d.datistemplate
@@ -50,7 +51,7 @@ async function unconnectedDatabases(admin: PoolClient, pattern: string, minimumA
         SELECT now() - (pg_stat_file('base/' || d.oid || '/PG_VERSION', true)).modification AS age
       ) created
       WHERE d.datname ~ $1
-        AND (d.datconnlimit = -2 OR created.age > $2::interval)
+        AND ($2::interval IS NULL OR d.datconnlimit = -2 OR created.age > $2::interval)
         AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datid = d.oid)
       ORDER BY d.datname
     `,
@@ -134,7 +135,8 @@ export async function sweepStaleAllocations(
       `${policy.templateDays} days`,
     )
     const otherTemplates = templates.filter((template) => template.datname !== currentTemplate)
-    const staging = await unconnectedDatabases(session, policy.stagingPattern, '0 seconds')
+    // Any age: under this lock no build is in progress, and no age lookup is needed.
+    const staging = await unconnectedDatabases(session, policy.stagingPattern, null)
     await dropAll(session, [...otherTemplates, ...staging], sweep)
   })
   return sweep

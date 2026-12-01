@@ -20,6 +20,7 @@ const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 const MIGRATION_RUNNER_BYTES = readFileSync(
   new URL('../../src/operations/migrate.ts', import.meta.url),
 )
+let pinnedManifest: Promise<TemplateManifest> | undefined
 let migratedTemplate: Promise<string> | undefined
 
 /** The owned loopback admin URL that PG and process tests allocate databases through. */
@@ -51,6 +52,27 @@ export function adminPool(adminUrl: URL): Pool {
   // crash the test worker before its cleanup runs.
   pool.on('error', () => {})
   return pool
+}
+
+/** Connects to a database being provisioned with the same startup budget as the admin pool. */
+function provisioningPool(url: URL): Pool {
+  const pool = new Pool({
+    connectionString: url.toString(),
+    max: 1,
+    connectionTimeoutMillis: ADMIN_CONNECT_TIMEOUT_MS,
+  })
+  pool.on('error', () => {})
+  return pool
+}
+
+/** Rethrows `error` after `cleanup`, keeping both if the cleanup fails too. */
+async function rethrowAfter(error: unknown, cleanup: () => Promise<unknown>): Promise<never> {
+  try {
+    await cleanup()
+  } catch (cleanupError) {
+    throw new AggregateError([error, cleanupError], 'cleanup_failed_after_error')
+  }
+  throw error
 }
 
 type TemplateManifest = {
@@ -100,12 +122,12 @@ async function assertLedgerMatches(pool: Pool, expected: TemplateManifest['ledge
 async function migrateStagingDatabase(adminUrl: URL, name: string, manifest: TemplateManifest) {
   const stagingUrl = new URL(adminUrl)
   stagingUrl.pathname = `/${name}`
-  const staging = database(stagingUrl.toString(), 1)
+  const staging = provisioningPool(stagingUrl)
   try {
-    await migrate(staging.pool)
-    await assertLedgerMatches(staging.pool, manifest.ledger)
+    await migrate(staging)
+    await assertLedgerMatches(staging, manifest.ledger)
   } finally {
-    await staging.close()
+    await staging.end()
   }
 }
 
@@ -137,8 +159,7 @@ async function publishTemplate(client: PoolClient, staging: string, name: string
     )
     await client.query('COMMIT')
   } catch (error) {
-    await client.query('ROLLBACK')
-    throw error
+    await rethrowAfter(error, () => client.query('ROLLBACK'))
   }
 }
 
@@ -156,12 +177,7 @@ async function buildTemplateDatabase(
     await migrateStagingDatabase(adminUrl, staging, manifest)
     await publishTemplate(client, staging, name)
   } catch (error) {
-    try {
-      await dropStagingDatabase(client, staging)
-    } catch (cleanup) {
-      throw new AggregateError([error, cleanup], 'template_build_failed')
-    }
-    throw error
+    await rethrowAfter(error, () => dropStagingDatabase(client, staging))
   }
 }
 
@@ -218,8 +234,22 @@ async function buildMigratedTemplate(adminUrl: URL, manifest: TemplateManifest) 
   }
 }
 
+/**
+ * Pinned for the life of the process, so a rebuild after another checkout's sweep must reproduce
+ * the schema this process started with; changed files fail the ledger check instead.
+ */
+async function processManifest(): Promise<TemplateManifest> {
+  pinnedManifest ??= templateManifest()
+  try {
+    return await pinnedManifest
+  } catch (error) {
+    pinnedManifest = undefined
+    throw error
+  }
+}
+
 async function ensureMigratedTemplate(adminUrl: URL): Promise<string> {
-  migratedTemplate ??= templateManifest().then(async (manifest) => {
+  migratedTemplate ??= processManifest().then(async (manifest) => {
     await buildMigratedTemplate(adminUrl, manifest)
     return manifest.name
   })
@@ -251,12 +281,17 @@ async function cloneMigratedTemplate(admin: Pool, adminUrl: URL, name: string) {
 }
 
 /** Migration 0005 generates the media store identity once per database; a clone needs its own. */
-async function regenerateMediaStoreIdentity(pool: Pool) {
-  await transaction(pool, async (client) => {
-    // The identity is immutable to the application; replica mode skips that guard trigger.
-    await client.query('SET LOCAL session_replication_role = replica')
-    await client.query('UPDATE media_store_identity SET store_id = gen_random_uuid()')
-  })
+async function regenerateMediaStoreIdentity(url: URL) {
+  const pool = provisioningPool(url)
+  try {
+    await transaction(pool, async (client) => {
+      // The identity is immutable to the application; replica mode skips that guard trigger.
+      await client.query('SET LOCAL session_replication_role = replica')
+      await client.query('UPDATE media_store_identity SET store_id = gen_random_uuid()')
+    })
+  } finally {
+    await pool.end()
+  }
 }
 
 type Provisioning = 'empty' | 'migrated' | 'cloned'
@@ -297,8 +332,7 @@ export async function isolatedDatabase(
       await admin.query(`CREATE DATABASE ${name}`)
     }
   } catch (error) {
-    await admin.end()
-    throw error
+    await rethrowAfter(error, () => admin.end())
   }
 
   const url = new URL(parsed)
@@ -318,11 +352,10 @@ export async function isolatedDatabase(
     if (provisioning === 'migrated') {
       await migrate(db.pool)
     } else if (provisioning === 'cloned') {
-      await regenerateMediaStoreIdentity(db.pool)
+      await regenerateMediaStoreIdentity(url)
     }
   } catch (error) {
-    await dispose()
-    throw error
+    await rethrowAfter(error, dispose)
   }
   return { ...db, url: url.toString(), name, dispose }
 }
