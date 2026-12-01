@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { escapeIdentifier, Pool, type PoolClient } from 'pg'
+import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
 
@@ -13,6 +13,8 @@ const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
 /** Bounds connecting to a loopback server that accepts TCP but never completes startup. */
 const ADMIN_CONNECT_TIMEOUT_MS = 10_000
 const INVALID_DATABASE_CONNECTION_LIMIT = -2
+/** `CREATE DATABASE` refusals for a missing template or one an interrupted drop left invalid. */
+const TEMPLATE_UNUSABLE_CODES = ['3D000', '55000']
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 // Read alongside the `migrate` import above, so the digest names the runner this process executes.
 const MIGRATION_RUNNER_BYTES = readFileSync(
@@ -39,12 +41,16 @@ export function testAdminUrl(): URL {
 }
 
 export function adminPool(adminUrl: URL): Pool {
-  return new Pool({
+  const pool = new Pool({
     connectionString: adminUrl.toString(),
     max: 1,
     connectionTimeoutMillis: ADMIN_CONNECT_TIMEOUT_MS,
     statement_timeout: ADMIN_STATEMENT_TIMEOUT_MS,
   })
+  // The pool discards an idle client whose socket drops; without a listener the event would
+  // crash the test worker before its cleanup runs.
+  pool.on('error', () => {})
+  return pool
 }
 
 type TemplateManifest = {
@@ -230,9 +236,12 @@ async function cloneMigratedTemplate(admin: Pool, adminUrl: URL, name: string) {
     await admin.query(`CREATE DATABASE ${name} TEMPLATE ${escapeIdentifier(template)}`)
   } catch (error) {
     // Another checkout's sweep may have dropped the template, or been interrupted mid-drop,
-    // after this process built it. Any other failure is not a template problem.
+    // after this process built it. PostgreSQL said so, or the catalog still shows it; another
+    // worker may already have repaired it, which the rebuild below then reuses.
+    const refusedTemplate =
+      error instanceof DatabaseError && TEMPLATE_UNUSABLE_CODES.includes(error.code ?? '')
     const state = await templateState(admin, template)
-    if (state !== 'missing' && state !== 'invalid') {
+    if (!refusedTemplate && state !== 'missing' && state !== 'invalid') {
       throw error
     }
     migratedTemplate = undefined

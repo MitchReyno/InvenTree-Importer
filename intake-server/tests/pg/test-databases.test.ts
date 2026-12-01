@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
 import { test, type TestContext } from 'node:test'
 import type { Pool } from 'pg'
@@ -220,20 +220,21 @@ test('the stale sweep drops a database an interrupted drop left invalid, whateve
   try {
     const admin = adminPool(testAdminUrl())
     cleanup.push(() => admin.end())
-    const invalid = await isolatedDatabase({ migrate: false })
+    // Outside the production patterns, so another checkout's sweep never takes it first.
+    const invalid = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}`
+    await admin.query(`CREATE DATABASE ${invalid}`)
     cleanup.push(async () => {
-      await invalid.pool.end()
-      await admin.query(`DROP DATABASE IF EXISTS ${invalid.name}`)
+      await admin.query(`DROP DATABASE IF EXISTS ${invalid}`)
     })
     // PostgreSQL 17 records an interrupted DROP DATABASE as datconnlimit = -2.
-    await admin.query('UPDATE pg_database SET datconnlimit = -2 WHERE datname = $1', [invalid.name])
+    await admin.query('UPDATE pg_database SET datconnlimit = -2 WHERE datname = $1', [invalid])
 
     const sweep = await sweepStaleAllocations(admin, await migratedTemplateName(), {
-      ...scopedPolicy({ testDatabases: [invalid.name] }),
+      ...scopedPolicy({ testDatabases: [invalid] }),
       testDatabaseHours: 1_000_000,
     })
 
-    assert.deepEqual(sweep, { dropped: [invalid.name], failures: [] })
+    assert.deepEqual(sweep, { dropped: [invalid], failures: [] })
   } finally {
     await cleanup.run()
   }
@@ -246,18 +247,26 @@ test('a failed statement inside a sweep section keeps its advisory lock', async 
     cleanup.push(() => sweeper.end())
     const observer = adminPool(testAdminUrl())
     cleanup.push(() => observer.end())
-    const lock = "hashtextextended('bench-intake-test-sweep-lock-regression',0)"
+    // A random key below 2^31, so no other run shares it and pg_locks shows it as `objid`.
+    const lock = randomInt(1, 2 ** 31)
 
-    let heldAfterFailure: boolean | undefined
-    await withAdvisoryLock(sweeper, lock, async (session) => {
+    let sessionPid: number | undefined
+    let holdersAfterFailure: number[] = []
+    await withAdvisoryLock(sweeper, String(lock), async (session) => {
+      const backend = await session.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')
+      sessionPid = backend.rows[0].pid
       await assert.rejects(session.query('SELECT 1/0'), { code: '22012' })
-      const attempt = await observer.query<{ acquired: boolean }>(
-        `SELECT pg_try_advisory_lock(${lock}) AS acquired`,
+      const holders = await observer.query<{ pid: number }>(
+        `
+          SELECT pid FROM pg_locks
+          WHERE locktype = 'advisory' AND granted AND classid = 0 AND objid = $1 AND objsubid = 1
+        `,
+        [lock],
       )
-      heldAfterFailure = !attempt.rows[0].acquired
+      holdersAfterFailure = holders.rows.map((row) => row.pid)
     })
 
-    assert.equal(heldAfterFailure, true)
+    assert.deepEqual(holdersAfterFailure, [sessionPid])
   } finally {
     await cleanup.run()
   }
