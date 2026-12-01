@@ -120,7 +120,8 @@ export interface MatchReader {
 
 /** The pinned API names a Part's parameter model by content type and its attachment model plainly. */
 export const PART_PARAMETER_MODEL = 'part.part'
-const PART_ATTACHMENT_MODEL = 'part'
+/** InvenTree's model name for a Part's attachments. */
+export const PART_ATTACHMENT_MODEL = 'part'
 
 const PAGE_BODY_MAX_BYTES = 512 * 1024
 const DETAIL_BODY_MAX_BYTES = 64 * 1024

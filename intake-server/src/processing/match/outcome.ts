@@ -1,5 +1,6 @@
 import { canonicalRecord } from '@invimport/contracts/json'
 import type {
+  DecidedTarget,
   MatchCandidateDto,
   MatchContributionHitDto,
   MatchDecisionDto,
@@ -229,6 +230,21 @@ export function outcomeTarget(
   const existing =
     basis?.kind === 'decision' && (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
   return existing ? outcome!.targetPartPk : null
+}
+
+/** What the outcome decided for the lot's target, as `targetAgrees` compares it. */
+export function decidedTarget(outcome: {
+  outcome: MatchOutcomeDto
+  targetPartPk: string | null
+}): DecidedTarget {
+  const target = outcomeTarget(outcome)
+  if (target !== null) {
+    return { kind: 'existing', pk: target }
+  }
+  const basis = outcome.outcome.basis
+  return basis.kind === 'decision' && basis.decision === 'new_part'
+    ? { kind: 'new_part' }
+    : { kind: 'clear' }
 }
 
 /** What settling a search does to the lot. */

@@ -334,16 +334,16 @@ export async function prepareSelection(
         }
         // A `/7` lot with an open question, a pending search or identity work, no settled
         // outcome, or a target its outcome didn't decide is blocked without a validation search.
-        const gate = await matchStandings(client, match, batchId, selected.material)
+        const binding = selected.binding!
+        const parts = effectsCapable(binding.capability)
+          ? await knownPartBindings(client, selected.capture.source, selected.material)
+          : []
+        const gate = await matchStandings(client, match, batchId, selected.material, parts)
         if (gate.issues.length) {
           return { issues: gate.issues }
         }
         const commandId = randomUUID()
         const reviewBytes = Buffer.from(canonical(reviews))
-        const binding = selected.binding!
-        const parts = effectsCapable(binding.capability)
-          ? await knownPartBindings(client, selected.capture.source, selected.material)
-          : []
         // A fill lot's selected datasheet PDF becomes its datasheet fill, not a Part attachment.
         const datasheets = datasheetSubjects(
           selected.capture.snapshot,

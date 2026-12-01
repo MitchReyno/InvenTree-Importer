@@ -1,10 +1,13 @@
 import type { Pool, PoolClient } from 'pg'
 import { and, eq } from 'drizzle-orm'
 import { strictJson } from '@invimport/contracts/json'
+import { targetAgrees } from '@invimport/contracts'
 import type {
+  DecidedTarget,
   MatchCandidateDto,
   MatchContributionHitDto,
   MatchOutcomeDto,
+  ResolvedTarget,
 } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { sha256 } from '#/db/authority.ts'
@@ -15,7 +18,7 @@ import { identitySources } from './identity.ts'
 import { searchable } from './keys.ts'
 import { contributionApprovals, type ContributionApproval } from './local-reads.ts'
 import { identityWorkPending } from './modes.ts'
-import { outcomeTarget, type MatchResult } from './outcome.ts'
+import { decidedTarget, outcomeTarget, type MatchResult } from './outcome.ts'
 import { processingMatchQuestions, processingMatchSearches } from './schema.ts'
 import { decodeQuestionContent } from './stored-question.ts'
 import { contributionHitOf, remoteCandidates } from './search.ts'
@@ -83,6 +86,14 @@ export interface ValidationRefusal {
  */
 export async function matchIdentityCurrent(client: PoolClient, row: MatchRow) {
   return pinnedIdentityCurrent(client, identitySources(decodeIdentity(row)))
+}
+
+/** Why a lot's resolved target disagrees with its outcome, as the operator can put it right. */
+export function targetDisagreement(decided: DecidedTarget, resolved: ResolvedTarget) {
+  if (decided.kind === 'new_part' && resolved.kind === 'prior') {
+    return `An earlier run created this lot’s draft as InvenTree Part ${resolved.pk}, which its New Part decision declined. Give the lot a draft of its own in Review before preparing.`
+  }
+  return 'This lot’s Part in Capture isn’t the target its Match outcome decided. Decide again in the Match step, or set the Part back.'
 }
 
 /** Whether the lot has an open match question. */
@@ -178,8 +189,8 @@ function decodeResult(bytes: Buffer | null, digest: Buffer | null): MatchResult 
 export async function validationStanding(
   client: PoolClient,
   lotId: string,
-  /** The InvenTree Part preparation would add the lot's stock to, or null for a new Part. */
-  executablePartPk: string | null,
+  /** The Part preparation would add the lot's stock to (`resolvedTarget`). */
+  resolved: ResolvedTarget,
 ): Promise<{ standing: ValidationStanding } | { refusal: ValidationRefusal }> {
   const row = await lockMatch(client, lotId)
   if (!row) {
@@ -231,11 +242,9 @@ export async function validationStanding(
       'Match recorded this lot as already imported, so it isn’t approved again.',
     )
   }
-  if (outcomeTarget(outcome) !== executablePartPk) {
-    return refusal(
-      'match_target_disagrees',
-      'This lot’s Part in Capture isn’t the target its Match outcome decided. Decide again in the Match step, or set the Part back.',
-    )
+  const target = decidedTarget(outcome)
+  if (!targetAgrees(target, resolved)) {
+    return refusal('match_target_disagrees', targetDisagreement(target, resolved))
   }
   if (!sameBinding(await currentBinding(client, lotId), row.binding)) {
     return refusal(

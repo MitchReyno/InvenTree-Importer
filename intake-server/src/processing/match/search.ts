@@ -17,7 +17,9 @@ import {
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
+import { proveCompleteList, type ListScope } from '#/inventory/complete-list.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
+import { PART_ATTACHMENT_MODEL, PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 import type {
   MatchCategory,
   MatchManufacturerPart,
@@ -32,13 +34,11 @@ import { competingLots, contributionApprovals, type ContributionApproval } from 
 import { verdictOf, type MatchResult } from './outcome.ts'
 import type { MatchRequest } from './state.ts'
 
-/** Rows one read returns, the transport's largest page. */
-const SEARCH_PAGE = 100
 /**
- * Rows a search reads under one key, in pages; a key matching more is too vague to decide on,
- * so the search settles as unavailable rather than as no match.
+ * Rows one read returns, the transport's largest page. A key matching more can't be proved
+ * complete in one response, so the search settles as unavailable rather than as no match.
  */
-const SEARCH_MAX_ROWS = 500
+const SEARCH_PAGE = 100
 /** The transport's bound on a text filter, in code points. */
 const MATCH_FILTER_MAX_CHARACTERS = 100
 /** The contract quotes at most 16 reasons per candidate. */
@@ -106,43 +106,22 @@ async function rows<T>(
 type Page = { limit: number; offset: number }
 
 /**
- * Every row a list read matches, page by page. Partial results never stand for the whole: a read
- * matching more than `SEARCH_MAX_ROWS`, or one that fails, makes the search unavailable. Offset
- * pages can shift between requests, so a total that changes or a row that comes back twice means
- * completeness can't be shown, and the search is unavailable too.
+ * Every row a list read matches, from one response proved complete (`proveCompleteList`, scoped to
+ * the Part for a Part's attachments or parameters). A read that fails, or a list that can't be
+ * proved complete, makes the search unavailable: a row it may lack is never read as absent.
  */
-async function everyRow<T extends { pk: string }>(
+async function everyRow<T extends { pk: string; model_type?: string; model_id?: string }>(
   read: (
     page: Page,
   ) => Promise<{ kind: 'found'; rows: T[]; count: number } | { kind: 'unavailable' }>,
+  scope: ListScope | null = null,
 ) {
-  const found: T[] = []
-  const seen = new Set<string>()
-  let total: number | undefined
-  for (;;) {
-    const page = await rows(read({ limit: SEARCH_PAGE, offset: found.length }))
-    if (page.count > SEARCH_MAX_ROWS) {
-      throw new Unavailable()
-    }
-    if (total !== undefined && page.count !== total) {
-      throw new Unavailable()
-    }
-    total = page.count
-    for (const row of page.rows) {
-      if (seen.has(row.pk)) {
-        throw new Unavailable()
-      }
-      seen.add(row.pk)
-    }
-    found.push(...page.rows)
-    if (found.length >= page.count) {
-      return { rows: found, count: page.count }
-    }
-    // A page that brings nothing while rows remain is a read that changed or failed part-way.
-    if (!page.rows.length) {
-      throw new Unavailable()
-    }
+  const page = await rows(read({ limit: SEARCH_PAGE, offset: 0 }))
+  const proof = proveCompleteList([page], scope)
+  if (proof.kind !== 'complete') {
+    throw new Unavailable()
   }
+  return { rows: proof.rows, count: page.count }
 }
 
 function add(
@@ -385,8 +364,10 @@ async function missingParameters(reader: MatchReader, part: MatchPart, deadline:
   if (mappings.kind !== 'found') {
     return { known: false, missing: [] }
   }
-  const values = await everyRow((page) =>
-    reader.list({ kind: 'list_part_parameters', part: part.pk, ...page }, budgeted(deadline)),
+  const values = await everyRow(
+    (page) =>
+      reader.list({ kind: 'list_part_parameters', part: part.pk, ...page }, budgeted(deadline)),
+    { model: PART_PARAMETER_MODEL, id: part.pk },
   )
   const filled = new Set(
     values.rows.filter((row) => row.data.trim() !== '').map((row) => row.template),
@@ -455,8 +436,10 @@ async function partGaps(
   deadline: number,
 ) {
   const missing: MatchMissingDto[] = []
-  const attachments = await everyRow((page) =>
-    reader.list({ kind: 'list_part_attachments', part: part.pk, ...page }, budgeted(deadline)),
+  const attachments = await everyRow(
+    (page) =>
+      reader.list({ kind: 'list_part_attachments', part: part.pk, ...page }, budgeted(deadline)),
+    { model: PART_ATTACHMENT_MODEL, id: part.pk },
   )
   if (!attachments.rows.some(isDatasheetAttachment)) {
     missing.push({ kind: 'datasheet' })
