@@ -37,8 +37,13 @@ export async function deliveryLineages(client: PoolClient, group: LotGroup, star
 }
 
 export async function groupPendingInbox(client: PoolClient, group: LotGroup, started = true) {
+  const lineages = await deliveryLineages(client, group, started)
+  // The group lineage alone cannot wake a parked conversation.
+  if (lineages.length === 1) {
+    return 0
+  }
   let pending = 0
-  for (const lineageId of await deliveryLineages(client, group, started)) {
+  for (const lineageId of lineages) {
     pending += await pendingSessionInbox(client, lineageId)
   }
   return pending
@@ -136,10 +141,6 @@ async function lotOfJob(client: PoolClient, jobId: string) {
     [jobId],
   )
   return rows.rows[0]?.subject_id ?? jobId
-}
-
-export async function groupItemsPending(client: PoolClient, group: LotGroup) {
-  return (await pendingSessionInbox(client, group.lineageId)) > 0
 }
 
 /**

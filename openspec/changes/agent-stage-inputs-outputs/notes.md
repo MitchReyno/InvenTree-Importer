@@ -411,6 +411,8 @@ The guide table's rows can't be changed or deleted, but a row could still be add
 
 ### Mitch's decisions (2026-12-01): the structural rework
 
+On 2026-12-01 Mitch confirmed that session drawer chat stays queued while every lot waits on Match. It takes no slot until a member can run.
+
 Review round 7 kept finding blockers in the group model's lifecycle edges, so Mitch decided on these structural changes to PR-I1.
 
 1. **Lot-work state machine.** One module, `intake-server/src/processing/lot-work.ts`, owns every lot-job transition. `queueLotWork` queues the job as `unclaimed` under the next `processing_job.queue_generation`. `claimLotWork` takes the entry the claim read, by its generation, or the claim fails whole. `endUnclaimedLot` and `endUnclaimedStages` end an unclaimed entry as superseded, cancelled or failed, and only the entry with the generation they name. `leaveGroup` ends a lot's membership as released, finished, cancelled or failed while the group goes on. `finishLotWork` finishes a lot because Match skips the stage. `settleFailedGroup` applies the failure requeue-once. A Start fresh records `processing_lot_restart`, which earns the lot a failure retry again.
@@ -440,7 +442,7 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 ### Open items
 
 - **The Processing read lists a lot job only once a claim gives it an attempt**; an unclaimed lot, and a session naming its lots, are PR-I2's (task 12).
-- **Brief opening.** A group's first turn opens with its first lot's brief, the list of its lots and guidance to read each other lot's brief with `read_lot`. Splitting the 48 KiB opening budget into a shared section and one per lot is open.
+- **Group opening (implemented 2026-12-01).** The 48 KiB brief budget is divided equally between the shared batch section and each active lot. Matching batch facts are shown once. Each lot receives its own redacted, sealed entries and a continuation for its own pages.
 - **Not covered by tests here:** the per-lot ordering cases around a declined delivery and a crash after an acknowledgement through an actual supervisor restart, a group whose combined evidence passes 64 versions, a held lot's chat at sequence 10 beside a runnable lot's answer at 11, an all-held group woken by one lot's decision, and the anchor lot released while a peer settles and resumes.
 
 ## Task 5 (PR-E1) status

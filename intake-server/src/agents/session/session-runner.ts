@@ -17,11 +17,11 @@ import {
 import {
   deliveryLineages,
   GroupDeliveries,
-  groupItemsPending,
   groupPendingInbox,
   nextGroupDelivery,
   turnOwed,
 } from './lot-delivery.ts'
+import { groupBrief, type LotOpeningInput } from './group-opening.ts'
 import { join } from 'node:path'
 import { and, eq, inArray, notExists, or, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
@@ -687,16 +687,21 @@ function stageInstructions(manifest: ProcessingInputV7Dto) {
 }
 
 const GROUP_GUIDANCE =
-  'This session serves several lots, listed in lots. Your brief is the first lot’s; read each other lot’s with read_lot and its lot_id. Name the lot in every proposal and question. Inbox items about one lot carry its lot_id. A lot_left change means stop work on that lot; a match_hold change means stop work on it at the end of this turn until a match item gives its mode. Pass each read_inbox result’s read_token to your next read_inbox.'
+  'This session serves the lots listed in lots. Read the shared batch facts in brief.shared and each lot’s section in brief.lots. Follow each section’s rest pointer with its lot_id. Name the lot in every proposal and question. Inbox items about one lot carry its lot_id. A lot_left change means stop work on that lot; a match_hold change means stop work on it at the end of this turn until a match item gives its mode. Pass each read_inbox result’s read_token to your next read_inbox.'
 
-/** A lot group's opening: the first lot's, with the group's lots and how to work across them. */
-function groupOpening(text: string, lots: readonly MemberWork[] | undefined, resumed: boolean) {
-  if (!lots || resumed) {
+function groupOpening(
+  text: string,
+  lots: readonly LotOpeningInput[] | undefined,
+  attemptId: string,
+) {
+  if (!lots) {
     return text
   }
   const opening = JSON.parse(text) as Record<string, unknown>
   return JSON.stringify({
     ...opening,
+    subject_id: null,
+    brief: groupBrief(lots, attemptId),
     lots: lots.map((lot) => lot.lotId),
     instructions: `${GROUP_GUIDANCE} ${String(opening.instructions ?? '')}`,
   })
@@ -846,6 +851,10 @@ export async function openingManifest(client: PoolClient, manifest: SessionInput
   if (manifest.schema_version !== 'bench-intake-input/7') {
     return manifest
   }
+  return { ...manifest, brief: await openingBriefForInput(client, manifest) }
+}
+
+async function openingBriefForInput(client: PoolClient, manifest: ProcessingInputV7Dto) {
   const pages = await Promise.all(
     manifest.brief.pages.map(async (page) =>
       page.entries
@@ -853,7 +862,7 @@ export async function openingManifest(client: PoolClient, manifest: SessionInput
         : page,
     ),
   )
-  return { ...manifest, brief: { ...manifest.brief, pages } }
+  return { ...manifest.brief, pages }
 }
 
 /** A claim that put its session back without a turn, with the state it settled in. */
@@ -1131,6 +1140,16 @@ export async function runSessionTurn(
       const runnableLineages = new Set(
         group ? await deliveryLineages(client, group, row.turnCount > 0n) : [],
       )
+      const lots = group ? await memberWork(client, attemptId) : undefined
+      const openingLots =
+        lots && claimedRows[0].providerSessionId === null
+          ? await Promise.all(
+              lots.map(async (lot) => ({
+                lotId: lot.lotId,
+                brief: await openingBriefForInput(client, lot.manifest),
+              })),
+            )
+          : undefined
       await publish(client, row.batchId)
       return {
         ...row,
@@ -1152,7 +1171,8 @@ export async function runSessionTurn(
                 .map((lot) => lot.lotId),
             )
           : await owedModes(client, attemptId),
-        lots: group ? await memberWork(client, attemptId) : undefined,
+        lots,
+        openingLots,
         pending: group
           ? await groupPendingInbox(client, group)
           : await pendingSessionInbox(client, row.jobId),
@@ -1227,8 +1247,8 @@ export async function runSessionTurn(
         : `${current.instructions.toString('utf8')}\n\n${current.stagePack}`,
     text: groupOpening(
       openingText(current.opening, current.pending, resumed, attemptId),
-      current.lots,
-      resumed,
+      resumed ? undefined : current.openingLots,
+      attemptId,
     ),
     resume: current.providerSessionId ?? undefined,
     toolUrl: deps.toolUrl,
@@ -1348,9 +1368,7 @@ export async function runSessionTurn(
       current.group
         ? await transaction(
             pool,
-            async (client) =>
-              !(await deliveryLineages(client, current.group!, true)).slice(1).length &&
-              !(await groupItemsPending(client, current.group!)),
+            async (client) => (await deliveryLineages(client, current.group!, true)).length === 1,
           )
         : await matchHoldsTurn(pool, current.manifest, attemptId, current.jobId)
     ) {

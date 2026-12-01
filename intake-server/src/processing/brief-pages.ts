@@ -246,6 +246,7 @@ export function readPageToken(token: string): BriefPageCursor | null {
 export function openingBrief(
   brief: SealedBriefDto,
   rest: (page: number, shown: number, total: number) => unknown,
+  budget = BRIEF_OPENING_MAX_BYTES,
 ) {
   const inline: { entry: BriefEntryDto; page: number }[] = []
   let firstStoredPage: number | null = null
@@ -271,8 +272,7 @@ export function openingBrief(
     }
   }
 
-  const fits = (count: number) =>
-    Buffer.byteLength(JSON.stringify(render(count)), 'utf8') <= BRIEF_OPENING_MAX_BYTES
+  const fits = (count: number) => Buffer.byteLength(JSON.stringify(render(count)), 'utf8') <= budget
 
   // The rendered size grows with the count, so the largest count that fits is found by halving.
   let low = 0

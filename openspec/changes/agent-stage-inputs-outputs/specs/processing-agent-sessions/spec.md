@@ -66,6 +66,12 @@ While an actor's cutover drain fence is set, and after it has switched to `/4`, 
 - **WHEN** the operator sends it a chat message, and later answers the match question
 - **THEN** the chat alone doesn't resume the session, and the decision's `match` item resumes it with the chat delivered first.
 
+#### Scenario: Session drawer chat while every group member is held
+
+- **GIVEN** a parked group whose lots all wait on Match
+- **WHEN** the operator sends a message from the session drawer
+- **THEN** the message stays queued without taking a slot. When a Match decision lets a member run, the session resumes and receives the message.
+
 ### Requirement: Authoritative citations for fetched evidence
 
 A successful fetch_evidence delivery SHALL include the complete source reference accepted by proposal validation, including exact evidence/version identity and authoritative SHA-256. Preview and crop bytes MUST NOT be mistaken for the cited original version's digest. Merely receiving a notice or knowing a digest SHALL NOT establish delivery authority.

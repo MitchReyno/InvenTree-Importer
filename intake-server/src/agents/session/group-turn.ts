@@ -1,7 +1,6 @@
 import { leaveGroup } from '#/processing/lot-work.ts'
 import type { PoolClient } from 'pg'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
-import { groupItemsPending } from './lot-delivery.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { claimPinnedIdentity, lotRetired } from '#/processing/stable-identity.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
@@ -103,15 +102,9 @@ export async function claimGroupLots(
   if (!remaining.length) {
     return 'cancelled'
   }
-  // A group's own items (a lot leaving, a hold) are delivered even while every lot waits.
-  return runnable > 0 || (await groupItemsPending(client, group)) ? 'run' : 'waiting'
+  return runnable > 0 ? 'run' : 'waiting'
 }
 
-/**
- * The lineages a group's turn reads, in delivery order: the group's own items first (a lot that
- * left, a hold), then each runnable lot's own lineage in membership order. A held lot's items wait.
- */
-/** Pending items a group's session is woken for: its own, and its runnable lots'. */
 /** Whether any active lot of the group has an open question. */
 export async function groupOpenQuestions(client: PoolClient, attemptId: string) {
   const rows = await client.query(
@@ -135,15 +128,6 @@ export async function groupLive(client: PoolClient, attemptId: string) {
 }
 
 /**
- * What a group's turn has handed the provider, by lineage. Each delivery gets a turn-local number
- * the driver reports back as accepted; each lineage is acknowledged only through the prefix of its
- * items the provider accepted, so a declined item leaves it and every later item of its lot pending.
- */
-/**
- * The next item a group's turn hands the provider: the group's own items first, then each runnable
- * lot's in sequence, each named by its lot. Given under the batch's share lock, as one-lot turns are.
- */
-/**
  * Locks every lot job of a group's attempt, in id order, before the attempt: a tool call for one
  * lot locks its job and then the attempt, so settling the group never holds the attempt while
  * waiting for a lot's job.
@@ -156,5 +140,3 @@ export async function lockGroupJobs(client: PoolClient, attemptId: string) {
     [attemptId],
   )
 }
-
-/** Whether the group's own lineage has an item its session hasn't acknowledged. */
