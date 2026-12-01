@@ -456,6 +456,7 @@ test('a decision covers what its question showed, and the operator moving a lot 
   const moved = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === capture.a.id)!
   assert.deepEqual(moved.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
   assert.equal(moved.target?.part_pk, '29')
+  assert.deepEqual(moved.candidates, [])
   await review(fixture, batchId, [capture.a.id])
   assert.equal(
     codes(await blocked(fixture, batchId, [capture.a.id])).includes('match_target_disagrees'),

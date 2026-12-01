@@ -8,6 +8,7 @@ import {
 import { transaction } from '#/db/database.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
+import { croppedVersion } from '#/media/selected-crop.ts'
 import { currentImageSelections } from '#/media/image-selections.ts'
 import { mediaSnapshot } from '#/media/read.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
@@ -76,9 +77,17 @@ export function recordsReader(
         processing,
         lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
         ...(match ? { match } : {}),
-        partImageLots: (media?.images ?? [])
-          .filter((selection) => selection.images.some((image) => image.role === 'part_image'))
-          .map((selection) => selection.lotId),
+        partImageLots: media
+          ? media.images
+              .filter((selection) =>
+                selection.images.some(
+                  (image) =>
+                    image.role === 'part_image' &&
+                    'versions' in croppedVersion(media.snapshot, image, selection.lotId),
+                ),
+              )
+              .map((selection) => selection.lotId)
+          : [],
         datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
         fillConfirmations: fills,
         stageEffects,

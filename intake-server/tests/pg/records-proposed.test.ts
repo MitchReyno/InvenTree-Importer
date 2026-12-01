@@ -408,6 +408,10 @@ test('removing the last identifier an operator correction rests on lapses it and
   )
   assert.equal(reverted.state, 'searching')
   assert.equal(reverted.target, undefined)
+  await edit(fixture, batchId, { kind: 'lot', id: reel.id, label: 'Relabelled packet' })
+  const unchanged = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
+  assert.equal(unchanged.identity_revision, reverted.identity_revision)
+  assert.equal(unchanged.generation, reverted.generation)
   // Review and approval can't use the corrected outcome: preparation waits for the new search.
   await readyToPrepare(fixture, manual, batchId, reel.id)
   const blocked = await prepareLots(fixture, batchId, [reel.id])

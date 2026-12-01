@@ -601,3 +601,5 @@ The Capture edit still records add stock immediately. Before Images starts, read
 A confirmed parameter fill that preparation can establish is no longer missing blocks the lot until the operator clears the confirmation in Records (Mitch, 2026-12-01).
 
 Mitch chose a summary by lot and reason with all detailed preparation issues available on demand above 100 issues (2026-12-01). The summary and detail pages are retained in the same transaction as the blocked result for exact replay. A failed interactive recheck must keep existing fill confirmations visible and clearable.
+
+A preparation replay applies the caller's run visibility to inline blockers and retained pages, including receipts saved before issue paging existed. The original receipt stays immutable. Records and preparation use the same lot ownership and readiness check for a confirmed Part crop. Choosing an existing Part immediately shows the decision, while its candidate-derived fields wait for the choice's own search to settle.

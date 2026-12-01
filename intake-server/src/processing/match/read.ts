@@ -148,7 +148,7 @@ async function lotOf(client: PoolClient, row: MatchRow): Promise<MatchLotDto> {
     keys,
     searchable: searchable(keys),
     ...(result && result.searched !== 'unavailable' && !drifted ? { verdict: result.verdict } : {}),
-    candidates: drifted ? [] : (result?.candidates ?? []),
+    candidates: drifted || (savingChoice && searchPending(row)) ? [] : (result?.candidates ?? []),
     ...(result?.contribution && !drifted ? { contribution: result.contribution } : {}),
     ...(outcome ? { outcome: outcome.outcome } : {}),
     ...(inForce && outcome?.targetPartPk

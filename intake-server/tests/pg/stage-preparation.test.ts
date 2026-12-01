@@ -733,6 +733,48 @@ test('a blocked preparation retains every overflow issue by lot and reason and r
   )
 })
 
+test('old inline preparation receipts redact an inaccessible run on small and overflow replays', async (t) => {
+  const fixture = await stageFixture(t)
+  const capture = await fixture.seedCapture()
+  const batchId = capture.batch.id
+  const scope = {
+    expected_batch_revision: capture.batch.revision,
+    selected_lot_ids: [capture.a.id],
+  }
+  const hidden = randomUUID()
+  for (const length of [1, 101]) {
+    const key = randomUUID()
+    const issues = Array.from({ length }, () => ({
+      lot_id: capture.a.id,
+      run_id: hidden,
+      code: 'original_contribution_already_approved',
+      message: 'Contribution already approved.',
+    }))
+    await transaction(fixture.api.pool, (client) =>
+      idempotent(
+        client,
+        commandScope(fixture.config, 'manual_prepare', batchId, key),
+        scope,
+        async () => ({ issues }),
+      ),
+    )
+    const replay = () => fixture.http(`/batches/${batchId}/preparations`, scope, key)
+    const first = await replay()
+    assert.equal(first.status, 200, JSON.stringify(first.value))
+    assert.equal(JSON.stringify(first.value).includes(hidden), false)
+    assert.deepEqual((await replay()).value, first.value)
+    if (length > 100) {
+      const summary = await fixture.http(`/preparation-issue-pages/${first.value.issue_groups}`)
+      const detail = await fixture.http(
+        `/preparation-issue-pages/${summary.value.groups[0].details}`,
+      )
+      assert.equal(detail.status, 200)
+      assert.ok(detail.value.issues.length)
+      assert.equal(JSON.stringify(detail.value).includes(hidden), false)
+    }
+  }
+})
+
 test('a parameter populated before preparation blocks stock until the stale confirmation is cleared', async (t) => {
   const fixture = await stageFixture(t, {
     ...res0144('/media/part_images/r.png'),

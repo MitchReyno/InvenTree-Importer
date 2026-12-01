@@ -31,6 +31,7 @@ import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.
 import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
+import { redactRuns } from './run-access.ts'
 import { blockedPreparation } from './preparation-issues.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
@@ -325,12 +326,19 @@ async function replayPreparation(
         client,
         commandScope(config, 'manual_prepare_issue_pages', batchId, key),
         { digest: sha256(Buffer.from(canonical(issues))).toString('hex') },
-        () => blockedPreparation(client, batchId, issues),
+        async () => blockedPreparation(client, batchId, await redactRuns(client, config, issues)),
       ),
     )
   }
   validate('ManualPreparationResult', response)
-  return response as ManualPreparationResultDto
+  const result = response as ManualPreparationResultDto
+  if (result.status === 'blocked' && result.issues.some((issue) => issue.run_id)) {
+    return {
+      ...result,
+      issues: await transaction(pool, (client) => redactRuns(client, config, result.issues)),
+    }
+  }
+  return result
 }
 
 export async function prepareSelection(

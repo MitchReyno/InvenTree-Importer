@@ -332,10 +332,14 @@ export async function followCorrections(client: PoolClient, after: CaptureSnapsh
       })
       continue
     }
+    const lapsed = await lapsedIdentity(client, after.id, lot.id, known.revision)
+    if (lapsed.identity.kind === 'operator' && !(await requestedKeys(client, row)).length) {
+      continue
+    }
     await requestSearch(client, {
       batchId: after.id,
       lotId: lot.id,
-      ...(await lapsedIdentity(client, after.id, lot.id, known.revision)),
+      ...lapsed,
       reason: 'operator',
     })
   }

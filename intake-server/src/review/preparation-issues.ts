@@ -9,6 +9,8 @@ import {
 import { canonicalRecord, strictJson } from '@invimport/contracts/json'
 import { sha256, verifyBytes } from '#/db/authority.ts'
 import { fail, type CaptureBinding } from '#/capture/model.ts'
+import { transaction } from '#/db/database.ts'
+import { redactRuns } from './run-access.ts'
 import { issue } from './model.ts'
 
 type Groups = Extract<PreparationIssuePageDto, { kind: 'groups' }>['groups']
@@ -32,7 +34,9 @@ async function pagesOf<T>(
     )
     next = id
   }
-  if (!next) {throw new Error('empty_preparation_issue_page')}
+  if (!next) {
+    throw new Error('empty_preparation_issue_page')
+  }
   return next
 }
 
@@ -85,9 +89,18 @@ export async function readPreparationIssues(pool: Pool, binding: CaptureBinding,
     [id, binding.actorId, binding.targetId, binding.targetContextId],
   )
   const row = result.rows[0]
-  if (!row) {return fail('preparation_issue_page_missing', 404)}
+  if (!row) {
+    return fail('preparation_issue_page_missing', 404)
+  }
   verifyBytes(row.page_bytes, row.page_digest)
   const page = strictJson(row.page_bytes.toString('utf8'))
   validate('PreparationIssuePage', page)
-  return page as PreparationIssuePageDto
+  const checked = page as PreparationIssuePageDto
+  if (checked.kind === 'details' && checked.issues.some((issue) => issue.run_id)) {
+    return {
+      ...checked,
+      issues: await transaction(pool, (client) => redactRuns(client, binding, checked.issues)),
+    }
+  }
+  return checked
 }
