@@ -90,8 +90,30 @@ async function privateDirectory(path: string) {
   }
 }
 
+const MAX_VERIFIED_ENTRIES = 2048
+
+type VerifiedFileStat = {
+  dev: bigint
+  ino: bigint
+  size: bigint
+  mtimeNs: bigint
+  ctimeNs: bigint
+}
+
+function sameFileStat(a: VerifiedFileStat, b: VerifiedFileStat): boolean {
+  return (
+    a.dev === b.dev &&
+    a.ino === b.ino &&
+    a.size === b.size &&
+    a.mtimeNs === b.mtimeNs &&
+    a.ctimeNs === b.ctimeNs
+  )
+}
+
 /** Private local immutable bytes. Paths never leave this module or become public IDs. */
 export class BlobStore {
+  private readonly verified = new Map<string, VerifiedFileStat>()
+
   private constructor(private readonly root: string) {}
 
   static async initialize(configuredRoot: string, storeId: string) {
@@ -170,7 +192,17 @@ export class BlobStore {
     }
   }
 
-  async read(digest: string): Promise<Buffer> {
+  private recordVerified(digest: string, stat: VerifiedFileStat) {
+    if (this.verified.size >= MAX_VERIFIED_ENTRIES && !this.verified.has(digest)) {
+      const oldest = this.verified.keys().next().value
+      if (oldest !== undefined) {
+        this.verified.delete(oldest)
+      }
+    }
+    this.verified.set(digest, stat)
+  }
+
+  private async openSafeBlob(digest: string) {
     checkedDigest(digest)
     const directory = join(this.root, 'objects', digest.slice(0, 2))
     const stat = await lstat(directory)
@@ -180,20 +212,65 @@ export class BlobStore {
     }
     const file = await open(join(directory, digest), constants.O_RDONLY | constants.O_NOFOLLOW)
     try {
-      const metadata = await file.stat()
+      const metadata = await file.stat({ bigint: true })
+      const wrongFileOwner =
+        typeof process.getuid === 'function' && metadata.uid !== BigInt(process.getuid())
       if (
         !metadata.isFile() ||
-        (typeof process.getuid === 'function' && metadata.uid !== process.getuid()) ||
-        (metadata.mode & 0o077) !== 0 ||
-        metadata.size <= 0 ||
-        metadata.size > MAX_BLOB_BYTES
+        wrongFileOwner ||
+        (metadata.mode & 0o077n) !== 0n ||
+        metadata.size <= 0n ||
+        metadata.size > BigInt(MAX_BLOB_BYTES)
       ) {
         throw new Error('unsafe_blob_file')
       }
+      const fingerprint: VerifiedFileStat = {
+        dev: metadata.dev,
+        ino: metadata.ino,
+        size: metadata.size,
+        mtimeNs: metadata.mtimeNs,
+        ctimeNs: metadata.ctimeNs,
+      }
+      return { file, fingerprint }
+    } catch (error) {
+      await file.close()
+      throw error
+    }
+  }
+
+  /**
+   * Verifies that the blob file exists, satisfies safety checks and matches its digest.
+   * Reuses a prior verification only when the open file descriptor has the exact same
+   * device, inode, size, mtime and ctime; otherwise reads and hashes the bytes.
+   */
+  async verify(digest: string): Promise<{ reusedVerification: boolean }> {
+    const { file, fingerprint } = await this.openSafeBlob(digest)
+    try {
+      const cached = this.verified.get(digest)
+      if (cached && sameFileStat(cached, fingerprint)) {
+        return { reusedVerification: true }
+      }
       const bytes = await file.readFile()
       if (createHash('sha256').update(bytes).digest('hex') !== digest) {
+        this.verified.delete(digest)
         throw new BlobCorruptError('blob_corrupt')
       }
+      this.recordVerified(digest, fingerprint)
+      return { reusedVerification: false }
+    } finally {
+      await file.close()
+    }
+  }
+
+  async read(digest: string): Promise<Buffer> {
+    const { file, fingerprint } = await this.openSafeBlob(digest)
+    try {
+      const bytes = await file.readFile()
+      if (createHash('sha256').update(bytes).digest('hex') !== digest) {
+        this.verified.delete(digest)
+        throw new BlobCorruptError('blob_corrupt')
+      }
+      this.recordVerified(digest, fingerprint)
       return bytes
     } finally {
       await file.close()
@@ -232,6 +309,7 @@ export class BlobStore {
     if (stat.mtimeMs >= olderThan.getTime()) {
       return false
     }
+    this.verified.delete(digest)
     await unlink(path)
     await syncDirectory(directory)
     return true
