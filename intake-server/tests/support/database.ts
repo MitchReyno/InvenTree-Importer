@@ -1,5 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { readdir, readFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { database } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
@@ -79,23 +78,4 @@ export async function seedAuthority(
     client.release()
   }
   return { actor, target, context }
-}
-
-/** Applies the reviewed migrations before `stop`, as a database deployed before it. */
-export async function migrateBefore(pool: Pool, stop: string) {
-  const directory = new URL('../../migrations/', import.meta.url)
-  await pool.query(
-    'CREATE TABLE IF NOT EXISTS schema_migration (name text PRIMARY KEY, sha256 text NOT NULL)',
-  )
-  const names = (await readdir(directory))
-    .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name) && name < stop)
-    .sort()
-  for (const name of names) {
-    const sql = await readFile(new URL(name, directory), 'utf8')
-    await pool.query(sql)
-    await pool.query('INSERT INTO schema_migration VALUES ($1,$2)', [
-      name,
-      createHash('sha256').update(sql).digest('hex'),
-    ])
-  }
 }
