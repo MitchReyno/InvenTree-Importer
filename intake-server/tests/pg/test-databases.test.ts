@@ -10,7 +10,11 @@ import {
   migratedTemplateName,
   testAdminUrl,
 } from '../support/database.ts'
-import { STALE_ALLOCATION_POLICY, sweepStaleAllocations } from '../support/stale-allocations.ts'
+import {
+  STALE_ALLOCATION_POLICY,
+  sweepStaleAllocations,
+  withAdvisoryLock,
+} from '../support/stale-allocations.ts'
 
 async function migrationFiles() {
   const names = await readdir(new URL('../../migrations/', import.meta.url))
@@ -188,7 +192,8 @@ test('the stale sweep drops an abandoned template staging database at any age', 
   try {
     const admin = adminPool(testAdminUrl())
     cleanup.push(() => admin.end())
-    const staging = `intake_template_${randomUUID().replaceAll('-', '')}_building`
+    // Outside the production patterns, so another checkout's sweep never takes it first.
+    const staging = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}_building`
     await admin.query(`CREATE DATABASE ${staging} IS_TEMPLATE true`)
     cleanup.push(async () => {
       const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [staging])
@@ -205,6 +210,54 @@ test('the stale sweep drops an abandoned template staging database at any age', 
     )
 
     assert.deepEqual(sweep, { dropped: [staging], failures: [] })
+  } finally {
+    await cleanup.run()
+  }
+})
+
+test('the stale sweep drops a database an interrupted drop left invalid, whatever its age', async () => {
+  const cleanup = cleanupStack()
+  try {
+    const admin = adminPool(testAdminUrl())
+    cleanup.push(() => admin.end())
+    const invalid = await isolatedDatabase({ migrate: false })
+    cleanup.push(async () => {
+      await invalid.pool.end()
+      await admin.query(`DROP DATABASE IF EXISTS ${invalid.name}`)
+    })
+    // PostgreSQL 17 records an interrupted DROP DATABASE as datconnlimit = -2.
+    await admin.query('UPDATE pg_database SET datconnlimit = -2 WHERE datname = $1', [invalid.name])
+
+    const sweep = await sweepStaleAllocations(admin, await migratedTemplateName(), {
+      ...scopedPolicy({ testDatabases: [invalid.name] }),
+      testDatabaseHours: 1_000_000,
+    })
+
+    assert.deepEqual(sweep, { dropped: [invalid.name], failures: [] })
+  } finally {
+    await cleanup.run()
+  }
+})
+
+test('a failed statement inside a sweep section keeps its advisory lock', async () => {
+  const cleanup = cleanupStack()
+  try {
+    const sweeper = adminPool(testAdminUrl())
+    cleanup.push(() => sweeper.end())
+    const observer = adminPool(testAdminUrl())
+    cleanup.push(() => observer.end())
+    const lock = "hashtextextended('bench-intake-test-sweep-lock-regression',0)"
+
+    let heldAfterFailure: boolean | undefined
+    await withAdvisoryLock(sweeper, lock, async (session) => {
+      await assert.rejects(session.query('SELECT 1/0'), { code: '22012' })
+      const attempt = await observer.query<{ acquired: boolean }>(
+        `SELECT pg_try_advisory_lock(${lock}) AS acquired`,
+      )
+      heldAfterFailure = !attempt.rows[0].acquired
+    })
+
+    assert.equal(heldAfterFailure, true)
   } finally {
     await cleanup.run()
   }

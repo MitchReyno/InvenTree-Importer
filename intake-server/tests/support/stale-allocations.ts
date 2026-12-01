@@ -36,7 +36,10 @@ export type SweepResult = {
 
 type Candidate = { datname: string; datistemplate: boolean }
 
-/** Unconnected databases matching `pattern` created more than `minimumAge` ago. */
+/**
+ * Unconnected databases matching `pattern` created more than `minimumAge` ago, plus any that an
+ * interrupted drop left invalid (`datconnlimit = -2`), which PostgreSQL will only drop.
+ */
 async function unconnectedDatabases(admin: PoolClient, pattern: string, minimumAge: string) {
   // Age comes from the `PG_VERSION` file written when the database was created.
   const result = await admin.query<Candidate>(
@@ -47,8 +50,7 @@ async function unconnectedDatabases(admin: PoolClient, pattern: string, minimumA
         SELECT now() - (pg_stat_file('base/' || d.oid || '/PG_VERSION', true)).modification AS age
       ) created
       WHERE d.datname ~ $1
-        AND created.age IS NOT NULL
-        AND created.age > $2::interval
+        AND (d.datconnlimit = -2 OR created.age > $2::interval)
         AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datid = d.oid)
       ORDER BY d.datname
     `,
@@ -85,12 +87,14 @@ async function dropAll(admin: PoolClient, candidates: Candidate[], sweep: SweepR
  * Holds `lock` on one checked-out session for the whole of `work`. `Pool.query` discards its
  * session after a failed statement, which would silently release the lock between drops.
  */
-async function withAdvisoryLock(
+export async function withAdvisoryLock(
   admin: Pool,
   lock: string,
   work: (session: PoolClient) => Promise<void>,
 ) {
   const session = await admin.connect()
+  // A dropped session fails its next query; without a listener its socket error would crash.
+  session.on('error', () => {})
   try {
     await session.query(`SELECT pg_advisory_lock(${lock})`)
     await work(session)

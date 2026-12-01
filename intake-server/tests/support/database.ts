@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
-import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
+import { escapeIdentifier, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
 
@@ -12,7 +12,7 @@ export const TEMPLATE_LOCK = "hashtextextended('bench-intake-test-template',0)"
 const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
 /** Bounds connecting to a loopback server that accepts TCP but never completes startup. */
 const ADMIN_CONNECT_TIMEOUT_MS = 10_000
-const UNDEFINED_DATABASE = '3D000'
+const INVALID_DATABASE_CONNECTION_LIMIT = -2
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 // Read alongside the `migrate` import above, so the digest names the runner this process executes.
 const MIGRATION_RUNNER_BYTES = readFileSync(
@@ -158,21 +158,47 @@ async function buildTemplateDatabase(
   }
 }
 
+type TemplateState = 'missing' | 'invalid' | 'unflagged' | 'ready'
+
+/** PostgreSQL 17 marks a database whose drop was interrupted with `datconnlimit = -2`. */
+async function templateState(session: Pool | PoolClient, name: string): Promise<TemplateState> {
+  const result = await session.query<{
+    datistemplate: boolean
+    datallowconn: boolean
+    datconnlimit: number
+  }>('SELECT datistemplate, datallowconn, datconnlimit FROM pg_database WHERE datname=$1', [name])
+  if (!result.rowCount) {
+    return 'missing'
+  }
+  const row = result.rows[0]
+  if (row.datconnlimit === INVALID_DATABASE_CONNECTION_LIMIT) {
+    return 'invalid'
+  }
+  if (!row.datistemplate || row.datallowconn) {
+    return 'unflagged'
+  }
+  return 'ready'
+}
+
 async function buildMigratedTemplate(adminUrl: URL, manifest: TemplateManifest) {
   const admin = adminPool(adminUrl)
   try {
     const client = await admin.connect()
+    // The session idles while another connection migrates staging. If it drops, its next query
+    // fails the build; without a listener the socket error would crash the test worker instead.
+    client.on('error', () => {})
     try {
       // Test files run in parallel processes; the first to take the lock builds the template.
       // Ending the session releases the lock, even if a build step fails.
       await client.query(`SELECT pg_advisory_lock(${TEMPLATE_LOCK})`)
-      const existing = await client.query<{ datistemplate: boolean; datallowconn: boolean }>(
-        'SELECT datistemplate, datallowconn FROM pg_database WHERE datname=$1',
-        [manifest.name],
-      )
-      if (!existing.rowCount) {
+      const state = await templateState(client, manifest.name)
+      if (state === 'invalid') {
+        // An interrupted sweep leaves a database PostgreSQL will only drop.
+        await client.query(`DROP DATABASE ${escapeIdentifier(manifest.name)}`)
+      }
+      if (state === 'missing' || state === 'invalid') {
         await buildTemplateDatabase(client, adminUrl, manifest)
-      } else if (!existing.rows[0].datistemplate || existing.rows[0].datallowconn) {
+      } else if (state === 'unflagged') {
         await client.query(
           `ALTER DATABASE ${escapeIdentifier(manifest.name)} WITH ${TEMPLATE_FLAGS}`,
         )
@@ -198,19 +224,17 @@ async function ensureMigratedTemplate(adminUrl: URL): Promise<string> {
   }
 }
 
-function isMissingDatabase(error: unknown): boolean {
-  return error instanceof DatabaseError && error.code === UNDEFINED_DATABASE
-}
-
 async function cloneMigratedTemplate(admin: Pool, adminUrl: URL, name: string) {
   const template = await ensureMigratedTemplate(adminUrl)
   try {
     await admin.query(`CREATE DATABASE ${name} TEMPLATE ${escapeIdentifier(template)}`)
   } catch (error) {
-    if (!isMissingDatabase(error)) {
+    // Another checkout's sweep may have dropped the template, or been interrupted mid-drop,
+    // after this process built it. Any other failure is not a template problem.
+    const state = await templateState(admin, template)
+    if (state !== 'missing' && state !== 'invalid') {
       throw error
     }
-    // Another checkout's stale sweep dropped the template after this process built it.
     migratedTemplate = undefined
     const rebuilt = await ensureMigratedTemplate(adminUrl)
     await admin.query(`CREATE DATABASE ${name} TEMPLATE ${escapeIdentifier(rebuilt)}`)
