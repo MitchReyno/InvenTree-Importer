@@ -21,7 +21,12 @@ type Result = StageToolResult
 
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
-function tools(batch: Batch, operations?: SessionImageOperations, imageBudget = new Map()) {
+function tools(
+  batch: Batch,
+  operations?: SessionImageOperations,
+  imageBudget = new Map(),
+  evidenceDelivery?: 'file' | 'inline',
+) {
   return sessionTools({
     pool: batch.fixture.runner.pool,
     writerPool: batch.fixture.writer.pool,
@@ -29,6 +34,7 @@ function tools(batch: Batch, operations?: SessionImageOperations, imageBudget = 
     store: batch.store,
     statusIntervalMs: 0,
     imageBudget,
+    evidenceDelivery,
     deliveredMedia: new Map(),
     figurePreviewWaitMs: 0,
     imageOperations: operations,
@@ -198,6 +204,7 @@ test('inspect_region, preview_images and match_logo return the decoder image wit
     batch,
     childImageOperations(),
     new Map([[sha256Run(imager), 8 * 1024 * 1024]]),
+    'inline',
   )
   const over = await result(spent.inspect_region(imager, { evidence_id: source.evidence_id }))
   assert.equal(over.error, 'capacity_reached')
@@ -534,12 +541,22 @@ test('a spent image budget refuses before the decoder runs', async (t) => {
     batch,
     childImageOperations(calls),
     new Map([[sha256Run(imager), 8 * 1024 * 1024]]),
+    'inline',
   )
   const over = await result(
     spent.inspect_region(imager, { evidence_id: (await photo(batch)).evidence_id }),
   )
   assert.equal(over.error, 'capacity_reached')
   assert.deepEqual(calls, [])
+
+  const fileCalls: string[] = []
+  const fileBudget = new Map([[sha256Run(imager), 8 * 1024 * 1024]])
+  const filed = tools(batch, childImageOperations(fileCalls), fileBudget, 'file')
+  const evidenceId = (await photo(batch)).evidence_id
+  const opened = await result(filed.inspect_region(imager, { evidence_id: evidenceId }))
+  assert.equal(opened.ok, true, JSON.stringify(opened))
+  assert.equal(fileBudget.get(sha256Run(imager)), 8 * 1024 * 1024)
+  assert.deepEqual(fileCalls, ['grid'])
 })
 
 test('a crop’s photo must be cited, and removing it stales the proposal', async (t) => {

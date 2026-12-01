@@ -104,6 +104,7 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
         config: fixture.config,
         store,
         evidenceImage: 'original' as const,
+        evidenceDelivery: 'inline' as const,
         statusIntervalMs: 0,
         imageBudget: new Map<string, number>(),
         deliveredMedia: new Map(),
@@ -184,6 +185,36 @@ for (const mode of ['manifest', 'notice', 'lead', 'original'] as const) {
       const exhausted = await restarted.fetch_evidence(token, args)
       assert.equal(exhausted.images, undefined)
       assert.ok(exhausted.result.ok && exhausted.result.source === undefined)
+      const fileBudget = new Map([[digest(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
+      const filed = sessionTools({
+        ...context,
+        evidenceDelivery: 'file',
+        imageBudget: fileBudget,
+        deliveredMedia: new Map(),
+      })
+      const viewsBefore = await fixture.db.pool.query<{ views: number }>(
+        "SELECT count(*)::int AS views FROM agent_session_outbox WHERE session_id=$1 AND kind='photo_view'",
+        [session.attempt],
+      )
+      const deliveredAnyway = await filed.fetch_evidence(token, args)
+      const viewsAfter = await fixture.db.pool.query<{ views: number }>(
+        "SELECT count(*)::int AS views FROM agent_session_outbox WHERE session_id=$1 AND kind='photo_view'",
+        [session.attempt],
+      )
+      assert.equal(deliveredAnyway.images?.length, 1)
+      assert.equal(deliveredAnyway.result.ok && deliveredAnyway.result.source !== undefined, true)
+      assert.equal(fileBudget.get(digest(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
+      assert.equal(viewsAfter.rows[0]!.views, viewsBefore.rows[0]!.views + 1)
+      const unsetBudget = new Map([[digest(Buffer.from(token)), SESSION_IMAGE_BUDGET_BYTES]])
+      const unset = sessionTools({
+        ...context,
+        evidenceDelivery: undefined,
+        imageBudget: unsetBudget,
+        deliveredMedia: new Map(),
+      })
+      const byDefault = await unset.fetch_evidence(token, args)
+      assert.equal(byDefault.images?.length, 1)
+      assert.equal(unsetBudget.get(digest(Buffer.from(token))), SESSION_IMAGE_BUDGET_BYTES)
       context.imageBudget.clear()
       const cropped = await restarted.fetch_evidence(token, {
         ...args,

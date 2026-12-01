@@ -222,6 +222,7 @@ export interface SessionToolServerOptions {
   config: ProcessingConfig
   store?: BlobStore
   evidenceImage?: 'original' | 'preview'
+  evidenceDelivery?: 'file' | 'inline'
   statusIntervalMs?: number
   imageOperations?: SessionImageOperations
 }
@@ -236,6 +237,7 @@ export async function startSessionToolServer(options: SessionToolServerOptions) 
     config: options.config,
     store: options.store,
     evidenceImage: options.evidenceImage,
+    evidenceDelivery: options.evidenceDelivery,
     statusIntervalMs: options.statusIntervalMs ?? DEFAULT_STATUS_INTERVAL_MS,
     imageBudget: new Map(),
     deliveredMedia,
