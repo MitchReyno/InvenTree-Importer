@@ -381,6 +381,70 @@ function listScope(config: ProcessingConfig, query: AgentSessionQueryDto): ListS
   return { config, batchId: query.batch_id ?? null, day, filter }
 }
 
+interface SessionDisplayData {
+  titles: Map<string, string>
+  subjects: Map<string, { label: string; liveLot: boolean }>
+}
+
+async function resolveSessionDisplayData(
+  client: PoolClient,
+  binding: ProcessingConfig,
+  batchIds: readonly string[],
+  page: readonly PageRow[],
+): Promise<SessionDisplayData> {
+  const titles = new Map<string, string>()
+  const subjects = new Map<string, { label: string; liveLot: boolean }>()
+  if (batchIds.length > 0) {
+    const titleRows = await client.query<{ id: string; title: string }>(
+      `SELECT id, title
+         FROM public.capture_batch
+        WHERE actor_id = $1
+          AND target_id = $2
+          AND target_context_id = $3
+          AND id = ANY($4::uuid[])`,
+      [binding.actorId, binding.targetId, binding.targetContextId, batchIds],
+    )
+    for (const row of titleRows.rows) {
+      titles.set(row.id, row.title)
+    }
+  }
+  const subjectBatchIds = [
+    ...new Set(page.filter((row) => row.subject_id !== null).map((row) => row.batch_id)),
+  ]
+  const subjectIds = [
+    ...new Set(page.flatMap((row) => (row.subject_id === null ? [] : [row.subject_id]))),
+  ]
+  if (subjectIds.length > 0) {
+    const subjectRows = await client.query<{
+      batch_id: string
+      id: string
+      label: string
+      live_lot: boolean
+    }>(
+      `SELECT s.batch_id,
+              s.id,
+              s.label,
+              (s.kind = 'lot' AND r.lot_id IS NULL) AS live_lot
+         FROM public.capture_subject s
+         JOIN public.capture_batch b
+           ON b.id = s.batch_id
+         LEFT JOIN public.capture_lot_retirement r
+           ON r.batch_id = s.batch_id
+          AND r.lot_id = s.id
+        WHERE b.actor_id = $1
+          AND b.target_id = $2
+          AND b.target_context_id = $3
+          AND s.batch_id = ANY($4::uuid[])
+          AND s.id = ANY($5::uuid[])`,
+      [binding.actorId, binding.targetId, binding.targetContextId, subjectBatchIds, subjectIds],
+    )
+    for (const row of subjectRows.rows) {
+      subjects.set(`${row.batch_id}:${row.id}`, { label: row.label, liveLot: row.live_lot })
+    }
+  }
+  return { titles, subjects }
+}
+
 /**
  * The Agents read: one row per session (job) in the caller's account, filtered before paging, with
  * scoped chip and batch counts and slot, queued and waiting totals that ignore the filter. Rows
@@ -392,6 +456,7 @@ export async function listAgentSessions(
   query: AgentSessionQueryDto = {},
 ): Promise<AgentSessionListDto> {
   const scope = listScope(binding, query)
+  const includeDisplay = query.include_display === 'true'
   const cursor = query.before === undefined ? null : decodeSessionCursor(query.before)
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
@@ -410,6 +475,19 @@ export async function listAgentSessions(
     )
     const paused = await pausedBatchIds(client, binding)
     const pausedSet = await pausedAmong(client, [...new Set(page.map((row) => row.batch_id))])
+    const display = includeDisplay
+      ? await resolveSessionDisplayData(
+          client,
+          binding,
+          [
+            ...new Set([
+              ...summary.batches.map((batch) => batch.batch_id),
+              ...page.map((row) => row.batch_id),
+            ]),
+          ],
+          page,
+        )
+      : null
     const sessions = page.map((row) =>
       sessionRow(row, {
         failure: failures.get(row.attempt_id),
@@ -417,15 +495,29 @@ export async function listAgentSessions(
         earlier: earlier.get(row.job_id)!,
         eligibility: eligibility.get(row.job_id)!,
         paused: pausedSet.has(row.batch_id),
+        display: display
+          ? {
+              batchTitle: display.titles.get(row.batch_id),
+              subject: row.subject_id
+                ? (display.subjects.get(`${row.batch_id}:${row.subject_id}`) ?? null)
+                : null,
+            }
+          : null,
       }),
     )
+    const batches = display
+      ? summary.batches.map((batch) => {
+          const title = display.titles.get(batch.batch_id)
+          return title ? { ...batch, title } : batch
+        })
+      : summary.batches
     const last = page.at(-1)
     return {
       sessions,
       filter: scope.filter,
       counts,
       totals,
-      batches: summary.batches,
+      batches,
       ...(summary.truncated ? { batches_truncated: true as const } : {}),
       paused_batch_ids: paused.ids,
       ...(paused.truncated ? { paused_truncated: true as const } : {}),
@@ -446,6 +538,10 @@ function sessionRow(
     earlier: { attempts: AgentSessionEarlierAttemptDto[]; count: number }
     eligibility: AgentSessionDto['start_fresh']
     paused: boolean
+    display: {
+      batchTitle: string | undefined
+      subject: { label: string; liveLot: boolean } | null
+    } | null
   },
 ): AgentSessionDto {
   const manifest = decodeJobInput(row.manifest_bytes, row.manifest_digest)
@@ -481,6 +577,13 @@ function sessionRow(
     start_fresh: facts.eligibility,
     earlier_attempts: facts.earlier.attempts,
     earlier_attempt_count: facts.earlier.count,
+    ...(facts.display
+      ? {
+          ...(facts.display.batchTitle ? { batch_title: facts.display.batchTitle } : {}),
+          subject_label: facts.display.subject?.label ?? null,
+          subject_live_lot: facts.display.subject?.liveLot ?? false,
+        }
+      : {}),
   }
 }
 

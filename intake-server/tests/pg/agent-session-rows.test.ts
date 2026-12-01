@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import type {
-  AgentSessionListDto,
-  AgentSessionQueryDto,
-  ProcessingStateDto,
-  SessionFailureDto,
-  SessionStateDto,
+import {
+  validate,
+  type AgentSessionListDto,
+  type AgentSessionQueryDto,
+  type ProcessingStateDto,
+  type SessionFailureDto,
+  type SessionStateDto,
 } from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
@@ -952,6 +953,46 @@ test('a session whose sealed input the app would refuse is ineligible while ever
       }),
       { code: 'unsupported_processing_input' },
     )
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('opt-in include_display resolves batch titles, subject labels and live-lot eligibility in bulk while preserving legacy responses', async () => {
+  const f = await processingFixture()
+  try {
+    const capture = await f.seedCapture()
+    const live = await sessionChain(f, capture, capture.packetA, [
+      { path: ['running', 'failed'], session: 'failed' },
+    ])
+    const retired = await sessionChain(f, capture, capture.packetB, [
+      { path: ['running', 'failed'], session: 'failed' },
+    ])
+    await f.db.pool.query(
+      'INSERT INTO capture_lot_retirement(batch_id,lot_id,revision,actor_id) VALUES($1,$2,$3,$4)',
+      [capture.batch.id, capture.packetB.id, capture.batch.revision, f.identity.actor],
+    )
+
+    const legacy = await list(f, { filter: 'all' })
+    validate('AgentSessionList', legacy)
+    assert.equal('title' in legacy.batches[0]!, false)
+    assert.equal('batch_title' in legacy.sessions[0]!, false)
+
+    const enriched = await list(f, { filter: 'all', include_display: 'true' })
+    validate('AgentSessionList', enriched)
+    assert.equal(
+      enriched.batches.find((item) => item.batch_id === capture.batch.id)?.title,
+      'Synthetic manual processing',
+    )
+    const liveRow = enriched.sessions.find((row) => row.job_id === live.job)!
+    assert.equal(liveRow.batch_title, 'Synthetic manual processing')
+    assert.equal(liveRow.subject_live_lot, true)
+    assert.equal(liveRow.subject_label, 'Packet A')
+
+    const retiredRow = enriched.sessions.find((row) => row.job_id === retired.job)!
+    assert.equal(retiredRow.batch_title, 'Synthetic manual processing')
+    assert.equal(retiredRow.subject_live_lot, false)
+    assert.equal(retiredRow.subject_label, 'Packet B')
   } finally {
     await f.dispose()
   }

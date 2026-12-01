@@ -77,6 +77,7 @@ export function useFreshRead<T>({
   // starts after this mount order.
   useLayoutEffect(() => {
     if (!enabled) {
+      setMount(null)
       return
     }
     const order = mounted?.order ?? registry.nextOrder()

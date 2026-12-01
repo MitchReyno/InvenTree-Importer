@@ -5,6 +5,7 @@ import type {
   RecordExistingValuesDto,
   RecordTypeDto,
 } from '@invimport/contracts'
+import type { ExistingValuesState } from '#/records/useBatchRecords'
 import { DESCRIPTION_LIMIT, DescriptionField, SourceChip } from '#/components/ui'
 
 const LABELS: Partial<Record<RecordTypeDto, string>> = {
@@ -40,37 +41,39 @@ const NOT_READ = 'InvenTree’s description couldn’t be read, so it isn’t sh
 /** What the existing-values read says about this record's description, once it has settled. */
 function existingDescription(
   record: BatchRecordDto,
-  query: UseQueryResult<RecordExistingValuesDto> | undefined,
+  query: ExistingValuesState | UseQueryResult<RecordExistingValuesDto> | undefined,
 ): ExistingDescription {
-  if (!query || (query.isPending && query.fetchStatus === 'idle')) {
+  const keyPending = query && 'pendingKeys' in query && query.pendingKeys.has(record.key)
+  const keyFailed = query && 'failedKeys' in query && query.failedKeys.has(record.key)
+  if (!query || (query.isPending && query.fetchStatus === 'idle' && !keyPending)) {
     return {
       kind: 'missing',
       reason: 'InvenTree isn’t read in this setup, so its description isn’t shown.',
     }
   }
-  if (query.isError) {
+  const entry = query.data?.records.find((item) => item.key === record.key)
+  if (entry) {
+    if (entry.status !== 'found') {
+      const reason =
+        entry.status === 'not_found' ? 'This record wasn’t found in InvenTree.' : NOT_READ
+
+      return { kind: 'missing', reason }
+    }
+    const field = entry.fields.find((item) => item.name === 'description')
+
+    return { kind: 'found', value: field?.value ?? null }
+  }
+  if (query.isError || keyFailed) {
     return { kind: 'missing', reason: NOT_READ }
   }
-  if (query.isPending) {
+  if (query.isPending || keyPending) {
     return { kind: 'pending' }
   }
-  const entry = query.data.records.find((item) => item.key === record.key)
-  if (!entry) {
-    // Only records past the per-request limit are left unread.
-    return {
-      kind: 'missing',
-      reason: 'This record wasn’t in this read of InvenTree, so its description isn’t shown.',
-    }
+  // Only records past the per-request limit are left unread.
+  return {
+    kind: 'missing',
+    reason: 'This record wasn’t in this read of InvenTree, so its description isn’t shown.',
   }
-  if (entry.status !== 'found') {
-    const reason =
-      entry.status === 'not_found' ? 'This record wasn’t found in InvenTree.' : NOT_READ
-
-    return { kind: 'missing', reason }
-  }
-  const field = entry.fields.find((item) => item.name === 'description')
-
-  return { kind: 'found', value: field?.value ?? null }
 }
 
 /** The description entered with a new location in Capture, for its draft's record. */
@@ -90,7 +93,7 @@ type Props = {
   batch: CaptureSnapshotDto
   record: BatchRecordDto
   /** The target's current values, read while a mapped record is open. */
-  existing?: UseQueryResult<RecordExistingValuesDto>
+  existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
 }
 
 /**

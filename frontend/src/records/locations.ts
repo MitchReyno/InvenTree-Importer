@@ -5,6 +5,7 @@ import {
   type CaptureSnapshotDto,
   type RecordExistingValuesDto,
 } from '@invimport/contracts'
+import type { ExistingValuesState } from './useBatchRecords'
 
 /** Why the batch's stock goes to a location: the batch default, lots that override it, or neither yet. */
 export type LocationUse =
@@ -72,11 +73,15 @@ export type ExistingRead = {
   failed: boolean
   /** The read is in flight with nothing to show yet. */
   pending: boolean
+  /** Per-key failures from partial chunked lookups. */
+  failedKeys?: ReadonlySet<string>
+  /** Per-key pending status from sequential chunked lookups. */
+  pendingKeys?: ReadonlySet<string>
 }
 
 /** The existing-values query as an `ExistingRead`; without one, nothing is read. */
 export function existingRead(
-  query: UseQueryResult<RecordExistingValuesDto> | undefined,
+  query: ExistingValuesState | UseQueryResult<RecordExistingValuesDto> | undefined,
 ): ExistingRead {
   if (!query) {
     return { data: undefined, failed: false, pending: false }
@@ -86,6 +91,8 @@ export function existingRead(
     data: query.data,
     failed: query.isError || query.fetchStatus === 'paused',
     pending: query.isPending && query.fetchStatus === 'fetching',
+    failedKeys: 'failedKeys' in query ? query.failedKeys : undefined,
+    pendingKeys: 'pendingKeys' in query ? query.pendingKeys : undefined,
   }
 }
 
@@ -103,10 +110,10 @@ function readPath(key: string, read: ExistingRead): LocationPath {
 
     return path ? { kind: 'known', path } : { kind: 'unknown' }
   }
-  if (entry?.status === 'unavailable' || (!entry && read.failed)) {
+  if (entry?.status === 'unavailable' || (!entry && (read.failed || read.failedKeys?.has(key)))) {
     return { kind: 'unavailable' }
   }
-  if (!entry && read.pending) {
+  if (!entry && (read.pending || read.pendingKeys?.has(key))) {
     return { kind: 'reading' }
   }
 

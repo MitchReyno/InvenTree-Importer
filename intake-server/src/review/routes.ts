@@ -12,7 +12,7 @@ import { manualRepository } from './repository.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import type { MatchGateDeps } from './match-gate.ts'
 import { recordsConfirmedFills } from './stage-plan.ts'
-import { inboxProjection } from '#/inbox/projection.ts'
+import { inboxIdentityProjection, inboxProjection } from '#/inbox/projection.ts'
 import { registerOperatorReview } from '#/operator-review/routes.ts'
 
 const safeCodes = new Set([
@@ -74,6 +74,11 @@ export function registerManual(
       '/api/v1/inbox',
       { schema: { querystring: schemas.CaptureListQuery, response: { 200: schemas.InboxList } } },
       (request) => inboxProjection(pool, config, request.query, processing),
+    )
+    scope.get<{ Querystring: CaptureListQueryDto }>(
+      '/api/v1/inbox/identities',
+      { schema: { querystring: schemas.CaptureListQuery, response: { 200: schemas.CaptureList } } },
+      (request) => inboxIdentityProjection(pool, config, request.query),
     )
     scope.get('/api/v1/activity', { schema: { response: { 200: schemas.ManualActivity } } }, () =>
       repository.activity(),

@@ -404,3 +404,33 @@ test('the existing values read refuses once the target context has rotated', asy
     await fixture.dispose()
   }
 })
+
+test('targeted existing lookup reads only requested mapped keys at matching revision and refuses stale revision', async () => {
+  const fixture = await manualFixture({ effects: true })
+  try {
+    const { batchId } = await recordBatch(fixture)
+    const records = (await fixture.http(`/batches/${batchId}/records`)).value as BatchRecordsDto
+    const lookup = await fixture.http(`/batches/${batchId}/records/existing/lookup`, {
+      revision: records.revision,
+      keys: ['company:supplier:12', 'foreign:nonexistent'],
+    })
+    assert.equal(lookup.status, 200, JSON.stringify(lookup.value))
+    const existing = lookup.value as RecordExistingValuesDto
+    validate('RecordExistingValues', existing)
+    assert.equal(existing.truncated, false)
+    assert.deepEqual(
+      existing.records.map((item) => item.key),
+      ['company:supplier:12'],
+    )
+    assert.equal(existing.records[0]?.status, 'found')
+
+    const stale = await fixture.http(`/batches/${batchId}/records/existing/lookup`, {
+      revision: String(BigInt(records.revision) + 1n),
+      keys: ['company:supplier:12'],
+    })
+    assert.equal(stale.status, 409, JSON.stringify(stale.value))
+    assert.equal((stale.value as { code: string }).code, 'revision_conflict')
+  } finally {
+    await fixture.dispose()
+  }
+})

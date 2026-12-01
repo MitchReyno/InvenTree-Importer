@@ -22,7 +22,13 @@ import {
   locationUseText,
   stockCountText,
 } from '#/records/locations'
-import { useBatchRecords, useExistingValues, type RecordsClient } from '#/records/useBatchRecords'
+import {
+  deriveExistingKeys,
+  needsAskSessions,
+  useBatchRecords,
+  useExistingValues,
+  type RecordsClient,
+} from '#/records/useBatchRecords'
 import { color, radius, size, space, type, typeVar } from '#/theme/generated/tokens'
 import {
   media,
@@ -132,28 +138,35 @@ export function RecordsStage({
     chosenType ??
     records?.counts.find((count) => count.new + count.existing + count.decide > 0)?.type ??
     'part'
-  // The target is read only while a record it already holds is open, or while Locations lists
-  // the paths of locations it holds.
-  const openMapped = Boolean(records?.records.find((record) => record.key === chosenKey)?.mapped)
-  const listsMappedLocations =
-    type === 'location' &&
-    Boolean(records?.records.some((record) => record.type === 'location' && record.mapped))
+  const ofType = records ? records.records.filter((record) => record.type === type) : []
+  const shown = ofType.filter((record) => matchesFilter(record, filter))
+  const selected = ofType.find((record) => record.key === chosenKey) ?? null
+  // The target is read only for the mapped keys required by the selected detail or shown Locations.
+  const existingKeys = records ? deriveExistingKeys(batch, type, shown, selected) : []
   const existing = useExistingValues(
     client,
     batch.id,
-    batch.revision,
-    openMapped || listsMappedLocations,
+    records?.revision ?? batch.revision,
+    existingKeys,
+    () => {
+      void reload?.()
+    },
   )
 
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
-  // Shares Processing's read; an ask names its session from it and carries no revision, so it
-  // waits for a read started after the last live hint.
+  const askDemanded =
+    Boolean(processing?.chat) &&
+    !displayOnly &&
+    !fromSnapshot &&
+    needsAskSessions(batch, records?.records, type, selected)
+  // Shares Processing's read only while a surface could offer Ask; an ask names its session from
+  // it and carries no revision, so it waits for a read started after the last live hint.
   const sessions = useFreshRead({
     queryKey: serverQueryKey(scope, 'processing', batch.id),
     queryFn: () => processing!.read(batch.id),
-    enabled: Boolean(processing?.chat),
-    refetchInterval: pollInterval,
+    enabled: askDemanded,
+    refetchInterval: askDemanded ? pollInterval : false,
   })
   // An ask names its session from the records shown, so restored records can't send one either.
   // It names its session from the records shown, so they must be this mount's own read as well.
@@ -248,10 +261,6 @@ export function RecordsStage({
     batch.archived ||
     fromSnapshot ||
     displayOnly
-
-  const ofType = records.records.filter((record) => record.type === type)
-  const shown = ofType.filter((record) => matchesFilter(record, filter))
-  const selected = ofType.find((record) => record.key === chosenKey) ?? null
 
   function choose(nextType: RecordTypeDto, key: string | null) {
     if (drafts.isDirty()) {
@@ -467,7 +476,8 @@ export function RecordsStage({
                   ask={askFor(selected)}
                   // A new location's path comes from its parent's existing values.
                   existing={
-                    (selected.mapped || selected.type === 'location') && client?.existing
+                    (selected.mapped || selected.type === 'location') &&
+                    (client?.existingLookup || client?.existing)
                       ? existing
                       : undefined
                   }

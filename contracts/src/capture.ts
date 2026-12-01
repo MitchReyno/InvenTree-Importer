@@ -313,6 +313,7 @@ export const CaptureSnapshot = object({
   cursor: object({ stream_id: Id, sequence: Type.String({ pattern: '^(0|[1-9][0-9]{0,18})$' }) }),
 })
 export type CaptureListQueryDto = Static<typeof CaptureListQuery>
+export type CaptureListDto = Static<typeof CaptureList>
 export type InboxWorkflowDto = Static<typeof InboxWorkflow>
 export type InboxListDto = Static<typeof InboxList>
 

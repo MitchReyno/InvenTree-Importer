@@ -1,6 +1,6 @@
 import styled from 'styled-components'
 import type { BatchActivityEntryDto } from '@invimport/contracts'
-import { EventTime, Small } from '#/components/ui'
+import { Button, EventTime, Small } from '#/components/ui'
 import { processingStepFor } from '#/navigation/batch-route'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { ActivitySubject } from './ActivitySubject'
@@ -13,6 +13,8 @@ type Props = {
   entries?: readonly BatchActivityEntryDto[]
   /** The latest read failed or is paused, so any entries shown are the last copy. */
   failed?: boolean
+  /** Retries only the activity read, leaving jobs and questions undisturbed. */
+  onRetry?: () => void
 }
 
 /**
@@ -20,17 +22,31 @@ type Props = {
  * linked to what it concerns, with the job's latest status line as a muted note in the agent's own
  * words. Newest first.
  */
-export function RecentActivity({ batchId, entries, failed = false }: Props) {
+export function RecentActivity({ batchId, entries, failed = false, onRetry }: Props) {
   if (!entries) {
     return failed ? (
-      <Muted>Recent activity couldn’t be loaded.</Muted>
+      <FailureRow role="status">
+        <Muted>Recent activity couldn’t be loaded.</Muted>
+        {onRetry && (
+          <Button size="sm" variant="ghost" onClick={onRetry}>
+            Retry activity
+          </Button>
+        )}
+      </FailureRow>
     ) : (
       <Small role="status">Loading recent activity…</Small>
     )
   }
   // A failed or paused refresh keeps the last copy on screen, and says so.
   const stale = failed && (
-    <Small role="status">Recent activity couldn’t be refreshed; showing the last copy.</Small>
+    <FailureRow role="status">
+      <Small>Recent activity couldn’t be refreshed; showing the last copy.</Small>
+      {onRetry && (
+        <Button size="sm" variant="ghost" onClick={onRetry}>
+          Retry activity
+        </Button>
+      )}
+    </FailureRow>
   )
   if (entries.length === 0) {
     return (
@@ -112,4 +128,11 @@ const Body = styled.span`
 
 const Note = styled.span`
   color: ${color.muted};
+`
+
+const FailureRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${space[3]};
 `

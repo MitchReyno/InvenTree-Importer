@@ -217,3 +217,69 @@ test('a failed search is disclosed instead of reported as an empty result', asyn
   ).toBeVisible()
   expect(screen.queryByText('No matches in the loaded suppliers')).not.toBeInTheDocument()
 })
+
+test('idle status renders saved selection without announcing a pending fetch and supports immediate typing', async () => {
+  const user = userEvent.setup()
+  const onMenuOpen = vi.fn()
+  const search = vi.fn<PickerSearch>(async () => ({
+    results: [supplier('9', 'Farnell')],
+    exact: null,
+  }))
+  const { input } = picker({
+    status: 'idle',
+    candidates: [],
+    coverage: null,
+    value: { pk: '7', label: 'Mouser Electronics' },
+    search,
+    onMenuOpen,
+  })
+
+  expect(screen.getByText('Mouser Electronics · #7')).toBeVisible()
+  expect(screen.queryByText(/Searching suppliers/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/unavailable/)).not.toBeInTheDocument()
+
+  await user.type(input, 'Far')
+  expect(onMenuOpen).toHaveBeenCalled()
+  expect(await screen.findByRole('option', { name: /Farnell · #9/ })).toBeVisible()
+})
+
+test('changing search scope discards prior remote results immediately', async () => {
+  const user = userEvent.setup()
+
+  const scopeASearch: PickerSearch = async () => ({
+    results: [supplier('9', 'Scope A Supplier')],
+    exact: null,
+  })
+
+  const scopeBSearch: PickerSearch = async () => ({
+    results: [supplier('10', 'Scope B Supplier')],
+    exact: null,
+  })
+
+  const onChange = vi.fn()
+  const { view, input } = picker({
+    candidates: [],
+    coverage: complete([]),
+    search: scopeASearch,
+    onChange,
+  })
+
+  await user.type(input, 'Scope')
+  expect(await screen.findByRole('option', { name: /Scope A Supplier · #9/ })).toBeVisible()
+
+  view.rerender(
+    <StrictMode>
+      <SearchableReferencePicker
+        label="Supplier"
+        value={null}
+        candidates={[]}
+        coverage={complete([])}
+        status="ready"
+        search={scopeBSearch}
+        onChange={onChange}
+      />
+    </StrictMode>,
+  )
+  expect(screen.queryByRole('option', { name: /Scope A Supplier · #9/ })).not.toBeInTheDocument()
+  expect(await screen.findByRole('option', { name: /Scope B Supplier · #10/ })).toBeVisible()
+})

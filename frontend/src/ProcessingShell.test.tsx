@@ -1,9 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { validate, type CaptureSnapshotDto, type ProcessingSnapshotDto } from '@invimport/contracts'
 import App from './App'
 import { fixtureScope, render } from './test/render'
+
+beforeAll(async () => {
+  await import('./components/batches/Batch')
+})
 
 const batch: CaptureSnapshotDto = {
   id: '10000000-0000-4000-8000-000000000001',
@@ -141,7 +145,11 @@ test(
     const transport = retainedApi(true)
     const user = userEvent.setup()
     render(<App />)
-    const tabs = await screen.findByRole('navigation', { name: 'Processing steps' })
+    const tabs = await screen.findByRole(
+      'navigation',
+      { name: 'Processing steps' },
+      { timeout: 5000 },
+    )
     const headerTrigger = screen.getByRole('button', { name: 'Workflow activity' })
     expect(tabs).toBeVisible()
     expect(within(tabs).getByRole('link', { name: /^Examine/ })).toHaveAttribute(

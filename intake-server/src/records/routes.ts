@@ -3,12 +3,28 @@ import {
   schemas,
   type BatchRecordDto,
   type BatchRecordsDto,
+  type RecordExistingLookupRequestDto,
   type RecordExistingValuesDto,
 } from '@invimport/contracts'
 import { readModelError } from '#/api/errors.ts'
 import { pathId } from '#/api/request.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
 import { fail } from '#/capture/model.ts'
+
+function resolveMappedRecords(
+  projection: BatchRecordsDto,
+  keys: readonly string[],
+): BatchRecordDto[] {
+  const byKey = new Map(projection.records.map((record) => [record.key, record]))
+  const selected: BatchRecordDto[] = []
+  for (const key of keys) {
+    const record = byKey.get(key)
+    if (record?.mapped) {
+      selected.push(record)
+    }
+  }
+  return selected
+}
 
 /** A read model only: edits go through the capture edit route. */
 export function registerRecords(
@@ -51,6 +67,35 @@ export function registerRecords(
         const records = (await read(id)).records
         await existing.fence()
         const result = await existing.read(records)
+        await existing.fence()
+        return result
+      },
+    )
+    // Targeted read-only lookup for specific mapped record keys at a known batch revision.
+    scope.post<{ Body: RecordExistingLookupRequestDto }>(
+      '/api/v1/batches/:id/records/existing/lookup',
+      {
+        schema: {
+          body: schemas.RecordExistingLookupRequest,
+          response: { 200: schemas.RecordExistingValues },
+        },
+      },
+      async (request) => {
+        const id = pathId(request)
+        if (!configured) {
+          fail('setup_required', 503)
+        }
+        if (!existing) {
+          fail('target_unavailable', 503)
+        }
+        const body = request.body
+        const projection = await read(id)
+        if (projection.revision !== body.revision) {
+          fail('revision_conflict', 409)
+        }
+        const selected = resolveMappedRecords(projection, body.keys)
+        await existing.fence()
+        const result = await existing.read(selected)
         await existing.fence()
         return result
       },

@@ -157,40 +157,40 @@ Agents in the shared VM get provider web search (Claude WebSearch, Codex web sea
 `pnpm dev` refused to start with `agent_reap_confirmation_required` after a stop mid-turn left a VM turn's slot held, although nothing of the turn was still running. A stopping worker now waits for its turns' reap proofs, and the launcher keeps the relays up until the app has stopped. A starting worker checks each held slot itself and releases only those whose turn is confirmed gone, and `pnpm agents:reap` runs the same check without the app.
 
 - Change: `recover-stale-agent-slots`
-- Status: In progress
+- Status: Done — merged in #281, with the migration-number note in #287. Host-native turns and a pooled write in flight at lock loss stay open in the archived notes; the pooled write is BI-025.
 - Size: M — a migration recording each held slot's turn child, the startup check, the shutdown wait, launcher stop order and an operator command.
 - Prerequisites: None.
-- OpenSpec: [recover-stale-agent-slots](../openspec/changes/recover-stale-agent-slots/)
+- OpenSpec: [recover-stale-agent-slots](../openspec/changes/archive/2026-12-01-recover-stale-agent-slots/)
 
 #### BI-025 — Fence held capacity writes against supervisor lock loss
 
 A worker that lost its supervisor lock could still commit a slot claim, a turn child record or a `/1` lane claim already in flight on a pooled connection after a replacement had taken the lock and checked held capacity. Each of those writes, and a turn's settlement, now checks inside its own transaction that its worker still holds the lock (settlement: that no other worker does). A new supervisor waits, within 10 s, for such writes already past their check before it checks held capacity.
 
 - Change: `fence-held-capacity-writes`
-- Status: In progress
+- Status: Done — merged in #286. A real network partition is not simulated; that limit is recorded in the archived notes.
 - Size: S — a fence module, a check at the start of four transactions and a barrier in the lock; no migration.
 - Prerequisites: [BI-024](#bi-024--recover-stale-agent-slots) (merged in #281).
-- OpenSpec: [fence-held-capacity-writes](../openspec/changes/fence-held-capacity-writes/)
+- OpenSpec: [fence-held-capacity-writes](../openspec/changes/archive/2026-12-01-fence-held-capacity-writes/)
 
 #### BI-026 — Run several VM turns per provider at once
 
 With Sessions at once above 1, VM sessions for the same provider failed at startup as "configuration not accepted": each provider's relay carried one turn at a time, so a second turn found no connection within its 45 s wait. Each relay now carries several turns at once, up to the session limit, and a turn that still finds no free connection goes back to the queue instead of failing. A turn whose relay is not connected at all fails with a diagnostic that says so.
 
 - Change: `concurrent-vm-relay-turns`
-- Status: In progress
+- Status: In progress — implementation merged in #298. A live run on `bench-agent-m1-local`, with a runner image refresh, is still required before this is Done.
 - Size: M — relay lanes with a claimed marker from the guest, per-provider turn allowance in the coordinator, a requeue outcome in the session runner and a new failure code.
 - Prerequisites: [BI-024](#bi-024--recover-stale-agent-slots) and [BI-025](#bi-025--fence-held-capacity-writes-against-supervisor-lock-loss) (merged in #281 and #286).
-- OpenSpec: [concurrent-vm-relay-turns](../openspec/changes/concurrent-vm-relay-turns/)
+- OpenSpec: [concurrent-vm-relay-turns](../openspec/changes/archive/2026-12-01-concurrent-vm-relay-turns/)
 
 #### BI-027 — Fit VM agent turns to the VM's capacity
 
 With Sessions at once at 2 or more, a 2 GiB agent VM ran out of memory: every claimed turn cold-started at once, each relay kept an idle three-container turn ready, and Claude admissions timed out as "The provider connection or protocol failed." VM turns are now bounded by the memory the guest reports, one provider CLI starts at a time per VM, relays start guests only when a turn needs one, and an admission timeout goes back to the queue twice before failing with an accurate diagnostic. The Mac dev VM defaults to 4 CPUs / 4 GiB, `pnpm vm:setup` resizes a stopped VM, and the README documents the Pi 5 (8 GB) sizing.
 
 - Change: `fit-vm-turns-to-capacity`
-- Status: In progress
+- Status: In progress — implementation merged in #303. A live run on the resized `bench-agent-m1-local` VM, and a Pi 5 run, are still required before this is Done.
 - Size: M — a greeting field and capacity rule, a startup gate, a relay/coordinator lane offer, a migration for the retry count and a setup step.
 - Prerequisites: [BI-026](#bi-026--run-several-vm-turns-per-provider-at-once) (merged in #298).
-- OpenSpec: [fit-vm-turns-to-capacity](../openspec/changes/fit-vm-turns-to-capacity/)
+- OpenSpec: [fit-vm-turns-to-capacity](../openspec/changes/archive/2026-12-01-fit-vm-turns-to-capacity/)
 
 #### BI-018 — Bound agent evidence images and record provider errors
 

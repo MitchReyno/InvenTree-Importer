@@ -24,4 +24,6 @@
 
 2026-11-25T18:15+1100 — Migration renumbered: `agent-stage-inputs-outputs` merged `0039_stage_briefs.sql` first (#275), so this change's migration is now `0040_agent_slot_turn_child.sql`; it was never applied outside test databases. The trunk merge also kept #275's resume cleanup in session settlement, after this change's guard, so a settlement that no longer owns its turn changes nothing.
 
-2026-11-25T18:46+1100 — The open item on fencing claims and driver records against supervisor lock loss moved to its own change, [`fence-held-capacity-writes`](../fence-held-capacity-writes/) (BI-025), which also fences the `/1` lane claim and settlement.
+2026-11-25T18:46+1100 — The open item on fencing claims and driver records against supervisor lock loss moved to its own change, [`fence-held-capacity-writes`](../2026-12-01-fence-held-capacity-writes/) (BI-025), which also fences the `/1` lane claim and settlement.
+
+2026-12-01T12:45+1100 — Synced to the main specs and archived. PR-A merged as #281; the migration-number note merged as #287. Tasks 6.3–6.5 were already done and are now checked. Open items that remain: host-native turns still record `host` and no process group, so startup keeps refusing them; a claim or driver record in flight on a pooled connection when the supervisor lock is lost was left for `fence-held-capacity-writes`.

@@ -366,6 +366,16 @@ export const BatchRecords = object({
 /** At most this many mapped records are read from the target in one request. */
 export const MAX_EXISTING_RECORDS = 50
 
+/** Bounded set of batch record keys whose current target values are requested at a known revision. */
+export const RecordExistingLookupRequest = object({
+  revision: Revision,
+  keys: Type.Array(Type.String({ minLength: 1, maxLength: 256 }), {
+    minItems: 1,
+    maxItems: MAX_EXISTING_RECORDS,
+    uniqueItems: true,
+  }),
+})
+
 /** Each mapped record's current values in the target, read on request; nothing is stored. */
 export const RecordExistingValues = object({
   target_context_id: Id,
@@ -406,6 +416,7 @@ export const recordSchemas = {
   BatchRecord,
   BatchRecords,
   RecordMapped,
+  RecordExistingLookupRequest,
   RecordExistingValues,
 }
 
@@ -413,6 +424,7 @@ export type RecordRefDto = Static<typeof RecordRef>
 export type RecordOperationDto = Static<typeof RecordOperation>
 export type RecordChangeDto = Static<typeof RecordChange>
 export type RecordTypeDto = Static<typeof RecordType>
+export type RecordExistingLookupRequestDto = Static<typeof RecordExistingLookupRequest>
 export type RecordStateDto = Static<typeof RecordState>
 export type RecordOriginDto = Static<typeof RecordOrigin>
 export type RecordFieldDto = Static<typeof RecordField>
