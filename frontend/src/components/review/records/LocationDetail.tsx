@@ -6,6 +6,7 @@ import type {
   CaptureSnapshotDto,
   RecordExistingValuesDto,
 } from '@invimport/contracts'
+import type { ExistingValuesState } from '#/records/useBatchRecords'
 import { DisabledFeature, Link, Skeleton, Small } from '#/components/ui'
 import { Label, Select } from '#/forms'
 import { batchHref } from '#/navigation/batch-route'
@@ -29,7 +30,7 @@ type Props = {
   /** Every record in the batch, for each lot's stock item quantity. */
   records: readonly BatchRecordDto[]
   /** The target's current values, read while a mapped location is open. */
-  existing?: UseQueryResult<RecordExistingValuesDto>
+  existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
   /** Sends a message to an Inventory session working on one of the location's lots. */
   ask?: (text: string, key: string) => Promise<void>
   report?: (dirty: boolean) => void

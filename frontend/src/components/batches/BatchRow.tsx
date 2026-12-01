@@ -1,12 +1,18 @@
 import styled from 'styled-components'
 import { color, space, typeVar } from '#/theme/generated/tokens'
 import { batchHref } from '#/navigation/batch-route'
-import { media, hoverTransition, RelativeTime } from '#/components/ui'
+import { media, hoverTransition, RelativeTime, Skeleton } from '#/components/ui'
 import { BatchThumbnail } from './BatchThumbnail'
 import { AddedBar, BatchState, evidenceLine, stageLine, type InboxBatch } from './batchState'
 
 /** One batch in the list: its photo, title, lots and last activity, and its state. */
-export function BatchRow({ batch }: { batch: InboxBatch }) {
+export function BatchRow({
+  batch,
+  enrichmentPending = false,
+}: {
+  batch: InboxBatch
+  enrichmentPending?: boolean
+}) {
   const stage = batch.workflow ? stageLine(batch.workflow) : null
   const files = batch.workflow ? evidenceLine(batch.workflow) : null
   const duplicates = batch.workflow?.possible_duplicates ?? 0
@@ -30,7 +36,11 @@ export function BatchRow({ batch }: { batch: InboxBatch }) {
         </Meta>
       </RowText>
       <RowState id={`${batch.id}-state`}>
-        <BatchState workflow={batch.workflow} />
+        {enrichmentPending && !batch.workflow ? (
+          <Skeleton width="6rem" height="1rem" />
+        ) : (
+          <BatchState workflow={batch.workflow} />
+        )}
         {files && <Meta>{files}</Meta>}
         {duplicates > 0 && (
           <Meta>

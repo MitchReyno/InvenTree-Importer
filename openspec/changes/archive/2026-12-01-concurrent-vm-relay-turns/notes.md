@@ -28,3 +28,7 @@ Relay lanes, the guest's claim report, the coordinator's turn allowance and busy
 - A status or catalogue pump that ignores SIGTERM can hold a stopping relay open, because `carryStatusOnce` awaits the pump's exit before its bounded stop. It predates this change (the old relay awaited the same carriers) and is unrelated to turn capacity.
 - Concurrent provider CLIs in the 2 GiB default VM: memory is not changed here; the deployment README's sizing advice applies.
 - Live run on `bench-agent-m1-local` after merge, with a runner image refresh.
+
+## Archive
+
+2026-12-01T12:55+1100 — Synced to the main specs and archived. PR-A merged as #298. Review, publication and CI are checked. BI-026 stays in progress until the live run above confirms it. `fit-vm-turns-to-capacity` reconciles the idle-relay and older-guest scenarios when it syncs.

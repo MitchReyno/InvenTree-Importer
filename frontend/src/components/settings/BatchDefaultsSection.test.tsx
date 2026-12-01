@@ -292,3 +292,30 @@ test('a return visit shows the cached defaults read-only at once, and editable o
     ).toBeNull(),
   )
 })
+
+test('cold mount, focusing, and clearing defaults make zero candidate calls; opening requests only the opened model', async () => {
+  const user = userEvent.setup()
+  const api = await renderDefaults()
+  expect(screen.getByText('Drawer 4 · #11')).toBeVisible()
+  expect(api.catalogue.candidatesAll).toHaveBeenCalledTimes(0)
+
+  const supplier = screen.getByRole('combobox', { name: 'Default supplier' })
+  act(() => supplier.focus())
+  expect(api.catalogue.candidatesAll).toHaveBeenCalledTimes(0)
+
+  await user.click(screen.getByRole('button', { name: 'No default location' }))
+  expect(api.catalogue.candidatesAll).toHaveBeenCalledTimes(0)
+
+  await user.click(supplier)
+  expect(await screen.findByRole('option', { name: /Mouser Electronics · #7/ })).toBeVisible()
+  expect(api.catalogue.candidatesAll).toHaveBeenCalledTimes(1)
+  expect(api.catalogue.candidatesAll).toHaveBeenLastCalledWith('supplier')
+
+  await user.keyboard('{Escape}')
+  const location = screen.getByRole('combobox', { name: 'Default location' })
+  act(() => location.focus())
+  await user.keyboard('{ArrowDown}')
+  expect(await screen.findByRole('option', { name: /Drawer 4 · #11/ })).toBeVisible()
+  expect(api.catalogue.candidatesAll).toHaveBeenCalledTimes(2)
+  expect(api.catalogue.candidatesAll).toHaveBeenLastCalledWith('location')
+})

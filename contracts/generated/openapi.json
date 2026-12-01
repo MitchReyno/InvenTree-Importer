@@ -159,6 +159,70 @@
         ]
       }
     },
+    "/api/v1/inbox/identities": {
+      "get": {
+        "x-intake-client": {
+          "timeoutMs": 10000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "CaptureList",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "include",
+                  "type": "string"
+                },
+                {
+                  "const": "exclude",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "pattern": "^(0|[1-9][0-9]{0,5})$",
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/batches": {
       "get": {
         "x-intake-client": {
@@ -1463,6 +1527,15 @@
             "schema": {
               "maxLength": 40,
               "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "include_display",
+            "in": "query",
+            "description": "Opt in to bulk-resolved batch titles, subject labels and live-lot eligibility.",
+            "schema": {
+              "const": "true",
               "type": "string"
             }
           }
@@ -4877,6 +4950,107 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecordExistingValues"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/v1/batches/{id}/records/existing/lookup": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 20000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordExistingLookupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "RecordExistingValues",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordExistingValues"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
                 }
               }
             }
@@ -18887,6 +19061,32 @@
             "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
             "format": "int64",
             "type": "string"
+          }
+        }
+      },
+      "RecordExistingLookupRequest": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "revision",
+          "keys"
+        ],
+        "properties": {
+          "revision": {
+            "pattern": "^[1-9][0-9]{0,18}(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "keys": {
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "minLength": 1,
+              "maxLength": 256,
+              "type": "string"
+            }
           }
         }
       },
@@ -131789,6 +131989,26 @@
                 "earlier_attempt_count": {
                   "minimum": 0,
                   "type": "integer"
+                },
+                "batch_title": {
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "subject_label": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "subject_live_lot": {
+                  "type": "boolean"
                 }
               }
             }
@@ -131920,6 +132140,11 @@
                       "type": "null"
                     }
                   ]
+                },
+                "title": {
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "type": "string"
                 }
               }
             }
@@ -132008,6 +132233,10 @@
           "day_end": {
             "maxLength": 40,
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+            "type": "string"
+          },
+          "include_display": {
+            "const": "true",
             "type": "string"
           }
         }

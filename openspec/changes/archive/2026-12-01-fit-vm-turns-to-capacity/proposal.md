@@ -16,7 +16,7 @@ The intended outcome, approved by Mitch:
 
 Change name: `fit-vm-turns-to-capacity`. Branch `fix/fit-vm-turns-to-capacity`, subjects `fix(fit-vm-turns-to-capacity): …` (or `feat`/`docs`).
 
-Linked item: [BI-027](../../../docs/PLANNED_FUNCTIONALITY.md#bi-027--fit-vm-agent-turns-to-the-vms-capacity). It follows [BI-026](../../../docs/PLANNED_FUNCTIONALITY.md#bi-026--run-several-vm-turns-per-provider-at-once) (`concurrent-vm-relay-turns`, merged in #298).
+Linked item: [BI-027](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-027--fit-vm-agent-turns-to-the-vms-capacity). It follows [BI-026](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-026--run-several-vm-turns-per-provider-at-once) (`concurrent-vm-relay-turns`, merged in #298).
 
 ## Current behavior and evidence
 

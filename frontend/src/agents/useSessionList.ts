@@ -9,6 +9,8 @@ type Options = {
   filter: AgentSessionFilter
   /** Narrows the list, its counts and totals to one batch. */
   batchId?: string
+  /** Opt in to bulk-resolved batch titles, subject labels and live-lot eligibility. */
+  includeDisplay?: boolean
   enabled?: boolean
   refetchInterval?: number | false
 }
@@ -25,6 +27,7 @@ export function useSessionList(read: SessionListRead, options: Options) {
     filter: options.filter,
     ...day,
     ...(options.batchId ? { batch_id: options.batchId } : {}),
+    ...(options.includeDisplay ? { include_display: 'true' as const } : {}),
   }
   const enabled = options.enabled ?? true
   const queryClient = useQueryClient()

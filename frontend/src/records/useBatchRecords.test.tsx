@@ -1,0 +1,312 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { afterEach, expect, test, vi } from 'vitest'
+import {
+  MAX_EXISTING_RECORDS,
+  type BatchRecordDto,
+  type CaptureSnapshotDto,
+  type RecordExistingValuesDto,
+} from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
+import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { createServerQueryClient } from '#/queries/client'
+import { deferred } from '#/test/deferred'
+import { fixtureScope } from '#/test/render'
+import { deriveExistingKeys, useExistingValues, type RecordsClient } from './useBatchRecords'
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+const batchBase: CaptureSnapshotDto = {
+  id: '10000000-0000-4000-8000-000000000001',
+  source_id: '20000000-0000-4000-8000-000000000002',
+  actor_id: '30000000-0000-4000-8000-000000000003',
+  target_context_id: fixtureScope.targetContextId,
+  title: 'Test batch',
+  revision: '7',
+  updated_at: '2026-11-03T00:00:00Z',
+  archived: false,
+  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  lots: [],
+  parts: [],
+  notes: [],
+  observations: [],
+  cursor: { stream_id: '50000000-0000-4000-8000-000000000005', sequence: '0' },
+}
+
+const mappedRecord = (key: string, type: BatchRecordDto['type'], pk: string): BatchRecordDto =>
+  ({
+    key,
+    type,
+    label: key,
+    state: 'exists',
+    target: null,
+    fields: [],
+    part_ids: [],
+    lot_ids: [],
+    decision: null,
+    mapped: { model: type === 'location' ? 'location' : 'company', pk },
+  }) as unknown as BatchRecordDto
+
+function makeWrapper(client = createServerQueryClient()) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <ServerStateProvider scope={fixtureScope} client={client}>
+        {children}
+      </ServerStateProvider>
+    )
+  }
+}
+
+test('deriveExistingKeys puts selected detail first, includes draft parents, and deduplicates overlapping keys', () => {
+  const batchWithDraftParent: CaptureSnapshotDto = {
+    ...batchBase,
+    settings_intent: {
+      version: '1',
+      actor_id: batchBase.actor_id,
+      created_at: '2026-11-03T00:00:00Z',
+      default_location_draft: 'draft-1',
+      value: {
+        supplier: { absent: true, selection: { mode: 'unset' } },
+        order: {
+          reference: { mode: 'none' },
+          purchase_date: { mode: 'none' },
+        },
+        shared_tags: { manual: [], auto: false },
+      },
+    },
+    reference_drafts: [
+      {
+        draft_id: 'draft-1',
+        kind: 'location',
+        version: '1',
+        actor_id: batchBase.actor_id,
+        created_at: '2026-11-03T00:00:00Z',
+        value: {
+          name: 'Sub-drawer',
+          description: '',
+          parent: {
+            observation_id: 'obs-10',
+            target_context_id: fixtureScope.targetContextId,
+            model: 'location',
+            pk: '10',
+          },
+        },
+      },
+    ],
+    observations: [
+      {
+        id: 'obs-10',
+        target_context_id: fixtureScope.targetContextId,
+        model: 'location',
+        pk: '10',
+        label: 'Bench',
+        observed_at: '2026-11-03T00:00:00Z',
+      },
+    ],
+  }
+  const draftRecord = {
+    key: 'location:draft:draft-1',
+    type: 'location',
+    label: 'Sub-drawer',
+    state: 'new',
+    target: null,
+    fields: [],
+    part_ids: [],
+    lot_ids: [],
+    decision: null,
+  } as unknown as BatchRecordDto
+  const parentRecord = mappedRecord('location:10', 'location', '10')
+  const selectedOutsideFilter = mappedRecord('location:60', 'location', '60')
+
+  const keys = deriveExistingKeys(
+    batchWithDraftParent,
+    'location',
+    [draftRecord, parentRecord],
+    selectedOutsideFilter,
+  )
+  expect(keys).toEqual(['location:60', 'location:10'])
+
+  const companyEmpty = deriveExistingKeys(
+    batchBase,
+    'company',
+    [mappedRecord('company:supplier:1', 'company', '1')],
+    null,
+  )
+  expect(companyEmpty).toEqual([])
+})
+
+test('more than 50 keys run sequentially with max concurrency 1, isolate partial failure, and reuse fresh cache', async () => {
+  const keys = Array.from({ length: 62 }, (_, index) => `location:${index + 1}`)
+  const chunk1 = deferred<RecordExistingValuesDto>()
+  const chunk2 = deferred<RecordExistingValuesDto>()
+  let inFlight = 0
+  let maxConcurrency = 0
+  const calls: { revision: string; keys: string[] }[] = []
+
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => {
+    calls.push(body)
+    inFlight += 1
+    maxConcurrency = Math.max(maxConcurrency, inFlight)
+    try {
+      const target = calls.length === 1 ? chunk1.promise : chunk2.promise
+      return await target
+    } finally {
+      inFlight -= 1
+    }
+  })
+
+  const client: RecordsClient = {
+    read: vi.fn(),
+    existingLookup,
+  }
+  const queryClient = createServerQueryClient()
+  const { result, rerender } = renderHook(
+    ({ activeKeys }: { activeKeys: string[] }) =>
+      useExistingValues(client, batchBase.id, '7', activeKeys),
+    {
+      initialProps: { activeKeys: keys },
+      wrapper: makeWrapper(queryClient),
+    },
+  )
+
+  expect(calls).toHaveLength(1)
+  expect(calls[0].keys).toHaveLength(MAX_EXISTING_RECORDS)
+  expect(result.current.pendingKeys.has('location:1')).toBe(true)
+  expect(result.current.pendingKeys.has('location:62')).toBe(true)
+
+  await act(async () => {
+    chunk1.resolve({
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: [
+        {
+          key: 'location:1',
+          status: 'found',
+          fields: [
+            { name: 'name', value: 'Bin 1' },
+            { name: 'description', value: null },
+            { name: 'path', value: 'Bench/Bin 1' },
+          ],
+        },
+      ],
+    })
+    await chunk1.promise
+  })
+
+  await waitFor(() => expect(calls).toHaveLength(2))
+  expect(calls[1].keys).toHaveLength(12)
+  expect(maxConcurrency).toBe(1)
+  // Chunk 1 data is already available while chunk 2 is pending.
+  expect(result.current.data?.records.map((item) => item.key)).toEqual(['location:1'])
+
+  await act(async () => {
+    chunk2.reject(new Error('upstream_timeout'))
+    await chunk2.promise.catch(() => undefined)
+  })
+
+  await waitFor(() => expect(result.current.failedKeys.has('location:62')).toBe(true))
+  expect(result.current.failedKeys.has('location:1')).toBe(false)
+  expect(result.current.data?.records.map((item) => item.key)).toEqual(['location:1'])
+
+  // Fresh cache for chunk 1 is reused without re-fetching when selecting only chunk 1 keys.
+  rerender({ activeKeys: keys.slice(0, MAX_EXISTING_RECORDS) })
+  expect(calls).toHaveLength(2)
+})
+
+test('a 409 revision_conflict stops later chunks, discards partial details, and refreshes projection', async () => {
+  const keys = Array.from({ length: 60 }, (_, index) => `location:${index + 1}`)
+  const onConflict = vi.fn()
+  const existingLookup = vi
+    .fn<NonNullable<RecordsClient['existingLookup']>>()
+    .mockResolvedValueOnce({
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: [
+        {
+          key: 'location:1',
+          status: 'found',
+          fields: [{ name: 'name', value: 'Bin 1' }],
+        },
+      ],
+    })
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'revision_conflict'))
+
+  const client: RecordsClient = { read: vi.fn(), existingLookup }
+  const queryClient = createServerQueryClient()
+  const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+
+  const { result } = renderHook(
+    () => useExistingValues(client, batchBase.id, '7', keys, onConflict),
+    {
+      wrapper: makeWrapper(queryClient),
+    },
+  )
+
+  await waitFor(() => expect(onConflict).toHaveBeenCalledTimes(1))
+  expect(existingLookup).toHaveBeenCalledTimes(2)
+  expect(result.current.data).toBeUndefined()
+  expect(invalidateSpy).toHaveBeenCalled()
+})
+
+test('changing revision mid-read prevents late responses from applying to the new view', async () => {
+  const rev7Response = deferred<RecordExistingValuesDto>()
+  const rev8Response = deferred<RecordExistingValuesDto>()
+  const existingLookup = vi
+    .fn<NonNullable<RecordsClient['existingLookup']>>()
+    .mockReturnValueOnce(rev7Response.promise)
+    .mockReturnValueOnce(rev8Response.promise)
+  const client: RecordsClient = { read: vi.fn(), existingLookup }
+  const queryClient = createServerQueryClient()
+
+  const { result, rerender } = renderHook(
+    ({ revision }: { revision: string }) =>
+      useExistingValues(client, batchBase.id, revision, ['company:supplier:60']),
+    {
+      initialProps: { revision: '7' },
+      wrapper: makeWrapper(queryClient),
+    },
+  )
+
+  expect(existingLookup).toHaveBeenCalledTimes(1)
+  rerender({ revision: '8' })
+  await waitFor(() => expect(existingLookup).toHaveBeenCalledTimes(2))
+
+  await act(async () => {
+    rev7Response.resolve({
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: [
+        {
+          key: 'company:supplier:60',
+          status: 'found',
+          fields: [{ name: 'name', value: 'Old Revision Co' }],
+        },
+      ],
+    })
+    await rev7Response.promise
+  })
+  expect(result.current.data).toBeUndefined()
+
+  await act(async () => {
+    rev8Response.resolve({
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: [
+        {
+          key: 'company:supplier:60',
+          status: 'found',
+          fields: [{ name: 'name', value: 'New Revision Co' }],
+        },
+      ],
+    })
+    await rev8Response.promise
+  })
+  await waitFor(() =>
+    expect(
+      result.current.data?.records[0]?.status === 'found' &&
+        result.current.data.records[0].fields[0].value,
+    ).toBe('New Revision Co'),
+  )
+})

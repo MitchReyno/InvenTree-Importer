@@ -87,3 +87,39 @@ The Lima template SHALL size the development agent VM at 4 CPUs and 4 GiB. `pnpm
 - **GIVEN** a running agent VM with 2 CPUs and 2 GiB
 - **WHEN** `pnpm vm:setup` runs
 - **THEN** it leaves the VM running at its size, says to stop it and run setup again to resize, and completes the other steps
+
+## MODIFIED Requirements
+
+### Requirement: Relays carry concurrent turns
+
+A provider's relay SHALL carry up to its turn capacity (`INTAKE_VM_RELAY_TURNS`, 1–8, default 8) of turn connections at once. A current relay SHALL keep that capacity as open offers and launched lanes, and SHALL NOT keep a ready guest while idle. An older relay whose connection starts with TLS SHALL still be admitted with its ready lane. The coordinator SHALL admit every relay's turns at full capacity, apart from status and catalogue connections.
+
+#### Scenario: Two turns for one provider
+
+- **GIVEN** a session limit of 2 and one tool-capable Claude relay
+- **WHEN** two Claude sessions start turns at about the same time
+- **THEN** both turns run at once on separate guest connections, and neither fails
+
+#### Scenario: Idle relay
+
+- **GIVEN** a relay with no turns running
+- **WHEN** it has connected
+- **THEN** it holds one open offer and no guest containers
+
+#### Scenario: Capacity reached
+
+- **GIVEN** a relay with turn capacity 1 carrying a running turn
+- **WHEN** another turn for the same route needs a connection
+- **THEN** the relay opens no second connection until the running turn's guest exits
+
+#### Scenario: Older guest image
+
+- **GIVEN** an older relay whose connection starts with TLS and keeps a ready guest
+- **WHEN** a turn claims that ready connection
+- **THEN** the coordinator admits the connection, and the relay keeps serving as before, with its ready lane
+
+#### Scenario: Relay stopped
+
+- **GIVEN** a relay carrying turns and an open offer
+- **WHEN** it receives SIGTERM
+- **THEN** it closes every connection, opens no new one and exits once their guests have exited

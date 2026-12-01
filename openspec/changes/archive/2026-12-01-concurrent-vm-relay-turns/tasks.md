@@ -2,7 +2,7 @@
 
 ## Plan context
 
-Plan: [proposal](proposal.md), [design](design.md), and deltas for [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md). No dependency is added (proposal, reuse assessment). Change name `concurrent-vm-relay-turns`; linked item [BI-026](../../../docs/PLANNED_FUNCTIONALITY.md#bi-026--run-several-vm-turns-per-provider-at-once).
+Plan: [proposal](proposal.md), [design](design.md), and deltas for [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md). No dependency is added (proposal, reuse assessment). Change name `concurrent-vm-relay-turns`; linked item [BI-026](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-026--run-several-vm-turns-per-provider-at-once).
 
 ## Completion and commit ordering
 
@@ -86,7 +86,7 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 
 ## Delivery evidence and lifecycle follow-up
 
-- [ ] Independent read-only review rounds on the exact head (up to three), findings fixed.
-- [ ] PR opened against `interactive-app` with evidence in its description.
-- [ ] Selected CI green.
-- [ ] Merged; BI-026 updated to Done only after a live run confirms it.
+- [x] Independent read-only review rounds on the exact head (up to three), findings fixed.
+- [x] PR opened against `interactive-app` with evidence in its description.
+- [x] Selected CI green.
+- [ ] Merged; BI-026 updated to Done only after a live run confirms it. Merged as #298. The live run on `bench-agent-m1-local` has not been made, so BI-026 stays open.

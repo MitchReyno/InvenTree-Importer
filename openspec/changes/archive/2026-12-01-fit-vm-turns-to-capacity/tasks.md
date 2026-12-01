@@ -2,7 +2,7 @@
 
 ## Plan context
 
-Plan: [proposal](proposal.md), [design](design.md), and deltas for [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md). No dependency is added. Change name `fit-vm-turns-to-capacity`; linked item [BI-027](../../../docs/PLANNED_FUNCTIONALITY.md#bi-027--fit-vm-agent-turns-to-the-vms-capacity), following BI-026.
+Plan: [proposal](proposal.md), [design](design.md), and deltas for [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md). No dependency is added. Change name `fit-vm-turns-to-capacity`; linked item [BI-027](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-027--fit-vm-agent-turns-to-the-vms-capacity), following BI-026.
 
 ## Completion and commit ordering
 
@@ -100,6 +100,6 @@ Complete and verify a checkbox action, then check it in the same commit as its w
 
 ## 7. Review and publication
 
-- [ ] 7.1 Independent review rounds on the exact head commit.
-- [ ] 7.2 PR opened against `interactive-app`.
-- [ ] 7.3 CI green and merged.
+- [x] 7.1 Independent review rounds on the exact head commit.
+- [x] 7.2 PR opened against `interactive-app`.
+- [x] 7.3 CI green and merged.

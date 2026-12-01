@@ -1014,6 +1014,7 @@ export function ProcessingWorkspace({
       batchId={batch.id}
       entries={client.batchActivity ? activityRead.data?.entries : []}
       failed={activityRead.isError || activityRead.fetchStatus === 'paused'}
+      onRetry={client.batchActivity ? () => void activityRead.refetch() : undefined}
     />
   )
   const queue = snapshot && (
@@ -1171,300 +1172,321 @@ export function ProcessingWorkspace({
       {/* The session page reads its own history, so it shows even before Processing is read. */}
       {sessionPage}
       {!sessionPage && (
-        <ReadState
-          phase={fresh.phase}
-          hasData={snapshot !== undefined}
-          skeleton={<ProcessingSkeleton view={view} />}
-        >
-          {snapshot && source && (
-            <>
-              {view !== 'overview' && view !== 'match' && <Panel>{queue}</Panel>}
-              {pinnedForm ? (
-                <>
-                  <QuestionAnswer
-                    key={`${pinnedForm.question.id}:${pinnedForm.captureRevision}`}
-                    batchId={batch.id}
-                    lot={answeredContext.liveLotLabel(pinnedForm.question.subject_id)}
-                    question={pinnedForm.question}
-                    captureRevision={pinnedForm.captureRevision}
-                    currentQuestion={currentQuestion}
-                    currentCaptureRevision={snapshot.capture_revision}
-                    answeredHere={confirmedAnswer(pinnedForm.question.id) !== undefined}
-                    disabled={
-                      runnerDisabled ||
-                      drafts.isDirty('instructions') ||
-                      drafts.isDirty('correction') ||
-                      otherAnswerDirty('answer')
-                    }
-                    blockedReason={
-                      otherAnswerDirty('answer')
-                        ? 'Save or discard the other answer first; saving it reloads Processing.'
-                        : undefined
-                    }
-                    readOnly={batch.archived || saving === 'instructions'}
-                    captureHref={batchHref(batch.id, { tab: 'capture' })}
-                    answer={answer}
-                    onDirtyChange={drafts.forSource('answer')}
-                  />
-                  {drafts.isDirty('instructions') && (
-                    <Small>
-                      Save or discard the batch instructions first; saving the answer reloads
-                      Processing.
-                    </Small>
-                  )}
-                  {drafts.isDirty('correction') && (
-                    <Small>
-                      Save or discard the correction first; saving the answer reloads Processing.
-                    </Small>
-                  )}
-                </>
-              ) : namedQuestion && !namedOnPage && questionOutcome(namedQuestion) ? (
-                // Answered or closed: its card, never a form.
-                questionOutcome(namedQuestion)
-              ) : (
-                // While this visit's read lands the question waits quietly; it pins once verified.
-                questionId &&
-                !namedQuestion &&
-                (offline || !waitingForRead) && (
-                  <Banner tone="warn">
-                    {offline
-                      ? 'The selected question cannot be opened until current state is available.'
-                      : 'The pinned question is unavailable. Choose a current question explicitly.'}
-                  </Banner>
-                )
-              )}
-              {view === 'match' && pipeline === 'match' && (
-                <ProcessingMatch
-                  batch={batch}
-                  client={client}
-                  questionId={routeQuestionId}
-                  retiredLotIds={retiredLotIds}
-                  displayOnly={displayOnly}
-                  dirty={drafts.isDirty('match')}
-                  onDirtyChange={drafts.forSource('match')}
-                  onSaved={onSaved}
-                />
-              )}
-              {view === 'match' && pipeline !== 'match' && (
-                <Banner tone="plain">
-                  This batch has no Match step: its pipeline checks existing records in{' '}
-                  <Link href={batchHref(batch.id, { tab: 'processing', step: 'inventory' })}>
-                    Inventory
-                  </Link>
-                  .
-                </Banner>
-              )}
-              {view === 'inventory' && pipeline === 'match' && (
-                <Banner tone="plain">
-                  This batch’s pipeline has Match in place of Inventory.{' '}
-                  <Link href={batchHref(batch.id, { tab: 'processing', step: 'match' })}>
-                    Open Match
-                  </Link>
-                </Banner>
-              )}
-              {view === 'overview' && (
-                <ProcessingOverview
-                  batchId={batch.id}
-                  source={overviewSource ?? source}
-                  matchStep={
-                    pipeline === 'match'
-                      ? { questions: attention?.processing.match?.questions ?? 0 }
-                      : undefined
-                  }
-                  onOpenSession={setSessionJobId}
-                  sessionList={sessionList}
-                  sessionRecovery={sessionRecovery}
-                  instructions={
-                    <InstructionField
-                      text={instructions ? instructions.text : ''}
-                      revision={batch.revision}
-                      instruct={fenced || !instructions?.instruct ? undefined : saveInstructions}
-                      delivery={instructions?.delivery}
-                      deliver={
-                        fenced || !instructions?.deliver
-                          ? undefined
-                          : () => void instructions.deliver!()
+        <>
+          <ReadState
+            phase={fresh.phase}
+            hasData={snapshot !== undefined}
+            skeleton={<ProcessingSkeleton view={view} />}
+          >
+            {snapshot && source && (
+              <>
+                {view !== 'overview' && view !== 'match' && <Panel>{queue}</Panel>}
+                {pinnedForm ? (
+                  <>
+                    <QuestionAnswer
+                      key={`${pinnedForm.question.id}:${pinnedForm.captureRevision}`}
+                      batchId={batch.id}
+                      lot={answeredContext.liveLotLabel(pinnedForm.question.subject_id)}
+                      question={pinnedForm.question}
+                      captureRevision={pinnedForm.captureRevision}
+                      currentQuestion={currentQuestion}
+                      currentCaptureRevision={snapshot.capture_revision}
+                      answeredHere={confirmedAnswer(pinnedForm.question.id) !== undefined}
+                      disabled={
+                        runnerDisabled ||
+                        drafts.isDirty('instructions') ||
+                        drafts.isDirty('correction') ||
+                        otherAnswerDirty('answer')
                       }
-                      locked={saving === 'answer'}
-                      unavailable={instructions?.unavailable}
-                      readOnlyReason={
-                        batch.archived ? 'Resume the batch to change its instructions.' : undefined
+                      blockedReason={
+                        otherAnswerDirty('answer')
+                          ? 'Save or discard the other answer first; saving it reloads Processing.'
+                          : undefined
                       }
-                      saveBlockedReason={
-                        answerDirty
-                          ? 'Save or discard the answer first; saving reloads Processing.'
-                          : drafts.isDirty('correction')
-                            ? 'Save or discard the correction first; saving reloads Processing.'
-                            : drafts.isDirty('images')
-                              ? 'Confirm or reset the image choices first; saving reloads Processing.'
-                              : undefined
-                      }
-                      onDirtyChange={drafts.forSource('instructions')}
+                      readOnly={batch.archived || saving === 'instructions'}
+                      captureHref={batchHref(batch.id, { tab: 'capture' })}
+                      answer={answer}
+                      onDirtyChange={drafts.forSource('answer')}
                     />
-                  }
-                  activity={activity}
-                  queue={queue}
-                  attention={attention}
-                  attentionUnavailable={attentionUnavailable}
-                  lots={lotRows}
-                  startedAt={started}
-                  lotsFormed={lotsFormed(batch.lots)}
-                  sessionLimit={sessionLimit}
-                  pause={pause}
-                  paused={snapshot.paused === true}
-                  // A restored or failed read, or one from before the last live hint, draws still bars.
-                  still={displayOnly || !fresh.settledAfterHint}
-                />
-              )}
-              {/* A `/7` batch's Inventory route only points to Match, which replaced it. */}
-              {view !== 'overview' &&
-                view !== 'match' &&
-                !(view === 'inventory' && pipeline === 'match') && (
-                  <StepPage
-                    batchId={batch.id}
-                    step={view}
-                    source={source}
-                    summary={stepSummary(
-                      view,
-                      lotRows,
-                      snapshot.jobs.filter((job) => onStep(job.stage, 'examine')),
-                      { paused: snapshot.paused === true },
+                    {drafts.isDirty('instructions') && (
+                      <Small>
+                        Save or discard the batch instructions first; saving the answer reloads
+                        Processing.
+                      </Small>
                     )}
-                    focus={
-                      focusRow && focusStep
-                        ? {
-                            label: focusRow.label,
-                            state: focusStep.state,
-                            hasOutput: focusStep.hasOutput,
-                          }
+                    {drafts.isDirty('correction') && (
+                      <Small>
+                        Save or discard the correction first; saving the answer reloads Processing.
+                      </Small>
+                    )}
+                  </>
+                ) : namedQuestion && !namedOnPage && questionOutcome(namedQuestion) ? (
+                  // Answered or closed: its card, never a form.
+                  questionOutcome(namedQuestion)
+                ) : (
+                  // While this visit's read lands the question waits quietly; it pins once verified.
+                  questionId &&
+                  !namedQuestion &&
+                  (offline || !waitingForRead) && (
+                    <Banner tone="warn">
+                      {offline
+                        ? 'The selected question cannot be opened until current state is available.'
+                        : 'The pinned question is unavailable. Choose a current question explicitly.'}
+                    </Banner>
+                  )
+                )}
+                {view === 'match' && pipeline === 'match' && (
+                  <ProcessingMatch
+                    batch={batch}
+                    client={client}
+                    questionId={routeQuestionId}
+                    retiredLotIds={retiredLotIds}
+                    displayOnly={displayOnly}
+                    dirty={drafts.isDirty('match')}
+                    onDirtyChange={drafts.forSource('match')}
+                    onSaved={onSaved}
+                  />
+                )}
+                {view === 'match' && pipeline !== 'match' && (
+                  <Banner tone="plain">
+                    This batch has no Match step: its pipeline checks existing records in{' '}
+                    <Link href={batchHref(batch.id, { tab: 'processing', step: 'inventory' })}>
+                      Inventory
+                    </Link>
+                    .
+                  </Banner>
+                )}
+                {view === 'inventory' && pipeline === 'match' && (
+                  <Banner tone="plain">
+                    This batch’s pipeline has Match in place of Inventory.{' '}
+                    <Link href={batchHref(batch.id, { tab: 'processing', step: 'match' })}>
+                      Open Match
+                    </Link>
+                  </Banner>
+                )}
+                {view === 'overview' && (
+                  <ProcessingOverview
+                    batchId={batch.id}
+                    source={overviewSource ?? source}
+                    matchStep={
+                      pipeline === 'match'
+                        ? { questions: attention?.processing.match?.questions ?? 0 }
                         : undefined
                     }
                     onOpenSession={setSessionJobId}
                     sessionList={sessionList}
                     sessionRecovery={sessionRecovery}
-                    help={STEP_HELP[view]}
-                    modelWarning={modelGone && <NotOfferedPill name={modelGone} />}
-                    answered={answeredGroup(jobs)}
-                  >
-                    {view === 'images' || jobs.length > 0 ? (
-                      <>
-                        {view === 'images' && (
-                          <ProcessingImages
-                            batchId={batch.id}
-                            client={media}
-                            processing={client}
-                            lotLabel={(id) => (activeLotIds.has(id) ? subjects.get(id) : undefined)}
-                            closedReason={imagesClosedReason}
-                            onDirtyChange={drafts.forSource('images')}
-                          />
-                        )}
-                        {view === 'inventory' && (
-                          <ProcessingInventory
-                            batch={batch}
-                            jobs={jobs}
-                            onOpenSession={setSessionJobId}
-                          />
-                        )}
-                        {view === 'examine' && (
-                          <ExamineView
-                            batch={batch}
-                            lead={jobs.find(
-                              (job) => job.stage === 'examine' && job.subject_id === null,
-                            )}
-                            media={liveRead(mediaSnapshot) ? mediaSnapshot.data : undefined}
-                            // A question on a shared Part questions every lot that uses it, as in Review.
-                            questionedLots={new Set(openQuestionsByLot(snapshot, batch).keys())}
-                            edit={fenced ? undefined : edit}
-                            locked={answerDirty || drafts.isDirty('instructions')}
-                            askSharper={askSharper}
-                            askSharperReason={revisionlessReason}
-                            requestStore={sharperRequests}
-                            onDirtyChange={drafts.forSource('correction')}
-                          />
-                        )}
-                        {jobCards}
-                      </>
-                    ) : undefined}
-                  </StepPage>
-                )}
-              {sessionJob && client.history && client.chat && (
-                <Dialog
-                  placement="side"
-                  // A drawer restored after a remount had no opener; its session row takes focus back.
-                  returnFocus={() =>
-                    document.querySelector<HTMLElement>(`[data-session-job="${sessionJob.id}"]`)
-                  }
-                  title={
-                    <AiMark>
-                      {STEP_LABEL[processingStepFor(sessionJob.stage)] ?? 'Processing'} ·{' '}
-                      {subjectLabel(sessionJob.subject_id)}
-                    </AiMark>
-                  }
-                  onClose={() => {
-                    if (unsavedInDrawer) {
-                      setCloseBlocked(true)
-                    } else {
-                      closeDrawer()
-                    }
-                  }}
-                >
-                  <SessionDrawerTop batchId={batch.id} job={sessionJob} read={client.history} />
-                  {closeBlocked && (
-                    <div role="alert">
-                      <Banner
-                        tone="warn"
-                        action={
-                          <Button size="sm" variant="ghost" onClick={closeDrawer}>
-                            Discard answer and close
-                          </Button>
+                    instructions={
+                      <InstructionField
+                        text={instructions ? instructions.text : ''}
+                        revision={batch.revision}
+                        instruct={fenced || !instructions?.instruct ? undefined : saveInstructions}
+                        delivery={instructions?.delivery}
+                        deliver={
+                          fenced || !instructions?.deliver
+                            ? undefined
+                            : () => void instructions.deliver!()
                         }
-                      >
-                        Save or discard your answer before closing this session.
-                      </Banner>
-                    </div>
-                  )}
-                  {openInDrawer
-                    .filter((question) => !answersInDrawer || question.id === questionId)
-                    .map(questionLink)}
-                  {answersInDrawer && (
-                    <DrawerAnswers
-                      batchId={batch.id}
-                      lotLabel={answeredContext.liveLotLabel}
-                      questions={openInDrawer.filter((question) => question.id !== questionId)}
-                      lookup={(id) => allQuestions.find((question) => question.id === id)}
-                      captureRevision={snapshot.capture_revision}
-                      fresh={!waitingForRead}
-                      disabled={
-                        runnerDisabled ||
-                        drafts.isDirty('instructions') ||
-                        drafts.isDirty('correction')
-                      }
-                      readOnly={batch.archived || saving === 'instructions'}
-                      saving={saving === 'answer'}
-                      isDirty={(id) => !confirmedAnswer(id) && drafts.isDirty(`answer:${id}`)}
-                      otherAnswerDirty={(id) => otherAnswerDirty(`answer:${id}`)}
-                      answer={(id, input, key) => answer(id, input, key, { fromDrawer: true })}
-                      focusNext={restored?.focusNext ?? false}
-                      readFailed={offline}
-                      reportFor={(id) => drafts.forSource(`answer:${id}`)}
-                      fallback={questionLink}
-                    />
-                  )}
-                  {answersInDrawer && closedQuestions(sessionJob)}
-                  {answersInDrawer && answeredGroup([sessionJob])}
-                  <SessionPanel
-                    batchId={batch.id}
-                    job={sessionJob}
-                    client={{ history: client.history, chat: client.chat, failure: client.failure }}
-                    startFresh={() => restart(sessionJob)}
-                    freshDisabled={runnerDisabled || !client.replaceSession}
-                    freshReason={freshUnavailable(sessionJob)}
+                        locked={saving === 'answer'}
+                        unavailable={instructions?.unavailable}
+                        readOnlyReason={
+                          batch.archived
+                            ? 'Resume the batch to change its instructions.'
+                            : undefined
+                        }
+                        saveBlockedReason={
+                          answerDirty
+                            ? 'Save or discard the answer first; saving reloads Processing.'
+                            : drafts.isDirty('correction')
+                              ? 'Save or discard the correction first; saving reloads Processing.'
+                              : drafts.isDirty('images')
+                                ? 'Confirm or reset the image choices first; saving reloads Processing.'
+                                : undefined
+                        }
+                        onDirtyChange={drafts.forSource('instructions')}
+                      />
+                    }
+                    activity={activity}
+                    queue={queue}
+                    attention={attention}
+                    attentionUnavailable={attentionUnavailable}
+                    lots={lotRows}
+                    startedAt={started}
+                    lotsFormed={lotsFormed(batch.lots)}
+                    sessionLimit={sessionLimit}
+                    pause={pause}
+                    paused={snapshot.paused === true}
+                    // A restored or failed read, or one from before the last live hint, draws still bars.
+                    still={displayOnly || !fresh.settledAfterHint}
                   />
-                </Dialog>
-              )}
-            </>
-          )}
-        </ReadState>
+                )}
+                {/* A `/7` batch's Inventory route only points to Match, which replaced it. */}
+                {view !== 'overview' &&
+                  view !== 'match' &&
+                  !(view === 'inventory' && pipeline === 'match') && (
+                    <StepPage
+                      batchId={batch.id}
+                      step={view}
+                      source={source}
+                      summary={stepSummary(
+                        view,
+                        lotRows,
+                        snapshot.jobs.filter((job) => onStep(job.stage, 'examine')),
+                        { paused: snapshot.paused === true },
+                      )}
+                      focus={
+                        focusRow && focusStep
+                          ? {
+                              label: focusRow.label,
+                              state: focusStep.state,
+                              hasOutput: focusStep.hasOutput,
+                            }
+                          : undefined
+                      }
+                      onOpenSession={setSessionJobId}
+                      sessionList={sessionList}
+                      sessionRecovery={sessionRecovery}
+                      help={STEP_HELP[view]}
+                      modelWarning={modelGone && <NotOfferedPill name={modelGone} />}
+                      answered={answeredGroup(jobs)}
+                    >
+                      {view === 'images' || jobs.length > 0 ? (
+                        <>
+                          {view === 'images' && (
+                            <ProcessingImages
+                              batchId={batch.id}
+                              client={media}
+                              processing={client}
+                              lotLabel={(id) =>
+                                activeLotIds.has(id) ? subjects.get(id) : undefined
+                              }
+                              closedReason={imagesClosedReason}
+                              onDirtyChange={drafts.forSource('images')}
+                            />
+                          )}
+                          {view === 'inventory' && (
+                            <ProcessingInventory
+                              batch={batch}
+                              jobs={jobs}
+                              onOpenSession={setSessionJobId}
+                            />
+                          )}
+                          {view === 'examine' && (
+                            <ExamineView
+                              batch={batch}
+                              lead={jobs.find(
+                                (job) => job.stage === 'examine' && job.subject_id === null,
+                              )}
+                              media={liveRead(mediaSnapshot) ? mediaSnapshot.data : undefined}
+                              // A question on a shared Part questions every lot that uses it, as in Review.
+                              questionedLots={new Set(openQuestionsByLot(snapshot, batch).keys())}
+                              edit={fenced ? undefined : edit}
+                              locked={answerDirty || drafts.isDirty('instructions')}
+                              askSharper={askSharper}
+                              askSharperReason={revisionlessReason}
+                              requestStore={sharperRequests}
+                              onDirtyChange={drafts.forSource('correction')}
+                            />
+                          )}
+                          {jobCards}
+                        </>
+                      ) : undefined}
+                    </StepPage>
+                  )}
+                {sessionJob && client.history && client.chat && (
+                  <Dialog
+                    placement="side"
+                    // A drawer restored after a remount had no opener; its session row takes focus back.
+                    returnFocus={() =>
+                      document.querySelector<HTMLElement>(`[data-session-job="${sessionJob.id}"]`)
+                    }
+                    title={
+                      <AiMark>
+                        {STEP_LABEL[processingStepFor(sessionJob.stage)] ?? 'Processing'} ·{' '}
+                        {subjectLabel(sessionJob.subject_id)}
+                      </AiMark>
+                    }
+                    onClose={() => {
+                      if (unsavedInDrawer) {
+                        setCloseBlocked(true)
+                      } else {
+                        closeDrawer()
+                      }
+                    }}
+                  >
+                    <SessionDrawerTop batchId={batch.id} job={sessionJob} read={client.history} />
+                    {closeBlocked && (
+                      <div role="alert">
+                        <Banner
+                          tone="warn"
+                          action={
+                            <Button size="sm" variant="ghost" onClick={closeDrawer}>
+                              Discard answer and close
+                            </Button>
+                          }
+                        >
+                          Save or discard your answer before closing this session.
+                        </Banner>
+                      </div>
+                    )}
+                    {openInDrawer
+                      .filter((question) => !answersInDrawer || question.id === questionId)
+                      .map(questionLink)}
+                    {answersInDrawer && (
+                      <DrawerAnswers
+                        batchId={batch.id}
+                        lotLabel={answeredContext.liveLotLabel}
+                        questions={openInDrawer.filter((question) => question.id !== questionId)}
+                        lookup={(id) => allQuestions.find((question) => question.id === id)}
+                        captureRevision={snapshot.capture_revision}
+                        fresh={!waitingForRead}
+                        disabled={
+                          runnerDisabled ||
+                          drafts.isDirty('instructions') ||
+                          drafts.isDirty('correction')
+                        }
+                        readOnly={batch.archived || saving === 'instructions'}
+                        saving={saving === 'answer'}
+                        isDirty={(id) => !confirmedAnswer(id) && drafts.isDirty(`answer:${id}`)}
+                        otherAnswerDirty={(id) => otherAnswerDirty(`answer:${id}`)}
+                        answer={(id, input, key) => answer(id, input, key, { fromDrawer: true })}
+                        focusNext={restored?.focusNext ?? false}
+                        readFailed={offline}
+                        reportFor={(id) => drafts.forSource(`answer:${id}`)}
+                        fallback={questionLink}
+                      />
+                    )}
+                    {answersInDrawer && closedQuestions(sessionJob)}
+                    {answersInDrawer && answeredGroup([sessionJob])}
+                    <SessionPanel
+                      batchId={batch.id}
+                      job={sessionJob}
+                      client={{
+                        history: client.history,
+                        chat: client.chat,
+                        failure: client.failure,
+                      }}
+                      startFresh={() => restart(sessionJob)}
+                      freshDisabled={runnerDisabled || !client.replaceSession}
+                      freshReason={freshUnavailable(sessionJob)}
+                    />
+                  </Dialog>
+                )}
+              </>
+            )}
+          </ReadState>
+          {view === 'overview' &&
+            !snapshot &&
+            client.batchActivity &&
+            (activityRead.data !== undefined ||
+              activityRead.isError ||
+              activityRead.fetchStatus === 'paused') && (
+              <Panel aria-label="Recent activity">
+                <h3>Recent activity</h3>
+                {activity}
+              </Panel>
+            )}
+        </>
       )}
     </Workspace>
   )

@@ -179,6 +179,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inbox/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    q?: string;
+                    archived?: "include" | "exclude";
+                    offset?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description CaptureList */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CaptureList"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches": {
         parameters: {
             query?: never;
@@ -1401,6 +1449,8 @@ export interface paths {
                     day_start?: string;
                     /** @description The end of the browser's local day, exclusive. */
                     day_end?: string;
+                    /** @description Opt in to bulk-resolved batch titles, subject labels and live-lot eligibility. */
+                    include_display?: "true";
                 };
                 header?: never;
                 path?: never;
@@ -4743,6 +4793,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/batches/{id}/records/existing/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RecordExistingLookupRequest"];
+                };
+            };
+            responses: {
+                /** @description RecordExistingValues */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RecordExistingValues"];
+                    };
+                };
+                /** @description ErrorDto */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/batches/{id}/issue-dispositions": {
         parameters: {
             query?: never;
@@ -7851,6 +7998,11 @@ export interface components {
             model: "part" | "company" | "category" | "parameter_template" | "location";
             /** Format: int64 */
             pk: string;
+        };
+        RecordExistingLookupRequest: {
+            /** Format: int64 */
+            revision: string;
+            keys: string[];
         };
         RecordExistingValues: {
             target_context_id: string;
@@ -28138,6 +28290,9 @@ export interface components {
                     };
                 }[];
                 earlier_attempt_count: number;
+                batch_title?: string;
+                subject_label?: string | null;
+                subject_live_lot?: boolean;
             }[];
             filter: "needs_attention" | "working" | "waiting" | "queued" | "done_today" | "all";
             counts: {
@@ -28159,6 +28314,7 @@ export interface components {
                 sessions: number;
                 matching: number;
                 first_started_at: string | null;
+                title?: string;
             }[];
             /** @constant */
             batches_truncated?: true;
@@ -28174,6 +28330,8 @@ export interface components {
             batch_id?: string;
             day_start?: string;
             day_end?: string;
+            /** @constant */
+            include_display?: "true";
         };
         AgentSessionCursor: string;
         AgentPauseUpdate: {
@@ -64057,6 +64215,7 @@ export type RecordField = components['schemas']['RecordField']
 export type BatchRecord = components['schemas']['BatchRecord']
 export type BatchRecords = components['schemas']['BatchRecords']
 export type RecordMapped = components['schemas']['RecordMapped']
+export type RecordExistingLookupRequest = components['schemas']['RecordExistingLookupRequest']
 export type RecordExistingValues = components['schemas']['RecordExistingValues']
 export type CatalogueModel = components['schemas']['CatalogueModel']
 export type CatalogueQuery = components['schemas']['CatalogueQuery']

@@ -14,7 +14,7 @@ The intended outcome, approved by Mitch as "option 1":
 
 Change name: `concurrent-vm-relay-turns`. Branch `fix/concurrent-vm-relay-turns`, subjects `fix(concurrent-vm-relay-turns): …` (or `feat`/`docs` as fits).
 
-Linked item: [BI-026](../../../docs/PLANNED_FUNCTIONALITY.md#bi-026--run-several-vm-turns-per-provider-at-once).
+Linked item: [BI-026](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-026--run-several-vm-turns-per-provider-at-once).
 
 ## Current behavior and evidence
 

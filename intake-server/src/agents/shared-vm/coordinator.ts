@@ -125,6 +125,12 @@ const OFFER_LINE_MS = 5_000
 const STARTED_TEARDOWN_MS = 30_000
 /** How long a journal probe may take, its guest's start on demand included, as a turn's wait. */
 const JOURNAL_PROBE_MS = 45_000
+/**
+ * How long a removal probe waits after an ask that did not confirm before it asks the next relay.
+ * A receipt already written is still seen on that next ask. An error that returns at once must
+ * not start a guest on every iteration of the budget.
+ */
+const REAP_PROBE_RETRY_PAUSE_MS = 1_000
 /** The first byte of a TLS handshake record: a guest, status or catalogue connection. */
 const TLS_HANDSHAKE = 0x16
 
@@ -1206,11 +1212,30 @@ async function probeTerminal(
       claimed = socket
       idle.delete(socket)
       deadline.addEventListener('abort', stop, { once: true })
-      await frames.send({ inspectTerminal: command, ...(requireReap ? { requireReap: true } : {}) })
-      return (await frames.read()).terminalOutcome
+      try {
+        await frames.send({
+          inspectTerminal: command,
+          ...(requireReap ? { requireReap: true } : {}),
+        })
+        const outcome = (await frames.read()).terminalOutcome
+        // A removal receipt can land after one relay has already given up. Ask the next one
+        // until the budget ends; any other probe still takes the first answer it gets.
+        if (!requireReap || outcome === 'worker_removed') {
+          return outcome
+        }
+      } catch {
+        // A dropped relay, or a guest that has not seen the receipt yet.
+      }
+      deadline.removeEventListener('abort', stop)
+      socket.destroy()
+      claimed = undefined
+      if (!requireReap) {
+        return undefined
+      }
+      await delay(REAP_PROBE_RETRY_PAUSE_MS, undefined, { signal: deadline })
     }
   } catch {
-    // Only a terminal outcome can release the host claim.
+    // Waiting for the next relay ended with the deadline. No outcome was confirmed.
   } finally {
     deadline.removeEventListener('abort', stop)
     claimed?.destroy()

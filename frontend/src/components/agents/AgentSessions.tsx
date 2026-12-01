@@ -23,6 +23,7 @@ import {
   raisedOnField,
   PageStack,
   ReadState,
+  Skeleton,
   HelpButton,
 } from '#/components/ui'
 import { FILTER_LABELS, NOTHING_MATCHES, plural, type SessionListRead } from '#/agents/session-list'
@@ -52,11 +53,73 @@ type Props = {
     /** Pauses or resumes every batch's sessions at once. */
     pauseAll?: (paused: boolean) => Promise<unknown>
   }
-  /** Names a batch and its subjects; sessions carry only identifiers. */
-  batches: (batchId: string) => Promise<BatchNames>
+  /** Optional legacy fallback when a caller supplies session pages without display data. */
+  batches?: (batchId: string) => Promise<BatchNames>
+}
+
+function renderDefaultProvider(settings: {
+  data?: AgentSettingsDto
+  isError: boolean
+  fetchStatus: string
+  refetch: () => Promise<unknown>
+}) {
+  const unavailable = settings.isError || settings.fetchStatus === 'paused'
+  if (unavailable) {
+    return (
+      <Muted role="status">
+        Unavailable{' '}
+        <Button size="sm" variant="ghost" onClick={() => void settings.refetch()}>
+          Retry
+        </Button>
+      </Muted>
+    )
+  }
+  if (settings.data) {
+    const provider = settings.data.default_provider
+    if (!provider) {
+      return <span>No model chosen</span>
+    }
+    const label = provider === 'codex' ? 'Codex' : 'Claude Code'
+    return (
+      <span>
+        {label} · {settings.data.providers[provider].default_model}
+      </span>
+    )
+  }
+  return <Skeleton width="10rem" height="1rem" />
 }
 
 type BatchSummary = AgentSessionListDto['batches'][number]
+
+function displayNamesFromPage(
+  batch: BatchSummary,
+  batchRows: readonly AgentSessionDto[],
+): BatchNames | undefined {
+  const hasDisplay =
+    batch.title !== undefined ||
+    batchRows.some(
+      (row) =>
+        row.batch_title !== undefined ||
+        row.subject_label !== undefined ||
+        row.subject_live_lot !== undefined,
+    )
+  if (!hasDisplay) {
+    return undefined
+  }
+  const title =
+    batch.title ?? batchRows.find((row) => row.batch_title !== undefined)?.batch_title ?? 'Batch'
+  const subjects = new Map<string, string>()
+  const liveLots = new Set<string>()
+  for (const row of batchRows) {
+    if (row.subject_id !== null && row.subject_label) {
+      subjects.set(row.subject_id, row.subject_label)
+    }
+    if (row.subject_id !== null && row.subject_live_lot) {
+      liveLots.add(row.subject_id)
+    }
+  }
+  return { title, subjects, liveLots }
+}
 
 /**
  * The batches to show, in the summary's order. A batch past the summary's cap is known only by
@@ -96,6 +159,7 @@ export function AgentSessions({ client, batches }: Props) {
   // Global history can include streams beyond the bounded live subscription.
   const sessionList = useSessionList(client.sessions, {
     filter,
+    includeDisplay: true,
     refetchInterval: poll === false ? 10000 : poll,
   })
   const { fresh, rows } = sessionList
@@ -110,15 +174,32 @@ export function AgentSessions({ client, batches }: Props) {
   // Pause and Resume send no revision, so they wait for a read started after the last live hint.
   const pauseReason = fresh.settledAfterHint ? undefined : (fresh.reason ?? 'Updating…')
   const groups = selected ? shownBatches(selected, rows) : []
+  const embeddedNames = new Map<string, BatchNames>()
+  for (const batch of groups) {
+    const batchRows = rows.filter((row) => row.batch_id === batch.batch_id)
+    const derived = displayNamesFromPage(batch, batchRows)
+    if (derived) {
+      embeddedNames.set(batch.batch_id, derived)
+    }
+  }
+  const missingNameGroups = batches
+    ? groups.filter((batch) => !embeddedNames.has(batch.batch_id))
+    : []
   const names = useQueries({
-    queries: groups.map((batch) => ({
+    queries: missingNameGroups.map((batch) => ({
       queryKey: serverQueryKey(scope, 'agent-batch-names', batch.batch_id),
-      queryFn: () => batches(batch.batch_id),
+      queryFn: () => batches!(batch.batch_id),
     })),
   })
 
-  const nameOf = (batchId: string) =>
-    names[groups.findIndex((batch) => batch.batch_id === batchId)]?.data
+  const nameOf = (batchId: string) => {
+    const embedded = embeddedNames.get(batchId)
+    if (embedded) {
+      return embedded
+    }
+    const index = missingNameGroups.findIndex((batch) => batch.batch_id === batchId)
+    return index >= 0 ? names[index]?.data : undefined
+  }
 
   const supported = list?.sessions_supported !== false
   const limit = settings.data?.session_concurrency
@@ -188,11 +269,7 @@ export function AgentSessions({ client, batches }: Props) {
               </Block>
               <Block>
                 <Label>Default for new sessions</Label>
-                <span>
-                  {settings.data?.default_provider
-                    ? `${settings.data.default_provider === 'codex' ? 'Codex' : 'Claude Code'} · ${settings.data.providers[settings.data.default_provider].default_model}`
-                    : 'No model chosen'}
-                </span>
+                {renderDefaultProvider(settings)}
               </Block>
               <Block>
                 <BlockHead>
