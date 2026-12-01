@@ -365,6 +365,7 @@ test('scripted agents get no provider access; real agents get it; VM agents get 
   const protectedOrigins =
     'http://127.0.0.1:4330,https://bench.tailnet.ts.net,https://inventory.example.com'
   const pairing = {
+    INTAKE_VM_EVIDENCE_DELIVERY: 'file',
     INTAKE_VM_PAIR: '/state/vm-pair',
     INTAKE_VM_PORT: '14313',
     INTAKE_AGENT_PROTECTED_ORIGINS: protectedOrigins,
@@ -385,12 +386,18 @@ test('scripted agents get no provider access; real agents get it; VM agents get 
       .INTAKE_VM_EVIDENCE_IMAGE,
     'original',
   )
+  assert.equal(
+    worker({ INTAKE_RUN_AGENTS_IN_VM: 'true', INTAKE_VM_EVIDENCE_DELIVERY: 'inline' })
+      .INTAKE_VM_EVIDENCE_DELIVERY,
+    'inline',
+  )
   assert.deepEqual(
     refusedNames({ INTAKE_VM_EVIDENCE_IMAGE: 'large' }, 'invalid_development_setting'),
     ['INTAKE_VM_EVIDENCE_IMAGE'],
   )
   const vmWorker = worker({ INTAKE_RUN_AGENTS_IN_VM: 'true', ...VM })
   assert.deepEqual(vmWorker, {
+    INTAKE_VM_EVIDENCE_DELIVERY: 'file',
     INTAKE_VM_PAIR: '/pair',
     INTAKE_VM_PORT: '14313',
     INTAKE_AGENT_PROTECTED_ORIGINS: protectedOrigins,

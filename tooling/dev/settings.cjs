@@ -316,7 +316,7 @@ function resolveSecretsDir(settings) {
 
 function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
   refuseRetiredSettings(settings)
-  resolveEvidenceDelivery(settings)
+  const evidenceDelivery = resolveEvidenceDelivery(settings)
   const evidenceImage = settings.INTAKE_VM_EVIDENCE_IMAGE || 'preview'
   if (!['preview', 'original'].includes(evidenceImage)) {
     throw new DevelopmentSettingsError('invalid_development_setting', [
@@ -337,6 +337,7 @@ function resolveDevelopmentSettings(settings, { stateDirectory } = {}) {
     : null
   return {
     evidenceImage,
+    evidenceDelivery,
     targetSettings,
     readOnly,
     profile,
@@ -405,6 +406,7 @@ function agentWorkerSettings(resolved, settings, origins) {
   if (resolved.vmPairing) {
     return {
       ...(resolved.evidenceImage === 'original' ? { INTAKE_VM_EVIDENCE_IMAGE: 'original' } : {}),
+      INTAKE_VM_EVIDENCE_DELIVERY: resolved.evidenceDelivery,
       INTAKE_VM_PAIR: resolved.vmPairing.pair,
       INTAKE_VM_PORT: resolved.vmPairing.port,
       INTAKE_AGENT_PROTECTED_ORIGINS: agentProtectedOrigins(origins ?? {}),

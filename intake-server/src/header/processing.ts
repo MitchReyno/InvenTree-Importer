@@ -7,7 +7,7 @@ import {
 } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { processingSnapshot } from '#/processing/read.ts'
+import { processingSummary } from '#/processing/read.ts'
 import { processingJobs } from '#/processing/schema.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
 import { activeSubjectJobs, countStageWork, liveLotIds, retiredLotIds } from '#/processing/steps.ts'
@@ -25,12 +25,12 @@ export async function processingHeaderWork(
 
   const currentJobs = async (id: string) => {
     const capture = await captureInTransaction(client, config, id)
-    const current = await processingSnapshot(client, config, capture.snapshot)
+    const current = await processingSummary(client, config, capture.snapshot)
     const counted = activeSubjectJobs(current.jobs, retiredLotIds(capture.snapshot))
     const live = liveLotIds(capture.snapshot)
     batchSteps.push({
       batch_id: id,
-      paused: current.paused === true,
+      paused: current.paused,
       lots: live.size,
       steps: countStageWork(counted, live),
     })

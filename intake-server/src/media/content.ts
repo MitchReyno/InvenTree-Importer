@@ -103,10 +103,11 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
     },
 
     /**
-     * A page preview at a display size. A size without a rendition, before backfill or for a
-     * small page, is served by the full page; `rendition` says which bytes were returned.
+     * Authorized handle for a page preview at a display size, without reading the blob bytes.
+     * Enforces scope, removal rules and rendition fallback identically to `preview`; callers
+     * can only verify or read the exact authorized digest via the returned closures.
      */
-    async preview(batchId: string, previewId: string, size: MediaRenditionSize | 'full') {
+    async previewMeta(batchId: string, previewId: string, size: MediaRenditionSize | 'full') {
       const found = await transaction(pool, async (client) => {
         await prepareMediaTransaction(client)
         await captureInTransaction(client, binding, batchId)
@@ -142,7 +143,25 @@ export function mediaContent(pool: Pool, binding: CaptureBinding, store: BlobSto
         }
         return { digest: pages[0].digest.toString('hex'), rendition: false }
       })
-      return { ...found, bytes: await store.read(found.digest) }
+      return {
+        digest: found.digest,
+        rendition: found.rendition,
+        verify: () => store.verify(found.digest),
+        readBytes: () => store.read(found.digest),
+      }
+    },
+
+    /**
+     * A page preview at a display size. A size without a rendition, before backfill or for a
+     * small page, is served by the full page; `rendition` says which bytes were returned.
+     */
+    async preview(batchId: string, previewId: string, size: MediaRenditionSize | 'full') {
+      const found = await this.previewMeta(batchId, previewId, size)
+      return {
+        digest: found.digest,
+        rendition: found.rendition,
+        bytes: await found.readBytes(),
+      }
     },
 
     /**

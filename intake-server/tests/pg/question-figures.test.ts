@@ -125,6 +125,7 @@ async function figureSession(fixture: Fixture, root: string, options: FigureSess
     config: fixture.config,
     store,
     evidenceImage: options.vm ? 'original' : undefined,
+    evidenceDelivery: 'inline',
     statusIntervalMs: 0,
     imageBudget: new Map(),
     deliveredMedia: new Map(),

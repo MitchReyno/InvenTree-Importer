@@ -63,6 +63,7 @@ async function photoSession(fixture: Fixture, root: string) {
     pool: fixture.runner.pool,
     config: fixture.config,
     store,
+    evidenceDelivery: 'inline',
     statusIntervalMs: 0,
     imageBudget: new Map(),
     deliveredMedia: new Map(),

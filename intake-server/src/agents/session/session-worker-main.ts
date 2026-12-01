@@ -30,6 +30,7 @@ import {
   type HeldCapacityChecks,
 } from '#/agents/held-capacity.ts'
 import { evidenceImageMode } from '#/agents/tools/handlers.ts'
+import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { isolatedImageOperations } from '#/agents/tools/image-tools.ts'
 import { drivingTurns } from './driving-turns.ts'
@@ -135,6 +136,11 @@ async function main() {
   let owner: PoolClient | undefined
   let scheduler: DBOSClient | undefined
   const evidenceImage = evidenceImageMode(process.env.INTAKE_VM_EVIDENCE_IMAGE)
+  // The guest treats an unset mode as file. A host session has no guest file, so it
+  // keeps inline delivery and the byte budget.
+  const evidenceDeliveryMode = vmBridge
+    ? evidenceDelivery(process.env.INTAKE_VM_EVIDENCE_DELIVERY)
+    : 'inline'
   let tools: Awaited<ReturnType<typeof startSessionToolServer>> | undefined
   let bridge: Awaited<ReturnType<typeof startSessionBridge>> | undefined
   let statusRequests: ReturnType<typeof serveProviderStatusRequests> | undefined
@@ -225,6 +231,7 @@ async function main() {
       : undefined
     tools = await startSessionToolServer({
       evidenceImage,
+      evidenceDelivery: evidenceDeliveryMode,
       pool: db.pool,
       writerPool: writer?.pool,
       cropCacheDir: join(host.stateRoot, 'region-crops'),
