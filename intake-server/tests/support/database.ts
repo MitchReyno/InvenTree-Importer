@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
@@ -13,7 +14,10 @@ const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
 const ADMIN_CONNECT_TIMEOUT_MS = 10_000
 const UNDEFINED_DATABASE = '3D000'
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
-const MIGRATION_RUNNER = new URL('../../src/operations/migrate.ts', import.meta.url)
+// Read alongside the `migrate` import above, so the digest names the runner this process executes.
+const MIGRATION_RUNNER_BYTES = readFileSync(
+  new URL('../../src/operations/migrate.ts', import.meta.url),
+)
 let migratedTemplate: Promise<string> | undefined
 
 /** The owned loopback admin URL that PG and process tests allocate databases through. */
@@ -62,7 +66,7 @@ async function templateManifest(): Promise<TemplateManifest> {
       ledger.push({ name, sha256: createHash('sha256').update(bytes).digest('hex') })
     }
   }
-  digest.update(await readFile(MIGRATION_RUNNER))
+  digest.update(MIGRATION_RUNNER_BYTES)
   return { name: `${TEMPLATE_PREFIX}${digest.digest('hex').slice(0, 32)}`, ledger }
 }
 

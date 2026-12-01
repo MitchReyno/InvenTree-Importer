@@ -71,7 +71,9 @@ test('each clone has its own immutable media store identity', async (t) => {
   assert.notEqual(firstIds[0], secondIds[0])
   await assert.rejects(
     first.pool.query('UPDATE media_store_identity SET store_id = gen_random_uuid()'),
+    { code: '23000', message: 'immutable_authority' },
   )
+  assert.deepEqual(await storeId(first.pool), firstIds)
 })
 
 test('an unmigrated test database stays empty for historical-upgrade fixtures', async (t) => {
