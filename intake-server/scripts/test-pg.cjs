@@ -5,6 +5,7 @@ const { mkdtemp, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { randomBytes } = require('node:crypto')
+const { setTimeout: sleep } = require('node:timers/promises')
 const { jsonLines } = require('#/dev/docker-cli.ts')
 
 const TEST_PG = {
@@ -57,6 +58,39 @@ function containerSecret(run) {
   return secret
 }
 
+/** Bounds waiting for the server to accept TCP connections. */
+const READY_WAIT_MS = 60_000
+
+/**
+ * Checks TCP from inside the container, which only the final server passes; the socket-only
+ * server the image runs while initialising does not. A container created by an older version
+ * may have a health check that does not, and `--no-recreate` keeps it.
+ */
+async function awaitReady(run) {
+  const deadline = performance.now() + READY_WAIT_MS
+  for (;;) {
+    try {
+      run(
+        'exec',
+        TEST_PG.container,
+        'pg_isready',
+        '-h',
+        '127.0.0.1',
+        '-p',
+        '5432',
+        '-U',
+        'postgres',
+      )
+      return
+    } catch {
+      if (performance.now() > deadline) {
+        throw new Error('test_pg_not_ready')
+      }
+    }
+    await sleep(500)
+  }
+}
+
 function composeUp(env, docker, envFile) {
   return spawnSync(
     docker,
@@ -106,6 +140,7 @@ async function ensureTestPg(env, docker, run) {
   const url = new URL(`postgresql://${TEST_PG.host}:${TEST_PG.port}/postgres`)
   url.username = 'postgres'
   url.password = containerSecret(run)
+  await awaitReady(run)
   return url.toString()
 }
 

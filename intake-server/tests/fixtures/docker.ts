@@ -42,6 +42,8 @@ if (scenario.failOnce?.includes(command) && !existsSync(failedBefore)) {
   } else {
     process.exitCode = 1
   }
+} else if (command === 'exec' && args.includes('pg_isready')) {
+  // The test server's readiness probe: ready unless the scenario fails it.
 } else if (command === 'compose ls') {
   process.stdout.write('NAME STATUS\n')
 } else if (command.startsWith('compose ')) {

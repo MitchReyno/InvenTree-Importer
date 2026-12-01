@@ -361,6 +361,12 @@ for (const [action, command] of [
         'intake-test-pg',
       ])
       assert(up[up.indexOf('-f') + 1].endsWith('tooling/intake-test-pg/compose.yaml'))
+      const calls = h.recorded()
+      const upAt = calls.findIndex((call) => call[0] === 'compose' && call.includes('up'))
+      const probeAt = calls.findIndex(
+        (call) => call[0] === 'exec' && call.includes('pg_isready') && call.includes('127.0.0.1'),
+      )
+      assert(probeAt > upAt, 'TCP readiness is checked after the server starts')
       assert(
         !existsSync(resolve(h.directory, 'inventree-db.json')),
         'shared server state untouched',
