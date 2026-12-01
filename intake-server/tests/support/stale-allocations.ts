@@ -1,4 +1,5 @@
 import { escapeIdentifier, type Pool } from 'pg'
+import { TEMPLATE_LOCK } from './database.ts'
 
 const SWEEP_LOCK = "hashtextextended('bench-intake-test-sweep',0)"
 
@@ -9,19 +10,22 @@ export type SweepPolicy = {
   /** Templates for other migration digests, eligible once older than `templateDays`. */
   templatePattern: string
   templateDays: number
+  /** Staging databases of template builds; any one visible under the template lock is abandoned. */
+  stagingPattern: string
 }
 
 /**
  * Only `intake_test_*` databases are swept. `intake_restore_*` is also the name a real restore
  * uses, and `intake_dev*` belongs to the dev stack. Databases carry no owner lease, so the age
- * limit stands in for one: 72 hours outlasts any tier and any manual browser fixture session,
- * which may hold a database without an open connection between web-child restarts.
+ * limit stands in for one: 72 hours is assumed to outlast any tier and any manual browser fixture
+ * session, which may hold a database without an open connection between web-child restarts.
  */
 export const STALE_ALLOCATION_POLICY: SweepPolicy = {
   testDatabasePattern: '^intake_test_[0-9a-f]{32}$',
   testDatabaseHours: 72,
   templatePattern: '^intake_template_[0-9a-f]{32}$',
   templateDays: 7,
+  stagingPattern: '^intake_template_[0-9a-f]{32}_building$',
 }
 
 export type SweepResult = {
@@ -30,30 +34,25 @@ export type SweepResult = {
   failures: string[]
 }
 
-/** Age comes from the database's `PG_VERSION` file, written when the database was created. */
-async function staleDatabases(admin: Pool, policy: SweepPolicy, currentTemplate: string) {
-  const result = await admin.query<{ datname: string; datistemplate: boolean }>(
+type Candidate = { datname: string; datistemplate: boolean }
+
+/** Unconnected databases matching `pattern` created more than `minimumAge` ago. */
+async function unconnectedDatabases(admin: Pool, pattern: string, minimumAge: string) {
+  // Age comes from the `PG_VERSION` file written when the database was created.
+  const result = await admin.query<Candidate>(
     `
       SELECT d.datname, d.datistemplate
       FROM pg_database d
       CROSS JOIN LATERAL (
         SELECT now() - (pg_stat_file('base/' || d.oid || '/PG_VERSION', true)).modification AS age
       ) created
-      WHERE created.age IS NOT NULL
-        AND (
-          (d.datname ~ $1 AND created.age > make_interval(hours => $2))
-          OR (d.datname ~ $3 AND d.datname <> $4 AND created.age > make_interval(days => $5))
-        )
+      WHERE d.datname ~ $1
+        AND created.age IS NOT NULL
+        AND created.age > $2::interval
         AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datid = d.oid)
       ORDER BY d.datname
     `,
-    [
-      policy.testDatabasePattern,
-      policy.testDatabaseHours,
-      policy.templatePattern,
-      currentTemplate,
-      policy.templateDays,
-    ],
+    [pattern, minimumAge],
   )
   return result.rows
 }
@@ -63,19 +62,40 @@ function dropFailure(name: string, error: unknown): string {
   return `${name}: ${code}`
 }
 
-async function dropDatabase(admin: Pool, name: string, isTemplate: boolean) {
-  const identifier = escapeIdentifier(name)
-  if (isTemplate) {
+async function dropDatabase(admin: Pool, candidate: Candidate) {
+  const identifier = escapeIdentifier(candidate.datname)
+  if (candidate.datistemplate) {
     await admin.query(`ALTER DATABASE ${identifier} WITH IS_TEMPLATE false`)
   }
   await admin.query(`DROP DATABASE ${identifier}`)
 }
 
+async function dropAll(admin: Pool, candidates: Candidate[], sweep: SweepResult) {
+  for (const candidate of candidates) {
+    try {
+      await dropDatabase(admin, candidate)
+      sweep.dropped.push(candidate.datname)
+    } catch (error) {
+      sweep.failures.push(dropFailure(candidate.datname, error))
+    }
+  }
+}
+
+async function withAdvisoryLock(admin: Pool, lock: string, work: () => Promise<void>) {
+  await admin.query(`SELECT pg_advisory_lock(${lock})`)
+  try {
+    await work()
+  } finally {
+    await admin.query(`SELECT pg_advisory_unlock(${lock})`)
+  }
+}
+
 /**
- * Drops test databases and templates that interrupted runs left on the shared server. Sweeps from
- * concurrent tiers take turns. A drop that fails, for example because something connected
- * meanwhile, is recorded and left for a later run. `admin` must hold at most one connection, so
- * the sweep lock and the drops share a session.
+ * Drops test databases, templates and template staging databases that interrupted runs left on the
+ * shared server. Concurrent sweeps take turns, and templates are dropped under the lock that
+ * builds and repairs them. A drop that fails, for example because something connected meanwhile,
+ * is recorded and left for a later run. `admin` must hold at most one connection, so each lock and
+ * the drops it covers share a session.
  */
 export async function sweepStaleAllocations(
   admin: Pool,
@@ -83,18 +103,25 @@ export async function sweepStaleAllocations(
   policy: SweepPolicy = STALE_ALLOCATION_POLICY,
 ): Promise<SweepResult> {
   const sweep: SweepResult = { dropped: [], failures: [] }
-  await admin.query(`SELECT pg_advisory_lock(${SWEEP_LOCK})`)
-  try {
-    for (const database of await staleDatabases(admin, policy, currentTemplate)) {
-      try {
-        await dropDatabase(admin, database.datname, database.datistemplate)
-        sweep.dropped.push(database.datname)
-      } catch (error) {
-        sweep.failures.push(dropFailure(database.datname, error))
-      }
-    }
-  } finally {
-    await admin.query(`SELECT pg_advisory_unlock(${SWEEP_LOCK})`)
-  }
+
+  await withAdvisoryLock(admin, SWEEP_LOCK, async () => {
+    const testDatabases = await unconnectedDatabases(
+      admin,
+      policy.testDatabasePattern,
+      `${policy.testDatabaseHours} hours`,
+    )
+    await dropAll(admin, testDatabases, sweep)
+  })
+
+  await withAdvisoryLock(admin, TEMPLATE_LOCK, async () => {
+    const templates = await unconnectedDatabases(
+      admin,
+      policy.templatePattern,
+      `${policy.templateDays} days`,
+    )
+    const otherTemplates = templates.filter((template) => template.datname !== currentTemplate)
+    const staging = await unconnectedDatabases(admin, policy.stagingPattern, '0 seconds')
+    await dropAll(admin, [...otherTemplates, ...staging], sweep)
+  })
   return sweep
 }

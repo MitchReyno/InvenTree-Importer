@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
 import { test, type TestContext } from 'node:test'
 import type { Pool } from 'pg'
@@ -82,18 +83,15 @@ test('an unmigrated test database stays empty for historical-upgrade fixtures', 
 test('the production sweep only matches disposable test databases and other templates', () => {
   const testDatabase = new RegExp(STALE_ALLOCATION_POLICY.testDatabasePattern)
   const template = new RegExp(STALE_ALLOCATION_POLICY.templatePattern)
+  const staging = new RegExp(STALE_ALLOCATION_POLICY.stagingPattern)
   const hex = '0123456789abcdef0123456789abcdef'
 
   assert.equal(testDatabase.test(`intake_test_${hex}`), true)
   assert.equal(template.test(`intake_template_${hex}`), true)
-  for (const kept of [
-    `intake_restore_${hex}`,
-    `intake_dev_${hex}`,
-    'intake_dev',
-    'inventree',
-    `intake_template_${hex}_building`,
-  ]) {
-    assert.equal(testDatabase.test(kept) || template.test(kept), false, kept)
+  assert.equal(staging.test(`intake_template_${hex}_building`), true)
+  for (const kept of [`intake_restore_${hex}`, `intake_dev_${hex}`, 'intake_dev', 'inventree']) {
+    const swept = testDatabase.test(kept) || template.test(kept) || staging.test(kept)
+    assert.equal(swept, false, kept)
   }
   assert.ok(STALE_ALLOCATION_POLICY.testDatabaseHours >= 72)
 })
@@ -112,20 +110,62 @@ test('a socket or endpoint-overriding admin URL is refused before any connection
   }
 })
 
+/** Runs every cleanup in reverse order and reports all failures, so one cannot strand the rest. */
+function cleanupStack() {
+  const steps: (() => Promise<void> | void)[] = []
+  return {
+    push(step: () => Promise<void> | void) {
+      steps.push(step)
+    },
+    async run() {
+      const failures: unknown[] = []
+      for (const step of steps.reverse()) {
+        try {
+          await step()
+        } catch (error) {
+          failures.push(error)
+        }
+      }
+      if (failures.length) {
+        throw new AggregateError(failures, 'test_cleanup_failed')
+      }
+    },
+  }
+}
+
+/** Exactly these names at zero age, so no other allocation is ever a candidate. */
+function scopedPolicy(names: { testDatabases?: string[]; staging?: string[] }) {
+  const exactly = (list: string[] = []) => (list.length ? `^(${list.join('|')})$` : '^$')
+  return {
+    testDatabasePattern: exactly(names.testDatabases),
+    testDatabaseHours: 0,
+    templatePattern: '^$',
+    templateDays: 0,
+    stagingPattern: exactly(names.staging),
+  }
+}
+
 test('the stale sweep drops old unconnected databases and keeps connected ones', async () => {
-  const admin = adminPool(testAdminUrl())
-  // Pools connect lazily, so `abandoned` has no connection unless it is queried.
-  const abandoned = await isolatedDatabase({ migrate: false })
-  const running = await isolatedDatabase({ migrate: false })
-  const held = await running.pool.connect()
+  const cleanup = cleanupStack()
   try {
-    // Scoped to this test's databases at zero age, so no other allocation is ever a candidate.
-    const sweep = await sweepStaleAllocations(admin, await migratedTemplateName(), {
-      testDatabasePattern: `^(${abandoned.name}|${running.name})$`,
-      testDatabaseHours: 0,
-      templatePattern: '^$',
-      templateDays: 0,
+    const admin = adminPool(testAdminUrl())
+    cleanup.push(() => admin.end())
+    // Pools connect lazily, so `abandoned` has no connection unless it is queried.
+    const abandoned = await isolatedDatabase({ migrate: false })
+    cleanup.push(async () => {
+      await abandoned.pool.end()
+      await admin.query(`DROP DATABASE IF EXISTS ${abandoned.name}`)
     })
+    const running = await isolatedDatabase({ migrate: false })
+    cleanup.push(() => running.dispose())
+    const held = await running.pool.connect()
+    cleanup.push(() => held.release())
+
+    const sweep = await sweepStaleAllocations(
+      admin,
+      await migratedTemplateName(),
+      scopedPolicy({ testDatabases: [abandoned.name, running.name] }),
+    )
 
     assert.deepEqual(sweep, { dropped: [abandoned.name], failures: [] })
     const remaining = await admin.query<{ datname: string }>(
@@ -137,10 +177,33 @@ test('the stale sweep drops old unconnected databases and keeps connected ones',
       [running.name],
     )
   } finally {
-    held.release()
-    await running.dispose()
-    await abandoned.pool.end()
-    await admin.query(`DROP DATABASE IF EXISTS ${abandoned.name}`)
-    await admin.end()
+    await cleanup.run()
+  }
+})
+
+test('the stale sweep drops an abandoned template staging database at any age', async () => {
+  const cleanup = cleanupStack()
+  try {
+    const admin = adminPool(testAdminUrl())
+    cleanup.push(() => admin.end())
+    const staging = `intake_template_${randomUUID().replaceAll('-', '')}_building`
+    await admin.query(`CREATE DATABASE ${staging} IS_TEMPLATE true`)
+    cleanup.push(async () => {
+      const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [staging])
+      if (exists.rowCount) {
+        await admin.query(`ALTER DATABASE ${staging} WITH IS_TEMPLATE false`)
+        await admin.query(`DROP DATABASE ${staging}`)
+      }
+    })
+
+    const sweep = await sweepStaleAllocations(
+      admin,
+      await migratedTemplateName(),
+      scopedPolicy({ staging: [staging] }),
+    )
+
+    assert.deepEqual(sweep, { dropped: [staging], failures: [] })
+  } finally {
+    await cleanup.run()
   }
 })

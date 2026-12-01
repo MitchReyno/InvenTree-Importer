@@ -5,7 +5,8 @@ import { database, transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
 
 export const TEMPLATE_PREFIX = 'intake_template_'
-const TEMPLATE_BUILD_LOCK = "hashtextextended('bench-intake-test-template',0)"
+/** Held to build, repair or drop a template, so those steps never interleave across processes. */
+export const TEMPLATE_LOCK = "hashtextextended('bench-intake-test-template',0)"
 /** Bounds waits on the build lock and on database DDL behind another session. */
 const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
 /** Bounds connecting to a loopback server that accepts TCP but never completes startup. */
@@ -42,24 +43,57 @@ export function adminPool(adminUrl: URL): Pool {
   })
 }
 
-/** Names the template after the migrations and their runner, so any schema change builds a new one. */
-export async function migratedTemplateName(): Promise<string> {
-  const digest = createHash('sha256')
-  const names = (await readdir(MIGRATIONS)).filter((name) => name.endsWith('.sql')).sort()
-  for (const name of names) {
-    digest.update(name)
-    digest.update(await readFile(new URL(name, MIGRATIONS)))
-  }
-  digest.update(await readFile(MIGRATION_RUNNER))
-  return `${TEMPLATE_PREFIX}${digest.digest('hex').slice(0, 32)}`
+type TemplateManifest = {
+  name: string
+  /** Each migration `migrate()` applies, with the SHA-256 it records in `schema_migration`. */
+  ledger: { name: string; sha256: string }[]
 }
 
-async function migrateStagingDatabase(adminUrl: URL, name: string) {
+/** Names the template after the migrations and their runner, so any schema change builds a new one. */
+async function templateManifest(): Promise<TemplateManifest> {
+  const digest = createHash('sha256')
+  const ledger: TemplateManifest['ledger'] = []
+  const names = (await readdir(MIGRATIONS)).filter((name) => name.endsWith('.sql')).sort()
+  for (const name of names) {
+    const bytes = await readFile(new URL(name, MIGRATIONS))
+    digest.update(name)
+    digest.update(bytes)
+    if (/^\d{4}_[a-z_]+\.sql$/.test(name)) {
+      ledger.push({ name, sha256: createHash('sha256').update(bytes).digest('hex') })
+    }
+  }
+  digest.update(await readFile(MIGRATION_RUNNER))
+  return { name: `${TEMPLATE_PREFIX}${digest.digest('hex').slice(0, 32)}`, ledger }
+}
+
+export async function migratedTemplateName(): Promise<string> {
+  return (await templateManifest()).name
+}
+
+/**
+ * `migrate()` reads the files again, so a checkout that changes while the build waits for the lock
+ * would publish a different schema under this digest. The applied ledger must match the hashed one.
+ */
+async function assertLedgerMatches(pool: Pool, expected: TemplateManifest['ledger']) {
+  const applied = await pool.query<{ name: string; sha256: string }>(
+    'SELECT name, sha256 FROM schema_migration',
+  )
+  // Sorted in JS, like the manifest, so the database collation cannot reorder names.
+  const appliedLedger = applied.rows
+    .map((row) => ({ name: row.name, sha256: row.sha256 }))
+    .sort((left, right) => (left.name < right.name ? -1 : 1))
+  if (JSON.stringify(appliedLedger) !== JSON.stringify(expected)) {
+    throw new Error('template_migrations_changed_during_build')
+  }
+}
+
+async function migrateStagingDatabase(adminUrl: URL, name: string, manifest: TemplateManifest) {
   const stagingUrl = new URL(adminUrl)
   stagingUrl.pathname = `/${name}`
   const staging = database(stagingUrl.toString(), 1)
   try {
     await migrate(staging.pool)
+    await assertLedgerMatches(staging.pool, manifest.ledger)
   } finally {
     await staging.close()
   }
@@ -98,12 +132,17 @@ async function publishTemplate(client: PoolClient, staging: string, name: string
   }
 }
 
-async function buildTemplateDatabase(client: PoolClient, adminUrl: URL, name: string) {
+async function buildTemplateDatabase(
+  client: PoolClient,
+  adminUrl: URL,
+  manifest: TemplateManifest,
+) {
+  const name = manifest.name
   const staging = `${name}_building`
   await dropStagingDatabase(client, staging)
   await client.query(`CREATE DATABASE ${escapeIdentifier(staging)}`)
   try {
-    await migrateStagingDatabase(adminUrl, staging)
+    await migrateStagingDatabase(adminUrl, staging, manifest)
     await publishTemplate(client, staging, name)
   } catch (error) {
     try {
@@ -115,22 +154,24 @@ async function buildTemplateDatabase(client: PoolClient, adminUrl: URL, name: st
   }
 }
 
-async function buildMigratedTemplate(adminUrl: URL, name: string) {
+async function buildMigratedTemplate(adminUrl: URL, manifest: TemplateManifest) {
   const admin = adminPool(adminUrl)
   try {
     const client = await admin.connect()
     try {
       // Test files run in parallel processes; the first to take the lock builds the template.
       // Ending the session releases the lock, even if a build step fails.
-      await client.query(`SELECT pg_advisory_lock(${TEMPLATE_BUILD_LOCK})`)
+      await client.query(`SELECT pg_advisory_lock(${TEMPLATE_LOCK})`)
       const existing = await client.query<{ datistemplate: boolean; datallowconn: boolean }>(
         'SELECT datistemplate, datallowconn FROM pg_database WHERE datname=$1',
-        [name],
+        [manifest.name],
       )
       if (!existing.rowCount) {
-        await buildTemplateDatabase(client, adminUrl, name)
+        await buildTemplateDatabase(client, adminUrl, manifest)
       } else if (!existing.rows[0].datistemplate || existing.rows[0].datallowconn) {
-        await client.query(`ALTER DATABASE ${escapeIdentifier(name)} WITH ${TEMPLATE_FLAGS}`)
+        await client.query(
+          `ALTER DATABASE ${escapeIdentifier(manifest.name)} WITH ${TEMPLATE_FLAGS}`,
+        )
       }
     } finally {
       client.release(true)
@@ -141,9 +182,9 @@ async function buildMigratedTemplate(adminUrl: URL, name: string) {
 }
 
 async function ensureMigratedTemplate(adminUrl: URL): Promise<string> {
-  migratedTemplate ??= migratedTemplateName().then(async (name) => {
-    await buildMigratedTemplate(adminUrl, name)
-    return name
+  migratedTemplate ??= templateManifest().then(async (manifest) => {
+    await buildMigratedTemplate(adminUrl, manifest)
+    return manifest.name
   })
   try {
     return await migratedTemplate
