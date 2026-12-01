@@ -3,6 +3,7 @@ import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { drainMedia } from '#/media/drain.ts'
 import { localSlots } from '#/media/local-launcher.ts'
+import { stopEventLine } from '#/media/stop-report.ts'
 import { readDevState } from './state.ts'
 
 async function main() {
@@ -16,6 +17,8 @@ async function main() {
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.once(signal, () => stop.abort())
   }
+  // Closing the pool must not replace the exception that stopped decoding.
+  let stopped: unknown
   try {
     const store = await BlobStore.initialize(state.blobRoot, await readMediaStoreIdentity(db.pool))
     process.stdout.write('DEV_MEDIA_READY\n')
@@ -25,12 +28,23 @@ async function main() {
       targetContextId: state.identity.context,
     }
     await drainMedia(db.pool, store, binding, image, await localSlots(), stop.signal)
-  } finally {
+  } catch (error) {
+    stopped = error
+  }
+  try {
     await db.close()
+  } catch (error) {
+    if (stopped === undefined) {
+      stopped = error
+    }
+  }
+  if (stopped !== undefined) {
+    throw stopped
   }
 }
 
-main().catch(() => {
+main().catch((error: unknown) => {
+  process.stderr.write(`${stopEventLine('development_decoder_stopped', error)}\n`)
   process.stderr.write('Development decoder stopped; inspect retained commands.\n')
   process.exitCode = 1
 })
