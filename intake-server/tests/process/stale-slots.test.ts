@@ -150,6 +150,14 @@ async function failureCodes(fixture: Fixture, attemptId: string) {
   return rows.rows.map((row) => row.code)
 }
 
+async function capabilityHeld(fixture: Fixture, attemptId: string) {
+  const rows = await fixture.db.pool.query(
+    'SELECT 1 FROM agent_session WHERE attempt_id=$1 AND capability_sha256 IS NOT NULL',
+    [attemptId],
+  )
+  return rows.rowCount === 1
+}
+
 /** A fixture with one running `/3` Claude subscription turn dispatched to a paired fake guest. */
 async function runningVmTurn(t: TestContext) {
   // Short: the pairing directory sits in it.
@@ -320,6 +328,7 @@ test(
     // agent_reap_pending instead of settling.
     assert.deepEqual(codes, ['agent_cancelled'], JSON.stringify(codes))
     assert.equal((await session(fixture)).session_state, 'cancelled')
+    assert.equal(await capabilityHeld(fixture, attemptId), false)
     assert.equal(first.worker.exitCode, null)
     first.worker.kill('SIGTERM')
     assert.equal((await first.exited)[0], 0, first.output())
@@ -351,9 +360,72 @@ test(
     assert.equal((await session(fixture)).session_state, 'cancelled')
     const codes = await failureCodes(fixture, attemptId)
     assert.deepEqual(codes, ['agent_reap_pending'], JSON.stringify(codes))
+    assert.equal(await capabilityHeld(fixture, attemptId), false)
     assert.match(first.output(), /"event":"held_capacity_released"/)
     assert.equal(first.worker.exitCode, null)
     first.worker.kill('SIGTERM')
+    assert.equal((await first.exited)[0], 0, first.output())
+  },
+)
+
+test(
+  'a running worker keeps a slot when the guest has no removal receipt',
+  { timeout: 180_000 },
+  async (t) => {
+    const { root, fixture, port, first, command, attemptId } = await runningVmTurn(t)
+    await cancelAttempt(fixture, attemptId)
+    await until(
+      async () => failureCodes(fixture, attemptId),
+      (codes) => codes.includes('agent_reap_pending'),
+      'reap left pending',
+    )
+    const state = (await session(fixture)).session_state
+    const asked = await guestPeer(t, root, port)
+    assertSameCommand(await asked.frames.read(), command)
+    // The receipt never arrives. The probe's own budget has to end with the slot still held.
+    await until(
+      async () => asked.socket.destroyed,
+      (destroyed) => destroyed,
+      'probe ended without a receipt',
+    )
+    assert.equal((await heldSlot(fixture)).length, 1)
+    assert.equal((await session(fixture)).session_state, state)
+    assert.equal(await capabilityHeld(fixture, attemptId), true)
+    assert.deepEqual(await failureCodes(fixture, attemptId), ['agent_reap_pending'])
+    assert.equal(first.worker.exitCode, null)
+    first.worker.kill('SIGTERM')
+    assert.equal((await first.exited)[0], 0, first.output())
+  },
+)
+
+test(
+  'a running worker does not ask a turn it is still driving for a removal receipt',
+  { timeout: 120_000 },
+  async (t) => {
+    const { root, fixture, port, first, command, attemptId } = await runningVmTurn(t)
+    const watcher = await guestPeer(t, root, port)
+    let frame: Record<string, unknown> | undefined
+    void watcher.frames.read().then(
+      (value) => {
+        frame = value
+      },
+      () => undefined,
+    )
+    // Longer than the recheck interval, so a check that ignored the driving turn would ask.
+    await delay(20_000)
+    assert.equal(frame, undefined)
+    const held = await heldSlot(fixture)
+    assert.equal(held.length, 1)
+    assert.equal(held[0].attempt_id, attemptId)
+    assert.equal((await session(fixture)).session_state, 'running')
+    assert.equal(await capabilityHeld(fixture, attemptId), true)
+    assert.equal(first.worker.exitCode, null)
+    // The idle relay is not the shutdown probe's peer. Close it, then answer the probe the stop asks for.
+    watcher.socket.destroy()
+    first.worker.kill('SIGTERM')
+    const prober = await guestPeer(t, root, port)
+    assertSameCommand(await prober.frames.read(), command)
+    await prober.frames.send({ terminalOutcome: 'worker_removed' })
     assert.equal((await first.exited)[0], 0, first.output())
   },
 )

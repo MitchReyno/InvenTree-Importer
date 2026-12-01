@@ -31,6 +31,7 @@ import {
 import { evidenceImageMode } from '#/agents/tools/handlers.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { isolatedImageOperations } from '#/agents/tools/image-tools.ts'
+import { drivingTurns } from './driving-turns.ts'
 import {
   interruptRunningSessions,
   runSessionTurn,
@@ -74,40 +75,6 @@ function commandAttemptId(payload: unknown) {
 async function stoppingCheck(signal: AbortSignal) {
   if (signal.aborted) {
     throw new Error('agent_worker_stopping')
-  }
-}
-
-/** The turns this worker is running, so shutdown can wait for them and a recheck can leave them alone. */
-function turnTracker() {
-  const turns = new Set<Promise<unknown>>()
-  const driving = new Set<string>()
-  return {
-    track<T>(attemptId: string, turn: Promise<T>) {
-      driving.add(attemptId)
-      turns.add(turn)
-
-      const forget = () => {
-        turns.delete(turn)
-        driving.delete(attemptId)
-      }
-
-      turn.then(forget, forget)
-      return turn
-    },
-
-    /** Attempt ids whose turns have not settled. A recheck must not probe these slots. */
-    drivingAttemptIds() {
-      return driving
-    },
-
-    /** Waits for every running turn to settle, for at most `boundMs`. */
-    async settle(boundMs: number) {
-      const bound = new AbortController()
-      const settledTurns = Promise.allSettled([...turns])
-      const expiry = delay(boundMs, undefined, { signal: bound.signal }).catch(() => undefined)
-      await Promise.race([settledTurns, expiry])
-      bound.abort()
-    },
   }
 }
 
@@ -174,7 +141,7 @@ async function main() {
   let launched = false
   const shutdown = new AbortController()
   const examineSkipped = new Map<string, string>()
-  const turns = turnTracker()
+  const turns = drivingTurns()
   let ownerLost = false
   // Declared here so shutdown can wait for it: a `let` inside `try` is not visible to `finally`.
   let settledRecheck: Promise<void> | undefined
@@ -360,9 +327,13 @@ async function main() {
         return
       }
       const supervisor = owner
-      // Snapshot the attempts still in flight. One that ends during this check is left for the next.
-      const driving = new Set(turns.drivingAttemptIds())
-      settledRecheck = recheckSettledCapacity(supervisor, config, capacityChecks, driving)
+      // The live set, not a copy: a turn that starts while this check runs is still skipped.
+      settledRecheck = recheckSettledCapacity(
+        supervisor,
+        config,
+        capacityChecks,
+        turns.drivingAttemptIds(),
+      )
         .then(() => undefined)
         .catch(() => {
           if (!shutdown.signal.aborted) {

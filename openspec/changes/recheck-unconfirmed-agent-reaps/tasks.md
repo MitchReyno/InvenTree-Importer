@@ -16,7 +16,7 @@ Two tasks: the removal probe retries for its budget, and the running worker rech
 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-A | A late removal receipt releases the slot without restarting the worker | Tasks 1 and 2 | The retry and the later check are one recovery path | None. Builds on the existing held-capacity check | Base `interactive-app`, branch `feat/recheck-unconfirmed-agent-reaps`, subject `feat(recheck-unconfirmed-agent-reaps): release a confirmed agent slot without restarting`. Published as https://github.com/MitchReyno/InvenTree-Importer/pull/308 | Process tests in `stale-slots.test.ts`, typecheck, and the existing startup cases in that file |
+| PR-A | A late removal receipt releases the slot without restarting the worker | Tasks 1 and 2 | The retry and the later check are one recovery path | None. Builds on the existing held-capacity check | Base `interactive-app`, branch `feat/recheck-unconfirmed-agent-reaps`, subject `feat(recheck-unconfirmed-agent-reaps): release a confirmed agent slot without restarting`. Published as <https://github.com/MitchReyno/InvenTree-Importer/pull/308> | Process tests in `stale-slots.test.ts`, typecheck, and the existing startup cases in that file |
 
 ## 1. Ask again within the removal budget
 
@@ -74,4 +74,4 @@ Two tasks: the removal probe retries for its budget, and the running worker rech
 
 ## Delivery evidence and lifecycle follow-up
 
-PR-A is https://github.com/MitchReyno/InvenTree-Importer/pull/308. Not reviewed, not merged. No BI index row. Archive only after merge, when asked.
+PR-A is <https://github.com/MitchReyno/InvenTree-Importer/pull/308>. A second local review found nothing further. Not merged. No BI index row. Archive only after merge, when asked.

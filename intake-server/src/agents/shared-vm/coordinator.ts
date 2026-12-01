@@ -125,6 +125,12 @@ const OFFER_LINE_MS = 5_000
 const STARTED_TEARDOWN_MS = 30_000
 /** How long a journal probe may take, its guest's start on demand included, as a turn's wait. */
 const JOURNAL_PROBE_MS = 45_000
+/**
+ * How long a removal probe waits after an ask that did not confirm before it asks the next relay.
+ * A receipt already written is still seen on that next ask. An error that returns at once must
+ * not start a guest on every iteration of the budget.
+ */
+const REAP_PROBE_RETRY_PAUSE_MS = 1_000
 /** The first byte of a TLS handshake record: a guest, status or catalogue connection. */
 const TLS_HANDSHAKE = 0x16
 
@@ -1226,6 +1232,7 @@ async function probeTerminal(
       if (!requireReap) {
         return undefined
       }
+      await delay(REAP_PROBE_RETRY_PAUSE_MS, undefined, { signal: deadline })
     }
   } catch {
     // Waiting for the next relay ended with the deadline. No outcome was confirmed.
