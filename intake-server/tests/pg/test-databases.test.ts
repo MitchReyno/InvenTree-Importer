@@ -327,9 +327,11 @@ test('a sweep that skips a busy template lock still drops test databases and lea
     const testDatabase = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}`
     const template = `intake_sweep_fixture_${randomUUID().replaceAll('-', '')}`
     await admin.query(`CREATE DATABASE ${testDatabase}`)
-    await admin.query(`CREATE DATABASE ${template} IS_TEMPLATE true ALLOW_CONNECTIONS false`)
     cleanup.push(async () => {
       await admin.query(`DROP DATABASE IF EXISTS ${testDatabase}`)
+    })
+    await admin.query(`CREATE DATABASE ${template} IS_TEMPLATE true ALLOW_CONNECTIONS false`)
+    cleanup.push(async () => {
       const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [template])
       if (exists.rowCount) {
         await admin.query(`ALTER DATABASE ${template} WITH IS_TEMPLATE false`)

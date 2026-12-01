@@ -60,15 +60,16 @@ async function tryLock(session: PoolClient, lock: string): Promise<boolean> {
 /**
  * A checked-out session holding `lock`, or null once `waitMs` passes without it (one attempt when
  * `waitMs` is 0). Between attempts the session is closed: a waiter holding a connection could take
- * the last one the lock holder needs. The caller ends the session with `release(true)`, which also
- * releases the lock.
+ * the last one the lock holder needs. No attempt starts after the deadline; one already started
+ * can overrun it by at most its connect and statement timeouts. The caller ends the session with
+ * `release(true)`, which also releases the lock.
  */
 export async function lockedSession(
   admin: Pool,
   lock: string,
   waitMs = LOCK_WAIT_MS,
 ): Promise<PoolClient | null> {
-  const deadline = Date.now() + waitMs
+  const deadline = performance.now() + waitMs
   for (;;) {
     const session = await admin.connect()
     // A dropped session fails its next query; without a listener its socket error would crash.
@@ -77,7 +78,7 @@ export async function lockedSession(
       return session
     }
     session.release(true)
-    if (Date.now() + LOCK_RETRY_MS > deadline) {
+    if (performance.now() + LOCK_RETRY_MS > deadline) {
       return null
     }
     await sleep(LOCK_RETRY_MS)
