@@ -8,8 +8,10 @@ import { migrate } from '#/operations/migrate.ts'
 export const TEMPLATE_PREFIX = 'intake_template_'
 /** Held to build, repair or drop a template, so those steps never interleave across processes. */
 export const TEMPLATE_LOCK = "hashtextextended('bench-intake-test-template',0)"
-/** Bounds waits on the build lock and on database DDL behind another session. */
+/** Bounds each admin statement, such as database DDL waiting behind another session. */
 const ADMIN_STATEMENT_TIMEOUT_MS = 120_000
+/** Bounds waiting for a lock whose holder may run a whole build of individually bounded steps. */
+const LOCK_WAIT_MS = 600_000
 /** Bounds connecting to a server that never completes startup; a busy shared one took over 10 s. */
 const ADMIN_CONNECT_TIMEOUT_MS = 60_000
 const INVALID_DATABASE_CONNECTION_LIMIT = -2
@@ -39,6 +41,13 @@ export function testAdminUrl(): URL {
     throw new Error('test_database_must_be_local_admin')
   }
   return parsed
+}
+
+/** Takes `lock` on `session`, waiting up to `LOCK_WAIT_MS` rather than one statement's bound. */
+export async function waitForAdvisoryLock(session: PoolClient, lock: string) {
+  await session.query(`SELECT set_config('statement_timeout', '${LOCK_WAIT_MS}', false)`)
+  await session.query(`SELECT pg_advisory_lock(${lock})`)
+  await session.query('RESET statement_timeout')
 }
 
 export function adminPool(adminUrl: URL): Pool {
@@ -218,7 +227,7 @@ async function buildMigratedTemplate(adminUrl: URL, manifest: TemplateManifest) 
     try {
       // Test files run in parallel processes; the first to take the lock builds the template.
       // Ending the session releases the lock, even if a build step fails.
-      await client.query(`SELECT pg_advisory_lock(${TEMPLATE_LOCK})`)
+      await waitForAdvisoryLock(client, TEMPLATE_LOCK)
       const state = await templateState(client, manifest.name)
       if (state === 'invalid') {
         // An interrupted sweep leaves a database PostgreSQL will only drop.

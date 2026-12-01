@@ -173,7 +173,7 @@ test('the stale sweep drops old unconnected databases and keeps connected ones',
       scopedPolicy({ testDatabases: [abandoned.name, running.name] }),
     )
 
-    assert.deepEqual(sweep, { dropped: [abandoned.name], failures: [] })
+    assert.deepEqual(sweep, { dropped: [abandoned.name], failures: [], templatesSkipped: false })
     const remaining = await admin.query<{ datname: string }>(
       'SELECT datname FROM pg_database WHERE datname=ANY($1::text[])',
       [[abandoned.name, running.name]],
@@ -209,7 +209,7 @@ test('the stale sweep drops an abandoned template staging database at any age', 
       scopedPolicy({ staging: [staging] }),
     )
 
-    assert.deepEqual(sweep, { dropped: [staging], failures: [] })
+    assert.deepEqual(sweep, { dropped: [staging], failures: [], templatesSkipped: false })
   } finally {
     await cleanup.run()
   }
@@ -237,7 +237,7 @@ test('the stale sweep drops an invalid database at any age but keeps a young val
       testDatabaseHours: 1_000_000,
     })
 
-    assert.deepEqual(sweep, { dropped: [invalid], failures: [] })
+    assert.deepEqual(sweep, { dropped: [invalid], failures: [], templatesSkipped: false })
     const remaining = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [young])
     assert.equal(remaining.rowCount, 1)
   } finally {
@@ -296,12 +296,14 @@ test('the stale sweep drops old templates but never the current one', async () =
       })
     }
 
-    const sweep = await sweepStaleAllocations(admin, current, {
-      ...scopedPolicy({}),
-      templatePattern: `^(${current}|${old})$`,
-    })
+    const policy = { ...scopedPolicy({}), templatePattern: `^(${current}|${old})$` }
+    // Both are minutes old, so a one-day cutoff keeps them; the age check is what protects them.
+    const young = await sweepStaleAllocations(admin, current, { ...policy, templateDays: 1 })
+    assert.deepEqual(young, { dropped: [], failures: [], templatesSkipped: false })
 
-    assert.deepEqual(sweep, { dropped: [old], failures: [] })
+    const sweep = await sweepStaleAllocations(admin, current, policy)
+
+    assert.deepEqual(sweep, { dropped: [old], failures: [], templatesSkipped: false })
     const remaining = await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [current])
     assert.equal(remaining.rowCount, 1)
   } finally {

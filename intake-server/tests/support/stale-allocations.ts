@@ -1,5 +1,5 @@
 import { escapeIdentifier, type Pool, type PoolClient } from 'pg'
-import { TEMPLATE_LOCK } from './database.ts'
+import { TEMPLATE_LOCK, waitForAdvisoryLock } from './database.ts'
 
 const SWEEP_LOCK = "hashtextextended('bench-intake-test-sweep',0)"
 
@@ -32,7 +32,12 @@ export type SweepResult = {
   dropped: string[]
   /** `name: SQLSTATE` for each drop that failed. */
   failures: string[]
+  /** True when templates were left for a later run because a build held their lock. */
+  templatesSkipped: boolean
 }
+
+/** `skip` leaves templates for a later run rather than waiting behind a build. */
+export type BusyLock = 'wait' | 'skip'
 
 type Candidate = { datname: string; datistemplate: boolean }
 
@@ -84,22 +89,38 @@ async function dropAll(admin: PoolClient, candidates: Candidate[], sweep: SweepR
   }
 }
 
+async function takeAdvisoryLock(session: PoolClient, lock: string, busy: BusyLock) {
+  if (busy === 'wait') {
+    await waitForAdvisoryLock(session, lock)
+    return true
+  }
+  const attempt = await session.query<{ acquired: boolean }>(
+    `SELECT pg_try_advisory_lock(${lock}) AS acquired`,
+  )
+  return attempt.rows[0].acquired
+}
+
 /**
- * Holds `lock` on one checked-out session for the whole of `work`. `Pool.query` discards its
- * session after a failed statement, which would silently release the lock between drops.
+ * Holds `lock` on one checked-out session for the whole of `work`, and reports whether it ran.
+ * `Pool.query` discards its session after a failed statement, which would silently release the
+ * lock between drops.
  */
 export async function withAdvisoryLock(
   admin: Pool,
   lock: string,
   work: (session: PoolClient) => Promise<void>,
-) {
+  busy: BusyLock = 'wait',
+): Promise<boolean> {
   const session = await admin.connect()
   // A dropped session fails its next query; without a listener its socket error would crash.
   session.on('error', () => {})
   try {
-    await session.query(`SELECT pg_advisory_lock(${lock})`)
+    if (!(await takeAdvisoryLock(session, lock, busy))) {
+      return false
+    }
     await work(session)
     await session.query(`SELECT pg_advisory_unlock(${lock})`)
+    return true
   } finally {
     // Ending the session releases the lock if `work` or the unlock failed.
     session.release(true)
@@ -110,14 +131,16 @@ export async function withAdvisoryLock(
  * Drops test databases, templates and template staging databases that interrupted runs left on the
  * shared server. Concurrent sweeps take turns, and templates are dropped under the lock that
  * builds and repairs them. A drop that fails, for example because something connected meanwhile,
- * is recorded and left for a later run.
+ * is recorded and left for a later run. With `busyTemplateLock: 'skip'`, templates are left
+ * for a later run while a build holds their lock.
  */
 export async function sweepStaleAllocations(
   admin: Pool,
   currentTemplate: string,
   policy: SweepPolicy = STALE_ALLOCATION_POLICY,
+  options: { busyTemplateLock?: BusyLock } = {},
 ): Promise<SweepResult> {
-  const sweep: SweepResult = { dropped: [], failures: [] }
+  const sweep: SweepResult = { dropped: [], failures: [], templatesSkipped: false }
 
   await withAdvisoryLock(admin, SWEEP_LOCK, async (session) => {
     const testDatabases = await unconnectedDatabases(
@@ -128,16 +151,22 @@ export async function sweepStaleAllocations(
     await dropAll(session, testDatabases, sweep)
   })
 
-  await withAdvisoryLock(admin, TEMPLATE_LOCK, async (session) => {
-    const templates = await unconnectedDatabases(
-      session,
-      policy.templatePattern,
-      `${policy.templateDays} days`,
-    )
-    const otherTemplates = templates.filter((template) => template.datname !== currentTemplate)
-    // Any age: under this lock no build is in progress, and no age lookup is needed.
-    const staging = await unconnectedDatabases(session, policy.stagingPattern, null)
-    await dropAll(session, [...otherTemplates, ...staging], sweep)
-  })
+  const templatesSwept = await withAdvisoryLock(
+    admin,
+    TEMPLATE_LOCK,
+    async (session) => {
+      const templates = await unconnectedDatabases(
+        session,
+        policy.templatePattern,
+        `${policy.templateDays} days`,
+      )
+      const otherTemplates = templates.filter((template) => template.datname !== currentTemplate)
+      // Any age: under this lock no build is in progress, and no age lookup is needed.
+      const staging = await unconnectedDatabases(session, policy.stagingPattern, null)
+      await dropAll(session, [...otherTemplates, ...staging], sweep)
+    },
+    options.busyTemplateLock,
+  )
+  sweep.templatesSkipped = !templatesSwept
   return sweep
 }
