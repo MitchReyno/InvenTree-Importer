@@ -732,6 +732,10 @@ async function matchList(pool: Pool, path: string, query: URLSearchParams, fault
   const offset = Number(query.get('offset') ?? '0')
   // `list_count_ahead` reports one row more than any page will hold, as a concurrent insert can.
   const count = fault === 'list_count_ahead' ? results.length + 1 : results.length
+  // `list_duplicate_first` repeats the first row in place of the rest, at a count that matches.
+  if (fault === 'list_duplicate_first' && results.length > 1) {
+    return { count, next: null, previous: null, results: results.map(() => results[0]) }
+  }
   return {
     count,
     next: null,

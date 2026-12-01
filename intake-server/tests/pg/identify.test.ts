@@ -590,7 +590,7 @@ test('a stock quantity change before the answer asks anew, and the decision cove
   assert.equal(answered.status, 200, JSON.stringify(answered.value))
   // Pass 3 measures the stock against the quantity the answered question showed.
   const standing = await transaction(fixture.db.pool, (client) =>
-    validationStanding(client, lot.id, '3104'),
+    validationStanding(client, lot.id, { kind: 'existing', pk: '3104' }),
   )
   assert.ok('standing' in standing, 'refusal' in standing ? standing.refusal.code : '')
   assert.equal(standing.standing.covered.get('3104')?.stock.get('900'), '7')

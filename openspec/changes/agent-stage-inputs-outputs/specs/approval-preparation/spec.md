@@ -142,6 +142,22 @@ Each gaps fill SHALL carry the value it expects to be missing, and an existing P
 - **WHEN** someone adds an image to RES-0144 before the effect runs
 - **THEN** the executor re-reads the Part just before the upload, refuses the effect as a conflict and records it, and doesn't replace the image.
 
+### Requirement: Absence needs a complete list
+
+A read SHALL show a row or a field absent only when its list is proved complete: exactly one response, with a stable total, holding as many rows as that total, each row once, and, for a Part's attachments or parameters, each row that Part's. Any other list SHALL leave absence unknown, and nothing SHALL be written or planned from it. Match's searches, pass 3 and the executor's re-read before an expected-empty write SHALL use this one rule.
+
+#### Scenario: A repeated row hides the field
+
+- **GIVEN** a datasheet fill for RES-0144, which has a datasheet
+- **WHEN** the executor's re-read returns a count of 2 and the same unrelated attachment twice
+- **THEN** the datasheet's absence is unknown, and no request is sent.
+
+#### Scenario: More rows than one response holds
+
+- **GIVEN** a Match search whose key matches more rows than one response holds
+- **WHEN** the search runs
+- **THEN** it is unavailable, never a clear verdict.
+
 ## MODIFIED Requirements
 
 ### Requirement: Preparation cumulative contribution history

@@ -13,6 +13,8 @@ import type {
   MatchRowsByKind,
 } from '#/inventory/match-reads.ts'
 import type { MatchListKind, MatchListOperation } from '#/inventory/transport.ts'
+import { proveCompleteList } from '#/inventory/complete-list.ts'
+import { PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { batchInputVersion } from '#/processing/stage-policy.ts'
 import {
@@ -25,6 +27,10 @@ import {
   type ValidationStanding,
 } from '#/processing/match/validation.ts'
 import { issue, type ManualMaterial } from './model.ts'
+import { resolvedTarget } from './resolved-target.ts'
+import type { PartBinding } from '#/execution/effects/effects-plan.ts'
+import { decidedTarget } from '#/processing/match/outcome.ts'
+import { targetAgrees } from '@invimport/contracts'
 import { redactRuns } from './run-access.ts'
 import type { ConfirmedFillReader, StageFacts } from './stage-plan.ts'
 import { manualListReadIntents, manualListReadResults, manualMatchValidations } from './schema.ts'
@@ -68,6 +74,8 @@ export async function matchStandings(
   deps: MatchGateDeps,
   batchId: string,
   material: ManualMaterial,
+  /** The selected Parts with any earlier run's output (`knownPartBindings`). */
+  parts: readonly PartBinding[],
 ): Promise<{ standings: ValidationStanding[]; issues: ManualIssueDto[] }> {
   if (!(await matchPipelineActive(client, deps.processing, batchId))) {
     return { standings: [], issues: [] }
@@ -76,7 +84,11 @@ export async function matchStandings(
   const standings: ValidationStanding[] = []
   const issues: ManualIssueDto[] = []
   for (const effect of effects) {
-    const standing = await validationStanding(client, effect.lot_id, effect.part_id)
+    const standing = await validationStanding(
+      client,
+      effect.lot_id,
+      resolvedTarget(effect, parts),
+    )
     if ('refusal' in standing) {
       issues.push(issue(standing.refusal.code, standing.refusal.message, effect.lot_id))
     } else {
@@ -296,38 +308,28 @@ export interface LotValidation {
   stage: StageFacts | null
 }
 
-/** Rows a key parameter read takes per page, the transport's largest. */
+/** Rows a key parameter read takes, the transport's largest page. */
 const PARAMETER_PAGE = 100
-/** Pages of a Part's parameters read for its fills; more makes the fills unavailable. */
-const PARAMETER_PAGES = 10
 
 /**
- * The Part's parameter rows by template, read in full as journalled preparation reads, or
- * undefined when a read fails or the Part has more than the bound.
+ * The Part's parameter rows, read as a journalled preparation read and proved complete
+ * (`proveCompleteList`), or undefined when the read fails, the budget is spent or the list can't
+ * be proved complete.
  */
 async function parameterRows(reader: MatchReader, part: string, deadline: number) {
-  const rows: { pk: string; template: string; data: string }[] = []
-  for (let page = 0; page < PARAMETER_PAGES; page += 1) {
-    const left = deadline - Date.now()
-    if (left < 1) {
-      return undefined
-    }
-    const read = await reader.list(
-      { kind: 'list_part_parameters', part, limit: PARAMETER_PAGE, offset: rows.length },
-      Math.min(left, 5000),
-    )
-    if (read.kind !== 'found') {
-      return undefined
-    }
-    rows.push(...read.rows)
-    if (rows.length >= read.count) {
-      return rows
-    }
-    if (!read.rows.length) {
-      return undefined
-    }
+  const left = deadline - Date.now()
+  if (left < 1) {
+    return undefined
   }
-  return undefined
+  const read = await reader.list(
+    { kind: 'list_part_parameters', part, limit: PARAMETER_PAGE, offset: 0 },
+    Math.min(left, 5000),
+  )
+  if (read.kind !== 'found') {
+    return undefined
+  }
+  const proof = proveCompleteList([read], { model: PART_PARAMETER_MODEL, id: part })
+  return proof.kind === 'complete' ? proof.rows : undefined
 }
 
 /** What the plan does with a lot: a new Part for a clear verdict or New Part, else its decision. */
@@ -362,18 +364,21 @@ async function stageFactsOf(
   // The operator's chosen Part was read by PK, not searched: adding stock fills nothing, and
   // only a Part the read found with an image counts as having one.
   if (typeof search.chosenPart === 'object') {
+    // Only the image is read: an add-stock plan depends on nothing else.
     target = {
       pk: search.chosenPart.pk,
-      has_image: search.chosenPart.has_image,
-      missing_datasheet: false,
-      missing_parameters: [],
+      image: search.chosenPart.has_image ? 'present' : 'absent',
+      datasheet: 'unknown',
+      parameters: { state: 'unknown' },
     }
   }
   if (found && found.kind === 'part') {
     const templates = found.missing.flatMap((missing) =>
       missing.kind === 'parameter' ? [missing.template] : [],
     )
-    const fills = decision === 'fill_gaps' && templates.length > 0
+    // Match couldn't read the Part's category mappings: which parameters it lacks is unknown.
+    const parametersKnown = found.parameters_known
+    const fills = decision === 'fill_gaps' && parametersKnown && templates.length > 0
     let rows: { pk: string; template: string; data: string }[] = []
     if (fills) {
       const read = reader ? await parameterRows(reader, found.part.pk, deadline) : undefined
@@ -384,16 +389,26 @@ async function stageFactsOf(
     }
     target = {
       pk: found.part.pk,
-      has_image: found.part.has_image,
-      missing_datasheet: found.missing.some((missing) => missing.kind === 'datasheet'),
-      missing_parameters: templates.map((template) => ({
-        template,
-        row: rows.find((row) => row.template === template && row.data.trim() === '')?.pk ?? null,
-      })),
+      image: found.part.has_image ? 'present' : 'absent',
+      datasheet: found.missing.some((missing) => missing.kind === 'datasheet')
+        ? 'absent'
+        : 'present',
+      parameters: parametersKnown
+        ? {
+            state: 'known',
+            missing: templates.map((template) => ({
+              template,
+              row:
+                rows.find((row) => row.template === template && row.data.trim() === '')?.pk ??
+                null,
+            })),
+          }
+        : { state: 'unknown' },
     }
   }
   return {
     decision,
+    decided: decidedTarget(standing),
     target,
     outcome_revision: standing.pin.outcomeRevision.toString(),
     identity_revision: standing.pin.identityRevision.toString(),
@@ -603,6 +618,24 @@ export async function publishValidations(
     )
   }
   return redactRuns(client, config, issues)
+}
+
+/**
+ * Approval's check that each `/7` lot's stock still goes where its validation's outcome decided,
+ * by the rule preparation applies (`targetAgrees` on `resolvedTarget`), now that earlier runs'
+ * outputs are read again.
+ */
+export function requireTargetsAgree(
+  facts: ReadonlyMap<string, StageFacts>,
+  material: ManualMaterial,
+  parts: readonly PartBinding[],
+) {
+  for (const effect of material.effects) {
+    const decided = facts.get(effect.lot_id)?.decided
+    if (decided && !targetAgrees(decided, resolvedTarget(effect, parts))) {
+      fail('match_target_disagrees', 409)
+    }
+  }
 }
 
 /**

@@ -454,6 +454,60 @@ test(
 )
 
 test(
+  'a re-read repeating one row in place of the field’s own proves nothing absent: nothing is sent',
+  { timeout: 180000 },
+  async () => {
+    for (const kind of ['datasheet', 'parameter'] as const) {
+      const stage = await stageEffectsFixture()
+      try {
+        await existingPart(stage)
+        // The Part already has the field; a malformed page repeats an unrelated row over it.
+        await stage.fixture.fake.seedMatch({
+          attachments: [
+            { pk: 6602, model_type: 'part', model_id: 144, comment: 'Bench photo' },
+            { pk: 6603, model_type: 'part', model_id: 144, comment: 'Datasheet' },
+          ],
+          parameters: [
+            { pk: 5503, model_type: 'part', model_id: 144, template: 202, data: '1%' },
+            { pk: 5504, model_type: 'part', model_id: 144, template: 201, data: '4.7 kΩ' },
+          ],
+        })
+        const datasheet = await stage.seedVersion('application/pdf', pdf('RES-0144'))
+        const fill =
+          kind === 'datasheet'
+            ? {
+                kind: 'datasheet' as const,
+                partSubjectId: stage.capture.partId,
+                part: '144',
+                artifactKey: randomUUID(),
+                version: datasheet,
+                expected: { datasheet: null },
+              }
+            : {
+                kind: 'parameter' as const,
+                partSubjectId: stage.capture.partId,
+                part: '144',
+                template: '201',
+                value: '4.7 kΩ',
+                expected: { row: null },
+              }
+        const { runId } = await stage.reserve({
+          evidence: kind === 'datasheet' ? [datasheet] : [],
+          gapsFills: [fill],
+        })
+        await stage.fixture.fake.fault('list_duplicate_first')
+        await stage.apply(runId).catch((error: unknown) => error)
+        await stage.fixture.fake.fault('none')
+        const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
+        assert.deepEqual(writes, [], `${kind}: nothing is written`)
+      } finally {
+        await stage.dispose()
+      }
+    }
+  },
+)
+
+test(
   'an incomplete re-read of attachments or parameters proves nothing absent: no fill or stock is sent',
   { timeout: 180000 },
   async () => {

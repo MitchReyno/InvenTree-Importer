@@ -12,8 +12,10 @@ import {
 import { partAttachmentMultipart } from '#/execution/attachments/part-attachment-wire.ts'
 import type { inventoryTransport, MatchListOperation } from '#/inventory/transport.ts'
 import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
+import { proveCompleteList } from '#/inventory/complete-list.ts'
 import {
   decodeMatchListPage,
+  PART_ATTACHMENT_MODEL,
   PART_PARAMETER_MODEL,
   type MatchAttachment,
   type MatchParameter,
@@ -191,13 +193,13 @@ async function rereadPrecondition(
   if (!listed || !page) {
     return { state: 'unavailable' }
   }
+  // Only a list proved complete (`proveCompleteList`) shows a field empty or a row absent; one
+  // that can't be proved is refused, nothing sent.
+  if (page === 'unknown') {
+    return { state: 'unavailable' }
+  }
   if (page.finding && page.finding !== 'expected_row_empty') {
     return { state: 'conflict', reason: page.finding, intentId: listed.intentId }
-  }
-  // Offset pages can shift between requests, so only one response holding every row proves a
-  // field empty or a row absent. A longer list can't be proved and is refused, nothing sent.
-  if (page.size !== page.count) {
-    return { state: 'unavailable' }
   }
   if (page.finding === 'expected_row_empty') {
     return { state: 'empty' }
@@ -207,7 +209,10 @@ async function rereadPrecondition(
     : { state: 'empty' }
 }
 
-/** The first page of the Part's attachments or parameters, strictly decoded and scoped to it. */
+/**
+ * What the Part's attachments or parameters show about the field: strictly decoded (null when
+ * malformed), then `unknown` unless the one page is proved the complete list.
+ */
 function fillPage(
   effect: Exclude<StageEffect, { kind: 'part_image' }>,
   part: string,
@@ -216,18 +221,20 @@ function fillPage(
   const bounds = { part, limit: LIST_MAX_PAGE_SIZE, offset: 0 }
   if (effect.kind === 'datasheet_fill') {
     const page = decodeMatchListPage({ kind: 'list_part_attachments', ...bounds }, bytes)
-    return (
-      page && { count: page.count, size: page.rows.length, finding: datasheetConflict(page.rows) }
-    )
+    if (!page) {
+      return null
+    }
+    const proof = proveCompleteList([page], { model: PART_ATTACHMENT_MODEL, id: part })
+    return proof.kind === 'complete' ? { finding: datasheetConflict(proof.rows) } : 'unknown'
   }
   const page = decodeMatchListPage({ kind: 'list_part_parameters', ...bounds }, bytes)
-  return (
-    page && {
-      count: page.count,
-      size: page.rows.length,
-      finding: parameterConflict(effect.fill, page.rows),
-    }
-  )
+  if (!page) {
+    return null
+  }
+  const proof = proveCompleteList([page], { model: PART_PARAMETER_MODEL, id: part })
+  return proof.kind === 'complete'
+    ? { finding: parameterConflict(effect.fill, proof.rows) }
+    : 'unknown'
 }
 
 /** A datasheet is present by the rule Match and preparation use (`isDatasheetAttachment`). */

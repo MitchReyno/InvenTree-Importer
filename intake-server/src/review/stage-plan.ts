@@ -1,5 +1,10 @@
 import type { PoolClient } from 'pg'
-import type { CaptureSnapshotDto, ManualIssueDto, MediaSnapshotDto } from '@invimport/contracts'
+import type {
+  CaptureSnapshotDto,
+  DecidedTarget,
+  ManualIssueDto,
+  MediaSnapshotDto,
+} from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { verifyBytes } from '#/db/authority.ts'
 import type { AttachmentOperation, MediaPlanEvidence } from '#/execution/media-plan.ts'
@@ -25,14 +30,26 @@ import type { ManualConfig } from './authority.ts'
  * verdict or a New Part decision), or stock for an existing Part, with what pass 3 read of that
  * Part. Recorded with the lot's validation, so approval rebuilds the same plan.
  */
+/**
+ * A fact pass 3 records about the target: shown present, shown absent, or unknown because no read
+ * could establish it. Unknown is never read as absent: a plan that depends on it is blocked.
+ */
+export type FactState = 'present' | 'absent' | 'unknown'
+
+/** The key parameters the target lacks, each with the empty row to fill if it has one. */
+export type MissingParameters =
+  | { state: 'known'; missing: { template: string; row: string | null }[] }
+  | { state: 'unknown' }
+
 export interface StageFacts {
   decision: 'new_part' | 'add_stock' | 'fill_gaps'
+  /** What the outcome decided for the target, which approval checks again (`targetAgrees`). */
+  decided: DecidedTarget
   target: {
     pk: string
-    has_image: boolean
-    missing_datasheet: boolean
-    /** Key parameters the Part lacks: no row for the template, or the empty row to fill. */
-    missing_parameters: { template: string; row: string | null }[]
+    image: FactState
+    datasheet: FactState
+    parameters: MissingParameters
   } | null
   outcome_revision: string
   identity_revision: string
@@ -304,9 +321,11 @@ export async function stageScope(
         ),
       )
     }
-    const partHasImage = existing && facts.target?.has_image === true
+    const partHasImage = existing && facts.target?.image === 'present'
     const targetImaged = facts.target !== null && imagedTargets.has(facts.target.pk)
-    if (existing && !partHasImage && !partImage && !targetImaged) {
+    if (existing && facts.target?.image === 'unknown') {
+      issues.push(factUnknown('part_image_unknown', 'whether the Part has an image', lotId))
+    } else if (existing && !partHasImage && !partImage && !targetImaged) {
       issues.push(
         issue(
           'part_image_required',
@@ -372,7 +391,10 @@ export async function stageScope(
     }
     if (facts.decision === 'fill_gaps' && facts.target && partSubjectId) {
       const selected = selectedDatasheet(material, partSubjectId)
-      if (selected && facts.target.missing_datasheet) {
+      const datasheet = facts.target.datasheet
+      if (datasheet === 'unknown') {
+        issues.push(factUnknown('datasheet_unknown', 'whether the Part has a datasheet', lotId))
+      } else if (selected && datasheet === 'absent') {
         datasheets.push({
           lotId,
           partSubjectId,
@@ -388,14 +410,18 @@ export async function stageScope(
             lotId,
           ),
         )
-      } else if (
-        facts.target.missing_datasheet &&
-        (await researchDatasheet(client, lotId, facts))
-      ) {
+      } else if (datasheet === 'absent' && (await researchDatasheet(client, lotId, facts))) {
         issues.push(datasheetFileRequired(lotId))
       }
+      const known = facts.target.parameters
+      if (known.state === 'unknown') {
+        issues.push(
+          factUnknown('fill_parameters_unknown', 'which key parameters the Part lacks', lotId),
+        )
+        continue
+      }
       for (const confirmed of fills.get(lotId) ?? []) {
-        const missing = facts.target.missing_parameters.find(
+        const missing = known.missing.find(
           (item) => item.template === confirmed.template,
         )
         if (missing) {
@@ -588,6 +614,15 @@ function parameterChoiceIssue(lotId: string, templates: readonly string[]) {
   return issue(
     'parameter_choice_required',
     `Lots for the same Part confirm different values for its ${which}. Confirm the same value for each.`,
+    lotId,
+  )
+}
+
+/** A fact the lot's plan depends on that pass 3 couldn't establish: never read as absent. */
+function factUnknown(code: string, what: string, lotId: string) {
+  return issue(
+    code,
+    `Match couldn’t establish ${what} this lot adds to, so nothing is planned from it. Prepare again, or decide the lot again in the Match step.`,
     lotId,
   )
 }

@@ -1,3 +1,4 @@
+import { resolvedPartPk, resolvedTarget } from './resolved-target.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   partTransferEffects,
@@ -20,7 +21,6 @@ import {
   type CompanyBinding,
   type LocationBinding,
   type RecordPrior,
-  logicalEffectKey,
   partSpecDigest,
   partEffects,
   type EffectsPlan,
@@ -227,20 +227,16 @@ export function supportedPlan(
     partAttachments,
     effects,
     operations: material.effects.map((effect) => {
-      const part = parts.find(
-        (part) =>
-          logicalEffectKey(part.subjectId, 'create_part') ===
-          ('part_operation_key' in effect ? effect.part_operation_key : null),
-      )
+      const target = resolvedTarget(effect, parts)
       const draft = records.locations.find(
         (location) => locationCreateKey(location.draftId) === effect.location_operation_key,
       )
       return {
         operationKey: effect.lot_id,
         contributionKey: effect.contribution_key,
-        part: effect.part_id ?? part?.prior?.pk ?? null,
+        part: resolvedPartPk(target),
         partOperationKey:
-          effect.part_id === null && !part?.prior ? effect.part_operation_key : null,
+          target.kind === 'new' && 'part_operation_key' in effect ? effect.part_operation_key : null,
         location: effect.location_id ?? draft?.prior?.pk ?? null,
         ...(recordPlan
           ? { locationOperationKey: draft && !draft.prior ? effect.location_operation_key! : null }

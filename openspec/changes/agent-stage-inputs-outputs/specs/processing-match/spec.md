@@ -286,6 +286,26 @@ Match's validation searches SHALL be preparation target reads, each with its com
 - **WHEN** both preparations run
 - **THEN** only lot A is searched, lot B's open match question doesn't block A's preparation, and the earlier-profile preparation runs without Match's gate.
 
+### Requirement: Validation compares the resolved target
+
+Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule.
+
+#### Scenario: New Part against an earlier run's Part
+
+- **GIVEN** lots A and B on one draft, A approved so its run created Part 144, and B then decided New Part with 144 among its candidates
+- **WHEN** B is prepared
+- **THEN** it is blocked until the operator gives B a draft of its own, while B with a clear verdict would add its stock to 144.
+
+### Requirement: Unknown validation facts block
+
+Every fact pass 3 records about a lot's target (its image, its datasheet and the key parameters it lacks, with each one's row) SHALL be present, absent or unknown. A plan that depends on an unknown fact SHALL be blocked; unknown SHALL never be read as absent.
+
+#### Scenario: Key parameters can't be established
+
+- **GIVEN** a lot decided fill what's missing for RES-0144 with a confirmed value for its missing template 201
+- **WHEN** at preparation RES-0144's category can no longer be read
+- **THEN** the lot is blocked, and its confirmed fill is never silently dropped.
+
 ### Requirement: Approval checks the latest search
 
 A preparation SHALL record each selected `/7` lot's validation search generation. Approval SHALL refuse it when a newer search for a lot has been requested, settled or not, when the validation read failed, or when the batch's pipeline version, by the same rule Start uses, is now `/7` and a selected lot has no recorded successful validation. An approval that already committed SHALL replay unchanged.

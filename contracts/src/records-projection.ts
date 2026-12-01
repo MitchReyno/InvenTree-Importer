@@ -1,3 +1,4 @@
+import { targetAgrees } from './match-target.ts'
 import type { CaptureSnapshotDto } from './capture.ts'
 import {
   defaultLocationDraft,
@@ -577,8 +578,12 @@ export function projectRecords({
    * from the capture read can't put another Part's decision on it.
    */
   const existingOf = (part: (typeof parts)[number], mappedPk: string) => {
-    const targets = existingTargets(matchLotsOf(part.id)).filter(
-      (item) => item.target.part_pk === mappedPk,
+    // Capture maps the record to an existing Part, so that is where the lots' stock goes.
+    const targets = existingTargets(matchLotsOf(part.id)).filter((item) =>
+      targetAgrees(
+        { kind: 'existing', pk: item.target.part_pk },
+        { kind: 'existing', pk: mappedPk },
+      ),
     )
     const found = targets[0]
     if (!found) {

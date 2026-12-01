@@ -274,15 +274,15 @@ async function matchState(fixture: Fixture, batchId: string, lotId: string) {
   }
 }
 
-test('a clear lot passes pass 3 with every read journalled, several pages and empty results included, and approval accepts it', async (t) => {
+test('a clear lot passes pass 3 with every read journalled, a full page and empty results included, and approval accepts it', async (t) => {
   // Many manufacturer Parts whose MPN merely contains the lot's: InvenTree's search returns
-  // them over two pages, and none is the lot's Part.
+  // them in one full response, and none is the lot's Part.
   const near: MatchFakeRecords = {
-    parts: Array.from({ length: 120 }, (_, index) => ({
+    parts: Array.from({ length: 100 }, (_, index) => ({
       pk: 1000 + index,
       name: `Variant ${index}`,
     })),
-    manufacturerParts: Array.from({ length: 120 }, (_, index) => ({
+    manufacturerParts: Array.from({ length: 100 }, (_, index) => ({
       pk: 5000 + index,
       part: 1000 + index,
       mpn: `${MPN}-V${index}`,
@@ -320,10 +320,7 @@ test('a clear lot passes pass 3 with every read journalled, several pages and em
       read.outcome,
       (read.receipt as { count: number }).count,
     ]),
-    [
-      [{ limit: 100, offset: 0 }, 'found', 120],
-      [{ limit: 100, offset: 100 }, 'found', 120],
-    ],
+    [[{ limit: 100, offset: 0 }, 'found', 100]],
   )
   assert.deepEqual(
     reads
@@ -1227,8 +1224,8 @@ test('a lot with more findings than a blocked response holds gets one issue per 
   const batchId = capture.batch.id
   assert.deepEqual(await settle(fixture), ['clear', 'clear'])
   await review(fixture, batchId, [capture.a.id])
-  // 101 Parts appear under the lot's MPN after its clear verdict.
-  const parts = Array.from({ length: 101 }, (_, index) => ({
+  // 100 Parts, as many as one response holds, appear under the lot's MPN after its clear verdict.
+  const parts = Array.from({ length: 100 }, (_, index) => ({
     pk: 1000 + index,
     name: `Resistor ${1000 + index}`,
   }))
@@ -1252,7 +1249,7 @@ test('a lot with more findings than a blocked response holds gets one issue per 
   const issues = (first.value as { status: string; issues: ManualIssueDto[] }).issues
   assert.deepEqual(codes(issues), ['match_part_not_covered'])
   assert.match(issues[0].message, /Resistor 1000/)
-  assert.match(issues[0].message, /100 more/)
+  assert.match(issues[0].message, /99 more/)
   // Every Part stays in the recorded findings.
   const recorded = await fixture.db.pool.query<{ findings_bytes: Buffer }>(
     'SELECT findings_bytes FROM manual_match_validation WHERE lot_id=$1',
@@ -1261,7 +1258,7 @@ test('a lot with more findings than a blocked response holds gets one issue per 
   const findings = strictJson(recorded.rows[0].findings_bytes.toString('utf8')) as {
     findings: { kind: string }[]
   }
-  assert.equal(findings.findings.filter((item) => item.kind === 'part_not_covered').length, 101)
+  assert.equal(findings.findings.filter((item) => item.kind === 'part_not_covered').length, 100)
   // The same command replays its retained response.
   const replay = await fixture.http(`/batches/${batchId}/preparations`, scope, key)
   assert.equal(replay.status, 200, JSON.stringify(replay.value))

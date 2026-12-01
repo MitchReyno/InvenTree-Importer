@@ -172,7 +172,7 @@ test('Research’s identity work and the question it opens refuse preparation an
 
   // Identifying isn't a settled outcome: pass 3 doesn't run on it.
   const identifying = await transaction(fixture.db.pool, (client) =>
-    matchStandings(client, deps, batchId, newPartMaterial(lot.id)),
+    matchStandings(client, deps, batchId, newPartMaterial(lot.id), []),
   )
   assert.deepEqual(
     identifying.issues.map((value) => value.code),
@@ -191,7 +191,7 @@ test('Research’s identity work and the question it opens refuse preparation an
 
   const command = await prepareCommand(fixture, batchId)
   const gate = await transaction(fixture.db.pool, (client) =>
-    matchStandings(client, deps, batchId, newPartMaterial(lot.id)),
+    matchStandings(client, deps, batchId, newPartMaterial(lot.id), []),
   )
   assert.deepEqual(gate.issues, [])
   const validations = await runValidations(
@@ -223,7 +223,7 @@ test('Research’s identity work and the question it opens refuse preparation an
     'SELECT count(*)::int AS count FROM manual_list_read_intent',
   )
   const pending = await transaction(fixture.db.pool, (client) =>
-    matchStandings(client, deps, batchId, newPartMaterial(lot.id)),
+    matchStandings(client, deps, batchId, newPartMaterial(lot.id), []),
   )
   assert.deepEqual(
     pending.issues.map((value) => value.code),
@@ -238,7 +238,7 @@ test('Research’s identity work and the question it opens refuse preparation an
   assert.equal(await openQuestionKind(fixture, batchId, lot.id), 'conflict')
   assert.equal(await refusalOf(approve()), 'match_question_open')
   const asked = await transaction(fixture.db.pool, (client) =>
-    matchStandings(client, deps, batchId, newPartMaterial(lot.id)),
+    matchStandings(client, deps, batchId, newPartMaterial(lot.id), []),
   )
   assert.deepEqual(
     asked.issues.map((value) => value.code),

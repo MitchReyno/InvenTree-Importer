@@ -671,6 +671,82 @@ test('a crop confirmed in Images and also selected as the lot’s attachment is 
   assert.equal(uploads.length, 1)
 })
 
+test('a confirmed fill whose Part’s key parameters pass 3 can’t establish blocks preparation, never dropped', async (t) => {
+  let hideCategory = false
+  const wrap = (reader: MatchReader): MatchReader => ({
+    ...reader,
+    category: (pk) =>
+      hideCategory ? Promise.resolve({ kind: 'not_found' as const }) : reader.category(pk),
+  })
+  const fixture = await stageFixture(
+    t,
+    {
+      ...res0144('/media/part_images/r.png'),
+      categoryParameters: [{ pk: 311, category: 90, template: 201 }],
+    },
+    'stage',
+    wrap,
+  )
+  const { batchId, lots } = await decided(fixture, 'fill_gaps_1')
+  const [a] = lots
+  await confirmImages(fixture, batchId, a, null, await crops(fixture, batchId, a, 1))
+  const latest = await snapshot(fixture, batchId)
+  const confirmed = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: latest.revision,
+    change: {
+      kind: 'confirm_fill',
+      lot_id: a,
+      part_pk: '144',
+      template_pk: '201',
+      value: '10k',
+      source: { kind: 'operator' },
+    },
+  })
+  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.value))
+  // RES-0144 still names category 90, but its detail read now finds nothing.
+  hideCategory = true
+  assert.deepEqual(await blockedCodes(fixture, batchId, [a]), ['fill_parameters_unknown'])
+})
+
+test('a lot on a draft an earlier run created reuses that Part, but a New Part decision against it is blocked', async (t) => {
+  const fixture = await stageFixture(t)
+  const { batchId, lots } = await draftLots(fixture)
+  await settle(fixture)
+  const [a, b] = lots
+  // A's run creates the draft's Part.
+  const first = await approveAndRun(fixture, await prepared(fixture, batchId, [a]))
+  assert.equal(first.state, 'settled_complete', JSON.stringify(first.state))
+  const created = (
+    await fixture.db.pool.query<{ pk: string }>('SELECT pk::text FROM fake_part ORDER BY pk')
+  ).rows.map((row) => row.pk)
+  assert.equal(created.length, 1)
+  // B, on the same draft with its clear verdict, adds its stock to that Part.
+  const reused = await plan(fixture, await prepared(fixture, batchId, [b]))
+  assert.deepEqual(
+    reused.effects.length,
+    0,
+  )
+  const operations = (reused as unknown as { operations: { part: string | null }[] }).operations
+  assert.deepEqual(
+    operations.map((operation) => operation.part),
+    created,
+  )
+  // InvenTree now holds it under the lot's MPN; checked again, B is decided a new Part.
+  await fixture.fake.seedMatch({
+    parts: [{ pk: Number(created[0]), name: MPN, category: 90 }],
+    categories: [{ pk: 90, name: 'Passives' }],
+    manufacturerParts: [
+      { pk: 9501, part: Number(created[0]), mpn: MPN, manufacturer: 61, manufacturer_name: 'Company 61' },
+    ],
+  })
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [b] })
+  assert.equal(checked.status, 202, JSON.stringify(checked.value))
+  await settle(fixture)
+  await answer(fixture, batchId, b, 'new_part')
+  // The draft still resolves to the Part the operator declined: B needs a draft of its own.
+  assert.deepEqual(await blockedCodes(fixture, batchId, [b]), ['match_target_disagrees'])
+})
+
 /** Each lot's representative Research attempt and its last message sequence. */
 const researchAttempts = new Map<string, { id: string; sequence: number }>()
 
