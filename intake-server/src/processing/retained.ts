@@ -137,6 +137,13 @@ export function isSessionMessage(seal: Pick<MessageSeal, 'envelopeBytes' | 'enve
   return value.schema_version === 'bench-intake-session/1'
 }
 
+/** Batch media version identity used to validate session proposal citations. */
+export interface BatchMediaVersion {
+  versionId: string
+  evidenceId: string
+  digest: string
+}
+
 export function retainedSessionProposal(
   seal: MessageSeal & { valueBytes: Buffer; valueDigest: Buffer },
   subjectId: string | null,
@@ -144,7 +151,7 @@ export function retainedSessionProposal(
   /** For the lead job (no subject): the batch's lots a proposal may be about. */
   batchLots: ReadonlySet<string> = new Set(),
   /** Batch versions a session may have been delivered after opening, through an evidence notice. */
-  batchVersions: Parameters<typeof deliveredSourceCheck>[1] = [],
+  batchVersions: readonly BatchMediaVersion[] = [],
 ): RetainedSessionProposalDto {
   const envelope = acceptedSessionMessage(seal)
   const value = unseal(seal.valueBytes, seal.valueDigest)

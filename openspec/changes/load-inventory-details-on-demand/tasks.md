@@ -65,20 +65,20 @@ A second cohesive PR covers tasks 8–11 on `perf/load-inventory-details-on-dema
 
 ## 8. Reuse the Processing snapshot within attention
 
-- [ ] 8.1 Count Processing reads for one configured attention request and assert the attention projection, including Records-derived decisions, on the same fixture.
-- [ ] 8.2 Share the read within that request. Verify one successful build, standalone Records fallback, unchanged failure handling and isolation across concurrent batches or targets.
+- [x] 8.1 Count Processing reads for one configured attention request and assert the attention projection, including Records-derived decisions, on the same fixture.
+- [x] 8.2 Share the read within that request. Verify one successful build, standalone Records fallback, unchanged failure handling and isolation across concurrent batches or targets.
 
 ## 9. Derive inbox and masthead counts with bounded summary reads
 
 - [ ] 9.1 Compare the current and proposed summaries on a ten-batch inbox and five counted header batches, including paused, superseded, retired and held-slot jobs, stale questions and truncated work lists.
-- [ ] 9.2 Implement the summary reader inside the existing transaction. Assert identical counts, work rows and truncation, zero full-snapshot builds on the replaced paths, and zero proposal-body or answer-history reads for those counts. On the same oversized-detail fixture verify detail refuses and valid summary succeeds. Exercise scope and summary-specific refusals. Record database work and response timing.
+- [x] 9.2 Implement the summary reader inside the existing transaction. Assert identical counts, work rows and truncation, zero full-snapshot builds on the replaced paths, and zero proposal-body or answer-history reads for those counts. On the same oversized-detail fixture verify detail refuses and valid summary succeeds. Exercise scope and summary-specific refusals. Record database work and response timing.
 
 ## 10. Batch the full snapshot’s per-job queries
 
 - [ ] 10.1 Instrument proposal, question and figure statements at 1, 10 and 100 jobs. Include empty jobs, per-job overflow, stale proposals and missing/removed figures.
-- [ ] 10.2 Use bounded grouped reads and verify statement growth follows chunks, plus no figure query for a batch without questions. Compare ordered DTOs, validation failures, answer budgets and capacity refusals against the baseline.
+- [x] 10.2 Use bounded grouped reads and verify statement growth follows chunks, plus no figure query for a batch without questions. Compare ordered DTOs, validation failures, answer budgets and capacity refusals against the baseline.
 
 ## 11. Reduce blob work when a preview validator matches
 
 - [ ] 11.1 Trace lookup, bytes read and hashes for cold 200, warm 304, mismatched validator, missing/corrupt file, removed evidence, rendition fallback and foreign target.
-- [ ] 11.2 Implement the safe lookup/body split. Verify equivalent status, cache headers, body and authorization in each case. Record measured disk and CPU savings and any path that still requires full verification.
+- [x] 11.2 Implement the safe lookup/body split. Verify equivalent status, cache headers, body and authorization in each case. Record measured disk and CPU savings and any path that still requires full verification.

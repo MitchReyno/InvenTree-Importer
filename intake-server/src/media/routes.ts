@@ -170,21 +170,27 @@ export function registerMediaRoutes(
       const previewId = identifier(resourceId)
       const size = renditionSize(request)
       // Authorization runs on every request, so a 304 is only ever sent to an authorized reader.
-      const preview = await content.preview(batchId, previewId, size)
+      const preview = await content.previewMeta(batchId, previewId, size)
       const etag = `"${preview.digest}"`
       const type = preview.rendition ? 'webp' : 'png'
+      if (matchesEntityTag(request.headers['if-none-match'], etag)) {
+        await preview.verify()
+        reply
+          .header('content-security-policy', "default-src 'none'; sandbox")
+          .header('cross-origin-resource-policy', 'same-origin')
+          .header('cache-control', 'private, no-cache')
+          .header('etag', etag)
+        return reply.code(304).send()
+      }
+      const bytes = await preview.readBytes()
       reply
         .header('content-security-policy', "default-src 'none'; sandbox")
         .header('cross-origin-resource-policy', 'same-origin')
         .header('cache-control', 'private, no-cache')
         .header('etag', etag)
-      if (matchesEntityTag(request.headers['if-none-match'], etag)) {
-        return reply.code(304).send()
-      }
-      reply
         .header('content-type', `image/${type}`)
         .header('content-disposition', `inline; filename="${previewId}-${size}.${type}"`)
-      return reply.send(preview.bytes)
+      return reply.send(bytes)
     })
 
     scope.get(

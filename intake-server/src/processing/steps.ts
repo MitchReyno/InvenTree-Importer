@@ -76,8 +76,10 @@ type StageJob = {
   subject_id: string | null
   stage: string
   state: string
-  questions: readonly { state: string }[]
-}
+} & (
+  | { questions: readonly { state: string }[]; open_questions?: never }
+  | { open_questions: number; questions?: never }
+)
 
 /**
  * Each step's work over `activeSubjectJobs`, for the header and attention reads. A retired lot's
@@ -102,8 +104,14 @@ export function countStageWork(jobs: readonly StageJob[], liveLotIds: ReadonlySe
       ...counted[step],
       waiting: count(WAITING_FOR_OPERATOR),
       queued: count(QUEUED),
-      questions: own.flatMap((job) => job.questions).filter((question) => question.state === 'open')
-        .length,
+      questions: own.reduce(
+        (total, job) =>
+          total +
+          (job.open_questions !== undefined
+            ? job.open_questions
+            : job.questions.filter((question) => question.state === 'open').length),
+        0,
+      ),
       failed: count(FAILED),
       ready_lots: readyLots.size,
     }
