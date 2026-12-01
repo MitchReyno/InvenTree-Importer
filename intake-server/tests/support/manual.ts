@@ -294,7 +294,7 @@ export async function manualFixture(
       registerAttention(
         app,
         config,
-        attentionReader(api.pool, config, config as never, lockCaptureForEdit, readRecords),
+        attentionReader(api.pool, config, config as never, readRecords.withProcessing),
       )
     }
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })

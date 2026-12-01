@@ -1,9 +1,8 @@
 import type { Pool } from 'pg'
-import type { BatchAttentionDto, BatchRecordsDto } from '@invimport/contracts'
+import type { BatchAttentionDto } from '@invimport/contracts'
 import { operatorRepository } from '#/operator-review/repository.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
-import type { LockCapture } from '#/processing/capture.ts'
-import { processingRepository } from '#/processing/repository.ts'
+import type { recordsReader } from '#/records/reader.ts'
 import { manualRepository } from '#/review/repository.ts'
 import type { ManualConfig } from '#/review/authority.ts'
 import { projectAttention } from './projection.ts'
@@ -17,16 +16,13 @@ export function attentionReader(
   pool: Pool,
   manualConfig: ManualConfig,
   processingConfig: ProcessingConfig,
-  lockCapture: LockCapture,
-  readRecords: (batchId: string) => Promise<BatchRecordsDto>,
+  readRecords: ReturnType<typeof recordsReader>['withProcessing'],
 ) {
-  const processing = processingRepository(pool, processingConfig, lockCapture)
   const review = operatorRepository(pool, manualConfig)
   const manual = manualRepository(pool, manualConfig)
 
   return async (batchId: string): Promise<BatchAttentionDto> => {
-    const [processingSnapshot, operatorReview, workspace, records, match] = await Promise.all([
-      processing.read(batchId),
+    const [operatorReview, workspace, { records, processing }, match] = await Promise.all([
       review.read(batchId),
       manual.workspace(batchId),
       readRecords(batchId),
@@ -35,7 +31,7 @@ export function attentionReader(
 
     return projectAttention({
       batchId,
-      processing: processingSnapshot,
+      processing,
       review: operatorReview,
       manual: workspace,
       records,

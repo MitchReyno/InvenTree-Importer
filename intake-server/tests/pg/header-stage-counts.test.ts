@@ -6,6 +6,7 @@ import { validate, type BatchRecordsDto, type CaptureSnapshotDto } from '@invimp
 import { devConfig } from '#/config.ts'
 import { headerWork } from '#/header/work.ts'
 import { attentionReader } from '#/attention/reader.ts'
+import { processingRepository } from '#/processing/repository.ts'
 import { lockCaptureForEdit } from '#/capture/repository.ts'
 import { setBatchPause } from '#/agents/pause.ts'
 import { grantManual } from '#/review/grants.ts'
@@ -154,8 +155,11 @@ function counted(result: HeaderRead, batchId: string) {
 function attention(fixture: Fixture) {
   const config = headerConfig(fixture)
   // Only the Processing counts are under test; Records reads its own target.
-  const records = async () => ({ records: [] }) as unknown as BatchRecordsDto
-  return attentionReader(fixture.api.pool, config, config, lockCaptureForEdit, records)
+  const jobs = processingRepository(fixture.api.pool, config, lockCaptureForEdit)
+  return attentionReader(fixture.api.pool, config, config, async (batchId) => ({
+    records: { records: [] } as unknown as BatchRecordsDto,
+    processing: await jobs.read(batchId),
+  }))
 }
 
 async function batchWithLots(capture: Capture) {

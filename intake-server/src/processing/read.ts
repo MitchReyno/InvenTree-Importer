@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import {
@@ -7,6 +7,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingJobDto,
   type StartFreshEligibilityDto,
+  type ProcessingQuestionDto,
   type ProcessingQuestionV1Dto,
   type ProcessingQuestionV2Dto,
   type ProcessingQuestionFigureDto,
@@ -33,6 +34,7 @@ import {
   retainedProposalValue,
   retainedSessionProposal,
   retainedSessionQuestion,
+  type BatchMediaVersion,
   type RetainedQuestionSeal,
 } from './retained.ts'
 import { decodeJobInput, isSessionInput } from './session-input.ts'
@@ -42,21 +44,13 @@ import { startFreshEligibility } from './start-fresh-eligibility.ts'
 import { latestStatuses } from '#/agents/tools/outbox.ts'
 import { verifyRetainedResearchSources } from './research-sources.ts'
 import { canCancelProcessingAttempt } from './state.ts'
-import {
-  processingJobs,
-  processingAttempts,
-  processingInputs,
-  processingProposals,
-  processingQuestions,
-  processingMessages,
-  processingLanes,
-} from './schema.ts'
+import { processingJobs, processingAttempts, processingInputs, processingLanes } from './schema.ts'
 import { activeSubjectJobs, countSteps, retiredLotIds } from './steps.ts'
 import { pausedAmong } from '#/agents/pause.ts'
 import { batchInputVersion } from './stage-policy.ts'
 import { answeredQuestionFacts } from './answered-questions.ts'
 import { budgetAnswers } from './answer-summary.ts'
-import { questionFigureStates, type FigureStates } from './question-figures.ts'
+import { questionFigureStatesForQuestions, type FigureStates } from './question-figures.ts'
 import { onBrokenBasis } from './identity-basis.ts'
 import {
   currentJobState,
@@ -70,55 +64,203 @@ import {
   type SelectedJob,
 } from './job-state.ts'
 
-async function proposalsForJob(
+const JOB_BATCH_CHUNK_SIZE = 50
+
+type RetainedProposalRow = {
+  id: string
+  attemptId: string
+  messageId: string
+  valueBytes: Buffer
+  valueDigest: Buffer
+  jobId: string
+  commandId: string
+  manifestDigest: Buffer
+  envelopeBytes: Buffer
+  envelopeDigest: Buffer
+  disposition: string
+}
+
+type RetainedQuestionRow = {
+  id: string
+  batchId: string
+  jobId: string
+  attemptId: string
+  messageId: string
+  inputId: string
+  revision: string
+  state: ProcessingQuestionDto['state']
+  specBytes: Buffer
+  specDigest: Buffer
+  askedAt: Date | null
+  commandId: string
+  manifestDigest: Buffer
+  envelopeBytes: Buffer
+  envelopeDigest: Buffer
+  disposition: string
+}
+
+async function proposalsByAttempt(
+  client: PoolClient,
+  attemptIds: readonly string[],
+): Promise<Map<string, RetainedProposalRow[]>> {
+  const grouped = new Map<string, RetainedProposalRow[]>()
+  if (!attemptIds.length) {
+    return grouped
+  }
+  const perAttemptCap = MAX_JOB_RESULTS + 1
+  for (let start = 0; start < attemptIds.length; start += JOB_BATCH_CHUNK_SIZE) {
+    const chunk = attemptIds.slice(start, start + JOB_BATCH_CHUNK_SIZE)
+    const rows = await client.query<{
+      id: string
+      attempt_id: string
+      message_id: string
+      value_bytes: Buffer
+      value_digest: Buffer
+      job_id: string
+      command_id: string
+      manifest_digest: Buffer
+      envelope_bytes: Buffer
+      envelope_digest: Buffer
+      disposition: string
+    }>(
+      `WITH ranked AS (
+         SELECT
+           p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest,
+           a.job_id, a.command_id,
+           i.manifest_digest,
+           m.envelope_bytes, m.envelope_digest, m.disposition,
+           ROW_NUMBER() OVER (PARTITION BY p.attempt_id ORDER BY p.id) AS rn
+         FROM public.processing_proposal p
+         INNER JOIN public.processing_attempt a ON a.id = p.attempt_id
+         INNER JOIN public.processing_input i ON i.id = a.input_id
+         INNER JOIN public.processing_message m ON m.id = p.message_id
+         WHERE p.attempt_id = ANY($1::uuid[])
+       )
+       SELECT id, attempt_id, message_id, value_bytes, value_digest,
+              job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
+       FROM ranked
+       WHERE rn <= $2
+       ORDER BY attempt_id, id`,
+      [chunk, perAttemptCap],
+    )
+    for (const row of rows.rows) {
+      const list = grouped.get(row.attempt_id) ?? []
+      list.push({
+        id: row.id,
+        attemptId: row.attempt_id,
+        messageId: row.message_id,
+        valueBytes: row.value_bytes,
+        valueDigest: row.value_digest,
+        jobId: row.job_id,
+        commandId: row.command_id,
+        manifestDigest: row.manifest_digest,
+        envelopeBytes: row.envelope_bytes,
+        envelopeDigest: row.envelope_digest,
+        disposition: row.disposition,
+      })
+      grouped.set(row.attempt_id, list)
+    }
+  }
+  return grouped
+}
+
+async function questionsByJob(
+  client: PoolClient,
+  jobIds: readonly string[],
+): Promise<Map<string, RetainedQuestionRow[]>> {
+  const grouped = new Map<string, RetainedQuestionRow[]>()
+  if (!jobIds.length) {
+    return grouped
+  }
+  const perJobCap = MAX_JOB_RESULTS + 1
+  for (let start = 0; start < jobIds.length; start += JOB_BATCH_CHUNK_SIZE) {
+    const chunk = jobIds.slice(start, start + JOB_BATCH_CHUNK_SIZE)
+    const rows = await client.query<{
+      id: string
+      batch_id: string
+      job_id: string
+      attempt_id: string
+      message_id: string
+      input_id: string
+      revision: string
+      state: ProcessingQuestionDto['state']
+      spec_bytes: Buffer
+      spec_digest: Buffer
+      asked_at: Date | null
+      command_id: string
+      manifest_digest: Buffer
+      envelope_bytes: Buffer
+      envelope_digest: Buffer
+      disposition: string
+    }>(
+      `WITH ranked AS (
+         SELECT
+           q.id, q.batch_id, q.job_id, q.attempt_id, q.message_id, q.input_id,
+           q.revision, q.state, q.spec_bytes, q.spec_digest, q.asked_at,
+           a.command_id,
+           i.manifest_digest,
+           m.envelope_bytes, m.envelope_digest, m.disposition,
+           ROW_NUMBER() OVER (PARTITION BY q.job_id ORDER BY q.asked_at ASC NULLS LAST, q.id) AS rn
+         FROM public.processing_question q
+         INNER JOIN public.processing_attempt a ON a.id = q.attempt_id
+         INNER JOIN public.processing_input i ON i.id = q.input_id
+         INNER JOIN public.processing_message m ON m.id = q.message_id
+         WHERE q.job_id = ANY($1::uuid[])
+       )
+       SELECT id, batch_id, job_id, attempt_id, message_id, input_id,
+              revision, state, spec_bytes, spec_digest, asked_at,
+              command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
+       FROM ranked
+       WHERE rn <= $2
+       ORDER BY job_id, rn`,
+      [chunk, perJobCap],
+    )
+    for (const row of rows.rows) {
+      const list = grouped.get(row.job_id) ?? []
+      list.push({
+        id: row.id,
+        batchId: row.batch_id,
+        jobId: row.job_id,
+        attemptId: row.attempt_id,
+        messageId: row.message_id,
+        inputId: row.input_id,
+        revision: row.revision,
+        state: row.state,
+        specBytes: row.spec_bytes,
+        specDigest: row.spec_digest,
+        askedAt: row.asked_at,
+        commandId: row.command_id,
+        manifestDigest: row.manifest_digest,
+        envelopeBytes: row.envelope_bytes,
+        envelopeDigest: row.envelope_digest,
+        disposition: row.disposition,
+      })
+      grouped.set(row.job_id, list)
+    }
+  }
+  return grouped
+}
+
+async function projectProposalsForJob(
   client: PoolClient,
   config: ProcessingConfig,
   job: SelectedJob,
+  proposals: readonly RetainedProposalRow[],
   batchLots: ReadonlySet<string>,
+  loadBatchVersions: (batchId: string) => Promise<readonly BatchMediaVersion[]>,
 ): Promise<ProcessingJobDto['proposals']> {
   const manifest = decodeJobInput(job.inputBytes, job.inputDigest)
-  const proposals = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        ...getTableColumns(processingProposals),
-        jobId: processingAttempts.jobId,
-        commandId: processingAttempts.commandId,
-        manifestDigest: processingInputs.manifestDigest,
-        envelopeBytes: processingMessages.envelopeBytes,
-        envelopeDigest: processingMessages.envelopeDigest,
-        disposition: processingMessages.disposition,
-      })
-      .from(processingProposals)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, processingProposals.attemptId))
-      .innerJoin(processingInputs, eq(processingInputs.id, processingAttempts.inputId))
-      .innerJoin(processingMessages, eq(processingMessages.id, processingProposals.messageId))
-      .where(eq(processingProposals.attemptId, job.attemptId))
-      .orderBy(processingProposals.id)
-      .limit(MAX_JOB_RESULTS + 1),
-  )
   if (proposals.length > MAX_JOB_RESULTS) {
     fail('processing_capacity')
   }
   const projected: ProcessingJobDto['proposals'] = []
-  let batchVersions: Parameters<typeof retainedSessionProposal>[4] | undefined
   for (const proposal of proposals) {
     if (isSessionMessage(proposal)) {
       if (!isSessionInput(manifest)) {
         fail('retained_proposal_binding_invalid')
       }
       // The propose tool checked delivery; a citation still names a real version of this batch.
-      batchVersions ??= (
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .select({
-              versionId: mediaVersions.id,
-              evidenceId: mediaVersions.evidenceId,
-              blobDigest: mediaVersions.blobDigest,
-            })
-            .from(mediaVersions)
-            .where(eq(mediaVersions.batchId, manifest.batch_id)),
-        )
-      ).map(({ blobDigest, ...version }) => ({ ...version, digest: blobDigest.toString('hex') }))
+      const batchVersions = await loadBatchVersions(manifest.batch_id)
       const value = retainedSessionProposal(
         proposal,
         job.subjectId,
@@ -153,35 +295,16 @@ async function proposalsForJob(
   return projected
 }
 
-async function questionsForJob(
-  client: PoolClient,
+function projectQuestionsForJob(
   job: SelectedJob,
+  questions: readonly RetainedQuestionRow[],
   currentState: ProcessingStateDto,
   batchSubjects: ReadonlySet<string>,
-): Promise<ProcessingJobDto['questions']> {
-  const questions = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select({
-        ...getTableColumns(processingQuestions),
-        commandId: processingAttempts.commandId,
-        manifestDigest: processingInputs.manifestDigest,
-        envelopeBytes: processingMessages.envelopeBytes,
-        envelopeDigest: processingMessages.envelopeDigest,
-        disposition: processingMessages.disposition,
-      })
-      .from(processingQuestions)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, processingQuestions.attemptId))
-      .innerJoin(processingInputs, eq(processingInputs.id, processingQuestions.inputId))
-      .innerJoin(processingMessages, eq(processingMessages.id, processingQuestions.messageId))
-      .where(eq(processingQuestions.jobId, job.id))
-      // Oldest first; questions retained before the time was kept come last.
-      .orderBy(sql`${processingQuestions.askedAt} ASC NULLS LAST`, processingQuestions.id)
-      .limit(MAX_JOB_RESULTS + 1),
-  )
+  figureStates: FigureStates,
+): ProcessingJobDto['questions'] {
   if (questions.length > MAX_JOB_RESULTS) {
     fail('processing_capacity')
   }
-  const figureStates = await questionFigureStates(client, job.id)
   return questions.map((question) => {
     const stale = staleOpenQuestion(question, { state: currentState, attemptId: job.attemptId })
     return {
@@ -237,17 +360,80 @@ export async function processingSnapshot(
         lotMedia: media,
       })
     : new Map<string, StartFreshEligibilityDto>()
+
+  const groupedProposals = await proposalsByAttempt(
+    client,
+    retainedJobs.map((job) => job.attemptId),
+  )
+  const groupedQuestions = await questionsByJob(
+    client,
+    retainedJobs.map((job) => job.id),
+  )
+  const allQuestionIds: string[] = []
+  for (const job of retainedJobs) {
+    const jobQuestions = groupedQuestions.get(job.id)
+    if (!jobQuestions) {
+      continue
+    }
+    if (jobQuestions.length > MAX_JOB_RESULTS) {
+      fail('processing_capacity')
+    }
+    for (const question of jobQuestions) {
+      allQuestionIds.push(question.id)
+    }
+  }
+  const figureStates = await questionFigureStatesForQuestions(client, allQuestionIds)
+  const versionsByBatch = new Map<string, Promise<readonly BatchMediaVersion[]>>()
+
+  const loadBatchVersions = (batchId: string): Promise<readonly BatchMediaVersion[]> => {
+    let existing = versionsByBatch.get(batchId)
+    if (!existing) {
+      existing = executeDatabaseQuery(
+        queryDatabase(client)
+          .select({
+            versionId: mediaVersions.id,
+            evidenceId: mediaVersions.evidenceId,
+            blobDigest: mediaVersions.blobDigest,
+          })
+          .from(mediaVersions)
+          .where(eq(mediaVersions.batchId, batchId)),
+      ).then((rows) =>
+        rows.map(({ blobDigest, ...version }) => ({
+          ...version,
+          digest: blobDigest.toString('hex'),
+        })),
+      )
+      versionsByBatch.set(batchId, existing)
+    }
+    return existing
+  }
+
   const jobs: ProcessingJobDto[] = []
   for (const job of retainedJobs) {
     const sessionState = sessionStates.get(job.attemptId)
     const latestStatus = statuses.get(job.attemptId)
     const currency = await inputCurrency(client, config, job, capture, jobMedia(media, job))
     const state = currentJobState(job, currency)
-    const proposals = (await proposalsForJob(client, config, job, batchLots)).map((proposal) => {
-      const state = currentness.get(proposal.id)
-      return state ? { ...proposal, currentness: state } : proposal
+    const proposals = (
+      await projectProposalsForJob(
+        client,
+        config,
+        job,
+        groupedProposals.get(job.attemptId) ?? [],
+        batchLots,
+        loadBatchVersions,
+      )
+    ).map((proposal) => {
+      const currentnessState = currentness.get(proposal.id)
+      return currentnessState ? { ...proposal, currentness: currentnessState } : proposal
     })
-    const questions = await questionsForJob(client, job, state, batchSubjects)
+    const questions = projectQuestionsForJob(
+      job,
+      groupedQuestions.get(job.id) ?? [],
+      state,
+      batchSubjects,
+      figureStates,
+    )
     jobs.push({
       id: job.id,
       subject_id: job.subjectId,
@@ -437,6 +623,81 @@ export async function processingActivity(
   return activity
 }
 
+export interface ProcessingSummaryJob {
+  id: string
+  subject_id: string | null
+  stage: ProcessingJobDto['stage']
+  state: ProcessingStateDto
+  attempt_id: string
+  blocked_code?: ProcessingJobDto['blocked_code']
+  open_questions: number
+}
+
+export interface ProcessingSummary {
+  paused: boolean
+  jobs: ProcessingSummaryJob[]
+}
+
+/**
+ * Bounded summary reader for inbox and masthead counts inside the caller's repeatable-read
+ * transaction. Preserves exact currentness, supersession, paused and open-question rules
+ * without reading proposal bodies, answer history or question figures.
+ */
+export async function processingSummary(
+  client: PoolClient,
+  config: ProcessingConfig,
+  capture: CaptureSnapshotDto,
+): Promise<ProcessingSummary> {
+  const retainedJobs = await selectedJobs(client, capture.id)
+  const paused = (await pausedAmong(client, [capture.id])).size > 0
+  if (!retainedJobs.length) {
+    return { paused, jobs: [] }
+  }
+  const media = await readProcessingMediaScopes(client, config, capture, lotSubjects(retainedJobs))
+  const evaluated: Array<{
+    job: SelectedJob
+    state: ProcessingStateDto
+    blockedCode?: ProcessingJobDto['blocked_code']
+  }> = []
+  const currentAttemptIds: string[] = []
+  for (const job of retainedJobs) {
+    const currency = await inputCurrency(client, config, job, capture, jobMedia(media, job))
+    const state = currentJobState(job, currency)
+    evaluated.push({ job, state, blockedCode: currency.blockedCode })
+    if (state !== 'superseded') {
+      currentAttemptIds.push(job.attemptId)
+    }
+  }
+  const openCountByJob = new Map<string, number>()
+  if (currentAttemptIds.length) {
+    for (let start = 0; start < currentAttemptIds.length; start += JOB_BATCH_CHUNK_SIZE) {
+      const chunk = currentAttemptIds.slice(start, start + JOB_BATCH_CHUNK_SIZE)
+      const rows = await client.query<{ job_id: string; open_count: number }>(
+        `SELECT job_id, COUNT(*)::int AS open_count
+         FROM public.processing_question
+         WHERE batch_id = $1 AND state = 'open' AND attempt_id = ANY($2::uuid[])
+         GROUP BY job_id`,
+        [capture.id, chunk],
+      )
+      for (const row of rows.rows) {
+        openCountByJob.set(row.job_id, row.open_count)
+      }
+    }
+  }
+  return {
+    paused,
+    jobs: evaluated.map(({ job, state, blockedCode }) => ({
+      id: job.id,
+      subject_id: job.subjectId,
+      stage: job.stage,
+      state,
+      attempt_id: job.attemptId,
+      ...(blockedCode ? { blocked_code: blockedCode } : {}),
+      open_questions: openCountByJob.get(job.id) ?? 0,
+    })),
+  }
+}
+
 /** Inbox observations reuse the destination's exact currentness and supersession policy. */
 export async function inboxProcessing(
   client: PoolClient,
@@ -453,12 +714,10 @@ export async function inboxProcessing(
   if (!retained.length) {
     return { open_questions: 0, active_jobs: 0 }
   }
-  const snapshot = await processingSnapshot(client, config, capture)
-  const jobs = activeSubjectJobs(snapshot.jobs, retiredLotIds(capture))
+  const summary = await processingSummary(client, config, capture)
+  const jobs = activeSubjectJobs(summary.jobs, retiredLotIds(capture))
   return {
-    open_questions: jobs
-      .flatMap((job) => job.questions)
-      .filter((question) => question.state === 'open').length,
+    open_questions: jobs.reduce((sum, job) => sum + job.open_questions, 0),
     active_jobs: jobs.filter((job) => job.state === 'running' || job.state === 'queued').length,
     steps: countSteps(jobs),
   }

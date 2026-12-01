@@ -40,17 +40,20 @@ export function recordsReader(
   mediaEnabled: boolean,
   options: RecordsReadOptions = {},
 ) {
-  return async (batchId: string): Promise<BatchRecordsDto> =>
+  const read = (batchId: string, requireProcessing: boolean) =>
     transaction(pool, async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
       await prepareMediaTransaction(client)
       const capture = await captureInTransaction(client, binding, batchId)
       const snapshot = capture.snapshot
       await options.afterCapture?.()
-      const processing = processingConfig
-        ? await optional(client, 'records_processing', () =>
-            processingSnapshot(client, processingConfig, snapshot, { startFresh: true }),
-          )
+      const readProcessing = processingConfig
+        ? () => processingSnapshot(client, processingConfig, snapshot, { startFresh: true })
+        : undefined
+      const processing = readProcessing
+        ? requireProcessing
+          ? await readProcessing()
+          : await optional(client, 'records_processing', readProcessing)
         : undefined
       // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
       const match =
@@ -68,7 +71,7 @@ export function recordsReader(
         : []
       const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
       const stageEffects = (await options.stageEffects?.(client)) ?? false
-      return projectRecords({
+      const records = projectRecords({
         capture: snapshot,
         processing,
         lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
@@ -80,7 +83,11 @@ export function recordsReader(
         fillConfirmations: fills,
         stageEffects,
       })
+      return { records, processing }
     })
+  const standalone = async (batchId: string): Promise<BatchRecordsDto> =>
+    (await read(batchId, false)).records
+  return Object.assign(standalone, { withProcessing: (batchId: string) => read(batchId, true) })
 }
 
 async function mediaOf(client: PoolClient, binding: CaptureBinding, snapshot: CaptureSnapshotDto) {

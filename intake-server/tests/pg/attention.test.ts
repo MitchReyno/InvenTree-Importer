@@ -247,3 +247,74 @@ test('question items carry their title, kind or step count and assumptions, for 
     await fixture.dispose()
   }
 })
+
+test('attention reuses one Processing snapshot read per request and stays isolated across concurrent batches', async () => {
+  const fixture = await manualFixture({ processing: true })
+  try {
+    const first = await fixture.seedCapture()
+    const second = await fixture.seedCapture()
+
+    let processingJobReads = 0
+    const wrappedClients = new WeakSet<object>()
+    const pool = fixture.api.pool
+    const originalConnect = pool.connect.bind(pool)
+    pool.connect = (async (...args: Parameters<typeof pool.connect>) => {
+      const client = await (originalConnect as (...a: unknown[]) => Promise<unknown>)(...args)
+      if (client && typeof client === 'object' && !wrappedClients.has(client)) {
+        wrappedClients.add(client)
+        const typed = client as { query: (...q: unknown[]) => unknown }
+        const originalQuery = typed.query.bind(typed)
+        typed.query = ((...q: unknown[]) => {
+          const text =
+            typeof q[0] === 'string'
+              ? q[0]
+              : typeof (q[0] as { text?: unknown } | undefined)?.text === 'string'
+                ? (q[0] as { text: string }).text
+                : ''
+          if (text.includes('"processing_job"') && text.includes('"processing_input"')) {
+            processingJobReads += 1
+          }
+          return originalQuery(...q)
+        }) as typeof typed.query
+      }
+      return client
+    }) as typeof pool.connect
+
+    try {
+      const attention = await read<BatchAttentionDto>(
+        fixture,
+        `/batches/${first.batch.id}/attention`,
+      )
+      assert.equal(processingJobReads, 1)
+      assert.equal(attention.batch_id, first.batch.id)
+
+      // Standalone Records still performs its own Processing read when called directly.
+      processingJobReads = 0
+      const standaloneRecords = await read<BatchRecordsDto>(
+        fixture,
+        `/batches/${first.batch.id}/records`,
+      )
+      assert.equal(processingJobReads, 1)
+      assert.deepEqual(
+        attention.items.filter((item) => item.group === 'decision').map((item) => item.key),
+        standaloneRecords.records
+          .filter((record) => record.decision)
+          .map((record) => `decision:${record.key}`),
+      )
+
+      // Concurrent attention requests for distinct batches stay isolated (1 read each).
+      processingJobReads = 0
+      const [a1, a2] = await Promise.all([
+        read<BatchAttentionDto>(fixture, `/batches/${first.batch.id}/attention`),
+        read<BatchAttentionDto>(fixture, `/batches/${second.batch.id}/attention`),
+      ])
+      assert.equal(processingJobReads, 2)
+      assert.equal(a1.batch_id, first.batch.id)
+      assert.equal(a2.batch_id, second.batch.id)
+    } finally {
+      pool.connect = originalConnect
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})

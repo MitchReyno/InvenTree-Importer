@@ -232,7 +232,7 @@ async function main() {
       registerAttention(
         server,
         config,
-        attentionReader(db.pool, manualConfig, processing, lockCaptureForEdit, readRecords),
+        attentionReader(db.pool, manualConfig, processing, readRecords.withProcessing),
       )
       registerRecords(
         server,

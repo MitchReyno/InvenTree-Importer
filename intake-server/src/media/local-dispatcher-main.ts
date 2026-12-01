@@ -7,6 +7,7 @@ import { createDecoderDispatcher } from './decoder-dispatcher.ts'
 import { launchDecoder } from './docker-decoder.ts'
 import { retireOwnerDecoders } from './decoder-cleanup.ts'
 import { localSlots } from './local-launcher.ts'
+import { ownerFailureMessage } from './stop-report.ts'
 
 async function main() {
   const [directory] = process.argv.slice(2)
@@ -70,9 +71,15 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  if (process.connected) {
-    process.send?.('failed')
-  }
+main().catch((error: unknown) => {
   process.exitCode = 1
+  // The launcher discards this process's standard error, so the report goes over the message channel.
+  if (!process.connected) {
+    return
+  }
+  try {
+    process.send?.(ownerFailureMessage(error))
+  } catch {
+    // The electing process records the exit when the report cannot be delivered.
+  }
 })
