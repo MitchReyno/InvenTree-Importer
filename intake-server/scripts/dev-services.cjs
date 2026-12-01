@@ -19,7 +19,7 @@ const {
 // The same allowlisted root .env as `pnpm dev`, so both agree on INTAKE_DEV_STATE.
 const { developmentEnvironment } = require('../../tooling/dev/environment.cjs')
 const { dockerPath, jsonLines, labels, runner } = require('#/dev/docker-cli.ts')
-const { ensureTestPg } = require('./test-pg.cjs')
+const { ensureTestPg, TEST_PG } = require('./test-pg.cjs')
 
 /** Tiers that run against the disposable test server rather than the shared one. */
 const TEST_ACTIONS = { test: 'test:pg', 'test:process': 'test:process' }
@@ -69,6 +69,8 @@ async function runTestTier(command, env, docker, run) {
       ...env,
       INTAKE_TEST_ADMIN_URL: adminUrl,
       INTAKE_TEST_ALLOW_CREATE_DATABASE: 'owned-sandbox',
+      // Backup and restore tests run pg_dump and pg_restore inside the server's own container.
+      INTAKE_TEST_PG_CONTAINER: TEST_PG.container,
     },
   })
   process.exitCode = result.status ?? 1

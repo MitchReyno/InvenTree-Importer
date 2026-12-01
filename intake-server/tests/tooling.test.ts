@@ -297,7 +297,9 @@ const admin = process.env.INTAKE_TEST_ADMIN_URL ? new URL(process.env.INTAKE_TES
 appendFileSync(${JSON.stringify(record)}, JSON.stringify({
   args: process.argv.slice(2),
   adminHost: admin ? admin.host + admin.pathname : null,
+  adminPassword: admin ? admin.password : null,
   sandbox: process.env.INTAKE_TEST_ALLOW_CREATE_DATABASE ?? null,
+  container: process.env.INTAKE_TEST_PG_CONTAINER ?? null,
   databaseUrl: process.env.INTAKE_DATABASE_URL ?? null,
 }) + '\\n')
 `,
@@ -320,6 +322,13 @@ const testServer = {
   Status: 'Up 1 hour',
   Ports: '127.0.0.1:55434->5432/tcp',
 }
+const testSecret = '7'.repeat(48)
+const testServerInspect = {
+  Config: {
+    Labels: { 'bench-intake.owner': 'intake-test' },
+    Env: [`POSTGRES_PASSWORD=${testSecret}`, 'PATH=/usr/bin'],
+  },
+}
 
 for (const [action, command] of [
   ['test', 'test:pg'],
@@ -330,7 +339,11 @@ for (const [action, command] of [
     const pnpm = fakePnpm(h.root)
     try {
       const result = h.invoke(
-        { containers: [legacy], volumes: [] },
+        {
+          containers: [legacy],
+          volumes: [],
+          inspect: { 'bench-intake-test-pg': testServerInspect },
+        },
         { action, env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
       )
       assert.equal(result.status, 0, result.stderr)
@@ -352,21 +365,17 @@ for (const [action, command] of [
         !existsSync(resolve(h.directory, 'inventree-db.json')),
         'shared server state untouched',
       )
-
-      const json = resolve(h.directory, 'intake-test-db.json')
-      const env = resolve(h.directory, 'intake-test-db.env')
-      assert.equal(statSync(json).mode & 0o777, 0o600)
-      assert.equal(statSync(env).mode & 0o777, 0o600)
-      const { admin } = JSON.parse(readFileSync(json, 'utf8'))
-      assert.equal(readFileSync(env, 'utf8'), `POSTGRES_PASSWORD=${admin}\n`)
-      assert(!JSON.stringify(h.recorded()).includes(admin), 'no secret in docker argv')
-      assert(!(result.stdout + result.stderr).includes(admin), 'no secret in output')
+      assert(!existsSync(resolve(h.directory, 'intake-test-db.json')), 'no checkout state is kept')
+      assert(!JSON.stringify(h.recorded()).includes(testSecret), 'no secret in docker argv')
+      assert(!(result.stdout + result.stderr).includes(testSecret), 'no secret in output')
 
       assert.deepEqual(pnpm.calls(), [
         {
           args: ['--filter', '@invimport/intake-server', command],
           adminHost: '127.0.0.1:55434/postgres',
+          adminPassword: testSecret,
           sandbox: 'owned-sandbox',
+          container: 'bench-intake-test-pg',
           databaseUrl: null,
         },
       ])
@@ -376,36 +385,60 @@ for (const [action, command] of [
   })
 }
 
+test('a test run retries once when another checkout creates the test server first', () => {
+  const h = harness()
+  const pnpm = fakePnpm(h.root)
+  try {
+    const result = h.invoke(
+      {
+        containers: [legacy],
+        inspect: { 'bench-intake-test-pg': testServerInspect },
+        failOnce: ['compose up'],
+      },
+      { action: 'test', env: { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path } },
+    )
+    assert.equal(result.status, 0, result.stderr)
+    const ups = h.recorded().filter((call) => call[0] === 'compose' && call.includes('up'))
+    assert.equal(ups.length, 2)
+    assert.equal(pnpm.calls()[0].adminPassword, testSecret)
+  } finally {
+    rmSync(h.root, { recursive: true })
+  }
+})
+
 test('the test server is refused when its port, container or secret is not owned', () => {
   const h = harness()
   const pnpm = fakePnpm(h.root)
   try {
     const env = { INTAKE_DEV_STATE: h.directory, PATH: pnpm.path }
-    const cases: [Record<string, unknown>, RegExp][] = [
-      [{ containers: [{ ...testServer, Names: 'someone-else' }] }, /test_pg_port_not_owned/],
+    const cases: [Record<string, unknown>, RegExp, boolean][] = [
+      [{ containers: [{ ...testServer, Names: 'someone-else' }] }, /test_pg_port_not_owned/, true],
       [
         {
           containers: [testServer],
           inspect: { 'bench-intake-test-pg': { Config: { Labels: {} } } },
         },
         /test_pg_not_owned/,
+        true,
       ],
       [
         {
           containers: [testServer],
           inspect: {
-            'bench-intake-test-pg': { Config: { Labels: { 'bench-intake.owner': 'intake-test' } } },
+            'bench-intake-test-pg': { Config: { ...testServerInspect.Config, Env: [] } },
           },
         },
-        /test_pg_state_missing_remove_bench_intake_test_pg/,
+        /test_pg_secret_unreadable/,
+        false,
       ],
     ]
-    for (const [scenario, refusal] of cases) {
+    for (const [scenario, refusal, readOnly] of cases) {
       const result = h.invoke(scenario, { action: 'test', env })
       assert.notEqual(result.status, 0)
       assert.match(result.stderr, refusal)
-      assert(h.readOnly(), 'a refusal starts nothing')
-      assert(!existsSync(resolve(h.directory, 'intake-test-db.json')), 'no state is created')
+      if (readOnly) {
+        assert(h.readOnly(), 'a refusal before starting starts nothing')
+      }
     }
     assert.deepEqual(pnpm.calls(), [], 'no tier runs after a refusal')
   } finally {

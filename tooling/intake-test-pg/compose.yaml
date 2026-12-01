@@ -1,5 +1,5 @@
 # Disposable PostgreSQL for the intake PG and process test tiers. Drive it with
-# `pnpm db:intake test` or `test:process`, which start it and own its secret.
+# `pnpm db:intake test` or `test:process`, which start it and choose its secret.
 # Data lives on tmpfs and durability is off: nothing here survives a restart.
 name: bench-intake-test
 
@@ -22,8 +22,9 @@ services:
       - synchronous_commit=off
       - -c
       - full_page_writes=off
+    # Written privately by the wrapper; only used when the container is created.
     env_file:
-      - path: ${BENCH_INTAKE_TEST_STATE:?}/intake-test-db.env
+      - path: ${BENCH_INTAKE_TEST_ENV_FILE:?}
         required: true
     ports:
       - 127.0.0.1:55434:5432
@@ -33,7 +34,8 @@ services:
     mem_limit: 3g
     pids_limit: 512
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres"]
+      # TCP, so the socket-only server the image runs during initialisation cannot pass.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "postgres", "-d", "postgres"]
       interval: 1s
       timeout: 3s
       retries: 60
