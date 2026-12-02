@@ -178,6 +178,18 @@ export async function approvePreparation(
         if (stage.issues.length) {
           fail(stage.issues[0].code, 409)
         }
+        const selected = isEffectsBinding(binding)
+          ? await selectedPartTransfers(
+              client,
+              capture.source,
+              material,
+              parts,
+              binding.capability === STAGE_EFFECTS_CAPABILITY,
+            )
+          : { transfers: [], issue: null }
+        if (selected.issue) {
+          fail(selected.issue.code, 409)
+        }
         const currentPlan = encodeExecutablePlan(
           isEffectsBinding(binding)
             ? supportedPlan(
@@ -186,7 +198,7 @@ export async function approvePreparation(
                 capture.originalSourceKey,
                 material,
                 parts,
-                (await selectedPartTransfers(client, capture.source, material, parts)).filter(
+                selected.transfers.filter(
                   (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
                 ),
                 await knownRecordBindings(client, capture.source, material),

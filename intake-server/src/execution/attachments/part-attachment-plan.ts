@@ -1,4 +1,3 @@
-import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { canonical } from '@invimport/contracts/json'
 import type { MediaPlanEvidence } from '#/execution/media-plan.ts'
 import {
@@ -17,7 +16,6 @@ export interface PartTransfer {
   prior: null | {
     runId: string
     operationKey: string
-    originalSubjectId?: string
     intentId: string
     pk: string
     artifactKey: string
@@ -69,21 +67,4 @@ export function partDestinationKey(
     throw new Error('part_attachment_destination_missing')
   }
   return `existing:${part}`
-}
-
-/** The expected comment is bound by the original approval's authenticated operation key. */
-export function priorTransferComment(transfer: PartTransfer) {
-  if (
-    transfer.part &&
-    transfer.prior &&
-    transfer.prior.operationKey ===
-      logicalEffectKey(
-        transfer.prior.originalSubjectId ?? transfer.partSubjectId,
-        'datasheet_fill',
-        transfer.part,
-      )
-  ) {
-    return DATASHEET_COMMENT
-  }
-  return undefined
 }

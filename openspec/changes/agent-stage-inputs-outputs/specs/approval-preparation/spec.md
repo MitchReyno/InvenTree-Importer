@@ -164,6 +164,15 @@ A read SHALL show a row or a field absent only when its list is proved complete:
 - **WHEN** the search runs
 - **THEN** it is unavailable, never a clear verdict.
 
+### Requirement: Blocked preparation issue details
+
+Preparation SHALL group more than 100 issues by lot and reason and let the operator read every individual issue on demand. Retrying the same command SHALL return the original summary and details under the same actor and target scope.
+
+#### Scenario: A blocked preparation has more than 100 issues
+
+- **WHEN** 110 issues block one preparation
+- **THEN** the operator sees counts by lot and reason, can open every message, and an exact retry returns the same groups and messages.
+
 ## MODIFIED Requirements
 
 ### Requirement: Preparation cumulative contribution history
@@ -187,12 +196,3 @@ Review, preparation and approval SHALL be blocked with `source_history_unsettled
 - **GIVEN** round 1 left A's stock create unknown
 - **WHEN** B is prepared
 - **THEN** it is blocked by the unsettled earlier run, which is named when the operator may read it; otherwise the blocker names no run.
-
-### Requirement: Blocked preparation issue details
-
-Preparation SHALL group more than 100 issues by lot and reason and let the operator read every individual issue on demand. Retrying the same command SHALL return the original summary and details under the same actor and target scope.
-
-#### Scenario: A blocked preparation has more than 100 issues
-
-- **WHEN** 110 issues block one preparation
-- **THEN** the operator sees counts by lot and reason, can open every message, and an exact retry returns the same groups and messages.

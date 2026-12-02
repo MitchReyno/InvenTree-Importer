@@ -30,9 +30,10 @@ export async function seedOriginal(
   batchId: string,
   mediaType: 'image/png' | 'application/pdf' = 'image/png',
   linkedTo: string[] = [],
+  content?: Buffer,
 ) {
   unique += 1
-  const bytes = Buffer.concat([PNG, Buffer.from(`original ${unique}`)])
+  const bytes = content ?? Buffer.concat([PNG, Buffer.from(`original ${unique}`)])
   const ids = { evidence: randomUUID(), version: randomUUID(), decode: randomUUID() }
   const digest = createHash('sha256').update(bytes).digest()
   await transaction(fixture.db.pool, async (client) => {

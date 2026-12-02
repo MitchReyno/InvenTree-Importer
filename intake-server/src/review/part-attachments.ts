@@ -13,12 +13,15 @@ import type { PartBinding, EffectsPlan } from '#/execution/effects/effects-plan.
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
 import {
   partDestinationKey,
-  priorTransferComment,
   partTransferKey,
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
 import type { GapsFill } from '#/execution/effects/stage-effects-scope.ts'
-import { priorPartTransfer } from '#/execution/attachments/part-attachment-index.ts'
+import {
+  priorPartTransfer,
+  priorTransferComment,
+  TransferRefusal,
+} from '#/execution/attachments/part-attachment-index.ts'
 import {
   partAttachmentMetadata,
   samePartAttachmentBytes,
@@ -36,7 +39,8 @@ export async function selectedPartTransfers(
   source: { targetId: string; originalSourceKey: string },
   material: ManualMaterial,
   parts: PartBinding[],
-): Promise<PartTransfer[]> {
+  stageTransfers: boolean,
+) {
   const evidence = retainedEvidence(material.mediaInputs ?? new Map())
   const transfers: PartTransfer[] = []
   for (const [subjectId, inputs] of material.mediaInputs ?? []) {
@@ -67,23 +71,47 @@ export async function selectedPartTransfers(
       version,
       prior: null,
     }
-    transfer.prior = await priorPartTransfer(client, source, transfer)
+    try {
+      transfer.prior = await priorPartTransfer(client, source, transfer)
+    } catch (error) {
+      if (!(error instanceof TransferRefusal)) {
+        throw error
+      }
+      return { transfers, issue: issue(error.code, error.message) }
+    }
+    // Earlier runners verify the original subject, destination, version and digest via this key.
+    if (
+      !stageTransfers &&
+      transfer.prior &&
+      transfer.prior.operationKey !== partTransferKey(transfer)
+    ) {
+      return {
+        transfers,
+        issue: issue(
+          'part_transfer_upgrade_required',
+          'This file was uploaded under a different selection. Use a stage-effects deployment to verify and reuse the existing attachment.',
+        ),
+      }
+    }
     transfers.push(transfer)
   }
-  return transfers.sort((left, right) =>
-    partTransferKey(left).localeCompare(partTransferKey(right)),
-  )
+  return {
+    transfers: transfers.sort((left, right) =>
+      partTransferKey(left).localeCompare(partTransferKey(right)),
+    ),
+    issue: null,
+  }
 }
 
 /** One new upload per destination and file, including when the same approval fills a datasheet. */
 export function plannedPartTransfers(transfers: PartTransfer[], fills: GapsFill[]) {
   const uploadKeys = new Set<string>()
 
-  const uploadKey = (destination: string, versionId: string) => canonical([destination, versionId])
+  const uploadKey = (destination: string, digest: string) => canonical([destination, digest])
 
   for (const fill of fills) {
     if (fill.kind === 'datasheet') {
-      uploadKeys.add(uploadKey(`existing:${fill.part}`, fill.version.versionId))
+      uploadKeys.add(uploadKey(`existing:${fill.part}`, fill.version.blobDigest))
     }
   }
   return transfers.filter((transfer) => {
@@ -92,7 +120,7 @@ export function plannedPartTransfers(transfers: PartTransfer[], fills: GapsFill[
     }
     const key = uploadKey(
       transfer.part ? `existing:${transfer.part}` : transfer.destinationKey,
-      transfer.version.versionId,
+      transfer.version.blobDigest,
     )
     if (uploadKeys.has(key)) {
       return false
@@ -160,7 +188,7 @@ export async function observePartTransfers(
     const prior = transfer.prior
     const wire: PartAttachmentWire = {
       artifactKey: prior.artifactKey,
-      comment: priorTransferComment(transfer),
+      comment: await priorTransferComment(pool, prior),
       partPk: transfer.part,
       version: transfer.version,
     }

@@ -392,9 +392,18 @@ export async function prepareSelection(
           new Map(gate.standings.map((standing) => [standing.lotId, decisionOf(standing)])),
         )
         const selectedTransfers = effectsCapable(binding.capability)
-          ? await selectedPartTransfers(client, selected.capture.source, selected.material, parts)
-          : []
-        const partTransfers = selectedTransfers.filter(
+          ? await selectedPartTransfers(
+              client,
+              selected.capture.source,
+              selected.material,
+              parts,
+              binding.capability === STAGE_EFFECTS_CAPABILITY,
+            )
+          : { transfers: [], issue: null }
+        if (selectedTransfers.issue) {
+          return blockedPreparation(client, batchId, [selectedTransfers.issue])
+        }
+        const partTransfers = selectedTransfers.transfers.filter(
           (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
         )
         await executeDatabaseQuery(
@@ -529,7 +538,7 @@ export async function prepareSelection(
           (transfer) =>
             transfer.prior &&
             transfer.part === fill.part &&
-            transfer.version.versionId === fill.version.versionId,
+            transfer.version.blobDigest === fill.version.blobDigest,
         )
       ) {
         issues.push(

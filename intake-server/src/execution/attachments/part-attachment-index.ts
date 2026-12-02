@@ -1,14 +1,54 @@
+import { DATASHEET_COMMENT } from '#/inventory/datasheet.ts'
 import { canonical } from '@invimport/contracts/json'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { partTransfers, executorRuns, executorApprovals } from '#/execution/schema.ts'
+import {
+  partTransfers,
+  executorRuns,
+  executorApprovals,
+  supportedOperations,
+} from '#/execution/schema.ts'
 import { decodeExecutablePlan } from '#/execution/media-plan.ts'
 import { supportedStates } from '#/execution/effects/effects-state.ts'
 import type { EffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { gapsFillKey } from '#/execution/effects/stage-effects-scope.ts'
 import { partTransferKey, type PartTransfer } from './part-attachment-plan.ts'
+
+export class TransferRefusal extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+/** The original indexed operation determines the expected remote comment, including across subjects. */
+export async function priorTransferComment(
+  client: Pool | PoolClient,
+  prior: NonNullable<PartTransfer['prior']>,
+) {
+  const [operation] = await executeDatabaseQuery(
+    queryDatabase(client)
+      .select({ kind: supportedOperations.kind })
+      .from(supportedOperations)
+      .where(
+        and(
+          eq(supportedOperations.runId, prior.runId),
+          eq(supportedOperations.operationKey, prior.operationKey),
+        ),
+      ),
+  )
+  if (operation?.kind === 'datasheet_fill') {
+    return DATASHEET_COMMENT
+  }
+  if (operation?.kind !== 'part_attachment') {
+    throw new Error('part_transfer_history_invalid')
+  }
+  return undefined
+}
 
 /** Both upload roles retain the same file identity under their original journal operation. */
 function indexedTransfers(plan: EffectsPlan) {
@@ -42,7 +82,7 @@ function retainedTransfer(
   return and(
     eq(partTransfers.targetId, plan.targetId),
     eq(partTransfers.originalKey, plan.originalSourceKey),
-    eq(partTransfers.versionId, transfer.version.versionId),
+
     eq(partTransfers.blobDigest, Buffer.from(transfer.version.blobDigest, 'hex')),
   )
 }
@@ -65,9 +105,18 @@ export async function priorPartTransfer(
     ) {
       continue
     }
+    if (
+      transfer.prior &&
+      (row.runId !== transfer.prior.runId || row.operationKey !== transfer.prior.operationKey)
+    ) {
+      continue
+    }
     const found = await confirmedTransfer(client, plan, transfer, row)
     if (found && prior) {
-      throw new Error('part_transfer_history_ambiguous')
+      throw new TransferRefusal(
+        'part_transfer_history_ambiguous',
+        'More than one earlier upload matches this file and Part. Inspect the recorded attachments before proceeding.',
+      )
     }
     prior = found ?? prior
   }
@@ -111,7 +160,7 @@ async function confirmedTransfer(
     retained.prior !== null ||
     retained.partSubjectId !== row.partSubjectId ||
     retained.destinationKey !== row.destinationKey ||
-    retained.version.versionId !== transfer.version.versionId ||
+    retained.version.versionId !== row.versionId ||
     retained.version.blobDigest !== transfer.version.blobDigest ||
     retained.artifactKey !== row.artifactKey
   ) {
@@ -135,16 +184,23 @@ async function confirmedTransfer(
     output.remotePks.length !== 1 ||
     !output.createIntentId
   ) {
-    throw new Error('part_transfer_history_unconfirmed')
+    if (output?.conflict === 'datasheet_present' && !output.createIntentId) {
+      throw new TransferRefusal(
+        'datasheet_transfer_conflict',
+        'The earlier upload was withheld because a datasheet was already present. Check the Part before preparing again.',
+      )
+    }
+    throw new TransferRefusal(
+      'part_transfer_history_unconfirmed',
+      'The previous upload has no confirmed result. Resolve it on the original run before preparing another upload.',
+    )
   }
   return {
     runId: row.runId,
     operationKey: row.operationKey,
     intentId: output.createIntentId,
     pk: output.remotePks[0],
-    ...(row.partSubjectId !== transfer.partSubjectId
-      ? { originalSubjectId: row.partSubjectId }
-      : {}),
+
     artifactKey: row.artifactKey,
   }
 }
@@ -182,7 +238,7 @@ export async function requirePriorPartTransfer(
   plan: EffectsPlan,
   transfer: PartTransfer,
 ) {
-  const prior = await priorPartTransfer(client, plan, { ...transfer, prior: null })
+  const prior = await priorPartTransfer(client, plan, transfer)
   if (!prior || canonical(prior) !== canonical(transfer.prior)) {
     throw new Error('part_transfer_history_changed')
   }
@@ -209,6 +265,7 @@ export async function requirePartTransfers(
         .where(
           and(
             retainedTransfer(plan, transfer),
+            eq(partTransfers.versionId, transfer.version.versionId),
             eq(partTransfers.destinationKey, transfer.destinationKey),
             eq(partTransfers.partSubjectId, transfer.partSubjectId),
             eq(partTransfers.runId, runId),

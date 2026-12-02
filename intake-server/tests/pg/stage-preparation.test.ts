@@ -190,7 +190,11 @@ async function blockedCodes(fixture: Fixture, batchId: string, lotIds: string[])
   ].sort()
 }
 
-async function approveAndRun(fixture: Fixture, preview: ManualPreviewDto) {
+async function approveAndRun(
+  fixture: Fixture,
+  preview: ManualPreviewDto,
+  afterApproval?: () => Promise<void>,
+) {
   const approved = await fixture.http(`/preparations/${preview.id}/approvals`, {
     preparation_id: preview.id,
     expected_plan_sha256: preview.plan_sha256,
@@ -200,6 +204,7 @@ async function approveAndRun(fixture: Fixture, preview: ManualPreviewDto) {
   })
   assert.equal(approved.status, 200, JSON.stringify(approved.value))
   const runId = approved.value.run_id as string
+  await afterApproval?.()
   const before = (await fixture.http(`/runs/${runId}`)).value as ManualRunDto
   const started = await fixture.http(`/runs/${runId}/start`, {
     expected_run_revision: before.revision,
@@ -1172,9 +1177,13 @@ test('a later add-stock round reuses the verified datasheet PDF on the same Part
   for (const lot of [first, later]) {
     await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
   }
-  const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+  const bytes = Buffer.from('%PDF-1.7\nidentical selected copies\n%%EOF')
+  const pdf = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
+  const copy = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
+  assert.notEqual(pdf.version, copy.version)
+  assert.equal(pdf.digest, copy.digest)
   await selectDatasheet(fixture, batchId, first, pdf)
-  await selectDatasheet(fixture, batchId, later, pdf)
+  await selectDatasheet(fixture, batchId, later, copy)
   await dismissSeparateSubjects(fixture, batchId, [first, later])
   const filled = await approveAndRun(fixture, await prepared(fixture, batchId, [first]))
   assert.equal(filled.state, 'settled_complete')
@@ -1199,10 +1208,14 @@ test('two Capture subjects selecting one PDF in a mixed approval upload it once 
   } = await draftLots(fixture)
   await settle(fixture)
   await chooseSamePartTwice(fixture, batchId, fill, stock)
-  const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+  const bytes = Buffer.from('%PDF-1.7\nidentical selected copies\n%%EOF')
+  const pdf = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
+  const copy = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
+  assert.notEqual(pdf.version, copy.version)
+  assert.equal(pdf.digest, copy.digest)
   for (const lot of [fill, stock]) {
     await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
-    await selectDatasheet(fixture, batchId, lot, pdf)
+    await selectDatasheet(fixture, batchId, lot, lot === fill ? pdf : copy)
   }
   await dismissSeparateSubjects(fixture, batchId, [fill, stock])
   const result = await approveAndRun(fixture, await prepared(fixture, batchId, [fill, stock]))
@@ -1225,9 +1238,13 @@ test('an existing ordinary PDF transfer blocks a second upload for a missing dat
   for (const lot of [first, later]) {
     await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
   }
-  const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+  const bytes = Buffer.from('%PDF-1.7\nidentical selected copies\n%%EOF')
+  const pdf = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
+  const copy = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
+  assert.notEqual(pdf.version, copy.version)
+  assert.equal(pdf.digest, copy.digest)
   await selectDatasheet(fixture, batchId, first, pdf)
-  await selectDatasheet(fixture, batchId, later, pdf)
+  await selectDatasheet(fixture, batchId, later, copy)
   await dismissSeparateSubjects(fixture, batchId, [first, later])
   assert.equal(
     (await approveAndRun(fixture, await prepared(fixture, batchId, [first]))).state,
@@ -1239,6 +1256,43 @@ test('an existing ordinary PDF transfer blocks a second upload for a missing dat
       (r) => r.method === 'POST' && r.path === '/api/attachment/',
     ).length,
     1,
+  )
+})
+
+test('a later preparation reports the earlier datasheet conflict when no upload was sent', async (t) => {
+  const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
+  const {
+    batchId,
+    lots: [fill, stock],
+  } = await draftLots(fixture)
+  await settle(fixture)
+  await chooseSamePartTwice(fixture, batchId, fill, stock)
+  const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+  for (const lot of [fill, stock]) {
+    await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
+    await selectDatasheet(fixture, batchId, lot, pdf)
+  }
+  await dismissSeparateSubjects(fixture, batchId, [fill, stock])
+  const first = await approveAndRun(fixture, await prepared(fixture, batchId, [fill]), async () => {
+    await fixture.fake.seedMatch({
+      attachments: [
+        {
+          pk: 6601,
+          model_type: 'part',
+          model_id: 144,
+          attachment: '/media/attachments/part/144/ds.pdf',
+          comment: 'Datasheet',
+        },
+      ],
+    })
+  })
+  assert.equal(first.state, 'settled_incomplete')
+  assert.deepEqual(await blockedCodes(fixture, batchId, [stock]), ['datasheet_transfer_conflict'])
+  assert.equal(
+    (await fixture.fake.records()).filter(
+      (row) => row.method === 'POST' && row.path === '/api/attachment/',
+    ).length,
+    0,
   )
 })
 
