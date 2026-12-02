@@ -1,3 +1,4 @@
+import { canonical } from '@invimport/contracts/json'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import { and, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
@@ -41,8 +42,6 @@ function retainedTransfer(
   return and(
     eq(partTransfers.targetId, plan.targetId),
     eq(partTransfers.originalKey, plan.originalSourceKey),
-    eq(partTransfers.partSubjectId, transfer.partSubjectId),
-    eq(partTransfers.destinationKey, transfer.destinationKey),
     eq(partTransfers.versionId, transfer.version.versionId),
     eq(partTransfers.blobDigest, Buffer.from(transfer.version.blobDigest, 'hex')),
   )
@@ -56,10 +55,32 @@ export async function priorPartTransfer(
   const transferRows = await executeDatabaseQuery(
     queryDatabase(client).select().from(partTransfers).where(retainedTransfer(plan, transfer)),
   )
-  const row = transferRows[0]
-  if (!row) {
-    return null
+  let prior: PartTransfer['prior'] = null
+  for (const row of transferRows) {
+    if (
+      row.destinationKey !== transfer.destinationKey &&
+      (!transfer.part ||
+        (row.destinationKey.startsWith('existing:') &&
+          row.destinationKey !== `existing:${transfer.part}`))
+    ) {
+      continue
+    }
+    const found = await confirmedTransfer(client, plan, transfer, row)
+    if (found && prior) {
+      throw new Error('part_transfer_history_ambiguous')
+    }
+    prior = found ?? prior
   }
+  return prior
+}
+
+/** Resolve a created destination using the original approval and its confirmed create result. */
+async function confirmedTransfer(
+  client: Pool | PoolClient,
+  plan: Pick<EffectsPlan, 'targetId' | 'originalSourceKey'>,
+  transfer: PartTransfer,
+  row: typeof partTransfers.$inferSelect,
+): Promise<PartTransfer['prior']> {
   const approved = await executeDatabaseQuery(
     queryDatabase(client)
       .select({
@@ -88,17 +109,27 @@ export async function priorPartTransfer(
   if (
     !retained ||
     retained.prior !== null ||
-    retained.partSubjectId !== transfer.partSubjectId ||
-    retained.destinationKey !== transfer.destinationKey ||
+    retained.partSubjectId !== row.partSubjectId ||
+    retained.destinationKey !== row.destinationKey ||
     retained.version.versionId !== transfer.version.versionId ||
     retained.version.blobDigest !== transfer.version.blobDigest ||
     retained.artifactKey !== row.artifactKey
   ) {
     throw new Error('part_transfer_history_invalid')
   }
-  const output = (await supportedStates(client, row.runId, original)).find(
-    (item) => item.operationKey === row.operationKey,
-  )
+  const states = await supportedStates(client, row.runId, original)
+  if (retained.destinationKey !== transfer.destinationKey) {
+    const created = states.find((state) => state.operationKey === retained.partOperationKey)
+    const destination =
+      retained.part ??
+      (created?.certainty === 'confirmed' && created.remotePks.length === 1
+        ? created.remotePks[0]
+        : null)
+    if (!destination || destination !== transfer.part) {
+      return null
+    }
+  }
+  const output = states.find((item) => item.operationKey === row.operationKey)
   if (
     output?.certainty !== 'confirmed' ||
     output.remotePks.length !== 1 ||
@@ -111,6 +142,9 @@ export async function priorPartTransfer(
     operationKey: row.operationKey,
     intentId: output.createIntentId,
     pk: output.remotePks[0],
+    ...(row.partSubjectId !== transfer.partSubjectId
+      ? { originalSubjectId: row.partSubjectId }
+      : {}),
     artifactKey: row.artifactKey,
   }
 }
@@ -120,6 +154,10 @@ export async function retainPartTransfers(client: PoolClient, runId: string, pla
     if (transfer.prior) {
       await requirePriorPartTransfer(client, plan, transfer)
       continue
+    }
+    // Reservation holds the target row lock while checking and indexing this upload.
+    if (await priorPartTransfer(client, plan, transfer)) {
+      throw new Error('part_transfer_history_changed')
     }
     await executeDatabaseQuery(
       queryDatabase(client)
@@ -145,13 +183,7 @@ export async function requirePriorPartTransfer(
   transfer: PartTransfer,
 ) {
   const prior = await priorPartTransfer(client, plan, { ...transfer, prior: null })
-  if (
-    !prior ||
-    !transfer.prior ||
-    Object.entries(prior).some(
-      ([key, value]) => value !== transfer.prior![key as keyof typeof prior],
-    )
-  ) {
+  if (!prior || canonical(prior) !== canonical(transfer.prior)) {
     throw new Error('part_transfer_history_changed')
   }
 }
@@ -174,7 +206,15 @@ export async function requirePartTransfers(
           artifactKey: partTransfers.artifactKey,
         })
         .from(partTransfers)
-        .where(retainedTransfer(plan, transfer)),
+        .where(
+          and(
+            retainedTransfer(plan, transfer),
+            eq(partTransfers.destinationKey, transfer.destinationKey),
+            eq(partTransfers.partSubjectId, transfer.partSubjectId),
+            eq(partTransfers.runId, runId),
+            eq(partTransfers.operationKey, operationKey),
+          ),
+        ),
     )
     const row = retained[0]
     if (

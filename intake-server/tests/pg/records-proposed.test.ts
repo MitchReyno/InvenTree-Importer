@@ -7,6 +7,7 @@ import type {
   CaptureObservationDto,
   CaptureSnapshotDto,
   ManualPreviewDto,
+  ProcessingInputV7Dto,
 } from '@invimport/contracts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader } from '#/inventory/match-reads.ts'
@@ -15,7 +16,11 @@ import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
 import { recordsReader } from '#/records/reader.ts'
 import { transaction } from '#/db/database.ts'
-import { requestSearch } from '#/processing/match/state.ts'
+import { sessionTools } from '#/agents/tools/handlers.ts'
+import { decodeSessionInput } from '#/processing/session-input.ts'
+import { evidenceNotes } from '#/capture/context-input.ts'
+import { sha256 } from '#/db/authority.ts'
+import { running } from '../support/stage-sessions.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import { proposalCurrentnessFacts } from '#/processing/read.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
@@ -56,6 +61,9 @@ async function matchOf(fixture: Fixture, batchId: string) {
   assert.equal(read.status, 200, JSON.stringify(read.value))
   return read.value as BatchMatchDto
 }
+
+const revisionOf = (match: BatchMatchDto, lotId: string) =>
+  match.lots.find((lot) => lot.lot_id === lotId)!
 
 async function records(fixture: Fixture, batchId: string): Promise<BatchRecordsDto> {
   const read = recordsReader(
@@ -351,6 +359,57 @@ test('an Examine identity made stale by the operator’s correction of its obser
   )
 })
 
+/** Publish a weak identifier through the lot's active Research session and its normal note writer. */
+async function publishBatchCode(fixture: Fixture, lotId: string) {
+  const result = await fixture.db.pool.query(
+    `SELECT a.id, i.manifest_bytes, i.manifest_digest FROM processing_job j
+     JOIN processing_attempt a ON a.id=j.current_attempt_id JOIN processing_input i ON i.id=a.input_id
+     WHERE j.subject_id=$1 AND j.stage='research'`,
+    [lotId],
+  )
+  const row = result.rows[0]
+  const input = decodeSessionInput(row.manifest_bytes, row.manifest_digest) as ProcessingInputV7Dto
+  const note = evidenceNotes(input.notes, input.batch_id)[0]
+  const source = {
+    kind: 'note',
+    note_id: note.id,
+    text_sha256: sha256(Buffer.from(note.text)).toString('hex'),
+  }
+  const token = await running(fixture, row.id)
+  const tools = sessionTools({
+    pool: fixture.runner.pool,
+    writerPool: fixture.writer.pool,
+    config: fixture.config,
+    statusIntervalMs: 0,
+    imageBudget: new Map(),
+    deliveredMedia: new Map(),
+    figurePreviewWaitMs: 0,
+  })
+  const inbox = (await tools.read_inbox(token, { after_seq: '0' })) as {
+    result: { items: { seq: string }[] }
+  }
+  await tools.read_inbox(token, { after_seq: inbox.result.items.at(-1)?.seq ?? '0' })
+  const proposed = (await tools.propose(token, {
+    proposal: {
+      schema_version: 'research/1',
+      subject_id: lotId,
+      summary: 'Packet batch code.',
+      sources: [source],
+      relies_on: {
+        fields: ['identity'],
+        sources: [
+          source,
+          ...input.pinned_proposal_ids.map((id) => ({ kind: 'proposal', proposal_id: id })),
+        ],
+      },
+      match_notes: [
+        { kind: 'alias', text: 'Packet batch code', key: { kind: 'batch_code', value: 'LOT-A17' } },
+      ],
+    },
+  })) as { result: { ok: boolean } }
+  assert.equal(proposed.result.ok, true, JSON.stringify(proposed.result))
+}
+
 test('removing the last identifier an operator correction rests on lapses it and holds preparation for a fresh search', async (t) => {
   const { manual, fixture: pipeline } = await pipelineFixture({})
   const batch = await formedBatch(t, {
@@ -409,22 +468,6 @@ test('removing the last identifier an operator correction rests on lapses it and
   )
   assert.equal(reverted.state, 'searching')
   assert.equal(reverted.target, undefined)
-  // A weak Research note can expand search terms while the correction's core stays empty.
-  assert.equal(reverted.identity.kind, 'operator')
-  const noted = await transaction(fixture.api.pool, (client) =>
-    requestSearch(client, {
-      batchId,
-      lotId: reel.id,
-      identity: reverted.identity,
-      keys: [{ kind: 'batch_code', batch_code: 'LOT-A17' }],
-      coreKeys: [],
-      reason: 'note',
-    }),
-  )
-  await edit(fixture, batchId, { kind: 'lot', id: reel.id, label: 'Relabelled packet' })
-  const unchanged = (await matchOf(fixture, batchId)).lots.find((lot) => lot.lot_id === reel.id)!
-  assert.equal(unchanged.identity_revision, reverted.identity_revision)
-  assert.equal(unchanged.generation, noted.generation)
   // Review and approval can't use the corrected outcome: preparation waits for the new search.
   await readyToPrepare(fixture, manual, batchId, reel.id)
   const blocked = await prepareLots(fixture, batchId, [reel.id])
@@ -433,6 +476,30 @@ test('removing the last identifier an operator correction rests on lapses it and
     (blocked as { issues: { code: string }[] }).issues.map((issue) => issue.code),
     ['match_search_pending'],
   )
+  await settleMatch(fixture, manual.matchReader)
+  const question = (await matchOf(fixture, batchId)).questions.find(
+    (item) => item.lot_id === reel.id && item.state === 'open',
+  )!
+  const answered = await fixture.http(
+    `/batches/${batchId}/match/questions/${question.id}/answers`,
+    {
+      expected_question_revision: question.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    },
+  )
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  const choice = revisionOf(await matchOf(fixture, batchId), reel.id)
+  await publishBatchCode(fixture, reel.id)
+  assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
+  await settleMatch(fixture, manual.matchReader)
+  const noted = revisionOf(await matchOf(fixture, batchId), reel.id)
+  assert.deepEqual(noted.outcome, choice.outcome)
+  assert.equal(noted.state, 'decided')
+  assert.ok(noted.keys.some((key) => key.kind === 'batch_code'))
+  await edit(fixture, batchId, { kind: 'lot', id: reel.id, label: 'Relabelled packet' })
+  const unchanged = revisionOf(await matchOf(fixture, batchId), reel.id)
+  assert.equal(unchanged.identity_revision, noted.identity_revision)
+  assert.equal(unchanged.generation, noted.generation)
 })
 
 test('confirming a different MPN on a shared Part corrects each lot’s identity, searches again, and its approval adds stock to the Part it found', async (t) => {
@@ -489,8 +556,6 @@ test('confirming a different MPN on a shared Part corrects each lot’s identity
   assert.equal(mpn?.via, 'match')
 
   const before = await matchOf(fixture, batchId)
-  const revisionOf = (match: BatchMatchDto, lotId: string) =>
-    match.lots.find((lot) => lot.lot_id === lotId)!
   const reelBefore = revisionOf(before, reel.id)
 
   // The operator confirms one Part for both lots, with another MPN than the merged identity's.

@@ -10,6 +10,7 @@ import type {
   ManualRunDto,
   MediaLitViewRecipeDto,
   PreparationTreeDto,
+  OperatorReviewDto,
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
@@ -1125,6 +1126,41 @@ test('fill what’s missing adds the selected datasheet once for the Part, and l
   )
 })
 
+/** Two independent Capture subjects resolve to the same inventory Part. */
+async function chooseSamePartTwice(fixture: Fixture, batchId: string, fill: string, stock: string) {
+  await answer(fixture, batchId, fill, 'fill_gaps_1')
+  const capture = await snapshot(fixture, batchId)
+  const stockSubject = capture.lots.find((lot) => lot.id === stock)!.part_subject_id!
+  const fillSubject = capture.lots.find((lot) => lot.id === fill)!.part_subject_id!
+  assert.notEqual(stockSubject, fillSubject)
+  const choice = capture.parts.find((part) => part.id === fillSubject)!.choice
+  const saved = await fixture.http(`/batches/${batchId}/edits`, {
+    expected_revision: capture.revision,
+    change: { kind: 'part', id: stockSubject, choice },
+  })
+  assert.equal(saved.status, 200, JSON.stringify(saved.value))
+  await settle(fixture)
+}
+
+async function dismissSeparateSubjects(fixture: Fixture, batchId: string, lots: string[]) {
+  for (const lotId of lots) {
+    const capture = await snapshot(fixture, batchId)
+    const review = (await fixture.http(`/batches/${batchId}/operator-review`))
+      .value as OperatorReviewDto
+    const warning = review.lots
+      .find((item) => item.lot_id === lotId)!
+      .issues.find((item) => item.code === 'possible_duplicate_part')!
+    const dismissed = await fixture.http(`/batches/${batchId}/issue-dispositions`, {
+      expected_batch_revision: capture.revision,
+      subject_id: capture.lots.find((lot) => lot.id === lotId)!.part_subject_id,
+      code: warning.code,
+      dependency_digest: warning.dependency_digest,
+      reason: 'These two Capture subjects intentionally select the same inventory Part.',
+    })
+    assert.equal(dismissed.status, 200, JSON.stringify(dismissed.value))
+  }
+}
+
 test('a later add-stock round reuses the verified datasheet PDF on the same Part', async (t) => {
   const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
   const {
@@ -1132,13 +1168,14 @@ test('a later add-stock round reuses the verified datasheet PDF on the same Part
     lots: [first, later],
   } = await draftLots(fixture)
   await settle(fixture)
-  await answer(fixture, batchId, first, 'fill_gaps_1')
-  await answer(fixture, batchId, later, 'add_stock_1')
+  await chooseSamePartTwice(fixture, batchId, first, later)
   for (const lot of [first, later]) {
     await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
   }
   const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
   await selectDatasheet(fixture, batchId, first, pdf)
+  await selectDatasheet(fixture, batchId, later, pdf)
+  await dismissSeparateSubjects(fixture, batchId, [first, later])
   const filled = await approveAndRun(fixture, await prepared(fixture, batchId, [first]))
   assert.equal(filled.state, 'settled_complete')
   const next = await prepared(fixture, batchId, [later])
@@ -1154,6 +1191,29 @@ test('a later add-stock round reuses the verified datasheet PDF on the same Part
   assert.equal(uploads.length, 1)
 })
 
+test('two Capture subjects selecting one PDF in a mixed approval upload it once as the datasheet', async (t) => {
+  const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
+  const {
+    batchId,
+    lots: [fill, stock],
+  } = await draftLots(fixture)
+  await settle(fixture)
+  await chooseSamePartTwice(fixture, batchId, fill, stock)
+  const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+  for (const lot of [fill, stock]) {
+    await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
+    await selectDatasheet(fixture, batchId, lot, pdf)
+  }
+  await dismissSeparateSubjects(fixture, batchId, [fill, stock])
+  const result = await approveAndRun(fixture, await prepared(fixture, batchId, [fill, stock]))
+  assert.equal(result.state, 'settled_complete')
+  const uploads = (await fixture.fake.records()).filter(
+    (record) => record.method === 'POST' && record.path === '/api/attachment/',
+  )
+  assert.equal(uploads.length, 1)
+  assert.match(uploads[0].body.toString('utf8'), /Datasheet/)
+})
+
 test('an existing ordinary PDF transfer blocks a second upload for a missing datasheet', async (t) => {
   const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
   const {
@@ -1161,17 +1221,14 @@ test('an existing ordinary PDF transfer blocks a second upload for a missing dat
     lots: [first, later],
   } = await draftLots(fixture)
   await settle(fixture)
-  await answer(fixture, batchId, first, 'add_stock_1')
-  await answer(fixture, batchId, later, 'fill_gaps_1')
+  await chooseSamePartTwice(fixture, batchId, later, first)
   for (const lot of [first, later]) {
     await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
   }
-  await selectDatasheet(
-    fixture,
-    batchId,
-    first,
-    await seedOriginal(fixture, batchId, 'application/pdf'),
-  )
+  const pdf = await seedOriginal(fixture, batchId, 'application/pdf')
+  await selectDatasheet(fixture, batchId, first, pdf)
+  await selectDatasheet(fixture, batchId, later, pdf)
+  await dismissSeparateSubjects(fixture, batchId, [first, later])
   assert.equal(
     (await approveAndRun(fixture, await prepared(fixture, batchId, [first]))).state,
     'settled_complete',

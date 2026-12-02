@@ -1,3 +1,4 @@
+import { plannedPartTransfers } from './part-attachments.ts'
 import { resolvedPartPk, resolvedTarget } from './resolved-target.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
@@ -185,12 +186,13 @@ export function supportedPlan(
   originalSourceKey: string,
   material: ManualMaterial,
   parts: PartBinding[],
-  partAttachments: PartTransfer[],
+  transfers: PartTransfer[],
   records: RecordBindings = { locations: [], companies: [] },
   /** A `/3` plan's Part images, gaps fills and stock images, built from its `/7` lots. */
   stage: StageScope = EMPTY_STAGE_SCOPE,
 ): EffectsPlan {
   // A `/3` deployment prepares `/3` bytes; Part images and gaps fills come from `/7` lots only.
+  const partAttachments = plannedPartTransfers(transfers, stage.gapsFills)
   const stagePlan = binding.capability === STAGE_EFFECTS_CAPABILITY
   const recordPlan = binding.capability === RECORD_EFFECTS_CAPABILITY || stagePlan
   const version = stagePlan
@@ -236,7 +238,9 @@ export function supportedPlan(
         contributionKey: effect.contribution_key,
         part: resolvedPartPk(target),
         partOperationKey:
-          target.kind === 'new' && 'part_operation_key' in effect ? effect.part_operation_key : null,
+          target.kind === 'new' && 'part_operation_key' in effect
+            ? effect.part_operation_key
+            : null,
         location: effect.location_id ?? draft?.prior?.pk ?? null,
         ...(recordPlan
           ? { locationOperationKey: draft && !draft.prior ? effect.location_operation_key! : null }

@@ -17,6 +17,7 @@ import {
   partTransferKey,
   type PartTransfer,
 } from '#/execution/attachments/part-attachment-plan.ts'
+import type { GapsFill } from '#/execution/effects/stage-effects-scope.ts'
 import { priorPartTransfer } from '#/execution/attachments/part-attachment-index.ts'
 import {
   partAttachmentMetadata,
@@ -72,6 +73,33 @@ export async function selectedPartTransfers(
   return transfers.sort((left, right) =>
     partTransferKey(left).localeCompare(partTransferKey(right)),
   )
+}
+
+/** One new upload per destination and file, including when the same approval fills a datasheet. */
+export function plannedPartTransfers(transfers: PartTransfer[], fills: GapsFill[]) {
+  const uploadKeys = new Set<string>()
+
+  const uploadKey = (destination: string, versionId: string) => canonical([destination, versionId])
+
+  for (const fill of fills) {
+    if (fill.kind === 'datasheet') {
+      uploadKeys.add(uploadKey(`existing:${fill.part}`, fill.version.versionId))
+    }
+  }
+  return transfers.filter((transfer) => {
+    if (transfer.prior) {
+      return true
+    }
+    const key = uploadKey(
+      transfer.part ? `existing:${transfer.part}` : transfer.destinationKey,
+      transfer.version.versionId,
+    )
+    if (uploadKeys.has(key)) {
+      return false
+    }
+    uploadKeys.add(key)
+    return true
+  })
 }
 
 async function boundedResponse(send: () => Promise<Response>, deadline: number) {

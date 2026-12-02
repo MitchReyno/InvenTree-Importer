@@ -8,6 +8,9 @@ import type {
 } from '@invimport/contracts'
 import { randomUUID } from 'node:crypto'
 import { manualFixture } from '../support/manual.ts'
+import { loadRun } from '#/execution/authority.ts'
+import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { priorPartTransfer } from '#/execution/attachments/part-attachment-index.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
@@ -593,6 +596,19 @@ test('selected Part attachment is verified once after an unattributable response
     assert.equal(stored.rows.length, 1)
     assert.equal(stored.rows[0].part, '8101')
     assert.ok(stored.rows[0].bytes.equals(png))
+    // A separate Capture subject can now select the created Part by its resolved inventory PK.
+    const { plan } = await loadRun(fixture.db.pool, a)
+    assert.ok(isEffectsPlan(plan))
+    const lookup = (part: string) =>
+      priorPartTransfer(fixture.db.pool, plan, {
+        ...plan.partAttachments[0],
+        partSubjectId: randomUUID(),
+        destinationKey: `existing:${part}`,
+        part,
+        partOperationKey: null,
+      })
+    assert.equal((await lookup('8101'))?.runId, a)
+    assert.equal(await lookup('8102'), null)
   } finally {
     await fixture.dispose()
   }

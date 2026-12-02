@@ -528,7 +528,7 @@ export async function prepareSelection(
         retained.partTransfers.some(
           (transfer) =>
             transfer.prior &&
-            transfer.partSubjectId === fill.partSubjectId &&
+            transfer.part === fill.part &&
             transfer.version.versionId === fill.version.versionId,
         )
       ) {

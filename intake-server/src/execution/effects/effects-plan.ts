@@ -570,7 +570,10 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       throw new Error('unselected_part_attachment')
     }
     if (transfer.prior !== null) {
+      const crossSubject =
+        typeof transfer.prior === 'object' && 'originalSubjectId' in transfer.prior
       const prior = record(transfer.prior, [
+        ...(crossSubject ? ['originalSubjectId'] : []),
         'runId',
         'operationKey',
         'intentId',
@@ -581,6 +584,9 @@ export function decodeEffectsPlan(bytes: Buffer, digest: Buffer): EffectsPlan {
       id(prior.operationKey)
       id(prior.intentId)
       id(prior.artifactKey)
+      if (crossSubject) {
+        id(prior.originalSubjectId)
+      }
       pk(prior.pk)
     }
     const key = partTransferKey(transfer as unknown as PartTransfer)

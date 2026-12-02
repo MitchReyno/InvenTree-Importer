@@ -25,11 +25,7 @@ import {
 import { materializeWithMedia } from './media-material.ts'
 import { retainedPreparation } from './runs.ts'
 import { commandScope, warningIssues } from './selection.ts'
-import {
-  requireMatchValidations,
-  requireTargetsAgree,
-  type MatchGateDeps,
-} from './match-gate.ts'
+import { requireMatchValidations, requireTargetsAgree, type MatchGateDeps } from './match-gate.ts'
 import { datasheetSubjects, stageScope } from './stage-plan.ts'
 import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 
@@ -191,7 +187,7 @@ export async function approvePreparation(
                 material,
                 parts,
                 (await selectedPartTransfers(client, capture.source, material, parts)).filter(
-                  (transfer) => !datasheets.has(transfer.partSubjectId),
+                  (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
                 ),
                 await knownRecordBindings(client, capture.source, material),
                 stage,

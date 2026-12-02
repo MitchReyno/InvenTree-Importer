@@ -44,6 +44,8 @@ import {
   currentBinding,
   decodeIdentity,
   lockMatch,
+  requestKeysDigest,
+  keysDigest,
   requestSearch,
   sameBinding,
   type MatchRow,
@@ -173,7 +175,7 @@ export async function recordIdentityWork(
   const identity = decodeIdentity(row)
   const next =
     kind === 'amendment' ? withAmendment(identity, proposalId) : withNote(identity, proposalId)
-  const operator = operatorKeysOf(publisher.snapshot, lotId, identity)
+  const operator = await operatorKeysOf(client, publisher.snapshot, row, identity)
   const strong = (await strongKeysOf(client, next, proposal, proposalId, operator)).length
   if (strong > MAX_MATCH_KEYS) {
     throw new ToolRefusal(
@@ -296,9 +298,20 @@ async function proposalOf(client: PoolClient, proposalId: string) {
 }
 
 /** The operator's confirmed identifiers, for a lot whose identity is theirs. */
-function operatorKeysOf(snapshot: CaptureSnapshotDto, lotId: string, identity: MatchIdentityDto) {
-  const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
-  return identity.kind === 'operator' && lot ? operatorKeys(snapshot, lot) : []
+async function operatorKeysOf(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  row: MatchRow,
+  identity: MatchIdentityDto,
+) {
+  if (
+    identity.kind !== 'operator' ||
+    (await requestKeysDigest(client, row.lotId, row.searchGeneration))?.equals(keysDigest([]))
+  ) {
+    return []
+  }
+  const lot = snapshot.lots.find((candidate) => candidate.id === row.lotId)
+  return lot ? operatorKeys(snapshot, lot) : []
 }
 
 /**
@@ -473,7 +486,7 @@ async function applyAmendment(
     return { settlement: 'ignored' as const, revision: row.identityRevision }
   }
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
-  const operator = operatorKeysOf(snapshot, row.lotId, identity)
+  const operator = await operatorKeysOf(client, snapshot, row, identity)
   const before = mergeIdentity(await identityProposals(client, identity), baseId, operator)
   // The operator's confirmed identifiers on the lot's draft are checked as confirmed, whatever
   // the identity's origin and whatever earlier amendments merged over them.
@@ -709,7 +722,7 @@ async function applyNote(
   const { keys, coreKeys } = await searchKeysOf(
     client,
     noted,
-    operatorKeysOf(snapshot, row.lotId, identity),
+    await operatorKeysOf(client, snapshot, row, identity),
   )
   const added = noteKeys((value as ResearchV1Dto).match_notes, undefined)
   if (!added.length) {
