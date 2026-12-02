@@ -5,6 +5,14 @@ import { once } from 'node:events'
 import type { PgTools } from '#/operations/pg-tools.ts'
 import { PG } from '#/dev/pg-identity.ts'
 
+/** The shared development server's container, only for a URL that names that server. */
+function sharedServerContainer(url: URL): string {
+  if (url.port !== String(PG.port)) {
+    throw new Error('owned_postgres_container_required')
+  }
+  return PG.container
+}
+
 /** Same owned PostgreSQL17 binary, lease and database; no host package install or credential argv. */
 async function postgres(
   tool: string,
@@ -14,7 +22,7 @@ async function postgres(
   input?: string,
 ) {
   const url = new URL(databaseUrl)
-  const container = process.env.INTAKE_TEST_PG_CONTAINER ?? PG.container
+  const container = process.env.INTAKE_TEST_PG_CONTAINER ?? sharedServerContainer(url)
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(container))
     throw new Error('owned_postgres_container_required')
   const child = spawn(
