@@ -79,7 +79,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 
 ## Delivery evidence and lifecycle follow-up
 
-- [ ] Independent read-only review of the exact PR-A head, repeated until a round finds nothing new.
+- [x] Independent read-only review of the exact PR-A head, repeated until a round finds nothing new.
 - [ ] PR-A published against `interactive-app` with evidence in the description.
 - [ ] CI green and PR-A merged.
 
