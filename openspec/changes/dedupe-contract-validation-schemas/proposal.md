@@ -28,13 +28,14 @@ In scope:
 - Before compiling, rewrite the schemas the validators are built from: register each repeated sub-schema once and replace its copies with references.
 - Keep compiling lazy and the public `validate`, `validationIssues` and `schemas` exports unchanged.
 - Keep `validationIssues` lists identical by taking them from inlined validators when a value is rejected.
-- Add a differential test proving the rewritten validators accept and reject exactly as the inlined ones do, and that issue lists are unchanged.
+- Add a differential test proving the rewritten validators accept and reject exactly as the inlined ones do, and that issue lists are unchanged for selected contracts.
 - Update the contracts README.
+- Run the contracts tests with V8's optimizing compilers limited (`--max-opt=1`), so the differential test fits a CI runner's memory.
 
 Not in scope:
 - Changing any schema's meaning, the TypeBox definitions, OpenAPI or other generated files.
 - Fastify route schemas, which use the original `schemas` objects.
-- Database timeouts or test-tier configuration.
+- Database timeouts or PostgreSQL test-tier configuration.
 - Unrelated causes of test flakiness. The `validation_failed` refusal seen once, an identity without its observation set, is recorded in notes for separate follow-up.
 
 The frontend runs the same `validate` code, so it gets the same improvement; its bundle gains the small helper module, which was not separately measured.
@@ -65,7 +66,7 @@ None. The change declares `skip_specs: true`: it preserves behaviour, every cont
 ## Impact and dependencies
 
 - `@invimport/contracts`: `src/index.ts` and a new helper module, used by the intake server, the browser and the generator.
-- Indirectly fixes the `agent_unknown` turn failures in the PG tier, whose re-measurement is part of verification.
+- Aims to stop the `agent_unknown` turn failures that followed slow compiles in the PG tier; whether they recur is checked in verification.
 - No database, API, OpenAPI or generated-file change. No prerequisites.
 
 ## Open decisions and assumptions
