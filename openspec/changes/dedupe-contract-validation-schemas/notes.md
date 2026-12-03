@@ -1,6 +1,6 @@
 # Implementation notes
 
-Contract validators compile from deduplicated schemas, delivered through PR-A. The compile-in-transaction failures are gone from the PG tier; what remains is listed under open items.
+Contract validators compile from deduplicated schemas, delivered through PR-A. The diagnosed compile-in-transaction timeouts did not recur in the recorded PG runs; what remains is listed under open items.
 
 ## Changes to the plan
 

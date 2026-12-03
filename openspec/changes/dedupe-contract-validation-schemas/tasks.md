@@ -66,7 +66,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 ## 3. Confirm the flaky PG tests and document
 
 - PR delivery: PR-A.
-- Outcome: evidence that the compile-in-transaction failures are gone from the PG tier, the README describes how validators are built, and notes record what was found.
+- Outcome: evidence that the diagnosed timeouts do not recur in the recorded PG runs, the README describes how validators are built, and notes record what was found.
 - Scope and approach: rerun the five affected PG files under load on the test server, then the full PG tier, and compare `tool_failed`/`agent_unknown` failures with the pre-change runs. Update `contracts/README.md` and write `notes.md`.
 - Prerequisites: Task 2.
 - Acceptance: proposal problem statement; verification row "The diagnosed timeouts do not recur in the recorded PG runs".
