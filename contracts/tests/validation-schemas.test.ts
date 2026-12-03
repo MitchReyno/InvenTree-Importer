@@ -444,6 +444,41 @@ test('the corpus accepts a value for every branch of a tuple slot', () => {
   }
 })
 
+test('the corpus accepts a tuple whose slot also matches contains', () => {
+  const codes = ['ab', 'cd', 'ef', 'gh', 'ij', 'kl', 'mn', 'op']
+  const schema = {
+    type: 'array',
+    prefixItems: [
+      {
+        type: 'object',
+        required: ['label'],
+        properties: { label: { type: 'string' }, code: { type: 'string' } },
+      },
+    ],
+    items: false,
+    minItems: 1,
+    contains: {
+      anyOf: codes.map((code) => ({
+        type: 'object',
+        required: ['code'],
+        properties: { code: { type: 'string', const: code } },
+      })),
+    },
+  }
+  const inline = ajv().compile(schema)
+  const accepted = [...corpus(schema, null)].filter((value) => inline(value))
+  for (const code of codes) {
+    assert.ok(
+      accepted.some(
+        (value) => Array.isArray(value) && isRecord(value[0]) && value[0].code === code,
+      ),
+      code,
+    )
+  }
+  // Boolean schemas sample without throwing.
+  assert.ok([...corpus({ type: 'array', items: true, contains: true }, null)].length > 0)
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -508,6 +543,9 @@ function towards(target: string, branch: number): Choose {
 
 /** Every union's position in the schema, as `sample` names them, with its branch count. */
 function unions(schema: unknown, at = '#', found: [string, number][] = []): [string, number][] {
+  if (typeof schema === 'boolean') {
+    return found
+  }
   const node = (schema ?? {}) as SchemaNode
   if ('const' in node || Array.isArray(node.enum)) {
     return found
@@ -546,6 +584,10 @@ function unions(schema: unknown, at = '#', found: [string, number][] = []): [str
 
 /** A value of the schema's shape, valid where it is easy to be, choosing union branches by `choose`. */
 function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
+  // A boolean schema allows anything (true) or nothing (false); either way any value will do.
+  if (typeof schema === 'boolean') {
+    return 'x'
+  }
   const node = (schema ?? {}) as SchemaNode
   if (depth > 24) {
     return null
@@ -593,11 +635,17 @@ function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
           items.push(sample(node.items, choose, depth + 1, `${at}/items`))
         }
       }
-      // An element for `contains` too, also satisfying `items`, so its branches are validated.
-      if (node.contains) {
+      // An element for `contains` too, so its branches are validated: merged into the last tuple
+      // slot when no more items are allowed, otherwise appended as a valid extra item.
+      if (node.contains !== undefined) {
         const branch = sample(node.contains, choose, depth + 1, `${at}/contains`)
-        const item = sample(node.items, choose, depth + 1, `${at}/items`)
-        items.push(isRecord(item) && isRecord(branch) ? { ...item, ...branch } : branch)
+        const merge = (item: Json) =>
+          isRecord(item) && isRecord(branch) ? { ...item, ...branch } : branch
+        if (node.items === false && items.length) {
+          items[items.length - 1] = merge(items[items.length - 1])
+        } else if (node.items !== false) {
+          items.push(merge(sample(node.items, choose, depth + 1, `${at}/items`)))
+        }
       }
       return items
     }
