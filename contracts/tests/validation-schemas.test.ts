@@ -256,6 +256,19 @@ test('sparse arrays and cyclic data leave a contract out, and the rest still val
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['Dense', 'Plain'])
 })
 
+test('a propertyNames schema stays inline, where strict mode checks it as a string', () => {
+  const names = { type: 'string', pattern: '^[a-z]+$', description: 'p'.repeat(240) }
+  const input = {
+    A: { type: 'object', propertyNames: names },
+    B: { type: 'object', title: 'B', propertyNames: names },
+  }
+
+  const rewritten = sharedValidationSchemas(input)
+
+  assert.deepEqual(rewritten.shared, [])
+  assert.deepEqual(rewritten.schemas, input)
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -352,6 +365,14 @@ function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
       const value: Record<string, Json> = {}
       for (const [key, child] of Object.entries((node.properties ?? {}) as SchemaNode)) {
         value[key] = sample(child, choose, depth + 1, `${at}/p:${key}`)
+      }
+      // One entry per record pattern, so record values are validated and mutated too.
+      for (const [pattern, child] of Object.entries((node.patternProperties ?? {}) as SchemaNode)) {
+        const matches = new RegExp(pattern, 'u')
+        const key = [...STRING_CANDIDATES, 'key'].find((candidate) => matches.test(candidate))
+        if (key !== undefined && !Object.hasOwn(value, key)) {
+          value[key] = sample(child, choose, depth + 1, `${at}/pp:${pattern}`)
+        }
       }
       return value
     }

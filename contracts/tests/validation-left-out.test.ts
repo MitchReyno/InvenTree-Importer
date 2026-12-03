@@ -20,7 +20,19 @@ test('a contract left out of the rewrite validates apart, even with an id a shar
   }
   registry.OtherDraftA = { type: 'object', properties: { x: otherDraft } }
   registry.OtherDraftB = { type: 'object', title: 'B', properties: { x: otherDraft } }
+  // A repeated fragment ajv rejects only fails the contract that uses it.
+  const malformed = { type: 'string', maxLength: -1, description: 'm'.repeat(240) }
+  registry.Malformed = { type: 'object', properties: { a: malformed, b: malformed } }
+  registry.MalformedToo = { type: 'object', title: 'Too', properties: { c: malformed } }
   const leftOut = 'LeftOutWithOwnId' as keyof typeof schemas
+
+  // Its first use reports the original schema's error, as before; ajv keeps a schema whose
+  // compile failed, so later uses of that contract behave as they always did.
+  assert.throws(() => validate('Malformed' as keyof typeof schemas, {}), /schema is invalid/)
+  validate('Health', { status: 'ok', api_version: 'bench-intake-app/1' })
+  // Another contract sharing the rejected fragment still gets its own schema's error on first use.
+  assert.throws(() => validate('MalformedToo' as keyof typeof schemas, {}), /schema is invalid/)
+  assert.throws(() => validate('SessionEnvelope', {}), /invalid_contract/)
 
   validate('OtherDraftA' as keyof typeof schemas, { x: { note: 'y' } })
   validate('OtherDraftB' as keyof typeof schemas, { x: { note: 'y' } })

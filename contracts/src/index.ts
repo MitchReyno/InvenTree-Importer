@@ -246,32 +246,81 @@ type ContractName = keyof typeof schemas
  *
  * Accept-or-reject checks compile from the registry with repeated sub-schemas shared, rewritten
  * once per process, so a first compile no longer takes seconds inside a caller's transaction.
- * The shared schemas go into a fresh instance that is kept only once all are registered, so a
- * failure leaves the next call to start again.
+ * The shared form is only an optimisation of the original schemas: each contract registers just
+ * the shared schemas it reaches, and a contract whose shared form cannot be registered or
+ * compiled uses its original schema instead, failing exactly as it always did if that is faulty.
  */
-let sharedCompiler: { ajv: Ajv2020; schemas: Record<string, unknown> } | undefined
+type SharedCompiler = {
+  ajv: Ajv2020
+  schemas: Record<string, unknown>
+  shared: Map<string, Record<string, unknown>>
+  registered: Set<string>
+}
+let sharedCompiler: SharedCompiler | undefined
 const validators = new Map<ContractName, ValidateFunction>()
 
-function compiler() {
+function compiler(): SharedCompiler {
   if (!sharedCompiler) {
     const rewritten = sharedValidationSchemas(schemas)
-    const instance = contractAjv()
-    for (const shared of rewritten.shared) {
-      instance.addSchema(shared)
+    sharedCompiler = {
+      ajv: contractAjv(),
+      schemas: rewritten.schemas,
+      shared: new Map(rewritten.shared.map((schema) => [String(schema.$id), schema])),
+      registered: new Set(),
     }
-    sharedCompiler = { ajv: instance, schemas: rewritten.schemas }
   }
   return sharedCompiler
+}
+
+/** The shared schema ids a schema references, directly or through other shared schemas. */
+function reachableIds(schema: unknown, shared: SharedCompiler['shared']): string[] {
+  const found = new Set<string>()
+  const pending = [schema]
+  while (pending.length) {
+    const node = pending.pop()
+    if (Array.isArray(node)) {
+      pending.push(...node)
+    } else if (node && typeof node === 'object') {
+      const reference = (node as { $ref?: unknown }).$ref
+      if (typeof reference === 'string' && shared.has(reference) && !found.has(reference)) {
+        found.add(reference)
+        pending.push(shared.get(reference))
+      }
+      pending.push(...Object.values(node))
+    }
+  }
+  return [...found]
+}
+
+function sharedValidatorFor(target: SharedCompiler, name: ContractName): ValidateFunction {
+  const schema = target.schemas[name] as object
+  for (const id of reachableIds(schema, target.shared)) {
+    if (!target.registered.has(id)) {
+      // A schema ajv rejected stays unregistered here, and adding it again throws, so every
+      // contract that reaches it falls back to its original schema.
+      target.ajv.addSchema(target.shared.get(id) as object)
+      target.registered.add(id)
+    }
+  }
+  return target.ajv.compile(schema)
 }
 
 function validatorFor(name: ContractName) {
   let validator = validators.get(name)
   if (!validator) {
-    const { ajv, schemas: rewritten } = compiler()
+    const target = compiler()
     // A contract the rewrite left out compiles apart, so its own ids meet no generated ones.
-    validator = Object.hasOwn(rewritten, name)
-      ? ajv.compile(rewritten[name] as object)
-      : originalValidatorFor(name)
+    if (!Object.hasOwn(target.schemas, name)) {
+      validator = originalValidatorFor(name)
+    } else {
+      try {
+        validator = sharedValidatorFor(target, name)
+      } catch {
+        // The shared form is an optimisation: the original schema decides, and reports its own
+        // compile error if it is the schema that is faulty.
+        validator = originalValidatorFor(name)
+      }
+    }
     validators.set(name, validator)
   }
   return validator

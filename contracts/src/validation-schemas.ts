@@ -134,6 +134,8 @@ const BRANCH_KEYWORDS = new Set([
   'else',
   'not',
   'dependentSchemas',
+  // Property names are strings; ajv checks the schema in that context, which a reference resets.
+  'propertyNames',
 ])
 
 /** Whether every property a schema requires is defined in its own `properties`. */

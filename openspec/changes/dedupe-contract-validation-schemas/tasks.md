@@ -43,7 +43,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - [x] 1.3 GREEN: implement `sharedValidationSchemas`, numbering shared schemas in discovery order, and make the tests pass.
 - [x] 1.4 Negative control: temporarily treat `const` as a schema position, confirm a test fails, and restore the file from a backup copy.
 - [x] 1.5 Run the contracts tests, typecheck and Prettier; record the results.
-- [x] 1.6 Cover the review findings: strict-mode contexts (untyped fragments and every applicator branch, `dependentSchemas` included) and `items` under `uniqueItems` stay inline and still compile; contracts with a nested `$schema` are left out; numbers are mutated to boundary values; contracts whose data is not plain JSON (array holes and cycles included) are left out, and a left-out contract validates apart in production (`tests/validation-left-out.test.ts`); `LiveSubscribe` size limits are checked; contracts with their own ids or unserialisable values are left out; duplicated array items are mutated; a contract with resource-relative keywords is left whole, a type-dependent fragment stays inline, a registration failure does not poison later calls (`tests/validation-retry.test.ts`), and negative controls for dropping `format`, taking issues from shared validators and in-place registration each fail.
+- [x] 1.6 Cover the review findings: strict-mode contexts (untyped fragments, every applicator branch with `dependentSchemas`, and `propertyNames`) and `items` under `uniqueItems` stay inline and still compile; contracts with a nested `$schema` are left out; numbers are mutated to boundary values; contracts whose data is not plain JSON (array holes and cycles included) are left out, and a left-out contract validates apart in production (`tests/validation-left-out.test.ts`); `LiveSubscribe` size limits are checked; contracts with their own ids or unserialisable values are left out; duplicated array items are mutated; a contract with resource-relative keywords is left whole, a type-dependent fragment stays inline, a registration failure does not poison later calls (`tests/validation-retry.test.ts`), and negative controls for dropping `format`, taking issues from shared validators and in-place registration each fail.
 
 ## 2. Compile validators from the rewritten schemas
 
@@ -57,7 +57,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - Risks and decisions: None beyond the design.
 
 - [x] 2.1 Record the baseline: first-compile times for `SessionEnvelope`, `SessionStageProposeArgs` and `ProcessingInputV7`, and compile-all, in a fresh process.
-- [x] 2.2 Publish the shared compiler whole, compile `validate` from the rewritten schemas, and take `validationIssues` lists from inlined validators on rejection; keep the lazy caches and the comment on import cost current.
+- [x] 2.2 Register each contract's reachable shared schemas and fall back to its original schema on failure, compile `validate` from the rewritten schemas, and take `validationIssues` lists from inlined validators on rejection; keep the lazy caches and the comment on import cost current.
 - [x] 2.3 Run the contracts, intake fast and frontend suites, the typechecks, readability lint and Prettier; record the results.
 - [x] 2.4 Re-measure the same compile times and record before and after for the PR.
 

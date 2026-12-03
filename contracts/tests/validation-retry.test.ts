@@ -4,7 +4,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js'
 import { validate, validationIssues } from '../src/index.ts'
 
 // Its own file, so this process has validated nothing before the injected failure.
-test('a failure while registering shared schemas leaves the next validation to start again', () => {
+test('a failure registering shared schemas falls back to the original schema', () => {
   const original = Ajv2020.prototype.addSchema
   let generated = 0
   const addSchema = mock.method(
@@ -14,24 +14,24 @@ test('a failure while registering shared schemas leaves the next validation to s
       // ajv registers its meta-schemas through this too; count only the generated ids.
       if (String((args[0] as { $id?: unknown })?.$id).startsWith('urn:bench-intake:schema:')) {
         generated += 1
-      }
-      if (generated === 2) {
-        throw new Error('injected_registration_failure')
+        if (generated === 2) {
+          throw new Error('injected_registration_failure')
+        }
       }
       return original.apply(this, args)
     },
   )
   try {
-    assert.throws(() => validate('Health', {}), /injected_registration_failure/)
+    // The contract still gets the original schema's verdict, not the injected error.
+    assert.throws(() => validate('ProcessingInputV7', {}), /invalid_contract/)
   } finally {
     addSchema.mock.restore()
   }
-
   assert.equal(generated, 2, 'the failure came after one shared schema was registered')
 
-  // A contract that needs shared schemas compiles on a fresh instance with all of them.
-  assert.throws(() => validate('ProcessingInputV7', {}), /invalid_contract/)
-  assert.throws(() => validate('Health', {}), /invalid_contract/)
+  // Later contracts still compile from their shared form, reusing what was registered.
+  assert.throws(() => validate('SessionEnvelope', {}), /invalid_contract/)
+  validate('Health', { status: 'ok', api_version: 'bench-intake-app/1' })
   assert.deepEqual(
     validationIssues('Health', { status: 'ok', api_version: 'bench-intake-app/1' }),
     [],
