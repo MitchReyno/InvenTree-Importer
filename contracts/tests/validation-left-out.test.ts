@@ -25,7 +25,19 @@ test('a contract left out of the rewrite validates apart, even with an id a shar
   registry.Malformed = { type: 'object', properties: { a: malformed, b: malformed } }
   registry.MalformedToo = { type: 'object', title: 'Too', properties: { c: malformed } }
   const leftOut = 'LeftOutWithOwnId' as keyof typeof schemas
+  // A schema whose keys cannot even be listed makes the rewrite itself fail.
+  registry.Trap = new Proxy(
+    { type: 'string' },
+    {
+      ownKeys() {
+        throw new Error('trap_keys')
+      },
+    },
+  )
 
+  // Without the rewrite every contract uses its original schema; only the trap itself fails.
+  assert.throws(() => validate('Trap' as keyof typeof schemas, 'x'), /trap_keys/)
+  validate('Health', { status: 'ok', api_version: 'bench-intake-app/1' })
   // Its first use reports the original schema's error, as before; ajv keeps a schema whose
   // compile failed, so later uses of that contract behave as they always did.
   assert.throws(() => validate('Malformed' as keyof typeof schemas, {}), /schema is invalid/)

@@ -261,7 +261,13 @@ const validators = new Map<ContractName, ValidateFunction>()
 
 function compiler(): SharedCompiler {
   if (!sharedCompiler) {
-    const rewritten = sharedValidationSchemas(schemas)
+    let rewritten: ReturnType<typeof sharedValidationSchemas>
+    try {
+      rewritten = sharedValidationSchemas(schemas)
+    } catch {
+      // The shared form is an optimisation; without it every contract uses its original schema.
+      rewritten = { schemas: {}, shared: [] }
+    }
     sharedCompiler = {
       ajv: contractAjv(),
       schemas: rewritten.schemas,

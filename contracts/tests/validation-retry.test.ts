@@ -30,7 +30,25 @@ test('a failure registering shared schemas falls back to the original schema', (
   assert.equal(generated, 2, 'the failure came after one shared schema was registered')
 
   // Later contracts still compile from their shared form, reusing what was registered.
-  assert.throws(() => validate('SessionEnvelope', {}), /invalid_contract/)
+  const originalCompile = Ajv2020.prototype.compile
+  let sharedCompiles = 0
+  const compile = mock.method(
+    Ajv2020.prototype,
+    'compile',
+    function (this: Ajv2020, ...args: Parameters<Ajv2020['compile']>) {
+      const validator = originalCompile.apply(this, args)
+      if (JSON.stringify(args[0]).includes('urn:bench-intake:schema:')) {
+        sharedCompiles += 1
+      }
+      return validator
+    },
+  )
+  try {
+    assert.throws(() => validate('SessionEnvelope', {}), /invalid_contract/)
+  } finally {
+    compile.mock.restore()
+  }
+  assert.ok(sharedCompiles > 0, 'a later contract compiled from its shared form')
   validate('Health', { status: 'ok', api_version: 'bench-intake-app/1' })
   assert.deepEqual(
     validationIssues('Health', { status: 'ok', api_version: 'bench-intake-app/1' }),

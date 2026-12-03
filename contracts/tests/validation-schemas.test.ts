@@ -269,6 +269,44 @@ test('a propertyNames schema stays inline, where strict mode checks it as a stri
   assert.deepEqual(rewritten.schemas, input)
 })
 
+test('the corpus reaches every branch of a union inside a record value', () => {
+  const record = Type.Record(
+    Type.String(),
+    Type.Union(['a', 'b', 'c', 'd'].map((value) => Type.Literal(value))),
+  )
+  const values = [...corpus(record, null)]
+  assert.ok(values.some((value) => isRecord(value) && Object.values(value).includes('d')))
+})
+
+test('custom serialisation or a throwing getter leaves a contract out, and the rest still validate', () => {
+  const fragment = (status: unknown) => ({
+    type: 'object',
+    description: 'f'.repeat(240),
+    properties: { status: { type: 'string' } },
+    const: status,
+  })
+  const disguised = Object.defineProperty({ status: 'draft' }, 'toJSON', {
+    value: () => ({ status: 'ready' }),
+    enumerable: false,
+  })
+  const lazy = Object.defineProperty({}, 'example', {
+    get() {
+      throw new Error('lazy_example')
+    },
+    enumerable: true,
+  })
+  const rewritten = assertSameValidation(
+    {
+      Disguised: fragment(disguised),
+      Literal: fragment({ status: 'ready' }),
+      Other: fragment({ status: 'ready' }),
+      Lazy: { type: 'string', examples: [lazy] },
+    },
+    [{ status: 'draft' }, { status: 'ready' }, 'x'],
+  )
+  assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['Literal', 'Other'])
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -339,6 +377,13 @@ function unions(schema: unknown, at = '#', found: [string, number][] = []): [str
   }
   if (node.items) {
     unions(node.items, `${at}/items`, found)
+  }
+  // Record values, at the paths `sample` gives the entry it builds for each pattern.
+  for (const [pattern, child] of Object.entries((node.patternProperties ?? {}) as SchemaNode)) {
+    const matches = new RegExp(pattern, 'u')
+    if ([...STRING_CANDIDATES, 'key'].some((candidate) => matches.test(candidate))) {
+      unions(child, `${at}/pp:${pattern}`, found)
+    }
   }
   return found
 }

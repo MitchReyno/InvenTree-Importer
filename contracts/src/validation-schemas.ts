@@ -83,7 +83,7 @@ function mapSubschemas(
 /**
  * Whether a value is plain JSON data, so its serialised form identifies it exactly. TypeBox's
  * symbol-keyed metadata is ignored. `undefined`, functions, bigints, non-finite numbers, array
- * holes and cycles are not JSON: `{ a: undefined }` would serialise like `{}` and `Array(1)` like
+ * holes, cycles, accessors and hidden keys such as `toJSON` are not plain data: `{ a: undefined }` would serialise like `{}` and `Array(1)` like
  * `[null]` while validating differently, and a cycle, such as an example that refers to its
  * parent, could not be walked at all.
  */
@@ -101,10 +101,16 @@ function isJsonData(value: unknown, path: Set<object> = new Set()): boolean {
   if (!isArray && Object.getPrototypeOf(value) !== Object.prototype) {
     return false
   }
+  // Descriptors, so no getter runs. An accessor has no `value`, and a `toJSON` is a function, so
+  // both fail the walk below; a hidden key holding plain data is ignored by JSON and by ajv alike.
+  const descriptors = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(
+    ([key]) => !(isArray && key === 'length'),
+  )
+  if (isArray && descriptors.length !== value.length) {
+    return false
+  }
   path.add(value)
-  const members = isArray ? Array.from({ length: value.length }, (_, index) => index) : []
-  const complete = members.every((index) => Object.hasOwn(value, index))
-  const valid = complete && Object.values(value).every((member) => isJsonData(member, path))
+  const valid = descriptors.every(([, descriptor]) => isJsonData(descriptor.value, path))
   path.delete(value)
   return valid
 }
