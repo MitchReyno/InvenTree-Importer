@@ -613,3 +613,5 @@ PR-F round 14 follow-up: earlier runners require the exact original transfer key
 PR-F round 15 follow-up: each published preparation seals the selected lots' final Match validations and their ordered target-read evidence. Retained reads and first approval verify that evidence, including a deliberate zero-read validation. Older preparations can still show their historical plan. A first approval that needs Match validation requires a new preparation if the old one predates the receipt seal.
 
 PR-F round 16 follow-up: two selected lots can reuse the same earlier PDF in one approval. The plan keeps both selections, and each stock operation verifies the original attachment once. Retrying a successful preparation also checks that the stored preview belongs to the retried command and batch.
+
+PR-F round 17 follow-up: a lot's approved contribution takes precedence when Capture changes its chosen Part. Match holds the lot for the contribution decision before Images can restart. Other lots sharing the edited Part still settle independently.

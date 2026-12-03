@@ -691,6 +691,16 @@ export function matchSearch(
       keys: request.keys,
       notes: await identityNotes(pool, request),
     }
+    const contribution = await contributionHit(pool, config, reader, request.lot_id)
+    if (contribution) {
+      return {
+        ...base,
+        searched: 'local_only',
+        candidates: [],
+        contribution,
+        verdict: 'duplicate',
+      }
+    }
     if (request.chosen_part_pk) {
       const part =
         reader?.targetContextId === config.targetContextId
@@ -707,16 +717,6 @@ export function matchSearch(
           candidates: [],
           verdict: 'none',
         }
-      }
-    }
-    const contribution = await contributionHit(pool, config, reader, request.lot_id)
-    if (contribution) {
-      return {
-        ...base,
-        searched: 'local_only',
-        candidates: [],
-        contribution,
-        verdict: 'duplicate',
       }
     }
     if (!searchable(request.keys)) {

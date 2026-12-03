@@ -14,6 +14,7 @@ import type {
 } from '@invimport/contracts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
+import { matchGate } from '#/processing/match/gate.ts'
 import { matchSearch } from '#/processing/match/search.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import { transaction } from '#/db/database.ts'
@@ -943,6 +944,7 @@ for (const hasImage of [true, false]) {
     // The fixture's lots are added without evidence, and their Part is then set to Part 29.
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
+    const originalChoice = capture.batch.parts.find((part) => part.id === capture.partId)!.choice
     const lotOf = async (lotId: string) =>
       (await matchOf(fixture, batchId)).lots.find((item) => item.lot_id === lotId)!
     const first = await lotOf(capture.a.id)
@@ -1038,6 +1040,21 @@ for (const hasImage of [true, false]) {
     )
     const run = await approveAndRun(fixture, preview)
     assert.equal(run.preparation_id, preview.id)
+
+    const rebound = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: (await snapshot(fixture, batchId)).revision,
+      change: { kind: 'part', id: capture.partId, choice: originalChoice },
+    })
+    assert.equal(rebound.status, 200, JSON.stringify(rebound.value))
+    await settle(fixture)
+    const match = await matchOf(fixture, batchId)
+    const question = match.questions.find((q) => q.lot_id === capture.a.id && q.state === 'open')
+    assert.equal(question?.kind, 'contribution')
+    assert.deepEqual((await lotOf(capture.a.id)).waits, ['research', 'images'])
+    const gate = await transaction(fixture.db.pool, (client) =>
+      matchGate(client, capture.a.id, 'images'),
+    )
+    assert.deepEqual(gate, { allowed: false, reason: 'held' })
   })
 }
 
