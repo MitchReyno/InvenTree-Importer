@@ -342,6 +342,26 @@ test('fragments with object or array constants stay inline, with their parents',
   assert.equal(ajv().compile(rewritten.schemas.B as SchemaNode)({ a: own }), true)
 })
 
+test('the corpus reaches every branch of a union in extra properties', () => {
+  const schema = {
+    type: 'object',
+    properties: { label: { type: 'string' } },
+    additionalProperties: { anyOf: ['a', 'b', 'c', 'd'].map((value) => ({ const: value })) },
+  }
+  const values = [...corpus(schema, null)]
+  assert.ok(values.some((value) => isRecord(value) && value.extra_field === 'd'))
+})
+
+test('a contract using the legacy dependencies keyword is left out', () => {
+  const fragment = { type: 'object', description: 'd'.repeat(240) }
+  const rewritten = sharedValidationSchemas({
+    A: { type: 'object', properties: { x: fragment }, dependencies: { code: { required: ['x'] } } },
+    B: { type: 'object', properties: { x: fragment } },
+    C: { type: 'object', title: 'C', properties: { x: fragment } },
+  })
+  assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['B', 'C'])
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -421,6 +441,10 @@ function unions(schema: unknown, at = '#', found: [string, number][] = []): [str
   }
   if (node.items) {
     unions(node.items, `${at}/items`, found)
+  }
+  // A schema-valued `additionalProperties`, at the path `sample` gives its extra property.
+  if (isSchemaObjectNode(node.additionalProperties)) {
+    unions(node.additionalProperties, `${at}/extra`, found)
   }
   // Record values, at the paths `sample` gives the entry it builds for each pattern.
   for (const [pattern, child] of Object.entries((node.patternProperties ?? {}) as SchemaNode)) {

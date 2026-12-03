@@ -44,6 +44,8 @@ const UNSUPPORTED_KEYWORDS = [
   '$schema',
   '$vocabulary',
   'definitions',
+  // Draft 7's combined form of `dependentSchemas`, which ajv still evaluates but the walk skips.
+  'dependencies',
   'unevaluatedProperties',
   'unevaluatedItems',
 ]
