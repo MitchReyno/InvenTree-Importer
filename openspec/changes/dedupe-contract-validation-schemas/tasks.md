@@ -71,10 +71,10 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - Verification: `pnpm db:intake test` with the decoder and probe images; a targeted run of the five files at concurrency 4.
 - Risks and decisions: the tier has other flakiness, such as the `validation_failed` identity refusal. Record any remaining failures with their causes rather than claiming the tier is clean.
 
-- [ ] 3.1 Run the five affected PG files together at concurrency 4 on the test server, and count failures by cause.
-- [ ] 3.2 Run the full PG tier and compare its failures with the pre-change baseline.
-- [ ] 3.3 Update `contracts/README.md` with how validators are compiled and why.
-- [ ] 3.4 Write `notes.md`: the switch from precompiling to deduplicating, the measured results, and any remaining flakiness with its cause.
+- [x] 3.1 Run the five affected PG files together at concurrency 4 on the test server, and count failures by cause.
+- [x] 3.2 Run the full PG tier and compare its failures with the pre-change baseline.
+- [x] 3.3 Update `contracts/README.md` with how validators are compiled and why.
+- [x] 3.4 Write `notes.md`: the switch from precompiling to deduplicating, the measured results, and any remaining flakiness with its cause.
 
 ## Delivery evidence and lifecycle follow-up
 

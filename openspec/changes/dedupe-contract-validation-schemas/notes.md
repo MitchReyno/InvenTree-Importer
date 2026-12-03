@@ -1,6 +1,6 @@
 # Implementation notes
 
-Contract validators compile from deduplicated schemas, delivered through PR-A. Implementation is in progress.
+Contract validators compile from deduplicated schemas, delivered through PR-A. The compile-in-transaction failures are gone from the PG tier; what remains is listed under open items.
 
 ## Changes to the plan
 
@@ -18,3 +18,4 @@ Contract validators compile from deduplicated schemas, delivered through PR-A. I
 ## Open items
 
 - **2026-12-03T23:56+11:00, investigation:** Under load, one synthetic identity publish was refused with `validation_failed` because it cited no observation set. The synthetic lead only cites the set when the lot already has an `observation_set_version`. That is a separate timing issue in the synthetic agent or its reads; it is outside this change and not yet tracked.
+- **2026-12-04T01:40+11:00, task 3.2:** `header-work.test.ts` "rotated target context fences cached connection observations" fails every time on the test server: the first connection read reports `unknown`, not `reachable`. It fails identically with this change reverted, so it is an existing failure on `interactive-app`, not yet tracked.
