@@ -1581,7 +1581,6 @@ function choiceText(choice: CaptureSnapshotDto['parts'][number]['choice'] | unde
   return [...(named ? `${choice.mode} ${named}` : choice.mode)].slice(0, 512).join('')
 }
 
-/** Tells what relied on the identity of each lot linked to a Part whose choice changed. */
 /**
  * What of a Part choice identifies the Part: an existing Part's PK, or a draft's identifiers (its
  * MPN and maker, SKU and supplier, and its name only when it has neither).
@@ -1605,6 +1604,7 @@ function identifyingChoice(choice: CaptureSnapshotDto['parts'][number]['choice']
   }
 }
 
+/** Tells what relied on the identity of each lot linked to a Part whose choice changed. */
 async function tellPartChoice(
   client: PoolClient,
   batchId: string,

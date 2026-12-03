@@ -311,6 +311,7 @@ async function replayPreparation(
   batchId: string,
   key: string,
   response: unknown,
+  commandId?: string,
 ): Promise<ManualPreparationResultDto> {
   if (
     response &&
@@ -335,7 +336,13 @@ async function replayPreparation(
   validate('ManualPreparationResult', response)
   const result = response as ManualPreparationResultDto
   if (result.status === 'prepared') {
-    await transaction(pool, (client) => retainedPreparation(client, config, result.preparation.id))
+    return transaction(pool, async (client) => {
+      const verified = await retainedPreparation(client, config, result.preparation.id)
+      if (verified.row.prepare_command_id !== commandId || verified.row.batch_id !== batchId) {
+        fail('retained_preparation_corrupt', 409)
+      }
+      return { status: 'prepared', preparation: verified.preview }
+    })
   }
   if (result.status === 'blocked' && result.issues.some((issue) => issue.run_id)) {
     return {
@@ -465,7 +472,7 @@ export async function prepareSelection(
   if (previous[0]) {
     verifyBytes(previous[0].response_bytes, previous[0].response_digest)
     const retained: unknown = strictJson(previous[0].response_bytes.toString('utf8'))
-    return replayPreparation(pool, config, batchId, key, retained)
+    return replayPreparation(pool, config, batchId, key, retained, started.command_id)
   }
   if (!context) {
     fail('preparation_in_progress', 409)

@@ -1174,11 +1174,30 @@ test('a later add-stock round reuses the verified datasheet PDF on the same Part
   const fixture = await stageFixture(t, res0144('/media/part_images/r.png'))
   const {
     batchId,
-    lots: [first, later],
-  } = await draftLots(fixture)
+    lots: [first, later, third],
+  } = await draftLots(fixture, 1)
   await settle(fixture)
   await chooseSamePartTwice(fixture, batchId, first, later)
-  for (const lot of [first, later]) {
+  const edit = async (change: Record<string, unknown>) => {
+    const capture = await snapshot(fixture, batchId)
+    const saved = await fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: capture.revision,
+      change,
+    })
+    assert.equal(saved.status, 200, JSON.stringify(saved.value))
+    return saved.value as CaptureSnapshotDto
+  }
+  const batch = await edit({ kind: 'add_part', label: 'Third subject' })
+  const subject = batch.parts.find((part) => part.label === 'Third subject')!.id
+  const chosen = batch.lots.find((lot) => lot.id === later)!.part_subject_id
+  await edit({
+    kind: 'part',
+    id: subject,
+    choice: batch.parts.find((part) => part.id === chosen)!.choice,
+  })
+  await edit({ kind: 'lot', id: third, part_subject_id: subject })
+  await settle(fixture)
+  for (const lot of [first, later, third]) {
     await confirmImages(fixture, batchId, lot, null, await crops(fixture, batchId, lot, 1))
   }
   const bytes = Buffer.from('%PDF-1.7\nidentical selected copies\n%%EOF')
@@ -1188,7 +1207,9 @@ test('a later add-stock round reuses the verified datasheet PDF on the same Part
   assert.equal(pdf.digest, copy.digest)
   await selectDatasheet(fixture, batchId, first, pdf)
   await selectDatasheet(fixture, batchId, later, copy)
-  await dismissSeparateSubjects(fixture, batchId, [first, later])
+  const another = await seedOriginal(fixture, batchId, 'application/pdf', [], bytes)
+  await selectDatasheet(fixture, batchId, third, another)
+  await dismissSeparateSubjects(fixture, batchId, [first, later, third])
   const filled = await approveAndRun(fixture, await prepared(fixture, batchId, [first]))
   assert.equal(filled.state, 'settled_complete')
   const upload = filled.supported_effects!.find((effect) => effect.kind === 'datasheet_fill')!
@@ -1202,23 +1223,33 @@ test('a later add-stock round reuses the verified datasheet PDF on the same Part
       .filter((record) => record.method === 'GET' && expected.includes(record.path))
       .map((record) => record.path)
   const before = (await reads()).length
-  const next = await prepared(fixture, batchId, [later])
+  const next = await prepared(fixture, batchId, [later, third])
   const stored = await plan(fixture, next)
-  assert.equal(stored.partAttachments.length, 1)
-  assert.equal(stored.partAttachments[0].version.versionId, copy.version)
-  assert.equal(stored.partAttachments[0].prior?.runId, filled.run_id)
-  assert.equal(stored.partAttachments[0].prior?.operationKey, upload.operation_key)
-  assert.deepEqual((await reads()).slice(before), expected)
+  assert.deepEqual(
+    stored.partAttachments.map((item) => item.version.versionId).sort(),
+    [copy.version, another.version].sort(),
+  )
+  for (const transfer of stored.partAttachments) {
+    assert.equal(transfer.prior?.runId, filled.run_id)
+    assert.equal(transfer.prior?.operationKey, upload.operation_key)
+  }
+  assert.deepEqual((await reads()).slice(before), [...expected, ...expected])
   assert.equal(
     stored.effects.some((effect) => effect.kind === 'part_attachment'),
     false,
   )
   assert.equal((await approveAndRun(fixture, next)).state, 'settled_complete')
-  assert.deepEqual((await reads()).slice(before + 2), expected)
+  assert.deepEqual((await reads()).slice(before + 4), [...expected, ...expected])
   const uploads = (await fixture.fake.records()).filter(
     (record) => record.method === 'POST' && record.path === '/api/attachment/',
   )
   assert.equal(uploads.length, 1)
+  assert.equal(
+    (await fixture.fake.records()).filter(
+      (row) => row.method === 'POST' && row.path === '/api/stock/',
+    ).length,
+    3,
+  )
 })
 
 test('two Capture subjects selecting one PDF in a mixed approval upload it once as the datasheet', async (t) => {
