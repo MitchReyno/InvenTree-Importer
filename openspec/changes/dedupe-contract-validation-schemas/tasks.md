@@ -55,10 +55,10 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - Verification: `pnpm --filter @invimport/contracts test`, `pnpm test:intake`, `pnpm --filter @invimport/frontend test`, `pnpm typecheck:intake`, the frontend typecheck, `pnpm lint:readability`, `pnpm format:check` (excluding files that already fail on `interactive-app`). Re-measure first-compile and compile-all times in a fresh process, before and after.
 - Risks and decisions: None beyond the design.
 
-- [ ] 2.1 Record the baseline: first-compile times for `SessionEnvelope`, `SessionStageProposeArgs` and `ProcessingInputV7`, and compile-all, in a fresh process.
-- [ ] 2.2 Change `validatorFor` to register the shared schemas once and compile the rewritten contract; keep the lazy cache and the comment on import cost current.
-- [ ] 2.3 Run the contracts, intake fast and frontend suites, the typechecks, readability lint and Prettier; record the results.
-- [ ] 2.4 Re-measure the same compile times and record before and after for the PR.
+- [x] 2.1 Record the baseline: first-compile times for `SessionEnvelope`, `SessionStageProposeArgs` and `ProcessingInputV7`, and compile-all, in a fresh process.
+- [x] 2.2 Change `validatorFor` to register the shared schemas once and compile the rewritten contract; keep the lazy cache and the comment on import cost current.
+- [x] 2.3 Run the contracts, intake fast and frontend suites, the typechecks, readability lint and Prettier; record the results.
+- [x] 2.4 Re-measure the same compile times and record before and after for the PR.
 
 ## 3. Confirm the flaky PG tests and document
 

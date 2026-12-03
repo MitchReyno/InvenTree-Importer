@@ -23,10 +23,6 @@ function ajv() {
   return instance
 }
 
-function plain(value: unknown): SchemaNode {
-  return JSON.parse(JSON.stringify(value)) as SchemaNode
-}
-
 /** A shared sub-schema large enough to deduplicate, built independently of the contracts. */
 function largeObject(field: string): SchemaNode {
   return {
@@ -201,9 +197,8 @@ function firstError(
 test('validators built from shared schemas accept, reject and report exactly as inlined ones', () => {
   const inlinedAjv = ajv()
   const rewrittenAjv = ajv()
-  const rewritten = sharedValidationSchemas(
-    Object.fromEntries(Object.entries(schemas).map(([name, schema]) => [name, plain(schema)])),
-  )
+  // The schema objects production rewrites, TypeBox metadata included.
+  const rewritten = sharedValidationSchemas(schemas)
   for (const schema of rewritten.shared) {
     rewrittenAjv.addSchema(schema)
   }

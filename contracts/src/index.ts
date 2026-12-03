@@ -1,5 +1,6 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { copyValidationIssues } from './validation-issues.ts'
+import { sharedValidationSchemas } from './validation-schemas.ts'
 export type { ValidationIssue } from './validation-issues.ts'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
 import {
@@ -238,11 +239,28 @@ ajv.addFormat('int64', validInt64)
  * within seconds of starting).
  */
 const validators = new Map<keyof typeof schemas, ValidateFunction>()
+let validationSchemas: Record<string, unknown> | undefined
+
+/**
+ * The schemas validators compile from: repeated sub-schemas registered once and referenced, so
+ * a first compile no longer takes seconds inside a caller's transaction. Rewritten once per
+ * process, on the first compile.
+ */
+function validationSchema(name: keyof typeof schemas) {
+  if (!validationSchemas) {
+    const rewritten = sharedValidationSchemas(schemas)
+    for (const shared of rewritten.shared) {
+      ajv.addSchema(shared)
+    }
+    validationSchemas = rewritten.schemas
+  }
+  return validationSchemas[name] as object
+}
 
 function validatorFor(name: keyof typeof schemas) {
   let validator = validators.get(name)
   if (!validator) {
-    validator = ajv.compile(schemas[name])
+    validator = ajv.compile(validationSchema(name))
     validators.set(name, validator)
   }
   return validator

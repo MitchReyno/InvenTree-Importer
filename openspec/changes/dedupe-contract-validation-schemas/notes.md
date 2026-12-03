@@ -13,6 +13,7 @@ Contract validators compile from deduplicated schemas, delivered through PR-A. I
 ## Decisions made during implementation
 
 - **2026-12-04T00:20+11:00, task 1.3:** Shared schemas are numbered in discovery order rather than named by a SHA-256 of their content, because `node:crypto` is unavailable in the browser bundle and numbering cannot collide. The design's identity decision was updated.
+- **2026-12-04T00:55+11:00, task 2:** The rewrite runs once, on a process's first validation, so that first call pays about 240 ms. A process whose first contract is small gets that call about 120 ms slower (`SessionStageProposeArgs` 136 → 258 ms), while large first compiles fall from seconds to well under half a second. Rewriting at import was rejected: it would put that cost on every process, including servers that must answer their health check quickly.
 
 ## Open items
 
