@@ -479,6 +479,33 @@ test('the corpus accepts a tuple whose slot also matches contains', () => {
   assert.ok([...corpus({ type: 'array', items: true, contains: true }, null)].length > 0)
 })
 
+test('the corpus accepts each branch of a union inside an intersection', () => {
+  const states = ['queued', 'running', 'paused', 'failed', 'done', 'archived']
+  const schema = {
+    type: 'object',
+    properties: {
+      job: {
+        allOf: [
+          {
+            type: 'object',
+            required: ['state'],
+            properties: { state: { anyOf: states.map((state) => ({ const: state })) } },
+          },
+          { type: 'object', required: ['label'], properties: { label: { type: 'string' } } },
+        ],
+      },
+    },
+  }
+  const inline = ajv().compile(schema)
+  const accepted = [...corpus(schema, null)].filter((value) => inline(value))
+  for (const state of states) {
+    assert.ok(
+      accepted.some((value) => isRecord(value) && isRecord(value.job) && value.job.state === state),
+      state,
+    )
+  }
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -568,6 +595,9 @@ function unions(schema: unknown, at = '#', found: [string, number][] = []): [str
   if (Array.isArray(node.prefixItems)) {
     node.prefixItems.forEach((slot, index) => unions(slot, `${at}/prefixItems/${index}`, found))
   }
+  if (Array.isArray(node.allOf)) {
+    node.allOf.forEach((member, index) => unions(member, `${at}/allOf/${index}`, found))
+  }
   // A schema-valued `additionalProperties`, at the path `sample` gives its extra property.
   if (isSchemaObjectNode(node.additionalProperties)) {
     unions(node.additionalProperties, `${at}/extra`, found)
@@ -602,6 +632,13 @@ function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
   if (Array.isArray(variants) && variants.length) {
     const branch = choose(at, variants.length)
     return sample(variants[branch], choose, depth + 1, `${at}/${branch}`)
+  }
+  // An intersection: one value for each member, merged when they are all objects.
+  if (Array.isArray(node.allOf) && node.allOf.length) {
+    const members = node.allOf.map((member, index) =>
+      sample(member, choose, depth + 1, `${at}/allOf/${index}`),
+    )
+    return members.every(isRecord) ? Object.assign({}, ...members) : members[0]
   }
   switch (Array.isArray(node.type) ? node.type[0] : node.type) {
     case 'object': {
