@@ -512,6 +512,12 @@ function* mutations(base: Json, limit: number): Generator<Json> {
     }
     if (Array.isArray(leaf) && leaf.length) {
       yield edit(base, path, () => [leaf[0], leaf[0]])
+      // Just over the common item limits, so a dropped `maxItems` is noticed.
+      for (const length of [11, 101]) {
+        yield edit(base, path, () =>
+          Array.from({ length }, (_, index) => leaf[index % leaf.length]),
+        )
+      }
     }
     if (typeof leaf === 'number') {
       for (const replacement of [leaf - 1, leaf + 1, -1, 0, 1.5, 30, 31, 100, 101, 1e9]) {
