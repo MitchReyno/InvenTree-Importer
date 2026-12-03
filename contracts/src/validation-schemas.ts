@@ -42,7 +42,6 @@ const UNSUPPORTED_KEYWORDS = [
   '$dynamicAnchor',
   '$recursiveRef',
   '$recursiveAnchor',
-  '$schema',
   '$vocabulary',
   'definitions',
   'unevaluatedProperties',
@@ -127,21 +126,24 @@ function supported(schema: unknown): boolean {
   const serialised = JSON.stringify(schema)
   return (
     UNSUPPORTED_KEYWORDS.every((keyword) => !serialised.includes(`"${keyword}":`)) &&
-    !usesLegacyDependencies(schema as SchemaNode)
+    !usesNodeKeyword(schema as SchemaNode)
   )
 }
 
 /**
- * Whether a schema node uses draft 7's `dependencies`, which ajv still evaluates but the walk
- * skips. Checked at schema nodes, since contracts commonly have a property of that name.
+ * Keywords checked at schema nodes rather than in the serialised text, since contracts have
+ * properties of these names: draft 7's `dependencies`, which ajv still evaluates but the walk
+ * skips, and `$schema`, which declares another draft.
  */
-function usesLegacyDependencies(schema: SchemaNode): boolean {
-  if (Object.hasOwn(schema, 'dependencies')) {
+const NODE_KEYWORDS = ['dependencies', '$schema']
+
+function usesNodeKeyword(schema: SchemaNode): boolean {
+  if (NODE_KEYWORDS.some((keyword) => Object.hasOwn(schema, keyword))) {
     return true
   }
   let found = false
   mapSubschemas(schema, (child) => {
-    if (!found && isSchemaObject(child) && usesLegacyDependencies(child)) {
+    if (!found && isSchemaObject(child) && usesNodeKeyword(child)) {
       found = true
     }
     return child

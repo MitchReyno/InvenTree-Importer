@@ -412,6 +412,46 @@ test('validate refuses a bad digest in a retained datasheet', () => {
   assert.equal(rejects('ResearchV1', badDigest), true)
 })
 
+test('expanding the shared references gives back every original contract', () => {
+  const rewritten = sharedValidationSchemas(schemas)
+  const shared = new Map(rewritten.shared.map((schema) => [schema.$id as string, schema]))
+  const expand = (node: unknown): unknown => {
+    if (Array.isArray(node)) {
+      return node.map(expand)
+    }
+    if (!isSchemaObjectNode(node)) {
+      return node
+    }
+    const reference = node.$ref
+    if (typeof reference === 'string' && shared.has(reference)) {
+      assert.deepEqual(Object.keys(node), ['$ref'])
+      const { $id: _id, ...schema } = shared.get(reference) as SchemaNode
+      return expand(schema)
+    }
+    return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, expand(value)]))
+  }
+  assert.ok(Object.keys(rewritten.schemas).length > 290)
+  for (const [name, schema] of Object.entries(rewritten.schemas)) {
+    // As JSON, which ajv reads; TypeBox's symbol keys are not part of the schema.
+    const original = JSON.parse(JSON.stringify(schemas[name as keyof typeof schemas]))
+    assert.deepEqual(expand(schema), original, name)
+  }
+})
+
+test('a property named $schema does not leave a contract out, a declaration does', () => {
+  const fragment = { type: 'object', description: 's'.repeat(240) }
+  const rewritten = sharedValidationSchemas({
+    A: { type: 'object', properties: { x: fragment, $schema: { type: 'string' } } },
+    B: { type: 'object', properties: { x: fragment } },
+    C: {
+      type: 'object',
+      properties: { x: fragment, y: { $schema: 'http://json-schema.org/draft-07/schema#' } },
+    },
+  })
+  assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['A', 'B'])
+  assert.equal(rewritten.shared.length, 1)
+})
+
 test('a contract using $recursiveAnchor is left out', () => {
   const fragment = { type: 'string', description: 'r'.repeat(240), $recursiveAnchor: true }
   const rewritten = sharedValidationSchemas({
