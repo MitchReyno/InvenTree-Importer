@@ -1,0 +1,299 @@
+type SchemaNode = Record<string, unknown>
+
+export type SharedValidationSchemas = {
+  /**
+   * Each eligible contract, with repeated sub-schemas replaced by references. A contract left
+   * out must be compiled from its original schema, apart from the shared ones.
+   */
+  schemas: Record<string, unknown>
+  /** The shared sub-schemas, each carrying the `$id` its references name. */
+  shared: SchemaNode[]
+}
+
+/** Smaller repeated sub-schemas cost more as references than they save in compiling. */
+const MIN_SHARED_SCHEMA_CHARACTERS = 200
+const SCHEMA_ID_PREFIX = 'urn:bench-intake:schema:'
+
+// JSON Schema 2020-12 keywords whose values are sub-schemas. Every other keyword holds data
+// (`enum`, `const`, `required`, a `properties` map itself) and is never rewritten.
+const SCHEMA_MAP_KEYWORDS = ['properties', 'patternProperties', '$defs', 'dependentSchemas']
+const SCHEMA_LIST_KEYWORDS = ['anyOf', 'oneOf', 'allOf', 'prefixItems']
+const SCHEMA_KEYWORDS = [
+  'items',
+  'not',
+  'if',
+  'then',
+  'else',
+  'contains',
+  'propertyNames',
+  'additionalProperties',
+  'unevaluatedProperties',
+  'unevaluatedItems',
+  'additionalItems',
+]
+
+/** Keywords that resolve against a schema resource, or depend on evaluation across references. */
+const UNSUPPORTED_KEYWORDS = [
+  '$ref',
+  '$id',
+  '$defs',
+  '$anchor',
+  '$dynamicRef',
+  '$dynamicAnchor',
+  '$recursiveRef',
+  '$recursiveAnchor',
+  '$vocabulary',
+  'definitions',
+  'unevaluatedProperties',
+  'unevaluatedItems',
+]
+
+function isSchemaObject(value: unknown): value is SchemaNode {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** A copy of `schema` with `change` applied to each direct sub-schema, told its keyword and parent. */
+function mapSubschemas(
+  schema: SchemaNode,
+  change: (child: unknown, keyword: string, parent: SchemaNode) => unknown,
+): SchemaNode {
+  const copy: SchemaNode = { ...schema }
+  for (const keyword of SCHEMA_MAP_KEYWORDS) {
+    const members = copy[keyword]
+    if (isSchemaObject(members)) {
+      copy[keyword] = Object.fromEntries(
+        Object.entries(members).map(([key, child]) => [key, change(child, keyword, schema)]),
+      )
+    }
+  }
+  for (const keyword of SCHEMA_LIST_KEYWORDS) {
+    const members = copy[keyword]
+    if (Array.isArray(members)) {
+      copy[keyword] = members.map((child) => change(child, keyword, schema))
+    }
+  }
+  for (const keyword of SCHEMA_KEYWORDS) {
+    if (isSchemaObject(copy[keyword])) {
+      copy[keyword] = change(copy[keyword], keyword, schema)
+    }
+  }
+  return copy
+}
+
+/**
+ * Whether a value is plain JSON data, so its serialised form identifies it exactly. TypeBox's
+ * symbol-keyed metadata is ignored. `undefined`, functions, bigints, non-finite numbers, array
+ * holes, cycles, accessors and hidden keys such as `toJSON` are not plain data: `{ a: undefined }` would serialise like `{}` and `Array(1)` like
+ * `[null]` while validating differently, and a cycle, such as an example that refers to its
+ * parent, could not be walked at all.
+ */
+function isJsonData(value: unknown, path: Set<object> = new Set()): boolean {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') {
+    return true
+  }
+  if (typeof value === 'number') {
+    return Number.isFinite(value)
+  }
+  if (typeof value !== 'object' || path.has(value)) {
+    return false
+  }
+  const isArray = Array.isArray(value)
+  if (!isArray && Object.getPrototypeOf(value) !== Object.prototype) {
+    return false
+  }
+  // Descriptors, so no getter runs. An accessor has no `value`, and a `toJSON` is a function, so
+  // both fail the walk below; a hidden key holding plain data is ignored by JSON and by ajv alike.
+  const descriptors = Object.entries(Object.getOwnPropertyDescriptors(value)).filter(
+    ([key]) => !(isArray && key === 'length'),
+  )
+  if (isArray && descriptors.length !== value.length) {
+    return false
+  }
+  path.add(value)
+  const valid = descriptors.every(([, descriptor]) => isJsonData(descriptor.value, path))
+  path.delete(value)
+  return valid
+}
+
+/**
+ * Whether a contract can be rewritten: it is plain JSON data, and avoids every keyword whose
+ * meaning could change once a fragment moves.
+ */
+function supported(schema: unknown): boolean {
+  if (!isJsonData(schema)) {
+    return false
+  }
+  const serialised = JSON.stringify(schema)
+  return (
+    UNSUPPORTED_KEYWORDS.every((keyword) => !serialised.includes(`"${keyword}":`)) &&
+    !usesNodeKeyword(schema as SchemaNode)
+  )
+}
+
+/**
+ * Keywords checked at schema nodes rather than in the serialised text, since contracts have
+ * properties of these names: draft 7's `dependencies`, which ajv still evaluates but the walk
+ * skips, and `$schema`, which declares another draft.
+ */
+const NODE_KEYWORDS = ['dependencies', '$schema']
+
+function usesNodeKeyword(schema: SchemaNode): boolean {
+  if (NODE_KEYWORDS.some((keyword) => Object.hasOwn(schema, keyword))) {
+    return true
+  }
+  let found = false
+  mapSubschemas(schema, (child) => {
+    if (!found && isSchemaObject(child) && usesNodeKeyword(child)) {
+      found = true
+    }
+    return child
+  })
+  return found
+}
+
+/**
+ * Applicator branches describe the same value as their parent and siblings, so strict mode reads
+ * them together: a `required` anywhere in that scope may name a property only a branch defines.
+ */
+const BRANCH_KEYWORDS = new Set([
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'if',
+  'then',
+  'else',
+  'not',
+  'dependentSchemas',
+  // Property names are strings; ajv checks the schema in that context, which a reference resets.
+  'propertyNames',
+])
+
+const structuredData = new WeakMap<SchemaNode, boolean>()
+
+function isStructured(value: unknown): boolean {
+  return typeof value === 'object' && value !== null
+}
+
+/**
+ * Whether a schema, or any schema inside it, has an object or array `const` or `enum` value. Ajv
+ * compares those by deep equality, which an identical object passes at once but an equal copy
+ * from another fragment may not, so such fragments are never merged.
+ */
+function holdsStructuredData(schema: SchemaNode): boolean {
+  let found = structuredData.get(schema)
+  if (found === undefined) {
+    found =
+      isStructured(schema.const) || (Array.isArray(schema.enum) && schema.enum.some(isStructured))
+    mapSubschemas(schema, (child) => {
+      if (!found && isSchemaObject(child) && holdsStructuredData(child)) {
+        found = true
+      }
+      return child
+    })
+    structuredData.set(schema, found)
+  }
+  return found
+}
+
+/** Whether every property a schema requires is defined in its own `properties`. */
+function definesWhatItRequires(schema: SchemaNode): boolean {
+  const required = Array.isArray(schema.required) ? schema.required : []
+  const properties = isSchemaObject(schema.properties) ? schema.properties : {}
+  return required.every((name) => typeof name === 'string' && Object.hasOwn(properties, name))
+}
+
+/**
+ * Whether a fragment validates the same as its own resource at this position. Under strict mode
+ * ajv checks keywords against the types and properties around them, so a shared fragment must
+ * declare its own type and define every property it requires, and it is never an applicator
+ * branch, whose properties belong to the same value as its siblings'. Its children, which
+ * describe other values, can still be shared. Ajv also picks how to
+ * compare `uniqueItems` from the item schema's type, so `items` under it stays inline.
+ */
+function shareableAt(schema: SchemaNode, keyword: string, parent: SchemaNode): boolean {
+  if (
+    !('type' in schema) ||
+    'patternProperties' in schema ||
+    !definesWhatItRequires(schema) ||
+    holdsStructuredData(schema)
+  ) {
+    return false
+  }
+  if (BRANCH_KEYWORDS.has(keyword)) {
+    return false
+  }
+  return !(keyword === 'items' && parent.uniqueItems === true)
+}
+
+/** How often each shareable sub-schema appears, keyed by its serialised form. */
+function countShareable(schemas: SchemaNode[]): Map<string, number> {
+  const counts = new Map<string, number>()
+
+  function visit(schema: unknown, keyword: string, parent: SchemaNode): unknown {
+    if (!isSchemaObject(schema)) {
+      return schema
+    }
+    const key = JSON.stringify(schema)
+    if (key.length >= MIN_SHARED_SCHEMA_CHARACTERS && shareableAt(schema, keyword, parent)) {
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    mapSubschemas(schema, visit)
+    return schema
+  }
+
+  for (const schema of schemas) {
+    mapSubschemas(schema, visit)
+  }
+  return counts
+}
+
+/**
+ * Registers each sub-schema that appears more than once as one shared schema and references it
+ * elsewhere, outermost first, so ajv compiles it once. TypeBox inlines nested schemas, so without
+ * this the large contracts compile the same sub-schemas many times over.
+ *
+ * A validator compiled from the result accepts and rejects exactly what the inlined schema does:
+ * contracts that use any reference or `unevaluated*` keyword, or hold data that is not plain
+ * JSON, are left out, and a fragment is shared only where it validates the same on its own. Its error list can be shorter, because ajv
+ * stops a referenced schema at its first error even inside `anyOf`, so diagnostics must come
+ * from the inlined schema.
+ */
+export function sharedValidationSchemas(schemas: Record<string, unknown>): SharedValidationSchemas {
+  const eligible = Object.values(schemas).filter(
+    (schema): schema is SchemaNode => isSchemaObject(schema) && supported(schema),
+  )
+  const counts = countShareable(eligible)
+  // Keyed by serialised form; ids are numbered in discovery order, which is deterministic for a
+  // given registry and needs no hashing, so the module also runs in the browser.
+  const shared = new Map<string, { id: string; schema: SchemaNode | null }>()
+
+  function share(schema: SchemaNode, serialised: string): SchemaNode {
+    let entry = shared.get(serialised)
+    if (!entry) {
+      entry = { id: `${SCHEMA_ID_PREFIX}${shared.size + 1}`, schema: null }
+      // Registered before rewriting its children, so each shared schema gets one id.
+      shared.set(serialised, entry)
+      entry.schema = { ...mapSubschemas(schema, rewrite), $id: entry.id }
+    }
+    return { $ref: entry.id }
+  }
+
+  function rewrite(schema: unknown, keyword: string, parent: SchemaNode): unknown {
+    if (!isSchemaObject(schema)) {
+      return schema
+    }
+    const serialised = JSON.stringify(schema)
+    if ((counts.get(serialised) ?? 0) > 1 && shareableAt(schema, keyword, parent)) {
+      return share(schema, serialised)
+    }
+    return mapSubschemas(schema, rewrite)
+  }
+
+  const rewritten = Object.fromEntries(
+    Object.entries(schemas)
+      .filter(([, schema]) => isSchemaObject(schema) && eligible.includes(schema))
+      .map(([name, schema]) => [name, mapSubschemas(schema as SchemaNode, rewrite)]),
+  )
+  const sharedSchemas = [...shared.values()].map((entry) => entry.schema as SchemaNode)
+  return { schemas: rewritten, shared: sharedSchemas }
+}
