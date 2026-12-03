@@ -332,6 +332,7 @@ const STRING_CANDIDATES = [
   '2026-12-03T10:00:00.000Z',
   '2026-12-03T10:00:00Z',
   'image/png',
+  'https://example.com/datasheet',
   // An in-app attention route under a batch.
   '10000000-0000-4000-8000-000000000001/processing',
   'x',
@@ -641,10 +642,10 @@ test('validate and validationIssues behave exactly as validators compiled from t
   assert.ok(issueValues > 1_000, `compared issues for ${issueValues} values`)
   // A shared reference under `question` is only checked by a valid payload that has one.
   assert.deepEqual([...acceptedWithQuestion].sort(), [...QUESTION_CONTRACTS].sort())
-  // Most contracts must see accepted values, so acceptance regressions are exercised too.
-  assert.ok(
-    withAcceptedSample.size >= 280,
-    `contracts with an accepted sample: ${withAcceptedSample.size}`,
+  // Every contract must see an accepted value, so a wrong reference cannot hide behind rejections.
+  assert.deepEqual(
+    Object.keys(schemas).filter((name) => !withAcceptedSample.has(name)),
+    [],
   )
 })
 
