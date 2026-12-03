@@ -70,5 +70,5 @@ None. The change declares `skip_specs: true`: it preserves behaviour, every cont
 
 ## Open decisions and assumptions
 
-- Assumption: a sub-schema is shared once it appears at least twice and serialises to at least 200 bytes. Smaller ones cost more as references than they save. The threshold only affects speed, not results.
+- Assumption: a sub-schema is shared once it appears at least twice and serialises to at least 200 UTF-16 code units when serialised. Smaller ones cost more as references than they save. The threshold only affects speed, not results.
 - Assumption: the rewrite runs once per process on the first validation, not at import, so importing the contracts stays cheap.

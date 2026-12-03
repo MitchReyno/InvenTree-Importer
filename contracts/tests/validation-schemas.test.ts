@@ -323,6 +323,25 @@ test('a shared schema under additionalProperties validates extra values the same
   assert.equal(rewritten.shared.length, 1)
 })
 
+test('fragments with object or array constants stay inline, with their parents', () => {
+  const fragment = () => ({
+    type: 'object',
+    description: 'k'.repeat(240),
+    const: { toString: 'render' },
+  })
+  const parent = (title: string) => ({
+    type: 'object',
+    title,
+    properties: { a: fragment(), b: { type: 'array', items: fragment() } },
+  })
+  const input = { A: parent('A'), B: parent('B') }
+  const rewritten = sharedValidationSchemas(input)
+  assert.deepEqual(rewritten.shared, [])
+  // Each original keeps its own constant, which a value can match by identity.
+  const own = (input.B.properties.a as { const: unknown }).const
+  assert.equal(ajv().compile(rewritten.schemas.B as SchemaNode)({ a: own }), true)
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -349,6 +368,8 @@ const STRING_CANDIDATES = [
   '2026-12-03T10:00:00Z',
   'image/png',
   'https://example.com/datasheet',
+  // A National Stock Number.
+  '5962-01-123-4567',
   // An in-app attention route under a batch.
   '10000000-0000-4000-8000-000000000001/processing',
   'x',
@@ -599,8 +620,15 @@ const ISSUE_CONTRACTS = new Set<string>([
   'ProcessingInputV7',
 ])
 
-/** Contracts whose valid payloads may carry a `question`, which must be sampled accepted. */
-const QUESTION_CONTRACTS = new Set(['AttentionItem', 'BatchAttention'])
+/**
+ * Accepted payloads each contract must include, for branches a wrong reference could otherwise
+ * hide in: a `question` on attention items, and an NSN match on a candidate.
+ */
+const REQUIRED_ACCEPTED: [string, string][] = [
+  ['AttentionItem', '"question":{'],
+  ['BatchAttention', '"question":{'],
+  ['MatchCandidate', '5962-01-123-4567'],
+]
 
 function rejects(name: keyof typeof schemas, value: Json): boolean {
   try {
@@ -626,7 +654,7 @@ test('validate and validationIssues behave exactly as validators compiled from t
   let compared = 0
   let issueValues = 0
   const withAcceptedSample = new Set<string>()
-  const acceptedWithQuestion = new Set<string>()
+  const acceptedWithFeature = new Set<string>()
   for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
     const inlined: ValidateFunction = inlinedAjv.compile(schemas[name])
     // A contract the rewrite leaves out has no shared form; production compiles it apart.
@@ -655,8 +683,10 @@ test('validate and validationIssues behave exactly as validators compiled from t
       }
       if (accepted) {
         withAcceptedSample.add(name)
-        if (QUESTION_CONTRACTS.has(name) && JSON.stringify(value).includes('"question":{')) {
-          acceptedWithQuestion.add(name)
+        for (const [contract, feature] of REQUIRED_ACCEPTED) {
+          if (contract === name && JSON.stringify(value).includes(feature)) {
+            acceptedWithFeature.add(`${contract} ${feature}`)
+          }
         }
       }
       compared += 1
@@ -664,8 +694,13 @@ test('validate and validationIssues behave exactly as validators compiled from t
   }
   assert.ok(compared > 100_000, `compared ${compared} values`)
   assert.ok(issueValues > 1_000, `compared issues for ${issueValues} values`)
-  // A shared reference under `question` is only checked by a valid payload that has one.
-  assert.deepEqual([...acceptedWithQuestion].sort(), [...QUESTION_CONTRACTS].sort())
+  // A shared reference in these branches is only checked by a valid payload that reaches it.
+  assert.deepEqual(
+    REQUIRED_ACCEPTED.map(([contract, feature]) => `${contract} ${feature}`).filter(
+      (required) => !acceptedWithFeature.has(required),
+    ),
+    [],
+  )
   // Every contract must see an accepted value, so a wrong reference cannot hide behind rejections.
   assert.deepEqual(
     Object.keys(schemas).filter((name) => !withAcceptedSample.has(name)),

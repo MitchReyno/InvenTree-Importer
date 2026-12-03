@@ -144,6 +144,33 @@ const BRANCH_KEYWORDS = new Set([
   'propertyNames',
 ])
 
+const structuredData = new WeakMap<SchemaNode, boolean>()
+
+function isStructured(value: unknown): boolean {
+  return typeof value === 'object' && value !== null
+}
+
+/**
+ * Whether a schema, or any schema inside it, has an object or array `const` or `enum` value. Ajv
+ * compares those by deep equality, which an identical object passes at once but an equal copy
+ * from another fragment may not, so such fragments are never merged.
+ */
+function holdsStructuredData(schema: SchemaNode): boolean {
+  let found = structuredData.get(schema)
+  if (found === undefined) {
+    found =
+      isStructured(schema.const) || (Array.isArray(schema.enum) && schema.enum.some(isStructured))
+    mapSubschemas(schema, (child) => {
+      if (!found && isSchemaObject(child) && holdsStructuredData(child)) {
+        found = true
+      }
+      return child
+    })
+    structuredData.set(schema, found)
+  }
+  return found
+}
+
 /** Whether every property a schema requires is defined in its own `properties`. */
 function definesWhatItRequires(schema: SchemaNode): boolean {
   const required = Array.isArray(schema.required) ? schema.required : []
@@ -160,7 +187,12 @@ function definesWhatItRequires(schema: SchemaNode): boolean {
  * compare `uniqueItems` from the item schema's type, so `items` under it stays inline.
  */
 function shareableAt(schema: SchemaNode, keyword: string, parent: SchemaNode): boolean {
-  if (!('type' in schema) || 'patternProperties' in schema || !definesWhatItRequires(schema)) {
+  if (
+    !('type' in schema) ||
+    'patternProperties' in schema ||
+    !definesWhatItRequires(schema) ||
+    holdsStructuredData(schema)
+  ) {
     return false
   }
   if (BRANCH_KEYWORDS.has(keyword)) {
