@@ -332,6 +332,8 @@ const STRING_CANDIDATES = [
   '2026-12-03T10:00:00.000Z',
   '2026-12-03T10:00:00Z',
   'image/png',
+  // An in-app attention route under a batch.
+  '10000000-0000-4000-8000-000000000001/processing',
   'x',
 ]
 // Boundary strings that match common patterns but break formats or ranges.
@@ -572,6 +574,9 @@ const ISSUE_CONTRACTS = new Set<string>([
   'ProcessingInputV7',
 ])
 
+/** Contracts whose valid payloads may carry a `question`, which must be sampled accepted. */
+const QUESTION_CONTRACTS = new Set(['AttentionItem', 'BatchAttention'])
+
 function rejects(name: keyof typeof schemas, value: Json): boolean {
   try {
     validate(name, value)
@@ -596,6 +601,7 @@ test('validate and validationIssues behave exactly as validators compiled from t
   let compared = 0
   let issueValues = 0
   const withAcceptedSample = new Set<string>()
+  const acceptedWithQuestion = new Set<string>()
   for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
     const inlined: ValidateFunction = inlinedAjv.compile(schemas[name])
     // A contract the rewrite leaves out has no shared form; production compiles it apart.
@@ -624,12 +630,17 @@ test('validate and validationIssues behave exactly as validators compiled from t
       }
       if (accepted) {
         withAcceptedSample.add(name)
+        if (QUESTION_CONTRACTS.has(name) && JSON.stringify(value).includes('"question":{')) {
+          acceptedWithQuestion.add(name)
+        }
       }
       compared += 1
     }
   }
   assert.ok(compared > 100_000, `compared ${compared} values`)
   assert.ok(issueValues > 1_000, `compared issues for ${issueValues} values`)
+  // A shared reference under `question` is only checked by a valid payload that has one.
+  assert.deepEqual([...acceptedWithQuestion].sort(), [...QUESTION_CONTRACTS].sort())
   // Most contracts must see accepted values, so acceptance regressions are exercised too.
   assert.ok(
     withAcceptedSample.size >= 280,
