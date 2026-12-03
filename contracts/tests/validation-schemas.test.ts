@@ -307,6 +307,22 @@ test('custom serialisation or a throwing getter leaves a contract out, and the r
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['Literal', 'Other'])
 })
 
+test('a shared schema under additionalProperties validates extra values the same way', () => {
+  const extra = { type: 'boolean', description: 'e'.repeat(240) }
+  const object = (title: string) => ({
+    type: 'object',
+    title,
+    properties: { label: { type: 'string' } },
+    additionalProperties: extra,
+  })
+  const rewritten = assertSameValidation({ A: object('A'), B: object('B') }, [
+    { label: 'x', enabled: true },
+    { label: 'x', enabled: 1 },
+    { label: 'x' },
+  ])
+  assert.equal(rewritten.shared.length, 1)
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -345,6 +361,10 @@ const MUTATED_STRINGS = ['9223372036854775808', '9223372036854775807', '-1', '',
  * choices take branch `seed` everywhere; path choices aim at one branch of one union.
  */
 type Choose = (union: string, branches: number) => number
+
+function isSchemaObjectNode(value: unknown): value is SchemaNode {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 function bySeed(seed: number): Choose {
   return (_, branches) => seed % branches
@@ -413,6 +433,10 @@ function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
       const value: Record<string, Json> = {}
       for (const [key, child] of Object.entries((node.properties ?? {}) as SchemaNode)) {
         value[key] = sample(child, choose, depth + 1, `${at}/p:${key}`)
+      }
+      // A valid extra property where extra properties follow a schema.
+      if (isSchemaObjectNode(node.additionalProperties)) {
+        value.extra_field = sample(node.additionalProperties, choose, depth + 1, `${at}/extra`)
       }
       // One entry per record pattern, so record values are validated and mutated too.
       for (const [pattern, child] of Object.entries((node.patternProperties ?? {}) as SchemaNode)) {

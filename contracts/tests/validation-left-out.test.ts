@@ -1,4 +1,5 @@
-import { test } from 'node:test'
+import { test, mock } from 'node:test'
+import { Ajv2020 } from 'ajv/dist/2020.js'
 import assert from 'node:assert/strict'
 import { schemas, validate, validationIssues } from '../src/index.ts'
 import { sharedValidationSchemas } from '../src/validation-schemas.ts'
@@ -26,6 +27,15 @@ test('a contract left out of the rewrite validates apart, even with an id a shar
   registry.Malformed = { type: 'object', properties: { a: malformed, b: malformed } }
   registry.MalformedToo = { type: 'object', title: 'Too', properties: { c: malformed } }
   const leftOut = 'LeftOutWithOwnId' as keyof typeof schemas
+  // A repeated schema carrying a huge plain annotation still validates through its shared form.
+  const preview = {
+    type: 'array',
+    items: { type: 'integer' },
+    description: 'p'.repeat(240),
+    examples: [Array.from({ length: 150_000 }, (_, index) => index)],
+  }
+  registry.LargeExamplesA = { type: 'object', properties: { preview } }
+  registry.LargeExamplesB = { type: 'object', title: 'B', properties: { preview } }
 
   // Its first use reports the original schema's error, as before; ajv keeps a schema whose
   // compile failed, so later uses of that contract behave as they always did.
@@ -47,6 +57,26 @@ test('a contract left out of the rewrite validates apart, even with an id a shar
   )
   assert.ok(holder, 'some contract uses the first generated id')
   assert.throws(() => validate(holder[0] as keyof typeof schemas, {}), /invalid_contract/)
+  const originalCompile = Ajv2020.prototype.compile
+  let sharedCompiles = 0
+  const compile = mock.method(
+    Ajv2020.prototype,
+    'compile',
+    function (this: Ajv2020, ...args: Parameters<Ajv2020['compile']>) {
+      const validator = originalCompile.apply(this, args)
+      if (JSON.stringify(args[0]).includes('urn:bench-intake:schema:')) {
+        sharedCompiles += 1
+      }
+      return validator
+    },
+  )
+  try {
+    validate('LargeExamplesA' as keyof typeof schemas, { preview: [0] })
+  } finally {
+    compile.mock.restore()
+  }
+  assert.ok(sharedCompiles > 0, 'the large annotation did not stop its shared form')
+  assert.deepEqual(validationIssues('LargeExamplesB' as keyof typeof schemas, { preview: [0] }), [])
   validate(leftOut, { code: 'x' })
   assert.throws(() => validate(leftOut, {}), /invalid_contract/)
   assert.deepEqual(validationIssues(leftOut, { code: 'x' }), [])

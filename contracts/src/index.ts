@@ -284,15 +284,21 @@ function reachableIds(schema: unknown, shared: SharedCompiler['shared']): string
   const pending = [schema]
   while (pending.length) {
     const node = pending.pop()
+    // One at a time: spreading a large annotation, such as a long `examples` array, would pass
+    // every element as an argument.
     if (Array.isArray(node)) {
-      pending.push(...node)
+      for (const item of node) {
+        pending.push(item)
+      }
     } else if (node && typeof node === 'object') {
       const reference = (node as { $ref?: unknown }).$ref
       if (typeof reference === 'string' && shared.has(reference) && !found.has(reference)) {
         found.add(reference)
         pending.push(shared.get(reference))
       }
-      pending.push(...Object.values(node))
+      for (const child of Object.values(node)) {
+        pending.push(child)
+      }
     }
   }
   return [...found]
@@ -314,26 +320,32 @@ function sharedValidatorFor(
   return target.ajv.compile(target.schemas[name] as object)
 }
 
+/**
+ * The shared form's validator, or the original's when the contract was left out, reaches no
+ * shared schema, or its shared form fails to register or compile. The shared form is an
+ * optimisation: the original schema decides, and reports its own error if it is faulty.
+ */
+function sharedOrOriginalValidator(target: SharedCompiler, name: ContractName) {
+  let ids: string[] = []
+  try {
+    if (Object.hasOwn(target.schemas, name)) {
+      ids = reachableIds(target.schemas[name], target.shared)
+    }
+    // A contract the rewrite left out compiles apart, so its own ids meet no generated ones, and
+    // one that reaches no shared schema gains nothing, so its one validator also serves issues.
+    if (ids.length) {
+      return sharedValidatorFor(target, name, ids)
+    }
+  } catch {
+    // Fall through to the original schema.
+  }
+  return originalValidatorFor(name)
+}
+
 function validatorFor(name: ContractName) {
   let validator = validators.get(name)
   if (!validator) {
-    const target = compiler()
-    const ids = Object.hasOwn(target.schemas, name)
-      ? reachableIds(target.schemas[name], target.shared)
-      : []
-    // A contract the rewrite left out compiles apart, so its own ids meet no generated ones, and
-    // one that reaches no shared schema gains nothing, so its one validator also serves issues.
-    if (!ids.length) {
-      validator = originalValidatorFor(name)
-    } else {
-      try {
-        validator = sharedValidatorFor(target, name, ids)
-      } catch {
-        // The shared form is an optimisation: the original schema decides, and reports its own
-        // compile error if it is the schema that is faulty.
-        validator = originalValidatorFor(name)
-      }
-    }
+    validator = sharedOrOriginalValidator(compiler(), name)
     validators.set(name, validator)
   }
   return validator
