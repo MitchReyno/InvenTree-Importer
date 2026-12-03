@@ -29,20 +29,20 @@ Complete and verify a checkbox action, then mark it checked before committing it
 
 - PR delivery: PR-A.
 - Outcome: a pure, tested `sharedValidationSchemas` that turns the registered schemas into deduplicated ones plus their shared sub-schemas, and a differential test that proves validators built from them behave exactly like the inlined ones.
-- Scope and approach: new `contracts/src/validation-schemas.ts` and `contracts/tests/validation-schemas.test.ts`, following the design's schema-position walk and content-derived `$id`. The test builds both kinds of validator itself; `index.ts` is unchanged in this task.
+- Scope and approach: new `contracts/src/validation-schemas.ts` and `contracts/tests/validation-schemas.test.ts`, following the design's schema-position walk and numbered `$id`s. The test builds both kinds of validator itself; `index.ts` is unchanged in this task.
 - Prerequisites: None.
 - Acceptance: design, "Deduplicate at runtime", "Keep the identity derived, not declared", and verification rows 1–3.
 - TDD approach: write the unit cases and the differential test against a stub that returns the schemas unchanged with no shared schemas. The differential test passes trivially; the "repeated sub-schemas are replaced" case must fail (RED). Implement the helper until both pass (GREEN). Then a negative control that also replaces `const` values must make the differential or unit tests fail.
 - Verification: `pnpm --filter @invimport/contracts test`, contracts typecheck, Prettier.
 - Risks and decisions: generated samples miss some union branches; fixtures supplement them (design risks).
 
-- [ ] 1.1 Confirm the only compile site is `validatorFor` in `contracts/src/index.ts`, and check how existing contract tests load fixtures and build values.
-- [ ] 1.2 RED: add the tests against a pass-through stub and confirm the replacement case fails for the intended reason.
-  - [ ] 1.2.1 Unit cases: data keywords (`enum`, `const`, `required`, a `properties` map) are never replaced; repeated sub-schemas of at least 200 bytes become `$ref`s; smaller ones stay inline; shared schemas reference each other; ids are stable across calls.
-  - [ ] 1.2.2 Differential test over every registered contract: `Value.Create` samples, mutations (required property removed, unknown property added, wrong-type replacements) and the repository's contract fixtures, comparing the result and the first error's `instancePath`, `keyword` and `params`.
-- [ ] 1.3 GREEN: implement `sharedValidationSchemas`, including the `contract_schema_id_collision` refusal, and make the tests pass.
-- [ ] 1.4 Negative control: temporarily treat `const` as a schema position, confirm a test fails, and restore the file from a backup copy.
-- [ ] 1.5 Run the contracts tests, typecheck and Prettier; record the results.
+- [x] 1.1 Confirm the only compile site is `validatorFor` in `contracts/src/index.ts`, and check how existing contract tests load fixtures and build values.
+- [x] 1.2 RED: add the tests against a pass-through stub and confirm the replacement case fails for the intended reason.
+  - [x] 1.2.1 Unit cases: data keywords (`enum`, `const`, `required`, a `properties` map) are never replaced; repeated sub-schemas of at least 200 bytes become `$ref`s; smaller ones stay inline; shared schemas reference each other; ids are numbered deterministically.
+  - [x] 1.2.2 Differential test over every registered contract: `Value.Create` samples, mutations (required property removed, unknown property added, wrong-type replacements) and the repository's contract fixtures, comparing the result and the first error's `instancePath`, `keyword` and `params`.
+- [x] 1.3 GREEN: implement `sharedValidationSchemas`, numbering shared schemas in discovery order, and make the tests pass.
+- [x] 1.4 Negative control: temporarily treat `const` as a schema position, confirm a test fails, and restore the file from a backup copy.
+- [x] 1.5 Run the contracts tests, typecheck and Prettier; record the results.
 
 ## 2. Compile validators from the rewritten schemas
 

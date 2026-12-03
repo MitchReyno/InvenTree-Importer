@@ -19,7 +19,7 @@ Complexity: small. One module changes, a pure helper is added, and the public AP
 
 ### Deduplicate at runtime, before compiling
 
-A pure function, `sharedValidationSchemas(schemas)` in a new `contracts/src/validation-schemas.ts`, returns two things: the registered schemas with repeated sub-schemas replaced by `{ $ref }`, and the list of shared sub-schemas, each with a stable `$id` (`urn:bench-intake:schema:<sha256 prefix of its serialised form>`).
+A pure function, `sharedValidationSchemas(schemas)` in a new `contracts/src/validation-schemas.ts`, returns two things: the registered schemas with repeated sub-schemas replaced by `{ $ref }`, and the list of shared sub-schemas, each with an `$id` (see the next decision).
 
 - **Schema positions only.** It walks JSON Schema keywords: the members of `properties`, `patternProperties`, `$defs` and `dependentSchemas`; the elements of `anyOf`, `oneOf`, `allOf` and `prefixItems`; and the values of `items`, `not`, `if`, `then`, `else`, `contains`, `propertyNames`, `additionalProperties`, `unevaluatedProperties`, `unevaluatedItems` and `additionalItems`. Keyword values that are data, such as `enum`, `const`, `required` and a `properties` map itself, are never replaced. The prototype proved this matters: replacing a `properties` map produces an invalid schema.
 - **What counts as shared.** A sub-schema that appears at least twice across all contracts, identified by its serialised form, and at least 200 bytes long. Outermost matches are replaced first, and each shared schema's own children are rewritten the same way, so shared schemas reference each other.
@@ -31,9 +31,11 @@ Accepted trade-offs:
 - About 239 ms per process for the rewrite, on the first validation. In a fresh process that is far less than one large inlined compile.
 - `schemaPath` in ajv errors now points into shared schemas. Nothing reads it.
 
-### Keep the identity derived, not declared
+### Number shared schemas in discovery order
 
-The `$id` is derived from content rather than from TypeBox names, so it needs no source changes. It is stable across runs, which keeps behaviour reproducible, and two identical sub-schemas always share one id. A hash collision between different 200-byte-plus schemas is negligible at 24 hex characters (96 bits). The registration step still refuses one, failing loudly with `contract_schema_id_collision` rather than validating against the wrong schema.
+Each shared schema's `$id` is `urn:bench-intake:schema:<n>`, numbered in the order the rewrite first meets it, and keyed internally by serialised form. Numbering needs no source changes. It is deterministic for a given registry, can never collide, and needs no hashing, so the module runs unchanged in the browser, which bundles `@invimport/contracts`. Ids only have to be unique within one process's ajv instance; they are never persisted or sent anywhere.
+
+Rejected: an id derived from a SHA-256 of the content. `node:crypto` is unavailable in the browser, and its only advantage, ids that stay the same when other contracts change, has no consumer.
 
 ## State, authority and failure behavior
 

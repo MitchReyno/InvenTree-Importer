@@ -1,0 +1,19 @@
+# Implementation notes
+
+Contract validators compile from deduplicated schemas, delivered through PR-A. Implementation is in progress.
+
+## Changes to the plan
+
+- **2026-12-03T23:56+11:00, planning:** The requested approach was to precompile validators with ajv standalone. Generated code measured 79 MB for all contracts (8 MB even deduplicated), so the change deduplicates sub-schemas at runtime instead. The proposal records the comparison.
+
+## Unexpected challenges
+
+- **2026-12-04T00:20+11:00, task 1:** TypeBox `Value.Create` builds a value for only 65 of the 296 contracts, because it cannot invent strings for patterns or arrays with unique items. The differential test builds its own samples instead, choosing pattern strings from a pool of realistic candidates checked against each pattern.
+
+## Decisions made during implementation
+
+- **2026-12-04T00:20+11:00, task 1.3:** Shared schemas are numbered in discovery order rather than named by a SHA-256 of their content, because `node:crypto` is unavailable in the browser bundle and numbering cannot collide. The design's identity decision was updated.
+
+## Open items
+
+- **2026-12-03T23:56+11:00, investigation:** Under load, one synthetic identity publish was refused with `validation_failed` because it cited no observation set. The synthetic lead only cites the set when the lot already has an `observation_set_version`. That is a separate timing issue in the synthetic agent or its reads; it is outside this change and not yet tracked.
