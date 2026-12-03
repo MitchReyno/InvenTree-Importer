@@ -447,7 +447,6 @@ async function syntheticGroupTurn(
     items.push(...(again.items ?? []))
     token = again.read_token
   }
-  const held: string[] = []
   // Lots a lot_left change says the group no longer holds get no more work.
   const left = new Set(
     items.flatMap((item) =>
@@ -464,10 +463,20 @@ async function syntheticGroupTurn(
     try {
       await lotWork(turn, lot.manifest, own, call, modes.get(lot.lotId))
     } catch (error) {
-      if (!(error instanceof SyntheticRefusal && error.code === 'stale')) {
-        throw error
+      if (error instanceof SyntheticRefusal) {
+        if (error.code === 'stale') {
+          continue
+        }
+        // A lot may leave after read_inbox. Only an independently confirmed departure
+        // excuses a refused proposal; invalid content or a revoked session still fails.
+        if (error.code === 'validation_failed' || error.code === 'capability_refused') {
+          const scope = await call('read_lot', { lot_id: lot.lotId })
+          if (!scope.ok && scope.error === 'tool_not_allowed') {
+            continue
+          }
+        }
       }
-      held.push(lot.lotId)
+      throw error
     }
   }
   for (const item of items.filter((entry) => entry.kind === 'chat')) {

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { SessionRevisionV2Dto } from '@invimport/contracts'
 import { formedBatch, type Fixture } from '../support/lot-pipeline.ts'
-import { running, type StageToolResult } from '../support/stage-sessions.ts'
+import { call, running, withClients, type StageToolResult } from '../support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
@@ -394,28 +395,154 @@ async function reserveHistoricalJobs(fixture: Fixture, batchId: string) {
   })
 }
 
+async function claimedResearchAtCapacity(t: Parameters<typeof groupBatch>[0]) {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    note: '16 MHz crystal',
+    lotsPerSession: { research: 3, images: 3 },
+    beforeMatch: reserveHistoricalJobs,
+  })
+  const { fixture, batchId } = batch
+  const subject = (await batch.read()).lots.find((item) => item.origin === 'agent')
+  assert.ok(subject)
+  const start = await fixture.http(`/batches/${batchId}/processing`, {
+    schema_version: 'bench-intake-processing/1',
+    expected_capture_revision: (await batch.read()).revision,
+    subject_ids: [subject.id],
+    stages: ['research'],
+  })
+  assert.equal(start.status, 202, JSON.stringify(start.value))
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+  const lot = (await stageJobs(fixture, batchId, 'research')).find(
+    (job) => job.lot_id === subject.id,
+  )!
+  return { batch, lot }
+}
+
+test('an unstarted member can requeue for a new decision even when its missing sibling exceeds capacity', async (t) => {
+  const { batch, lot } = await claimedResearchAtCapacity(t)
+  const { fixture, batchId } = batch
+  const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.lot_id] })
+  assert.equal(check.status, 202)
+  const settled = await settlePendingSearches(
+    fixture.api.pool,
+    fixture.config,
+    async (request) => ({
+      schema_version: 'bench-intake-match-result/1',
+      lot_id: request.lot_id,
+      generation: request.generation,
+      target_context_id: fixture.config.targetContextId,
+      searched: 'remote',
+      keys: request.keys,
+      notes: [],
+      verdict: 'possible',
+      candidates: [
+        {
+          kind: 'part',
+          part: { pk: '29', name: 'Possible crystal', has_image: true },
+          verdict: 'possible',
+          matched_by: [{ key: { kind: 'ipn', ipn: 'XTAL-16' }, reason: 'ipn' }],
+          missing: [],
+          parameters_known: true,
+          stock: [],
+        },
+      ],
+    }),
+  )
+  assert.deepEqual(settled, ['question'])
+  const match = await fixture.http(`/batches/${batchId}/match`)
+  const question = match.value.questions.find(
+    (item: { lot_id: string; state: string }) =>
+      item.lot_id === lot.lot_id && item.state === 'open',
+  )
+  assert.ok(question)
+  const answered = await fixture.http(
+    `/batches/${batchId}/match/questions/${question.id}/answers`,
+    {
+      expected_question_revision: question.revision,
+      steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
+    },
+  )
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  const replacement = (await stageJobs(fixture, batchId, 'research')).find(
+    (row) => row.job_id === lot.job_id,
+  )!
+  assert.ok(replacement.attempt_id)
+  assert.notEqual(replacement.attempt_id, lot.attempt_id)
+  assert.equal(
+    (await stageJobs(fixture, batchId, 'images')).some((row) => row.lot_id === lot.lot_id),
+    false,
+  )
+  await runSessionTurn(batch.deps, replacement.attempt_id, new AbortController().signal)
+  assert.ok(
+    await transaction(fixture.db.pool, (client) =>
+      finishedIn(client, replacement.attempt_id!, lot.lot_id),
+    ),
+  )
+})
+
+test('a member released after read_inbox does not fail peers when its publication is refused', async (t) => {
+  const batch = await groupBatch(t, { research: 3, images: 3 })
+  const { fixture, batchId } = batch
+  const jobs = await stageJobs(fixture, batchId, 'research')
+  const attempt = jobs[0].attempt_id!
+  let released: string | undefined
+  let readInbox = false
+  const state = await runSessionTurn(
+    {
+      ...batch.deps,
+      drivers: {
+        'synthetic-session/1': async (turn, context) => {
+          await withClients(async (open) => {
+            const client = await open(turn.toolUrl, turn.capability)
+            await syntheticTurn(turn, context, async (name, args) => {
+              if (name === 'read_inbox') {
+                readInbox = true
+              }
+              if (name === 'propose' && !released) {
+                assert.ok(readInbox)
+                const proposal = args.proposal as { subject_id: string }
+                const job = jobs.find((item) => item.lot_id === proposal.subject_id)!
+                const current = await fixture.db.pool.query<{ revision: string }>(
+                  'SELECT revision::text FROM processing_job WHERE id=$1',
+                  [job.job_id],
+                )
+                await replaceSession(
+                  fixture.api.pool,
+                  fixture.config,
+                  batchId,
+                  job.job_id,
+                  randomUUID(),
+                  {
+                    expected_capture_revision: (await batch.read()).revision,
+                    expected_revision: current.rows[0].revision,
+                    attempt_id: attempt,
+                  },
+                )
+                released = job.lot_id
+              }
+              return await call(client, name, args)
+            })
+          })
+        },
+      },
+    },
+    attempt,
+    new AbortController().signal,
+  )
+  assert.ok(released)
+  assert.ok(['queued', 'waiting_input', 'finished'].includes(state), state)
+  for (const peer of jobs.filter((item) => item.lot_id !== released)) {
+    assert.ok(
+      await transaction(fixture.db.pool, (client) => finishedIn(client, attempt, peer.lot_id)),
+    )
+  }
+})
+
 for (const settleBeforeTurnEnds of [true, false]) {
   test(`an unfinished member resumes after an unchanged recheck, search settles before turn end=${settleBeforeTurnEnds}`, async (t) => {
-    const batch = await formedBatch(t, {
-      stageInputs: true,
-      note: '16 MHz crystal',
-      lotsPerSession: { research: 3, images: 3 },
-      beforeMatch: reserveHistoricalJobs,
-    })
+    const { batch, lot } = await claimedResearchAtCapacity(t)
     const { fixture, batchId } = batch
-    const subject = (await batch.read()).lots.find((item) => item.origin === 'agent')
-    assert.ok(subject)
-    const start = await fixture.http(`/batches/${batchId}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: (await batch.read()).revision,
-      subject_ids: [subject.id],
-      stages: ['research'],
-    })
-    assert.equal(start.status, 202, JSON.stringify(start.value))
-    await claimLotGroups(fixture.writer.pool, fixture.config)
-    const lot = (await stageJobs(fixture, batchId, 'research')).find(
-      (job) => job.lot_id === subject.id,
-    )!
     const attempt = lot.attempt_id!
     const state = await runSessionTurn(
       {

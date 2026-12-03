@@ -184,7 +184,8 @@ export async function reconcileOutcomeStages(
 ) {
   const pins = pinsOf(identity)
   const binding = await currentBinding(client, lotId)
-  const toQueue: MatchStage[] = []
+  const existing: MatchStage[] = []
+  const fresh: MatchStage[] = []
   for (const stage of STAGES) {
     const entry = await stageJob(client, snapshot.id, lotId, stage)
     const job = entry?.work
@@ -229,13 +230,17 @@ export async function reconcileOutcomeStages(
         continue
       }
     }
-    toQueue.push(stage)
+    if (entry) {
+      existing.push(stage)
+    } else {
+      fresh.push(stage)
+    }
   }
-  return { toQueue, pins, binding }
+  return { existing, fresh, pins, binding }
 }
 
-/** Allocate fresh work after existing members have received the settled decision. */
-export async function queueNewOutcomeStages(
+/** Queue the selected existing or fresh jobs for the decision. */
+export async function queuePlannedStages(
   client: PoolClient,
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
@@ -243,12 +248,11 @@ export async function queueNewOutcomeStages(
   outcome: MatchOutcomeDto,
   media: LockedMediaInputs,
   plan: Awaited<ReturnType<typeof reconcileOutcomeStages>>,
+  stages: MatchStage[],
   settings?: AgentSettingsDto,
 ) {
-  const { toQueue, pins, binding } = plan
-  const queueable = settings
-    ? toQueue.filter((stage) => resolveSelection(settings, stage))
-    : toQueue
+  const { pins, binding } = plan
+  const queueable = settings ? stages.filter((stage) => resolveSelection(settings, stage)) : stages
   if (!queueable.length) {
     return []
   }

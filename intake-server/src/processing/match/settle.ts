@@ -26,7 +26,7 @@ import {
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { questionAmendmentCurrent } from './modes.ts'
-import { queueNewOutcomeStages, reconcileOutcomeStages, stageSettings } from './queue.ts'
+import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.ts'
 import {
   processingMatches,
   processingMatchOutcomes,
@@ -360,31 +360,40 @@ export async function settleOutcomeStages(
     decodeIdentity(row),
     keptOutcome,
   )
-  if (!media || !plan.toQueue.length) {
+  if (!media) {
     return []
   }
-  await client.query('SAVEPOINT match_queue')
-  try {
-    const settings = await stageSettings(client, config)
-    const queued = await queueNewOutcomeStages(
-      client,
-      config,
-      snapshot,
-      lotId,
-      outcome,
-      media,
-      plan,
-      settings,
-    )
-    await client.query('RELEASE SAVEPOINT match_queue')
-    return queued
-  } catch (error) {
-    if (!refused(error)) {
-      throw error
+  // Replacing a lot job's obsolete attempt uses its existing row. A fresh sibling that
+  // cannot fit the batch limit must not undo that replacement.
+  const queued = []
+  for (const stages of [plan.existing, plan.fresh]) {
+    if (!stages.length) {
+      continue
     }
-    await client.query('ROLLBACK TO SAVEPOINT match_queue')
-    return []
+    await client.query('SAVEPOINT match_queue')
+    try {
+      const settings = await stageSettings(client, config)
+      const accepted = await queuePlannedStages(
+        client,
+        config,
+        snapshot,
+        lotId,
+        outcome,
+        media,
+        plan,
+        stages,
+        settings,
+      )
+      queued.push(...accepted)
+    } catch (error) {
+      if (!refused(error)) {
+        throw error
+      }
+      await client.query('ROLLBACK TO SAVEPOINT match_queue')
+    }
+    await client.query('RELEASE SAVEPOINT match_queue')
   }
+  return queued
 }
 
 /** The Match state an outcome in force leaves the lot in. */
@@ -557,16 +566,7 @@ export async function settleInTransaction(
         waits: outcomeWaits(kept.outcome),
       })
       await recordSettlement(client, request, 'settled', result)
-      await settleOutcomeStages(
-        client,
-        config,
-        snapshot,
-        row.lotId,
-        kept.outcome,
-        row,
-        media,
-        true,
-      )
+      await settleOutcomeStages(client, config, snapshot, row.lotId, kept.outcome, row, media, true)
       break
     }
     case 'identify': {
