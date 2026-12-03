@@ -75,7 +75,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - [x] 3.1 Run the five affected PG files together at concurrency 4 on the test server, and count failures by cause.
 - [x] 3.2 Run the full PG tier and compare its failures with the pre-change baseline.
 - [x] 3.3 Update `contracts/README.md` with how validators are compiled and why.
-- [x] 3.4 Write `notes.md`: the switch from precompiling to deduplicating, the decisions behind the measured trade-offs, and any remaining flakiness with its cause. Measured results go in the PR description.
+- [x] 3.4 Write `notes.md`: the switch from precompiling to deduplicating, the decisions behind the measured trade-offs, and any remaining flakiness, its observed failure mode, and the cause where known. Measured results go in the PR description.
 
 ## Delivery evidence and lifecycle follow-up
 
