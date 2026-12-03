@@ -788,6 +788,10 @@ async function matchFakeRequest(
     return false
   }
   const url = new URL(request.url ?? '/', 'http://inventory-fake.invalid')
+  if (fault === 'part_not_found' && /^\/api\/part\/[1-9][0-9]*\/$/.test(url.pathname)) {
+    response.writeHead(404, { 'content-type': 'application/json' }).end('{}')
+    return true
+  }
   const listed = Object.hasOwn(MATCH_LIST_ROUTES, url.pathname)
   let body: unknown
   try {

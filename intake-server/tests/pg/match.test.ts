@@ -1298,8 +1298,8 @@ async function existingPart(fixture: Fixture, batchId: string, pk: string) {
   return { part, edit }
 }
 
-test('binding an operator lot to a previously observed Part records add stock and holds its stages if the Part is unavailable', async (t) => {
-  const { fixture, reader } = await matchFixture(t)
+test('binding an operator lot to a previously observed Part records add stock and holds its stages if the Part is gone', async (t) => {
+  const { fixture, fake, reader } = await matchFixture(t)
   const { capture, a } = await operatorLots(fixture, MPN)
   assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
   const research = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'research')!
@@ -1309,12 +1309,23 @@ test('binding an operator lot to a previously observed Part records add stock an
     transaction(fixture.runner.pool, (client) =>
       matchGate(client, a.id, 'research', research.match),
     )
-  // The edit records the choice immediately. The observed Part is absent from the fake
-  // catalogue, so the subsequent image check holds the lot without undoing that choice.
+  const before = (await readMatch(fixture, capture.batch.id)).lots.find(
+    (item) => item.lot_id === a.id,
+  )!
+  assert.deepEqual(before.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
+  assert.equal(before.target?.part_pk, '29')
+  const priorReads = (await fake.records()).length
+  await fake.fault('part_not_found')
   assert.deepEqual(await settleMatch(fixture, reader), ['unavailable'])
+  const reads = (await fake.records()).slice(priorReads)
+  assert.deepEqual(
+    reads.map((read) => [read.method, new URL(read.path, fake.origin).pathname]),
+    [['GET', '/api/part/29/']],
+  )
   const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
     (item) => item.lot_id === a.id,
   )!
+  assert.equal(lot.outcome?.revision, before.outcome?.revision)
   assert.equal(lot.state, 'unavailable')
   assert.deepEqual(lot.waits, ['research', 'images'])
   assert.deepEqual(lot.outcome?.basis, { kind: 'decision', decision: 'add_stock' })

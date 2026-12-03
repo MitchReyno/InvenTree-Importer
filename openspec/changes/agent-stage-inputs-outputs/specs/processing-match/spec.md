@@ -384,12 +384,12 @@ Confirming a lot's own proposed Part with the identifiers Match searched SHALL p
 
 ### Requirement: Choosing an existing Part for an operator lot is a Match decision
 
-For an evidence-free operator lot, the Capture edit selecting an existing Part SHALL record an add-stock decision pinned to its identity revision and key digest in the same transaction, without a remote read. After commit, Match SHALL check contribution history before using the selected Part's image state. Pass 3 SHALL record an operator-choice validation against retained contributions and the chosen Part by PK without an identity search.
+For an evidence-free operator lot, the Capture edit selecting an existing Part SHALL record an add-stock decision pinned to its identity revision and key digest in the same transaction, without a remote read. After commit, Match SHALL check contribution history and, if clear, read the selected Part by PK before Images starts. Pass 3 SHALL record an operator-choice validation against retained contributions and the chosen Part by PK without an identity search.
 
 #### Scenario: A selected Part changes before Images
 
-- **WHEN** Match reads the selected Part after commit
-- **THEN** the read applies only while the lot still selects that Part. Images requests stock photos and requests a Part photo only if the selected Part lacks an image.
+- **WHEN** the operator changes the selected Part while the earlier Part read is in flight
+- **THEN** the earlier response cannot start Images. Match reads the newly selected Part. Images requests stock photos and requests a Part photo only if that Part lacks an image.
 
 #### Scenario: Selected Part unavailable at validation
 
