@@ -330,6 +330,16 @@ Replace technical selection modes and explicit settings saves with concise reusa
 - Prerequisites: BI-001 and BI-002 are satisfied; existing capture, review and transport foundations are merged. New catalogue and new-record execution contracts are included in this change; future PO and logo items are not prerequisites.
 - OpenSpec: [batch-settings-overhaul](../openspec/changes/archive/2026-11-05-batch-settings-overhaul/)
 
+#### BI-028 — Push agent activity over the live channel
+
+While agents work, the browser polls the session list, Settings session totals, header work and Processing status lines on their own timers. It also refetches every mounted read on every live hint, so one status line refetches the whole page. Hints gain coarse topics. One shared classification decides which reads a hint refetches, while display freshness and command readiness keep separate cutoffs, so status-only traffic refreshes status text without holding commands. While the channel is healthy and complete, Processing status lines, the session list and Settings totals stop polling, and header work, which shows the actor-wide lane, drops to one 45-second verification read. An agent's newest status line and a short tail of its new transcript entries are pushed to the page as display-only progress that never gates a command, so for healthy readers with complete progress a status line needs no summary read.
+
+- Change: `push-agent-activity-live`
+- Status: Proposed — plan written and reviewed; not started.
+- Size: L — typed event kinds and a hint audit, a live protocol bump with topics, relevance-scoped reconciliation and command cutoffs, and display-only progress frames with a client overlay, in three PRs.
+- Prerequisites: None. Shares hint relevance with BI-021 (`trust-live-confirmed-reads`); whichever lands second adopts the other's rule as the design describes.
+- OpenSpec: [push-agent-activity-live](../openspec/changes/push-agent-activity-live/)
+
 ## Maintenance
 
 ### Normal

@@ -1,0 +1,41 @@
+## ADDED Requirements
+
+### Requirement: Accepting a suggestion names its source
+
+Applying a Processing suggestion (a lot's estimated quantity, or tags for a Part) SHALL name the proposal, attempt and originating subject, a lot or a Part. Under the edit's locks it SHALL be refused unless the proposal belongs to them, the edit targets the right subject, the attempt is current and eligible, the job is effectively ready and the proposal is not stale.
+
+#### Scenario: Suggestion from a replaced attempt
+
+- **GIVEN** an estimated quantity proposed by attempt A, and a replacement attempt B committed while its hint has not reached the browser
+- **WHEN** the operator applies the estimate, naming A's proposal
+- **THEN** the edit is refused as stale and the lot's quantity is unchanged.
+
+#### Scenario: Evidence removed without a new attempt
+
+- **GIVEN** an estimated quantity whose proposal relies on a photo, and that photo removed without replacing the attempt or changing the Capture revision, with the hint not yet delivered
+- **WHEN** the operator applies the estimate
+- **THEN** the edit is refused as stale.
+
+#### Scenario: Tags proposed for a Part
+
+- **GIVEN** suggested tags whose proposal subject is Part P
+- **WHEN** the operator applies them to P, naming P as the subject
+- **THEN** the edit is saved; the same request targeting another Part is refused.
+
+#### Scenario: Tags for a shared Part
+
+- **GIVEN** suggested tags proposed for lot L, which is linked to shared Part P
+- **WHEN** the operator applies them to P, naming L
+- **THEN** the edit is saved; the same request targeting another Part is refused.
+
+#### Scenario: Suggestion from the current attempt
+
+- **GIVEN** suggested tags proposed by the job's current, eligible attempt
+- **WHEN** the operator applies them
+- **THEN** the edit is saved as before.
+
+#### Scenario: Manual edit
+
+- **GIVEN** the same lot after attempt A was replaced
+- **WHEN** the operator types a quantity by hand
+- **THEN** it is saved under the existing Capture revision check, with no source check, because manual edits name no source.
