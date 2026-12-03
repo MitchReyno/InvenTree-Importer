@@ -82,23 +82,31 @@ function mapSubschemas(
 
 /**
  * Whether a value is plain JSON data, so its serialised form identifies it exactly. TypeBox's
- * symbol-keyed metadata is ignored; `undefined`, functions, bigints and non-finite numbers are
- * not JSON, and `{ a: undefined }` would otherwise serialise like `{}` while validating differently.
+ * symbol-keyed metadata is ignored. `undefined`, functions, bigints, non-finite numbers, array
+ * holes and cycles are not JSON: `{ a: undefined }` would serialise like `{}` and `Array(1)` like
+ * `[null]` while validating differently, and a cycle, such as an example that refers to its
+ * parent, could not be walked at all.
  */
-function isJsonData(value: unknown): boolean {
+function isJsonData(value: unknown, path: Set<object> = new Set()): boolean {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
     return true
   }
   if (typeof value === 'number') {
     return Number.isFinite(value)
   }
-  if (Array.isArray(value)) {
-    return value.every(isJsonData)
+  if (typeof value !== 'object' || path.has(value)) {
+    return false
   }
-  if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
-    return Object.values(value).every(isJsonData)
+  const isArray = Array.isArray(value)
+  if (!isArray && Object.getPrototypeOf(value) !== Object.prototype) {
+    return false
   }
-  return false
+  path.add(value)
+  const members = isArray ? Array.from({ length: value.length }, (_, index) => index) : []
+  const complete = members.every((index) => Object.hasOwn(value, index))
+  const valid = complete && Object.values(value).every((member) => isJsonData(member, path))
+  path.delete(value)
+  return valid
 }
 
 /**

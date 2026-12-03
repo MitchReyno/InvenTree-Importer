@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
 import { Type } from '@sinclair/typebox'
 import { schemas, validate, validationIssues } from '../src/index.ts'
@@ -239,6 +240,22 @@ test('a dependentSchemas branch that needs its parent properties stays inline', 
   ])
 })
 
+test('sparse arrays and cyclic data leave a contract out, and the rest still validate', () => {
+  const tuple = (value: unknown) => ({
+    type: 'object',
+    description: 's'.repeat(240),
+    properties: { x: { type: 'array', const: value } },
+  })
+  // An example that refers back to its parent is an in-memory TypeBox value JSON cannot hold.
+  const cyclic: Record<string, unknown> = { type: 'string', description: 'c'.repeat(240) }
+  cyclic.examples = [cyclic]
+  const rewritten = assertSameValidation(
+    { Sparse: tuple(Array(1)), Dense: tuple([null]), Cyclic: cyclic, Plain: tuple([null]) },
+    [{ x: [null] }, { x: [] }, 'x'],
+  )
+  assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['Dense', 'Plain'])
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -269,8 +286,52 @@ const STRING_CANDIDATES = [
 // Boundary strings that match common patterns but break formats or ranges.
 const MUTATED_STRINGS = ['9223372036854775808', '9223372036854775807', '-1', '', 'X'.repeat(300)]
 
-/** A value of the schema's shape, valid where it is easy to be, choosing union branch `seed`. */
-function sample(schema: unknown, seed: number, depth = 0): Json {
+/**
+ * Picks a union's branch, given the union's position in the schema and its branch count. Seed
+ * choices take branch `seed` everywhere; path choices aim at one branch of one union.
+ */
+type Choose = (union: string, branches: number) => number
+
+function bySeed(seed: number): Choose {
+  return (_, branches) => seed % branches
+}
+
+/** Chooses `branch` at `target`, the branch leading to `target` above it, and the first elsewhere. */
+function towards(target: string, branch: number): Choose {
+  return (union) => {
+    if (union === target) {
+      return branch
+    }
+    if (target.startsWith(`${union}/`)) {
+      return Number(target.slice(union.length + 1).split('/')[0])
+    }
+    return 0
+  }
+}
+
+/** Every union's position in the schema, as `sample` names them, with its branch count. */
+function unions(schema: unknown, at = '#', found: [string, number][] = []): [string, number][] {
+  const node = (schema ?? {}) as SchemaNode
+  if ('const' in node || Array.isArray(node.enum)) {
+    return found
+  }
+  const variants = (node.anyOf ?? node.oneOf) as unknown[] | undefined
+  if (Array.isArray(variants) && variants.length) {
+    found.push([at, variants.length])
+    variants.forEach((variant, index) => unions(variant, `${at}/${index}`, found))
+    return found
+  }
+  for (const [key, child] of Object.entries((node.properties ?? {}) as SchemaNode)) {
+    unions(child, `${at}/p:${key}`, found)
+  }
+  if (node.items) {
+    unions(node.items, `${at}/items`, found)
+  }
+  return found
+}
+
+/** A value of the schema's shape, valid where it is easy to be, choosing union branches by `choose`. */
+function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
   const node = (schema ?? {}) as SchemaNode
   if (depth > 24) {
     return null
@@ -279,24 +340,25 @@ function sample(schema: unknown, seed: number, depth = 0): Json {
     return node.const as Json
   }
   if (Array.isArray(node.enum)) {
-    return node.enum[seed % node.enum.length] as Json
+    return node.enum[choose(`${at}/enum`, node.enum.length)] as Json
   }
   const variants = (node.anyOf ?? node.oneOf) as unknown[] | undefined
   if (Array.isArray(variants) && variants.length) {
-    return sample(variants[seed % variants.length], seed, depth + 1)
+    const branch = choose(at, variants.length)
+    return sample(variants[branch], choose, depth + 1, `${at}/${branch}`)
   }
   switch (Array.isArray(node.type) ? node.type[0] : node.type) {
     case 'object': {
       const value: Record<string, Json> = {}
       for (const [key, child] of Object.entries((node.properties ?? {}) as SchemaNode)) {
-        value[key] = sample(child, seed, depth + 1)
+        value[key] = sample(child, choose, depth + 1, `${at}/p:${key}`)
       }
       return value
     }
     case 'array': {
       const count = Math.max(1, Number(node.minItems ?? 1))
-      return Array.from({ length: count }, (_, index) =>
-        sample(node.items, seed + index, depth + 1),
+      return Array.from({ length: count }, () =>
+        sample(node.items, choose, depth + 1, `${at}/items`),
       )
     }
     case 'string': {
@@ -310,7 +372,7 @@ function sample(schema: unknown, seed: number, depth = 0): Json {
     case 'number':
       return Number(node.minimum ?? 0)
     case 'boolean':
-      return seed % 2 === 0
+      return choose(`${at}/boolean`, 2) === 0
     case 'null':
       return null
     default:
@@ -318,21 +380,36 @@ function sample(schema: unknown, seed: number, depth = 0): Json {
   }
 }
 
-function paths(value: Json, prefix: string[] = []): string[][] {
-  if (value && typeof value === 'object') {
-    const children = Array.isArray(value)
-      ? value.map((item, index) => paths(item, [...prefix, String(index)]))
-      : Object.entries(value).map(([key, item]) => paths(item, [...prefix, key]))
-    return [prefix, ...children.flat()]
+/** The first `limit` paths of `paths`, in the same order, without walking the rest. */
+function firstPaths(value: Json, limit: number): string[][] {
+  const found: string[][] = []
+  function walk(node: Json, prefix: string[]) {
+    if (found.length >= limit) {
+      return
+    }
+    found.push(prefix)
+    if (node && typeof node === 'object') {
+      const entries = Array.isArray(node)
+        ? node.map((item, index) => [String(index), item] as const)
+        : Object.entries(node)
+      for (const [key, item] of entries) {
+        walk(item, [...prefix, key])
+      }
+    }
   }
-  return [prefix]
+  walk(value, [])
+  return found
 }
 
 function edit(value: Json, path: string[], change: (old: Json) => Json | undefined): Json {
   if (!path.length) {
     return change(value) ?? null
   }
-  const copy = structuredClone(value) as Record<string, Json>
+  // Only the containers along the path are copied; the rest is shared with the original.
+  const copy = (Array.isArray(value) ? [...value] : { ...(value as object) }) as Record<
+    string,
+    Json
+  >
   const updated =
     path.length === 1 ? change(copy[path[0]]) : edit(copy[path[0]], path.slice(1), change)
   if (updated === undefined) {
@@ -356,70 +433,52 @@ function at(value: Json, path: string[]): Json | undefined {
   return current
 }
 
-/** One-field mutations of a sample at its first `limit` paths. */
-function mutations(base: Json, limit: number): Json[] {
-  const values: Json[] = []
-  for (const path of paths(base).slice(0, limit)) {
+/** One-field mutations of a sample at its first `limit` paths, one at a time. */
+function* mutations(base: Json, limit: number): Generator<Json> {
+  for (const path of firstPaths(base, limit)) {
     const leaf = at(base, path)
-    values.push(edit(base, path, () => null))
+    yield edit(base, path, () => null)
     if (isRecord(leaf ?? null)) {
-      values.push(
-        edit(base, path, (old) => ({ ...(old as Record<string, Json>), unexpected_field: 'x' })),
-      )
+      yield edit(base, path, (old) => ({ ...(old as Record<string, Json>), unexpected_field: 'x' }))
     }
     if (path.length && isRecord(at(base, path.slice(0, -1)) ?? null)) {
-      values.push(edit(base, path, () => undefined))
+      yield edit(base, path, () => undefined)
     }
     if (Array.isArray(leaf) && leaf.length) {
-      values.push(edit(base, path, () => [leaf[0], leaf[0]]))
+      yield edit(base, path, () => [leaf[0], leaf[0]])
     }
     if (typeof leaf === 'number') {
       for (const replacement of [leaf - 1, leaf + 1, -1, 0, 1.5, 30, 31, 100, 101, 1e9]) {
-        values.push(edit(base, path, () => replacement))
+        yield edit(base, path, () => replacement)
       }
     }
     if (typeof leaf === 'string') {
       for (const replacement of [...STRING_CANDIDATES, ...MUTATED_STRINGS]) {
-        values.push(edit(base, path, () => replacement))
+        yield edit(base, path, () => replacement)
       }
     }
   }
-  return values
-}
-
-/** The most alternatives any union in the schema has. */
-function widestUnion(schema: unknown): number {
-  if (!schema || typeof schema !== 'object') {
-    return 0
-  }
-  const node = schema as SchemaNode
-  const own = [node.anyOf, node.oneOf].reduce<number>(
-    (widest, variants) => (Array.isArray(variants) ? Math.max(widest, variants.length) : widest),
-    0,
-  )
-  return Object.values(node).reduce<number>(
-    (widest, child) =>
-      Math.max(
-        widest,
-        Array.isArray(child) ? Math.max(0, ...child.map(widestUnion)) : widestUnion(child),
-      ),
-    own,
-  )
 }
 
 /**
- * Samples for every union choice up to the widest union (40 at most): the first three with
- * mutations at 60 paths, the rest with mutations at their first 10, so each alternative gets a
- * valid-shaped sample and nearby invalid ones.
+ * Three seeded samples with mutations at 60 paths, then, for every branch of every union, nested
+ * ones included, a sample that reaches it with mutations at its first 2 paths, so each branch
+ * gets a valid-shaped value and nearby invalid ones.
  */
-function corpus(schema: unknown, fixture: Json): Json[] {
-  const values: Json[] = [null, 0, 'x', [], {}, fixture]
-  const seeds = Math.min(40, Math.max(3, widestUnion(schema)))
-  for (let seed = 0; seed < seeds; seed += 1) {
-    const base = sample(schema, seed)
-    values.push(base, ...mutations(base, seed < 3 ? 60 : 10))
+function* corpus(schema: unknown, fixture: Json): Generator<Json> {
+  yield* [null, 0, 'x', [], {}, fixture]
+  for (const seed of [0, 1, 2]) {
+    const base = sample(schema, bySeed(seed))
+    yield base
+    yield* mutations(base, 60)
   }
-  return values
+  for (const [union, branches] of unions(schema)) {
+    for (let branch = 0; branch < branches; branch += 1) {
+      const base = sample(schema, towards(union, branch))
+      yield base
+      yield* mutations(base, 2)
+    }
+  }
 }
 
 /**
@@ -470,14 +529,22 @@ test('validate and validationIssues behave exactly as validators compiled from t
       : inlined
     for (const value of corpus(schemas[name], fixture)) {
       const accepted = inlined(value)
-      const label = `${name} for ${JSON.stringify(value).slice(0, 200)}`
-      assert.equal(fromShared(value), accepted, `shared result: ${label}`)
-      assert.equal(rejects(name, value), !accepted, `validate: ${label}`)
+      // Built only on a mismatch: serialising every value would dominate the test's time.
+      const label = () => `${name} for ${JSON.stringify(value).slice(0, 200)}`
+      if (fromShared(value) !== accepted) {
+        assert.fail(`shared result differs: ${label()}`)
+      }
+      if (rejects(name, value) === accepted) {
+        assert.fail(`validate differs: ${label()}`)
+      }
       if (ISSUE_CONTRACTS.has(name)) {
         const expectedIssues = accepted
           ? []
           : copyValidationIssues(schemas[name], inlined.errors ?? [])
-        assert.deepEqual(validationIssues(name, value), expectedIssues, `issues: ${label}`)
+        const issues = validationIssues(name, value)
+        if (!isDeepStrictEqual(issues, expectedIssues)) {
+          assert.deepEqual(issues, expectedIssues, `issues: ${label()}`)
+        }
         issueValues += 1
       }
       if (accepted) {
