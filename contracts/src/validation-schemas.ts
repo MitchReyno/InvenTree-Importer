@@ -41,6 +41,8 @@ const UNSUPPORTED_KEYWORDS = [
   '$dynamicRef',
   '$dynamicAnchor',
   '$recursiveRef',
+  '$schema',
+  '$vocabulary',
   'definitions',
   'unevaluatedProperties',
   'unevaluatedItems',
@@ -111,9 +113,11 @@ function supported(schema: unknown): boolean {
   return UNSUPPORTED_KEYWORDS.every((keyword) => !serialised.includes(`"${keyword}":`))
 }
 
-/** Applicator branches that are evaluated together with their siblings or parent. */
-const INLINE_BRANCH_KEYWORDS = new Set(['allOf', 'if', 'then', 'else', 'not'])
-const UNION_KEYWORDS = new Set(['anyOf', 'oneOf'])
+/**
+ * Applicator branches describe the same value as their parent and siblings, so strict mode reads
+ * them together: a `required` anywhere in that scope may name a property only a branch defines.
+ */
+const BRANCH_KEYWORDS = new Set(['allOf', 'anyOf', 'oneOf', 'if', 'then', 'else', 'not'])
 
 /** Whether every property a schema requires is defined in its own `properties`. */
 function definesWhatItRequires(schema: SchemaNode): boolean {
@@ -125,19 +129,16 @@ function definesWhatItRequires(schema: SchemaNode): boolean {
 /**
  * Whether a fragment validates the same as its own resource at this position. Under strict mode
  * ajv checks keywords against the types and properties around them, so a shared fragment must
- * declare its own type and define every property it requires. It must not be a branch that is
- * read with its siblings or parent: an `allOf`, `if`, `then`, `else` or `not` branch, or a union
- * branch whose parent requires a property that only its branches define. Ajv also picks how to
+ * declare its own type and define every property it requires, and it is never an applicator
+ * branch, whose properties belong to the same value as its siblings'. Its children, which
+ * describe other values, can still be shared. Ajv also picks how to
  * compare `uniqueItems` from the item schema's type, so `items` under it stays inline.
  */
 function shareableAt(schema: SchemaNode, keyword: string, parent: SchemaNode): boolean {
   if (!('type' in schema) || 'patternProperties' in schema || !definesWhatItRequires(schema)) {
     return false
   }
-  if (INLINE_BRANCH_KEYWORDS.has(keyword)) {
-    return false
-  }
-  if (UNION_KEYWORDS.has(keyword) && !definesWhatItRequires(parent)) {
+  if (BRANCH_KEYWORDS.has(keyword)) {
     return false
   }
   return !(keyword === 'items' && parent.uniqueItems === true)

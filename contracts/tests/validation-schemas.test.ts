@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
+import { Type } from '@sinclair/typebox'
 import { schemas, validate, validationIssues } from '../src/index.ts'
 import { validInt64 } from '../src/scalars.ts'
 import { copyValidationIssues } from '../src/validation-issues.ts'
@@ -196,6 +197,29 @@ test('items under uniqueItems stay inline, so uniqueness compares the same way',
   assert.deepEqual(rewritten.shared, [])
 })
 
+test('a union branch defining what a sibling member requires stays inline', () => {
+  const code = Type.Object({ code: Type.String({ description: 'c'.repeat(240) }) })
+  const legacyCode = Type.Object({ code: Type.String(), legacy: Type.Boolean() })
+  const requiresCode = { type: 'object', required: ['code'] }
+  const rewritten = assertSameValidation(
+    {
+      A: Type.Intersect([Type.Union([code, legacyCode]), requiresCode as never], {
+        type: 'object',
+      }),
+      B: Type.Intersect([Type.Union([code, legacyCode]), requiresCode as never], {
+        type: 'object',
+        title: 'B',
+      }),
+    },
+    [{ code: 'x' }, {}, { code: 1 }, { code: 'x', legacy: true }],
+  )
+  // The branches stay inline; only property schemas inside them, which describe other values, are shared.
+  const union = ((rewritten.schemas.A as SchemaNode).allOf as SchemaNode[])[0]
+  for (const branch of union.anyOf as SchemaNode[]) {
+    assert.equal(branch.$ref, undefined)
+  }
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -329,6 +353,11 @@ function mutations(base: Json): Json[] {
     }
     if (Array.isArray(leaf) && leaf.length) {
       values.push(edit(base, path, () => [leaf[0], leaf[0]]))
+    }
+    if (typeof leaf === 'number') {
+      for (const replacement of [leaf - 1, leaf + 1, -1, 0, 1.5, 30, 31, 100, 101, 1e9]) {
+        values.push(edit(base, path, () => replacement))
+      }
     }
     if (typeof leaf === 'string') {
       for (const replacement of [...STRING_CANDIDATES, ...MUTATED_STRINGS]) {

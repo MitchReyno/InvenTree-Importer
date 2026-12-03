@@ -12,8 +12,22 @@ test('a contract left out of the rewrite validates apart, even with an id a shar
     additionalProperties: false,
     properties: { code: { type: 'string', minLength: 1 } },
   }
+  // A repeated fragment declaring another draft would need its metaschema if registered alone.
+  const otherDraft = {
+    $schema: 'https://json-schema.org/draft/2019-09/schema',
+    type: 'object',
+    properties: { note: { type: 'string', description: 'n'.repeat(240) } },
+  }
+  registry.OtherDraftA = { type: 'object', properties: { x: otherDraft } }
+  registry.OtherDraftB = { type: 'object', title: 'B', properties: { x: otherDraft } }
   const leftOut = 'LeftOutWithOwnId' as keyof typeof schemas
 
+  validate('OtherDraftA' as keyof typeof schemas, { x: { note: 'y' } })
+  validate('OtherDraftB' as keyof typeof schemas, { x: { note: 'y' } })
+  assert.throws(
+    () => validate('OtherDraftB' as keyof typeof schemas, { x: { note: 1 } }),
+    /invalid_contract/,
+  )
   validate(leftOut, { code: 'x' })
   assert.throws(() => validate(leftOut, {}), /invalid_contract/)
   assert.deepEqual(validationIssues(leftOut, { code: 'x' }), [])
