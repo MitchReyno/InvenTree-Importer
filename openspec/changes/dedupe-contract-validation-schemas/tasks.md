@@ -28,7 +28,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 ## 1. Rewrite helper and equivalence test
 
 - PR delivery: PR-A.
-- Outcome: a pure, tested `sharedValidationSchemas` that turns the registered schemas into deduplicated ones plus their shared sub-schemas, and a differential test that checks validators built from them accept and reject as the inlined ones do over its corpus, and give the same ordered issue lists for nine selected contracts.
+- Outcome: a pure, tested `sharedValidationSchemas` that turns the registered schemas into deduplicated ones plus their shared sub-schemas, and a differential test that checks validators built from them accept and reject as the inlined ones do over its corpus.
 - Scope and approach: new `contracts/src/validation-schemas.ts` and `contracts/tests/validation-schemas.test.ts`, following the design's schema-position walk and numbered `$id`s. The test builds both kinds of validator itself; `index.ts` is unchanged in this task.
 - Prerequisites: None.
 - Acceptance: design, "Deduplicate at runtime", "[Number shared schemas in discovery order](design.md#number-shared-schemas-in-discovery-order)", and verification rows "The rewrite loses nothing", "The corpus reaches the registry's shapes", "Mutations near each sample", "Leaf edits at every depth", "The corpus is not all rejections", "Generator support for unused forms", "The rewrite only touches what it may" and "The tests tell plausible implementations apart".
