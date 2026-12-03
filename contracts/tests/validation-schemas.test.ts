@@ -506,6 +506,75 @@ test('the corpus accepts each branch of a union inside an intersection', () => {
   }
 })
 
+test('every record pattern in the registry has a sample key', () => {
+  const patterns = new Set<string>()
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(walk)
+    } else if (isSchemaObjectNode(node)) {
+      if (isSchemaObjectNode(node.patternProperties)) {
+        Object.keys(node.patternProperties).forEach((pattern) => patterns.add(pattern))
+      }
+      Object.values(node).forEach(walk)
+    }
+  }
+  walk(schemas)
+  // A record no key can fill would be sampled empty, leaving its values untested.
+  assert.deepEqual(
+    [...patterns].filter((pattern) => recordKey(pattern) === undefined),
+    [],
+  )
+})
+
+test('the corpus keeps both members of an intersection that share a field', () => {
+  const states = ['queued', 'running', 'paused', 'failed', 'done', 'archived']
+  const schema = {
+    type: 'object',
+    properties: {
+      job: {
+        allOf: [
+          {
+            type: 'object',
+            required: ['details'],
+            properties: {
+              details: {
+                type: 'object',
+                required: ['state'],
+                properties: { state: { anyOf: states.map((state) => ({ const: state })) } },
+              },
+            },
+          },
+          {
+            type: 'object',
+            required: ['details'],
+            properties: {
+              details: {
+                type: 'object',
+                required: ['label'],
+                properties: { label: { type: 'string' } },
+              },
+            },
+          },
+        ],
+      },
+    },
+  }
+  const inline = ajv().compile(schema)
+  const accepted = [...corpus(schema, null)].filter((value) => inline(value))
+  for (const state of states) {
+    assert.ok(
+      accepted.some(
+        (value) =>
+          isRecord(value) &&
+          isRecord(value.job) &&
+          isRecord(value.job.details) &&
+          value.job.details.state === state,
+      ),
+      state,
+    )
+  }
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -604,12 +673,29 @@ function unions(schema: unknown, at = '#', found: [string, number][] = []): [str
   }
   // Record values, at the paths `sample` gives the entry it builds for each pattern.
   for (const [pattern, child] of Object.entries((node.patternProperties ?? {}) as SchemaNode)) {
-    const matches = new RegExp(pattern, 'u')
-    if ([...STRING_CANDIDATES, 'key'].some((candidate) => matches.test(candidate))) {
+    if (recordKey(pattern) !== undefined) {
       unions(child, `${at}/pp:${pattern}`, found)
     }
   }
   return found
+}
+
+/** A key matching a record pattern, from the sample strings, or undefined when none does. */
+function recordKey(pattern: string): string | undefined {
+  const matches = new RegExp(pattern, 'u')
+  return [...STRING_CANDIDATES, 'key'].find((candidate) => matches.test(candidate))
+}
+
+/** Two samples of the same value combined, objects field by field, so neither loses a branch. */
+function mergeSamples(first: Json, second: Json): Json {
+  if (!isRecord(first) || !isRecord(second)) {
+    return first
+  }
+  const merged: Record<string, Json> = { ...first }
+  for (const [key, value] of Object.entries(second)) {
+    merged[key] = Object.hasOwn(merged, key) ? mergeSamples(merged[key], value) : value
+  }
+  return merged
 }
 
 /** A value of the schema's shape, valid where it is easy to be, choosing union branches by `choose`. */
@@ -638,7 +724,7 @@ function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
     const members = node.allOf.map((member, index) =>
       sample(member, choose, depth + 1, `${at}/allOf/${index}`),
     )
-    return members.every(isRecord) ? Object.assign({}, ...members) : members[0]
+    return members.reduce((merged, member) => mergeSamples(merged, member))
   }
   switch (Array.isArray(node.type) ? node.type[0] : node.type) {
     case 'object': {
@@ -652,8 +738,7 @@ function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
       }
       // One entry per record pattern, so record values are validated and mutated too.
       for (const [pattern, child] of Object.entries((node.patternProperties ?? {}) as SchemaNode)) {
-        const matches = new RegExp(pattern, 'u')
-        const key = [...STRING_CANDIDATES, 'key'].find((candidate) => matches.test(candidate))
+        const key = recordKey(pattern)
         if (key !== undefined && !Object.hasOwn(value, key)) {
           value[key] = sample(child, choose, depth + 1, `${at}/pp:${pattern}`)
         }
