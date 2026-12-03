@@ -58,7 +58,7 @@ Rejected: an id from a SHA-256 of the content, because `node:crypto` is unavaila
 
 State is process-local and in memory: one shared compiler is published per process, and validators are cached per name in it and in the diagnostic instance. A failed registration or compile of a contract's shared form falls back to its original schema. Ajv's own behaviour is unchanged. Observed for a schema that fails ajv's meta-schema check (such as `maxLength: -1`): it stays cached in its instance, so a second compile of the same contract succeeds, exactly as before this change. Other compile failures, such as a missing reference, can fail again on retry.
 
-Authority, persistence, revisions and effects are not involved. Validation outcomes are the security boundary here, and the tests exist to prove they do not change.
+Authority, persistence, revisions and effects are not involved. Validation outcomes are the security boundary here, and the tests exist to check that they do not change.
 
 ## Verification strategy
 
