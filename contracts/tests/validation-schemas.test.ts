@@ -1,24 +1,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Ajv2020, type ErrorObject, type ValidateFunction } from 'ajv/dist/2020.js'
-import { schemas } from '../src/index.ts'
+import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
+import { schemas, validate, validationIssues } from '../src/index.ts'
 import { validInt64 } from '../src/scalars.ts'
+import { copyValidationIssues } from '../src/validation-issues.ts'
 import { sharedValidationSchemas } from '../src/validation-schemas.ts'
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type SchemaNode = Record<string, unknown>
 
-const OPTIONS = {
-  strict: true,
-  allErrors: false,
-  coerceTypes: false,
-  useDefaults: false,
-  removeAdditional: false,
-} as const
-
 function ajv() {
-  const instance = new Ajv2020(OPTIONS)
+  const instance = new Ajv2020({
+    strict: true,
+    allErrors: false,
+    coerceTypes: false,
+    useDefaults: false,
+    removeAdditional: false,
+  })
   instance.addFormat('int64', validInt64)
   return instance
 }
@@ -48,20 +47,32 @@ test('repeated sub-schemas become references to one shared schema', () => {
   assert.equal(id, 'urn:bench-intake:schema:1')
   assert.deepEqual(rewritten.schemas.First, { type: 'object', properties: { a: { $ref: id } } })
   assert.deepEqual(rewritten.schemas.Second, { type: 'array', items: { $ref: id } })
-  assert.deepEqual(
-    sharedValidationSchemas({ A: { items: shared }, B: { items: shared } }).shared[0].$id,
-    id,
-  )
 })
 
-test('data keywords and small sub-schemas are never replaced', () => {
+test('data keywords, small sub-schemas and fragments needing a parent type stay inline', () => {
   // Object-valued data that would qualify for sharing if it were wrongly read as a schema.
   const data = { kind: 'fixed', text: 'v'.repeat(240) }
   const small = { type: 'string', maxLength: 8 }
-  const properties = { x: small, y: small }
+  // Valid only beside its parent's type: strict types reject `minLength` at an untyped root.
+  const typeDependent = { minLength: 2, description: 'd'.repeat(240) }
   const input = {
-    A: { const: data, enum: [data], required: ['x', 'y'], properties },
-    B: { const: data, enum: [data], required: ['x', 'y'], properties },
+    A: { const: data, enum: [data], required: ['x'], properties: { x: small } },
+    B: { const: data, enum: [data], required: ['x'], properties: { x: small } },
+    C: { type: 'string', allOf: [typeDependent] },
+    D: { type: 'string', allOf: [typeDependent] },
+  }
+
+  const rewritten = sharedValidationSchemas(input)
+
+  assert.deepEqual(rewritten.shared, [])
+  assert.deepEqual(rewritten.schemas, input)
+})
+
+test('a contract using a resource-relative keyword is left whole and shares nothing', () => {
+  const fragment = { ...largeObject('code'), properties: { code: { $ref: '#/$defs/value' } } }
+  const input = {
+    A: { $defs: { value: { type: 'string' } }, type: 'object', properties: { f: fragment } },
+    B: { $defs: { value: { type: 'number' } }, type: 'object', properties: { f: fragment } },
   }
 
   const rewritten = sharedValidationSchemas(input)
@@ -75,12 +86,10 @@ test('a shared schema references the shared schemas nested in it', () => {
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
   const rewritten = sharedValidationSchemas({ A: { anyOf: [outer] }, B: { not: outer } })
 
-  const innerShared = rewritten.shared.find(
-    (schema) => schema.type === 'object' && !('inner' in (schema.properties as SchemaNode)),
+  const outerShared = rewritten.shared.find((schema) =>
+    Object.hasOwn(schema.properties as SchemaNode, 'inner'),
   )
-  const outerShared = rewritten.shared.find(
-    (schema) => 'inner' in (schema.properties as SchemaNode),
-  )
+  const innerShared = rewritten.shared.find((schema) => schema !== outerShared)
   assert.ok(innerShared && outerShared)
   assert.deepEqual((outerShared.properties as SchemaNode).inner, { $ref: innerShared.$id })
 })
@@ -96,6 +105,8 @@ const STRING_CANDIDATES = [
   'image/png',
   'x',
 ]
+// Boundary strings that match common patterns but break formats or ranges.
+const MUTATED_STRINGS = ['9223372036854775808', '9223372036854775807', '-1', '', 'X'.repeat(300)]
 
 /** A value of the schema's shape, valid where it is easy to be, choosing union branch `seed`. */
 function sample(schema: unknown, seed: number, depth = 0): Json {
@@ -156,49 +167,96 @@ function paths(value: Json, prefix: string[] = []): string[][] {
   return [prefix]
 }
 
-function edit(value: Json, path: string[], change: (old: Json) => Json): Json {
+function edit(value: Json, path: string[], change: (old: Json) => Json | undefined): Json {
   if (!path.length) {
-    return change(value)
+    return change(value) ?? null
   }
   const copy = structuredClone(value) as Record<string, Json>
-  copy[path[0]] = edit(copy[path[0]], path.slice(1), change)
+  const updated =
+    path.length === 1 ? change(copy[path[0]]) : edit(copy[path[0]], path.slice(1), change)
+  if (updated === undefined) {
+    delete copy[path[0]]
+  } else {
+    copy[path[0]] = updated
+  }
   return copy
 }
 
-/** Samples for several union choices, then each path nulled and each object given an unknown key. */
-function corpus(schema: unknown): Json[] {
-  const values: Json[] = [null, 0, 'x', [], {}]
-  for (const seed of [0, 1, 2]) {
-    const base = sample(schema, seed)
-    values.push(base)
-    for (const path of paths(base).slice(0, 200)) {
-      values.push(edit(base, path, () => null))
+function isRecord(value: Json): value is { [key: string]: Json } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function at(value: Json, path: string[]): Json | undefined {
+  let current: Json | undefined = value
+  for (const key of path) {
+    current =
+      current && typeof current === 'object' ? (current as Record<string, Json>)[key] : undefined
+  }
+  return current
+}
+
+/** One-field mutations of a sample at every path it has. */
+function mutations(base: Json): Json[] {
+  const values: Json[] = []
+  for (const path of paths(base).slice(0, 60)) {
+    const leaf = at(base, path)
+    values.push(edit(base, path, () => null))
+    if (isRecord(leaf ?? null)) {
       values.push(
-        edit(base, path, (old) =>
-          old && typeof old === 'object' && !Array.isArray(old)
-            ? { ...old, unexpected_field: 'x' }
-            : old,
-        ),
+        edit(base, path, (old) => ({ ...(old as Record<string, Json>), unexpected_field: 'x' })),
       )
+    }
+    if (path.length && isRecord(at(base, path.slice(0, -1)) ?? null)) {
+      values.push(edit(base, path, () => undefined))
+    }
+    if (typeof leaf === 'string') {
+      for (const replacement of [...STRING_CANDIDATES, ...MUTATED_STRINGS]) {
+        values.push(edit(base, path, () => replacement))
+      }
     }
   }
   return values
 }
 
-function firstError(
-  validator: ValidateFunction,
-): Pick<ErrorObject, 'instancePath' | 'keyword' | 'params'> | null {
-  const error = validator.errors?.[0]
-  return error
-    ? { instancePath: error.instancePath, keyword: error.keyword, params: error.params }
-    : null
+function corpus(schema: unknown, fixture: Json): Json[] {
+  const values: Json[] = [null, 0, 'x', [], {}, fixture]
+  for (const seed of [0, 1, 2]) {
+    const base = sample(schema, seed)
+    values.push(base, ...mutations(base))
+  }
+  return values
 }
 
-test('validators built from shared schemas accept, reject and report exactly as inlined ones', () => {
+/**
+ * Issue lists come from the inlined schema by construction, so they are compared for contracts
+ * where a shared schema would report differently and for the production callers'.
+ */
+const ISSUE_CONTRACTS = new Set<string>([
+  'RevisionChange',
+  'SessionProposeArgs',
+  'SessionStageProposeArgs',
+  'SessionReadGuideArgs',
+  'AgentSessionQuery',
+  'AgentSessionCursor',
+  'AgentCatalogModel',
+  'CaptureSnapshot',
+  'ProcessingInputV7',
+])
+
+function rejects(name: keyof typeof schemas, value: Json): boolean {
+  try {
+    validate(name, value)
+    return false
+  } catch (error) {
+    assert.equal((error as Error).message, 'invalid_contract')
+    return true
+  }
+}
+
+test('validate and validationIssues behave exactly as validators compiled from the inlined schemas', () => {
   const inlinedAjv = ajv()
-  const rewrittenAjv = ajv()
-  // The schema objects production rewrites, TypeBox metadata included.
   const rewritten = sharedValidationSchemas(schemas)
+  const rewrittenAjv = ajv()
   for (const schema of rewritten.shared) {
     rewrittenAjv.addSchema(schema)
   }
@@ -207,19 +265,34 @@ test('validators built from shared schemas accept, reject and report exactly as 
   ) as Json
 
   let compared = 0
-  for (const [name, schema] of Object.entries(schemas)) {
-    const inlined = inlinedAjv.compile(schema)
+  let issueValues = 0
+  const withAcceptedSample = new Set<string>()
+  for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
+    const inlined: ValidateFunction = inlinedAjv.compile(schemas[name])
     const fromShared = rewrittenAjv.compile(rewritten.schemas[name] as SchemaNode)
-    for (const value of [...corpus(schema), fixture]) {
-      const expected = inlined(value)
-      assert.equal(
-        fromShared(value),
-        expected,
-        `${name} result for ${JSON.stringify(value).slice(0, 200)}`,
-      )
-      assert.deepEqual(firstError(fromShared), firstError(inlined), `${name} first error`)
+    for (const value of corpus(schemas[name], fixture)) {
+      const accepted = inlined(value)
+      const label = `${name} for ${JSON.stringify(value).slice(0, 200)}`
+      assert.equal(fromShared(value), accepted, `shared result: ${label}`)
+      assert.equal(rejects(name, value), !accepted, `validate: ${label}`)
+      if (ISSUE_CONTRACTS.has(name)) {
+        const expectedIssues = accepted
+          ? []
+          : copyValidationIssues(schemas[name], inlined.errors ?? [])
+        assert.deepEqual(validationIssues(name, value), expectedIssues, `issues: ${label}`)
+        issueValues += 1
+      }
+      if (accepted) {
+        withAcceptedSample.add(name)
+      }
       compared += 1
     }
   }
-  assert.ok(compared > 10_000, `compared ${compared} values`)
+  assert.ok(compared > 100_000, `compared ${compared} values`)
+  assert.ok(issueValues > 1_000, `compared issues for ${issueValues} values`)
+  // Most contracts must see accepted values, so acceptance regressions are exercised too.
+  assert.ok(
+    withAcceptedSample.size >= 280,
+    `contracts with an accepted sample: ${withAcceptedSample.size}`,
+  )
 })

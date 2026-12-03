@@ -39,16 +39,17 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - [x] 1.1 Confirm the only compile site is `validatorFor` in `contracts/src/index.ts`, and check how existing contract tests load fixtures and build values.
 - [x] 1.2 RED: add the tests against a pass-through stub and confirm the replacement case fails for the intended reason.
   - [x] 1.2.1 Unit cases: data keywords (`enum`, `const`, `required`, a `properties` map) are never replaced; repeated sub-schemas of at least 200 bytes become `$ref`s; smaller ones stay inline; shared schemas reference each other; ids are numbered deterministically.
-  - [x] 1.2.2 Differential test over every registered contract: `Value.Create` samples, mutations (required property removed, unknown property added, wrong-type replacements) and the repository's contract fixtures, comparing the result and the first error's `instancePath`, `keyword` and `params`.
+  - [x] 1.2.2 Differential test over every registered contract: samples built by the test for each union choice, one-field mutations (nulled, removed, unknown key added, string replaced by realistic and boundary values including an `int64` overflow) and the repository fixture, compared against independently compiled inlined validators through the shared validators and production `validate`/`validationIssues`.
 - [x] 1.3 GREEN: implement `sharedValidationSchemas`, numbering shared schemas in discovery order, and make the tests pass.
 - [x] 1.4 Negative control: temporarily treat `const` as a schema position, confirm a test fails, and restore the file from a backup copy.
 - [x] 1.5 Run the contracts tests, typecheck and Prettier; record the results.
+- [x] 1.6 Cover the review findings: a contract with resource-relative keywords is left whole, a type-dependent fragment stays inline, a registration failure does not poison later calls (`tests/validation-retry.test.ts`), and negative controls for dropping `format`, taking issues from shared validators and in-place registration each fail.
 
 ## 2. Compile validators from the rewritten schemas
 
 - PR delivery: PR-A.
 - Outcome: `validate` and `validationIssues` compile from the deduplicated schemas, rewritten once per process on first use, with the public API and `schemas` export unchanged.
-- Scope and approach: `contracts/src/index.ts` `validatorFor`. On the first compile, run `sharedValidationSchemas(schemas)`, register the shared schemas with `ajv.addSchema` and keep the rewritten schemas. Every compile uses the rewritten contract. Nothing is computed at import.
+- Scope and approach: `contracts/src/index.ts`. On the first compile, run `sharedValidationSchemas(schemas)`, register the shared schemas in a fresh ajv instance and keep the instance and rewritten schemas only once all are registered. `validate` compiles from the rewritten schemas; `validationIssues` runs that validator and, on rejection only, takes its issues from a lazily compiled inlined validator. Nothing is computed at import.
 - Prerequisites: Task 1.
 - Acceptance: design goals; verification rows 1, 4 and 5.
 - TDD approach: characterisation by the existing suites. Behaviour must not change, so the existing contract, intake and frontend tests plus Task 1's differential test are the regression net. A timing assertion would be flaky, so speed is shown by measurement rather than a test.
@@ -56,7 +57,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - Risks and decisions: None beyond the design.
 
 - [x] 2.1 Record the baseline: first-compile times for `SessionEnvelope`, `SessionStageProposeArgs` and `ProcessingInputV7`, and compile-all, in a fresh process.
-- [x] 2.2 Change `validatorFor` to register the shared schemas once and compile the rewritten contract; keep the lazy cache and the comment on import cost current.
+- [x] 2.2 Publish the shared compiler whole, compile `validate` from the rewritten schemas, and take `validationIssues` lists from inlined validators on rejection; keep the lazy caches and the comment on import cost current.
 - [x] 2.3 Run the contracts, intake fast and frontend suites, the typechecks, readability lint and Prettier; record the results.
 - [x] 2.4 Re-measure the same compile times and record before and after for the PR.
 

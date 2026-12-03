@@ -8,6 +8,7 @@ Contract validators compile from deduplicated schemas, delivered through PR-A. T
 
 ## Unexpected challenges
 
+- **2026-12-04T02:10+11:00, review round 1:** A referenced schema compiled as its own function stops at its first error inside `anyOf`, where the inlined copy keeps reporting, so issue lists from the shared validators were shorter in 72 contracts. Placing no reference beneath composite keywords fixed that but kept almost none of the speed-up, so `validationIssues` now takes its list from an inlined validator on rejection. The review also found that a failed registration poisoned later calls, and that the rewrite relied on unchecked schema assumptions; the design records the fixes.
 - **2026-12-04T00:20+11:00, task 1:** TypeBox `Value.Create` builds a value for only 65 of the 296 contracts, because it cannot invent strings for patterns or arrays with unique items. The differential test builds its own samples instead, choosing pattern strings from a pool of realistic candidates checked against each pattern.
 
 ## Decisions made during implementation

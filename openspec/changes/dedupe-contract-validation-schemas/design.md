@@ -2,16 +2,17 @@
 
 ## Context and grounding
 
-`contracts/src/index.ts` owns contract validation. It has one `Ajv2020` instance (strict, first error only, no coercion, defaults or property removal) with the `int64` format, and a per-name cache that compiles `schemas[name]` on first use in `validatorFor`. That is the only compile site in the package. `validate` throws `invalid_contract`. `validationIssues` copies bounded issues through `copyValidationIssues`, which reads `instancePath`, `keyword` and `params` and walks the original schema. The intake server, the browser and the client policy all reach validation through these two functions.
+`contracts/src/index.ts` owns contract validation. Before this change it had one `Ajv2020` instance (strict, first error only, no coercion, defaults or property removal) with the `int64` format, and a per-name cache that compiled `schemas[name]` on first use in `validatorFor`, the only compile site in the package. `validate` throws `invalid_contract`. `validationIssues` copies bounded issues through `copyValidationIssues`, which reads every error's `instancePath`, `keyword` and `params` and walks the original schema. The intake server, the browser and the client policy reach validation through these two functions. `validationIssues` runs on every agent tool call's arguments, and on failure its list is returned to the agent.
 
-The proposal's measurements and evidence apply: the inlined schemas total 4.4 MB, slow first compiles land inside agent tool-call transactions, and no schema uses reference or `unevaluated*` keywords.
+The proposal's measurements apply: the inlined schemas total 4.4 MB, slow first compiles land inside agent tool-call transactions, and no schema uses reference or `unevaluated*` keywords.
 
 Complexity: small. One module changes, a pure helper is added, and the public API is untouched. No new architecture, dependency or migration is involved.
 
 ## Goals and constraints
 
 - Compiling a contract's validator for the first time stays far below the 10 s idle-in-transaction limit under load (see the proposal's problem statement).
-- Every contract accepts and rejects exactly the same values, with the same first error (`instancePath`, `keyword`, `params`) and therefore the same issues.
+- Every contract accepts and rejects exactly the same values, and `validationIssues` returns exactly the same ordered issues.
+- No path is slower than before except the first validation in a process, which pays the one-off rewrite.
 - Importing the contracts stays cheap: no rewriting or compiling at import.
 - `schemas` stays exactly as exported today, because OpenAPI generation, Fastify route lookup and `copyValidationIssues` use it.
 
@@ -19,48 +20,64 @@ Complexity: small. One module changes, a pure helper is added, and the public AP
 
 ### Deduplicate at runtime, before compiling
 
-A pure function, `sharedValidationSchemas(schemas)` in a new `contracts/src/validation-schemas.ts`, returns two things: the registered schemas with repeated sub-schemas replaced by `{ $ref }`, and the list of shared sub-schemas, each with an `$id` (see the next decision).
+A pure function, `sharedValidationSchemas(schemas)` in a new `contracts/src/validation-schemas.ts`, returns the registered schemas with repeated sub-schemas replaced by `{ $ref }`, plus the list of shared sub-schemas, each with an `$id`.
 
-- **Schema positions only.** It walks JSON Schema keywords: the members of `properties`, `patternProperties`, `$defs` and `dependentSchemas`; the elements of `anyOf`, `oneOf`, `allOf` and `prefixItems`; and the values of `items`, `not`, `if`, `then`, `else`, `contains`, `propertyNames`, `additionalProperties`, `unevaluatedProperties`, `unevaluatedItems` and `additionalItems`. Keyword values that are data, such as `enum`, `const`, `required` and a `properties` map itself, are never replaced. The prototype proved this matters: replacing a `properties` map produces an invalid schema.
-- **What counts as shared.** A sub-schema that appears at least twice across all contracts, identified by its serialised form, and at least 200 bytes long. Outermost matches are replaced first, and each shared schema's own children are rewritten the same way, so shared schemas reference each other.
-- **When it runs.** `validatorFor` computes the rewrite once per process, on the first compile, registers the shared schemas with `ajv.addSchema`, and then compiles the rewritten contract. ajv compiles a shared schema once and reuses it for every validator that references it.
+- **Schema positions only.** It walks JSON Schema keywords: the members of `properties`, `patternProperties`, `$defs` and `dependentSchemas`; the elements of `anyOf`, `oneOf`, `allOf` and `prefixItems`; and the values of `items`, `not`, `if`, `then`, `else`, `contains`, `propertyNames`, `additionalProperties`, `unevaluatedProperties`, `unevaluatedItems` and `additionalItems`. Keyword values that are data (`enum`, `const`, `required`, a `properties` map itself) are never replaced.
+- **What counts as shared.** A sub-schema that appears at least twice across the eligible contracts, identified by its serialised form, and at least 200 characters long. Outermost matches are replaced first, and each shared schema's own children are rewritten the same way, so shared schemas reference each other.
+- **Only where moving a fragment cannot change its meaning.**
+  - A contract that uses any reference or resource keyword (`$ref`, `$id`, `$defs`, `$anchor`, dynamic references, `definitions`) or `unevaluated*` is left whole and contributes nothing to sharing.
+  - A fragment is shared only if it declares its own `type` or uses only type-free keywords at its root. Otherwise ajv's strict types would reject a keyword such as `minLength` that inline relied on its parent's type.
+- **A fresh compiler, published whole.** On the first compile, `index.ts` runs the rewrite, registers every shared schema in a new ajv instance, and only then keeps the instance and the rewritten schemas. If the rewrite or a registration throws, nothing is kept, and the next call starts again rather than failing on a duplicate `$id`.
+
+ajv compiles a shared schema that contains references once, as its own function. A shared schema with no references of its own may still be inlined into each validator, because of ajv's default `inlineRefs`. The measured compile times reflect both behaviours.
 
 Rejected alternatives and their measurements (79 MB precompiled standalone code, hand-written `Type.Ref` restructuring, raising the timeout) are recorded in the proposal.
 
+### Issue lists come from the inlined schema
+
+A referenced schema compiled as its own function stops at its first error even inside `anyOf`, where the same schema inlined keeps reporting (`/kind` `type` and then `const`, for example). Accept-or-reject answers are identical, but issue lists from the shared validators would be shorter in 72 contracts.
+
+So `validate` uses the shared validators only, and `validationIssues` first runs the shared validator: an accepted value returns `[]` at once. A rejected value is checked again by a validator compiled from the original inlined schema, in a separate ajv instance, lazily per contract, and its errors become the issues. Issue lists are identical by construction, and the inlined compile happens only on a contract's first rejection, the same cost every path paid before.
+
+Rejected: never placing a reference beneath a composite keyword (`anyOf`, `oneOf`, `not`, `if`/`then`/`else`, `contains`, `propertyNames`, `additionalProperties`). That keeps the shared validators' errors identical, but most of the duplication sits inside unions. Measured, it left `ProcessingInputV7` at 2.36 s (from 2.43 s) and validating every contract at 8.1 s (from 10.9 s), so it gave up nearly all of the gain.
+
 Accepted trade-offs:
-- About 239 ms per process for the rewrite, on the first validation. In a fresh process that is far less than one large inlined compile.
-- `schemaPath` in ajv errors now points into shared schemas. Nothing reads it.
+- About 240 ms per process for the rewrite, on the first validation.
+- The first rejection of each contract still compiles the inlined schema, so a rejected tool argument can still pay a slow compile inside a transaction. Valid arguments, and every check the service makes on its own data, no longer do.
 
 ### Number shared schemas in discovery order
 
-Each shared schema's `$id` is `urn:bench-intake:schema:<n>`, numbered in the order the rewrite first meets it, and keyed internally by serialised form. Numbering needs no source changes. It is deterministic for a given registry, can never collide, and needs no hashing, so the module runs unchanged in the browser, which bundles `@invimport/contracts`. Ids only have to be unique within one process's ajv instance; they are never persisted or sent anywhere.
+Each shared schema's `$id` is `urn:bench-intake:schema:<n>`, numbered in the order the rewrite first meets it and keyed internally by serialised form. Numbering is deterministic for a given registry, can never collide, and needs no hashing, so the module runs unchanged in the browser, which bundles `@invimport/contracts`. Ids only have to be unique within one ajv instance; they are never persisted or sent anywhere.
 
-Rejected: an id derived from a SHA-256 of the content. `node:crypto` is unavailable in the browser, and its only advantage, ids that stay the same when other contracts change, has no consumer.
+Rejected: an id from a SHA-256 of the content, because `node:crypto` is unavailable in the browser and stable ids across registry changes have no consumer.
 
 ## State, authority and failure behavior
 
-State is process-local and in memory: the shared schema registration happens once and validators are cached per name, as today. If the rewrite or a compile throws (a malformed schema would already throw today), the error propagates from `validate` exactly as a compile error does now. No validator is cached for a failed compile, so a later call retries.
+State is process-local and in memory: one shared compiler is published per process, and validators are cached per name in it and in the diagnostic instance. A failed rewrite or registration publishes nothing and a later call retries. A failed compile caches nothing, as before.
 
-Authority, persistence, revisions and effects are not involved. Validation outcomes are the security boundary here, and the differential test exists to prove they do not change.
+Authority, persistence, revisions and effects are not involved. Validation outcomes are the security boundary here, and the tests exist to prove they do not change.
 
 ## Verification strategy
 
 | Outcome or risk | Check | Boundary established |
 | --- | --- | --- |
-| Rewritten validators behave identically | New differential test in `contracts/tests/validation-schemas.test.ts`. For every registered contract it builds a sample with TypeBox `Value.Create` and derives mutations: each required property removed, an unknown property added, the value replaced by wrong types (`null`, a number, a string, an array). It also includes the repository's contract fixtures. Each value goes through an inlined validator and a rewritten validator, and the test asserts the same boolean and the same first error (`instancePath`, `keyword`, `params`). | Validation equivalence over generated and fixture data for all contracts; it does not prove every possible value |
-| The rewrite only touches schema positions | Unit cases in the same file: an `enum`/`const` value and a `properties` map that repeat are not replaced; repeated sub-schemas are replaced by references; shared schemas reference each other | The pure helper's contract |
-| The test can tell plausible implementations apart | Negative control during implementation: also replace `const` values, and expect the differential test to fail | The test's discriminating power |
-| No caller regresses | `pnpm --filter @invimport/contracts test`, `pnpm test:intake`, the frontend tests, both typechecks, `pnpm lint:readability`, Prettier | Existing contract, HTTP and UI behaviour |
-| Compile speed | Re-measure first-compile times and compile-all in a fresh process against the inlined baseline; record in the PR | Performance claim, on this machine |
-| The flaky PG tests stop failing for this reason | Rerun the five affected PG files under load on the test server; count `tool_failed`/`agent_unknown` failures, then run the full PG tier | Removal of the compile-in-transaction cause; other flakiness causes are out of scope |
+| Results and issues are unchanged | `contracts/tests/validation-schemas.test.ts` builds its own samples for every contract, choosing each union's branches across three seeds and pattern strings from a pool of realistic values checked against the pattern. Mutations at up to 60 paths per sample: each value nulled, each object key removed, an unknown key added to each object, and each string replaced by realistic and boundary values, including an `int64` overflow. The repository fixture is included. Each value is checked against an independently compiled inlined validator: the shared validator and production `validate` must agree on every contract, and production `validationIssues` must return the same ordered issues for the contracts that report differently through references and for the production callers' contracts. At least 280 contracts must see an accepted value. | Equivalence over generated and fixture data; not every possible value |
+| The rewrite only touches what it may | Unit cases: object-valued `const`/`enum` data and small schemas stay inline; a type-dependent fragment stays inline; a contract with resource-relative keywords is left whole; repeated sub-schemas become references, and shared schemas reference each other | The pure helper's contract |
+| A failed registration does not poison later calls | `contracts/tests/validation-retry.test.ts` (its own process): one injected `addSchema` failure, then validation succeeds | The publish-whole compiler |
+| The tests tell plausible implementations apart | Negative controls: treating `const` as a schema, dropping `format` from rewritten schemas, taking issues from the shared validator, and the earlier in-place registration each make a test fail | The tests' discriminating power |
+| No caller regresses | `pnpm --filter @invimport/contracts test`, `pnpm test:intake`, the frontend tests and build, the typechecks, `pnpm lint:readability`, Prettier | Existing contract, HTTP and UI behaviour |
+| Compile speed | Fresh-process first validations and compile-all, before and after; recorded in the PR | Performance claim, on this machine |
+| The flaky PG tests stop failing for this reason | The five affected PG files at concurrency 4 on the test server, then the full PG tier | Removal of the compile-in-transaction cause; other flakiness is out of scope |
+
+The differential test takes about 40 s, almost all of it compiling every contract inlined for its reference validators.
 
 ## Migration, rollout and recovery
 
-Nothing to migrate. Nothing persisted or sent over the wire changes. Rolling back means reverting the commit. The browser bundle gains only the small helper.
+Nothing to migrate, and nothing persisted or sent over the wire changes. Rolling back means reverting the commits. The browser bundle gains the helper module; bundle size was not separately measured.
 
 ## Risks and open decisions
 
-- **A keyword the walk misses.** A sub-schema under a keyword the walker doesn't know would stay inline, which is safe and only slower. A keyword wrongly treated as a schema is the dangerous direction; the keyword list is explicit and the differential test checks it.
-- **Generated samples may not reach deep branches.** `Value.Create` builds one default per union, so some branches go unsampled. The equivalence argument rests on JSON Schema semantics (no `unevaluated*` or reference keywords exist); the test is strong supporting evidence, not exhaustive proof.
+- **A keyword the walk misses.** A sub-schema under an unknown keyword stays inline, which is safe and only slower. A keyword wrongly treated as a schema is the dangerous direction; the list is explicit and the tests and controls check it.
+- **Generated samples do not reach every branch.** The equivalence rests on JSON Schema semantics for the supported subset, with the tests as strong supporting evidence, not exhaustive proof.
 
 No open decisions.

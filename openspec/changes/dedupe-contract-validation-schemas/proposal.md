@@ -27,7 +27,8 @@ Linked BI items: None. This came from investigating test-tier flakiness after PR
 In scope:
 - Before compiling, rewrite the schemas the validators are built from: register each repeated sub-schema once and replace its copies with references.
 - Keep compiling lazy and the public `validate`, `validationIssues` and `schemas` exports unchanged.
-- Add a differential test proving the rewritten validators accept, reject and report errors exactly as the inlined ones do.
+- Keep `validationIssues` lists identical by taking them from inlined validators when a value is rejected.
+- Add a differential test proving the rewritten validators accept and reject exactly as the inlined ones do, and that issue lists are unchanged.
 - Update the contracts README.
 
 Not in scope:
@@ -36,7 +37,7 @@ Not in scope:
 - Database timeouts or test-tier configuration.
 - Unrelated causes of test flakiness. The `validation_failed` refusal seen once, an identity without its observation set, is recorded in notes for separate follow-up.
 
-The frontend runs the same `validate` code, so it gets the same improvement with no bundle-size change.
+The frontend runs the same `validate` code, so it gets the same improvement; its bundle gains the small helper module, which was not separately measured.
 
 ## Reuse and dependency assessment
 
@@ -44,7 +45,7 @@ Installed: `ajv` 8.20.0 and `@sinclair/typebox` 0.34.52 (`contracts/package.json
 
 | Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |
-| Deduplicate repeated sub-schemas at runtime: ajv 8.20.0 `addSchema` with `$id`, plus `$ref` (recommended) | Compiling all contracts drops from 9.2 s to 0.8 s. First compiles: `SessionEnvelope` 258 → 60 ms, `ProcessingInputV7` 1,926 → 133 ms. No new dependency, no generated artifact, no bundle growth; the API is unchanged | About 100 lines of custom code that must recognise schema positions correctly. A one-off rewrite of about 239 ms per process, on first validation. Error `schemaPath` values change, though nothing reads them | Local prototype over all 296 contracts, 2026-12-03 | Equivalence of results and error details must be proved by the differential test |
+| Deduplicate repeated sub-schemas at runtime: ajv 8.20.0 `addSchema` with `$id`, plus `$ref` (recommended) | Compiling all contracts drops from 9.2 s to 0.8 s. First compiles: `SessionEnvelope` 258 → 60 ms, `ProcessingInputV7` 1,926 → 133 ms. No new dependency or generated artifact; the API is unchanged | About 100 lines of custom code that must recognise schema positions correctly. A one-off rewrite of about 240 ms per process, on first validation. Referenced schemas report fewer errors inside `anyOf`, so issue lists must still come from inlined validators (see design) | Local prototype over all 296 contracts, 2026-12-03 | Equivalence of results and error details must be proved by the differential test |
 | Precompile ajv standalone validators at build time (ajv 8.20.0 `ajv/dist/standalone`) | Removes runtime compiles entirely | The generated code is 79 MB for all contracts, 6.3 MB gzipped, and still 8 MB after deduplication. Too large to load, review or bundle | Local prototype, 2026-12-03 | Rejected on size |
 | Restructure the TypeBox definitions by hand with `Type.Ref` and `$id` (@sinclair/typebox 0.34.52) | Shared schemas become explicit in source | Edits across many of the 296 contracts and every future one. Easy to miss a shared copy. OpenAPI generation and the Fastify route-schema lookup would have to handle references | Repository source, 2026-12-03 | Not prototyped; the effort and churn clearly exceed the runtime rewrite |
 | Raise `idle_in_transaction_session_timeout` for tests | Hides the test symptom quickly | Leaves the slow compiles in production and the frontend, and production keeps the timeout risk | Pool settings in `intake-server/src/db/database.ts`, 2026-12-03 | Rejected: it treats the symptom, not the cause |

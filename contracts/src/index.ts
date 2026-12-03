@@ -225,43 +225,67 @@ export type BootstrapDto = Static<typeof Bootstrap>
 export type ApprovalDto = Static<typeof Approval>
 
 // Public failures deliberately expose no diagnostic list; stop on the first error.
-const ajv = new Ajv2020({
-  strict: true,
-  allErrors: false,
-  coerceTypes: false,
-  useDefaults: false,
-  removeAdditional: false,
-})
-ajv.addFormat('int64', validInt64)
-/**
- * Each schema is compiled on its first use and kept, so importing the contracts doesn't spend
- * seconds compiling schemas a process never validates (a server must answer its health check
- * within seconds of starting).
- */
-const validators = new Map<keyof typeof schemas, ValidateFunction>()
-let validationSchemas: Record<string, unknown> | undefined
-
-/**
- * The schemas validators compile from: repeated sub-schemas registered once and referenced, so
- * a first compile no longer takes seconds inside a caller's transaction. Rewritten once per
- * process, on the first compile.
- */
-function validationSchema(name: keyof typeof schemas) {
-  if (!validationSchemas) {
-    const rewritten = sharedValidationSchemas(schemas)
-    for (const shared of rewritten.shared) {
-      ajv.addSchema(shared)
-    }
-    validationSchemas = rewritten.schemas
-  }
-  return validationSchemas[name] as object
+function contractAjv() {
+  const instance = new Ajv2020({
+    strict: true,
+    allErrors: false,
+    coerceTypes: false,
+    useDefaults: false,
+    removeAdditional: false,
+  })
+  instance.addFormat('int64', validInt64)
+  return instance
 }
 
-function validatorFor(name: keyof typeof schemas) {
+type ContractName = keyof typeof schemas
+
+/**
+ * Validators are compiled on a contract's first use and kept, so importing the contracts doesn't
+ * spend seconds compiling schemas a process never validates (a server must answer its health
+ * check within seconds of starting).
+ *
+ * Accept-or-reject checks compile from the registry with repeated sub-schemas shared, rewritten
+ * once per process, so a first compile no longer takes seconds inside a caller's transaction.
+ * The shared schemas go into a fresh instance that is kept only once all are registered, so a
+ * failure leaves the next call to start again.
+ */
+let sharedCompiler: { ajv: Ajv2020; schemas: Record<string, unknown> } | undefined
+const validators = new Map<ContractName, ValidateFunction>()
+
+function compiler() {
+  if (!sharedCompiler) {
+    const rewritten = sharedValidationSchemas(schemas)
+    const instance = contractAjv()
+    for (const shared of rewritten.shared) {
+      instance.addSchema(shared)
+    }
+    sharedCompiler = { ajv: instance, schemas: rewritten.schemas }
+  }
+  return sharedCompiler
+}
+
+function validatorFor(name: ContractName) {
   let validator = validators.get(name)
   if (!validator) {
-    validator = ajv.compile(validationSchema(name))
+    const { ajv, schemas: rewritten } = compiler()
+    validator = ajv.compile(rewritten[name] as object)
     validators.set(name, validator)
+  }
+  return validator
+}
+
+/**
+ * Issue lists come from the inlined schema: a shared schema reports fewer errors inside `anyOf`.
+ * Only rejected values reach it, and it compiles on the first rejection of each contract.
+ */
+const diagnosticAjv = contractAjv()
+const diagnosticValidators = new Map<ContractName, ValidateFunction>()
+
+function diagnosticValidatorFor(name: ContractName) {
+  let validator = diagnosticValidators.get(name)
+  if (!validator) {
+    validator = diagnosticAjv.compile(schemas[name])
+    diagnosticValidators.set(name, validator)
   }
   return validator
 }
@@ -274,9 +298,10 @@ export function validate(name: keyof typeof schemas, value: unknown): void {
 
 /** Copies bounded schema issues immediately; existing validate callers keep their error contract. */
 export function validationIssues(name: keyof typeof schemas, value: unknown) {
-  const validator = validatorFor(name)
-  if (validator(value)) {
+  if (validatorFor(name)(value)) {
     return []
   }
-  return copyValidationIssues(schemas[name], validator.errors ?? [])
+  const diagnostic = diagnosticValidatorFor(name)
+  diagnostic(value)
+  return copyValidationIssues(schemas[name], diagnostic.errors ?? [])
 }
