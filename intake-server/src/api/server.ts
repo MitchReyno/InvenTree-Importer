@@ -10,6 +10,34 @@ export function authorizeLive(app: FastifyInstance, token: string): boolean {
   return liveAuthorities.get(app)?.(token) === true
 }
 
+type ContractName = keyof typeof schemas
+let contractIndex: Map<string, ContractName> | undefined
+
+/** Each contract by its serialised schema; the first of any identical pair wins. */
+function indexContracts(): Map<string, ContractName> {
+  const index = new Map<string, ContractName>()
+  for (const [name, value] of Object.entries(schemas)) {
+    const key = JSON.stringify(value)
+    if (!index.has(key)) {
+      index.set(key, name as ContractName)
+    }
+  }
+  return index
+}
+
+/**
+ * The registered contract a route schema copies. Built once per process: serialising every
+ * contract for every route made each server start cost seconds of CPU.
+ */
+function contractName(schema: unknown): ContractName {
+  contractIndex ??= indexContracts()
+  const name = contractIndex.get(JSON.stringify(schema))
+  if (!name) {
+    throw new Error('unregistered_contract')
+  }
+  return name
+}
+
 /** Shared production parser/validator/serializer; fixture routes exercise this exact installation. */
 export function installContracts(app: FastifyInstance) {
   app.removeContentTypeParser('application/json')
@@ -26,12 +54,7 @@ export function installContracts(app: FastifyInstance) {
     },
   )
   app.setValidatorCompiler(({ schema }) => {
-    const name = Object.entries(schemas).find(
-      ([, value]) => JSON.stringify(value) === JSON.stringify(schema),
-    )?.[0] as keyof typeof schemas | undefined
-    if (!name) {
-      throw new Error('unregistered_contract')
-    }
+    const name = contractName(schema)
     return (value) => {
       try {
         validate(name, value)
@@ -43,12 +66,7 @@ export function installContracts(app: FastifyInstance) {
   })
   // Validate complete outputs rather than silently stripping accidental private fields.
   app.setSerializerCompiler(({ schema }) => {
-    const name = Object.entries(schemas).find(
-      ([, value]) => JSON.stringify(value) === JSON.stringify(schema),
-    )?.[0] as keyof typeof schemas | undefined
-    if (!name) {
-      throw new Error('unregistered_contract')
-    }
+    const name = contractName(schema)
     return (value) => {
       validate(name, value)
       return JSON.stringify(value)

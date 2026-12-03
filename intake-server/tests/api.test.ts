@@ -361,3 +361,43 @@ test('invalid protected-origin configuration does not retain private URL input i
     },
   )
 })
+
+test('a route schema is matched to its contract by content, and an unregistered one refuses startup', async () => {
+  const copied = Fastify()
+  installContracts(copied)
+  copied.post(
+    '/copy',
+    { schema: { body: structuredClone(schemas.Cancellation) } },
+    async (req) => ({ received: req.body }),
+  )
+  await copied.listen({ host: '127.0.0.1', port: 0 })
+  try {
+    const address = copied.server.address()
+    assert(address && typeof address !== 'string')
+    const valid = await fetch(`http://127.0.0.1:${address.port}/copy`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(examples.Cancellation),
+    })
+    assert.equal(valid.status, 200)
+    const invalid = await fetch(`http://127.0.0.1:${address.port}/copy`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{"expected_run_revision":1}',
+    })
+    assert.equal(invalid.status, 400)
+  } finally {
+    await copied.close()
+  }
+
+  const unregistered = Fastify()
+  installContracts(unregistered)
+  unregistered.post(
+    '/unknown',
+    { schema: { body: { type: 'object', properties: { unknown: { type: 'string' } } } } },
+    async () => ({}),
+  )
+  await assert.rejects(async () => {
+    await unregistered.ready()
+  }, /unregistered_contract/)
+})

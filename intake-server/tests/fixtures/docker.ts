@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Owned CLI fixture: no Docker daemon, SQL or inventory transport is available.
 // INTAKE_FIXTURE_SCENARIO names a JSON file: { containers, volumes, inspect, fail }.
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 interface Scenario {
   containers?: Record<string, unknown>[]
   volumes?: Record<string, unknown>[]
   inspect?: Record<string, unknown>
   fail?: string[]
+  /** Commands that fail on their first call only, as when another process wins a race. */
+  failOnce?: string[]
 }
 
 const args = process.argv.slice(2)
@@ -17,10 +19,16 @@ const scenario: Scenario = process.env.INTAKE_FIXTURE_SCENARIO
   : {}
 const command =
   args[0] === 'compose'
-    ? `compose ${args.find((arg) => !arg.startsWith('-') && arg !== 'compose' && !arg.endsWith('.yaml') && arg !== 'bench-inventree-dev') ?? ''}`
+    ? `compose ${args.find((arg) => !arg.startsWith('-') && arg !== 'compose' && !arg.endsWith('.yaml') && !['bench-inventree-dev', 'bench-intake-test'].includes(arg)) ?? ''}`
     : args[0]
 
-if (scenario.fail?.includes(command)) {
+const failedBefore = `${process.env.INTAKE_FIXTURE_SCENARIO}.failed-${command.replace(/\W/g, '_')}`
+
+if (scenario.failOnce?.includes(command) && !existsSync(failedBefore)) {
+  writeFileSync(failedBefore, '')
+  process.stderr.write(`fixture failure once for ${command}\n`)
+  process.exitCode = 1
+} else if (scenario.fail?.includes(command)) {
   process.stderr.write(`fixture failure for ${command}\n`)
   process.exitCode = 1
 } else if (command === 'ps') {
@@ -34,6 +42,8 @@ if (scenario.fail?.includes(command)) {
   } else {
     process.exitCode = 1
   }
+} else if (command === 'exec' && args.includes('pg_isready')) {
+  // The test server's readiness probe: ready unless the scenario fails it.
 } else if (command === 'compose ls') {
   process.stdout.write('NAME STATUS\n')
 } else if (command.startsWith('compose ')) {
