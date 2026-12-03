@@ -7,6 +7,7 @@ import { validate, validationIssues } from '../src/index.ts'
 test('a failure registering shared schemas falls back to the original schema', () => {
   const original = Ajv2020.prototype.addSchema
   let generated = 0
+  let failedId: string | undefined
   const addSchema = mock.method(
     Ajv2020.prototype,
     'addSchema',
@@ -15,6 +16,7 @@ test('a failure registering shared schemas falls back to the original schema', (
       if (String((args[0] as { $id?: unknown })?.$id).startsWith('urn:bench-intake:schema:')) {
         generated += 1
         if (generated === 2) {
+          failedId = String((args[0] as { $id: string }).$id)
           throw new Error('injected_registration_failure')
         }
       }
@@ -29,7 +31,17 @@ test('a failure registering shared schemas falls back to the original schema', (
   }
   assert.equal(generated, 2, 'the failure came after one shared schema was registered')
 
-  // Later contracts still compile from their shared form, reusing what was registered.
+  // A later contract reaching the failed schema registers it this time and compiles from it.
+  const retried: string[] = []
+  const registerAgain = mock.method(
+    Ajv2020.prototype,
+    'addSchema',
+    function (this: Ajv2020, ...args: Parameters<Ajv2020['addSchema']>) {
+      const result = original.apply(this, args)
+      retried.push(String((args[0] as { $id?: unknown })?.$id))
+      return result
+    },
+  )
   const originalCompile = Ajv2020.prototype.compile
   let sharedCompiles = 0
   const compile = mock.method(
@@ -44,11 +56,13 @@ test('a failure registering shared schemas falls back to the original schema', (
     },
   )
   try {
-    assert.throws(() => validate('SessionEnvelope', {}), /invalid_contract/)
+    assert.throws(() => validate('SealedMatch', {}), /invalid_contract/)
   } finally {
     compile.mock.restore()
+    registerAgain.mock.restore()
   }
-  assert.ok(sharedCompiles > 0, 'a later contract compiled from its shared form')
+  assert.ok(failedId && retried.includes(failedId), 'the failed schema was registered on retry')
+  assert.ok(sharedCompiles > 0, 'the later contract compiled from its shared form')
   validate('Health', { status: 'ok', api_version: 'bench-intake-app/1' })
   assert.deepEqual(
     validationIssues('Health', { status: 'ok', api_version: 'bench-intake-app/1' }),

@@ -298,9 +298,12 @@ function reachableIds(schema: unknown, shared: SharedCompiler['shared']): string
   return [...found]
 }
 
-function sharedValidatorFor(target: SharedCompiler, name: ContractName): ValidateFunction {
-  const schema = target.schemas[name] as object
-  for (const id of reachableIds(schema, target.shared)) {
+function sharedValidatorFor(
+  target: SharedCompiler,
+  name: ContractName,
+  ids: string[],
+): ValidateFunction {
+  for (const id of ids) {
     if (!target.registered.has(id)) {
       // A schema ajv rejected stays unregistered here, and adding it again throws, so every
       // contract that reaches it falls back to its original schema.
@@ -308,19 +311,23 @@ function sharedValidatorFor(target: SharedCompiler, name: ContractName): Validat
       target.registered.add(id)
     }
   }
-  return target.ajv.compile(schema)
+  return target.ajv.compile(target.schemas[name] as object)
 }
 
 function validatorFor(name: ContractName) {
   let validator = validators.get(name)
   if (!validator) {
     const target = compiler()
-    // A contract the rewrite left out compiles apart, so its own ids meet no generated ones.
-    if (!Object.hasOwn(target.schemas, name)) {
+    const ids = Object.hasOwn(target.schemas, name)
+      ? reachableIds(target.schemas[name], target.shared)
+      : []
+    // A contract the rewrite left out compiles apart, so its own ids meet no generated ones, and
+    // one that reaches no shared schema gains nothing, so its one validator also serves issues.
+    if (!ids.length) {
       validator = originalValidatorFor(name)
     } else {
       try {
-        validator = sharedValidatorFor(target, name)
+        validator = sharedValidatorFor(target, name, ids)
       } catch {
         // The shared form is an optimisation: the original schema decides, and reports its own
         // compile error if it is the schema that is faulty.
