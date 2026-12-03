@@ -16,7 +16,8 @@ import { appendSessionInbox } from '#/agents/tools/inbox.ts'
 import { lotGroupOf, notifyGroup } from '#/processing/lot-groups.ts'
 import { replaceSession } from '#/processing/session-replacement.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
-import { claimLotWork, settleFailedGroup } from '#/processing/lot-work.ts'
+import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
+import { claimLotWork, finishedIn, settleFailedGroup } from '#/processing/lot-work.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 type Result = Omit<StageToolResult, 'images'>
@@ -74,6 +75,25 @@ async function groupItems(fixture: Fixture, lineageId: string) {
     [lineageId],
   )
   return rows.rows.map((row) => row.payload)
+}
+
+async function settleClear(fixture: Fixture) {
+  return settlePendingSearches(
+    fixture.api.pool,
+    fixture.config,
+    async (request) => ({
+      schema_version: 'bench-intake-match-result/1',
+      lot_id: request.lot_id,
+      generation: request.generation,
+      target_context_id: fixture.config.targetContextId,
+      searched: 'remote',
+      keys: request.keys,
+      candidates: [],
+      verdict: 'none',
+      notes: [],
+    }),
+    1,
+  )
 }
 
 test('a claim groups a stage’s lots up to the sealed cap, one session and slot for the group', async (t) => {
@@ -279,22 +299,7 @@ test('drawer chat waits while Match holds every lot, then arrives when one lot c
   const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
   await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
   assert.equal(await sessionState(), parked)
-  const settled = await settlePendingSearches(
-    fixture.api.pool,
-    fixture.config,
-    async (request) => ({
-      schema_version: 'bench-intake-match-result/1',
-      lot_id: request.lot_id,
-      generation: request.generation,
-      target_context_id: fixture.config.targetContextId,
-      searched: 'remote',
-      keys: request.keys,
-      candidates: [],
-      verdict: 'none',
-      notes: [],
-    }),
-    1,
-  )
+  const settled = await settleClear(fixture)
   assert.equal(settled.length, 1)
   await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
   assert.equal(await sessionState(), 'queued')
@@ -357,6 +362,84 @@ test('an active group acknowledges a later control while its earlier drawer chat
     [lineageId],
   )
   assert.equal(unread.rowCount, 1)
+})
+
+for (const settleBeforeTurnEnds of [true, false]) {
+  test(`an unfinished member resumes after an unchanged recheck, search settles before turn end=${settleBeforeTurnEnds}`, async (t) => {
+    const batch = await groupBatch(t, { research: 3, images: 3 })
+    const { fixture, batchId } = batch
+    const [lot] = await stageJobs(fixture, batchId, 'research')
+    const attempt = lot.attempt_id!
+    const state = await runSessionTurn(
+      {
+        ...batch.deps,
+        drivers: {
+          'synthetic-session/1': async () => {
+            const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
+              lot_ids: [lot.lot_id],
+            })
+            assert.equal(checked.status, 202)
+            if (settleBeforeTurnEnds) {
+              assert.equal((await settleClear(fixture)).length, 1)
+            }
+          },
+        },
+      },
+      attempt,
+      new AbortController().signal,
+    )
+    if (settleBeforeTurnEnds) {
+      assert.equal(state, 'queued')
+    } else {
+      assert.equal(state, 'finished')
+      const [held] = (await stageJobs(fixture, batchId, 'research')).filter(
+        (job) => job.job_id === lot.job_id,
+      )
+      assert.equal(held.state, 'waiting_for_user')
+      assert.equal((await settleClear(fixture)).length, 1)
+      const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
+      await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
+    }
+    const resumed = await runSessionTurn(batch.deps, attempt, new AbortController().signal)
+    assert.ok(['finished', 'waiting_input', 'queued'].includes(resumed), resumed)
+    assert.ok(
+      await transaction(fixture.db.pool, (client) => finishedIn(client, attempt, lot.lot_id)),
+    )
+  })
+}
+
+test('saved and recovered instructions reach each claimed lot, including a held member', async (t) => {
+  const batch = await groupBatch(t, { research: 3, images: 3 })
+  const { fixture, batchId } = batch
+  const lots = await stageJobs(fixture, batchId, 'research')
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
+    lot_ids: [lots[0].lot_id],
+  })
+  assert.equal(checked.status, 202)
+  for (const recover of [false, true]) {
+    const instruction = randomUUID()
+    await fixture.db.pool.query(
+      `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+       SELECT $1,$2,NULL,coalesce(max(version),0)+1,'Keep the tray order',$3
+       FROM capture_instruction WHERE batch_id=$2 AND group_id IS NULL`,
+      [instruction, batchId, fixture.config.actorId],
+    )
+    if (recover) {
+      await deliverMissingInstructions(fixture.runner.pool, fixture.config)
+    }
+    await deliverInstructions(fixture.api.pool, fixture.config, batchId)
+    assert.equal(await deliverMissingInstructions(fixture.runner.pool, fixture.config), 0)
+    const destinations = [lots[0].lineage_id, ...lots.map((lot) => lot.job_id)]
+    const given = await fixture.db.pool.query<{ lineage: string }>(
+      `SELECT session_lineage_id AS lineage FROM agent_session_inbox
+       WHERE session_lineage_id = ANY($1::uuid[]) AND payload->>'instruction_id'=$2`,
+      [destinations, instruction],
+    )
+    assert.deepEqual(
+      given.rows.map((row) => row.lineage).sort(),
+      lots.map((lot) => lot.job_id).sort(),
+    )
+  }
 })
 
 test('a released lot leaves its group, the group is told and goes on, and the lot is claimed again', async (t) => {
@@ -437,6 +520,10 @@ test('cancel takes an unclaimed lot by job and revision, and a claimed lot out o
     'SELECT revision::text FROM processing_job WHERE id=$1',
     [images[2].job_id],
   )
+  const checked = await fixture.http(`/batches/${batchId}/match/checks`, {
+    lot_ids: [images[2].lot_id],
+  })
+  assert.equal(checked.status, 202)
   const key = randomUUID()
   const cancel = () =>
     cancelProcessing(fixture.api.pool, fixture.config, batchId, images[2].job_id, key, {
@@ -451,6 +538,7 @@ test('cancel takes an unclaimed lot by job and revision, and a claimed lot out o
   })
   // A retry of the same command returns the same receipt.
   assert.deepEqual(await cancel(), first)
+  assert.equal((await settleClear(fixture)).length, 1)
   await claimLotGroups(fixture.writer.pool, fixture.config)
   const cancelled = (await stageJobs(fixture, batchId, 'images')).find(
     (row) => row.job_id === images[2].job_id,

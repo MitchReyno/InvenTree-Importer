@@ -1,18 +1,21 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, desc, eq, isNotNull, notInArray } from 'drizzle-orm'
+import { and, asc, desc, eq } from 'drizzle-orm'
 import type { InstructionDeliveryDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { captureBatches, captureInstructions } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
-import { processingAttempts, processingJobs } from '#/processing/schema.ts'
-import { agentSessions } from './schema.ts'
 import { appendSessionInbox } from './tools/inbox.ts'
 import { activeMediaGroups } from '#/media/context.ts'
 
-/** Sessions that are over and will not read their inbox again. */
-const ENDED = ['cancelling', 'cancelled', 'failed'] as const
+/** Each live session's instruction destinations. Group members keep their own inboxes. */
+const liveInstructions = `SELECT s.attempt_id, s.session_state, w.batch_id,
+    CASE WHEN w.group_lineage_id IS NULL THEN s.session_lineage_id ELSE w.job_id END AS lineage_id
+  FROM public.processing_lot_work w JOIN public.agent_session s ON s.attempt_id=w.attempt_id
+  WHERE s.session_lineage_id IS NOT NULL AND s.session_state NOT IN ('cancelling','cancelled','failed')
+    AND (w.group_lineage_id IS NULL OR w.membership_state='active')`
+
 /** Sessions the wake sweep resumes when an unread inbox item arrives. */
 const WOKEN = new Set(['waiting_input', 'finished', 'interrupted'])
 
@@ -52,38 +55,37 @@ export async function deliverInstructions(
       fail('batch_archived', 409)
     }
     const instructions = await currentInstructions(client, batchId)
-    // Each job's current session, unless it is over.
-    const sessions = await executeDatabaseQuery(
-      db
-        .select({ lineageId: agentSessions.sessionLineageId, state: agentSessions.sessionState })
-        .from(agentSessions)
-        .innerJoin(processingAttempts, eq(processingAttempts.id, agentSessions.attemptId))
-        .innerJoin(processingJobs, eq(processingJobs.currentAttemptId, processingAttempts.id))
-        .where(
-          and(
-            eq(processingAttempts.batchId, batchId),
-            isNotNull(agentSessions.sessionLineageId),
-            notInArray(agentSessions.sessionState, [...ENDED]),
-          ),
-        )
-        .orderBy(asc(agentSessions.sessionLineageId)),
-    )
-    for (const session of sessions) {
+    const { rows: destinations } = await client.query<{
+      attempt_id: string
+      session_state: string
+      lineage_id: string
+    }>(`SELECT * FROM (${liveInstructions}) live WHERE batch_id=$1 ORDER BY lineage_id`, [batchId])
+    const sessions = new Map<string, string>()
+    for (const destination of destinations) {
+      sessions.set(destination.attempt_id, destination.session_state)
+      const lineage = destination.lineage_id
+      const saved = await instructionsFor(client, batchId, lineage, instructions)
+      const given = await client.query<{ id: string }>(
+        `SELECT payload->>'instruction_id' AS id FROM public.agent_session_inbox
+         WHERE session_lineage_id=$1 AND kind='instruction'
+           AND payload->>'instruction_id' = ANY($2::text[])`,
+        [lineage, saved.map((instruction) => instruction.id)],
+      )
+      const delivered = new Set(given.rows.map((row) => row.id))
       await appendInstructions(
         client,
         config,
         batchId,
-        session.lineageId!,
-        await instructionsFor(client, batchId, session.lineageId!, instructions),
+        lineage,
+        saved.filter((item) => !delivered.has(item.id)),
       )
     }
-    if (sessions.length && instructions.length) {
+    if (sessions.size && instructions.length) {
       await appendEvent(client, batch.streamId, 'session_inbox_changed', { batch_id: batchId })
     }
     return {
-      sessions: sessions.length,
-      woken: sessions.filter((session) => session.state !== null && WOKEN.has(session.state))
-        .length,
+      sessions: sessions.size,
+      woken: [...sessions.values()].filter((state) => WOKEN.has(state)).length,
     }
   })
 }
@@ -296,24 +298,12 @@ export async function deliverMissingInstructions(pool: Pool, config: Binding) {
            FROM capture_instruction i JOIN capture_batch b ON b.id=i.batch_id
           WHERE b.id = ANY($1::uuid[])
           ORDER BY i.batch_id, i.group_id, i.version DESC, i.created_at DESC
-       ), live AS (
-         SELECT s.session_lineage_id AS lineage_id, a.batch_id
-           FROM agent_session s
-           JOIN processing_attempt a ON a.id=s.attempt_id
-           JOIN processing_job j ON j.current_attempt_id=a.id
-          WHERE s.session_lineage_id IS NOT NULL
-            AND s.session_state NOT IN ('cancelling','cancelled','failed')
-       )
+       ), live AS (${liveInstructions})
        SELECT live.lineage_id, live.batch_id, latest.stream_id, latest.id, latest.group_id, latest.text
          FROM live JOIN latest ON latest.batch_id=live.batch_id
         WHERE NOT EXISTS (
           SELECT 1 FROM agent_session_inbox x
-           WHERE (x.session_lineage_id=live.lineage_id
-                  -- A lot group's lots were each given it on their own lineages.
-                  OR x.session_lineage_id IN (
-                    SELECT m.job_id FROM processing_lot_group g
-                    JOIN processing_attempt_lot m ON m.attempt_id=g.attempt_id AND m.state='active'
-                    WHERE g.lineage_id=live.lineage_id))
+           WHERE x.session_lineage_id=live.lineage_id
              AND x.idempotency_key LIKE 'instruction:' || latest.id::text || '%')
           -- A stage (input /7) session isn't given a retired group's instruction.
           AND NOT (latest.group_id IS NOT NULL AND ${retiredGroupSql('latest.group_id')}

@@ -342,6 +342,7 @@ export async function queueWithinSavepoint(
   outcome: MatchOutcomeDto,
   row: MatchRow,
   media: LockedMediaInputs | undefined,
+  keptOutcome = false,
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
   if (
@@ -365,6 +366,7 @@ export async function queueWithinSavepoint(
       decodeIdentity(row),
       media,
       settings,
+      keptOutcome,
     )
     await client.query('RELEASE SAVEPOINT match_queue')
     return queued
@@ -547,7 +549,16 @@ export async function settleInTransaction(
         waits: outcomeWaits(kept.outcome),
       })
       await recordSettlement(client, request, 'settled', result)
-      await queueWithinSavepoint(client, config, snapshot, row.lotId, kept.outcome, row, media)
+      await queueWithinSavepoint(
+        client,
+        config,
+        snapshot,
+        row.lotId,
+        kept.outcome,
+        row,
+        media,
+        true,
+      )
       break
     }
     case 'identify': {
