@@ -50,16 +50,17 @@ test('repeated sub-schemas become references to one shared schema', () => {
 })
 
 test('data keywords, small sub-schemas and fragments needing a parent type stay inline', () => {
-  // Object-valued data that would qualify for sharing if it were wrongly read as a schema.
-  const data = { kind: 'fixed', text: 'v'.repeat(240) }
+  // Data shaped like a shareable schema, so reading `const` or `enum` as a schema would share it.
+  const data = { type: 'string', description: 'v'.repeat(240) }
   const small = { type: 'string', maxLength: 8 }
   // Valid only beside its parent's type: strict types reject `minLength` at an untyped root.
   const typeDependent = { minLength: 2, description: 'd'.repeat(240) }
+  const untypedWrapper = { anyOf: [{ minLength: 2 }, { const: 'a' }], description: 'w'.repeat(240) }
   const input = {
     A: { const: data, enum: [data], required: ['x'], properties: { x: small } },
     B: { const: data, enum: [data], required: ['x'], properties: { x: small } },
-    C: { type: 'string', allOf: [typeDependent] },
-    D: { type: 'string', allOf: [typeDependent] },
+    C: { type: 'string', allOf: [typeDependent], anyOf: [untypedWrapper] },
+    D: { type: 'string', allOf: [typeDependent], anyOf: [untypedWrapper] },
   }
 
   const rewritten = sharedValidationSchemas(input)
@@ -68,7 +69,7 @@ test('data keywords, small sub-schemas and fragments needing a parent type stay 
   assert.deepEqual(rewritten.schemas, input)
 })
 
-test('a contract using a resource-relative keyword is left whole and shares nothing', () => {
+test('a contract using a resource-relative keyword is left out and shares nothing', () => {
   const fragment = { ...largeObject('code'), properties: { code: { $ref: '#/$defs/value' } } }
   const input = {
     A: { $defs: { value: { type: 'string' } }, type: 'object', properties: { f: fragment } },
@@ -78,7 +79,61 @@ test('a contract using a resource-relative keyword is left whole and shares noth
   const rewritten = sharedValidationSchemas(input)
 
   assert.deepEqual(rewritten.shared, [])
-  assert.deepEqual(rewritten.schemas, input)
+  assert.deepEqual(rewritten.schemas, {})
+})
+
+test('rewritten schemas still compile under strict mode where a fragment relies on its context', () => {
+  // An `allOf` member may require a property that a sibling member defines, and an untyped
+  // fragment may rely on its parent's type. Only these fragments repeat; their parents differ.
+  const requiresSibling = {
+    type: 'object',
+    required: ['code'],
+    description: 'r'.repeat(240),
+    properties: { note: { type: 'string', maxLength: 4096 } },
+  }
+  const untyped = { anyOf: [{ minLength: 2 }, { const: 'a' }], description: 'w'.repeat(240) }
+  const parents: Record<string, SchemaNode> = {
+    A: {
+      type: 'object',
+      allOf: [{ type: 'object', properties: { code: { type: 'string' } } }, requiresSibling],
+    },
+    B: {
+      type: 'object',
+      title: 'B',
+      allOf: [
+        { type: 'object', properties: { code: { type: 'string', maxLength: 9 } } },
+        requiresSibling,
+      ],
+    },
+    C: { type: 'string', anyOf: [untyped] },
+    D: { type: 'string', title: 'D', anyOf: [untyped] },
+  }
+  const rewritten = sharedValidationSchemas(parents)
+  const strict = ajv()
+  for (const schema of rewritten.shared) {
+    strict.addSchema(schema)
+  }
+
+  for (const [name, parent] of Object.entries(parents)) {
+    const validator = strict.compile(rewritten.schemas[name] as SchemaNode)
+    const inline = ajv().compile(parent)
+    for (const value of [{ code: 'x' }, {}, { code: 1 }, 'x', 'xyz', 'a']) {
+      assert.equal(validator(value), inline(value), `${name} for ${JSON.stringify(value)}`)
+    }
+  }
+})
+
+test('contracts with their own ids or values JSON cannot hold are left out', () => {
+  const shared = largeObject('label')
+  const rewritten = sharedValidationSchemas({
+    OwnId: { $id: 'urn:bench-intake:schema:1', type: 'object', properties: { a: shared } },
+    Unserialisable: { type: 'string', default: 1n },
+    First: { type: 'object', properties: { a: shared } },
+    Second: { type: 'array', items: shared },
+  })
+
+  assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['First', 'Second'])
+  assert.equal(rewritten.shared.length, 1)
 })
 
 test('a shared schema references the shared schemas nested in it', () => {
@@ -209,6 +264,9 @@ function mutations(base: Json): Json[] {
     if (path.length && isRecord(at(base, path.slice(0, -1)) ?? null)) {
       values.push(edit(base, path, () => undefined))
     }
+    if (Array.isArray(leaf) && leaf.length) {
+      values.push(edit(base, path, () => [leaf[0], leaf[0]]))
+    }
     if (typeof leaf === 'string') {
       for (const replacement of [...STRING_CANDIDATES, ...MUTATED_STRINGS]) {
         values.push(edit(base, path, () => replacement))
@@ -294,5 +352,24 @@ test('validate and validationIssues behave exactly as validators compiled from t
   assert.ok(
     withAcceptedSample.size >= 280,
     `contracts with an accepted sample: ${withAcceptedSample.size}`,
+  )
+})
+
+test('a live subscription with a repeated cursor is refused, and two distinct cursors are accepted', () => {
+  const cursor = (id: string) => ({ stream_id: id, sequence: '1' })
+  const subscription = (cursors: unknown[]) => ({
+    type: 'subscribe',
+    protocol: 'bench-intake-live/1',
+    csrf_token: 'a'.repeat(64),
+    batch_id: null,
+    cursors,
+  })
+  const first = '10000000-0000-4000-8000-000000000001'
+  const second = '10000000-0000-4000-8000-000000000002'
+
+  validate('LiveSubscribe', subscription([cursor(first), cursor(second)]))
+  assert.throws(
+    () => validate('LiveSubscribe', subscription([cursor(first), cursor(first)])),
+    /invalid_contract/,
   )
 })

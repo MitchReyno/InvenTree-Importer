@@ -1,7 +1,10 @@
 type SchemaNode = Record<string, unknown>
 
 export type SharedValidationSchemas = {
-  /** Each registered schema, with repeated sub-schemas replaced by references. */
+  /**
+   * Each eligible contract, with repeated sub-schemas replaced by references. A contract left
+   * out must be compiled from its original schema, apart from the shared ones.
+   */
   schemas: Record<string, unknown>
   /** The shared sub-schemas, each carrying the `$id` its references name. */
   shared: SchemaNode[]
@@ -43,80 +46,78 @@ const UNSUPPORTED_KEYWORDS = [
   'unevaluatedItems',
 ]
 
-/** Root keywords that need no type of their own; any other keyword needs `type` beside it. */
-const TYPE_FREE_KEYWORDS = new Set([
-  'anyOf',
-  'oneOf',
-  'allOf',
-  'not',
-  'if',
-  'then',
-  'else',
-  'const',
-  'enum',
-  'title',
-  'description',
-  '$comment',
-  'examples',
-  'default',
-])
-
 function isSchemaObject(value: unknown): value is SchemaNode {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** A copy of `schema` with `change` applied to each of its direct sub-schemas. */
-function mapSubschemas(schema: SchemaNode, change: (child: unknown) => unknown): SchemaNode {
+/** A copy of `schema` with `change` applied to each direct sub-schema, told its keyword. */
+function mapSubschemas(
+  schema: SchemaNode,
+  change: (child: unknown, keyword: string) => unknown,
+): SchemaNode {
   const copy: SchemaNode = { ...schema }
   for (const keyword of SCHEMA_MAP_KEYWORDS) {
     const members = copy[keyword]
     if (isSchemaObject(members)) {
       copy[keyword] = Object.fromEntries(
-        Object.entries(members).map(([key, child]) => [key, change(child)]),
+        Object.entries(members).map(([key, child]) => [key, change(child, keyword)]),
       )
     }
   }
   for (const keyword of SCHEMA_LIST_KEYWORDS) {
     const members = copy[keyword]
     if (Array.isArray(members)) {
-      copy[keyword] = members.map(change)
+      copy[keyword] = members.map((child) => change(child, keyword))
     }
   }
   for (const keyword of SCHEMA_KEYWORDS) {
     if (isSchemaObject(copy[keyword])) {
-      copy[keyword] = change(copy[keyword])
+      copy[keyword] = change(copy[keyword], keyword)
     }
   }
   return copy
 }
 
-/** Whether a contract avoids every keyword whose meaning could change once a fragment moves. */
+/**
+ * Whether a contract can be rewritten: it serialises to JSON, and avoids every keyword whose
+ * meaning could change once a fragment moves.
+ */
 function supported(schema: unknown): boolean {
-  const serialised = JSON.stringify(schema)
+  let serialised: string
+  try {
+    serialised = JSON.stringify(schema)
+  } catch {
+    // A value JSON cannot hold, such as a bigint default, cannot be compared by its text.
+    return false
+  }
   return UNSUPPORTED_KEYWORDS.every((keyword) => !serialised.includes(`"${keyword}":`))
 }
 
 /**
- * Whether a fragment validates the same as its own resource: ajv's strict types reject a
- * type-dependent keyword, such as `minLength`, at a root that no longer inherits a parent's type.
+ * Whether a fragment validates the same as its own resource. Under strict mode ajv checks a
+ * keyword against the types and properties around it: an untyped fragment can lose the type its
+ * parent gave its keywords, and an `allOf` member's `required` can name properties its siblings
+ * define. A fragment is shared only when it declares its type and every property it requires.
  */
-function standsAlone(schema: SchemaNode): boolean {
-  if ('type' in schema) {
-    return true
+function standsAlone(schema: SchemaNode, keyword: string): boolean {
+  if (keyword === 'allOf' || !('type' in schema) || 'patternProperties' in schema) {
+    return false
   }
-  return Object.keys(schema).every((keyword) => TYPE_FREE_KEYWORDS.has(keyword))
+  const required = Array.isArray(schema.required) ? schema.required : []
+  const properties = isSchemaObject(schema.properties) ? schema.properties : {}
+  return required.every((name) => typeof name === 'string' && Object.hasOwn(properties, name))
 }
 
 /** How often each shareable sub-schema appears, keyed by its serialised form. */
 function countShareable(schemas: SchemaNode[]): Map<string, number> {
   const counts = new Map<string, number>()
 
-  function visit(schema: unknown): unknown {
+  function visit(schema: unknown, keyword: string): unknown {
     if (!isSchemaObject(schema)) {
       return schema
     }
     const key = JSON.stringify(schema)
-    if (key.length >= MIN_SHARED_SCHEMA_CHARACTERS && standsAlone(schema)) {
+    if (key.length >= MIN_SHARED_SCHEMA_CHARACTERS && standsAlone(schema, keyword)) {
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
     mapSubschemas(schema, visit)
@@ -135,8 +136,8 @@ function countShareable(schemas: SchemaNode[]): Map<string, number> {
  * this the large contracts compile the same sub-schemas many times over.
  *
  * A validator compiled from the result accepts and rejects exactly what the inlined schema does:
- * contracts that use any reference or `unevaluated*` keyword are left whole, and a fragment is
- * shared only if it validates the same on its own. Its error list can be shorter, because ajv
+ * contracts that use any reference or `unevaluated*` keyword, or cannot be serialised, are left
+ * out, and a fragment is shared only if it validates the same on its own. Its error list can be shorter, because ajv
  * stops a referenced schema at its first error even inside `anyOf`, so diagnostics must come
  * from the inlined schema.
  */
@@ -160,22 +161,21 @@ export function sharedValidationSchemas(schemas: Record<string, unknown>): Share
     return { $ref: entry.id }
   }
 
-  function rewrite(schema: unknown): unknown {
+  function rewrite(schema: unknown, keyword: string): unknown {
     if (!isSchemaObject(schema)) {
       return schema
     }
     const serialised = JSON.stringify(schema)
-    if ((counts.get(serialised) ?? 0) > 1) {
+    if ((counts.get(serialised) ?? 0) > 1 && standsAlone(schema, keyword)) {
       return share(schema, serialised)
     }
     return mapSubschemas(schema, rewrite)
   }
 
   const rewritten = Object.fromEntries(
-    Object.entries(schemas).map(([name, schema]) => [
-      name,
-      isSchemaObject(schema) && eligible.includes(schema) ? mapSubschemas(schema, rewrite) : schema,
-    ]),
+    Object.entries(schemas)
+      .filter(([, schema]) => isSchemaObject(schema) && eligible.includes(schema))
+      .map(([name, schema]) => [name, mapSubschemas(schema as SchemaNode, rewrite)]),
   )
   const sharedSchemas = [...shared.values()].map((entry) => entry.schema as SchemaNode)
   return { schemas: rewritten, shared: sharedSchemas }

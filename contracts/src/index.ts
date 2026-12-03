@@ -268,24 +268,28 @@ function validatorFor(name: ContractName) {
   let validator = validators.get(name)
   if (!validator) {
     const { ajv, schemas: rewritten } = compiler()
-    validator = ajv.compile(rewritten[name] as object)
+    // A contract the rewrite left out compiles apart, so its own ids meet no generated ones.
+    validator = Object.hasOwn(rewritten, name)
+      ? ajv.compile(rewritten[name] as object)
+      : originalValidatorFor(name)
     validators.set(name, validator)
   }
   return validator
 }
 
 /**
- * Issue lists come from the inlined schema: a shared schema reports fewer errors inside `anyOf`.
- * Only rejected values reach it, and it compiles on the first rejection of each contract.
+ * Validators compiled from the original inlined schemas. Issue lists come from these, because a
+ * shared schema reports fewer errors inside `anyOf`; only rejected values reach them, compiling
+ * on each contract's first rejection. Contracts the rewrite leaves out use them throughout.
  */
-const diagnosticAjv = contractAjv()
-const diagnosticValidators = new Map<ContractName, ValidateFunction>()
+const originalAjv = contractAjv()
+const originalValidators = new Map<ContractName, ValidateFunction>()
 
-function diagnosticValidatorFor(name: ContractName) {
-  let validator = diagnosticValidators.get(name)
+function originalValidatorFor(name: ContractName) {
+  let validator = originalValidators.get(name)
   if (!validator) {
-    validator = diagnosticAjv.compile(schemas[name])
-    diagnosticValidators.set(name, validator)
+    validator = originalAjv.compile(schemas[name])
+    originalValidators.set(name, validator)
   }
   return validator
 }
@@ -301,7 +305,7 @@ export function validationIssues(name: keyof typeof schemas, value: unknown) {
   if (validatorFor(name)(value)) {
     return []
   }
-  const diagnostic = diagnosticValidatorFor(name)
+  const diagnostic = originalValidatorFor(name)
   diagnostic(value)
   return copyValidationIssues(schemas[name], diagnostic.errors ?? [])
 }

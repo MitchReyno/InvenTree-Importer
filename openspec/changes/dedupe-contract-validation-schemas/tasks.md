@@ -43,7 +43,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - [x] 1.3 GREEN: implement `sharedValidationSchemas`, numbering shared schemas in discovery order, and make the tests pass.
 - [x] 1.4 Negative control: temporarily treat `const` as a schema position, confirm a test fails, and restore the file from a backup copy.
 - [x] 1.5 Run the contracts tests, typecheck and Prettier; record the results.
-- [x] 1.6 Cover the review findings: a contract with resource-relative keywords is left whole, a type-dependent fragment stays inline, a registration failure does not poison later calls (`tests/validation-retry.test.ts`), and negative controls for dropping `format`, taking issues from shared validators and in-place registration each fail.
+- [x] 1.6 Cover the review findings: strict-mode contexts (untyped and `allOf`-member fragments) stay inline and still compile; contracts with their own ids or unserialisable values are left out; duplicated array items are mutated; a contract with resource-relative keywords is left whole, a type-dependent fragment stays inline, a registration failure does not poison later calls (`tests/validation-retry.test.ts`), and negative controls for dropping `format`, taking issues from shared validators and in-place registration each fail.
 
 ## 2. Compile validators from the rewritten schemas
 
