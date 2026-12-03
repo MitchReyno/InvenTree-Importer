@@ -397,6 +397,21 @@ test('the corpus reaches every branch of a union under contains', () => {
   }
 })
 
+test('validate refuses a bad digest in a retained datasheet', () => {
+  const inline = ajv().compile(schemas.ResearchV1)
+  const valid = [...corpus(schemas.ResearchV1, null)].find(
+    (value) =>
+      inline(value) &&
+      isRecord(value) &&
+      isRecord(value.datasheet) &&
+      isRecord(value.datasheet.version),
+  )
+  assert.ok(valid, 'no accepted ResearchV1 with a retained datasheet')
+  assert.equal(rejects('ResearchV1', valid), false)
+  const badDigest = edit(valid, ['datasheet', 'version', 'sha256'], () => 'not-a-digest')
+  assert.equal(rejects('ResearchV1', badDigest), true)
+})
+
 test('a contract using $recursiveAnchor is left out', () => {
   const fragment = { type: 'string', description: 'r'.repeat(240), $recursiveAnchor: true }
   const rewritten = sharedValidationSchemas({
@@ -933,6 +948,7 @@ function* corpus(
   yield* [null, 0, 'x', [], {}, fixture]
   // Many branch samples coincide; each distinct base is used once.
   const seen = new Set<string>()
+  const emptied = new Set<string>()
   function* around(base: Json, paths: number): Generator<Json> {
     const key = JSON.stringify(base)
     if (seen.has(key)) {
@@ -943,7 +959,7 @@ function* corpus(
     yield* mutations(base, paths)
     // Edits at every depth only around a valid value, where each can change the verdict.
     if (accepts(base)) {
-      yield* leafEdits(base)
+      yield* leafEdits(base, emptied)
     }
   }
   for (const seed of [0, 1, 2]) {
@@ -957,17 +973,25 @@ function* corpus(
 }
 
 /**
- * The value with each boolean flipped, and each number set to 0 and to one more, in turn, at every
- * depth. Booleans often discriminate a union and numbers carry bounds a wrong reference changes,
- * so every one is tried regardless of the mutation path budget.
+ * The value with each boolean flipped, each number set to 0 and to one more, and each string
+ * emptied, in turn, at every depth. These leaves discriminate unions and carry the bounds,
+ * patterns and formats a wrong reference changes, so every one is tried regardless of the
+ * mutation path budget. Strings are many, so each is emptied once per path in `emptied`, array
+ * indices ignored.
  */
-function* leafEdits(base: Json): Generator<Json> {
+function* leafEdits(base: Json, emptied: Set<string>): Generator<Json> {
   function* walk(node: Json, path: string[]): Generator<Json> {
     if (typeof node === 'boolean') {
       yield edit(base, path, () => !node)
     } else if (typeof node === 'number') {
       yield edit(base, path, () => 0)
       yield edit(base, path, () => node + 1)
+    } else if (typeof node === 'string' && node !== '') {
+      const shape = path.map((segment) => (/^\d+$/.test(segment) ? '*' : segment)).join('/')
+      if (!emptied.has(shape)) {
+        emptied.add(shape)
+        yield edit(base, path, () => '')
+      }
     } else if (Array.isArray(node)) {
       for (const [index, child] of node.entries()) {
         yield* walk(child, [...path, String(index)])
