@@ -49,6 +49,7 @@ import {
   earlierIdentities,
   lotRetired,
   onLeadIdentity,
+  pinnedIdentityCurrent,
   reliedObservationSet,
 } from '#/processing/stable-identity.ts'
 import { appendEvent } from '#/db/authority.ts'
@@ -723,16 +724,27 @@ async function shareBatchStream(client: PoolClient, batchId: string) {
 
 type LockedCapture = Awaited<ReturnType<typeof lockCaptureForInputSettlement>>
 
-/** The lot a proposal names, for a lot group's session. */
-function proposalLot(args: unknown) {
-  const subject = (args as { proposal?: { subject_id?: unknown } } | null)?.proposal?.subject_id
-  return typeof subject === 'string' ? subject : undefined
-}
-
-/** The lot an ask names, for a lot group's session. */
-function askedLot(args: unknown) {
-  const subject = (args as { subject_id?: unknown } | null)?.subject_id
-  return typeof subject === 'string' ? subject : undefined
+/** Resolve a grouped publication's subject, retaining schema diagnostics for malformed arguments. */
+function publicationLot(
+  principal: SessionPrincipal,
+  args: unknown,
+  tool: 'propose' | 'propose_images' | 'ask',
+) {
+  if (!principal.group) {
+    return undefined
+  }
+  const envelope = args as { subject_id?: unknown; proposal?: { subject_id?: unknown } } | null
+  const subject = tool === 'ask' ? envelope?.subject_id : envelope?.proposal?.subject_id
+  if (typeof subject !== 'string') {
+    throw new ToolRefusal('validation_failed', 'Choose the lot this call is about.', [
+      {
+        path: tool === 'ask' ? '/subject_id' : '/proposal/subject_id',
+        rule: subject === undefined ? 'required' : 'schema',
+        reason: 'Name one lot from this session’s brief.',
+      },
+    ])
+  }
+  return subject
 }
 
 /** Validate the media request once, after authenticating and before resolving its lot. */
@@ -2365,6 +2377,7 @@ async function beforeDeadline<T>(work: Promise<T>, deadline: number): Promise<T 
 
 /** A committed preview's render requests and the versions its figures show. */
 interface QueuedPreview {
+  lotId: string | null
   ids: string[]
   batchId: string
   versions: string[]
@@ -2376,7 +2389,7 @@ interface QueuedPreview {
  */
 async function previewOutput(
   context: SessionToolContext,
-  run: string,
+  token: string,
   preview: QueuedPreview,
   asked: SessionToolOutput,
 ): Promise<SessionToolOutput> {
@@ -2447,7 +2460,11 @@ async function previewOutput(
       'The preview pictures are too large to send together. Preview fewer figures or smaller regions.',
     )
   }
-  if (!reserveImageBudget(context, run, total)) {
+  const still = await finishImageTool(context, token, preview.versions, preview.lotId)
+  if (still.kind === 'refused') {
+    return still.output
+  }
+  if (!reserveImageBudget(context, capabilityDigest(token).toString('hex'), total)) {
     return notOk(
       'capacity_reached',
       'This run has used its image budget, so the preview was not sent. Ask without preview.',
@@ -2456,6 +2473,7 @@ async function previewOutput(
   return {
     result: {
       ...committed,
+      pending_inbox: still.pending,
       preview: images.map((image, index) => ({
         figure: index + 1,
         width: image.width,
@@ -2887,6 +2905,17 @@ export function sessionTools(context: SessionToolContext) {
     ) {
       refuse('stale', 'Your lot was retired in Review; there is nothing more to publish for it.')
     }
+    const input = principal.manifest
+    if (
+      input.schema_version === 'bench-intake-input/7' &&
+      (input.stage === 'research' || input.stage === 'images') &&
+      !(await pinnedIdentityCurrent(client, input.pinned_proposal_ids))
+    ) {
+      refuse(
+        'stale',
+        'The identity for this lot changed. Wait for its fresh identity before publishing.',
+      )
+    }
     await requireCurrentReliance(client, principal, proposal)
     await refuseHeldLot(client, principal, proposal)
     await requireOwnMarkings(client, principal.batchId, proposal)
@@ -3228,7 +3257,11 @@ export function sessionTools(context: SessionToolContext) {
       withSession(
         context,
         token,
-        { capture: true, leadWriter: true, lot: () => proposalLot(args) },
+        {
+          capture: true,
+          leadWriter: true,
+          lot: (principal) => publicationLot(principal, args, 'propose'),
+        },
         async (client, principal, capture, onWriter) => {
           const proposal = publishedProposal(principal, args, await currentMatch(client, principal))
           const { id, streamId } = await publish(client, principal, capture!, onWriter, proposal)
@@ -3242,7 +3275,7 @@ export function sessionTools(context: SessionToolContext) {
       const asked = await withSession(
         context,
         token,
-        { capture: true, lot: () => askedLot(args) },
+        { capture: true, lot: (principal) => publicationLot(principal, args, 'ask') },
         async (client, principal, capture) => {
           const { ask, basis } = askOf(principal, args)
           // Only the lead session may ask about the whole batch or another subject of it.
@@ -3295,6 +3328,7 @@ export function sessionTools(context: SessionToolContext) {
           if (ask.preview) {
             requirePreviewRelay(principal)
             previews = {
+              lotId: principal.subjectId,
               ids: await queuePreviews(client, principal, figures),
               batchId: principal.batchId,
               versions: figures.map((item) => item.recipe.source_version_id),
@@ -3378,7 +3412,7 @@ export function sessionTools(context: SessionToolContext) {
       if (!previews || !asked.result.ok) {
         return asked
       }
-      return previewOutput(context, capabilityDigest(token).toString('hex'), previews, asked)
+      return previewOutput(context, token, previews, asked)
     },
 
     fetch_evidence: async (token: string, args: unknown): Promise<SessionToolOutput> =>
@@ -3397,7 +3431,7 @@ export function sessionTools(context: SessionToolContext) {
       withSession(
         context,
         token,
-        { capture: true, lot: () => proposalLot(args) },
+        { capture: true, lot: (principal) => publicationLot(principal, args, 'propose_images') },
         async (client, principal, capture, onWriter) => {
           const proposal = imagesProposal(principal, args, await currentMatch(client, principal))
           const deliverable = await deliverableVersions(client, principal)

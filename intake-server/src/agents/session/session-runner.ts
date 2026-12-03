@@ -20,6 +20,7 @@ import {
   deliveryLineages,
   GroupDeliveries,
   groupPendingInbox,
+  groupNeedsWake,
   nextGroupDelivery,
   turnOwed,
 } from './lot-delivery.ts'
@@ -551,9 +552,9 @@ export async function queueSessionResume(client: PoolClient, given: string) {
   // A mode the session acknowledged and hasn't worked in is owed a turn too, even with nothing
   // left to deliver, as after a crash between the acknowledgement and the turn's settlement.
   const pending = group
-    ? await groupPendingInbox(client, group)
-    : await pendingSessionInbox(client, lineageId)
-  if (pending === 0 && !(await turnOwed(client, session.attemptId, group))) {
+    ? await groupNeedsWake(client, group)
+    : (await pendingSessionInbox(client, lineageId)) > 0
+  if (!pending && !(await turnOwed(client, session.attemptId, group))) {
     return undefined
   }
   if (
@@ -1010,12 +1011,15 @@ export async function runSessionTurn(
       // A lot group checks each of its lots: one that can't go on leaves the group, one Match
       // holds waits, and the session runs while any lot can.
       const groupLots = group ? await claimGroupLots(client, group, row.turnCount) : undefined
-      if (groupLots === 'cancelled') {
+      if (groupLots?.state === 'cancelled') {
         await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
         await publish(client, row.batchId)
         return 'cancelled' as const
       }
-      if (groupLots === 'waiting') {
+      if (groupLots?.state === 'waiting') {
+        if (groupLots.repaired) {
+          await publish(client, row.batchId)
+        }
         return 'waiting' as const
       }
       // A successor starts only while the identity it was pinned to is still current. Once it has
@@ -1069,6 +1073,9 @@ export async function runSessionTurn(
       ) {
         const pin = await claimPinnedIdentity(client, manifest.pinned_proposal_ids)
         if (!pin.current) {
+          if (pin.repaired) {
+            await publish(client, row.batchId)
+          }
           return 'waiting' as const
         }
       }
@@ -1111,6 +1118,9 @@ export async function runSessionTurn(
       }
       // Without a free slot the session stays queued; the caller waits and tries again.
       if (!(await claimSessionSlot(client, config, attemptId, deps.turnCapacity))) {
+        if (groupLots?.repaired) {
+          await publish(client, row.batchId)
+        }
         return undefined
       }
       const state = await setSessionState(client, attemptId, row.jobId, 'running', ['queued'], {

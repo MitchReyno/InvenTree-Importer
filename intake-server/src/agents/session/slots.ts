@@ -153,7 +153,7 @@ export async function claimSessionSlot(
           ne(processingJobs.stage, 'inventory'),
           // Nor behind a lot stage Match holds, or a lot group all of whose lots it holds: it
           // waits at its gate without a slot too.
-          attemptNotHeld(db),
+          attemptNotHeld(db, { slotOrder: true }),
         ),
       ),
   )

@@ -1,6 +1,7 @@
 import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { queryDatabase } from '#/db/database.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
+import { groupMemberPinsEligibleSql } from '../identity-basis.ts'
 import { processingMatches } from './schema.ts'
 
 /**
@@ -104,11 +105,17 @@ function currentMatchItem(): SQL {
  * group, any active lot that Match doesn't hold; otherwise its job's stage, as `matchHolds`.
  * The outer query joins `processing_job` for the attempt's own job.
  */
-export function attemptNotHeld(db: ReturnType<typeof queryDatabase>): SQL {
+export function attemptNotHeld(
+  db: ReturnType<typeof queryDatabase>,
+  { slotOrder = false }: { slotOrder?: boolean } = {},
+): SQL {
+  // The worker can still claim a broken pin to repair it. Only work that can take a slot
+  // has priority over a newer session when that newer session asks for a slot.
+  const pinsAllowClaim = sql.raw(groupMemberPinsEligibleSql(slotOrder))
   return sql`CASE WHEN EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})
     THEN EXISTS (SELECT 1 FROM public.processing_attempt_lot gm
                  JOIN ${processingJobs} ON ${processingJobs.id} = gm.job_id
                  WHERE gm.attempt_id = ${processingAttempts.id} AND gm.state = 'active'
-                   AND NOT ${matchHolds(db)})
+                   AND NOT ${matchHolds(db)} AND ${pinsAllowClaim})
     ELSE NOT ${matchHolds(db)} END`
 }

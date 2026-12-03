@@ -16,6 +16,7 @@ import {
 import { ToolRefusal } from '#/agents/tools/refusal.ts'
 import { continuationOwed, owedModes } from '#/processing/match/modes.ts'
 import type { LotGroup } from '#/processing/lot-groups.ts'
+import { brokenBases } from '#/processing/identity-basis.ts'
 import { memberRunnable, memberWork } from './group-turn.ts'
 
 /**
@@ -50,6 +51,29 @@ export async function groupPendingInbox(client: PoolClient, group: LotGroup, act
     pending += row.total
   }
   return pending
+}
+
+/**
+ * Pending work may need a claim just to repair an identity. Once the claim has recorded
+ * the stale basis, that lot's unread chat stays parked until it gets a fresh identity.
+ */
+export async function groupNeedsWake(client: PoolClient, group: LotGroup) {
+  if ((await groupPendingInbox(client, group)) > 0) {
+    return true
+  }
+  const pins = (await memberWork(client, group.attemptId)).flatMap(
+    (member) => member.manifest.pinned_proposal_ids,
+  )
+  const broken = pins.length ? await brokenBases(client, pins) : []
+  if (!broken.length) {
+    return false
+  }
+  const missing = await client.query(
+    `SELECT 1 FROM unnest($1::uuid[]) pin WHERE NOT EXISTS
+       (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=pin) LIMIT 1`,
+    [broken],
+  )
+  return Boolean(missing.rowCount)
 }
 
 // The token and live-turn ledger use this key for group controls. All other keys are lineage UUIDs.

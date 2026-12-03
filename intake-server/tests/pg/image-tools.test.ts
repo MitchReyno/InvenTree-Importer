@@ -5,6 +5,7 @@ import sharp from 'sharp'
 import type { MediaLitViewRecipeDto } from '@invimport/contracts'
 import { formedBatch, photoWithNote } from '../support/lot-pipeline.ts'
 import { running, withClients, type StageToolResult } from '../support/stage-sessions.ts'
+import { fakeRenderer, figureQuestion } from '../support/question-figures.ts'
 import { childImageOperations } from '../support/decoder-child.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
@@ -343,6 +344,111 @@ test('a peer may cite a released shared page after its owner leaves, within its 
   assert.equal(rejected.error, 'source_not_delivered', JSON.stringify(rejected))
   const published = await publish()
   assert.ok(published.ok, JSON.stringify(published))
+})
+
+test('a question preview rechecks its member when the rendered image is ready', async (t) => {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    images: true,
+    lotsPerSession: { images: 2, research: 2 },
+  })
+  const { fixture } = batch
+  const a = await stageJob(batch, '16 mhz crystal', 'images')
+  const b = await stageJob(batch, 'led 0603 red', 'images')
+  assert.equal(a.attemptId, b.attemptId)
+  const token = await running(fixture, a.attemptId)
+  const photoSource = await photo(batch)
+  const context = {
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    store: batch.store,
+    statusIntervalMs: 0,
+    imageBudget: new Map(),
+    deliveredMedia: new Map(),
+    figurePreviewWaitMs: 0,
+  }
+  const session = sessionTools(context)
+  const source = { evidence_id: photoSource.evidence_id, version_id: photoSource.id }
+  const view = await result(session.fetch_evidence(token, { ...source, lot_id: a.lot.id }))
+  assert.ok(view.view_seq && view.delivered)
+  await recordPhotoRelease(fixture.runner.pool, a.attemptId, view.view_seq)
+  const figures = [
+    {
+      source: { ...source, kind: 'evidence_page', page: 1 },
+      view: recipe(photoSource).view,
+      caption: 'The tray',
+      why: 'Check the count.',
+    },
+  ]
+  const ask = (id: string) => session.ask(token, figureQuestion(id, figures, true))
+  assert.equal((await result(ask(a.lot.id))).error, 'preview_not_ready')
+  assert.equal(
+    await renderFigureStep(fixture.db.pool, batch.store!, fixture.config, fakeRenderer()),
+    'rendered',
+  )
+  context.figurePreviewWaitMs = 3000
+  const read = batch.store!.read.bind(batch.store!)
+  const readDuringDeparture = t.mock.method(
+    batch.store!,
+    'read',
+    async (digest: string) => {
+      const bytes = await read(digest)
+      await transaction(fixture.writer.pool, (client) => supersedeJobAttempts(client, a.jobId))
+      return bytes
+    },
+    { times: 1 },
+  )
+  const withheld = await ask(a.lot.id)
+  assert.equal(readDuringDeparture.mock.callCount(), 1)
+  assert.equal((withheld.result as Result).error, 'capability_refused')
+  assert.equal(withheld.images?.length ?? 0, 0)
+  const peer = await ask(b.lot.id)
+  assert.ok(peer.result.ok, JSON.stringify(peer.result))
+  assert.equal(peer.images?.length, 1)
+})
+
+test('a running Images member needs its current identity even for a photo-only proposal', async (t) => {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    images: true,
+    lotsPerSession: { images: 2, research: 2 },
+  })
+  const a = await stageJob(batch, '16 mhz crystal', 'images')
+  const b = await stageJob(batch, 'led 0603 red', 'images')
+  assert.equal(a.attemptId, b.attemptId)
+  const token = await running(batch.fixture, a.attemptId)
+  const shared = await photo(batch)
+  const session = tools(batch, childImageOperations())
+  const view = await result(
+    session.fetch_evidence(token, {
+      lot_id: a.lot.id,
+      evidence_id: shared.evidence_id,
+      version_id: shared.id,
+    }),
+  )
+  assert.ok(view.view_seq && view.delivered)
+  await recordPhotoRelease(batch.fixture.runner.pool, a.attemptId, view.view_seq)
+  await batch.fixture.db.pool.query(
+    'UPDATE capture_evidence_observation SET visible_count=7, revision=revision+1 WHERE id=$1',
+    [a.lot.evidence_observation_ids![0]],
+  )
+  const publish = (lot: string) =>
+    result(
+      session.propose_images(token, {
+        proposal: {
+          schema_version: 'images/1',
+          subject_id: lot,
+          summary: 'The tray.',
+          sources: [view.source],
+          relies_on: { fields: ['identity'], sources: [view.source] },
+          images: [{ role: 'stock_image', recipe: recipe(shared) }],
+        },
+      }),
+    )
+  const stale = await publish(a.lot.id)
+  assert.equal(stale.error, 'stale', JSON.stringify(stale))
+  const peer = await publish(b.lot.id)
+  assert.ok(peer.ok, JSON.stringify(peer))
 })
 
 test('propose_images publishes images/1 and queues the app’s rendering of each crop', async (t) => {

@@ -2,7 +2,11 @@ import { finishedIn, leaveGroup } from '#/processing/lot-work.ts'
 import type { PoolClient } from 'pg'
 import type { ProcessingInputV7Dto } from '@invimport/contracts'
 import { matchGate } from '#/processing/match/gate.ts'
-import { claimPinnedIdentity, lotRetired } from '#/processing/stable-identity.ts'
+import {
+  claimPinnedIdentity,
+  lotRetired,
+  pinnedIdentityCurrent,
+} from '#/processing/stable-identity.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { attemptMembers, type LotGroup, type LotMember } from '#/processing/lot-groups.ts'
 
@@ -40,13 +44,13 @@ export async function memberWork(client: PoolClient, attemptId: string): Promise
 /**
  * Whether Match lets one lot of the group run now: its gate allows its sealed or acknowledged
  * mode (or a current `match` item is waiting to end its wait), and once the session has run, its
- * pinned identity is still current. A read, apart from the identity repair a claim may write.
+ * pinned identity is still current. This eligibility check only reads.
  */
 export async function memberRunnable(
   client: PoolClient,
   attemptId: string,
   member: MemberWork,
-  { started, repair = false }: { started: boolean; repair?: boolean },
+  { started }: { started: boolean },
 ) {
   const gate = await matchGate(
     client,
@@ -59,10 +63,7 @@ export async function memberRunnable(
   if (!gate.allowed) {
     return false
   }
-  if (started && repair) {
-    return (await claimPinnedIdentity(client, member.manifest.pinned_proposal_ids)).current
-  }
-  return true
+  return !started || pinnedIdentityCurrent(client, member.manifest.pinned_proposal_ids)
 }
 
 /**
@@ -71,38 +72,31 @@ export async function memberRunnable(
  * would be cancelled, and waits for the next identity to requeue it. The session runs while any lot
  * is runnable, waits while all its lots wait, and is cancelled once it holds none.
  */
-export async function claimGroupLots(
-  client: PoolClient,
-  group: LotGroup,
-  turnCount: bigint,
-): Promise<'cancelled' | 'waiting' | 'run'> {
+export async function claimGroupLots(client: PoolClient, group: LotGroup, turnCount: bigint) {
+  let repaired = false
   let runnable = 0
   for (const member of await memberWork(client, group.attemptId)) {
     if (await lotRetired(client, member.lotId)) {
       await leaveGroup(client, group, member.jobId, 'cancelled')
       continue
     }
-    if (
-      turnCount === 0n &&
-      !(await claimPinnedIdentity(client, member.manifest.pinned_proposal_ids)).current
-    ) {
-      await leaveGroup(client, group, member.jobId, 'released')
+    const pin = await claimPinnedIdentity(client, member.manifest.pinned_proposal_ids)
+    repaired ||= pin.repaired
+    if (!pin.current) {
+      if (turnCount === 0n) {
+        await leaveGroup(client, group, member.jobId, 'released')
+      }
       continue
     }
-    if (
-      await memberRunnable(client, group.attemptId, member, {
-        started: turnCount > 0n,
-        repair: true,
-      })
-    ) {
+    if (await memberRunnable(client, group.attemptId, member, { started: false })) {
       runnable += 1
     }
   }
   const remaining = await attemptMembers(client, group.attemptId)
   if (!remaining.length) {
-    return 'cancelled'
+    return { state: 'cancelled', repaired } as const
   }
-  return runnable > 0 ? 'run' : 'waiting'
+  return { state: runnable > 0 ? 'run' : 'waiting', repaired } as const
 }
 
 /** Whether any active lot of the group has an open question. */

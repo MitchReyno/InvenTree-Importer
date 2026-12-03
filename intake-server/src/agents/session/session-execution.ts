@@ -13,7 +13,7 @@ import { fail } from '#/processing/model.ts'
 import { processingAttempts, processingJobs } from '#/processing/schema.ts'
 import { attemptNotHeld } from '#/processing/match/held.ts'
 import { lotGroupOf } from '#/processing/lot-groups.ts'
-import { groupPendingInbox } from './lot-delivery.ts'
+import { groupNeedsWake } from './lot-delivery.ts'
 import { sessionCommandQueue, sessionHandlerVersion } from '#/processing/session-policy.ts'
 import {
   agentBatchPauses,
@@ -275,7 +275,7 @@ async function pendingGroups(pool: Pool, config: ProcessingConfig) {
   for (const row of idle.rows) {
     const pending = await transaction(pool, async (client) => {
       const group = await lotGroupOf(client, row.attempt_id)
-      return group && (await groupPendingInbox(client, group)) > 0 ? group.lineageId : undefined
+      return group && (await groupNeedsWake(client, group)) ? group.lineageId : undefined
     })
     if (pending) {
       lineages.push(pending)

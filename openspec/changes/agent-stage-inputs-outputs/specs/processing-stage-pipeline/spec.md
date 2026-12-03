@@ -56,6 +56,11 @@ For `/7` work, outputs that establish the identity and outputs that depend on it
 
 Every `/7` `examine-identity/1` SHALL keep, when published, its lot as it was: each active member's revision and same-item mark. When a successor pinned to it is claimed, and when Review reads it, the app SHALL check it against Capture: every observation it cites is active and at the revision cited, every observation set it cites is at the version cited, and its lot's members, their revisions and their same-item marks match what it kept. An identity that fails is stale: Review shows it as stale, and a claimed successor does not start from it but waits for a fresh identity, as for any stale pin, while the session that published it is told to publish the lot's identity again. The check is a backstop; each change still makes stale, when it is made, what relied on it.
 
+#### Scenario: Identity changes during a running lot’s turn
+
+- **WHEN** a count correction invalidates the Examine identity sealed for a running Research or Images lot, and the lot publishes using only an unchanged photo
+- **THEN** the app SHALL refuse publication as stale until a fresh identity is available, and a peer whose own identity is current MAY still publish.
+
 #### Scenario: Edit no stale write covers, caught at claim
 
 - **GIVEN** a stable `/7` identity for a lot with Research queued and not started

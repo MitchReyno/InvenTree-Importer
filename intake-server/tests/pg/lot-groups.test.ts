@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { SessionRevisionV2Dto } from '@invimport/contracts'
 import { formedBatch, type Fixture } from '../support/lot-pipeline.ts'
+import { claimSessionSlot } from '#/agents/session/slots.ts'
 import { call, running, withClients, type StageToolResult } from '../support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
@@ -166,6 +167,18 @@ test('a group session reads, proposes and asks for each of its lots, and no othe
   }
   const outside = await result(session.read_lot(token, { lot_id: alone.lot_id }))
   assert.equal(outside.error, 'tool_not_allowed')
+  for (const [method, args, path] of [
+    ['ask', { subject_id: 42 }, '/subject_id'],
+    ['propose', { proposal: { subject_id: 42 } }, '/proposal/subject_id'],
+    ['propose_images', { proposal: { subject_id: 42 } }, '/proposal/subject_id'],
+  ] as const) {
+    const invalid = await result(session[method](token, args))
+    assert.equal(invalid.error, 'validation_failed')
+    assert.ok(
+      invalid.issues?.some((issue) => issue.path === path),
+      JSON.stringify(invalid),
+    )
+  }
   // A proposal for a lot outside the group is refused, naming the lot rule.
   const foreign = await result(
     session.propose(token, {
@@ -180,6 +193,34 @@ test('a group session reads, proposes and asks for each of its lots, and no othe
   )
   assert.equal(foreign.ok, false)
   assert.equal(foreign.error, 'validation_failed')
+})
+
+test('at concurrency one a queued group with only a stale pin leaves the slot to its peer', async (t) => {
+  const batch = await groupBatch(t, { research: 1, images: 1 })
+  const { fixture, batchId } = batch
+  const jobs = await stageJobs(fixture, batchId, 'research')
+  const stale = jobs[0]
+  const next = jobs[1]
+  // Put the two groups ahead of all other queued work for this fixture.
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET queued_since='2000-01-01Z',turn_count=1 WHERE attempt_id=$1",
+    [stale.attempt_id],
+  )
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET queued_since='2000-01-02Z' WHERE attempt_id=$1",
+    [next.attempt_id],
+  )
+  const claim = () =>
+    transaction(fixture.runner.pool, (client) =>
+      claimSessionSlot(client, fixture.config, next.attempt_id!, () => 1),
+    )
+  assert.equal(await claim(), false)
+  await fixture.db.pool.query(
+    `UPDATE capture_evidence_observation SET revision=revision+1, visible_count=7 WHERE id IN
+       (SELECT evidence_observation_id FROM capture_lot_evidence_observation WHERE lot_id=$1)`,
+    [stale.lot_id],
+  )
+  assert.equal(await claim(), true)
 })
 
 test('a fresh group opening gives each member a brief within the shared byte budget', async (t) => {

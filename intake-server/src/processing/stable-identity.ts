@@ -6,7 +6,6 @@ import type {
   RevisionChangeDto,
 } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { appendEvent } from '#/db/authority.ts'
 import { captureLots } from '#/capture/schema.ts'
 import { agentSessions, agentSlots } from '#/agents/schema.ts'
 import { cascadeAll, notifyRevision, staleChanges, type RevisionContext } from './currentness.ts'
@@ -536,11 +535,9 @@ export async function claimPinnedIdentity(
     id: string
     lineage: string
     revision: string
-    batch_id: string
-    stream_id: string
     retired: boolean
   }>(
-    `SELECT p.id, a.job_id AS lineage, b.revision::text AS revision, b.id AS batch_id, b.stream_id,
+    `SELECT p.id, a.job_id AS lineage, b.revision::text AS revision,
        EXISTS (SELECT 1 FROM public.processing_identity_basis ib
                JOIN public.capture_lot_retirement r ON r.lot_id=ib.lot_id
                WHERE ib.proposal_id=p.id) AS retired
@@ -568,11 +565,6 @@ export async function claimPinnedIdentity(
       },
       context,
     )
-  }
-  // The repair changes what Processing and Review show, including on a parked group.
-  const batches = new Map(owners.rows.map((owner) => [owner.batch_id, owner.stream_id]))
-  for (const [batchId, streamId] of batches) {
-    await appendEvent(client, streamId, 'session_changed', { batch_id: batchId })
   }
   return { current: false, repaired: true }
 }

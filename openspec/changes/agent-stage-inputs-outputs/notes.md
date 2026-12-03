@@ -500,3 +500,5 @@ Mitch chose explicit lot IDs for ambiguous grouped media calls. A unique scope c
 Mitch confirmed that a peer on the same attempt may cite an already released shared photo without fetching it again, provided the photo is in the citing lot's scope. A fetch in progress remains bound to the member that requested it.
 
 Start fresh and automatic retry carry the lot’s effective Match scope on its queue generation. A delayed group claim under the same Match decision, identity and binding preserves a narrowed Research mode. The regression covers a gaps-only replacement followed by a failed group and an automatic retry.
+
+Mitch confirmed that a running Research or Images lot must have a current sealed identity when it publishes, even when its only cited photo is unchanged. Peers in the same group use their own sealed identities.
