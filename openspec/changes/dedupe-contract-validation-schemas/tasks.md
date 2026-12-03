@@ -62,7 +62,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - [x] 2.4 Re-measure the same compile times and record before and after for the PR.
 - [x] 2.5 Extend the differential test to production: `validate` agrees with the inlined validator for every contract, and `validationIssues` returns the same ordered issues for nine selected contracts.
 - [x] 2.6 Cover the production review findings: a failed rewrite falls back to the original schemas (`tests/validation-rewrite-failure.test.ts`), a left-out contract validates apart (`tests/validation-left-out.test.ts`), a later contract can retry a registration failure that occurs before ajv stores the schema (`tests/validation-retry.test.ts`), and negative controls for taking issues from shared validators and for marking a failed registration as registered each fail.
-- [x] 2.7 Run the contracts tests with `--max-opt=1` in `contracts/package.json`, after the CI runner was lost during the differential test, and rerun the contracts suite.
+- [x] 2.7 Add `--max-opt=1` to the contracts test command in `contracts/package.json` after the CI runner shut down while `tests/validation-schemas.test.ts` was running, then rerun the contracts suite.
 
 ## 3. Confirm the flaky PG tests and document
 
