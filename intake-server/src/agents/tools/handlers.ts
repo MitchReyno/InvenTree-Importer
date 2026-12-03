@@ -26,6 +26,7 @@ import {
   type SessionReadInboxArgsDto,
   type SessionReadGuideArgsDto,
   type SessionReadVocabularyArgsDto,
+  type SessionFetchEvidenceArgsDto,
   type SessionInspectRegionArgsDto,
   type SessionMatchLogoArgsDto,
   type SessionPreviewImagesArgsDto,
@@ -325,24 +326,12 @@ async function fetchEvidenceImage(
         }
       }
     | undefined
-  const authorized = await withSession(
+  const authorized = await withMediaSession<SessionFetchEvidenceArgsDto>(
     context,
     token,
-    { capture: false, lot: (principal, client) => lotForEvidence(client, principal, args) },
-    async (client, principal) => {
-      const request = validated<{
-        evidence_id: string
-        version_id?: string
-        page?: number
-        region?: {
-          x: number
-          y: number
-          width: number
-          height: number
-          source_width: number
-          source_height: number
-        }
-      }>('SessionFetchEvidenceArgs', args)
+    'SessionFetchEvidenceArgs',
+    args,
+    async (client, principal, request) => {
       const delivered = await deliverableVersions(client, principal)
       const version = delivered.find(
         (item) =>
@@ -746,12 +735,43 @@ function askedLot(args: unknown) {
   return typeof subject === 'string' ? subject : undefined
 }
 
+/** Validate the media request once, after authenticating and before resolving its lot. */
+function withMediaSession<T extends { lot_id?: string }>(
+  context: SessionToolContext,
+  token: string,
+  schema: Parameters<typeof validate>[0],
+  args: unknown,
+  work: (
+    client: PoolClient,
+    principal: SessionPrincipal,
+    request: T,
+  ) => Promise<SessionToolOutput['result']>,
+) {
+  let request: T
+  return withSession(
+    context,
+    token,
+    {
+      capture: false,
+      lot: (principal, client) => {
+        request = validated<T>(schema, args)
+        return lotForEvidence(client, principal, request)
+      },
+    },
+    (client, principal) => work(client, principal, request),
+  )
+}
+
 /**
  * The group lot whose sealed media holds every evidence version an evidence or image tool's
  * arguments name. Shared media requires an explicit lot. A call naming versions of no one lot
  * is refused, since a lot's tools read only its own scope.
  */
-async function lotForEvidence(client: PoolClient, principal: SessionPrincipal, args: unknown) {
+async function lotForEvidence(
+  client: PoolClient,
+  principal: SessionPrincipal,
+  args: { lot_id?: string },
+) {
   const evidence = new Set<string>()
   const versions = new Set<string>()
 
@@ -776,12 +796,15 @@ async function lotForEvidence(client: PoolClient, principal: SessionPrincipal, a
     }
   }
 
-  const requested = (args as { lot_id?: string } | null)?.lot_id
+  const requested = args.lot_id
   if (!principal.group) {
     if (requested !== undefined && requested !== principal.subjectId) {
       refuse('validation_failed', 'That lot is outside this session’s scope.')
     }
     return undefined
+  }
+  if (requested !== undefined && !principal.lots?.some((lot) => lot.lotId === requested)) {
+    refuse('validation_failed', 'That lot is no longer served by this session.')
   }
   visit(args)
   let selected: string | undefined
@@ -800,7 +823,9 @@ async function lotForEvidence(client: PoolClient, principal: SessionPrincipal, a
       selected = lot.lotId
     }
   }
-  return selected
+  return (
+    selected ?? refuse('source_not_delivered', 'No selected lot holds all the requested media.')
+  )
 }
 
 /**
@@ -2534,10 +2559,13 @@ async function finishImageTool(
  * page previews are read and the decoder runs outside it, and the image comes back within the
  * run's image budget. Nothing is recorded: these images grant no citation.
  */
-async function runImageTool(
+async function runImageTool<T extends { lot_id?: string }>(
   context: SessionToolContext,
   token: string,
+  schema: Parameters<typeof validate>[0],
   plan: (
+    request: T,
+  ) => (
     client: PoolClient,
     principal: SessionPrincipal,
     deliverable: DeliverableVersion[],
@@ -2550,17 +2578,18 @@ async function runImageTool(
   const store = context.store
   let lotId: string | null = null
   let checked: ImageToolPlan | undefined
-  const authorized = await withSession(
+  const authorized = await withMediaSession<T>(
     context,
     token,
-    { capture: false, lot: (principal, client) => lotForEvidence(client, principal, args) },
-    async (client, principal) => {
+    schema,
+    args,
+    async (client, principal, request) => {
       if (!operations || !store) {
         refuse('tool_unavailable', 'The image tools are not available on this worker.')
       }
       const deliverable = await deliverableVersions(client, principal)
       lotId = principal.subjectId
-      checked = await plan(client, principal, deliverable, operations!)
+      checked = await plan(request)(client, principal, deliverable, operations!)
       return ok(client, principal)
     },
   )
@@ -2668,7 +2697,7 @@ async function renderAndDeliver(
   }
 }
 
-function inspectRegionPlan(args: unknown) {
+function inspectRegionPlan(input: SessionInspectRegionArgsDto) {
   return async (
     client: PoolClient,
     principal: SessionPrincipal,
@@ -2676,7 +2705,6 @@ function inspectRegionPlan(args: unknown) {
     operations: SessionImageOperations,
   ): Promise<ImageToolPlan> => {
     requireImageToolStage(principal, 'inspect_region')
-    const input = validated<SessionInspectRegionArgsDto>('SessionInspectRegionArgs', args)
     const page = await namedToolPage(client, principal.batchId, deliverable, input)
     if (input.region) {
       requireRegionInPage(input.region, page, '/region')
@@ -2717,7 +2745,7 @@ function inspectRegionPlan(args: unknown) {
   }
 }
 
-function matchLogoPlan(args: unknown) {
+function matchLogoPlan(input: SessionMatchLogoArgsDto) {
   return async (
     client: PoolClient,
     principal: SessionPrincipal,
@@ -2725,7 +2753,6 @@ function matchLogoPlan(args: unknown) {
     operations: SessionImageOperations,
   ): Promise<ImageToolPlan> => {
     requireImageToolStage(principal, 'match_logo')
-    const input = validated<SessionMatchLogoArgsDto>('SessionMatchLogoArgs', args)
     const page = await namedToolPage(client, principal.batchId, deliverable, input)
     requireRegionInPage(input.view.region, page, '/view/region')
     return {
@@ -2753,7 +2780,7 @@ function matchLogoPlan(args: unknown) {
   }
 }
 
-function previewImagesPlan(args: unknown) {
+function previewImagesPlan(input: SessionPreviewImagesArgsDto) {
   return async (
     client: PoolClient,
     principal: SessionPrincipal,
@@ -2761,7 +2788,6 @@ function previewImagesPlan(args: unknown) {
     operations: SessionImageOperations,
   ): Promise<ImageToolPlan> => {
     requireImageToolStage(principal, 'preview_images')
-    const input = validated<SessionPreviewImagesArgsDto>('SessionPreviewImagesArgs', args)
     for (const [index, crop] of input.crops.entries()) {
       requireDecoderLabel(crop.label, `/crops/${index}/label`)
     }
@@ -3359,13 +3385,13 @@ export function sessionTools(context: SessionToolContext) {
       fetchEvidenceImage(context, token, capabilityDigest(token).toString('hex'), args),
 
     inspect_region: (token: string, args: unknown) =>
-      runImageTool(context, token, inspectRegionPlan(args), args),
+      runImageTool(context, token, 'SessionInspectRegionArgs', inspectRegionPlan, args),
 
     match_logo: (token: string, args: unknown) =>
-      runImageTool(context, token, matchLogoPlan(args), args),
+      runImageTool(context, token, 'SessionMatchLogoArgs', matchLogoPlan, args),
 
     preview_images: (token: string, args: unknown) =>
-      runImageTool(context, token, previewImagesPlan(args), args),
+      runImageTool(context, token, 'SessionPreviewImagesArgs', previewImagesPlan, args),
 
     propose_images: (token: string, args: unknown) =>
       withSession(

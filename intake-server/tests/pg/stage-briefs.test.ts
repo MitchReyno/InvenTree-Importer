@@ -1764,16 +1764,8 @@ test('ungrouping withdraws a group’s unread instruction from /7 sessions and r
     },
   )) as { attempt_ids: string[]; job_ids: string[] }
   receipt.attempt_ids = await receiptAttempts(fixture, receipt)
-  const copies = await fixture.db.pool.query<{ text: string }>(
-    `SELECT payload->>'text' AS text FROM agent_session_inbox
-     WHERE session_lineage_id=$1 AND kind='instruction' AND idempotency_key LIKE 'instruction:%:%'`,
-    // The requeued lot's copies, keyed by its queueing; its new attempt is claimed later.
-    [row.job_id],
-  )
-  assert.deepEqual(
-    copies.rows.map((item) => item.text),
-    ['Count every reel'],
-  )
+  // The new group inherits exactly one unread copy on the lot's lineage.
+  assert.deepEqual(await pendingInstructions(fixture, row.job_id), ['Count every reel'])
   const replaced = stageInput((await sealedInput(fixture, receipt.attempt_ids[0])).manifest)
   assert.deepEqual(
     ofKind(inlineEntries(replaced), 'instruction').map((entry) => entry.text),
@@ -1835,14 +1827,10 @@ test('a replacement isn’t given a retired group’s instruction its predecesso
     expected_revision: job.rows[0].revision,
     attempt_id: row.attempt_id,
   })
-  // The new conversation gets only the batch's instruction (the old copy and the relayed one).
-  assert.deepEqual(await pendingInstructions(fixture, row.job_id), [
-    'Count every reel',
-    'Count every reel',
-  ])
-  // The earlier attempt was given the group's instruction, so the history keeps it.
+  // The new group inherits the pending batch instruction once. The history also retains
+  // the retired group instruction already given to the previous session.
+  assert.deepEqual(await pendingInstructions(fixture, row.job_id), ['Count every reel'])
   assert.deepEqual(await historyInstructions(fixture, batchId, row.job_id), [
-    'Count every reel',
     'Count every reel',
     'Keep the shelf together',
   ])
@@ -2179,10 +2167,7 @@ test('a lineage’s first /7 attempt doesn’t inherit a /6 attempt’s pending 
     (await sealedInput(fixture, second.rows[0].attempt_id)).manifest.schema_version,
     'bench-intake-input/7',
   )
-  assert.deepEqual(await pendingInstructions(fixture, jobId), [
-    'Count every reel',
-    'Count every reel',
-  ])
+  assert.deepEqual(await pendingInstructions(fixture, jobId), ['Count every reel'])
 })
 
 test('evidence removed after sealing reaches neither the opening, a sealed page nor a kept view', async (t) => {

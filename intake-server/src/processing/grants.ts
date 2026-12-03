@@ -98,7 +98,7 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
   if (purpose === 'api') {
     await grantMedia(pool, role, 'processing')
     await pool.query(`GRANT INSERT ON processing_input,processing_input_page,processing_job,processing_attempt,processing_dependency,processing_answer TO ${role};
-      GRANT UPDATE(current_attempt_id,unclaimed_since,queue_generation) ON processing_job TO ${role};
+      GRANT UPDATE(current_attempt_id,unclaimed_since,queue_generation,retry_match) ON processing_job TO ${role};
       GRANT INSERT ON processing_lot_restart TO ${role};`)
   } else {
     await grantCaptureInputLocks(pool, role)
@@ -141,7 +141,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
     GRANT INSERT ON agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};
     GRANT UPDATE(created_at) ON agent_session_lineage TO ${role};
     GRANT UPDATE(state,ended_at) ON processing_attempt_lot TO ${role};
-    GRANT UPDATE(unclaimed_since,queue_generation) ON processing_job TO ${role};
+    GRANT UPDATE(unclaimed_since,queue_generation,retry_match) ON processing_job TO ${role};
     -- A stable Examine identity requests its Match search; the API runs it.
     GRANT INSERT, UPDATE(search_generation,identity_bytes,binding,updated_at,identity_revision) ON processing_match TO ${role};
     GRANT INSERT ON processing_match_search TO ${role};

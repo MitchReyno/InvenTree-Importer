@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import sharp from 'sharp'
 import type { MediaLitViewRecipeDto } from '@invimport/contracts'
-import { formedBatch } from '../support/lot-pipeline.ts'
+import { formedBatch, photoWithNote } from '../support/lot-pipeline.ts'
 import { running, withClients, type StageToolResult } from '../support/stage-sessions.ts'
 import { childImageOperations } from '../support/decoder-child.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
@@ -13,6 +13,9 @@ import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { readImagesReview } from '#/processing/images-review.ts'
 import { renderFigureStep } from '#/media/figure-renders.ts'
 import type { SessionImageOperations } from '#/agents/tools/image-tools.ts'
+import { appendSessionInbox } from '#/agents/tools/inbox.ts'
+import { supersedeJobAttempts } from '#/processing/supersede.ts'
+import { transaction } from '#/db/database.ts'
 import { editMedia } from '#/media/edit.ts'
 import { grantMedia } from '#/media/grants.ts'
 
@@ -268,6 +271,78 @@ test('image tools refuse what the session was not given, or a recipe that does n
     tools(batch).inspect_region(imager, { evidence_id: source.evidence_id }),
   )
   assert.equal(without.error, 'tool_unavailable')
+})
+
+test('a peer may cite a released shared page after its owner leaves, within its own scope', async (t) => {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    images: true,
+    lotsPerSession: { images: 2, research: 2 },
+  })
+  const { fixture, batchId } = batch
+  const a = await stageJob(batch, '16 mhz crystal', 'images')
+  const b = await stageJob(batch, 'led 0603 red', 'images')
+  assert.equal(a.attemptId, b.attemptId)
+  const token = await running(fixture, a.attemptId)
+  const shared = await photo(batch)
+  const session = tools(batch, childImageOperations())
+  // Each lot alone was given one more version through its own evidence inbox.
+  const privatePhoto = async (jobId: string, label: string) => {
+    const added = await photoWithNote(fixture, batchId, label, label, batch.store)
+    await transaction(fixture.writer.pool, (client) =>
+      appendSessionInbox(client, {
+        binding: fixture.config,
+        lineageId: jobId,
+        actorId: null,
+        idempotencyKey: randomUUID(),
+        kind: 'evidence',
+        payload: { evidence_id: added.evidence, version_id: added.version },
+      }),
+    )
+    return { evidence_id: added.evidence, version_id: added.version }
+  }
+  const onlyA = await privatePhoto(a.jobId, 'Bag A')
+  const onlyB = await privatePhoto(b.jobId, 'Bag B')
+  const source = { evidence_id: shared.evidence_id, version_id: shared.id }
+  const invalid = await result(session.fetch_evidence(token, { ...source, page: 0 }))
+  assert.equal(invalid.issues?.[0]?.path, '/page')
+  assert.equal(
+    (await result(session.fetch_evidence(token, { ...onlyA, lot_id: b.lot.id }))).error,
+    'source_not_delivered',
+  )
+  const split = await result(
+    session.preview_images(token, {
+      crops: [onlyA, onlyB].map((row, i) => ({
+        label: String(i),
+        recipe: { ...recipe(shared), source_version_id: row.version_id },
+      })),
+    }),
+  )
+  assert.equal(split.error, 'source_not_delivered')
+  const privateView = await result(session.fetch_evidence(token, onlyA))
+  const sharedView = await result(session.fetch_evidence(token, { ...source, lot_id: a.lot.id }))
+  for (const view of [privateView, sharedView]) {
+    assert.ok(view.view_seq && view.delivered)
+    await recordPhotoRelease(fixture.runner.pool, a.attemptId, view.view_seq)
+  }
+  await transaction(fixture.writer.pool, (client) => supersedeJobAttempts(client, a.jobId))
+  const publish = (...cited: (typeof sharedView.source)[]) =>
+    result(
+      session.propose_images(token, {
+        proposal: {
+          schema_version: 'images/1',
+          subject_id: b.lot.id,
+          summary: 'The tray.',
+          sources: [sharedView.source, ...cited],
+          relies_on: { fields: ['identity'], sources: [sharedView.source, ...cited] },
+          images: [{ role: 'stock_image', recipe: recipe(shared) }],
+        },
+      }),
+    )
+  const rejected = await publish(privateView.source)
+  assert.equal(rejected.error, 'source_not_delivered', JSON.stringify(rejected))
+  const published = await publish()
+  assert.ok(published.ok, JSON.stringify(published))
 })
 
 test('propose_images publishes images/1 and queues the app’s rendering of each crop', async (t) => {

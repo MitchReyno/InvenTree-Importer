@@ -1069,10 +1069,6 @@ export async function runSessionTurn(
       ) {
         const pin = await claimPinnedIdentity(client, manifest.pinned_proposal_ids)
         if (!pin.current) {
-          // The repair staled the identity and told the lead; views hear of it once.
-          if (pin.repaired) {
-            await publish(client, row.batchId)
-          }
           return 'waiting' as const
         }
       }

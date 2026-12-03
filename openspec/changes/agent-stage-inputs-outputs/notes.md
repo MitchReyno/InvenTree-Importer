@@ -496,3 +496,7 @@ PR-I1 round 10 follow-up: an allocation refusal for a new stage preserves the de
 PR-I1 round 11 follow-up: replacing a claimed lot's input before its first turn uses its existing job slot even when the batch cannot add a sibling stage. If the synthetic driver receives a validation or capability refusal while publishing for a member, it rereads the lot's scope. A confirmed departure lets the peer continue. A genuine invalid publication or revoked session still fails the turn.
 
 Mitch chose explicit lot IDs for ambiguous grouped media calls. A unique scope can still be inferred. Evidence fetches and image tools bind the operation to its chosen member and recheck that scope before delivering its result. The synthetic driver identifies the lot on each grouped media call.
+
+Mitch confirmed that a peer on the same attempt may cite an already released shared photo without fetching it again, provided the photo is in the citing lot's scope. A fetch in progress remains bound to the member that requested it.
+
+Start fresh and automatic retry carry the lot’s effective Match scope on its queue generation. A delayed group claim under the same Match decision, identity and binding preserves a narrowed Research mode. The regression covers a gaps-only replacement followed by a failed group and an automatic retry.

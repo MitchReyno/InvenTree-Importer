@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import type { CaptureSnapshotDto, SealedMatchDto } from '@invimport/contracts'
-import { MEDIA_INPUT_MAX_VERSIONS } from '@invimport/contracts'
+import { MEDIA_INPUT_MAX_VERSIONS, validate } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
 import { appendEvent } from '#/db/authority.ts'
@@ -18,7 +18,7 @@ import { ProcessingError, processingSubjectScope } from './model.ts'
 import { sealedMatchFor } from './match-outcome.ts'
 import { matchGate } from './match/gate.ts'
 import { pinsOf } from './match/queue.ts'
-import { decodeIdentity, lockMatch } from './match/state.ts'
+import { decodeIdentity, lockMatch, sameBinding } from './match/state.ts'
 import { pinnedIdentityCurrent } from './stable-identity.ts'
 import { configuredInputVersion } from './stage-policy.ts'
 import { isSessionProfile, type SessionProfileId } from './session-policy.ts'
@@ -33,6 +33,13 @@ import { endUnclaimedLot, settleFailedGroup } from './lot-work.ts'
 /** How many (batch, stage) pairs one pass claims for, and groups per pair. */
 const PAIRS_PER_PASS = 500
 const GROUPS_PER_PAIR = 10
+
+interface QueuedLot {
+  id: string
+  subject_id: string
+  generation: string
+  retry_match: SealedMatchDto | null
+}
 
 interface Candidate {
   jobId: string
@@ -124,8 +131,8 @@ async function claimGroup(
   if (capture.snapshot.archived) {
     return false
   }
-  const jobs = await client.query<{ id: string; subject_id: string; generation: string }>(
-    `SELECT id, subject_id, queue_generation::text AS generation FROM public.processing_job
+  const jobs = await client.query<QueuedLot>(
+    `SELECT id, subject_id, queue_generation::text AS generation, retry_match FROM public.processing_job
      WHERE batch_id=$1 AND stage=$2 AND state='unclaimed'
      ORDER BY unclaimed_since, id`,
     [batchId, stage],
@@ -250,7 +257,7 @@ async function claimable(
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
   stage: LotGroupStage,
-  job: { id: string; subject_id: string; generation: string },
+  job: QueuedLot,
 ): Promise<Candidate | undefined> {
   const row = await lockMatch(client, job.subject_id)
   if (!row) {
@@ -272,6 +279,22 @@ async function claimable(
   const match: SealedMatchDto = {
     ...sealedMatchFor(gate.outcome.outcome, stage, gate.binding),
     identity_revision: row.identityRevision.toString(),
+  }
+  // A retry under the same authorization keeps its effective mode. A later Match decision
+  // can authorize different work, even when settlement raced the failed group's cleanup.
+  const retained = job.retry_match
+  if (retained) {
+    validate('SealedMatch', retained)
+    if (
+      retained.outcome?.revision === match.outcome?.revision &&
+      retained.identity_revision === match.identity_revision &&
+      sameBinding(retained.binding, match.binding)
+    ) {
+      if (retained.mode.stage !== stage) {
+        throw new Error('retry_stage_mismatch')
+      }
+      match.mode = retained.mode
+    }
   }
   let media: LockedMediaInputs
   try {

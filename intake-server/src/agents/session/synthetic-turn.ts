@@ -423,7 +423,11 @@ async function syntheticGroupTurn(
     briefs.push((await syntheticBriefRead(lot.manifest, call)) ?? 'Could not read the brief')
   }
   await call('status', {
-    text: turn.resume ? 'Reading new inbox items' : `${briefs.length} lots: ${briefs[0]}`,
+    text: turn.resume
+      ? 'Reading new inbox items'
+      : briefs.length === 1
+        ? briefs[0]
+        : `${briefs.length} lots: ${briefs[0]}`,
   })
   // Every page the group has pending, each read acknowledging the one before, all handled below.
   const items: NonNullable<SyntheticResult['items']> = []

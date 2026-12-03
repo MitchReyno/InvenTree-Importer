@@ -227,6 +227,13 @@ Grouped media tools SHALL infer the lot when exactly one active member holds all
 - **THEN** the tool asks for the lot ID before rendering
 - **AND** a subsequent preview naming B can complete if A leaves while it renders.
 
+#### Scenario: A peer cites a shared page after delivery
+
+- **GIVEN** the session received a page for lot A and recorded its release
+- **WHEN** lot B cites the page on the same attempt after A leaves
+- **THEN** the citation is accepted if the page is in B's own evidence scope, with no second fetch required
+- **AND** a citation outside B's scope is refused.
+
 ### Requirement: Lots leave a group individually
 
 A lot whose identity is changed after the claim by anyone but the group's own session SHALL be released and requeued, with the session told. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.

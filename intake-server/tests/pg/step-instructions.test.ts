@@ -361,8 +361,10 @@ test('a /7 lead and its lots seal their step’s text in the input and the brief
   // Saved while the Research attempt waits: it keeps A, and its brief's current view says A.
   const research = successors.find((item) => item.stage === 'research')!
   await saveInstructions(fixture, { research: RESEARCH_B }, 8)
-  const kept = await inputOf(fixture, research.attempt_id)
-  assert.equal(kept.digest, research.input_digest.toString('hex'))
+  const keptRow = (await batch.successors(lot.id)).find((item) => item.stage === 'research')!
+  assert.equal(keptRow.attempt_id, research.attempt_id)
+  assert.deepEqual(keptRow.input_digest, research.input_digest)
+  const kept = { manifest: decodeSessionInput(keptRow.input_bytes, keptRow.input_digest) }
   assert.equal(kept.manifest.stage_instructions, RESEARCH_A)
   const current = await transaction(fixture.db.pool, async (client) => {
     const snapshot = (await captureInTransaction(client, fixture.config, batch.batchId)).snapshot

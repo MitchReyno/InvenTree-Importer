@@ -2,7 +2,7 @@ import { queueLotWork } from './lot-work.ts'
 import { groupHolding } from './lot-groups.ts'
 import type { MatchStage } from './match-outcome.ts'
 import type { Pool, PoolClient } from 'pg'
-import { validate, type SessionReplacementDto } from '@invimport/contracts'
+import { validate, type SealedMatchDto, type SessionReplacementDto } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import { appendEvent, idempotent } from '#/db/authority.ts'
 import { lockCaptureForInputs } from '#/capture/repository.ts'
@@ -36,9 +36,10 @@ async function restartLot(
   batchId: string,
   streamId: string,
   job: { id: string; subject_id: string; stage: MatchStage },
+  match?: SealedMatchDto,
 ) {
   await client.query('INSERT INTO processing_lot_restart(job_id) VALUES($1)', [job.id])
-  await queueLotWork(client, config, batchId, job, { requeue: true })
+  await queueLotWork(client, config, batchId, job, { requeue: true, retryMatch: match })
   await appendEvent(client, streamId, 'processing_changed', { batch_id: batchId })
   return {
     schema_version: 'bench-intake-processing-receipt/2' as const,
@@ -99,8 +100,9 @@ export async function replaceSession(
             revision: string
             state: string
             current_attempt_id: string | null
+            retry_match: SealedMatchDto | null
           }>(
-            'SELECT revision,state,current_attempt_id FROM processing_job WHERE id=$1 FOR UPDATE',
+            'SELECT revision,state,current_attempt_id,retry_match FROM processing_job WHERE id=$1 FOR UPDATE',
             [jobId],
           )
           const row = locked.rows[0]
@@ -125,11 +127,18 @@ export async function replaceSession(
           if (reason) {
             fail(reason, 409)
           }
-          return restartLot(client, config, batchId, capture.streamId, {
-            id: jobId,
-            subject_id: job.subject_id,
-            stage: job.stage,
-          })
+          return restartLot(
+            client,
+            config,
+            batchId,
+            capture.streamId,
+            {
+              id: jobId,
+              subject_id: job.subject_id,
+              stage: job.stage,
+            },
+            row.retry_match ?? undefined,
+          )
         }
         const current = await client.query<{
           revision: string
@@ -213,11 +222,18 @@ export async function replaceSession(
         }
         // A `/7` lot moves to a new session: it waits unclaimed for the next group, sealed then.
         if (lotStage && inputVersion === 'bench-intake-input/7') {
-          return restartLot(client, config, batchId, capture.streamId, {
-            id: jobId,
-            subject_id: job.subject_id!,
-            stage: job.stage as MatchStage,
-          })
+          return restartLot(
+            client,
+            config,
+            batchId,
+            capture.streamId,
+            {
+              id: jobId,
+              subject_id: job.subject_id!,
+              stage: job.stage as MatchStage,
+            },
+            match,
+          )
         }
         // Every refusal comes before the first write, so a refused replacement supersedes nothing.
         const prepared = await prepareSessionAttempt(

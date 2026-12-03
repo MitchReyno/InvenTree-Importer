@@ -2013,6 +2013,18 @@ test('a count-only correction stales what relied on the observation; Start fresh
     ...gapsMatch,
     identity_revision: '1',
   })
+  // A failed replacement gets one automatic retry under the same Match decision.
+  const replacement = receipt.attempt_ids[0]
+  await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
+    replacement,
+  ])
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET session_state='failed' WHERE attempt_id=$1",
+    [replacement],
+  )
+  const [retry] = await receiptAttempts(fixture, { job_ids: [ledResearch.jobId], attempt_ids: [] })
+  assert.notEqual(retry, replacement)
+  assert.deepEqual((await inputOf(fixture, retry)).manifest.match?.mode, gapsMatch.mode)
 })
 
 test('marking observations as the same item stales what relied on them', async (t) => {

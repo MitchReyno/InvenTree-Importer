@@ -1,3 +1,6 @@
+import type { SealedMatchDto } from '@invimport/contracts'
+import { effectiveMatch } from './match/modes.ts'
+import { decodeSessionInput } from './session-input.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { instructNewSession, withdrawRetiredInstructions } from '#/agents/instructions.ts'
@@ -60,7 +63,15 @@ export async function queueLotWork(
   config: ProcessingConfig,
   batchId: string,
   job: LotJob,
-  { requeue, why = 'released' }: { requeue: boolean; why?: MembershipEnd },
+  {
+    requeue,
+    why = 'released',
+    retryMatch,
+  }: {
+    requeue: boolean
+    why?: MembershipEnd
+    retryMatch?: SealedMatchDto
+  },
 ) {
   requireGroupClaims(config)
   let generation: string
@@ -68,9 +79,9 @@ export async function queueLotWork(
     await supersedeJobAttempts(client, job.id, why)
     const rows = await client.query<{ generation: string }>(
       `UPDATE public.processing_job SET current_attempt_id=NULL, state='unclaimed',
-         unclaimed_since=now(), queue_generation=queue_generation+1, revision=revision+1
+         unclaimed_since=now(), queue_generation=queue_generation+1, retry_match=$2, revision=revision+1
        WHERE id=$1 RETURNING queue_generation::text AS generation`,
-      [job.id],
+      [job.id, retryMatch ?? null],
     )
     generation = rows.rows[0].generation
   } else {
@@ -212,19 +223,33 @@ export async function settleFailedGroup(
     if (failedBefore) {
       continue
     }
-    const job = await client.query<{ batch_id: string; subject_id: string; stage: Stage }>(
-      `SELECT batch_id, subject_id, stage FROM public.processing_job
-       WHERE id=$1 AND current_attempt_id=$2 FOR UPDATE`,
-      [member.jobId, attemptId],
+    const job = await client.query<{
+      batch_id: string
+      subject_id: string
+      stage: Stage
+      manifest_bytes: Buffer
+      manifest_digest: Buffer
+    }>(
+      `SELECT j.batch_id,j.subject_id,j.stage,i.manifest_bytes,i.manifest_digest
+       FROM public.processing_job j JOIN public.processing_input i ON i.id=$3
+       WHERE j.id=$1 AND j.current_attempt_id=$2 FOR UPDATE OF j`,
+      [member.jobId, attemptId, member.inputId],
     )
     const row = job.rows[0]
     if (row) {
+      const input = decodeSessionInput(row.manifest_bytes, row.manifest_digest)
+      const retryMatch = await effectiveMatch(
+        client,
+        attemptId,
+        'match' in input ? input.match : undefined,
+        member.lotId,
+      )
       await queueLotWork(
         client,
         config,
         row.batch_id,
         { id: member.jobId, subject_id: row.subject_id, stage: row.stage },
-        { requeue: true, why: 'failed' },
+        { requeue: true, why: 'failed', retryMatch },
       )
     }
   }

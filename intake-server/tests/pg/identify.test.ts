@@ -123,6 +123,20 @@ function tools(fixture: Fixture) {
   })
 }
 
+async function readGroupPage(fixture: Fixture, token: string) {
+  const { result } = await tools(fixture).read_inbox(token, { after_seq: '0' })
+  assert.ok(result.ok && result.read_token, JSON.stringify(result))
+  return result.read_token
+}
+
+async function acknowledgePage(fixture: Fixture, token: string, readToken: string) {
+  const { result } = await tools(fixture).read_inbox(token, {
+    after_seq: '0',
+    read_token: readToken,
+  })
+  assert.ok(result.ok, JSON.stringify(result))
+}
+
 /** The note a lot session was sealed with, as a source it may cite. */
 function noteSource(input: ProcessingInputV7Dto) {
   const note = evidenceNotes(input.notes, input.batch_id)[0]
@@ -618,11 +632,7 @@ test('a match note alias found in full mode searches again, and a new candidate 
   await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
   assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
   // Research gets full mode; once it acknowledges it, its match note adds the cross-reference.
-  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
-    result: { items: { seq: string; kind: string }[] }
-  }
-  const last = read.result.items.at(-1)!
-  await tools(fixture).read_inbox(token, { after_seq: last.seq })
+  await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
   const noted = await propose(fixture, token, {
     ...amendment(session.input, {}),
     schema_version: 'research/1',
@@ -702,12 +712,10 @@ test('a match item a newer search or question overtook is acknowledged as obsole
   assert.equal(items[0].to, items[1].to)
   assert.notEqual(items[0].generation, items[1].generation)
   // Then the operator decides again, which opens a question before Research acknowledges.
+  const pendingPage = await readGroupPage(fixture, token)
   const reopened = await fixture.http(`/batches/${batchId}/match/lots/${lot.id}/question`, {})
   assert.equal(reopened.status, 200, JSON.stringify(reopened.value))
-  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
-    result: { items: { seq: string }[] }
-  }
-  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  await acknowledgePage(fixture, token, pendingPage)
   const applied = await fixture.db.pool.query<{ applied: boolean }>(
     'SELECT applied FROM processing_attempt_mode WHERE attempt_id=$1 ORDER BY generation',
     [session.attemptId],
@@ -719,12 +727,7 @@ test('a match item a newer search or question overtook is acknowledged as obsole
   )
   // Answered again, the new decision's item is the one that applies.
   await decide(openQuestion(await matchOf(fixture, batchId), lot.id)!)
-  const again = (await tools(fixture).read_inbox(token, {
-    after_seq: read.result.items.at(-1)!.seq,
-  })) as {
-    result: { items: { seq: string }[] }
-  }
-  await tools(fixture).read_inbox(token, { after_seq: again.result.items.at(-1)!.seq })
+  await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
   const latest = await fixture.db.pool.query<{ applied: boolean }>(
     'SELECT applied FROM processing_attempt_mode WHERE attempt_id=$1 ORDER BY acknowledged_at, generation',
     [session.attemptId],
@@ -738,7 +741,14 @@ test('a match item a newer search or question overtook is acknowledged as obsole
 test('a held identify lot’s chat stays pending, and a second identity change before the resume holds it', async (t) => {
   const { batch, fixture, batchId, lot } = await identifying(t, REEL)
   const session = await research(fixture, lot.id)
-  await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
+  const parked = await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal)
+  const sessionState = async () =>
+    (
+      await fixture.db.pool.query<{ state: string }>(
+        'SELECT session_state AS state FROM agent_session WHERE attempt_id=$1',
+        [session.attemptId],
+      )
+    ).rows[0].state
   // While the amendment waits, the operator writes to the session.
   const chat = await fixture.http(`/batches/${batchId}/processing/${session.jobId}/inbox`, {
     idempotency_key: randomUUID(),
@@ -747,13 +757,12 @@ test('a held identify lot’s chat stays pending, and a second identity change b
   assert.equal(chat.status < 300, true, JSON.stringify(chat.value))
   await wake(fixture)
   // The chat alone doesn't run a turn: the lot waits for Match.
-  assert.equal(
-    await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
-    'queued',
-  )
+  assert.equal(await sessionState(), parked)
+  assert.notEqual(parked, 'queued')
   await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
   const reader = await fakeReader(t, fixture)
   assert.deepEqual(await settleMatch(fixture, reader), ['clear'])
+  await wake(fixture)
   // Before the session resumes, Check again on a changed binding requests another search.
   const checked = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [lot.id] })
   assert.equal(checked.status, 202, JSON.stringify(checked.value))
@@ -762,6 +771,7 @@ test('a held identify lot’s chat stays pending, and a second identity change b
     'queued',
   )
   assert.deepEqual(await settleMatch(fixture, reader), ['keep'])
+  await wake(fixture)
   // Now it resumes, with the chat delivered and its mode applied.
   assert.notEqual(
     await runSessionTurn(batch.deps, session.attemptId, new AbortController().signal),
@@ -823,10 +833,7 @@ test('a session that acknowledged its mode and then crashed is woken to continue
   )
   assert.equal(answered.status, 200, JSON.stringify(answered.value))
   // The session acknowledges everything through read_inbox, then its worker dies mid-turn.
-  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
-    result: { items: { seq: string }[] }
-  }
-  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
   await fixture.db.pool.query(
     "UPDATE agent_session SET session_state='interrupted' WHERE attempt_id=$1",
     [session.attemptId],
@@ -890,10 +897,7 @@ test('a house number in a full-mode match note is searched, and a Part found by 
   })
   const session = await research(fixture, lot.id)
   const token = await running(fixture, session.attemptId)
-  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
-    result: { items: { seq: string }[] }
-  }
-  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
   const noted = await propose(fixture, token, {
     ...amendment(session.input, {}),
     schema_version: 'research/1',
@@ -970,10 +974,7 @@ test('after Capture rebinds a lot, its session publishes nothing and what it pub
   // Research acknowledges full mode and publishes.
   const session = await research(fixture, lot.id)
   const token = await running(fixture, session.attemptId)
-  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
-    result: { items: { seq: string }[] }
-  }
-  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
   const full = {
     ...amendment(session.input, {}),
     schema_version: 'research/1',
@@ -1203,10 +1204,7 @@ test('a turn that started but never ran keeps its acknowledged mode owed', async
     expected_question_revision: question.revision,
     steps: [{ step_id: 'decision', value: { kind: 'choice', option_id: 'new_part' } }],
   })
-  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
-    result: { items: { seq: string }[] }
-  }
-  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
   await fixture.db.pool.query(
     "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",
     [session.attemptId],
@@ -1244,10 +1242,7 @@ test('a match note from an earlier identity gives no keys to the next identity�
   assert.equal(first.ok, true, JSON.stringify(first))
   await applyPendingIdentityWork(fixture.writer.pool, fixture.config)
   assert.deepEqual(await settleMatch(fixture, await fakeReader(t, fixture)), ['clear'])
-  const read = (await tools(fixture).read_inbox(token, { after_seq: '0' })) as {
-    result: { items: { seq: string }[] }
-  }
-  await tools(fixture).read_inbox(token, { after_seq: read.result.items.at(-1)!.seq })
+  await acknowledgePage(fixture, token, await readGroupPage(fixture, token))
   // A full-mode note names TK-OLD as a cross-reference; its search finds nothing.
   const noted = await propose(fixture, token, {
     ...amendment(session.input, {}),
