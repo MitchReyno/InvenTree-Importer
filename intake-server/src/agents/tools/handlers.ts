@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { and, eq, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import {
+  Id,
   MAX_ANSWER_SUMMARY_BYTES,
   validate,
   validationIssues,
@@ -647,6 +648,7 @@ async function finishEvidenceFetch(
         ) ?? refuse('capability_refused', 'This session no longer serves that lot.')
       const streamId = await shareBatchStream(client, found.batchId)
       await requireRunningSession(client, token, found)
+      await requireLiveMediaLot(client, found)
       if (
         !(await deliverableVersions(client, found)).some(
           (item) => item.version_id === target.versionId,
@@ -724,6 +726,8 @@ async function shareBatchStream(client: PoolClient, batchId: string) {
 
 type LockedCapture = Awaited<ReturnType<typeof lockCaptureForInputSettlement>>
 
+const subjectIdPattern = new RegExp(Id.pattern!)
+
 /** Resolve a grouped publication's subject, retaining schema diagnostics for malformed arguments. */
 function publicationLot(
   principal: SessionPrincipal,
@@ -735,7 +739,7 @@ function publicationLot(
   }
   const envelope = args as { subject_id?: unknown; proposal?: { subject_id?: unknown } } | null
   const subject = tool === 'ask' ? envelope?.subject_id : envelope?.proposal?.subject_id
-  if (typeof subject !== 'string') {
+  if (typeof subject !== 'string' || !subjectIdPattern.test(subject)) {
     throw new ToolRefusal('validation_failed', 'Choose the lot this call is about.', [
       {
         path: tool === 'ask' ? '/subject_id' : '/proposal/subject_id',
@@ -2534,6 +2538,16 @@ interface ImageToolPlan {
   refused: { malformed: string; limit_exceeded: string }
 }
 
+async function requireLiveMediaLot(client: PoolClient, principal: SessionPrincipal) {
+  if (
+    principal.manifest.schema_version === 'bench-intake-input/7' &&
+    principal.subjectId &&
+    (await lotRetired(client, principal.subjectId))
+  ) {
+    refuse('stale', 'Review retired this lot before its image was delivered.')
+  }
+}
+
 /**
  * An image tool's final decision, once its image is ready to send: under the batch's share lock,
  * then the session's, as `finishEvidenceFetch` takes them, the session must still be running and
@@ -2556,6 +2570,7 @@ async function finishImageTool(
         refuse('capability_refused', 'This session no longer serves that lot.')
       await shareBatchStream(client, found.batchId)
       await requireRunningSession(client, token, found)
+      await requireLiveMediaLot(client, found)
       const scope = await deliverableVersions(client, found)
       if (!versionIds.every((id) => scope.some((item) => item.version_id === id))) {
         refuse('source_not_delivered', 'That evidence is outside this lot’s scope.')

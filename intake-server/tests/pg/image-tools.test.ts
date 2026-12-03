@@ -17,6 +17,7 @@ import type { SessionImageOperations } from '#/agents/tools/image-tools.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.ts'
 import { transaction } from '#/db/database.ts'
+import { operatorRepository } from '#/operator-review/repository.ts'
 import { editMedia } from '#/media/edit.ts'
 import { grantMedia } from '#/media/grants.ts'
 
@@ -346,66 +347,94 @@ test('a peer may cite a released shared page after its owner leaves, within its 
   assert.ok(published.ok, JSON.stringify(published))
 })
 
-test('a question preview rechecks its member when the rendered image is ready', async (t) => {
-  const batch = await formedBatch(t, {
-    stageInputs: true,
-    images: true,
-    lotsPerSession: { images: 2, research: 2 },
+for (const end of ['departure', 'retirement'] as const) {
+  test(`a question preview rechecks its member after ${end} while rendering`, async (t) => {
+    const batch = await formedBatch(t, {
+      stageInputs: true,
+      images: true,
+      lotsPerSession: { images: 2, research: 2 },
+    })
+    const { fixture } = batch
+    const a = await stageJob(batch, '16 mhz crystal', 'images')
+    const b = await stageJob(batch, 'led 0603 red', 'images')
+    assert.equal(a.attemptId, b.attemptId)
+    const token = await running(fixture, a.attemptId)
+    const photoSource = await photo(batch)
+    const context = {
+      pool: fixture.runner.pool,
+      config: fixture.config,
+      store: batch.store,
+      statusIntervalMs: 0,
+      imageBudget: new Map(),
+      deliveredMedia: new Map(),
+      figurePreviewWaitMs: 0,
+    }
+    const session = sessionTools(context)
+    const source = { evidence_id: photoSource.evidence_id, version_id: photoSource.id }
+    const view = await result(session.fetch_evidence(token, { ...source, lot_id: a.lot.id }))
+    assert.ok(view.view_seq && view.delivered)
+    await recordPhotoRelease(fixture.runner.pool, a.attemptId, view.view_seq)
+    const figures = [
+      {
+        source: { ...source, kind: 'evidence_page', page: 1 },
+        view: recipe(photoSource).view,
+        caption: 'The tray',
+        why: 'Check the count.',
+      },
+    ]
+    const ask = (id: string) => session.ask(token, figureQuestion(id, figures, true))
+    assert.equal((await result(ask(a.lot.id))).error, 'preview_not_ready')
+    assert.equal(
+      await renderFigureStep(fixture.db.pool, batch.store!, fixture.config, fakeRenderer()),
+      'rendered',
+    )
+    context.figurePreviewWaitMs = 3000
+    const read = batch.store!.read.bind(batch.store!)
+    const readDuringDeparture = t.mock.method(
+      batch.store!,
+      'read',
+      async (digest: string) => {
+        const bytes = await read(digest)
+        if (end === 'departure') {
+          await transaction(fixture.writer.pool, (client) => supersedeJobAttempts(client, a.jobId))
+        } else {
+          const revision = await fixture.db.pool.query(
+            'SELECT revision::text FROM capture_batch WHERE id=$1',
+            [batch.batchId],
+          )
+          await operatorRepository(fixture.db.pool, fixture.config).restructure(
+            batch.batchId,
+            randomUUID(),
+            {
+              expected_revision: revision.rows[0].revision,
+              preview: false,
+              change: {
+                kind: 'split_lot',
+                lot_id: a.lot.id,
+                children: [
+                  { label: 'Tray A', quantity: '1' },
+                  { label: 'Tray B', quantity: '1' },
+                ],
+              },
+            },
+          )
+        }
+        return bytes
+      },
+      { times: 1 },
+    )
+    const withheld = await ask(a.lot.id)
+    assert.equal(readDuringDeparture.mock.callCount(), 1)
+    assert.equal(
+      (withheld.result as Result).error,
+      end === 'departure' ? 'capability_refused' : 'stale',
+    )
+    assert.equal(withheld.images?.length ?? 0, 0)
+    const peer = await ask(b.lot.id)
+    assert.ok(peer.result.ok, JSON.stringify(peer.result))
+    assert.equal(peer.images?.length, 1)
   })
-  const { fixture } = batch
-  const a = await stageJob(batch, '16 mhz crystal', 'images')
-  const b = await stageJob(batch, 'led 0603 red', 'images')
-  assert.equal(a.attemptId, b.attemptId)
-  const token = await running(fixture, a.attemptId)
-  const photoSource = await photo(batch)
-  const context = {
-    pool: fixture.runner.pool,
-    config: fixture.config,
-    store: batch.store,
-    statusIntervalMs: 0,
-    imageBudget: new Map(),
-    deliveredMedia: new Map(),
-    figurePreviewWaitMs: 0,
-  }
-  const session = sessionTools(context)
-  const source = { evidence_id: photoSource.evidence_id, version_id: photoSource.id }
-  const view = await result(session.fetch_evidence(token, { ...source, lot_id: a.lot.id }))
-  assert.ok(view.view_seq && view.delivered)
-  await recordPhotoRelease(fixture.runner.pool, a.attemptId, view.view_seq)
-  const figures = [
-    {
-      source: { ...source, kind: 'evidence_page', page: 1 },
-      view: recipe(photoSource).view,
-      caption: 'The tray',
-      why: 'Check the count.',
-    },
-  ]
-  const ask = (id: string) => session.ask(token, figureQuestion(id, figures, true))
-  assert.equal((await result(ask(a.lot.id))).error, 'preview_not_ready')
-  assert.equal(
-    await renderFigureStep(fixture.db.pool, batch.store!, fixture.config, fakeRenderer()),
-    'rendered',
-  )
-  context.figurePreviewWaitMs = 3000
-  const read = batch.store!.read.bind(batch.store!)
-  const readDuringDeparture = t.mock.method(
-    batch.store!,
-    'read',
-    async (digest: string) => {
-      const bytes = await read(digest)
-      await transaction(fixture.writer.pool, (client) => supersedeJobAttempts(client, a.jobId))
-      return bytes
-    },
-    { times: 1 },
-  )
-  const withheld = await ask(a.lot.id)
-  assert.equal(readDuringDeparture.mock.callCount(), 1)
-  assert.equal((withheld.result as Result).error, 'capability_refused')
-  assert.equal(withheld.images?.length ?? 0, 0)
-  const peer = await ask(b.lot.id)
-  assert.ok(peer.result.ok, JSON.stringify(peer.result))
-  assert.equal(peer.images?.length, 1)
-})
+}
 
 test('a running Images member needs its current identity even for a photo-only proposal', async (t) => {
   const batch = await formedBatch(t, {

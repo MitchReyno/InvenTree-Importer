@@ -112,20 +112,11 @@ function failingSql(batch: string, pins: string, includeStale: string) {
 }
 
 /** Queue eligibility of the outer group member, for slot priority or for a worker claim. */
-export function groupMemberPinsEligibleSql(forSlot: boolean) {
+export function groupMemberPinFailuresSql() {
   const pins = `ARRAY(SELECT jsonb_array_elements_text(
     convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')::uuid
     FROM public.processing_input i WHERE i.id=gm.input_id)`
-  const failures = failingSql('NULL::uuid', pins, 'true')
-  if (forSlot) {
-    return `NOT EXISTS (${failures})`
-  }
-  // A first claim releases stale members. A resume can still owe a one-time repair.
-  return `(agent_session.turn_count=0 OR (
-    WITH failures AS (${failures})
-    SELECT NOT EXISTS (SELECT 1 FROM failures) OR EXISTS (
-      SELECT 1 FROM failures f WHERE NOT EXISTS (
-        SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=f.id))))`
+  return failingSql('NULL::uuid', pins, 'true')
 }
 
 /**

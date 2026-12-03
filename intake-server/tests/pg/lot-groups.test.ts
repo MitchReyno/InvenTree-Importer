@@ -169,6 +169,8 @@ test('a group session reads, proposes and asks for each of its lots, and no othe
   assert.equal(outside.error, 'tool_not_allowed')
   for (const [method, args, path] of [
     ['ask', { subject_id: 42 }, '/subject_id'],
+    ['ask', { subject_id: 'not-a-uuid' }, '/subject_id'],
+    ['propose_images', { proposal: { subject_id: '' } }, '/proposal/subject_id'],
     ['propose', { proposal: { subject_id: 42 } }, '/proposal/subject_id'],
     ['propose_images', { proposal: { subject_id: 42 } }, '/proposal/subject_id'],
   ] as const) {
