@@ -366,7 +366,11 @@ test('the corpus reaches every branch of a union under contains', () => {
   const kinds = ['cold', 'warm', 'hot', 'frozen']
   const schema = {
     type: 'array',
-    items: { type: 'object' },
+    items: {
+      type: 'object',
+      required: ['kind', 'payload'],
+      properties: { kind: { type: 'string' }, payload: { type: 'string' } },
+    },
     contains: {
       anyOf: kinds.map((kind) => ({
         type: 'object',
@@ -375,12 +379,18 @@ test('the corpus reaches every branch of a union under contains', () => {
       })),
     },
   }
-  const values = [...corpus(schema, null)]
+  const inline = ajv().compile(schema)
+  const accepted = [...corpus(schema, null)].filter((value) => inline(value))
+  // Each branch has an accepted array whose only matching element is that branch's.
   for (const kind of kinds) {
     assert.ok(
-      values.some(
+      accepted.some(
         (value) =>
-          Array.isArray(value) && value.some((item) => isRecord(item) && item.kind === kind),
+          Array.isArray(value) &&
+          value.some((item) => isRecord(item) && item.kind === kind) &&
+          value.every(
+            (item) => !isRecord(item) || item.kind === kind || !kinds.includes(String(item.kind)),
+          ),
       ),
       kind,
     )
@@ -526,9 +536,11 @@ function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
       const items = Array.from({ length: count }, () =>
         sample(node.items, choose, depth + 1, `${at}/items`),
       )
-      // An element for `contains` too, so its branches are validated.
+      // An element for `contains` too, also satisfying `items`, so its branches are validated.
       if (node.contains) {
-        items.push(sample(node.contains, choose, depth + 1, `${at}/contains`))
+        const branch = sample(node.contains, choose, depth + 1, `${at}/contains`)
+        const item = sample(node.items, choose, depth + 1, `${at}/items`)
+        items.push(isRecord(item) && isRecord(branch) ? { ...item, ...branch } : branch)
       }
       return items
     }
