@@ -506,6 +506,29 @@ test('the corpus accepts each branch of a union inside an intersection', () => {
   }
 })
 
+test('every string pattern in the registry has a sample string', () => {
+  const patterns = new Set<string>()
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(walk)
+    } else if (isSchemaObjectNode(node)) {
+      if (typeof node.pattern === 'string') {
+        patterns.add(node.pattern)
+      }
+      Object.values(node).forEach(walk)
+    }
+  }
+  walk(schemas)
+  // A pattern no string matches is sampled as 'x', so every value containing it is rejected.
+  assert.deepEqual(
+    [...patterns].filter((pattern) => {
+      const matches = new RegExp(pattern, 'u')
+      return !STRING_CANDIDATES.some((candidate) => matches.test(candidate))
+    }),
+    [],
+  )
+})
+
 test('every record pattern in the registry has a sample key', () => {
   const patterns = new Set<string>()
   const walk = (node: unknown): void => {
@@ -606,7 +629,14 @@ const STRING_CANDIDATES = [
   // An in-app attention route under a batch.
   '10000000-0000-4000-8000-000000000001/processing',
   'x',
+  // Last, so they do not change the string chosen for any pattern an earlier one matches.
+  '2026-01-15',
+  'AUD',
+  '1.2.3',
+  'outbox:10000000-0000-4000-8000-000000000001:1',
 ]
+// The strings above that only fill patterns, and are not worth trying at every string leaf.
+const SAMPLE_ONLY_FROM = STRING_CANDIDATES.indexOf('2026-01-15')
 // Boundary strings that match common patterns but break formats or ranges.
 const MUTATED_STRINGS = ['9223372036854775808', '9223372036854775807', '-1', '', 'X'.repeat(300)]
 
@@ -872,7 +902,10 @@ function* mutations(base: Json, limit: number): Generator<Json> {
       }
     }
     if (typeof leaf === 'string') {
-      for (const replacement of [...STRING_CANDIDATES, ...MUTATED_STRINGS]) {
+      for (const replacement of [
+        ...STRING_CANDIDATES.slice(0, SAMPLE_ONLY_FROM),
+        ...MUTATED_STRINGS,
+      ]) {
         yield edit(base, path, () => replacement)
       }
     }
@@ -949,6 +982,8 @@ const REQUIRED_ACCEPTED: [string, string][] = [
   ['MatchCandidate', '5962-01-123-4567'],
   // An unreadable contribution, whose flipped form must be refused.
   ['BatchMatch', '"readable":false'],
+  // A populated activity, so its entry references are checked.
+  ['BatchActivity', '"id":"outbox:'],
 ]
 
 function rejects(name: keyof typeof schemas, value: Json): boolean {
