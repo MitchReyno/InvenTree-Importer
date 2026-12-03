@@ -1,0 +1,4 @@
+schema: bench-intake
+created: 2026-12-03
+# Behavior-preserving: validation results are unchanged; only how validators are compiled differs.
+skip_specs: true
