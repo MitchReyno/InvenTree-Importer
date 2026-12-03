@@ -470,7 +470,8 @@ test(
             { pk: 6603, model_type: 'part', model_id: 144, comment: 'Datasheet' },
           ],
           parameters: [
-            { pk: 5503, model_type: 'part', model_id: 144, template: 202, data: '1%' },
+            // The fake orders parameters by template, then PK. Duplicate the unrelated row.
+            { pk: 5503, model_type: 'part', model_id: 144, template: 200, data: '1%' },
             { pk: 5504, model_type: 'part', model_id: 144, template: 201, data: '4.7 kΩ' },
           ],
         })
