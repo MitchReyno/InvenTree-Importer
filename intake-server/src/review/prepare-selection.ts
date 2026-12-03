@@ -33,6 +33,8 @@ import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
 import { redactRuns } from './run-access.ts'
 import { blockedPreparation } from './preparation-issues.ts'
+import { retainedPreparation } from './runs.ts'
+import { matchValidationDigest } from './match-receipts.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import {
@@ -332,6 +334,9 @@ async function replayPreparation(
   }
   validate('ManualPreparationResult', response)
   const result = response as ManualPreparationResultDto
+  if (result.status === 'prepared') {
+    await transaction(pool, (client) => retainedPreparation(client, config, result.preparation.id))
+  }
   if (result.status === 'blocked' && result.issues.some((issue) => issue.run_id)) {
     return {
       ...result,
@@ -662,6 +667,7 @@ export async function prepareSelection(
             dependencyBytes: material.bytes,
             dependencyDigest: material.digest,
             previewBytes: Buffer.from(canonical(preview)),
+            matchValidationDigest: await matchValidationDigest(client, batchId, retained.commandId),
           }),
       )
       if (plan.version !== 'bench-stock-plan/1') {

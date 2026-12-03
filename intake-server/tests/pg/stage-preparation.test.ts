@@ -237,6 +237,10 @@ async function plan(fixture: Fixture, preview: ManualPreviewDto) {
     version: string
     effects: { kind: string; input: Record<string, string> }[]
     attachments: { stockOperationKey: string; versionId: string }[]
+    partAttachments: {
+      version: { versionId: string }
+      prior: { artifactKey: string; runId: string; operationKey: string; pk: string } | null
+    }[]
     partImages: { part: string | null; version: { versionId: string } }[]
     gapsFills: { kind: string; part: string; version?: { versionId: string } }[]
     evidence: unknown[]
@@ -1187,13 +1191,30 @@ test('a later add-stock round reuses the verified datasheet PDF on the same Part
   await dismissSeparateSubjects(fixture, batchId, [first, later])
   const filled = await approveAndRun(fixture, await prepared(fixture, batchId, [first]))
   assert.equal(filled.state, 'settled_complete')
+  const upload = filled.supported_effects!.find((effect) => effect.kind === 'datasheet_fill')!
+  const pk = upload.remote_pks[0]
+  const uploaded = (
+    await fixture.db.pool.query('SELECT filename FROM fake_part_attachment WHERE pk=$1', [pk])
+  ).rows[0]
+  const expected = [`/api/attachment/${pk}/`, `/media/attachments/part/144/${uploaded.filename}`]
+  const reads = async () =>
+    (await fixture.fake.records())
+      .filter((record) => record.method === 'GET' && expected.includes(record.path))
+      .map((record) => record.path)
+  const before = (await reads()).length
   const next = await prepared(fixture, batchId, [later])
   const stored = await plan(fixture, next)
+  assert.equal(stored.partAttachments.length, 1)
+  assert.equal(stored.partAttachments[0].version.versionId, copy.version)
+  assert.equal(stored.partAttachments[0].prior?.runId, filled.run_id)
+  assert.equal(stored.partAttachments[0].prior?.operationKey, upload.operation_key)
+  assert.deepEqual((await reads()).slice(before), expected)
   assert.equal(
     stored.effects.some((effect) => effect.kind === 'part_attachment'),
     false,
   )
   assert.equal((await approveAndRun(fixture, next)).state, 'settled_complete')
+  assert.deepEqual((await reads()).slice(before + 2), expected)
   const uploads = (await fixture.fake.records()).filter(
     (record) => record.method === 'POST' && record.path === '/api/attachment/',
   )

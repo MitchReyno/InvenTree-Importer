@@ -274,6 +274,81 @@ async function matchState(fixture: Fixture, batchId: string, lotId: string) {
   }
 }
 
+for (const damage of [
+  'missing result',
+  'changed result',
+  'missing intent and result',
+  'changed intent',
+  'missing validation',
+  'older unsealed preparation',
+]) {
+  test(`a preparation with ${damage} cannot reserve stock`, async (t) => {
+    const fixture = await matchFixture(t, {})
+    const capture = await draftLots(fixture, { a: MPN, b: MPN })
+    const lot = capture.a.id
+    await settle(fixture)
+    await review(fixture, capture.batch.id, [lot])
+    const preview = await prepared(fixture, capture.batch.id, [lot])
+    const client = await fixture.db.pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query('SET LOCAL session_replication_role = replica')
+      const found = await client.query(
+        'SELECT id FROM manual_list_read_intent WHERE lot_id=$1 ORDER BY sequence DESC LIMIT 1',
+        [lot],
+      )
+      const id = found.rows[0].id
+      switch (damage) {
+        case 'missing result':
+          await client.query('DELETE FROM manual_list_read_result WHERE intent_id=$1', [id])
+          break
+        case 'missing intent and result':
+          await client.query('DELETE FROM manual_list_read_result WHERE intent_id=$1', [id])
+          await client.query('DELETE FROM manual_list_read_intent WHERE id=$1', [id])
+          break
+        case 'changed result':
+          await client.query(
+            'UPDATE manual_list_read_result SET receipt_bytes=$2,receipt_digest=sha256($2::bytea) WHERE intent_id=$1',
+            [id, Buffer.from('{"outcome":"empty","count":0,"pks":[], "changed":true}')],
+          )
+          break
+        case 'changed intent':
+          await client.query('UPDATE manual_list_read_intent SET intent_bytes=$2 WHERE id=$1', [
+            id,
+            Buffer.from('{}'),
+          ])
+          break
+        case 'missing validation':
+          await client.query('DELETE FROM manual_match_validation WHERE lot_id=$1', [lot])
+          break
+        case 'older unsealed preparation':
+          await client.query(
+            'UPDATE manual_preparation SET match_validation_digest=NULL WHERE id=$1',
+            [preview.id],
+          )
+          break
+      }
+      await client.query('COMMIT')
+    } finally {
+      client.release()
+    }
+    const legacy = damage === 'older unsealed preparation'
+    const tree = await fixture.http(`/preparations/${preview.id}/tree`)
+    assert.equal(tree.status, legacy ? 200 : 409, JSON.stringify(tree.value))
+    const rejected = await approve(fixture, preview)
+    assert.equal(rejected.status, 409, JSON.stringify(rejected.value))
+    assert.equal(
+      rejected.value.code,
+      legacy ? 'match_validation_required' : 'retained_preparation_corrupt',
+    )
+    assert.equal(
+      (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_approval')).rows[0].n,
+      0,
+    )
+    assert.equal((await fixture.fake.records()).filter((row) => row.method === 'POST').length, 0)
+  })
+}
+
 test('a clear lot passes pass 3 with every read journalled, a full page and empty results included, and approval accepts it', async (t) => {
   // Many manufacturer Parts whose MPN merely contains the lot's: InvenTree's search returns
   // them in one full response, and none is the lot's Part.

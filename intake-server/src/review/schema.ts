@@ -36,6 +36,7 @@ export const manualPreparations = pgTable('manual_preparation', {
   dependencyBytes: bytea('dependency_bytes').notNull(),
   dependencyDigest: bytea('dependency_digest').notNull(),
   previewBytes: bytea('preview_bytes').notNull(),
+  matchValidationDigest: bytea('match_validation_digest'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 

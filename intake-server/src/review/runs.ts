@@ -19,6 +19,7 @@ import {
 import { preparationColumns, prepareCommandColumns, runColumns } from './row-projections.ts'
 import { partIdentitySatisfies } from '#/inventory/part-identity.ts'
 import { supportedEffectsPreview, partAttachmentsPreview } from './effects-preview.ts'
+import { matchValidationDigest } from './match-receipts.ts'
 import { requirePartTransferReads } from './part-attachments.ts'
 import { supportedStates } from '#/execution/effects/effects-state.ts'
 import { logicalEffectKey } from '#/execution/effects/effects-plan.ts'
@@ -480,6 +481,14 @@ export async function retainedPreparation(
   }
   if (isEffectsPlan(plan)) {
     await requirePartTransferReads(client, row.batch_id, row.prepare_command_id, plan)
+  }
+  if (
+    row.match_validation_digest &&
+    !row.match_validation_digest.equals(
+      await matchValidationDigest(client, row.batch_id, row.prepare_command_id),
+    )
+  ) {
+    fail('retained_preparation_corrupt', 409)
   }
   return { row, plan, preview: checked }
 }

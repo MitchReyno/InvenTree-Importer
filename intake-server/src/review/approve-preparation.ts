@@ -126,6 +126,9 @@ export async function approvePreparation(
           preparation.row.prepare_command_id,
           preview.selected_lot_ids,
         )
+        if (stageFacts.size && preparation.row.match_validation_digest === null) {
+          fail('match_validation_required', 409)
+        }
         await requirePresentPreparationEvidence(client, preview.batch_id, preparation.plan)
         const material = await materializeWithMedia(
           client,

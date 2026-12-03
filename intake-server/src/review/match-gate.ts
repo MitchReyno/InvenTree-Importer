@@ -33,6 +33,7 @@ import { decidedTarget } from '#/processing/match/outcome.ts'
 import { targetAgrees } from '@invimport/contracts'
 import { redactRuns } from './run-access.ts'
 import type { ConfirmedFillReader, StageFacts } from './stage-plan.ts'
+import { matchReadDigest, type MatchReadReceipt } from './match-receipts.ts'
 import { manualListReadIntents, manualListReadResults, manualMatchValidations } from './schema.ts'
 import type { ManualConfig } from './authority.ts'
 
@@ -156,6 +157,7 @@ export function journalledReader(
   scope: { batchId: string; commandId: string; lotId: string },
   deadline: number,
 ) {
+  const receipts: MatchReadReceipt[] = []
   let sequence = 0
   let unavailableReads = 0
   const pending = new Set<Promise<unknown>>()
@@ -168,7 +170,7 @@ export function journalledReader(
     unavailable: T,
   ): Promise<T> {
     const intentId = randomUUID()
-    sequence += 1
+    const readSequence = ++sequence
     const bytes = Buffer.from(canonicalRecord(intent))
     await transaction(pool, (client) =>
       executeDatabaseQuery(
@@ -179,7 +181,7 @@ export function journalledReader(
             batchId: scope.batchId,
             prepareCommandId: scope.commandId,
             lotId: scope.lotId,
-            sequence,
+            sequence: readSequence,
             intentBytes: bytes,
             intentDigest: sha256(bytes),
           }),
@@ -224,6 +226,13 @@ export function journalledReader(
           }),
       ),
     )
+    receipts[readSequence - 1] = {
+      id: intentId,
+      sequence: readSequence,
+      intent: sha256(bytes).toString('hex'),
+      outcome: receipt.outcome,
+      result: sha256(receiptBytes).toString('hex'),
+    }
     return result
   }
 
@@ -280,6 +289,7 @@ export function journalledReader(
   }
   return {
     reader: journalled,
+    digest: () => matchReadDigest(receipts),
     async settled() {
       while (pending.size) {
         await Promise.allSettled([...pending])
@@ -294,6 +304,7 @@ export function journalledReader(
 
 /** One lot's pass 3: the outcome it ran from, what it found and its findings. */
 export interface LotValidation {
+  readDigest: string
   standing: ValidationStanding
   search: ValidationSearch
   findings: ValidationFinding[]
@@ -446,7 +457,13 @@ export async function runValidations(
     if (incomplete && !findings.some((finding) => finding.kind === 'unavailable')) {
       findings.push({ kind: 'unavailable' })
     }
-    validations.push({ standing, search, findings, stage })
+    validations.push({
+      standing,
+      search,
+      findings,
+      stage,
+      readDigest: journal?.digest() ?? matchReadDigest([]),
+    })
   }
   return validations
 }
@@ -595,6 +612,7 @@ export async function publishValidations(
         findings: validation.findings,
         changed: changed ?? null,
         stage: validation.stage,
+        read_digest: validation.readDigest,
       }),
     )
     // Keep small validations in their original format. Oversized findings are retained in
@@ -612,6 +630,7 @@ export async function publishValidations(
           findings_digest: sha256(contents).toString('hex'),
           changed: changed ?? null,
           stage: validation.stage,
+          read_digest: validation.readDigest,
         }),
       )
     }
