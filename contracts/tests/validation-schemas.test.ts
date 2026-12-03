@@ -136,10 +136,73 @@ test('contracts with their own ids or values JSON cannot hold are left out', () 
   assert.equal(rewritten.shared.length, 1)
 })
 
+/** Compiles each schema inlined and rewritten in strict ajv and compares their results. */
+function assertSameValidation(input: Record<string, unknown>, values: unknown[]) {
+  const rewritten = sharedValidationSchemas(input)
+  const strict = ajv()
+  for (const schema of rewritten.shared) {
+    strict.addSchema(schema)
+  }
+  for (const [name, schema] of Object.entries(input)) {
+    const inline = ajv().compile(schema as SchemaNode)
+    const fromShared = Object.hasOwn(rewritten.schemas, name)
+      ? strict.compile(rewritten.schemas[name] as SchemaNode)
+      : inline
+    for (const value of values) {
+      assert.equal(fromShared(value), inline(value), `${name} for ${JSON.stringify(value)}`)
+    }
+  }
+  return rewritten
+}
+
+test('a union branch defining a property its parent requires stays inline', () => {
+  const branch = {
+    type: 'object',
+    properties: { code: { type: 'string', description: 'c'.repeat(240) } },
+  }
+  assertSameValidation(
+    {
+      A: { type: 'object', required: ['code'], anyOf: [branch, { type: 'object' }] },
+      B: { type: 'object', required: ['code'], title: 'B', anyOf: [branch, { type: 'object' }] },
+    },
+    [{ code: 'x' }, {}, { code: 1 }],
+  )
+})
+
+test('a contract whose data is not plain JSON is left out', () => {
+  const rewritten = assertSameValidation(
+    {
+      Empty: { type: 'object', description: 'e'.repeat(240), const: {} },
+      Undefined: { type: 'object', description: 'e'.repeat(240), const: { note: undefined } },
+    },
+    [{}, { note: 'x' }],
+  )
+  assert.deepEqual(Object.keys(rewritten.schemas), ['Empty'])
+})
+
+test('items under uniqueItems stay inline, so uniqueness compares the same way', () => {
+  const item = { type: 'string', description: 'u'.repeat(240) }
+  const rewritten = assertSameValidation(
+    {
+      A: { type: 'array', uniqueItems: true, items: item },
+      B: { type: 'array', uniqueItems: true, items: item, title: 'B' },
+    },
+    [
+      ['__proto__', '__proto__'],
+      ['a', 'b'],
+      ['a', 'a'],
+    ],
+  )
+  assert.deepEqual(rewritten.shared, [])
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
-  const rewritten = sharedValidationSchemas({ A: { anyOf: [outer] }, B: { not: outer } })
+  const rewritten = sharedValidationSchemas({
+    A: { type: 'object', properties: { x: outer } },
+    B: { type: 'array', items: outer },
+  })
 
   const outerShared = rewritten.shared.find((schema) =>
     Object.hasOwn(schema.properties as SchemaNode, 'inner'),
@@ -327,7 +390,10 @@ test('validate and validationIssues behave exactly as validators compiled from t
   const withAcceptedSample = new Set<string>()
   for (const name of Object.keys(schemas) as (keyof typeof schemas)[]) {
     const inlined: ValidateFunction = inlinedAjv.compile(schemas[name])
-    const fromShared = rewrittenAjv.compile(rewritten.schemas[name] as SchemaNode)
+    // A contract the rewrite leaves out has no shared form; production compiles it apart.
+    const fromShared = Object.hasOwn(rewritten.schemas, name)
+      ? rewrittenAjv.compile(rewritten.schemas[name] as SchemaNode)
+      : inlined
     for (const value of corpus(schemas[name], fixture)) {
       const accepted = inlined(value)
       const label = `${name} for ${JSON.stringify(value).slice(0, 200)}`
@@ -355,7 +421,7 @@ test('validate and validationIssues behave exactly as validators compiled from t
   )
 })
 
-test('a live subscription with a repeated cursor is refused, and two distinct cursors are accepted', () => {
+test('a live subscription with a repeated cursor or over 100 cursors is refused', () => {
   const cursor = (id: string) => ({ stream_id: id, sequence: '1' })
   const subscription = (cursors: unknown[]) => ({
     type: 'subscribe',
@@ -368,6 +434,12 @@ test('a live subscription with a repeated cursor is refused, and two distinct cu
   const second = '10000000-0000-4000-8000-000000000002'
 
   validate('LiveSubscribe', subscription([cursor(first), cursor(second)]))
+  const distinct = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      cursor(`10000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`),
+    )
+  validate('LiveSubscribe', subscription(distinct(100)))
+  assert.throws(() => validate('LiveSubscribe', subscription(distinct(101))), /invalid_contract/)
   assert.throws(
     () => validate('LiveSubscribe', subscription([cursor(first), cursor(first)])),
     /invalid_contract/,
