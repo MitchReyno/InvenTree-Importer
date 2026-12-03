@@ -890,14 +890,37 @@ function* corpus(schema: unknown, fixture: Json): Generator<Json> {
     const base = sample(schema, bySeed(seed))
     yield base
     yield* mutations(base, 60)
+    yield* booleanFlips(base)
   }
   for (const [union, branches] of unions(schema)) {
     for (let branch = 0; branch < branches; branch += 1) {
       const base = sample(schema, towards(union, branch))
       yield base
       yield* mutations(base, 2)
+      yield* booleanFlips(base)
     }
   }
+}
+
+/**
+ * The value with each boolean flipped in turn, at every depth. Booleans often discriminate a
+ * union, and they are few, so every one is flipped regardless of the mutation path budget.
+ */
+function* booleanFlips(base: Json): Generator<Json> {
+  function* walk(node: Json, path: string[]): Generator<Json> {
+    if (typeof node === 'boolean') {
+      yield edit(base, path, () => !node)
+    } else if (Array.isArray(node)) {
+      for (const [index, child] of node.entries()) {
+        yield* walk(child, [...path, String(index)])
+      }
+    } else if (isRecord(node)) {
+      for (const [key, child] of Object.entries(node)) {
+        yield* walk(child, [...path, key])
+      }
+    }
+  }
+  yield* walk(base, [])
 }
 
 /**
@@ -924,6 +947,8 @@ const REQUIRED_ACCEPTED: [string, string][] = [
   ['AttentionItem', '"question":{'],
   ['BatchAttention', '"question":{'],
   ['MatchCandidate', '5962-01-123-4567'],
+  // An unreadable contribution, whose flipped form must be refused.
+  ['BatchMatch', '"readable":false'],
 ]
 
 function rejects(name: keyof typeof schemas, value: Json): boolean {
