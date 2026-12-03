@@ -2655,18 +2655,22 @@ test('a /7 successor that has run waits, rather than resumes, once its identity 
         [batch.batchId],
       )
     ).rows[0].count
+  const repairDeps = {
+    ...batch.deps,
+    turnCapacity: () => assert.fail('a parked repair requested a slot'),
+  }
   const eventsBefore = Number(await events())
   // It stays queued, without a turn, until the lead's next identity releases it; the repair is
   // published once, and refusing again publishes nothing.
   assert.equal(
-    await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
+    await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),
     'queued',
   )
   assert.equal(await turns(), before)
   const eventsAfter = Number(await events())
   assert.ok(eventsAfter > eventsBefore)
   assert.equal(
-    await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
+    await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),
     'queued',
   )
   assert.equal(Number(await events()), eventsAfter)
