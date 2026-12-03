@@ -19,7 +19,7 @@ Contract validators compile from deduplicated schemas, delivered through PR-A. T
 - **2026-12-04T00:55+11:00, task 2:** The rewrite runs once, on a process's first validation, so that first call pays about 240 ms. A process whose first contract is small gets that call about 120 ms slower (`SessionStageProposeArgs` 136 → 258 ms), while large first compiles fall from seconds to well under half a second. Rewriting at import was rejected: it would put that cost on every process, including servers that must answer their health check quickly.
 
 - **2026-12-04T06:20+11:00, task 2.4:** The one-off rewrite cost rose during review. A process whose first validation is a small contract pays it on that call; this keeps the trade-off the task 2 entry accepted, and validation stays lazy. The PR description has the figures.
-- **2026-12-04T08:10+11:00, PR-A:** The contracts job on CI lost its runner about 100 s into the differential test. Locally the test peaked at 9.6 GB resident, nearly all while `ProcessingInputV7` ran: V8's optimizing compilers work on its very large generated validators once they are hot. Compiling each contract in its own ajv instance only lowered the peak to 7.4 GB. The contracts test script now runs Node with `--max-opt=1`, which keeps the peak at 1.5 GB and shortens the suite.
+- **2026-12-04T08:10+11:00, PR-A:** The contracts job on CI lost its runner while `tests/validation-schemas.test.ts` ran; the cause of the shutdown is not confirmed. Locally the test's peak memory was several times higher with V8's optimizing compilers enabled, so the contracts test script now runs Node with `--max-opt=1`. The PR description has the measurements.
 
 ## Open items
 
