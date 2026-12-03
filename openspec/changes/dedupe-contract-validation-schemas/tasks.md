@@ -15,9 +15,9 @@ Complete and verify a checkbox action, then mark it checked before committing it
 
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
-| 1. Rewrite helper and equivalence test | Behaviour-preserving implementation, test-first | None | Design: "Deduplicate at runtime"; verification rows 1–3 |
-| 2. Compile validators from the rewritten schemas | Implementation | Task 1 | Design: goals; verification rows 1, 4 and 5 |
-| 3. Confirm the flaky PG tests and document | Verification and documentation | Task 2 | Proposal: problem; verification row 6 |
+| 1. Rewrite helper and equivalence test | Behaviour-preserving implementation, test-first | None | Design: "Deduplicate at runtime"; verification rows "The rewrite loses nothing" through "Generator support for unused forms", "The rewrite only touches what it may" and "The tests tell plausible implementations apart" |
+| 2. Compile validators from the rewritten schemas | Implementation | Task 1 | Design: goals; verification rows "No caller regresses", "Compile speed" and the fallback, compile-once and shared-form rows |
+| 3. Confirm the flaky PG tests and document | Verification and documentation | Task 2 | Proposal: problem; verification row "The flaky PG tests stop failing for this reason" |
 
 ## PR delivery map
 
@@ -31,7 +31,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - Outcome: a pure, tested `sharedValidationSchemas` that turns the registered schemas into deduplicated ones plus their shared sub-schemas, and a differential test that proves validators built from them behave exactly like the inlined ones.
 - Scope and approach: new `contracts/src/validation-schemas.ts` and `contracts/tests/validation-schemas.test.ts`, following the design's schema-position walk and numbered `$id`s. The test builds both kinds of validator itself; `index.ts` is unchanged in this task.
 - Prerequisites: None.
-- Acceptance: design, "Deduplicate at runtime", "Keep the identity derived, not declared", and verification rows 1–3.
+- Acceptance: design, "Deduplicate at runtime", "Keep the identity derived, not declared", and verification rows "The rewrite loses nothing" through "Generator support for unused forms", "The rewrite only touches what it may" and "The tests tell plausible implementations apart".
 - TDD approach: write the unit cases and the differential test against a stub that returns the schemas unchanged with no shared schemas. The differential test passes trivially; the "repeated sub-schemas are replaced" case must fail (RED). Implement the helper until both pass (GREEN). Then a negative control that also replaces `const` values must make the differential or unit tests fail.
 - Verification: `pnpm --filter @invimport/contracts test`, contracts typecheck, Prettier.
 - Risks and decisions: generated samples miss some union branches; fixtures supplement them (design risks).
@@ -51,7 +51,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - Outcome: `validate` and `validationIssues` compile from the deduplicated schemas, rewritten once per process on first use, with the public API and `schemas` export unchanged.
 - Scope and approach: `contracts/src/index.ts`. On the first compile, run `sharedValidationSchemas(schemas)`, keep an ajv instance for the shared form; each contract registers the shared schemas it reaches and compiles its rewritten schema, falling back to its original schema if either fails, and a failed rewrite disables the shared form. `validate` compiles from the rewritten schemas; `validationIssues` runs that validator and, on rejection only, takes its issues from a lazily compiled inlined validator. Nothing is computed at import.
 - Prerequisites: Task 1.
-- Acceptance: design goals; verification rows 1, 4 and 5.
+- Acceptance: design goals; verification rows "No caller regresses", "Compile speed" and the fallback, compile-once and shared-form rows.
 - TDD approach: characterisation by the existing suites. Behaviour must not change, so the existing contract, intake and frontend tests plus Task 1's differential test are the regression net. A timing assertion would be flaky, so speed is shown by measurement rather than a test.
 - Verification: `pnpm --filter @invimport/contracts test`, `pnpm test:intake`, `pnpm --filter @invimport/frontend test`, `pnpm typecheck:intake`, the frontend typecheck, `pnpm lint:readability`, `pnpm format:check` (excluding files that already fail on `interactive-app`). Re-measure first-compile and compile-all times in a fresh process, before and after.
 - Risks and decisions: None beyond the design.
@@ -67,7 +67,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - Outcome: evidence that the compile-in-transaction failures are gone from the PG tier, the README describes how validators are built, and notes record what was found.
 - Scope and approach: rerun the five affected PG files under load on the test server, then the full PG tier, and compare `tool_failed`/`agent_unknown` failures with the pre-change runs. Update `contracts/README.md` and write `notes.md`.
 - Prerequisites: Task 2.
-- Acceptance: proposal problem statement; verification row 6.
+- Acceptance: proposal problem statement; verification row "The flaky PG tests stop failing for this reason".
 - TDD approach: not test-first. This task measures an end-to-end effect of Task 2, and the PG tier is the regression evidence.
 - Verification: `pnpm db:intake test` with the decoder and probe images; a targeted run of the five files at concurrency 4.
 - Risks and decisions: the tier has other flakiness, such as the `validation_failed` identity refusal. Record any remaining failures with their causes rather than claiming the tier is clean.
@@ -75,7 +75,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - [x] 3.1 Run the five affected PG files together at concurrency 4 on the test server, and count failures by cause.
 - [x] 3.2 Run the full PG tier and compare its failures with the pre-change baseline.
 - [x] 3.3 Update `contracts/README.md` with how validators are compiled and why.
-- [x] 3.4 Write `notes.md`: the switch from precompiling to deduplicating, the measured results, and any remaining flakiness with its cause.
+- [x] 3.4 Write `notes.md`: the switch from precompiling to deduplicating, the decisions behind the measured trade-offs, and any remaining flakiness with its cause. Measured results go in the PR description.
 
 ## Delivery evidence and lifecycle follow-up
 
