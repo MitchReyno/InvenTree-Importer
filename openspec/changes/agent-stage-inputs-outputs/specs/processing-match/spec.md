@@ -356,7 +356,7 @@ Match SHALL record the lot's Capture binding with each search and each binding d
 
 ### Requirement: Confirming a proposed Part keeps the binding
 
-Mitch's decision (2026-11-30). When the operator confirms a lot's own proposed Part, creating the Part subject whose identifiers are the ones Match already searched for, the lot's Capture binding SHALL compare equal to the binding with no Part subject: no search SHALL be requested, Research and Images SHALL NOT be queued again, and proposals published under the earlier binding SHALL stay current. The rule SHALL be part of the binding comparison used by the gate, the queue scans, the drift sweep, proposal currentness and answers. A confirmation, or a later edit, that changes those identifiers or chooses another Part, and a lot moved onto another lot's draft, SHALL rebind the lot and search it again. A confirmed identifier Match's latest search didn't use as strongly (a maker added to a weak MPN, or a SKU it didn't search) SHALL correct the identity and search again.
+Confirming a lot's own proposed Part with the identifiers Match searched SHALL preserve its Capture binding for the stage gate, queue scans, drift checks, proposal currentness and answers. Changing identifiers or Parts, or moving a lot onto another lot's draft, SHALL rebind it and request a search. Confirming an identifier absent from the last search or searched with weaker evidence SHALL correct the identity and request a search.
 
 #### Scenario: Confirm all with the searched identifiers
 
@@ -384,9 +384,17 @@ Mitch's decision (2026-11-30). When the operator confirms a lot's own proposed P
 
 ### Requirement: Choosing an existing Part for an operator lot is a Match decision
 
-Mitch's decision (2026-11-30). When the operator sets a lot they added without evidence to an existing InvenTree Part, that SHALL record an operator Match decision, add stock to that Part, pinned to the lot's identity revision and key digest, in the same transaction as the Capture edit and with no remote read. Pass 3 SHALL validate that decision without a search, recording an operator-choice validation that reads the chosen Part by PK and checks the retained contribution history, and approval SHALL accept it. A Part that can't be read, or is gone, SHALL block.
+For an evidence-free operator lot, the Capture edit selecting an existing Part SHALL record an add-stock decision pinned to its identity revision and key digest in the same transaction, without a remote read. After commit, Match SHALL check contribution history before using the selected Part's image state. Pass 3 SHALL record an operator-choice validation against retained contributions and the chosen Part by PK without an identity search.
 
-After the choice commits, Match SHALL read the selected Part by PK before starting Images. Images SHALL request stock photos in both cases and SHALL also request a Part photo when the selected Part has no image. The read SHALL apply only while the lot still selects the Part the read was made for.
+#### Scenario: A selected Part changes before Images
+
+- **WHEN** Match reads the selected Part after commit
+- **THEN** the read applies only while the lot still selects that Part. Images requests stock photos and requests a Part photo only if the selected Part lacks an image.
+
+#### Scenario: Selected Part unavailable at validation
+
+- **WHEN** pass 3 cannot read the chosen Part or finds that it is gone
+- **THEN** preparation blocks.
 
 #### Scenario: Selected Part has no image
 
@@ -439,9 +447,7 @@ Each Match outcome SHALL record the lot's identity revision and the digest of th
 
 ### Requirement: No outcome carries across identities
 
-Settlement SHALL decide a lot's outcome afresh whenever its identity core has changed since the outcome in force was decided, going through the whole decision table: identify, unresolved, a clear verdict or a candidates question. A decision SHALL carry forward only within the same identity revision.
-
-Research's match notes SHALL expire when the lot's identity revision or Capture binding changes: the next search SHALL use the new identity's core keys without them. A decision, an answer or a started stage SHALL rest only on notes published under the outcome's identity revision and a binding its work carries on under.
+When the identity core changes, settlement SHALL decide afresh among identify, unresolved, clear and a candidates question. A decision SHALL carry forward only within the same identity revision. Research match notes SHALL expire when the identity revision or Capture binding changes. The next search SHALL use the new core keys. Decisions, answers and stage starts SHALL use only notes published under the outcome's identity revision and a binding under which its work continues.
 
 #### Scenario: New Part, then a new weak identity
 

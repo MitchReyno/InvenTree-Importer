@@ -1298,7 +1298,7 @@ async function existingPart(fixture: Fixture, batchId: string, pk: string) {
   return { part, edit }
 }
 
-test('a cleared operator lot the operator binds to an existing Part is decided as add stock to it, and its Research doesn’t run', async (t) => {
+test('binding an operator lot to a previously observed Part records add stock and holds its stages if the Part is unavailable', async (t) => {
   const { fixture, reader } = await matchFixture(t)
   const { capture, a } = await operatorLots(fixture, MPN)
   assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
@@ -1309,11 +1309,14 @@ test('a cleared operator lot the operator binds to an existing Part is decided a
     transaction(fixture.runner.pool, (client) =>
       matchGate(client, a.id, 'research', research.match),
     )
-  // The operator's choice is Match's decision, recorded with the edit: nothing to search.
-  assert.deepEqual(await settleMatch(fixture, reader), [])
+  // The edit records the choice immediately. The observed Part is absent from the fake
+  // catalogue, so the subsequent image check holds the lot without undoing that choice.
+  assert.deepEqual(await settleMatch(fixture, reader), ['unavailable'])
   const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
     (item) => item.lot_id === a.id,
   )!
+  assert.equal(lot.state, 'unavailable')
+  assert.deepEqual(lot.waits, ['research', 'images'])
   assert.deepEqual(lot.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
   assert.equal(lot.target?.part_pk, '29')
   assert.equal(openQuestion(await readMatch(fixture, capture.batch.id), a.id), undefined)
