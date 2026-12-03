@@ -28,9 +28,9 @@ In scope:
 - Before compiling, rewrite the schemas the validators are built from: register each repeated sub-schema once and replace its copies with references.
 - Keep compiling lazy and the public `validate`, `validationIssues` and `schemas` exports unchanged.
 - Keep `validationIssues` lists identical by taking them from inlined validators when a value is rejected.
-- Add a differential test proving the rewritten validators accept and reject exactly as the inlined ones do, and that issue lists are unchanged for selected contracts.
+- Add a differential test checking that the rewritten validators accept and reject as the inlined ones do over the test corpus, and that issue lists agree over that corpus for nine selected contracts.
 - Update the contracts README.
-- Run the contracts tests with V8's optimizing compilers limited (`--max-opt=1`), so the differential test fits a CI runner's memory.
+- Run the contracts tests with V8's optimizing compilers limited (`--max-opt=1`), which lowered the differential test's peak memory in local runs; whether that is enough on CI is checked by the PR's CI run.
 
 Not in scope:
 - Changing any schema's meaning, the TypeBox definitions, OpenAPI or other generated files.
