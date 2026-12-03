@@ -357,10 +357,14 @@ export function validate(name: keyof typeof schemas, value: unknown): void {
 
 /** Copies bounded schema issues immediately; existing validate callers keep their error contract. */
 export function validationIssues(name: keyof typeof schemas, value: unknown) {
-  if (validatorFor(name)(value)) {
+  const validator = validatorFor(name)
+  if (validator(value)) {
     return []
   }
   const diagnostic = originalValidatorFor(name)
-  diagnostic(value)
+  // A contract left out of the rewrite already ran its original validator.
+  if (diagnostic !== validator) {
+    diagnostic(value)
+  }
   return copyValidationIssues(schemas[name], diagnostic.errors ?? [])
 }
