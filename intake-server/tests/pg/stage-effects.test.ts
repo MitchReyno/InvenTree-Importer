@@ -494,7 +494,7 @@ test(
                 value: '4.7 kΩ',
                 expected: { row: null },
               }
-        const { runId } = await stage.reserve({
+        const { runId, plan } = await stage.reserve({
           evidence: kind === 'datasheet' ? [datasheet] : [],
           gapsFills: [fill],
         })
@@ -503,6 +503,16 @@ test(
         await stage.fixture.fake.fault('none')
         const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
         assert.deepEqual(writes, [], `${kind}: nothing is written`)
+        const endpoint = kind === 'datasheet' ? '/api/attachment/' : '/api/parameter/'
+        const reads = (await stage.requests('GET')).filter((record) =>
+          record.path.startsWith(endpoint + '?'),
+        )
+        assert.equal(reads.length, 1, 'the duplicate page reached the precondition check')
+        const state = (await stage.states(runId)).find(
+          (item) => item.operationKey === gapsFillKey(plan.gapsFills![0]),
+        )
+        assert.ok(state)
+        assert.deepEqual([state.certainty, state.conflict ?? null], ['none', null])
       } finally {
         await stage.dispose()
       }
