@@ -499,18 +499,39 @@ test(
           gapsFills: [fill],
         })
         await stage.fixture.fake.fault('list_duplicate_first')
-        await stage.apply(runId).catch((error: unknown) => error)
+        await stage.apply(runId)
         await stage.fixture.fake.fault('none')
-        const writes = (await stage.requests()).filter((record) => record.method !== 'GET')
-        assert.deepEqual(writes, [], `${kind}: nothing is written`)
+        const requests = await stage.requests()
+        assert.deepEqual(
+          requests.filter((record) => record.method !== 'GET'),
+          [],
+          kind,
+        )
         const endpoint = kind === 'datasheet' ? '/api/attachment/' : '/api/parameter/'
-        const reads = (await stage.requests('GET')).filter((record) =>
-          record.path.startsWith(endpoint + '?'),
+        const reads = requests
+          .map((record) => new URL(record.path, 'http://fixture.invalid'))
+          .filter((url) => url.pathname === endpoint)
+        assert.equal(reads.length, 1)
+        assert.equal(reads[0].searchParams.get('model_id'), '144')
+        assert.equal(reads[0].searchParams.get('model_type'), 'part')
+        const key = gapsFillKey(plan.gapsFills![0])
+        const journal = await stage.fixture.db.pool.query(
+          `SELECT r.status, r.response_bytes FROM executor_supported_result r
+           JOIN executor_supported_intent i ON i.id=r.intent_id
+           WHERE i.run_id=$1 AND i.operation_key=$2 AND i.kind='read'
+             AND (convert_from(i.request_bytes,'UTF8')::jsonb->>'kind')=$3`,
+          [runId, key, kind === 'datasheet' ? 'list_part_attachments' : 'list_part_parameters'],
         )
-        assert.equal(reads.length, 1, 'the duplicate page reached the precondition check')
-        const state = (await stage.states(runId)).find(
-          (item) => item.operationKey === gapsFillKey(plan.gapsFills![0]),
+        assert.equal(journal.rowCount, 1)
+        assert.equal(journal.rows[0].status, 200)
+        const page = JSON.parse(journal.rows[0].response_bytes.toString('utf8'))
+        assert.equal(page.count, 2)
+        const repeated = kind === 'datasheet' ? 6602 : 5503
+        assert.deepEqual(
+          page.results.map((row: { pk: number }) => row.pk),
+          [repeated, repeated],
         )
+        const state = (await stage.states(runId)).find((item) => item.operationKey === key)
         assert.ok(state)
         assert.deepEqual([state.certainty, state.conflict ?? null], ['none', null])
       } finally {
