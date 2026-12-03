@@ -39653,6 +39653,8 @@ export interface components {
             read_token?: string;
         };
         SessionFetchEvidenceArgs: {
+            /** @description Required when more than one active lot in this session can use the requested media. */
+            lot_id?: string;
             evidence_id: string;
             version_id?: string;
             page?: number;
@@ -41004,6 +41006,8 @@ export interface components {
             };
         };
         SessionInspectRegionArgs: {
+            /** @description Required when more than one active lot in this session can use the requested media. */
+            lot_id?: string;
             evidence_id: string;
             version_id?: string;
             page?: number;
@@ -41032,6 +41036,8 @@ export interface components {
             }[];
         };
         SessionMatchLogoArgs: {
+            /** @description Required when more than one active lot in this session can use the requested media. */
+            lot_id?: string;
             evidence_id: string;
             version_id?: string;
             page?: number;
@@ -41048,6 +41054,8 @@ export interface components {
             top?: number;
         };
         SessionPreviewImagesArgs: {
+            /** @description Required when more than one active lot in this session can use the requested media. */
+            lot_id?: string;
             crops: {
                 label: string;
                 recipe: {

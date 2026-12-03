@@ -204,6 +204,15 @@ Settings › Agents › Sessions SHALL hold "Lots per Research session" and "Lot
 
 Each lot section of the brief SHALL hold the lot's identity, observations, human facts, asked questions, evidence and match state and mode. `read_lot` SHALL return only lots in the group. A lot waiting on Match SHALL not stop the session's other lots.
 
+Grouped media tools SHALL infer the lot when exactly one active member holds all the requested media. When several members qualify, the caller SHALL supply an active `lot_id` whose scope holds every requested version. Media delivery SHALL remain bound to that member through completion.
+
+#### Scenario: Two lots share a photo
+
+- **GIVEN** lots A and B share a photo in an Images session
+- **WHEN** the session previews it without naming a lot
+- **THEN** the tool asks for the lot ID before rendering
+- **AND** a subsequent preview naming B can complete if A leaves while it renders.
+
 #### Scenario: One lot pauses in identify mode
 
 - **GIVEN** a Research session identifying two lots

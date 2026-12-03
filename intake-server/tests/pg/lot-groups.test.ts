@@ -6,6 +6,8 @@ import { formedBatch, type Fixture } from '../support/lot-pipeline.ts'
 import { call, running, withClients, type StageToolResult } from '../support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { childImageOperations } from '../support/decoder-child.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { settlePendingSearches } from '#/processing/match/settle.ts'
@@ -538,6 +540,99 @@ test('a member released after read_inbox does not fail peers when its publicatio
     )
   }
 })
+
+test('grouped evidence fetch requires a lot when two active members share the photo', async (t) => {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    images: true,
+    lotsPerSession: { research: 2, images: 2 },
+  })
+  const jobs = await stageJobs(batch.fixture, batch.batchId, 'images')
+  const token = await running(batch.fixture, jobs[0].attempt_id!)
+  const photo = await batch.fixture.db.pool.query<{ evidence_id: string }>(
+    "SELECT evidence_id FROM media_version WHERE batch_id=$1 AND kind='original'",
+    [batch.batchId],
+  )
+  await withClients(async (open) => {
+    const client = await open(batch.server.url, token)
+    const fetch = (lot?: string) =>
+      call(client, 'fetch_evidence', { ...photo.rows[0], ...(lot && { lot_id: lot }) })
+    assert.equal((await fetch()).error, 'validation_failed')
+    assert.equal((await fetch(randomUUID())).error, 'validation_failed')
+    for (const job of jobs) {
+      assert.ok((await fetch(job.lot_id)).delivered)
+    }
+  })
+})
+
+for (const releaseOnPreview of [1, 2]) {
+  test(`a lot leaving during shared photo preview ${releaseOnPreview} lets its peer publish in the original attempt`, async (t) => {
+    const batch = await formedBatch(t, {
+      stageInputs: true,
+      images: true,
+      lotsPerSession: { research: 2, images: 2 },
+    })
+    const { fixture, batchId } = batch
+    const jobs = await stageJobs(fixture, batchId, 'images')
+    assert.equal(jobs.length, 2)
+    const attempt = jobs[0].attempt_id!
+    assert.equal(jobs[1].attempt_id, attempt)
+    // Release the same member during either its own preview or its peer’s preview.
+    const first = await fixture.db.pool.query<{ job_id: string }>(
+      'SELECT job_id FROM processing_attempt_lot WHERE attempt_id=$1 ORDER BY joined_at, job_id LIMIT 1',
+      [attempt],
+    )
+    const leaving = jobs.find((job) => job.job_id === first.rows[0].job_id)!
+    const peer = jobs.find((job) => job !== leaving)!
+    const decoder = childImageOperations()
+    let previews = 0
+    let released = false
+    const server = await startSessionToolServer({
+      ...batch.serverOptions,
+      imageOperations: {
+        ...decoder,
+        preview: async (input) => {
+          const rendered = await decoder.preview(input)
+          previews += 1
+          if (previews === releaseOnPreview) {
+            const current = await fixture.db.pool.query<{ revision: string }>(
+              'SELECT revision::text FROM processing_job WHERE id=$1',
+              [leaving.job_id],
+            )
+            await replaceSession(
+              fixture.api.pool,
+              fixture.config,
+              batchId,
+              leaving.job_id,
+              randomUUID(),
+              {
+                expected_capture_revision: (await batch.read()).revision,
+                expected_revision: current.rows[0].revision,
+                attempt_id: attempt,
+              },
+            )
+            released = true
+          }
+          return rendered
+        },
+      },
+    })
+    try {
+      const state = await runSessionTurn(
+        { ...batch.deps, toolUrl: server.url },
+        attempt,
+        new AbortController().signal,
+      )
+      assert.ok(released)
+      assert.ok(['queued', 'waiting_input', 'finished'].includes(state), state)
+      assert.ok(
+        await transaction(fixture.db.pool, (client) => finishedIn(client, attempt, peer.lot_id)),
+      )
+    } finally {
+      await server.close()
+    }
+  })
+}
 
 for (const settleBeforeTurnEnds of [true, false]) {
   test(`an unfinished member resumes after an unchanged recheck, search settles before turn end=${settleBeforeTurnEnds}`, async (t) => {

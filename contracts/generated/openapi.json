@@ -198770,6 +198770,11 @@
           "evidence_id"
         ],
         "properties": {
+          "lot_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string",
+            "description": "Required when more than one active lot in this session can use the requested media."
+          },
           "evidence_id": {
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
@@ -206510,6 +206515,11 @@
           "evidence_id"
         ],
         "properties": {
+          "lot_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string",
+            "description": "Required when more than one active lot in this session can use the requested media."
+          },
           "evidence_id": {
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
@@ -206660,6 +206670,11 @@
           "view"
         ],
         "properties": {
+          "lot_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string",
+            "description": "Required when more than one active lot in this session can use the requested media."
+          },
           "evidence_id": {
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
@@ -206740,6 +206755,11 @@
           "crops"
         ],
         "properties": {
+          "lot_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string",
+            "description": "Required when more than one active lot in this session can use the requested media."
+          },
           "crops": {
             "minItems": 1,
             "maxItems": 8,

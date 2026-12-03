@@ -137,7 +137,15 @@ export const SessionReadInboxArgs = object({
 })
 const pixel = Type.Integer({ minimum: 0, maximum: 24000000 })
 const dimension = Type.Integer({ minimum: 1, maximum: 24000000 })
+const mediaLot = Type.Optional(
+  Type.String({
+    ...Id,
+    description:
+      'Required when more than one active lot in this session can use the requested media.',
+  }),
+)
 export const SessionFetchEvidenceArgs = object({
+  lot_id: mediaLot,
   evidence_id: Id,
   version_id: Type.Optional(Id),
   page: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
@@ -164,6 +172,7 @@ const decoderLabel = Type.String({
 })
 /** One page of a delivered evidence version, as `fetch_evidence` names it. */
 const evidencePage = {
+  lot_id: mediaLot,
   evidence_id: Id,
   version_id: Type.Optional(Id),
   page: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
@@ -195,6 +204,7 @@ export const SessionMatchLogoArgs = object({
 })
 /** `preview_images`: recipe `/2` crops rendered as their derivations would be, on one montage. */
 export const SessionPreviewImagesArgs = object({
+  lot_id: mediaLot,
   crops: Type.Array(object({ label: decoderLabel, recipe: MediaLitViewRecipe }), {
     minItems: 1,
     maxItems: PREVIEW_MAX_CROPS,

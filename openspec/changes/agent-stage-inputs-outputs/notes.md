@@ -494,3 +494,5 @@ PR-I1 round 9 follow-up: an unchanged Match recheck preserves a lot's cancellati
 PR-I1 round 10 follow-up: an allocation refusal for a new stage preserves the decision and continuations for existing members. An unfinished member parked by Match can be cancelled even after its group's turn finishes. A requeued member inherits unread batch instructions in place and receives fresh copies of previously acknowledged instructions.
 
 PR-I1 round 11 follow-up: replacing a claimed lot's input before its first turn uses its existing job slot even when the batch cannot add a sibling stage. If the synthetic driver receives a validation or capability refusal while publishing for a member, it rereads the lot's scope. A confirmed departure lets the peer continue. A genuine invalid publication or revoked session still fails the turn.
+
+Mitch chose explicit lot IDs for ambiguous grouped media calls. A unique scope can still be inferred. Evidence fetches and image tools bind the operation to its chosen member and recheck that scope before delivering its result. The synthetic driver identifies the lot on each grouped media call.

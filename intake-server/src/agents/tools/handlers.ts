@@ -748,7 +748,7 @@ function askedLot(args: unknown) {
 
 /**
  * The group lot whose sealed media holds every evidence version an evidence or image tool's
- * arguments name; with several, the first in the group. A call naming versions of no one lot
+ * arguments name. Shared media requires an explicit lot. A call naming versions of no one lot
  * is refused, since a lot's tools read only its own scope.
  */
 async function lotForEvidence(client: PoolClient, principal: SessionPrincipal, args: unknown) {
@@ -776,17 +776,31 @@ async function lotForEvidence(client: PoolClient, principal: SessionPrincipal, a
     }
   }
 
+  const requested = (args as { lot_id?: string } | null)?.lot_id
+  if (!principal.group) {
+    if (requested !== undefined && requested !== principal.subjectId) {
+      refuse('validation_failed', 'That lot is outside this session’s scope.')
+    }
+    return undefined
+  }
   visit(args)
+  let selected: string | undefined
   for (const lot of principal.lots ?? []) {
+    if (requested !== undefined && requested !== lot.lotId) {
+      continue
+    }
     const scope = await deliverableVersions(client, principalForLot(principal, lot.lotId)!)
     if (
       [...versions].every((id) => scope.some((item) => item.version_id === id)) &&
       [...evidence].every((id) => scope.some((item) => item.evidence_id === id))
     ) {
-      return lot.lotId
+      if (selected !== undefined) {
+        refuse('validation_failed', 'Several lots share this media. Pass lot_id to choose one.')
+      }
+      selected = lot.lotId
     }
   }
-  return undefined
+  return selected
 }
 
 /**

@@ -335,7 +335,7 @@ async function publishImages(
     return
   }
   if (!previewed.ok || previewed.crops?.[0]?.state !== 'rendered') {
-    throw new Error('synthetic_images_preview_refused')
+    throw new SyntheticRefusal('synthetic_images_preview_refused', previewed.error)
   }
   const published = await call('propose_images', {
     proposal: {
@@ -359,7 +359,7 @@ async function publishImages(
   }
 }
 
-/** A publication the tools refused, with the tool's error code. */
+/** A preview or publication the tools refused, with the tool's error code. */
 class SyntheticRefusal extends Error {
   constructor(
     message: string,
@@ -461,14 +461,18 @@ async function syntheticGroupTurn(
     // A lot Match holds refuses its publication as stale; the session goes on with its other
     // lots. Any other failure fails the turn, so the group's failure requeues its lots.
     try {
-      await lotWork(turn, lot.manifest, own, call, modes.get(lot.lotId))
+      const callForLot: Call = (name, args) =>
+        name === 'fetch_evidence' || name === 'preview_images'
+          ? call(name, { ...args, lot_id: lot.lotId })
+          : call(name, args)
+      await lotWork(turn, lot.manifest, own, callForLot, modes.get(lot.lotId))
     } catch (error) {
       if (error instanceof SyntheticRefusal) {
         if (error.code === 'stale') {
           continue
         }
         // A lot may leave after read_inbox. Only an independently confirmed departure
-        // excuses a refused proposal; invalid content or a revoked session still fails.
+        // excuses refused work; invalid content or a revoked session still fails.
         if (error.code === 'validation_failed' || error.code === 'capability_refused') {
           const scope = await call('read_lot', { lot_id: lot.lotId })
           if (!scope.ok && scope.error === 'tool_not_allowed') {
