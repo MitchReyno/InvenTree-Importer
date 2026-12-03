@@ -45,7 +45,7 @@ Rejected: never placing a reference beneath a composite keyword (`anyOf`, `oneOf
 
 Accepted trade-offs:
 
-- About 300 ms per process for the rewrite, on the first validation (see `notes.md` for the measured first-call costs).
+- About 300 ms per process for the rewrite, on the first validation (the PR description has the measurements).
 - When a contract's shared validator rejects a value, `validationIssues` runs a second, inlined validator, and the first such rejection compiles it. So a contract's first rejected value can cost both compiles, and a rejected tool argument can still pay a slow compile inside a transaction. Contracts that use their original validator throughout run it once. Accepted values, which are every successful tool call and every check the service makes on its own data, no longer pay a slow compile.
 
 ### Number shared schemas in discovery order
