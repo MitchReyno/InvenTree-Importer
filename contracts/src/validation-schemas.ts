@@ -44,8 +44,6 @@ const UNSUPPORTED_KEYWORDS = [
   '$schema',
   '$vocabulary',
   'definitions',
-  // Draft 7's combined form of `dependentSchemas`, which ajv still evaluates but the walk skips.
-  'dependencies',
   'unevaluatedProperties',
   'unevaluatedItems',
 ]
@@ -126,7 +124,28 @@ function supported(schema: unknown): boolean {
     return false
   }
   const serialised = JSON.stringify(schema)
-  return UNSUPPORTED_KEYWORDS.every((keyword) => !serialised.includes(`"${keyword}":`))
+  return (
+    UNSUPPORTED_KEYWORDS.every((keyword) => !serialised.includes(`"${keyword}":`)) &&
+    !usesLegacyDependencies(schema as SchemaNode)
+  )
+}
+
+/**
+ * Whether a schema node uses draft 7's `dependencies`, which ajv still evaluates but the walk
+ * skips. Checked at schema nodes, since contracts commonly have a property of that name.
+ */
+function usesLegacyDependencies(schema: SchemaNode): boolean {
+  if (Object.hasOwn(schema, 'dependencies')) {
+    return true
+  }
+  let found = false
+  mapSubschemas(schema, (child) => {
+    if (!found && isSchemaObject(child) && usesLegacyDependencies(child)) {
+      found = true
+    }
+    return child
+  })
+  return found
 }
 
 /**

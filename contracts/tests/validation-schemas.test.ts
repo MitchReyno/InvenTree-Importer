@@ -397,6 +397,53 @@ test('the corpus reaches every branch of a union under contains', () => {
   }
 })
 
+test('a property named dependencies does not leave a contract out', () => {
+  const fragment = { type: 'object', description: 'd'.repeat(240) }
+  const rewritten = sharedValidationSchemas({
+    A: { type: 'object', properties: { x: fragment, dependencies: { type: 'array' } } },
+    B: { type: 'object', properties: { x: fragment } },
+  })
+  assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['A', 'B'])
+  assert.equal(rewritten.shared.length, 1)
+})
+
+test('the corpus accepts a value for every branch of a tuple slot', () => {
+  const notes = ['abc', 'def', 'ghi', 'jkl', 'mno', 'pqr', 'stu', 'vwx']
+  const schema = {
+    type: 'object',
+    properties: {
+      tuple: {
+        type: 'array',
+        prefixItems: [
+          {
+            anyOf: notes.map((note) => ({
+              type: 'object',
+              required: ['note'],
+              properties: { note: { type: 'string', const: note } },
+            })),
+          },
+        ],
+        items: false,
+        minItems: 1,
+      },
+    },
+  }
+  const inline = ajv().compile(schema)
+  const accepted = [...corpus(schema, null)].filter((value) => inline(value))
+  for (const note of notes) {
+    assert.ok(
+      accepted.some(
+        (value) =>
+          isRecord(value) &&
+          Array.isArray(value.tuple) &&
+          isRecord(value.tuple[0]) &&
+          value.tuple[0].note === note,
+      ),
+      note,
+    )
+  }
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -480,6 +527,9 @@ function unions(schema: unknown, at = '#', found: [string, number][] = []): [str
   if (node.contains) {
     unions(node.contains, `${at}/contains`, found)
   }
+  if (Array.isArray(node.prefixItems)) {
+    node.prefixItems.forEach((slot, index) => unions(slot, `${at}/prefixItems/${index}`, found))
+  }
   // A schema-valued `additionalProperties`, at the path `sample` gives its extra property.
   if (isSchemaObjectNode(node.additionalProperties)) {
     unions(node.additionalProperties, `${at}/extra`, found)
@@ -532,10 +582,17 @@ function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
       return value
     }
     case 'array': {
-      const count = Math.max(1, Number(node.minItems ?? 1))
-      const items = Array.from({ length: count }, () =>
-        sample(node.items, choose, depth + 1, `${at}/items`),
+      // Tuple slots first, then `items` for the rest, unless `items` is false.
+      const slots = Array.isArray(node.prefixItems) ? node.prefixItems : []
+      const items = slots.map((slot, index) =>
+        sample(slot, choose, depth + 1, `${at}/prefixItems/${index}`),
       )
+      if (node.items !== false) {
+        const count = Math.max(slots.length ? 0 : 1, Number(node.minItems ?? 1) - slots.length)
+        for (let index = 0; index < count; index += 1) {
+          items.push(sample(node.items, choose, depth + 1, `${at}/items`))
+        }
+      }
       // An element for `contains` too, also satisfying `items`, so its branches are validated.
       if (node.contains) {
         const branch = sample(node.contains, choose, depth + 1, `${at}/contains`)
