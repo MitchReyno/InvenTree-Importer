@@ -17,7 +17,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | --- | --- | --- | --- |
 | 1. Rewrite helper and equivalence test | Behaviour-preserving implementation, test-first | None | Design: "Deduplicate at runtime"; verification rows "The rewrite loses nothing", "The corpus reaches the registry's shapes", "Mutations near each sample", "Leaf edits at every depth", "The corpus is not all rejections", "Generator support for unused forms", "The rewrite only touches what it may" and "The tests tell plausible implementations apart" |
 | 2. Compile validators from the rewritten schemas | Implementation | Task 1 | Design: goals; verification rows "Accept/reject results are unchanged", "Issue lists are unchanged", "A failed registration falls back", "A contract reaching no shared schema compiles once", "The contracts behind the flaky tests use their shared form", "A failed rewrite falls back", "A left-out contract validates apart", "The production tests tell plausible integrations apart", "No caller regresses" and "Compile speed" |
-| 3. Confirm the flaky PG tests and document | Verification and documentation | Task 2 | Proposal: problem; verification row "The flaky PG tests stop failing for this reason" |
+| 3. Confirm the flaky PG tests and document | Verification and documentation | Task 2 | Proposal: problem; verification row "The diagnosed timeouts do not recur in the recorded PG runs" |
 
 ## PR delivery map
 
@@ -69,7 +69,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 - Outcome: evidence that the compile-in-transaction failures are gone from the PG tier, the README describes how validators are built, and notes record what was found.
 - Scope and approach: rerun the five affected PG files under load on the test server, then the full PG tier, and compare `tool_failed`/`agent_unknown` failures with the pre-change runs. Update `contracts/README.md` and write `notes.md`.
 - Prerequisites: Task 2.
-- Acceptance: proposal problem statement; verification row "The flaky PG tests stop failing for this reason".
+- Acceptance: proposal problem statement; verification row "The diagnosed timeouts do not recur in the recorded PG runs".
 - TDD approach: not test-first. This task measures an end-to-end effect of Task 2, and the PG tier is the regression evidence.
 - Verification: `pnpm db:intake test` with the decoder and probe images; a targeted run of the five files at concurrency 4.
 - Risks and decisions: the tier has other flakiness, such as the `validation_failed` identity refusal. Record any remaining failures with their causes rather than claiming the tier is clean.
