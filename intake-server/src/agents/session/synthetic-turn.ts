@@ -465,6 +465,7 @@ async function syntheticGroupTurn(
         name === 'fetch_evidence' || name === 'preview_images'
           ? call(name, { ...args, lot_id: lot.lotId })
           : call(name, args)
+
       await lotWork(turn, lot.manifest, own, callForLot, modes.get(lot.lotId))
     } catch (error) {
       if (error instanceof SyntheticRefusal) {

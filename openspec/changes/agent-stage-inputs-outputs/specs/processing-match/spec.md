@@ -374,9 +374,7 @@ Each Match outcome SHALL record the lot's identity revision and the digest of th
 
 ### Requirement: No outcome carries across identities
 
-Settlement SHALL decide a lot's outcome afresh whenever its identity core has changed since the outcome in force was decided, going through the whole decision table: identify, unresolved, a clear verdict or a candidates question. A decision SHALL carry forward only within the same identity revision.
-
-Research's match notes SHALL expire when the lot's identity revision or Capture binding changes: the next search SHALL use the new identity's core keys without them. A decision, an answer or a started stage SHALL rest only on notes published under the outcome's identity revision and a binding its work carries on under.
+When the identity core changes, settlement SHALL decide afresh among identify, unresolved, clear and a candidates question. A decision SHALL carry forward only within the same identity revision. Research match notes SHALL expire when the identity revision or Capture binding changes. The next search SHALL use the new core keys. Decisions, answers and stage starts SHALL use only notes published under the outcome's identity revision and a binding under which its work continues.
 
 #### Scenario: New Part, then a new weak identity
 
