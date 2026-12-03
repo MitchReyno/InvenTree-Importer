@@ -220,6 +220,25 @@ test('a union branch defining what a sibling member requires stays inline', () =
   }
 })
 
+test('a dependentSchemas branch that needs its parent properties stays inline', () => {
+  const dependency = {
+    type: 'object',
+    allOf: [{ required: ['endpoint'] }],
+    properties: { note: { type: 'string', description: 'n'.repeat(240) } },
+  }
+  const parent = (title: string) => ({
+    type: 'object',
+    title,
+    properties: { provider: { type: 'string' }, endpoint: { type: 'string' } },
+    dependentSchemas: { provider: dependency },
+  })
+  assertSameValidation({ A: parent('A'), B: parent('B') }, [
+    { provider: 'p', endpoint: 'e' },
+    { provider: 'p' },
+    {},
+  ])
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -337,10 +356,10 @@ function at(value: Json, path: string[]): Json | undefined {
   return current
 }
 
-/** One-field mutations of a sample at every path it has. */
-function mutations(base: Json): Json[] {
+/** One-field mutations of a sample at its first `limit` paths. */
+function mutations(base: Json, limit: number): Json[] {
   const values: Json[] = []
-  for (const path of paths(base).slice(0, 60)) {
+  for (const path of paths(base).slice(0, limit)) {
     const leaf = at(base, path)
     values.push(edit(base, path, () => null))
     if (isRecord(leaf ?? null)) {
@@ -368,11 +387,37 @@ function mutations(base: Json): Json[] {
   return values
 }
 
+/** The most alternatives any union in the schema has. */
+function widestUnion(schema: unknown): number {
+  if (!schema || typeof schema !== 'object') {
+    return 0
+  }
+  const node = schema as SchemaNode
+  const own = [node.anyOf, node.oneOf].reduce<number>(
+    (widest, variants) => (Array.isArray(variants) ? Math.max(widest, variants.length) : widest),
+    0,
+  )
+  return Object.values(node).reduce<number>(
+    (widest, child) =>
+      Math.max(
+        widest,
+        Array.isArray(child) ? Math.max(0, ...child.map(widestUnion)) : widestUnion(child),
+      ),
+    own,
+  )
+}
+
+/**
+ * Samples for every union choice up to the widest union (40 at most): the first three with
+ * mutations at 60 paths, the rest with mutations at their first 10, so each alternative gets a
+ * valid-shaped sample and nearby invalid ones.
+ */
 function corpus(schema: unknown, fixture: Json): Json[] {
   const values: Json[] = [null, 0, 'x', [], {}, fixture]
-  for (const seed of [0, 1, 2]) {
+  const seeds = Math.min(40, Math.max(3, widestUnion(schema)))
+  for (let seed = 0; seed < seeds; seed += 1) {
     const base = sample(schema, seed)
-    values.push(base, ...mutations(base))
+    values.push(base, ...mutations(base, seed < 3 ? 60 : 10))
   }
   return values
 }

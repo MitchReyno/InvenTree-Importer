@@ -117,7 +117,16 @@ function supported(schema: unknown): boolean {
  * Applicator branches describe the same value as their parent and siblings, so strict mode reads
  * them together: a `required` anywhere in that scope may name a property only a branch defines.
  */
-const BRANCH_KEYWORDS = new Set(['allOf', 'anyOf', 'oneOf', 'if', 'then', 'else', 'not'])
+const BRANCH_KEYWORDS = new Set([
+  'allOf',
+  'anyOf',
+  'oneOf',
+  'if',
+  'then',
+  'else',
+  'not',
+  'dependentSchemas',
+])
 
 /** Whether every property a schema requires is defined in its own `properties`. */
 function definesWhatItRequires(schema: SchemaNode): boolean {
