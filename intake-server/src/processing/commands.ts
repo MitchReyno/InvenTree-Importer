@@ -200,7 +200,14 @@ export async function cancelProcessing(
           }
         }
         const locked = await lockProcessingAttempt(client, jobId, input.attempt_id)
-        if (!canCancelProcessingAttempt(locked.job, locked.attempt, capture.snapshot.archived)) {
+        if (
+          !(await canCancelProcessingAttempt(
+            client,
+            locked.job,
+            locked.attempt,
+            capture.snapshot.archived,
+          ))
+        ) {
           fail('attempt_terminal')
         }
         // A lot of a group with other active lots leaves it, cancelled; the group goes on.

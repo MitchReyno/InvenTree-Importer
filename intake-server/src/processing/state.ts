@@ -22,17 +22,28 @@ const cancellableStates = new Set<State>([
 ])
 
 /** Shared action projection and mutation policy; expected revision remains a separate authority check. */
-export function canCancelProcessingAttempt(
-  job: { current_attempt_id: string | null; state: State },
+export async function canCancelProcessingAttempt(
+  client: PoolClient,
+  job: { id: string; current_attempt_id: string | null; state: State },
   attempt: { id: string; state: State },
   archived: boolean,
-): boolean {
-  return (
-    !archived &&
-    job.current_attempt_id === attempt.id &&
-    cancellableStates.has(job.state) &&
-    cancellableStates.has(attempt.state)
+): Promise<boolean> {
+  if (archived || job.current_attempt_id !== attempt.id || !cancellableStates.has(job.state)) {
+    return false
+  }
+  if (cancellableStates.has(attempt.state)) {
+    return true
+  }
+  // A group can finish a turn while its unfinished member is parked behind a Match hold.
+  if (attempt.state !== 'ready' || job.state !== 'waiting_for_user') {
+    return false
+  }
+  const active = await client.query(
+    `SELECT 1 FROM public.processing_lot_work WHERE job_id=$1 AND attempt_id=$2
+     AND group_lineage_id IS NOT NULL AND membership_state='active'`,
+    [job.id, attempt.id],
   )
+  return active.rowCount === 1
 }
 
 export interface ProcessingJobRow {

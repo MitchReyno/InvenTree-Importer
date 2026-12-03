@@ -447,8 +447,9 @@ export async function processingSnapshot(
       input_sha256: job.inputDigest.toString('hex'),
       attempt_number: job.attemptNumber.toString(),
       qualification: jobManifestQualification(job.inputBytes, job.inputDigest),
-      can_cancel: canCancelProcessingAttempt(
-        { current_attempt_id: job.currentAttemptId, state: job.state },
+      can_cancel: await canCancelProcessingAttempt(
+        client,
+        { id: job.id, current_attempt_id: job.currentAttemptId, state: job.state },
         { id: job.attemptId, state: job.attemptState },
         capture.archived,
       ),

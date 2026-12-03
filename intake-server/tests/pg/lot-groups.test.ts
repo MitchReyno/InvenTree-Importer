@@ -17,7 +17,7 @@ import { lotGroupOf, notifyGroup } from '#/processing/lot-groups.ts'
 import { replaceSession } from '#/processing/session-replacement.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
 import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
-import { claimLotWork, finishedIn, settleFailedGroup } from '#/processing/lot-work.ts'
+import { claimLotWork, finishedIn, queueLotWork, settleFailedGroup } from '#/processing/lot-work.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 type Result = Omit<StageToolResult, 'images'>
@@ -364,11 +364,58 @@ test('an active group acknowledges a later control while its earlier drawer chat
   assert.equal(unread.rowCount, 1)
 })
 
+/** Earlier terminal jobs leave just one free slot after the lead has been created. */
+async function reserveHistoricalJobs(fixture: Fixture, batchId: string) {
+  await transaction(fixture.db.pool, async (client) => {
+    const lots = await client.query<{ id: string }>(
+      `INSERT INTO capture_subject(id,batch_id,kind,label)
+       SELECT gen_random_uuid(),$1,'lot','Earlier packet ' || n FROM generate_series(1,49) AS n
+       RETURNING id`,
+      [batchId],
+    )
+    const ids = lots.rows.map((lot) => lot.id)
+    await client.query(
+      `INSERT INTO capture_lot(batch_id,id,source_id,contribution_key)
+       SELECT b.id,lot,b.source_id,gen_random_uuid() FROM capture_batch b
+       CROSS JOIN unnest($2::uuid[]) lot WHERE b.id=$1`,
+      [batchId, ids],
+    )
+    await client.query(
+      `INSERT INTO capture_lot_retirement(batch_id,lot_id,revision,actor_id)
+       SELECT id,lot,revision,actor_id FROM capture_batch CROSS JOIN unnest($2::uuid[]) lot WHERE id=$1`,
+      [batchId, ids],
+    )
+    await client.query(
+      `INSERT INTO processing_job(id,batch_id,subject_id,stage,state,current_attempt_id,queue_generation)
+       SELECT gen_random_uuid(),$1,lot,stage,'cancelled',NULL,1 FROM unnest($2::uuid[]) lot
+       CROSS JOIN unnest(ARRAY['research','images']) stage`,
+      [batchId, ids],
+    )
+  })
+}
+
 for (const settleBeforeTurnEnds of [true, false]) {
   test(`an unfinished member resumes after an unchanged recheck, search settles before turn end=${settleBeforeTurnEnds}`, async (t) => {
-    const batch = await groupBatch(t, { research: 3, images: 3 })
+    const batch = await formedBatch(t, {
+      stageInputs: true,
+      note: '16 MHz crystal',
+      lotsPerSession: { research: 3, images: 3 },
+      beforeMatch: reserveHistoricalJobs,
+    })
     const { fixture, batchId } = batch
-    const [lot] = await stageJobs(fixture, batchId, 'research')
+    const subject = (await batch.read()).lots.find((item) => item.origin === 'agent')
+    assert.ok(subject)
+    const start = await fixture.http(`/batches/${batchId}/processing`, {
+      schema_version: 'bench-intake-processing/1',
+      expected_capture_revision: (await batch.read()).revision,
+      subject_ids: [subject.id],
+      stages: ['research'],
+    })
+    assert.equal(start.status, 202, JSON.stringify(start.value))
+    await claimLotGroups(fixture.writer.pool, fixture.config)
+    const lot = (await stageJobs(fixture, batchId, 'research')).find(
+      (job) => job.lot_id === subject.id,
+    )!
     const attempt = lot.attempt_id!
     const state = await runSessionTurn(
       {
@@ -408,6 +455,44 @@ for (const settleBeforeTurnEnds of [true, false]) {
   })
 }
 
+test('a parked unfinished member can be cancelled independently of its finished group turn', async (t) => {
+  const batch = await groupBatch(t, { research: 3, images: 3 })
+  const { fixture, batchId } = batch
+  const [lot, peer] = await stageJobs(fixture, batchId, 'research')
+  const state = await runSessionTurn(
+    {
+      ...batch.deps,
+      drivers: {
+        'synthetic-session/1': async () => {
+          const check = await fixture.http(`/batches/${batchId}/match/checks`, {
+            lot_ids: [lot.lot_id],
+          })
+          assert.equal(check.status, 202)
+        },
+      },
+    },
+    lot.attempt_id!,
+    new AbortController().signal,
+  )
+  assert.equal(state, 'finished')
+  const current = await fixture.db.pool.query<{ revision: string; state: string }>(
+    'SELECT revision::text,state FROM processing_job WHERE id=$1',
+    [lot.job_id],
+  )
+  assert.equal(current.rows[0].state, 'waiting_for_user')
+  const cancelled = await fixture.http(
+    `/batches/${batchId}/processing/${lot.job_id}/cancellation`,
+    {
+      expected_revision: current.rows[0].revision,
+      attempt_id: lot.attempt_id!,
+    },
+  )
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+  const jobs = await stageJobs(fixture, batchId, 'research')
+  assert.equal(jobs.find((row) => row.job_id === lot.job_id)?.membership, 'cancelled')
+  assert.equal(jobs.find((row) => row.job_id === peer.job_id)?.membership, 'active')
+})
+
 test('saved and recovered instructions reach each claimed lot, including a held member', async (t) => {
   const batch = await groupBatch(t, { research: 3, images: 3 })
   const { fixture, batchId } = batch
@@ -440,6 +525,32 @@ test('saved and recovered instructions reach each claimed lot, including a held 
       lots.map((lot) => lot.job_id).sort(),
     )
   }
+  // Release a runnable member before it reads either instruction. Its replacement inherits
+  // both pending versions and receives the latest version only once.
+  const moved = lots[1]
+  await transaction(fixture.writer.pool, (client) =>
+    queueLotWork(
+      client,
+      fixture.config,
+      batchId,
+      { id: moved.job_id, subject_id: moved.lot_id, stage: 'research' },
+      { requeue: true },
+    ),
+  )
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+  const replacement = (await stageJobs(fixture, batchId, 'research')).find(
+    (lot) => lot.job_id === moved.job_id,
+  )!
+  assert.notEqual(replacement.attempt_id, moved.attempt_id)
+  const token = await running(fixture, replacement.attempt_id!)
+  const read = await result(tools(batch).read_inbox(token, { after_seq: '0' }))
+  const items = read.items!.flatMap((item) =>
+    item.kind === 'instruction' && item.payload.text === 'Keep the tray order'
+      ? [item.payload.instruction_id]
+      : [],
+  )
+  assert.equal(items.length, 2)
+  assert.equal(new Set(items).size, 2)
 })
 
 test('a released lot leaves its group, the group is told and goes on, and the lot is claimed again', async (t) => {

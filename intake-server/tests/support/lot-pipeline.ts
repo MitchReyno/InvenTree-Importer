@@ -131,6 +131,7 @@ export async function formedBatch(
     note = '16 MHz crystal; LED 0603 red ×500',
     profileId = 'synthetic-session/1',
     beforeExamine,
+    beforeMatch,
     lotsPerSession = { research: 1, images: 1 },
   }: {
     stageInputs?: boolean
@@ -146,6 +147,8 @@ export async function formedBatch(
     profileId?: 'synthetic-session/1' | 'shared-vm-agent/4'
     /** Runs after the batch is created and before its lead seals, such as to observe records. */
     beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
+    /** Runs after the lead seals its identities and before Match queues successors. */
+    beforeMatch?: (fixture: Fixture, batchId: string) => Promise<void>
     /** Each stage's lots per session; one by default. */
     lotsPerSession?: { research: number; images: number }
   } = {},
@@ -214,6 +217,7 @@ export async function formedBatch(
   }
   // Under `/7` the lead's identities request Match searches, which the API settles.
   if (stageInputs) {
+    await beforeMatch?.(fixture, batchId)
     if (identify) {
       await settleMatch(fixture)
     } else {

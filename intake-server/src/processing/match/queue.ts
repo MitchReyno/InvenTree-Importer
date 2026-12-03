@@ -170,22 +170,17 @@ async function continuable(
 }
 
 /**
- * Queues the lot's Research and Images in the modes the outcome sets, pinned to its identity and
- * sealed with the lot's Capture binding. A stage whose current work was sealed for this outcome,
- * identity and binding is left as it is; a stage
- * the outcome skips has work that hasn't started superseded. Caller holds the capture, media and
- * Match locks. Returns the stages queued.
+ * Settle the outcome for stages the lot already has. Skip finished or unchanged work,
+ * deliver new modes to continuing sessions and identify stages that need fresh jobs.
+ * Caller holds the Capture and Match locks.
  */
-export async function queueOutcomeStages(
+export async function reconcileOutcomeStages(
   client: PoolClient,
-  config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
   lotId: string,
   outcome: MatchOutcomeDto,
   identity: MatchIdentityDto,
-  media: LockedMediaInputs,
-  settings?: AgentSettingsDto,
-  keptOutcome = false,
+  keptOutcome: boolean,
 ) {
   const pins = pinsOf(identity)
   const binding = await currentBinding(client, lotId)
@@ -236,6 +231,21 @@ export async function queueOutcomeStages(
     }
     toQueue.push(stage)
   }
+  return { toQueue, pins, binding }
+}
+
+/** Allocate fresh work after existing members have received the settled decision. */
+export async function queueNewOutcomeStages(
+  client: PoolClient,
+  config: ProcessingConfig,
+  snapshot: CaptureSnapshotDto,
+  lotId: string,
+  outcome: MatchOutcomeDto,
+  media: LockedMediaInputs,
+  plan: Awaited<ReturnType<typeof reconcileOutcomeStages>>,
+  settings?: AgentSettingsDto,
+) {
+  const { toQueue, pins, binding } = plan
   const queueable = settings
     ? toQueue.filter((stage) => resolveSelection(settings, stage))
     : toQueue

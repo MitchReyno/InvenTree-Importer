@@ -156,12 +156,30 @@ export async function instructNewSession(
   lineageId: string,
   restartedAttemptId?: string,
 ) {
+  const saved = await instructionsFor(
+    client,
+    batchId,
+    lineageId,
+    await currentInstructions(client, batchId),
+  )
+  // A replacement inherits its job's inbox. Replay previously read instructions for the new
+  // conversation, but let an unread copy be delivered in its original position.
+  const pending = restartedAttemptId
+    ? await client.query<{ id: string }>(
+        `SELECT i.payload->>'instruction_id' AS id FROM public.agent_session_inbox i
+     LEFT JOIN public.agent_session_cursor c ON c.session_lineage_id=i.session_lineage_id
+     WHERE i.session_lineage_id=$1 AND i.kind='instruction' AND i.seq>coalesce(c.acked_seq,0)
+       AND NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=i.id)`,
+        [lineageId],
+      )
+    : undefined
+  const unread = new Set(pending?.rows.map((row) => row.id))
   await appendInstructions(
     client,
     binding,
     batchId,
     lineageId,
-    await instructionsFor(client, batchId, lineageId, await currentInstructions(client, batchId)),
+    saved.filter((instruction) => !unread.has(instruction.id)),
     restartedAttemptId,
   )
 }

@@ -26,7 +26,7 @@ import {
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { questionAmendmentCurrent } from './modes.ts'
-import { queueOutcomeStages, stageSettings } from './queue.ts'
+import { queueNewOutcomeStages, reconcileOutcomeStages, stageSettings } from './queue.ts'
 import {
   processingMatches,
   processingMatchOutcomes,
@@ -330,11 +330,10 @@ export async function tellOutcome(
 }
 
 /**
- * Queues the outcome's stages when the configuration can seal `/7` and the lot is live, inside a
- * savepoint: media not ready, capacity or settings refusals leave the outcome recorded and the
- * stages unqueued, for Start to queue later.
+ * Apply the outcome to existing work first. Fresh jobs are optional: a media, capacity or
+ * settings refusal leaves the verdict and existing members' continuations committed.
  */
-export async function queueWithinSavepoint(
+export async function settleOutcomeStages(
   client: PoolClient,
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
@@ -346,7 +345,6 @@ export async function queueWithinSavepoint(
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
   if (
-    !media ||
     !lot ||
     lot.retired === true ||
     snapshot.archived ||
@@ -354,19 +352,29 @@ export async function queueWithinSavepoint(
   ) {
     return []
   }
+  const plan = await reconcileOutcomeStages(
+    client,
+    snapshot,
+    lotId,
+    outcome,
+    decodeIdentity(row),
+    keptOutcome,
+  )
+  if (!media || !plan.toQueue.length) {
+    return []
+  }
   await client.query('SAVEPOINT match_queue')
   try {
     const settings = await stageSettings(client, config)
-    const queued = await queueOutcomeStages(
+    const queued = await queueNewOutcomeStages(
       client,
       config,
       snapshot,
       lotId,
       outcome,
-      decodeIdentity(row),
       media,
+      plan,
       settings,
-      keptOutcome,
     )
     await client.query('RELEASE SAVEPOINT match_queue')
     return queued
@@ -549,7 +557,7 @@ export async function settleInTransaction(
         waits: outcomeWaits(kept.outcome),
       })
       await recordSettlement(client, request, 'settled', result)
-      await queueWithinSavepoint(
+      await settleOutcomeStages(
         client,
         config,
         snapshot,
@@ -578,7 +586,7 @@ export async function settleInTransaction(
         questionId: null,
       })
       await recordSettlement(client, request, 'settled', result)
-      await queueWithinSavepoint(
+      await settleOutcomeStages(
         client,
         config,
         snapshot,
@@ -610,7 +618,7 @@ export async function settleInTransaction(
         questionId: null,
       })
       await recordSettlement(client, request, 'settled', result)
-      await queueWithinSavepoint(
+      await settleOutcomeStages(
         client,
         config,
         snapshot,
