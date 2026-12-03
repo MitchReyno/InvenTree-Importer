@@ -397,6 +397,14 @@ test('the corpus reaches every branch of a union under contains', () => {
   }
 })
 
+test('a contract using $recursiveAnchor is left out', () => {
+  const fragment = { type: 'string', description: 'r'.repeat(240), $recursiveAnchor: true }
+  const rewritten = sharedValidationSchemas({
+    A: { type: 'object', properties: { x: fragment, y: fragment } },
+  })
+  assert.deepEqual(Object.keys(rewritten.schemas), [])
+})
+
 test('a property named dependencies does not leave a contract out', () => {
   const fragment = { type: 'object', description: 'd'.repeat(240) }
   const rewritten = sharedValidationSchemas({
@@ -917,32 +925,49 @@ function* mutations(base: Json, limit: number): Generator<Json> {
  * ones included, a sample that reaches it with mutations at its first 2 paths, so each branch
  * gets a valid-shaped value and nearby invalid ones.
  */
-function* corpus(schema: unknown, fixture: Json): Generator<Json> {
+function* corpus(
+  schema: unknown,
+  fixture: Json,
+  accepts: (value: Json) => boolean = () => true,
+): Generator<Json> {
   yield* [null, 0, 'x', [], {}, fixture]
-  for (const seed of [0, 1, 2]) {
-    const base = sample(schema, bySeed(seed))
+  // Many branch samples coincide; each distinct base is used once.
+  const seen = new Set<string>()
+  function* around(base: Json, paths: number): Generator<Json> {
+    const key = JSON.stringify(base)
+    if (seen.has(key)) {
+      return
+    }
+    seen.add(key)
     yield base
-    yield* mutations(base, 60)
-    yield* booleanFlips(base)
+    yield* mutations(base, paths)
+    // Edits at every depth only around a valid value, where each can change the verdict.
+    if (accepts(base)) {
+      yield* leafEdits(base)
+    }
+  }
+  for (const seed of [0, 1, 2]) {
+    yield* around(sample(schema, bySeed(seed)), 60)
   }
   for (const [union, branches] of unions(schema)) {
     for (let branch = 0; branch < branches; branch += 1) {
-      const base = sample(schema, towards(union, branch))
-      yield base
-      yield* mutations(base, 2)
-      yield* booleanFlips(base)
+      yield* around(sample(schema, towards(union, branch)), 2)
     }
   }
 }
 
 /**
- * The value with each boolean flipped in turn, at every depth. Booleans often discriminate a
- * union, and they are few, so every one is flipped regardless of the mutation path budget.
+ * The value with each boolean flipped, and each number set to 0 and to one more, in turn, at every
+ * depth. Booleans often discriminate a union and numbers carry bounds a wrong reference changes,
+ * so every one is tried regardless of the mutation path budget.
  */
-function* booleanFlips(base: Json): Generator<Json> {
+function* leafEdits(base: Json): Generator<Json> {
   function* walk(node: Json, path: string[]): Generator<Json> {
     if (typeof node === 'boolean') {
       yield edit(base, path, () => !node)
+    } else if (typeof node === 'number') {
+      yield edit(base, path, () => 0)
+      yield edit(base, path, () => node + 1)
     } else if (Array.isArray(node)) {
       for (const [index, child] of node.entries()) {
         yield* walk(child, [...path, String(index)])
@@ -984,6 +1009,8 @@ const REQUIRED_ACCEPTED: [string, string][] = [
   ['BatchMatch', '"readable":false'],
   // A populated activity, so its entry references are checked.
   ['BatchActivity', '"id":"outbox:'],
+  // A crop region, whose numeric bounds a wrong reference would change.
+  ['MediaEdit', '"kind":"select_images"'],
 ]
 
 function rejects(name: keyof typeof schemas, value: Json): boolean {
@@ -1017,7 +1044,7 @@ test('validate and validationIssues behave exactly as validators compiled from t
     const fromShared = Object.hasOwn(rewritten.schemas, name)
       ? rewrittenAjv.compile(rewritten.schemas[name] as SchemaNode)
       : inlined
-    for (const value of corpus(schemas[name], fixture)) {
+    for (const value of corpus(schemas[name], fixture, (value) => inlined(value))) {
       const accepted = inlined(value)
       // Built only on a mismatch: serialising every value would dominate the test's time.
       const label = () => `${name} for ${JSON.stringify(value).slice(0, 200)}`

@@ -41,6 +41,7 @@ const UNSUPPORTED_KEYWORDS = [
   '$dynamicRef',
   '$dynamicAnchor',
   '$recursiveRef',
+  '$recursiveAnchor',
   '$schema',
   '$vocabulary',
   'definitions',
