@@ -12,7 +12,7 @@ Complexity: small. One module changes, a pure helper is added, and the public AP
 
 - Compiling a contract's validator for the first time stays far below the 10 s idle-in-transaction limit under load (see the proposal's problem statement).
 - Every contract accepts and rejects exactly the same values, and `validationIssues` returns exactly the same ordered issues.
-- Accepting a value is never slower than before, apart from the first validation in a process, which pays the one-off rewrite. Rejecting a value runs a second, inlined validator, as described below.
+- A contract's first compile is far faster on the measured contracts, apart from the first validation in a process, which pays the one-off rewrite. This is a compile-time claim: a warm validator that calls shared schemas through references can run slower per value than an inlined one (about 2× in a synthetic loop of 90,000 calls over an array of objects), which is small beside the compile time saved. Rejecting a value runs a second, inlined validator, as described below.
 - Importing the contracts stays cheap: no rewriting or compiling at import.
 - `schemas` stays exactly as exported today, because OpenAPI generation, Fastify route lookup and `copyValidationIssues` use it.
 

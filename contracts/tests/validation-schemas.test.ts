@@ -362,6 +362,31 @@ test('a contract using the legacy dependencies keyword is left out', () => {
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['B', 'C'])
 })
 
+test('the corpus reaches every branch of a union under contains', () => {
+  const kinds = ['cold', 'warm', 'hot', 'frozen']
+  const schema = {
+    type: 'array',
+    items: { type: 'object' },
+    contains: {
+      anyOf: kinds.map((kind) => ({
+        type: 'object',
+        required: ['kind'],
+        properties: { kind: { type: 'string', const: kind } },
+      })),
+    },
+  }
+  const values = [...corpus(schema, null)]
+  for (const kind of kinds) {
+    assert.ok(
+      values.some(
+        (value) =>
+          Array.isArray(value) && value.some((item) => isRecord(item) && item.kind === kind),
+      ),
+      kind,
+    )
+  }
+})
+
 test('a shared schema references the shared schemas nested in it', () => {
   const inner = largeObject('code')
   const outer = { type: 'object', properties: { inner, extra: { type: 'array', items: inner } } }
@@ -442,6 +467,9 @@ function unions(schema: unknown, at = '#', found: [string, number][] = []): [str
   if (node.items) {
     unions(node.items, `${at}/items`, found)
   }
+  if (node.contains) {
+    unions(node.contains, `${at}/contains`, found)
+  }
   // A schema-valued `additionalProperties`, at the path `sample` gives its extra property.
   if (isSchemaObjectNode(node.additionalProperties)) {
     unions(node.additionalProperties, `${at}/extra`, found)
@@ -495,9 +523,14 @@ function sample(schema: unknown, choose: Choose, depth = 0, at = '#'): Json {
     }
     case 'array': {
       const count = Math.max(1, Number(node.minItems ?? 1))
-      return Array.from({ length: count }, () =>
+      const items = Array.from({ length: count }, () =>
         sample(node.items, choose, depth + 1, `${at}/items`),
       )
+      // An element for `contains` too, so its branches are validated.
+      if (node.contains) {
+        items.push(sample(node.contains, choose, depth + 1, `${at}/contains`))
+      }
+      return items
     }
     case 'string': {
       if (typeof node.pattern === 'string') {
