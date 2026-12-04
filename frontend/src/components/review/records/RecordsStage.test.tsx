@@ -2670,6 +2670,59 @@ describe('CompanyDecision', () => {
     ).toBeVisible()
   })
 
+  it('after the page needs an update, labels a record InvenTree couldn’t give with its last check', async () => {
+    const user = userEvent.setup()
+    const company: BatchRecordDto = {
+      key: 'company:supplier:1',
+      type: 'company',
+      label: 'Supplier 1',
+      state: 'exists',
+      target: null,
+      fields: [{ name: 'name', value: 'Supplier 1', origin: { kind: 'operator' } }],
+      part_ids: [],
+      lot_ids: [],
+      decision: null,
+      mapped: { model: 'company', pk: '1' },
+    }
+    const existingLookup = vi.fn(async (_batchId, body: { revision: string; keys: string[] }) => ({
+      target_context_id: context,
+      truncated: false,
+      records: body.keys.map((key) => ({ key, status: 'unavailable' as const })),
+    }))
+    const gate = createWriteGate()
+    render(
+      <WriteGateContext.Provider value={gate}>
+        <RecordsStage
+          batch={batch}
+          client={{
+            read: vi.fn(async () => ({
+              batch_id: batch.id,
+              revision: batch.revision,
+              counts: [{ type: 'company' as const, new: 0, existing: 1, decide: 0 }],
+              records: [company],
+            })),
+            existingLookup,
+          }}
+          onDirtyChange={vi.fn()}
+        />
+      </WriteGateContext.Provider>,
+      { commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) } },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Supplier 1' }))
+    expect(
+      await screen.findByText(/InvenTree could not be read, so this record’s current values/),
+    ).toBeVisible()
+    act(() => gate.latch('update_required'))
+    expect(
+      screen.getByText(/InvenTree could not be read, so this record’s current values/),
+    ).toBeVisible()
+    expect(
+      screen.getByText(/^Last checked at .+ Reload the page to read InvenTree again\.$/),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Read InvenTree again' })).toBeNull()
+  })
+
   it('gates Ask Processing reads on eligible details and skips them on ordinary lists and archived batches', async () => {
     const user = userEvent.setup()
     const processingRead = vi.fn(async () => ({

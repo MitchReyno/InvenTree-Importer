@@ -10,6 +10,7 @@ import { fixtureScope } from './test/render'
 import { LiveUpdates } from './components/operations/LiveUpdates'
 import { useRetainedPollInterval, useUpdateHealth } from './context'
 import { useFreshRead } from './queries/useFreshRead'
+import { freshReads } from './queries/fresh-reads'
 import { useProviderStatus, type ProviderStatusState } from './components/agents/useProviderStatus'
 
 class Socket {
@@ -416,6 +417,9 @@ describe('coverage loss retires the whole scope', () => {
       sent,
       view,
       page,
+      /** Whether the shown read started after live coverage was last lost. */
+      afterLoss: () =>
+        freshReads(client).adoptedAfterLoss(serverQueryKey(fixtureScope, 'header-work', 'all')),
       holdReads() {
         hold = true
       },
@@ -492,8 +496,10 @@ describe('coverage loss retires the whole scope', () => {
       expect(gate.sent).toHaveBeenCalledOnce()
 
       gate.holdReads()
+      expect(gate.afterLoss()).toBe(true)
       gate.view.rerender(gate.page(nextBatch, nextToken))
       expect(Socket.instances[0].closed).toBe(true)
+      expect(gate.afterLoss()).toBe(false)
       const replacement = Socket.instances[1]
       expect(screen.getByLabelText('Live state')).toHaveTextContent('connecting')
       press()
@@ -512,8 +518,18 @@ describe('coverage loss retires the whole scope', () => {
       await gate.releaseReads()
       press()
       expect(gate.sent).toHaveBeenCalledTimes(2)
+      expect(gate.afterLoss()).toBe(true)
     },
   )
+
+  test('a 1002 close is a coverage loss too, so the shown read stops standing for now', async () => {
+    const gate = liveGate()
+    await goLive(Socket.instances[0])
+    expect(gate.afterLoss()).toBe(true)
+    act(() => Socket.instances[0].onclose?.({ code: 1002 }))
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('update_required')
+    expect(gate.afterLoss()).toBe(false)
+  })
 
   test('returning after 31 seconds, with the deadline timer and close both held, loses coverage first', async () => {
     const gate = liveGate()

@@ -90,7 +90,8 @@ export type LocationPath =
   /** `checkedAt` is set once the page needs reloading: the path is as InvenTree gave it then. */
   | { kind: 'known'; path: string; checkedAt?: number }
   | { kind: 'reading' }
-  | { kind: 'unavailable' }
+  /** `checkedAt` is set once the page needs reloading: InvenTree couldn't be read then. */
+  | { kind: 'unavailable'; checkedAt?: number }
   /** Not read before the page needed reloading, so it can't be read until then. */
   | { kind: 'closed' }
   | { kind: 'unknown' }
@@ -110,7 +111,12 @@ function readPath(key: string, read: ExistingRead): LocationPath {
   if (!entry && read.closed) {
     return { kind: 'closed' }
   }
-  if (entry?.status === 'unavailable' || (!entry && (read.failed || read.failedKeys?.has(key)))) {
+  if (entry?.status === 'unavailable') {
+    const checkedAt = read.closed?.checkedAt.get(key)
+
+    return checkedAt === undefined ? { kind: 'unavailable' } : { kind: 'unavailable', checkedAt }
+  }
+  if (!entry && (read.failed || read.failedKeys?.has(key))) {
     return { kind: 'unavailable' }
   }
   if (!entry && (read.pending || read.pendingKeys?.has(key))) {
@@ -159,22 +165,22 @@ export type SettledLocationPath = Exclude<LocationPath, { kind: 'reading' }>
 
 /** The path in words. */
 export function locationPathText(path: SettledLocationPath): string {
-  if (path.kind === 'known') {
-    if (path.checkedAt === undefined) {
-      return path.path
-    }
-    const at = new Date(path.checkedAt).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-
-    return `${path.path} (last checked at ${at}; reload the page to read InvenTree again)`
-  }
   if (path.kind === 'closed') {
     return 'Path not read: reload the page to read InvenTree again'
   }
+  if (path.kind === 'unknown') {
+    return 'Not known'
+  }
+  const text = path.kind === 'known' ? path.path : UNAVAILABLE
+  if (path.checkedAt === undefined) {
+    return text
+  }
+  const at = new Date(path.checkedAt).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 
-  return path.kind === 'unavailable' ? UNAVAILABLE : 'Not known'
+  return `${text} (last checked at ${at}; reload the page to read InvenTree again)`
 }
 
 /**

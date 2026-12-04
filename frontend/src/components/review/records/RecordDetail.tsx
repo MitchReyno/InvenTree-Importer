@@ -96,6 +96,15 @@ function ExistingValues({
   const keyFailed = 'failedKeys' in query && query.failedKeys.has(record.key)
   const keyPending = 'pendingKeys' in query && query.pendingKeys.has(record.key)
   const closed = 'closed' in query ? query.closed : undefined
+  const checkedAt = closed?.checkedAt.get(record.key)
+  const lastChecked = closed && (
+    <Small>
+      {checkedAt
+        ? `Last checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. `
+        : ''}
+      Reload the page to read InvenTree again.
+    </Small>
+  )
   useReportRefreshing(query.data !== undefined && query.isFetching)
   if (closed && !entry) {
     return (
@@ -127,6 +136,7 @@ function ExistingValues({
         >
           InvenTree could not be read, so this record’s current values are not shown.
         </Banner>
+        {lastChecked}
       </div>
     )
   }
@@ -136,15 +146,6 @@ function ExistingValues({
       <Small>This batch maps more records than one read covers; this one was not read.</Small>
     ) : null
   }
-  const checkedAt = closed?.checkedAt.get(record.key)
-  const lastChecked = closed && (
-    <Small>
-      {checkedAt
-        ? `Last checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. `
-        : ''}
-      Reload the page to read InvenTree again.
-    </Small>
-  )
   if (entry.status !== 'found') {
     return (
       <>

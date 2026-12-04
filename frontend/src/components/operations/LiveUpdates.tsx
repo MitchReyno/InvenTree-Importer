@@ -78,6 +78,7 @@ export function LiveUpdates({
       setHealth({ state: 'update_required', observedAt: Date.now() })
       stopped = true
       clearInterval(deadline)
+      registry.noteCoverageLost()
       gate?.latch('update_required')
     }
 
@@ -295,7 +296,7 @@ export function LiveUpdates({
       unwatch()
       socket?.close()
       // A replacement (another batch or token) covers nothing until its own ready.
-      registry.noteHint()
+      registry.noteCoverageLost()
     }
   }, [scope, csrfToken, batchId, queryClient, refreshBootstrap, gate, updateRequired])
   let status = 'Connecting live updates…'

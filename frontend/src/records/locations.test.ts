@@ -89,3 +89,20 @@ test('while the lookup is open a path carries no read time', () => {
   })
   expect(path).toEqual({ kind: 'known', path: 'Workshop › Incoming inspection drawer' })
 })
+
+test('once the lookup closes, a path InvenTree couldn’t give names its read time and the reload', () => {
+  const read: ExistingRead = {
+    ...closedRead,
+    data: {
+      target_context_id: context,
+      truncated: false,
+      records: [{ key: 'location:45', status: 'unavailable' }],
+    },
+    closed: { checkedAt: new Map([['location:45', checkedAt]]) },
+  }
+  const path = locationPath(batch, record('location:45', true), read)
+  expect(path).toEqual({ kind: 'unavailable', checkedAt })
+  expect(locationPathText({ kind: 'unavailable', checkedAt })).toBe(
+    `Path unavailable: InvenTree couldn’t be read (last checked at ${at}; reload the page to read InvenTree again)`,
+  )
+})
