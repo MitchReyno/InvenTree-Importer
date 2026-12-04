@@ -59,6 +59,14 @@ function reasonFor(error: unknown) {
   return 'Couldn’t reach the Claude token service in the agent VM. Check that it is running, then try again.'
 }
 
+/** The page's write gate refused the request, so it was never sent. */
+function blockedHere(error: unknown) {
+  return (
+    error instanceof CredentialRequestError &&
+    (error.status === 'update_required' || error.status === 'no_database')
+  )
+}
+
 /** A refusal the VM answered with, which changed nothing; anything else may have applied. */
 function refused(error: unknown) {
   return (
@@ -262,6 +270,15 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       }
       onClose()
     } catch (error) {
+      if (blockedHere(error)) {
+        // Refused before sending: nothing changed, so the status stands and isn't read again.
+        changing.current = false
+        if (mine === generation.current) {
+          setPhase('idle')
+          setMessage(reasonFor(error))
+        }
+        return
+      }
       if (mine !== generation.current) {
         void notify.current(undefined, true)
         return

@@ -342,3 +342,31 @@ it.each<[WriteBlock, RegExp]>([
   expect(alerts.some((alert) => message.test(alert.textContent ?? ''))).toBe(true)
   expect(send).not.toHaveBeenCalled()
 })
+
+it('a save the page refuses after the status was read says so once and reads nothing again', async () => {
+  const gate = createWriteGate(send)
+  send.mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+  await enterKey()
+  await screen.findByText('No token is saved.')
+  typeToken(TOKEN)
+
+  act(() => gate.latch('update_required'))
+  fireEvent.click(save())
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  const refusals = screen
+    .getAllByRole('alert')
+    .filter((alert) =>
+      /needs an update before it can change the token/.test(alert.textContent ?? ''),
+    )
+  expect(refusals).toHaveLength(1)
+  expect(screen.getByText('No token is saved.')).toBeVisible()
+  expect(screen.getByLabelText('Subscription token')).toHaveValue(TOKEN)
+  expect(sent()).toEqual([{ action: 'status' }])
+  expect(onChanged).not.toHaveBeenCalled()
+})

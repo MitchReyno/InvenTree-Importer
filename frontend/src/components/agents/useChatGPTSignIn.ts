@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useServerScope, useWriteGate } from '#/context'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
+import { WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 type Account = {
   state: 'pending' | 'connected' | 'disconnected' | 'denied'
@@ -30,6 +31,12 @@ export function resetRunnerQueue() {
 const GUEST_RPC_LIMIT_MS = 20_000
 const MOST_GUEST_RPCS = 4
 const RUNNER_TIMEOUT_MS = GUEST_RPC_LIMIT_MS * MOST_GUEST_RPCS + 10_000
+
+function blockedMessage(reason: WriteBlock) {
+  return reason === 'update_required'
+    ? 'This app needs an update before it can reach the Codex runner. Nothing was sent.'
+    : 'Intake is running without its database, so the Codex sign-in can’t be changed. Nothing was sent.'
+}
 
 const FAILED =
   'Could not confirm sign-in status. Check the management key and reconnect to the runner.'
@@ -360,6 +367,13 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         void callbacks.current.onChanged()
       }
     } catch (error) {
+      if (error instanceof WritesBlocked) {
+        // Refused before sending: nothing changed, so nothing is read again or left unconfirmed.
+        if (!mine.ended) {
+          setMessage(blockedMessage(error.reason))
+        }
+        return
+      }
       if (!mine.ended) {
         const answered = error instanceof Error && error.message === 'runner_refused'
         const sent = !(error instanceof DroppedCall)

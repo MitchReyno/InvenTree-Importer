@@ -600,4 +600,9 @@ test('a page that needs an update says so inside an open dialog, keeping its inp
   act(() => gate.latch('update_required'))
   expect(within(dialog).getByRole('alert')).toHaveTextContent(/This app needs an update/)
   expect(within(dialog).getByLabelText('Text')).toHaveValue('kept')
+  // Pinned to the top of the modal's scroll area, so it stays in view far down a long form.
+  expect(within(dialog).getByRole('alert').parentElement).toHaveStyle({
+    position: 'sticky',
+    top: '0px',
+  })
 })

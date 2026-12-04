@@ -506,3 +506,27 @@ it('a runner call already out when the page needs an update is the last one sent
   expect(send).toHaveBeenCalledTimes(3)
   expect(sessionStorage.length).toBe(0)
 })
+
+it('a start the page refuses after it needs an update says nothing was sent and reports no change', async () => {
+  const gate = createWriteGate()
+  send.mockResolvedValueOnce(signedOut())
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+  await enterKey()
+  const start = await screen.findByRole('button', { name: 'Sign in with ChatGPT' })
+
+  act(() => gate.latch('update_required'))
+  fireEvent.click(start)
+  expect(
+    await screen.findByText(
+      /needs an update before it can reach the Codex runner\. Nothing was sent\./,
+    ),
+  ).toBeVisible()
+  await wait(10_000)
+  expect(sent()).toEqual([{ action: 'status' }])
+  expect(onChanged).not.toHaveBeenCalled()
+})

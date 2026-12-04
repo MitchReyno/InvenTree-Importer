@@ -148,7 +148,9 @@ export function ModalFrame({
           }}
         >
           <ModalContainerContext.Provider value={container}>
-            <WritesBlockedNotice />
+            <PinnedNotice>
+              <WritesBlockedNotice />
+            </PinnedNotice>
             {children}
           </ModalContainerContext.Provider>
         </DialogSurface>
@@ -194,6 +196,18 @@ const Backdrop = styled(RadixDialog.Overlay)`
   inset: 0;
   z-index: ${zIndex.dialog};
   background: ${color.overlay};
+`
+
+// Stays in view while the modal scrolls, so an operator far down a form still sees why saving stopped.
+const PinnedNotice = styled.div`
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: ${color.surface};
+
+  &:empty {
+    display: none;
+  }
 `
 
 const DialogSurface = styled(RadixDialog.Content)<{ $wide: boolean; $side: boolean }>`
