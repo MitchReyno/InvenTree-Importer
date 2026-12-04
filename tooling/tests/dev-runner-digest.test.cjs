@@ -7,6 +7,7 @@ const {
   mkdtemp,
   mkdir,
   readFile,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -288,6 +289,9 @@ test('a COPY form the parser cannot read is refused rather than skipped', () => 
     'COPY backend/config/*.yaml /opt',
     'COPY src/file?.ts /opt',
     'COPY onlyone',
+    'COPY CODEX-LICENSE "CODEX-NOTICE" /usr/share/doc/codex/',
+    "COPY 'a b' /opt",
+    'COPY a\\ b /opt',
     // Without a target too: a mount reads files no COPY names.
     'FROM node\nRUN --mount=type=bind,source=setup.sh,target=/setup.sh sh /setup.sh',
   ]) {
@@ -362,6 +366,30 @@ test('the digest follows edits, Dockerfile ignore files and new sources, not Doc
   assert.equal(await sourceDigest(root), added)
   await write('tooling/deployment/guest/package.json', '{}\n')
   assert.notEqual(await sourceDigest(root), added)
+})
+
+test('a pattern repeated after a re-inclusion leaves what it re-included sent, as BuildKit does', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'runner-repeat-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await mkdir(join(root, 'private/kept'), { recursive: true })
+  await mkdir(join(root, 'private/other'))
+  await writeFile(join(root, 'private/other/f'), 'x\n')
+  // BuildKit's output for this context, checked with `docker build --output`: `private` and
+  // the empty `private/kept`.
+  const ignore = ignoreMatcher('private\n!private/kept\nprivate\n')
+  assert.deepEqual(await contextFiles(root, '', ['.'], ignore), ['private', 'private/kept'])
+})
+
+test('an ignore file counts only under its exact name', async (t) => {
+  const { root } = await repository(t)
+  const first = await sourceDigest(root)
+  const images = join(root, 'tooling/deployment/images')
+  // A case-only rename: BuildKit no longer finds it and falls back to the context root's.
+  await rename(
+    join(images, 'app.Dockerfile.dockerignore'),
+    join(images, 'app.Dockerfile.DOCKERIGNORE'),
+  )
+  assert.notEqual(await sourceDigest(root), first)
 })
 
 test('a COPY source is found only under its exact spelling', async (t) => {

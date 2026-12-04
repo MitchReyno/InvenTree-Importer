@@ -170,8 +170,12 @@ function copySources(dockerfile, target) {
     if (flags.some((flag) => flag.startsWith('--from='))) {
       continue
     }
-    // A variable or a wildcard names sources the walk can't find by path.
-    if (paths.length < 2 || paths[0].startsWith('[') || paths.some((path) => /[$*?[]/.test(path))) {
+    // A variable, wildcard, quote or escape names sources the walk can't find by their text.
+    if (
+      paths.length < 2 ||
+      paths[0].startsWith('[') ||
+      paths.some((path) => /[$*?["'\\]/.test(path))
+    ) {
       throw new Error('runner_digest_unsupported_copy')
     }
     sources.push(...paths.slice(0, -1).map(contextPath))
@@ -213,24 +217,45 @@ function ignoreMatcher(text) {
     }
     patterns.push({ include, test: compilePattern(cleaned), prefix: literalPrefix(cleaned) })
   }
-  const matches = (test, path) => {
-    const parts = path.split('/')
-    return parts.some((_, index) => test(parts.slice(0, index + 1).join('/')))
+  /**
+   * Whether `path` is excluded, as Moby's `MatchesUsingParentResults` decides as BuildKit walks:
+   * patterns in order, each one a parent matched carried over, a plain pattern checked only while
+   * the path is sent and a re-including one only while it is excluded. `parent` is the result
+   * for the directory holding `path`; without one, it is worked out from the context root.
+   */
+  const match = (path, parent = null) => {
+    if (parent === null && path.includes('/')) {
+      const parts = path.split('/')
+      for (let index = 1; index < parts.length; index += 1) {
+        parent = match(parts.slice(0, index).join('/'), parent)
+      }
+    }
+    let ignored = false
+    const matched = patterns.map(({ include, test }, index) => {
+      let hit = parent?.matched[index] ?? false
+      if (!hit) {
+        if (include !== ignored) {
+          return false
+        }
+        hit = test(path)
+      }
+      if (hit) {
+        ignored = !include
+      }
+      return hit
+    })
+    return { ignored, matched }
   }
-  /** The index of the last pattern matching a path or a parent, or -1. */
-  const lastMatch = (path) => patterns.findLastIndex(({ test }) => matches(test, path))
   return {
-    ignored(path) {
-      const index = lastMatch(path)
-      return index >= 0 && !patterns[index].include
-    },
+    match,
+    ignored: (path) => match(path).ignored,
     /**
-     * Whether something under an ignored directory could still be sent, so a walk goes in: only a
-     * re-including pattern after the one that excluded it can.
+     * Whether something under an excluded directory could still be sent, so a walk goes in: only
+     * a re-including pattern after the last one the directory matched can change what's under it.
      */
-    mayReinclude(directory) {
+    mayReinclude(directory, result = match(directory)) {
       return patterns
-        .slice(lastMatch(directory) + 1)
+        .slice(result.matched.lastIndexOf(true) + 1)
         .some(
           ({ include, prefix }) =>
             include && (prefix.startsWith(`${directory}/`) || `${directory}/`.startsWith(prefix)),
@@ -335,7 +360,7 @@ function literalPrefix(pattern) {
 async function contextFiles(repository, context, paths, ignore) {
   const files = []
   /** Lists an entry and what it holds; resolves whether anything at or under it is sent. */
-  const visit = async (path) => {
+  const visit = async (path, parent) => {
     const absolute = join(repository, context, path)
     let entry
     try {
@@ -346,20 +371,21 @@ async function contextFiles(repository, context, paths, ignore) {
       }
       throw error
     }
-    const excluded = path !== '.' && ignore.ignored(path)
+    const result = path === '.' ? null : ignore.match(path, parent)
+    const excluded = result?.ignored === true
     if (!entry.isDirectory()) {
       if (!excluded) {
         files.push(posix.join(context, path))
       }
       return !excluded
     }
-    if (excluded && !ignore.mayReinclude(path)) {
+    if (excluded && !ignore.mayReinclude(path, result)) {
       return false
     }
     const at = files.length
     let sent = false
     for (const name of await readdir(absolute)) {
-      sent = (await visit(path === '.' ? name : `${path}/${name}`)) || sent
+      sent = (await visit(path === '.' ? name : `${path}/${name}`, result)) || sent
     }
     // A directory is copied even when empty, and an excluded one is recreated, with its mode,
     // for what it holds.
@@ -374,7 +400,7 @@ async function contextFiles(repository, context, paths, ignore) {
       throw new Error('runner_digest_unsupported_copy')
     }
     if (found === 'present') {
-      await visit(path)
+      await visit(path, null)
     }
   }
   return files
@@ -452,21 +478,17 @@ async function digestInputs(repository, { read = readFile } = {}) {
  * regular file is refused before it is read.
  */
 async function controlText(repository, file, read) {
-  let entry
-  try {
-    entry = await lstat(join(repository, file))
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      return null
-    }
-    throw error
+  // BuildKit looks it up by its exact name, and reads it from an input of its own, where a link
+  // may resolve elsewhere.
+  const state = await sourceState(repository, file)
+  if (state === 'missing') {
+    return null
   }
-  // BuildKit reads it from an input of its own, where a link may resolve elsewhere; and reading
-  // a FIFO or device could block.
-  if (entry.isSymbolicLink()) {
+  if (state === 'link') {
     throw new Error('runner_digest_unsupported_link')
   }
-  if (!entry.isFile()) {
+  // Reading a FIFO or device could block.
+  if (!(await lstat(join(repository, file))).isFile()) {
     throw new Error('runner_digest_unsupported_input')
   }
   return read(join(repository, file), 'utf8')
@@ -500,6 +522,14 @@ async function effectiveIgnore(repository, ignoreFiles, read) {
  */
 async function entryLine(repository, { path, control }, read, links) {
   const absolute = join(repository, path)
+  // A Dockerfile or ignore file counts only under its exact name, as BuildKit finds it.
+  const state = control ? await sourceState(repository, path) : 'present'
+  if (state === 'link') {
+    throw new Error('runner_digest_unsupported_link')
+  }
+  if (state === 'missing') {
+    return null
+  }
   let entry
   try {
     entry = await lstat(absolute)

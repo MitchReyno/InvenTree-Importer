@@ -9,6 +9,7 @@ const {
   runVmSetup,
   refreshRunner,
   startManagedVm,
+  startLocalBuild,
   hostToolEnv,
   staleImageWarning,
   failureLine,
@@ -479,6 +480,7 @@ async function world(t, initial = {}) {
       settleMs: 0,
       freshBoot: overrides.freshBoot,
       signal: overrides.signal,
+      localBuild: overrides.localBuild,
       digestOf,
     })
   const fake = { state, actions, output, plan, keyFile, root, exec, setup, refresh, policy }
@@ -867,6 +869,36 @@ test('a pin whose command failed after making the tag is still removed', async (
     return output
   }
   await fake.setup({ plan: { keepRunning: true } })
+  assert.deepEqual(fake.state.tags, {})
+})
+
+test("the early build's runner is held until the refresh has loaded it, then released", async (t) => {
+  const fake = await prepared(t)
+  fake.state.guestLabel = 'old'
+  fake.state.localLabel = 'old'
+  const exec = fake.exec
+  fake.exec = async (command, args, options) => {
+    const output = await exec(command, args, options)
+    if (command === 'docker' && args.includes('personal')) {
+      // Another checkout's build takes the runner tag as soon as this one has made its image.
+      fake.state.localImageId = 'sha256:other-checkout'
+      fake.state.localLabel = 'other'
+    }
+    return output
+  }
+  const build = startLocalBuild({
+    plan: fake.plan,
+    repository: REPOSITORY,
+    exec: (...args) => fake.exec(...args),
+    write: { out: () => {}, err: () => {} },
+    digestOf,
+  })
+  assert.match((await build.result).runner, /^bench-intake-runner-transfer:build-/)
+  fake.actions.length = 0
+  assert.equal(await fake.refresh({ localBuild: build.result }), true)
+  assert.ok(!fake.actions.some((action) => action.startsWith('build')))
+  assert.equal(fake.state.guestLabel, await DIGEST)
+  await build.release()
   assert.deepEqual(fake.state.tags, {})
 })
 
