@@ -172,21 +172,55 @@ test('ignore patterns follow Docker: root-anchored names, ** across directories,
   // A walk goes into an ignored directory only where a later pattern could send something.
   assert.ok(ignore.mayReinclude('keep'))
   assert.ok(!ignore.mayReinclude('frontend'))
+  // Only a re-including pattern after the one that excluded a directory can send what it holds.
+  const allowlist = ignoreMatcher('**\n!backend\n!backend/src/**\n**/.env*\n')
+  assert.ok(!allowlist.mayReinclude('backend/src/.env-cache'))
+  // As Moby reads the file: a BOM dropped, and only a `#` in the first column a comment.
+  const comments = ignoreMatcher('﻿first\n# comment\n  #scratch\n')
+  assert.ok(comments.ignored('first'))
+  assert.ok(comments.ignored('#scratch'))
+  assert.ok(!comments.ignored('# comment'))
 })
 
 test('the context listing skips ignored directories and follows re-included paths', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'runner-context-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  for (const path of ['ctx/a.txt', 'ctx/deep/node_modules/x.js', 'ctx/deep/keep.txt', 'ctx/b.md']) {
+  for (const path of [
+    'ctx/a.txt',
+    'ctx/deep/node_modules/x.js',
+    'ctx/deep/keep.txt',
+    'ctx/b.md',
+    'ctx/other/kept.txt',
+  ]) {
     await mkdir(join(root, path, '..'), { recursive: true })
     await writeFile(join(root, path), path)
   }
-  const ignore = ignoreMatcher('*\n!deep\n**/node_modules\n')
-  assert.deepEqual((await contextFiles(root, 'ctx', ['.'], ignore)).sort(), [
+  const ignore = ignoreMatcher('*\n!deep\n**/node_modules\n!other/kept.txt\n')
+  const listed = async (paths) =>
+    (await contextFiles(root, 'ctx', paths, ignore)).map(({ path }) => path).sort()
+  // `other` is excluded, but Docker recreates it for the file re-included under it.
+  assert.deepEqual(await listed(['.']), [
     'ctx/deep',
     'ctx/deep/keep.txt',
+    'ctx/other',
+    'ctx/other/kept.txt',
   ])
-  assert.deepEqual(await contextFiles(root, 'ctx', ['missing'], ignore), [])
+  assert.deepEqual(await listed(['missing']), [])
+})
+
+test('a COPY source that is a link is followed; a link inside a copied directory is not', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'runner-links-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await mkdir(join(root, 'dir'))
+  await writeFile(join(root, 'target.txt'), 'a\n')
+  await symlink('target.txt', join(root, 'LICENSE'))
+  await symlink('../target.txt', join(root, 'dir/link'))
+  const entries = await contextFiles(root, '', ['LICENSE', 'dir'], ignoreMatcher(''))
+  assert.deepEqual(entries, [
+    { path: 'LICENSE', follow: true },
+    { path: 'dir', follow: true },
+    { path: 'dir/link', follow: false },
+  ])
 })
 
 test('a COPY form the parser cannot read is refused rather than skipped', () => {
@@ -194,6 +228,8 @@ test('a COPY form the parser cannot read is refused rather than skipped', () => 
     'ADD archive.tar /opt',
     'COPY ["a b", "/opt"]',
     'COPY $SOURCE /opt',
+    'COPY backend/config/*.yaml /opt',
+    'COPY src/file?.ts /opt',
     'COPY onlyone',
   ]) {
     assert.throws(() => copySources(line), { message: 'runner_digest_unsupported_copy' }, line)
@@ -267,7 +303,20 @@ test('the digest follows edits, Dockerfile ignore files and new sources, not Doc
   assert.notEqual(await sourceDigest(root), added)
 })
 
-test('the digest follows what COPY reproduces: links, executable bits and empty directories', async (t) => {
+test("a COPY source that is a link changes the digest when its target's content changes", async (t) => {
+  const { root, write } = await repository(t)
+  await write(
+    'tooling/deployment/images/app.Dockerfile',
+    'FROM node AS runtime\nCOPY LICENSE /LICENSE\nFROM runtime AS app\n',
+  )
+  await write('ui/licence.txt', 'one\n')
+  await symlink('ui/licence.txt', join(root, 'LICENSE'))
+  const first = await sourceDigest(root)
+  await write('ui/licence.txt', 'two\n')
+  assert.notEqual(await sourceDigest(root), first)
+})
+
+test('the digest follows what COPY reproduces: links, permission bits and empty directories', async (t) => {
   const { root, write } = await repository(t)
   await write('src/a.txt', 'same\n')
   await write('src/b.txt', 'same\n')
@@ -285,9 +334,16 @@ test('the digest follows what COPY reproduces: links, executable bits and empty 
   await chmod(join(root, 'src/a.txt'), 0o755)
   const executable = await sourceDigest(root)
   assert.notEqual(executable, retargeted)
+  // A file the runner can't read, without an execute bit either way.
+  await chmod(join(root, 'src/b.txt'), 0o600)
+  const unreadable = await sourceDigest(root)
+  assert.notEqual(unreadable, executable)
 
   await mkdir(join(root, 'src/empty'))
-  assert.notEqual(await sourceDigest(root), executable)
+  const empty = await sourceDigest(root)
+  assert.notEqual(empty, unreadable)
+  await chmod(join(root, 'src/empty'), 0o700)
+  assert.notEqual(await sourceDigest(root), empty)
 })
 
 test('BuildKit takes the Dockerfile ignore file, else the context root one, and both are inputs', async (t) => {

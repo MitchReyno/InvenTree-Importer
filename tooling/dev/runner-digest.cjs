@@ -3,7 +3,7 @@
  * image built from older sources is found without building. Images carry it as a label.
  */
 const { createHash } = require('node:crypto')
-const { lstat, readdir, readFile, readlink } = require('node:fs/promises')
+const { lstat, readdir, readFile, readlink, stat } = require('node:fs/promises')
 const { join, posix } = require('node:path')
 
 const DIGEST_LABEL = 'org.bench-intake.source-digest'
@@ -151,7 +151,8 @@ function copySources(dockerfile, target) {
     if (flags.some((flag) => flag.startsWith('--from='))) {
       continue
     }
-    if (paths.length < 2 || paths[0].startsWith('[') || paths.some((path) => path.includes('$'))) {
+    // A variable or a wildcard names sources the walk can't find by path.
+    if (paths.length < 2 || paths[0].startsWith('[') || paths.some((path) => /[$*?[]/.test(path))) {
       throw new Error('runner_digest_unsupported_copy')
     }
     sources.push(...paths.slice(0, -1).map((path) => path.replace(/^\.\//, '').replace(/\/$/, '')))
@@ -166,9 +167,10 @@ function copySources(dockerfile, target) {
  */
 function ignoreMatcher(text) {
   const patterns = []
-  for (const raw of text.split('\n')) {
+  // As Moby reads it: a BOM dropped, and only a `#` in the first column starting a comment.
+  for (const raw of text.replace(/^﻿/, '').split('\n')) {
     let line = raw.trim()
-    if (!line || line.startsWith('#')) {
+    if (!line || raw.startsWith('#')) {
       continue
     }
     const include = line.startsWith('!')
@@ -185,22 +187,24 @@ function ignoreMatcher(text) {
     const parts = path.split('/')
     return parts.some((_, index) => test(parts.slice(0, index + 1).join('/')))
   }
+  /** The index of the last pattern matching a path or a parent, or -1. */
+  const lastMatch = (path) => patterns.findLastIndex(({ test }) => matches(test, path))
   return {
     ignored(path) {
-      let ignored = false
-      for (const { include, test } of patterns) {
-        if (matches(test, path)) {
-          ignored = !include
-        }
-      }
-      return ignored
+      const index = lastMatch(path)
+      return index >= 0 && !patterns[index].include
     },
-    /** Whether something under an ignored directory could still be sent, so a walk goes in. */
+    /**
+     * Whether something under an ignored directory could still be sent, so a walk goes in: only a
+     * re-including pattern after the one that excluded it can.
+     */
     mayReinclude(directory) {
-      return patterns.some(
-        ({ include, prefix }) =>
-          include && (prefix.startsWith(`${directory}/`) || `${directory}/`.startsWith(prefix)),
-      )
+      return patterns
+        .slice(lastMatch(directory) + 1)
+        .some(
+          ({ include, prefix }) =>
+            include && (prefix.startsWith(`${directory}/`) || `${directory}/`.startsWith(prefix)),
+        )
     },
   }
 }
@@ -279,41 +283,50 @@ function literalPrefix(pattern) {
 /**
  * The entries a build context sends under `paths`, as repository paths: files, links and
  * directories `ignore` doesn't exclude, whether Git tracks them, ignores them or has never seen
- * them.
+ * them. A source COPY names itself is followed if it is a link, as BuildKit follows it (`follow`);
+ * a link found inside a copied directory is copied as a link.
  */
 async function contextFiles(repository, context, paths, ignore) {
-  const files = []
-  const visit = async (path) => {
+  const entries = []
+  /** Lists an entry and what it holds; resolves whether anything at or under it is sent. */
+  const visit = async (path, top) => {
     const absolute = join(repository, context, path)
     let entry
     try {
-      entry = await lstat(absolute)
+      entry = await (top ? stat : lstat)(absolute)
     } catch (error) {
       if (error.code === 'ENOENT') {
-        return
+        return false
       }
       throw error
     }
     const excluded = path !== '.' && ignore.ignored(path)
-    if (entry.isDirectory()) {
-      if (excluded && !ignore.mayReinclude(path)) {
-        return
+    const own = { path: posix.join(context, path), follow: top }
+    if (!entry.isDirectory()) {
+      if (!excluded) {
+        entries.push(own)
       }
-      // A directory is copied even when empty.
-      if (!excluded && path !== '.') {
-        files.push(posix.join(context, path))
-      }
-      for (const name of await readdir(absolute)) {
-        await visit(path === '.' ? name : `${path}/${name}`)
-      }
-    } else if (!excluded) {
-      files.push(posix.join(context, path))
+      return !excluded
     }
+    if (excluded && !ignore.mayReinclude(path)) {
+      return false
+    }
+    const at = entries.length
+    let sent = false
+    for (const name of await readdir(absolute)) {
+      sent = (await visit(path === '.' ? name : `${path}/${name}`, false)) || sent
+    }
+    // A directory is copied even when empty, and an excluded one is recreated, with its mode,
+    // for what it holds.
+    if (path !== '.' && (!excluded || sent)) {
+      entries.splice(at, 0, own)
+    }
+    return !excluded || sent
   }
   for (const path of paths) {
-    await visit(path)
+    await visit(path, true)
   }
-  return files
+  return entries
 }
 
 /**
@@ -378,29 +391,31 @@ async function effectiveIgnore(repository, ignoreFiles, read) {
 }
 
 /**
- * One entry's line in the digest, as COPY would reproduce it: a directory by its path, a link by
- * its target, a file by whether it is executable and its content. Null when it doesn't exist.
+ * One entry's line in the digest, as COPY would reproduce it: a directory by its path and mode, a
+ * link by its target, a file by its mode and content. A followed source is read through its
+ * link. Null when it doesn't exist.
  */
-async function entryLine(repository, path, read) {
+async function entryLine(repository, { path, follow }, read) {
   const absolute = join(repository, path)
   let entry
   try {
-    entry = await lstat(absolute)
+    entry = await (follow ? stat : lstat)(absolute)
   } catch (error) {
     if (error.code === 'ENOENT') {
       return null
     }
     throw error
   }
+  // COPY keeps the permission bits of what it copies.
+  const mode = (entry.mode & 0o7777).toString(8)
   if (entry.isDirectory()) {
-    return `d ${path}\n`
+    return `d ${path}\0${mode}\n`
   }
   if (entry.isSymbolicLink()) {
     return `l ${path}\0${await readlink(absolute)}\n`
   }
   const content = await read(absolute)
-  const executable = entry.mode & 0o111 ? 'x' : '-'
-  return `f ${path}\0${executable}\0${createHash('sha256').update(content).digest('hex')}\n`
+  return `f ${path}\0${mode}\0${createHash('sha256').update(content).digest('hex')}\n`
 }
 
 /**
@@ -410,17 +425,18 @@ async function entryLine(repository, path, read) {
  * or going changes it.
  */
 async function sourceDigest(repository, { read = readFile } = {}) {
-  const paths = new Set()
+  const entries = new Map()
+  const add = (entry) => entries.set(`${entry.path}\0${entry.follow}`, entry)
   for (const group of await inputGroups(repository, { read })) {
     const ignore = await effectiveIgnore(repository, group.ignoreFiles, read)
-    ;[group.dockerfile, ...group.ignoreFiles].forEach((file) => paths.add(file))
-    for (const path of await contextFiles(repository, group.context, group.paths, ignore)) {
-      paths.add(path)
+    ;[group.dockerfile, ...group.ignoreFiles].forEach((path) => add({ path, follow: false }))
+    for (const entry of await contextFiles(repository, group.context, group.paths, ignore)) {
+      add(entry)
     }
   }
   const digest = createHash('sha256')
-  for (const path of [...paths].sort()) {
-    const line = await entryLine(repository, path, read)
+  for (const key of [...entries.keys()].sort()) {
+    const line = await entryLine(repository, entries.get(key), read)
     if (line !== null) {
       digest.update(line)
     }

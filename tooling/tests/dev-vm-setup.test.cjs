@@ -334,16 +334,27 @@ async function world(t, initial = {}) {
         return `${state.localImageId}|${state.localLabel}|${state.localRole}`
       }
       if (args[0] === 'image' && args[1] === 'tag') {
-        assert.ok(args[2] in state.localImages, `tags a known image: ${args[2]}`)
+        // By ID, or by a build's own tag.
+        const id = state.tags[args[2]] ?? args[2]
+        assert.ok(id in state.localImages, `tags a known image: ${args[2]}`)
         assert.match(args[3], /^bench-intake-runner-transfer:load-[0-9a-f]{16}$/)
-        state.tags[args[3]] = args[2]
+        state.tags[args[3]] = id
         return ''
+      }
+      if (args[0] === 'image' && args[1] === 'ls') {
+        return args[3] in state.tags ? 'abc123\n' : ''
       }
       if (args[0] === 'image' && args[1] === 'rm') {
         if (!(args[2] in state.tags)) {
           throw new Error('command_failed')
         }
+        const id = state.tags[args[2]]
         delete state.tags[args[2]]
+        // An image goes with its last tag.
+        const tagged = id === state.localImageId || Object.values(state.tags).includes(id)
+        if (id in state.localImages && !tagged) {
+          delete state.localImages[id]
+        }
         return ''
       }
       const target = args.includes('personal') ? 'runner' : args.includes('-f') ? 'app' : 'guest'
@@ -1503,7 +1514,7 @@ test('the guest moves the runner tag only after a load that reported no error, a
       'shift',
       'case "$1 $2" in',
       '  "load ") cat >/dev/null; printf "%s\\n" "$LOAD_OUT"; exit "$LOAD_STATUS" ;;',
-      '  "image inspect") [ ! -f "$LOG.removed" ] ;;',
+      '  "image ls") [ -f "$LOG.removed" ] || echo abc123 ;;',
       '  "image rm") touch "$LOG.removed" ;;',
       'esac',
     ].join('\n'),

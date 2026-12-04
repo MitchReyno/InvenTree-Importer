@@ -211,47 +211,58 @@ async function guestImageDigest(context) {
 
 /**
  * Builds the app, guest and runner images, each labelled with the source digest, and resolves
- * with the runner's image ID. Every image also gets a tag of this build's own: the app and guest
- * tags are what the runner is built from, and the runner's names exactly the image this build
- * made, from which its ID is read as the engine names it. All three are removed afterwards.
+ * with a tag naming exactly the runner this build made. The app and guest images get tags of this
+ * build's own, which the runner is built from and which are removed afterwards. The runner's own
+ * tag is kept, so the image stays even if another build moves the runner tag: the caller loads
+ * from it and then passes it to `releaseRunner`.
  */
 async function buildImages(context) {
-  const { exec = runCommand, env } = context
   const own = {
     appImage: uniqueTag(APP_REPOSITORY, 'build'),
     guestImage: uniqueTag(GUEST_REPOSITORY, 'build'),
     runnerImage: uniqueTag(TRANSFER_REPOSITORY, 'build'),
   }
+  let built = false
   try {
     await runBuilds(context, own)
-    const id = await exec('docker', ['image', 'inspect', '--format', '{{.Id}}', own.runnerImage], {
-      timeout: GUEST_COMMAND_TIMEOUT_MS,
-      env,
-    })
-    return id.trim()
+    built = true
+    return own.runnerImage
   } finally {
-    await removeTags(context, Object.values(own))
+    await removeTags(context, built ? [own.appImage, own.guestImage] : Object.values(own))
+  }
+}
+
+/** Removes a runner tag `buildImages` made; any other reference is left alone. */
+async function releaseRunner(context, reference) {
+  if (reference?.startsWith(`${TRANSFER_REPOSITORY}:build-`)) {
+    await removeTags(context, [reference])
   }
 }
 
 /**
- * Removes tags this run made, leaving the images to any other tag. A tag that was never made is
- * skipped; one that can't be removed is reported with the command that removes it.
+ * Removes tags this run made, leaving the images to any other tag. A tag that is confirmed gone
+ * is skipped; one that can't be removed, or whose state can't be read, is reported with the
+ * command that removes it.
  */
 async function removeTags(context, tags) {
   const { exec = runCommand, env, write } = context
   const options = { timeout: GUEST_COMMAND_TIMEOUT_MS, env }
   for (const tag of tags) {
     try {
-      await exec('docker', ['image', 'inspect', '--format', '{{.Id}}', tag], options)
-    } catch {
+      await exec('docker', ['image', 'rm', tag], options)
       continue
+    } catch {
+      // Gone already, or the engine didn't answer: the listing tells which.
     }
     try {
-      await exec('docker', ['image', 'rm', tag], options)
+      const listed = await exec('docker', ['image', 'ls', '--quiet', tag], options)
+      if (listed.trim() === '') {
+        continue
+      }
     } catch {
-      write?.err(`Could not remove the temporary tag ${tag}; run docker image rm ${tag}.\n`)
+      // Unknown, so reported below.
     }
+    write?.err(`Could not remove the temporary tag ${tag}; run docker image rm ${tag}.\n`)
   }
 }
 
@@ -349,7 +360,8 @@ const GUEST_LOAD_PREFIX = 'guest: '
 const GUEST_LOAD = [
   'transfer="$1"',
   'runner="$2"',
-  `drop() { sudo docker image rm "$transfer" >/dev/null 2>&1 || ! sudo docker image inspect "$transfer" >/dev/null 2>&1 || echo "${GUEST_LOAD_PREFIX}could not remove $transfer" >&2; }`,
+  // Only a listing that answers and shows nothing confirms the tag is gone.
+  `drop() { sudo docker image rm "$transfer" >/dev/null 2>&1 || [ -z "$(sudo docker image ls -q "$transfer" 2>/dev/null || echo unknown)" ] || echo "${GUEST_LOAD_PREFIX}could not remove $transfer; run sudo docker image rm $transfer" >&2; }`,
   'trap drop EXIT',
   'out=$(sudo docker load 2>&1)',
   'status=$?',
@@ -360,12 +372,13 @@ const GUEST_LOAD = [
 ].join('; ')
 
 /**
- * Copies the runner image `imageId` into the guest's Docker engine under the runner tag. It goes
- * under a transfer tag of its own, so the load carries that exact image even if another build
- * moves the runner tag meanwhile. The guest writes only the layers it lacks, so the space a load
- * needs is not known before it starts; a guest that runs out is reported as `vm_disk_full`.
+ * Copies the runner image `reference` names (an image ID, or a build's own tag) into the guest's
+ * Docker engine under the runner tag. It goes under a transfer tag of its own, so the load
+ * carries that exact image even if another build moves the runner tag meanwhile. The guest writes
+ * only the layers it lacks, so the space a load needs is not known before it starts; a guest that
+ * runs out is reported as `vm_disk_full`.
  */
-async function loadRunner(context, imageId) {
+async function loadRunner(context, reference) {
   const { exec = runCommand, env, plan } = context
   const show = messages(context.write, 'load')
   let outOfSpace = false
@@ -375,7 +388,7 @@ async function loadRunner(context, imageId) {
   }
   const transfer = uniqueTag(TRANSFER_REPOSITORY, 'load')
   try {
-    await exec('docker', ['image', 'tag', imageId, transfer], {
+    await exec('docker', ['image', 'tag', reference, transfer], {
       timeout: GUEST_COMMAND_TIMEOUT_MS,
       env,
     })
@@ -1101,6 +1114,7 @@ module.exports = {
   guestImageDigest,
   hostPairingValid,
   loadRunner,
+  releaseRunner,
   currentLocalRunner,
   reclaimRunnerImages,
   vmStatus,
