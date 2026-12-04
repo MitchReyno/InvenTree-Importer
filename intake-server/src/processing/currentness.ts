@@ -55,7 +55,7 @@ async function lineageFacts(client: PoolClient, lineageId: string): Promise<Line
     // A lineage is a job's own or a lot group's; an unclaimed lot job, queued only for `/7`
     // groups, has no attempt yet.
     `SELECT b.actor_id,b.target_id,b.target_context_id,
-       CASE WHEN j.state='unclaimed' THEN 'bench-intake-input/7'
+       CASE WHEN j.current_attempt_id IS NULL AND j.queue_generation>0 THEN 'bench-intake-input/7'
          ELSE convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version' END AS input_version
      FROM public.agent_session_lineage l
      JOIN public.capture_batch b ON b.id=l.batch_id

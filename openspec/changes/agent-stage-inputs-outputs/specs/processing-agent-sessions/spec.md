@@ -250,6 +250,12 @@ A lot whose identity is changed after the claim by anyone but the group's own se
 - **WHEN** it fails
 - **THEN** the two unfinished lots are requeued individually, and the finished lot keeps its proposal.
 
+#### Scenario: A failed worker still occupies its slot
+
+- **WHEN** a failed group still holds its worker slot
+- **THEN** completed lot outputs remain available and every unfinished lot from the group waits for confirmed worker exit before another group can claim it, regardless of what requeued it
+- **AND** unrelated groups can continue
+
 #### Scenario: Start fresh on the last active lot
 
 - **WHEN** the operator restarts the last active lot of a group whose provider process still holds its slot

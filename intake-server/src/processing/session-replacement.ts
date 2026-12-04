@@ -36,18 +36,9 @@ async function restartLot(
   streamId: string,
   job: { id: string; subject_id: string; stage: MatchStage },
   match?: SealedMatchDto,
-  previousAttempt?: string,
 ) {
   await queueLotWork(client, config, batchId, job, { requeue: true, retryMatch: match })
-  // Queueing ended this membership under the lane lock. Peers keep their conversation;
-  // only a group that lost its final lot must stop before this lot is claimed again.
-  await client.query(
-    `INSERT INTO public.processing_lot_restart(job_id,wait_for_attempt_id)
-     VALUES($1, (SELECT s.attempt_id FROM public.agent_slot s
-       WHERE s.attempt_id=$2 AND NOT EXISTS (
-         SELECT 1 FROM public.processing_attempt_lot m WHERE m.attempt_id=s.attempt_id AND m.state='active')))`,
-    [job.id, previousAttempt ?? null],
-  )
+  await client.query('INSERT INTO public.processing_lot_restart(job_id) VALUES($1)', [job.id])
   await appendEvent(client, streamId, 'processing_changed', { batch_id: batchId })
   return {
     schema_version: 'bench-intake-processing-receipt/2' as const,
@@ -272,7 +263,6 @@ export async function replaceSession(
               stage: job.stage as MatchStage,
             },
             match,
-            prior.grouped ? prior.current_attempt_id : undefined,
           )
         }
         await supersedeJobAttempts(client, jobId)

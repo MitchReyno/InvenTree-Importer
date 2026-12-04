@@ -3179,45 +3179,57 @@ export function sessionTools(context: SessionToolContext) {
       }),
 
     reply: (token: string, args: unknown) =>
-      withSession(context, token, { capture: false }, async (client, principal) => {
-        const reply = validated<{ inbox_item_id: string; text: string }>('SessionReplyArgs', args)
-        const replyLineages = [
-          principal.lineageId!,
-          ...(principal.lots ?? []).map((lot) => lot.jobId),
-        ]
-        const known = await Promise.all(
-          replyLineages.map((lineageId) =>
-            sessionInboxItem(client, lineageId, reply.inbox_item_id),
-          ),
-        )
-        if (!known.some(Boolean)) {
-          refuse('inbox_item_unknown', 'That inbox item does not belong to this session.')
-        }
-        // A moved lot may redeliver the same item to a different group. Serialize its reply.
-        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-          `inbox_reply:${reply.inbox_item_id}`,
-        ])
-        const earlier = await executeDatabaseQuery(
-          queryDatabase(client)
-            .select({ seq: agentSessionOutbox.seq })
-            .from(agentSessionOutbox)
-            .where(
-              and(
-                eq(agentSessionOutbox.kind, 'reply'),
-                sql`${agentSessionOutbox.payload}->>'inbox_item_id' = ${reply.inbox_item_id}`,
-              ),
-            )
-            .limit(1),
-        )
-        if (earlier.length) {
+      withSession(
+        context,
+        token,
+        { capture: false, batchShare: true },
+        async (client, principal) => {
+          const reply = validated<{ inbox_item_id: string; text: string }>('SessionReplyArgs', args)
+          const replyLineages = [
+            principal.lineageId!,
+            ...(principal.group ? await memberWork(client, principal.attemptId) : []).map(
+              (lot) => lot.jobId,
+            ),
+          ]
+          const known = await Promise.all(
+            replyLineages.map((lineageId) =>
+              sessionInboxItem(client, lineageId, reply.inbox_item_id),
+            ),
+          )
+          if (!known.some(Boolean)) {
+            refuse('inbox_item_unknown', 'That inbox item does not belong to this session.')
+          }
+          // A moved lot may redeliver the same item to a different group. Serialize its reply.
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+            `inbox_reply:${reply.inbox_item_id}`,
+          ])
+          const earlier = await executeDatabaseQuery(
+            queryDatabase(client)
+              .select({ seq: agentSessionOutbox.seq })
+              .from(agentSessionOutbox)
+              .where(
+                and(
+                  eq(agentSessionOutbox.kind, 'reply'),
+                  sql`${agentSessionOutbox.payload}->>'inbox_item_id' = ${reply.inbox_item_id}`,
+                ),
+              )
+              .limit(1),
+          )
+          if (earlier.length) {
+            return ok(client, principal)
+          }
+          await appendSessionOutbox(client, principal.attemptId, { kind: 'reply', payload: reply })
+          await appendEvent(
+            client,
+            await batchStream(client, principal.batchId),
+            'session_changed',
+            {
+              batch_id: principal.batchId,
+            },
+          )
           return ok(client, principal)
-        }
-        await appendSessionOutbox(client, principal.attemptId, { kind: 'reply', payload: reply })
-        await appendEvent(client, await batchStream(client, principal.batchId), 'session_changed', {
-          batch_id: principal.batchId,
-        })
-        return ok(client, principal)
-      }),
+        },
+      ),
 
     read_inbox: (token: string, args: unknown) =>
       withSession(

@@ -85,21 +85,26 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
   for (const pair of pairs.rows) {
     for (let round = 0; round < GROUPS_PER_PAIR; round += 1) {
       // One pair that fails is retried next pass; it never stops the others.
-      const claimed = await transaction(writerPool, (client) =>
-        claimGroup(client, config, profileId, pair.batch_id, pair.stage),
-      ).catch(async (error: unknown) => {
-        // A lot whose own input can't be sealed fails alone, and the next round claims the rest.
-        if (error instanceof UnsealableLot) {
+      try {
+        const result = await transaction(writerPool, (client) =>
+          claimGroup(client, config, profileId, pair.batch_id, pair.stage),
+        ).catch(async (error: unknown) => {
+          if (!(error instanceof UnsealableLot)) {
+            throw error
+          }
           await failUnsealable(writerPool, config, pair.batch_id, error)
-          return true
+          return 'ended' as const
+        })
+        if (!result) {
+          break
         }
+        if (result === 'created') {
+          created += 1
+        }
+      } catch {
         process.stderr.write(`${JSON.stringify({ event: 'lot_claim_retrying' })}\n`)
-        return false
-      })
-      if (!claimed) {
         break
       }
-      created += 1
     }
   }
   return created
@@ -134,8 +139,17 @@ async function claimGroup(
   const jobs = await client.query<QueuedLot>(
     `SELECT id, subject_id, queue_generation::text AS generation, retry_match FROM public.processing_job j
      WHERE batch_id=$1 AND stage=$2 AND state='unclaimed'
-       AND NOT EXISTS (SELECT 1 FROM public.processing_lot_restart r
-         JOIN public.agent_slot s ON s.attempt_id=r.wait_for_attempt_id WHERE r.job_id=j.id)
+       AND NOT EXISTS (
+         SELECT 1 FROM public.agent_slot s
+         JOIN public.processing_attempt_lot prior ON prior.attempt_id=s.attempt_id
+         JOIN public.processing_attempt a ON a.id=s.attempt_id
+         WHERE prior.job_id=j.id AND (
+           a.state IN ('failed','cancelled','superseded') OR NOT EXISTS (
+             SELECT 1 FROM public.processing_attempt_lot peer
+             WHERE peer.attempt_id=s.attempt_id AND peer.state='active'
+           )
+         )
+       )
      ORDER BY unclaimed_since, id`,
     [batchId, stage],
   )
@@ -156,19 +170,14 @@ async function claimGroup(
     if (chosen.length >= cap) {
       break
     }
-    // A retired lot's job never runs: it ends here, as a regroup ends a queued one.
-    if (retired.has(job.subject_id)) {
-      await endQueuedLot(client, batchId, capture.streamId, job, 'superseded')
-      continue
+    const candidate = retired.has(job.subject_id)
+      ? 'superseded'
+      : await claimable(client, config, capture.snapshot, stage, job)
+    // Publish last and finish this transaction. The next pass takes its own media locks.
+    if (candidate === 'superseded' || candidate === 'failed') {
+      await endQueuedLot(client, batchId, capture.streamId, job, candidate)
+      return 'ended' as const
     }
-    const candidate = await claimable(
-      client,
-      config,
-      capture.snapshot,
-      capture.streamId,
-      stage,
-      job,
-    )
     if (!candidate || (chosen.length && candidate.mode !== chosen[0].mode)) {
       continue
     }
@@ -252,7 +261,7 @@ async function claimGroup(
     chosen.map((candidate) => ({ jobId: candidate.jobId, generation: candidate.generation })),
   )
   await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
-  return true
+  return 'created' as const
 }
 
 /**
@@ -265,10 +274,9 @@ async function claimable(
   client: PoolClient,
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
-  streamId: string,
   stage: LotGroupStage,
   job: QueuedLot,
-): Promise<Candidate | undefined> {
+): Promise<Candidate | 'superseded' | 'failed' | undefined> {
   const row = await lockMatch(client, job.subject_id)
   if (!row) {
     return undefined
@@ -276,8 +284,7 @@ async function claimable(
   const gate = await matchGate(client, job.subject_id, stage)
   // A stage the outcome skips never runs: its queue entry ends.
   if (!gate.allowed && gate.reason === 'skipped') {
-    await endQueuedLot(client, snapshot.id, streamId, job, 'superseded')
-    return undefined
+    return 'superseded'
   }
   if (!gate.allowed || !gate.outcome || !gate.binding) {
     return undefined
@@ -316,8 +323,7 @@ async function claimable(
     // A lot whose own media is over one input's limits can never be claimed: it fails, as a
     // one-lot session over them always has, and Start fresh retries it once it fits.
     if (error instanceof MediaInputUnavailableError && error.reason !== 'not_ready') {
-      await endQueuedLot(client, snapshot.id, streamId, job, 'failed')
-      return undefined
+      return 'failed'
     }
     if (error instanceof MediaInputUnavailableError || error instanceof ProcessingError) {
       return undefined
@@ -330,7 +336,7 @@ async function claimable(
   )
   const parent = await client.query<{ input_id: string }>(
     `SELECT m.input_id FROM public.processing_attempt_lot m JOIN public.processing_attempt a ON a.id=m.attempt_id
-     WHERE m.job_id=$1 ORDER BY m.joined_at DESC,a.number DESC,m.attempt_id LIMIT 1`,
+     WHERE m.job_id=$1 ORDER BY m.joined_at DESC,a.number DESC,m.attempt_id DESC LIMIT 1`,
     [job.id],
   )
   return {

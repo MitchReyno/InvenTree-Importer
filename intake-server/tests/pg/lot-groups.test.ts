@@ -1189,7 +1189,16 @@ test('a failed group requeues its unfinished lots once, and a second failure lea
     )
   }
   const first = (await stageJobs(fixture, batchId, 'research'))[0].attempt_id!
+  assert.ok(
+    await transaction(fixture.runner.pool, (client) =>
+      claimSessionSlot(client, fixture.config, first),
+    ),
+  )
   await fail(first)
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+  const waiting = await stageJobs(fixture, batchId, 'research')
+  assert.ok(waiting.every((row) => row.state === 'unclaimed' && row.attempt_id === null))
+  await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, first))
   await claimLotGroups(fixture.writer.pool, fixture.config)
   const again = await stageJobs(fixture, batchId, 'research')
   assert.ok(again.every((row) => row.state === 'queued' && row.attempt_id !== first))
