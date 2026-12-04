@@ -30,8 +30,9 @@ const {
   ensureVmSize,
   guestImageDigest,
   loadRunner,
-  localImageDigest,
-  localImagesCurrent,
+  releaseRunner,
+  currentLocalRunner,
+  pinCurrentRunner,
   reclaimRunnerImages,
   vmStatus,
   servicesState,
@@ -86,13 +87,14 @@ async function step(name, write, action, signal) {
   return result
 }
 
-/** Builds the images unless all three local images already carry the current digest. */
+/** Builds the images unless the local runner already carries the current digest. */
 async function ensureImages(context) {
-  if (await localImagesCurrent(context)) {
+  context.runner = await pinCurrentRunner(context)
+  if (context.runner) {
     return 'done'
   }
   context.write.out('Building the app, guest and runner images; this takes a few minutes.\n')
-  await buildImages(context)
+  context.runner = await buildImages(context)
   return 'changed'
 }
 
@@ -122,7 +124,8 @@ async function ensureRunnerLoaded(context) {
     return 'done'
   }
   await reclaimSuperseded(context)
-  await loadRunner(context)
+  // The image the images step found or built, not whatever the runner tag names by now.
+  await loadRunner(context, context.runner)
   return 'changed'
 }
 
@@ -178,11 +181,12 @@ async function runVmSetup({
   write = STANDARD_WRITE,
   signal,
   settleMs,
+  digestOf = sourceDigest,
 }) {
   const context = { plan, repository, origin, keyFile, exec, env, write, signal, settleMs }
   checkRunnerTag(plan)
   await checkPrerequisites({ exec, env })
-  context.digest = await sourceDigest(repository, { exec })
+  context.digest = await digestOf(repository)
   let booted = false
   context.onBoot = () => {
     booted = true
@@ -216,6 +220,8 @@ async function runVmSetup({
   } catch (error) {
     failure = error
   }
+  // A runner this run built is no longer needed under its build tag, loaded or not.
+  await releaseRunner(context, context.runner)
   // The VM is stopped after a failure too; a failed stop is a failed run.
   const stopped = await finishVm(plan, booted, { exec, env, write })
   if (failure) {
@@ -245,6 +251,7 @@ async function refreshRunner({
   localBuild,
   freshBoot = false,
   signal,
+  digestOf = sourceDigest,
 }) {
   const context = {
     plan,
@@ -267,7 +274,7 @@ async function refreshRunner({
   // Only a VM this run just booted can have no turn under way: another relay may be using one
   // that was already running. Then turn containers left by its last stop can go, with their images.
   await reclaimSuperseded(context, { leftoverTurns: freshBoot, signal })
-  context.digest = await sourceDigest(repository, { exec })
+  context.digest = await digestOf(repository)
   const imageCurrent = (await guestImageDigest(context)) === context.digest
   const policyCurrent = !plan.tools || (await browserPolicyCurrent(context))
   const services = await servicesState(context)
@@ -280,21 +287,27 @@ async function refreshRunner({
   await checkOperatorKey(context, { allowNone: false })
   if (!imageCurrent) {
     write.out(`Refreshing the runner image in VM ${plan.name}.\n`)
+    let owned = null
     try {
       const built = await localBuild
       if (built?.error) {
         throw built.error
       }
-      if ((await localImageDigest(context, plan.image)) !== context.digest) {
-        await buildImages(context)
+      // The image the early build made, if it built these sources; else a current local one.
+      let runner = built?.digest === context.digest ? built.runner : null
+      if (!runner) {
+        owned = (await pinCurrentRunner(context)) ?? (await buildImages(context))
+        runner = owned
       }
       signal?.throwIfAborted()
-      await loadRunner(context)
+      await loadRunner(context, runner)
     } catch (error) {
       if (signal?.aborted || (error instanceof VmSetupError && error.code === 'vm_disk_full')) {
         throw error
       }
       throw new VmSetupError('vm_runner_image_refresh_failed', plan.image, { cause: error })
+    } finally {
+      await releaseRunner(context, owned)
     }
   }
   signal?.throwIfAborted()
@@ -320,7 +333,9 @@ async function refreshRunner({
 
 /**
  * Builds the local images if they are older than the checkout, while the VM boots. Resolves with
- * `{ error }` on failure rather than rejecting, for the refresh to report; `cancel` stops it.
+ * the digest it built and a tag naming the runner it made, `{}` when nothing needed building, or
+ * `{ error }` on failure rather than rejecting, for the refresh to report. `cancel` stops it;
+ * `release` removes the runner's build tag once it is no longer needed.
  */
 function startLocalBuild({
   plan,
@@ -329,24 +344,25 @@ function startLocalBuild({
   signal,
   exec = runCommand,
   write = STANDARD_WRITE,
+  digestOf = sourceDigest,
 }) {
   const controller = new AbortController()
   const cancel = () => controller.abort()
   signal?.addEventListener('abort', cancel, { once: true })
   const context = { plan, repository, env, exec, write, buildSignal: controller.signal }
   const build = async () => {
-    context.digest = await sourceDigest(repository, { exec })
-    if ((await localImageDigest(context, plan.image)) === context.digest) {
+    context.digest = await digestOf(repository)
+    if (await currentLocalRunner(context)) {
       return {}
     }
     write.out('Building the runner images while the VM starts.\n')
-    await buildImages(context)
-    return {}
+    return { digest: context.digest, runner: await buildImages(context) }
   }
   const result = build()
     .catch((error) => ({ error }))
     .finally(() => signal?.removeEventListener('abort', cancel))
-  return { result, cancel }
+  const release = async () => releaseRunner(context, (await result).runner)
+  return { result, cancel, release }
 }
 
 /**
@@ -413,6 +429,7 @@ async function startManagedVm(plan, options) {
     // A build the refresh didn't wait for (its guest image was current) is not needed.
     localBuild.cancel()
     await localBuild.result
+    await localBuild.release?.()
   }
   signal?.throwIfAborted()
   const children = startChildren(
@@ -423,9 +440,15 @@ async function startManagedVm(plan, options) {
 }
 
 /** With the VM unmanaged, only the local image is compared, so the VM is never touched. */
-async function staleImageWarning({ plan, repository, exec = runCommand, env }) {
-  const digest = await sourceDigest(repository, { exec })
-  if ((await localImageDigest({ exec, env }, plan.image)) === digest) {
+async function staleImageWarning({
+  plan,
+  repository,
+  exec = runCommand,
+  env,
+  digestOf = sourceDigest,
+}) {
+  const digest = await digestOf(repository)
+  if (await currentLocalRunner({ exec, env, plan, digest })) {
     return null
   }
   return `The runner image ${plan.image} is older than this checkout; run pnpm vm:setup to refresh it.\n`
