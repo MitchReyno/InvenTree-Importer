@@ -297,9 +297,10 @@ export async function tellOutcome(
   // the outcome's mode as a `match` item reads it there.
   const lineages = await client.query<{ id: string }>(
     `SELECT j.id FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-     JOIN public.processing_input i ON i.id=a.input_id
+     JOIN public.processing_lot_work w ON w.job_id=j.id
+     JOIN public.processing_input i ON i.id=w.input_id
      WHERE j.batch_id=$1 AND j.subject_id=$2 AND j.stage IN ('research','images')
+       AND (w.group_lineage_id IS NULL OR w.membership_state='active')
        AND NOT (j.stage = ANY($3::text[]))
        AND (convert_from(i.manifest_bytes,'UTF8')::jsonb #>> '{match,outcome,revision}')
            IS DISTINCT FROM $4

@@ -11,7 +11,7 @@ import { childImageOperations } from '../support/decoder-child.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
-import { settlePendingSearches } from '#/processing/match/settle.ts'
+import { settlePendingSearches, tellOutcome } from '#/processing/match/settle.ts'
 import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { supersedeJobAttempts } from '#/processing/supersede.ts'
@@ -907,6 +907,18 @@ test('cancel takes an unclaimed lot by job and revision, and a claimed lot out o
     [images[1].attempt_id],
   )
   assert.equal(attempt.rows[0].state, 'queued')
+  // A later Match revision goes to this lot's active Research membership only.
+  const research = (await stageJobs(fixture, batchId, 'research')).find(
+    (job) => job.lot_id === images[1].lot_id,
+  )!
+  const priorImages = await groupItems(fixture, images[1].job_id)
+  const priorResearch = await groupItems(fixture, research.job_id)
+  const snapshot = await batch.read()
+  await transaction(fixture.writer.pool, (client) =>
+    tellOutcome(client, snapshot, images[1].lot_id, 1n, 2n),
+  )
+  assert.deepEqual(await groupItems(fixture, images[1].job_id), priorImages)
+  assert.equal((await groupItems(fixture, research.job_id)).length, priorResearch.length + 1)
   // An unclaimed lot: requeued, then cancelled before any claim takes it.
   await transaction(fixture.writer.pool, async (client) => {
     await supersedeJobAttempts(client, images[2].job_id)

@@ -191,7 +191,7 @@ export async function instructNewSession(
 function stageLineageSql(lineage: string) {
   // A lot group's lineage, and a lot job waiting unclaimed for one, are `/7` only.
   return `(EXISTS (SELECT 1 FROM public.processing_lot_group sg WHERE sg.lineage_id=${lineage})
-    OR EXISTS (SELECT 1 FROM public.processing_job uj WHERE uj.id=${lineage} AND uj.state='unclaimed')
+    OR EXISTS (SELECT 1 FROM public.processing_job uj WHERE uj.id=${lineage} AND uj.current_attempt_id IS NULL AND uj.queue_generation>0)
     OR EXISTS (SELECT 1 FROM public.processing_job sj
     JOIN public.processing_attempt sa ON sa.id=sj.current_attempt_id
     JOIN public.processing_input si ON si.id=sa.input_id
