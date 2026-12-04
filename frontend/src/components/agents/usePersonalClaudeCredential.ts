@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useWriteGate } from '#/context'
-import { WritesBlocked } from '#/lifecycle/write-gate'
+import { WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 type CredentialStatus = { configured: boolean; revision: string }
 
@@ -34,7 +34,7 @@ export function tokenShapeProblem(token: string) {
 
 /** A management request the VM answered with a refusal, or that never got an answer. */
 class CredentialRequestError extends Error {
-  constructor(readonly status: number | 'insecure' | 'unreachable' | 'invalid' | 'blocked') {
+  constructor(readonly status: number | 'insecure' | 'unreachable' | 'invalid' | WriteBlock) {
     super(`credential_request_${status}`)
   }
 }
@@ -47,8 +47,11 @@ function reasonFor(error: unknown) {
   if (status === 'insecure') {
     return 'Signing in needs a secure connection. Nothing was sent.'
   }
-  if (status === 'blocked') {
+  if (status === 'update_required') {
     return 'This app needs an update before it can change the token. Nothing was sent.'
+  }
+  if (status === 'no_database') {
+    return 'Intake is running without its database, so the token can’t be changed. Nothing was sent.'
   }
   if (status === 400) {
     return 'The agent VM refused the token. The saved token is unchanged.'
@@ -64,7 +67,8 @@ function refused(error: unknown) {
       error.status === 403 ||
       error.status === 409 ||
       error.status === 'insecure' ||
-      error.status === 'blocked')
+      error.status === 'update_required' ||
+      error.status === 'no_database')
   )
 }
 
@@ -158,7 +162,9 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       })
     } catch (error) {
       clearTimeout(timer)
-      throw new CredentialRequestError(error instanceof WritesBlocked ? 'blocked' : 'unreachable')
+      throw new CredentialRequestError(
+        error instanceof WritesBlocked ? error.reason : 'unreachable',
+      )
     }
     if (!response.ok) {
       clearTimeout(timer)

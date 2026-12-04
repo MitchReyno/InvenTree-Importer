@@ -6,6 +6,7 @@ import { ModalContainerContext } from '#/context/ModalContainerContext'
 import { dialogOpener } from './dialog-opener'
 import { hidePageBehind } from './page-behind-modal'
 import { motion } from './motion'
+import { WritesBlockedNotice } from './WritesBlockedNotice'
 
 type ModalFrameProps = {
   /** Called for Esc (unless `closeOnEscape` is false) and a backdrop click. */
@@ -147,6 +148,7 @@ export function ModalFrame({
           }}
         >
           <ModalContainerContext.Provider value={container}>
+            <WritesBlockedNotice />
             {children}
           </ModalContainerContext.Provider>
         </DialogSurface>

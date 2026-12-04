@@ -1,4 +1,5 @@
 import { Banner } from './components/ui/Banner'
+import { WritesBlockedNotice } from './components/ui/WritesBlockedNotice'
 import { PageTitle, Panel, Paragraph } from './components/ui/primitives'
 import { Button } from './components/ui/Button'
 import { ReadState } from './components/ui/ReadState'
@@ -380,22 +381,7 @@ export default function App() {
                             navigationBlocked ||
                             writesBlocked) && (
                             <PageContent $width={width}>
-                              {writesBlocked === 'update_required' && (
-                                <div role="alert">
-                                  <Banner tone="warn">
-                                    This app needs an update, so it can no longer save changes. Copy
-                                    or discard your unsaved input, then reload the page.
-                                  </Banner>
-                                </div>
-                              )}
-                              {writesBlocked === 'no_database' && (
-                                <div role="alert">
-                                  <Banner tone="warn">
-                                    Intake is running without its database, so changes can’t be
-                                    saved. Copy any input you need to keep.
-                                  </Banner>
-                                </div>
-                              )}
+                              <WritesBlockedNotice />
                               {bootstrapUnavailable && bootstrap && (
                                 <div role="alert">
                                   <Banner tone="warn">

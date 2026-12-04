@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { deferred } from '#/test/deferred'
 import { PersonalClaudeCredential } from './PersonalClaudeCredential'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
+import { WriteGateContext } from '#/context'
+import { createWriteGate, type WriteBlock } from '#/lifecycle/write-gate'
 
 const TOKEN = 'sk-ant-oat01-abcdefghijklmnop'
 
@@ -321,4 +323,22 @@ it('keeps a replacement typed while the VM was storing the token', async () => {
   await act(() => vi.advanceTimersByTimeAsync(0))
   expect(onChanged).toHaveBeenCalledExactlyOnceWith(true)
   expect(screen.getByLabelText('Subscription token')).toHaveValue(replacement)
+})
+
+it.each<[WriteBlock, RegExp]>([
+  ['no_database', /Intake is running without its database, so the token can’t be changed/],
+  ['update_required', /This app needs an update before it can change the token/],
+])('with writes latched for %s, the dialog says why and sends nothing', async (reason, message) => {
+  const gate = createWriteGate(send)
+  gate.latch(reason)
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+  await enterKey()
+  const alerts = await screen.findAllByRole('alert')
+  expect(alerts.some((alert) => message.test(alert.textContent ?? ''))).toBe(true)
+  expect(send).not.toHaveBeenCalled()
 })

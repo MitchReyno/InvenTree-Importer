@@ -21,7 +21,8 @@ const READ_ONLY_POSTS = [/^\/api\/v1\/batches\/[^/]+\/records\/existing\/lookup$
 
 /**
  * Whether a request may still be sent once writes are blocked. After update-required the
- * read-only POSTs stop too: the server's CSRF token may have changed, and only a reload renews it.
+ * read-only POSTs stop too: the server's CSRF token may have changed, and the latch outlasts any
+ * bootstrap refresh, so only a reload reopens them.
  */
 export function readsOnly(method: string, url: URL, reason: WriteBlock | null = null) {
   if (READ_METHODS.has(method.toUpperCase())) {
