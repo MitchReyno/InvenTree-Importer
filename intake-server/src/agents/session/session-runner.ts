@@ -543,9 +543,13 @@ export async function queueSessionResume(client: PoolClient, lineageId: string) 
   ) {
     return undefined
   }
-  if (
-    (await setSessionState(client, session.attemptId, lineageId, 'queued', RESUMABLE)) !== 'queued'
-  ) {
+  const settled = await setSessionState(client, session.attemptId, lineageId, 'queued', RESUMABLE)
+  if (settled === 'cancelled') {
+    // The attempt was cancelled or replaced meanwhile: only the session settled.
+    await publish(client, session.batchId, 'session_changed')
+    return undefined
+  }
+  if (settled !== 'queued') {
     return undefined
   }
   // Kept so a wake withdrawn before its claim puts the session back as it was.

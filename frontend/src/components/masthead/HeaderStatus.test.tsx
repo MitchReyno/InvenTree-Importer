@@ -1613,6 +1613,47 @@ describe('a contact recovery check racing other connection reads', () => {
     }
   })
 
+  test('a recovery check answering after a newer manual check keeps the newer observation', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = client()
+    const read = vi.fn(async () => undefined)
+    const automatic = held<ConnectionStatusDto>()
+    const newer = reachable()
+    api.checkConnection = vi
+      .fn<HeaderClient['checkConnection']>()
+      .mockImplementationOnce(() => automatic.promise)
+      .mockImplementation(async () => newer)
+    const { latest, view } = observe(api, read)
+    try {
+      await waitFor(() => expect(latest.current?.connection.data).toBeDefined())
+      await recover(read)
+      await waitFor(() => expect(api.checkConnection).toHaveBeenCalledOnce())
+      // The manual check observes after the automatic one, which is still out.
+      newer.target.observed_at = new Date(Date.now() + 60_000).toISOString()
+      api.connection = vi.fn(async () => newer)
+      await act(async () => {
+        await latest.current?.check.mutateAsync()
+      })
+      await waitFor(() =>
+        expect(latest.current?.connection.data?.target.observed_at).toBe(newer.target.observed_at),
+      )
+      // The automatic check answers last, from an older observation.
+      const older = connection()
+      await act(async () => {
+        automatic.settle({
+          ...older,
+          target: { ...older.target, observed_at: new Date(Date.now() + 30_000).toISOString() },
+        })
+        await vi.advanceTimersByTimeAsync(50)
+      })
+      expect(latest.current?.connection.data?.target.state).toBe('reachable')
+      expect(latest.current?.connection.data?.target.observed_at).toBe(newer.target.observed_at)
+    } finally {
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   test('a read that started before a recovery check never replaces its result', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()
@@ -1821,6 +1862,16 @@ test('with contact recovery pending, a reconnect, ready and reset send no furthe
       sockets[1].frame({
         ...ready,
         cursors: [{ stream_id: '30000000-0000-4000-8000-000000000003', sequence: '1' }],
+      })
+      await vi.advanceTimersByTimeAsync(200)
+      // A reset window: more changes than the server would replay.
+      sockets[1].frame({
+        type: 'changed',
+        protocol: LIVE_PROTOCOL,
+        batch_id: '10000000-0000-4000-8000-000000000001',
+        stream_id: '30000000-0000-4000-8000-000000000003',
+        sequence: '200',
+        reset: true,
       })
       await vi.advanceTimersByTimeAsync(200)
     })

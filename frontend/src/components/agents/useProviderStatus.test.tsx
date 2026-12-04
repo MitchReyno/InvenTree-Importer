@@ -163,6 +163,47 @@ test('after Check again, a refetch of the status read sends a plain read, never 
   expect(calls).toEqual([false, true, false])
 })
 
+test('a plain read that started while a fresh read was out never replaces its answer', async () => {
+  const calls: boolean[] = []
+  const fresh = deferred<ProviderStatusDto>()
+  const plain = deferred<ProviderStatusDto>()
+  const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
+    calls.push(options?.refresh === true)
+    if (calls.length === 1) {
+      return status('saved')
+    }
+    return options?.refresh ? fresh.promise : plain.promise
+  })
+  const { cache, latest } = renderStatus(providerStatus)
+  await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
+
+  act(() => latest.current.signInChanged('claude', 'not_saved'))
+  await waitFor(() => expect(calls).toEqual([false, true]))
+  let refetched!: Promise<void>
+  act(() => {
+    refetched = cache.refetchQueries({
+      queryKey: serverQueryKey(fixtureScope, 'provider-status'),
+      exact: true,
+    })
+  })
+  await waitFor(() => expect(calls).toEqual([false, true, false]))
+  await act(async () => {
+    fresh.resolve(status('not_saved'))
+  })
+  await waitFor(() => expect(latest.current.claude.pill.word).toBe('No token'))
+  // The plain read lands last, carrying the state from before the fresh read.
+  await act(async () => {
+    plain.resolve(status('saved'))
+    await refetched
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+  const held = cache.getQueryData<{ status: ProviderStatusDto }>(
+    serverQueryKey(fixtureScope, 'provider-status'),
+  )
+  expect(held?.status.claude.state).toBe('not_saved')
+  expect(latest.current.claude.pill.word).toBe('No token')
+})
+
 test('a fresh read cancelled by a live hint asks again instead of settling on a plain read', async () => {
   const held = deferred<ProviderStatusDto>()
   const calls: boolean[] = []

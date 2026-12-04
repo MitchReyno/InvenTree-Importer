@@ -38,6 +38,6 @@ In progress. PR-A (tasks 1–2) is implemented on `feat/push-agent-activity-live
 
 ## Open items
 
-- The 2.4b test of PR-A's own no-database server runs without the runner proxy; the runner's direct calls are covered by the frontend gate tests.
+- Task 2.4b is tested in two halves: `tooling/tests/dev-ui-no-database.test.cjs` boots the no-database web API behind the dev UI with the runner proxy on and checks `X-Intake-History: none` reaches the browser origin; the frontend tests check that the header latches the gate and that the latched gate refuses `/personal-runner` mutations. No test drives a real browser through both.
 - The pre-PR-A decoder checks use the current schemas, which are the pre-PR-A ones for these responses: `ProviderStatus` is unchanged since the base, and the only `Bootstrap` change is the optional `history_id`, which PR-A never sends (the startup test asserts it is absent).
 - The event-kind audit is static and can't prove what a transaction wrote; each writer's kind is covered at runtime in `tests/pg/agent-hints.test.ts` and the answered-questions and session tests.

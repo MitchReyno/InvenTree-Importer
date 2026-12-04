@@ -47,19 +47,29 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
   const tokenCommands = useRef(0)
   const connectionKey = serverQueryKey(scope, 'header-connection')
 
+  /** Whether the connection read already holds an observation newer than `observedAt`. */
+  function heldNewer(observedAt: string | null) {
+    const held = queryClient.getQueryData<ConnectionStatusDto>(connectionKey)?.target.observed_at
+    return Boolean(held && observedAt && Date.parse(held) > Date.parse(observedAt))
+  }
+
   /**
    * Publishes a forced check as the connection read, unless a token command or a newer recovery
-   * came after it was sent. A read already running started before the check, so it is cancelled
-   * first. `adopt` runs just before the result is written.
+   * came after it was sent, or the read already holds an observation newer than `observedAt`
+   * (recovery's check answering after another check). A read already running is cancelled first.
+   * `observedAt` is the check's own observation time, which an unconfirmed result no longer
+   * carries, or null for a check that no earlier observation outranks; `adopt` runs just before
+   * the result is written.
    */
   async function publishCheck(
     result: ConnectionStatusDto,
-    sentAfter: number,
-    recovery: number,
+    fence: { sentAfter: number; recovery: number; observedAt: string | null },
     adopt?: () => void,
   ) {
     const current = () =>
-      sentAfter === tokenCommands.current && recovery === currentRecovery.current
+      fence.sentAfter === tokenCommands.current &&
+      fence.recovery === currentRecovery.current &&
+      !heldNewer(fence.observedAt)
 
     if (!current()) {
       return false
@@ -115,13 +125,14 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
       const result = await client.checkConnection()
       assertHeaderScope(result, scope)
       signal.throwIfAborted()
+      const fence = { sentAfter, recovery: recoveredAt, observedAt: result.target.observed_at }
       if (!confirmsRecovery(result.target, before)) {
         const unconfirmed = { ...result, target: unobserved(result.target) }
-        await publishCheck(unconfirmed, sentAfter, recoveredAt)
+        await publishCheck(unconfirmed, fence)
         return false
       }
       // Unpublished, the recovery stays unconfirmed and the next check runs.
-      return publishCheck(result, sentAfter, recoveredAt, () => {
+      return publishCheck(result, fence, () => {
         confirmedRecovery.current = Math.max(confirmedRecovery.current, recoveredAt)
       })
     },
@@ -159,7 +170,8 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
       return { result, sentAfter, recovery: recoveredAt }
     },
     onSuccess: async ({ result, sentAfter, recovery }) => {
-      await publishCheck(result, sentAfter, recovery, () => {
+      // The operator asked for this check, so no earlier observation outranks it.
+      await publishCheck(result, { sentAfter, recovery, observedAt: null }, () => {
         if (
           baseline.current?.recovery === recovery &&
           confirmsRecovery(result.target, baseline.current.observedAt)

@@ -8,7 +8,11 @@ import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { recoverHeldCapacity, type HeldCapacityChecks } from '#/agents/held-capacity.ts'
-import { interruptRunningSessions, interruptSession } from '#/agents/session/session-runner.ts'
+import {
+  interruptRunningSessions,
+  interruptSession,
+  queueSessionResume,
+} from '#/agents/session/session-runner.ts'
 import { recordSentEffort } from '#/agents/session/sessions.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import { setAllPause, setBatchPause } from '#/agents/pause.ts'
@@ -342,6 +346,39 @@ test('an inbox item publishes an inbox hint', async (t) => {
     }),
   )
   assert.deepEqual(kinds, ['session_inbox_changed'])
+})
+
+test('a wake that finds its attempt cancelled settles the session and publishes a session hint', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET session_state='waiting_input' WHERE attempt_id=$1",
+    [session.attempt],
+  )
+  await submitSessionInbox(fixture.api.pool, {
+    binding: fixture.config,
+    batchId: capture.batch.id,
+    lineageId: session.job,
+    actorId: fixture.identity.actor,
+    idempotencyKey: `chat:${randomUUID()}`,
+    kind: 'chat',
+    payload: { text: 'Count the packet again.' },
+  })
+  // Cancelled after the sweep would have chosen the session, before its wake.
+  await fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
+    session.attempt,
+  ])
+  const kinds = await eventsDuring(fixture, capture.batch.id, () =>
+    transaction(fixture.runner.pool, (client) => queueSessionResume(client, session.job)),
+  )
+  assert.deepEqual(kinds, ['session_changed'])
+  const state = await fixture.db.pool.query<{ session_state: string }>(
+    'SELECT session_state FROM agent_session WHERE attempt_id=$1',
+    [session.attempt],
+  )
+  assert.equal(state.rows[0].session_state, 'cancelled')
 })
 
 async function connect(url: string, token: string) {

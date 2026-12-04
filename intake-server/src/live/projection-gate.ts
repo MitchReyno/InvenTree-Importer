@@ -146,7 +146,8 @@ async function inTransaction<T>(
     throw abortReason(signal)
   } finally {
     signal.removeEventListener('abort', onAbort)
-    client.release(discard)
+    // A cancel sent on any path could still reach the next statement on this session.
+    client.release(discard || cancelled)
     client.removeListener('error', onError)
   }
 }

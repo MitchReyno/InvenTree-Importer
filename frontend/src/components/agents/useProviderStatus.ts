@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   isCancelledError,
   useIsFetching,
@@ -127,7 +127,7 @@ async function readStatus(
 }
 
 /** Reads again each second while a run waits; a failed read ends it. */
-function pollInterval(query: Query<StatusRead>) {
+function pollInterval(query: Pick<Query<StatusRead>, 'state'>) {
   const run = query.state.data?.run
   if (query.state.status === 'error' || !run || run.ended) {
     return false
@@ -148,11 +148,14 @@ export function useProviderStatus(client: StatusSource) {
   // Each fresh read's own key, below the status read's, so cancelling that cancels them too.
   const freshKey = serverQueryKey(scope, 'provider-status', 'fresh')
   const freshFetching = useIsFetching({ queryKey: freshKey }) > 0
+  // Fresh reads asked for and not yet landed, failed or given up.
+  const pendingFresh = useRef(0)
   const query = useQuery({
     queryKey,
     queryFn: () => readAndRecord(),
     retry: false,
-    refetchInterval: pollInterval,
+    // A fresh read owns the status while it runs; plain polling resumes once it lands.
+    refetchInterval: (current) => (pendingFresh.current > 0 ? false : pollInterval(current)),
     // A read can start a Codex account check in the VM, so only this UI refreshes it.
     meta: { liveReconcile: false },
   })
@@ -174,6 +177,11 @@ export function useProviderStatus(client: StatusSource) {
     retry: false,
   })
   const [checking, setChecking] = useState(false)
+
+  /** The newest fresh read asked for. */
+  function latestFresh() {
+    return queryClient.getQueryData<SettlingState>(settleKey)?.latestFresh ?? 0
+  }
 
   function updateSettling(update: (current: SettlingState) => SettlingState) {
     queryClient.setQueryData<SettlingState>(settleKey, (current = NONE_SETTLING) => update(current))
@@ -218,15 +226,28 @@ export function useProviderStatus(client: StatusSource) {
     })
   }
 
-  /** A status read that records what it settles, or that it failed. */
+  /**
+   * A status read that records what it settles, or that it failed. A plain read that started
+   * while a fresh read was out, or before a newer one was asked for, records nothing and keeps
+   * what the status read holds, since it may carry the run that fresh read replaced.
+   */
   async function readAndRecord(freshAt?: number) {
     const requestedAt = Date.now()
+    const freshBefore = latestFresh()
+    const freshOut = pendingFresh.current > 0
+
+    const overtakenPlain = () =>
+      freshAt === undefined && (freshOut || latestFresh() > freshBefore)
+
     try {
       const read = await readStatus(client, queryClient.getQueryData<StatusRead>(queryKey), freshAt)
+      if (overtakenPlain()) {
+        return queryClient.getQueryData<StatusRead>(queryKey) ?? read
+      }
       settleBy(read)
       return read
     } catch (error) {
-      if (!isCancelledError(error)) {
+      if (!isCancelledError(error) && !overtakenPlain()) {
         settleByFailure(requestedAt)
       }
       throw error
@@ -235,15 +256,14 @@ export function useProviderStatus(client: StatusSource) {
 
   /** The next fresh read's number: now, or one more than the newest when that is later. */
   function nextFresh() {
-    const latest = queryClient.getQueryData<SettlingState>(settleKey)?.latestFresh ?? 0
-    const freshAt = Math.max(Date.now(), latest + 1)
+    const freshAt = Math.max(Date.now(), latestFresh() + 1)
     updateSettling((current) => ({ ...current, latestFresh: freshAt }))
     return freshAt
   }
 
   /** Whether a fresh read newer than `freshAt` has been asked for. */
   function overtaken(freshAt: number) {
-    return (queryClient.getQueryData<SettlingState>(settleKey)?.latestFresh ?? 0) > freshAt
+    return latestFresh() > freshAt
   }
 
   /**
@@ -255,6 +275,15 @@ export function useProviderStatus(client: StatusSource) {
    * taken over. It runs through the query client, so it completes after leaving too.
    */
   async function readAfresh(freshAt: number) {
+    pendingFresh.current++
+    try {
+      await readAfreshAttempts(freshAt)
+    } finally {
+      pendingFresh.current--
+    }
+  }
+
+  async function readAfreshAttempts(freshAt: number) {
     for (let attempt = 0; attempt < FRESH_ATTEMPTS; attempt++) {
       await queryClient.cancelQueries({ queryKey, exact: true })
       try {

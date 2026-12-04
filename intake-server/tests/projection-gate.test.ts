@@ -217,3 +217,21 @@ test('cancellation and rollback share one budget from the abort', async () => {
   assert.deepEqual(fake.statements, ['BEGIN', 'ROLLBACK'])
   assert.deepEqual(fake.releases, [true])
 })
+
+test('an abort during a failed pass’s rollback still discards the connection once it settles', async () => {
+  const fake = fakePool(1)
+  const rollback = deferred()
+  fake.holdStatements((text) => (text === 'ROLLBACK' ? rollback.promise : undefined))
+  const gate = projectionGate(fake.pool, () => true)
+  const pass = new AbortController()
+  const result = gate.pass(pass.signal, async () => {
+    throw new Error('live_context_changed')
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(fake.statements, ['BEGIN', 'ROLLBACK'])
+  // The socket closes while the rollback runs; the rollback then succeeds.
+  pass.abort(new ProjectionAborted('closed'))
+  rollback.resolve()
+  await assert.rejects(result, /live_context_changed/)
+  assert.deepEqual(fake.releases, [true])
+})

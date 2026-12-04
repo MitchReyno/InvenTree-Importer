@@ -1,0 +1,102 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { once } = require('node:events')
+const { createServer } = require('node:net')
+const { join, resolve } = require('node:path')
+
+const repository = resolve(__dirname, '../..')
+
+async function freePort() {
+  const reservation = createServer()
+  reservation.listen(0, '127.0.0.1')
+  await once(reservation, 'listening')
+  const { port } = reservation.address()
+  await new Promise((done) => reservation.close(done))
+  return port
+}
+
+/** Starts a process and resolves once a line of its output passes `ready`. */
+async function start(command, args, options, ready) {
+  const child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
+  let output = ''
+  child.stdout.on('data', (value) => (output += String(value)))
+  child.stderr.on('data', (value) => (output += String(value)))
+  const deadline = Date.now() + 45_000
+  while (!output.split('\n').some(ready)) {
+    assert.equal(child.exitCode, null, `process exited before readiness:\n${output}`)
+    assert(Date.now() < deadline, `readiness timeout:\n${output}`)
+    await new Promise((done) => setTimeout(done, 50))
+  }
+  return child
+}
+
+async function stop(child) {
+  if (child && child.exitCode === null && child.signalCode === null) {
+    const exited = once(child, 'exit')
+    child.kill('SIGTERM')
+    await exited
+  }
+}
+
+function isWebReady(line) {
+  try {
+    return JSON.parse(line).event === 'web_ready'
+  } catch {
+    return false
+  }
+}
+
+test(
+  'the no-database web API behind the dev UI, runner proxy on, marks its bootstrap as having no history',
+  { timeout: 120_000 },
+  async () => {
+    const [apiPort, uiPort] = [await freePort(), await freePort()]
+    const origin = `http://127.0.0.1:${uiPort}`
+    let api
+    let ui
+    try {
+      api = await start(
+        process.execPath,
+        ['--import', 'tsx', 'src/main.ts'],
+        {
+          cwd: join(repository, 'intake-server'),
+          env: {
+            PATH: process.env.PATH,
+            INTAKE_ORIGIN: origin,
+            INTAKE_DEV_LISTEN_PORT: String(apiPort),
+            INTAKE_ACTOR_ID: '00000000-0000-4000-8000-000000000009',
+            INTAKE_CREDENTIAL_REF: 'dev-ui-fixture',
+            INTAKE_DEV_API_KEY: 'fake-process-only',
+          },
+        },
+        isWebReady,
+      )
+      ui = await start(
+        process.execPath,
+        [join(repository, 'tooling/dev/ui.cjs')],
+        {
+          env: {
+            PATH: process.env.PATH,
+            INTAKE_DEV_PUBLIC_PORT: String(uiPort),
+            INTAKE_DEV_API_PORT: String(apiPort),
+            INTAKE_PERSONAL_MANAGEMENT: '1',
+          },
+        },
+        (line) => line === 'DEV_UI_READY',
+      )
+      const response = await fetch(`${origin}/api/v1/bootstrap`, {
+        signal: AbortSignal.timeout(5000),
+      })
+      assert.equal(response.status, 200)
+      // The header the app latches its no-database write block on survives the dev proxy.
+      assert.equal(response.headers.get('x-intake-history'), 'none')
+      const body = await response.json()
+      assert.equal('history_id' in body, false)
+      assert.equal(body.mutation_enabled, false)
+    } finally {
+      await stop(ui)
+      await stop(api)
+    }
+  },
+)
