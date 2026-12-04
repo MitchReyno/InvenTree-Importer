@@ -855,6 +855,21 @@ test('the load carries the current image found locally, even when the runner tag
   }
 })
 
+test('a pin whose command failed after making the tag is still removed', async (t) => {
+  const fake = await world(t)
+  fake.state.localLabel = await DIGEST
+  const exec = fake.exec
+  fake.exec = async (command, args, options) => {
+    const output = await exec(command, args, options)
+    if (command === 'docker' && args[1] === 'tag' && args[3].includes(':pin-')) {
+      throw new Error('command_timed_out')
+    }
+    return output
+  }
+  await fake.setup({ plan: { keepRunning: true } })
+  assert.deepEqual(fake.state.tags, {})
+})
+
 test('a container of the same name from another installation is neither reused nor replaced', async (t) => {
   const fake = await world(t)
   await fake.setup({ plan: { keepRunning: true } })

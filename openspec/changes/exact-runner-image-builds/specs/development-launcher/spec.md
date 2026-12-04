@@ -18,7 +18,7 @@ Each build SHALL tag the images the runner is built from with tags no other buil
 
 ### Requirement: The runner digest covers what the build contexts send
 
-The runner's source digest SHALL cover the files each build context in its chain sends under the paths its stages copy, whether or not Git ignores them. The context's ignore file SHALL be the one BuildKit uses: the Dockerfile's own, else the context root's. Links, permission bits and directories SHALL count as COPY reproduces them, and Dockerfiles and ignore files SHALL count by what BuildKit reads through any link. A COPY source whose path goes through a link SHALL be refused.
+The runner's source digest SHALL cover the files each build context in its chain sends under the paths its stages copy, whether or not Git ignores them. The context's ignore file SHALL be the one BuildKit uses: the Dockerfile's own, else the context root's. Links, permission bits and directories SHALL count as COPY reproduces them, and files hard-linked together SHALL count as linked. A COPY source whose path goes through a link, and a Dockerfile or ignore file that is a link, SHALL be refused.
 
 #### Scenario: A Git-ignored file the build copies
 

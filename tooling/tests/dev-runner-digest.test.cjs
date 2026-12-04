@@ -1,7 +1,16 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { execFile } = require('node:child_process')
-const { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } = require('node:fs/promises')
+const {
+  chmod,
+  link,
+  mkdtemp,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { promisify } = require('node:util')
@@ -191,6 +200,16 @@ test('ignore patterns follow Docker: root-anchored names, ** across directories,
   assert.ok(!negated.ignored('config/a.yaml'))
   assert.ok(negated.ignored('config/b.yaml'))
   assert.ok(!ignoreMatcher('**\n!x?.txt\n').ignored('x\u{1F9EA}.txt'))
+  // An escaped `-` in a class is a hyphen, not a range.
+  const hyphen = ignoreMatcher('config/[a\\-z].yaml\n')
+  for (const name of ['a', '-', 'z']) {
+    assert.ok(hyphen.ignored(`config/${name}.yaml`), name)
+  }
+  assert.ok(!hyphen.ignored('config/m.yaml'))
+  // Moby's reader drops a leading `/` before its matcher reads `!`.
+  const slashed = ignoreMatcher('src/.env*\n/!src/.env.example\n')
+  assert.ok(!slashed.ignored('src/.env.example'))
+  assert.ok(slashed.ignored('src/.env'))
 })
 
 test('the context listing skips ignored directories and follows re-included paths', async (t) => {
@@ -259,8 +278,10 @@ test('a COPY form the parser cannot read is refused rather than skipped', () => 
     'COPY backend/config/*.yaml /opt',
     'COPY src/file?.ts /opt',
     'COPY onlyone',
+    // Without a target too: a mount reads files no COPY names.
+    'FROM node\nRUN --mount=type=bind,source=setup.sh,target=/setup.sh sh /setup.sh',
   ]) {
-    assert.throws(() => copySources(line), { message: 'runner_digest_unsupported_copy' }, line)
+    assert.throws(() => copySources(line), { message: /^runner_digest_unsupported_/ }, line)
   }
 })
 
@@ -333,19 +354,26 @@ test('the digest follows edits, Dockerfile ignore files and new sources, not Doc
   assert.notEqual(await sourceDigest(root), added)
 })
 
-test('a Dockerfile or ignore file that is a link is hashed by what BuildKit reads through it', async (t) => {
+test('a Dockerfile or ignore file that is a link is refused', async (t) => {
+  for (const file of ['app.Dockerfile', 'app.Dockerfile.dockerignore']) {
+    const { root, write } = await repository(t)
+    const path = `tooling/deployment/images/${file}`
+    await write('shared/target', await readFile(join(root, path), 'utf8'))
+    await rm(join(root, path))
+    await symlink('../../../shared/target', join(root, path))
+    await assert.rejects(sourceDigest(root), { message: 'runner_digest_unsupported_link' }, file)
+  }
+})
+
+test('files hard-linked together count as linked, as COPY keeps them', async (t) => {
   const { root, write } = await repository(t)
-  const dockerfile = 'tooling/deployment/images/app.Dockerfile'
-  await write('tooling/deployment/images/app.real', await readFile(join(root, dockerfile), 'utf8'))
-  await rm(join(root, dockerfile))
-  await symlink('app.real', join(root, dockerfile))
-  const first = await sourceDigest(root)
-  // A RUN instruction changes; the COPY lines, and so the sources, don't.
-  await write(
-    'tooling/deployment/images/app.real',
-    `${await readFile(join(root, dockerfile), 'utf8')}RUN echo changed\n`,
-  )
-  assert.notEqual(await sourceDigest(root), first)
+  await write('src/a.txt', 'same\n')
+  await link(join(root, 'src/a.txt'), join(root, 'src/b.txt'))
+  const linked = await sourceDigest(root)
+  // The same bytes and mode, but no longer one file.
+  await rm(join(root, 'src/b.txt'))
+  await write('src/b.txt', 'same\n')
+  assert.notEqual(await sourceDigest(root), linked)
 })
 
 test('a FIFO in a copied directory is counted without being read', async (t) => {

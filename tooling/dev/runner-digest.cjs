@@ -3,7 +3,7 @@
  * image built from older sources is found without building. Images carry it as a label.
  */
 const { createHash } = require('node:crypto')
-const { lstat, readdir, readFile, readlink, stat } = require('node:fs/promises')
+const { lstat, readdir, readFile, readlink } = require('node:fs/promises')
 const { join, posix } = require('node:path')
 
 const DIGEST_LABEL = 'org.bench-intake.source-digest'
@@ -140,6 +140,8 @@ function copySources(dockerfile, target) {
   const lines = target ? targetLines(dockerfile, target) : instructionLines(dockerfile)
   for (const line of lines) {
     const words = line.trim().split(/\s+/)
+    // A mount or heredoc reads files no COPY names, with a target or without.
+    checkSupported(words[0]?.toUpperCase(), words.slice(1))
     if (words[0]?.toUpperCase() === 'ADD') {
       throw new Error('runner_digest_unsupported_copy')
     }
@@ -181,11 +183,14 @@ function ignoreMatcher(text) {
     if (!line || raw.startsWith('#')) {
       continue
     }
-    const include = line.startsWith('!')
-    if (include) {
-      line = line.slice(1).trim()
+    const clean = (pattern) => posix.normalize(pattern).replace(/^\/+/, '').replace(/\/+$/, '')
+    let include = line.startsWith('!')
+    let cleaned = clean(include ? line.slice(1).trim() : line)
+    // Moby's matcher reads a `!` again after its reader has dropped a leading `/`.
+    if (!include && cleaned.startsWith('!')) {
+      include = true
+      cleaned = clean(cleaned.slice(1))
     }
-    const cleaned = posix.normalize(line).replace(/^\/+/, '').replace(/\/+$/, '')
     if (!cleaned || cleaned === '.') {
       continue
     }
@@ -225,6 +230,7 @@ function ignoreMatcher(text) {
 function compilePattern(pattern) {
   let source = '^'
   let type = 'exact'
+  let inClass = false
   for (let index = 0, step = 0; index < pattern.length; index += 1, step += 1) {
     const char = pattern[index]
     if (char === '*' && pattern[index + 1] === '*') {
@@ -255,13 +261,16 @@ function compilePattern(pattern) {
     } else if (char === '\\') {
       if (index + 1 < pattern.length) {
         index += 1
-        source += escapeRegex(pattern[index])
+        // In a class, an escaped `-`, `]` or `^` stays literal rather than forming a range.
+        const escaped = pattern[index]
+        source += inClass && /[-\]^\\[]/.test(escaped) ? `\\${escaped}` : escapeRegex(escaped)
         type = 'regexp'
       } else {
         source += '\\\\'
       }
     } else if (char === '[' || char === ']') {
       source += char
+      inClass = char === '['
       type = 'regexp'
     } else {
       // As Moby escapes: `^` stays, so `[^a]` is a negated class.
@@ -431,18 +440,23 @@ async function effectiveIgnore(repository, ignoreFiles, read) {
 /**
  * One entry's line in the digest, as COPY would reproduce it: a directory by its path and mode, a
  * link by its target, a file by its mode and content, any other entry by its kind and mode. A
- * followed entry is read through its link. Null when it doesn't exist.
+ * Dockerfile or ignore file (`control`) that is a link is refused: BuildKit reads it from its own
+ * input, not the checkout, so the link could resolve elsewhere. Files hard-linked together name
+ * the first of them in `links`'s order, as COPY keeps them linked. Null when it doesn't exist.
  */
-async function entryLine(repository, { path, follow }, read) {
+async function entryLine(repository, { path, control }, read, links) {
   const absolute = join(repository, path)
   let entry
   try {
-    entry = await (follow ? stat : lstat)(absolute)
+    entry = await lstat(absolute)
   } catch (error) {
     if (error.code === 'ENOENT') {
       return null
     }
     throw error
+  }
+  if (control && entry.isSymbolicLink()) {
+    throw new Error('runner_digest_unsupported_link')
   }
   // COPY keeps the permission bits of what it copies.
   const mode = (entry.mode & 0o7777).toString(8)
@@ -460,7 +474,15 @@ async function entryLine(repository, { path, follow }, read) {
     return `o ${path}\0${mode}\0${kind}\n`
   }
   const content = await read(absolute)
-  return `f ${path}\0${mode}\0${createHash('sha256').update(content).digest('hex')}\n`
+  const hash = createHash('sha256').update(content).digest('hex')
+  if (entry.nlink > 1) {
+    const inode = `${entry.dev}:${entry.ino}`
+    if (!links.has(inode)) {
+      links.set(inode, path)
+    }
+    return `f ${path}\0${mode}\0${hash}\0${links.get(inode)}\n`
+  }
+  return `f ${path}\0${mode}\0${hash}\n`
 }
 
 /**
@@ -471,18 +493,19 @@ async function entryLine(repository, { path, follow }, read) {
  */
 async function sourceDigest(repository, { read = readFile } = {}) {
   const entries = new Map()
-  const add = (entry) => entries.set(`${entry.path}\0${entry.follow}`, entry)
+  const add = (path, control) =>
+    entries.set(path, { path, control: control || entries.get(path)?.control === true })
   for (const group of await inputGroups(repository, { read })) {
     const ignore = await effectiveIgnore(repository, group.ignoreFiles, read)
-    // BuildKit reads a Dockerfile or ignore file through a link; a copied link stays one.
-    ;[group.dockerfile, ...group.ignoreFiles].forEach((path) => add({ path, follow: true }))
+    ;[group.dockerfile, ...group.ignoreFiles].forEach((path) => add(path, true))
     for (const path of await contextFiles(repository, group.context, group.paths, ignore)) {
-      add({ path, follow: false })
+      add(path, false)
     }
   }
   const digest = createHash('sha256')
+  const links = new Map()
   for (const key of [...entries.keys()].sort()) {
-    const line = await entryLine(repository, entries.get(key), read)
+    const line = await entryLine(repository, entries.get(key), read, links)
     if (line !== null) {
       digest.update(line)
     }

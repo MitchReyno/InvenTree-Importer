@@ -156,6 +156,8 @@ async function pinCurrentRunner(context) {
       env,
     })
   } catch {
+    // The tag may have been made even though the command failed.
+    await removeTags(context, [pin])
     return null
   }
   const runner = await localRunner(context, pin)
