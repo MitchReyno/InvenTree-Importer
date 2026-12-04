@@ -7,6 +7,7 @@ import type { BatchAttentionDto, ConnectionStatusDto, HeaderWorkDto } from '@inv
 import { render, fixtureScope } from '#/test/render'
 import { stubPhoneViewport } from '#/test/viewport'
 import { freshReads } from '#/queries/fresh-reads'
+import { deferred } from '#/test/deferred'
 import { serverQueryKey } from '#/queries/scope'
 import { createServerQueryClient } from '#/queries/client'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
@@ -944,6 +945,32 @@ test('with nothing retained the activity pill says so plainly and drops its acce
   expect(trigger.querySelector('[data-short]')).toHaveAttribute('data-short', 'Idle')
   expect(trigger).toHaveAttribute('data-active', 'false')
   expect(trigger.querySelector('[data-ai-mark]')).toBeNull()
+})
+
+test('after live coverage is lost the pill claims no idle until a read started since then lands', async () => {
+  const api = client()
+  const cache = createServerQueryClient()
+  render(
+    <ServerStateProvider scope={fixtureScope} client={cache}>
+      <HeaderStatus client={api} batchId={batchId} />
+    </ServerStateProvider>,
+  )
+  expect(await screen.findByText('This batch · no agents working')).toBeInTheDocument()
+
+  // A plain hint keeps the claim while its reread follows.
+  act(() => freshReads(cache).noteHint())
+  expect(screen.getByText('This batch · no agents working')).toBeInTheDocument()
+
+  const fallback = deferred<Awaited<ReturnType<typeof api.work>>>()
+  vi.mocked(api.work).mockReturnValueOnce(fallback.promise)
+  act(() => freshReads(cache).noteCoverageLost())
+  act(() => {
+    void cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'header-work') })
+  })
+  expect(screen.queryByText(/no agents working/)).toBeNull()
+
+  await act(async () => fallback.resolve({ ...work(), observed_at: new Date().toISOString() }))
+  expect(await screen.findByText('This batch · no agents working')).toBeInTheDocument()
 })
 
 test('other open jobs show as +N beside the named one', async () => {

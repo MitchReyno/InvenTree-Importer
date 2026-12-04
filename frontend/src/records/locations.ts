@@ -64,6 +64,8 @@ export type ExistingRead = {
   failedKeys?: ReadonlySet<string>
   /** Per-key pending status from sequential chunked lookups. */
   pendingKeys?: ReadonlySet<string>
+  /** Set once the page needs reloading: each kept value's read time, by record key. */
+  closed?: { checkedAt: ReadonlyMap<string, number> }
 }
 
 /** The existing-values query as an `ExistingRead`; without one, nothing is read. */
@@ -80,13 +82,17 @@ export function existingRead(
     pending: query.isPending && query.fetchStatus === 'fetching',
     failedKeys: 'failedKeys' in query ? query.failedKeys : undefined,
     pendingKeys: 'pendingKeys' in query ? query.pendingKeys : undefined,
+    closed: 'closed' in query ? query.closed : undefined,
   }
 }
 
 export type LocationPath =
-  | { kind: 'known'; path: string }
+  /** `checkedAt` is set once the page needs reloading: the path is as InvenTree gave it then. */
+  | { kind: 'known'; path: string; checkedAt?: number }
   | { kind: 'reading' }
   | { kind: 'unavailable' }
+  /** Not read before the page needed reloading, so it can't be read until then. */
+  | { kind: 'closed' }
   | { kind: 'unknown' }
 
 /** InvenTree's path for a location it holds, as the existing-values read gives it. */
@@ -94,8 +100,15 @@ function readPath(key: string, read: ExistingRead): LocationPath {
   const entry = read.data?.records.find((item) => item.key === key)
   if (entry?.status === 'found') {
     const path = entry.fields.find((field) => field.name === 'path')?.value
+    const checkedAt = read.closed?.checkedAt.get(key)
+    if (!path) {
+      return { kind: 'unknown' }
+    }
 
-    return path ? { kind: 'known', path } : { kind: 'unknown' }
+    return checkedAt === undefined ? { kind: 'known', path } : { kind: 'known', path, checkedAt }
+  }
+  if (!entry && read.closed) {
+    return { kind: 'closed' }
   }
   if (entry?.status === 'unavailable' || (!entry && (read.failed || read.failedKeys?.has(key)))) {
     return { kind: 'unavailable' }
@@ -133,8 +146,9 @@ export function locationPath(
   }
   const parentPath = readPath(`location:${parent.pk}`, read)
 
+  // A path built on its parent's carries the parent's read time.
   return parentPath.kind === 'known'
-    ? { kind: 'known', path: `${parentPath.path} › ${draft.value.name}` }
+    ? { ...parentPath, path: `${parentPath.path} › ${draft.value.name}` }
     : parentPath
 }
 
@@ -146,7 +160,18 @@ export type SettledLocationPath = Exclude<LocationPath, { kind: 'reading' }>
 /** The path in words. */
 export function locationPathText(path: SettledLocationPath): string {
   if (path.kind === 'known') {
-    return path.path
+    if (path.checkedAt === undefined) {
+      return path.path
+    }
+    const at = new Date(path.checkedAt).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+
+    return `${path.path} (last checked at ${at}; reload the page to read InvenTree again)`
+  }
+  if (path.kind === 'closed') {
+    return 'Path not read: reload the page to read InvenTree again'
   }
 
   return path.kind === 'unavailable' ? UNAVAILABLE : 'Not known'

@@ -27,9 +27,9 @@ function start(command, args, options) {
   return child
 }
 
-/** Resolves once a line of the child's output passes `ready`, within 45 s. */
-async function ready(child, isReady) {
-  const deadline = Date.now() + 45_000
+/** Resolves once a line of the child's output passes `isReady`, within `limitMs`. */
+async function ready(child, isReady, limitMs = 45_000) {
+  const deadline = Date.now() + limitMs
   while (!child.output.split('\n').some(isReady)) {
     assert.equal(child.exitCode, null, `process exited before readiness:\n${child.output}`)
     assert(Date.now() < deadline, `readiness timeout:\n${child.output}`)
@@ -61,6 +61,27 @@ function isWebReady(line) {
     return false
   }
 }
+
+test(
+  'a child that never becomes ready and ignores SIGTERM is still stopped',
+  { timeout: 30_000 },
+  async () => {
+    const child = start(process.execPath, [
+      '-e',
+      "process.on('SIGTERM', () => {}); console.log('started'); setInterval(() => {}, 1000)",
+    ])
+    try {
+      await ready(child, (line) => line === 'started')
+      await assert.rejects(
+        ready(child, (line) => line === 'never', 300),
+        /readiness timeout/,
+      )
+    } finally {
+      await stop(child)
+    }
+    assert.equal(child.signalCode, 'SIGKILL')
+  },
+)
 
 test(
   'the no-database web API behind the dev UI, runner proxy on, marks its bootstrap as having no history and proxies runner calls',

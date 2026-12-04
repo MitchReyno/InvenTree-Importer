@@ -5,7 +5,8 @@ import { type ServerScope } from '#/queries/scope'
 import { snapshots } from '#/queries/snapshots'
 import { dropScopeSends, retireCoveredSends } from '#/processing/pending-sends'
 import { freshReads } from '#/queries/fresh-reads'
-import { ServerScopeContext } from '#/context'
+import { ServerScopeContext, useWriteGate } from '#/context'
+import { keepClosedLookups } from '#/records/closed-lookups'
 
 interface Props {
   children: ReactNode
@@ -25,6 +26,23 @@ export function ServerStateProvider({ children, scope, client }: Props) {
     registry.attach()
     return () => registry.detach()
   }, [registry])
+
+  // Records lookup results are kept the moment update-required latches, while still cached.
+  const gate = useWriteGate()
+  useEffect(() => {
+    if (!gate) {
+      return
+    }
+
+    const keep = () => {
+      if (gate.blocked() === 'update_required') {
+        keepClosedLookups(queryClient)
+      }
+    }
+
+    keep()
+    return gate.subscribe(keep)
+  }, [gate, queryClient])
 
   // Session storage keeps snapshots for this scope only: the next scope deletes the others when it
   // starts, and a scope that ends drops its waiting writes. Replaying this Effect keeps them.

@@ -1,0 +1,91 @@
+import { expect, test } from 'vitest'
+import type { BatchRecordDto, CaptureSnapshotDto } from '@invimport/contracts'
+import { locationPath, locationPathText, type ExistingRead } from './locations'
+
+const context = '00000000-0000-4000-8000-000000000001'
+const draftId = '00000000-0000-4000-8000-000000000600'
+const observationId = '00000000-0000-4000-8000-000000000921'
+const checkedAt = new Date(2026, 11, 4, 9, 30).getTime()
+
+const batch = {
+  target_context_id: context,
+  defaults: { quantity: { mode: 'unknown' }, location: { mode: 'unset' } },
+  settings_intent: { default_location_draft: draftId },
+  observations: [{ id: observationId, model: 'location', pk: '43', target_context_id: context }],
+  reference_drafts: [
+    {
+      draft_id: draftId,
+      kind: 'location',
+      value: {
+        name: 'Bench bin B3',
+        description: '',
+        parent: {
+          observation_id: observationId,
+          target_context_id: context,
+          model: 'location',
+          pk: '43',
+        },
+      },
+    },
+  ],
+} as unknown as CaptureSnapshotDto
+
+const record = (key: string, mapped: boolean) =>
+  ({
+    key,
+    type: 'location',
+    decision: null,
+    ...(mapped ? { mapped: { model: 'location', pk: key.slice(9) } } : {}),
+  }) as unknown as BatchRecordDto
+
+const closedRead: ExistingRead = {
+  data: {
+    target_context_id: context,
+    truncated: false,
+    records: [
+      {
+        key: 'location:43',
+        status: 'found',
+        fields: [{ name: 'path', value: 'Workshop › Incoming inspection drawer' }],
+      },
+    ],
+  },
+  failed: false,
+  pending: false,
+  closed: { checkedAt: new Map([['location:43', checkedAt]]) },
+}
+
+const at = new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+test('once the lookup closes, a mapped path read before it names its read time and the reload', () => {
+  const path = locationPath(batch, record('location:43', true), closedRead)
+  expect(path).toEqual({ kind: 'known', path: 'Workshop › Incoming inspection drawer', checkedAt })
+  expect(locationPathText(path as Exclude<typeof path, { kind: 'reading' }>)).toBe(
+    `Workshop › Incoming inspection drawer (last checked at ${at}; reload the page to read InvenTree again)`,
+  )
+})
+
+test('once the lookup closes, a new location’s path carries its parent’s read time', () => {
+  const path = locationPath(batch, record(`location:draft:${draftId}`, false), closedRead)
+  expect(path).toEqual({
+    kind: 'known',
+    path: 'Workshop › Incoming inspection drawer › Bench bin B3',
+    checkedAt,
+  })
+})
+
+test('once the lookup closes, a path never read asks for a reload', () => {
+  const path = locationPath(batch, record('location:44', true), closedRead)
+  expect(path).toEqual({ kind: 'closed' })
+  expect(locationPathText({ kind: 'closed' })).toBe(
+    'Path not read: reload the page to read InvenTree again',
+  )
+})
+
+test('while the lookup is open a path carries no read time', () => {
+  const path = locationPath(batch, record('location:43', true), {
+    ...closedRead,
+    closed: undefined,
+  })
+  expect(path).toEqual({ kind: 'known', path: 'Workshop › Incoming inspection drawer' })
+})

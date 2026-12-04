@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   MAX_EXISTING_RECORDS,
   defaultLocationDraft,
@@ -15,6 +15,7 @@ import { useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useServerScope, useWriteGate, useWritesBlocked } from '#/context'
 import { WritesBlocked } from '#/lifecycle/write-gate'
+import { closedLookups, keptLookupKey } from './closed-lookups'
 import { parameterMatrix } from './parameter-matrix'
 
 const EXISTING_STALE_MS = 60_000
@@ -155,51 +156,6 @@ function existingChunkQueryKey(
   chunk: readonly string[],
 ) {
   return serverQueryKey(scope, 'records-existing-lookup', batchId, revision, chunk.join('\0'))
-}
-
-type KeptLookup = {
-  record: RecordExistingValuesDto['records'][number]
-  checkedAt: number
-  targetContextId: string
-}
-
-/** Each query client's lookup results as they stood when the lookup closed, for the page's life. */
-const closedLookups = new WeakMap<QueryClient, Map<string, KeptLookup>>()
-
-const keptLookupKey = (prefix: readonly unknown[], recordKey: string) =>
-  `${JSON.stringify(prefix)}|${recordKey}`
-
-/**
- * What every lookup had read when update-required closed it, by scope, batch, revision and record,
- * so a reordered or reopened view still finds a value read in another chunk, and nothing expires.
- * Later answers are refused at the query function, so the cache holds no newer value to miss.
- */
-function keptLookups(queryClient: QueryClient) {
-  let kept = closedLookups.get(queryClient)
-  if (kept) {
-    return kept
-  }
-  kept = new Map()
-  for (const query of queryClient.getQueryCache().getAll()) {
-    const data = query.state.data as RecordExistingValuesDto | undefined
-    if (query.queryKey[5] !== 'records-existing-lookup' || !data) {
-      continue
-    }
-    const prefix = query.queryKey.slice(0, -1)
-    for (const record of data.records) {
-      const key = keptLookupKey(prefix, record.key)
-      if ((kept.get(key)?.checkedAt ?? -1) < query.state.dataUpdatedAt) {
-        kept.set(key, {
-          record,
-          checkedAt: query.state.dataUpdatedAt,
-          targetContextId: data.target_context_id,
-        })
-      }
-    }
-  }
-  closedLookups.set(queryClient, kept)
-
-  return kept
 }
 
 function isRevisionConflict(error: unknown): boolean {
@@ -351,7 +307,7 @@ export function useExistingValues(
   }
 
   if (lookupClosed) {
-    const kept = keptLookups(queryClient)
+    const kept = closedLookups(queryClient)
     const prefix = serverQueryKey(scope, 'records-existing-lookup', batchId, revision ?? 'unknown')
     const records: RecordExistingValuesDto['records'] = []
     const checkedAt = new Map<string, number>()

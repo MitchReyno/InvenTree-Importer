@@ -107,7 +107,7 @@ export function LiveUpdates({
     const lost = () => {
       clearInterval(deadline)
       socket = undefined
-      registry.noteHint()
+      registry.noteCoverageLost()
       refreshBootstrap()
       schedule()
       reconcile()

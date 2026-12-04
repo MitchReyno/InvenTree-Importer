@@ -544,3 +544,32 @@ test('once closed, a reordered view finds values read in another chunk, after th
   expect(result.current.data?.records.map((record) => record.key)).toEqual(['location:b'])
   expect(existingLookup).toHaveBeenCalledOnce()
 })
+
+test('values read before a latch that fires while Records is closed are there when it reopens', async () => {
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: body.keys.map((key) => ({
+      key,
+      status: 'found' as const,
+      fields: [{ name: 'name', value: key }],
+    })),
+  }))
+  const gate = createWriteGate()
+  const queryClient = createServerQueryClient()
+  const { result, rerender } = renderHook(
+    ({ keys }: { keys: string[] }) =>
+      useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+    { initialProps: { keys: ['location:a'] }, wrapper: makeWrapper(queryClient, gate) },
+  )
+  await waitFor(() => expect(result.current.data?.records).toHaveLength(1))
+
+  // Records shows nothing at the latch, and its unused read leaves the cache before it reopens.
+  rerender({ keys: [] })
+  act(() => gate.latch('update_required'))
+  queryClient.removeQueries()
+  rerender({ keys: ['location:a'] })
+  expect(result.current.data?.records.map((record) => record.key)).toEqual(['location:a'])
+  expect(result.current.closed?.checkedAt.get('location:a')).toEqual(expect.any(Number))
+  expect(existingLookup).toHaveBeenCalledOnce()
+})

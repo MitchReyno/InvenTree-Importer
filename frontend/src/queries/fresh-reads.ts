@@ -53,6 +53,7 @@ export class FreshReadRegistry {
   readonly #listeners = new Set<() => void>()
   #order = 0
   #lastHint = 0
+  #lastLoss = 0
   #version = 0
   #coverageCheck: (() => void) | undefined
 
@@ -244,6 +245,21 @@ export class FreshReadRegistry {
   noteHint() {
     this.#lastHint = this.nextOrder()
     this.#changed()
+  }
+
+  /** Records that the live channel stopped covering the scope: a hint, and a loss of coverage. */
+  noteCoverageLost() {
+    this.#lastHint = this.#lastLoss = this.nextOrder()
+    this.#changed()
+  }
+
+  /**
+   * Whether the key's adopted read started after the last loss of live coverage (true if none),
+   * so a display that relies on hints to stay current can tell when it no longer can.
+   */
+  adoptedAfterLoss(queryKey: QueryKey) {
+    const adopted = this.#entries.get(hashKey(queryKey))?.adopted
+    return this.#lastLoss === 0 || (adopted !== undefined && adopted.startOrder > this.#lastLoss)
   }
 
   /**
