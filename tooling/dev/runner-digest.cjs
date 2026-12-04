@@ -9,23 +9,95 @@ const { runCommand } = require('./vm.cjs')
 
 const DIGEST_LABEL = 'org.bench-intake.source-digest'
 
-/** The Dockerfiles that build the runner, each with the `.dockerignore` that decides its context. */
+/** The app image stage the runner is built on, which leaves out the UI the runner never serves. */
+const APP_TARGET = 'runtime'
+
+/**
+ * The Dockerfiles that build the runner, each with the `.dockerignore` that decides its context
+ * and the stage built from it. Only the sources of the stages that build runs are inputs.
+ */
 const RUNNER_DOCKERFILES = [
-  'tooling/deployment/images/app.Dockerfile',
-  'tooling/deployment/images/runner.Dockerfile',
+  { file: 'tooling/deployment/images/app.Dockerfile', target: APP_TARGET },
+  { file: 'tooling/deployment/images/runner.Dockerfile', target: 'personal' },
 ]
 /** The guest image is built from this directory as its whole context. */
 const GUEST_CONTEXT = 'tooling/deployment/guest'
 
 const GIT_TIMEOUT_MS = 30_000
 
+function instructionLines(dockerfile) {
+  return dockerfile.replace(/\\\n/g, ' ').split('\n')
+}
+
+function words(line) {
+  return line.trim().split(/\s+/)
+}
+
+/** A COPY line's `--from` stage, or null. */
+function copyFrom(line) {
+  const [instruction, ...rest] = words(line)
+  if (instruction?.toUpperCase() !== 'COPY') {
+    return null
+  }
+  const from = rest.find((word) => word.startsWith('--from='))
+  return from ? from.slice('--from='.length) : null
+}
+
+/** Each stage's name, base and instruction lines, in order. */
+function parseStages(dockerfile) {
+  const stages = []
+  for (const line of instructionLines(dockerfile)) {
+    const [instruction, ...rest] = words(line)
+    if (instruction?.toUpperCase() !== 'FROM') {
+      stages.at(-1)?.lines.push(line)
+      continue
+    }
+    const args = rest.filter((word) => !word.startsWith('--'))
+    const named = args.length === 3 && args[1].toUpperCase() === 'AS'
+    stages.push({ name: named ? args[2] : null, base: args[0], lines: [] })
+  }
+  return stages
+}
+
+/**
+ * The lines of the stages a build of `target` runs: the target, the stages it is built on, and
+ * the stages it copies from, following each in turn. An unknown target is refused.
+ */
+function targetLines(dockerfile, target) {
+  const stages = parseStages(dockerfile)
+  const named = new Map(stages.filter((stage) => stage.name).map((stage) => [stage.name, stage]))
+  if (!named.has(target)) {
+    throw new Error('runner_digest_unknown_target')
+  }
+  const needed = new Set()
+  const pending = [named.get(target)]
+  while (pending.length > 0) {
+    const stage = pending.pop()
+    if (needed.has(stage)) {
+      continue
+    }
+    needed.add(stage)
+    const references = [stage.base, ...stage.lines.map(copyFrom)].filter(Boolean)
+    for (const reference of references) {
+      // A stage is named, or numbered from 0; anything else is an image.
+      const dependency =
+        named.get(reference) ?? (/^\d+$/.test(reference) ? stages[Number(reference)] : null)
+      if (dependency) {
+        pending.push(dependency)
+      }
+    }
+  }
+  return stages.filter((stage) => needed.has(stage)).flatMap((stage) => stage.lines)
+}
+
 /**
  * The build-context paths a Dockerfile copies: every `COPY` source, skipping `COPY --from` stage
- * copies. A form this parser can't read is refused, so a source is never silently left out.
+ * copies, in the stages a build of `target` runs, or in every stage without one. A form this
+ * parser can't read is refused, so a source is never silently left out.
  */
-function copySources(dockerfile) {
+function copySources(dockerfile, target) {
   const sources = []
-  const lines = dockerfile.replace(/\\\n/g, ' ').split('\n')
+  const lines = target ? targetLines(dockerfile, target) : instructionLines(dockerfile)
   for (const line of lines) {
     const words = line.trim().split(/\s+/)
     if (words[0]?.toUpperCase() === 'ADD') {
@@ -50,11 +122,11 @@ function copySources(dockerfile) {
 /** Every path the digest covers, from the Dockerfiles themselves. */
 async function digestInputs(repository, { read = readFile } = {}) {
   const inputs = new Set([GUEST_CONTEXT])
-  for (const dockerfile of RUNNER_DOCKERFILES) {
-    inputs.add(dockerfile)
-    inputs.add(`${dockerfile}.dockerignore`)
-    const text = await read(join(repository, dockerfile), 'utf8')
-    for (const source of copySources(text)) {
+  for (const { file, target } of RUNNER_DOCKERFILES) {
+    inputs.add(file)
+    inputs.add(`${file}.dockerignore`)
+    const text = await read(join(repository, file), 'utf8')
+    for (const source of copySources(text, target)) {
       inputs.add(source)
     }
   }
@@ -104,4 +176,4 @@ async function sourceDigest(repository, { exec = runCommand, read = readFile } =
   return digest.digest('hex')
 }
 
-module.exports = { DIGEST_LABEL, copySources, digestInputs, sourceDigest }
+module.exports = { APP_TARGET, DIGEST_LABEL, copySources, digestInputs, sourceDigest }

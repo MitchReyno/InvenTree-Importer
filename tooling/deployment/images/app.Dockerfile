@@ -26,11 +26,11 @@ COPY backend/pyproject.toml backend/uv.lock ./
 COPY backend/src src
 RUN uv sync --frozen --no-dev --no-editable --python /usr/local/bin/python3
 
-FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS app
+# Everything but the UI: the agent runner image is built on this stage.
+FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS runtime
 WORKDIR /app
 COPY --from=workspace /usr/local/bin/node /usr/local/bin/node
 COPY --from=dependencies /app /app
-COPY --from=ui /app/frontend/dist frontend/dist
 COPY --from=python-dependencies /app/backend/.venv backend/.venv
 COPY backend/config backend/config
 COPY contracts/src contracts/src
@@ -44,3 +44,6 @@ RUN install -d -o 1000 -g 1000 -m 0700 /var/lib/intake/agent /var/lib/intake/app
 USER 1000:1000
 WORKDIR /app/intake-server
 CMD ["node", "--import", "tsx", "src/main.ts"]
+
+FROM runtime AS app
+COPY --from=ui /app/frontend/dist /app/frontend/dist

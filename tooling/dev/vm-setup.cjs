@@ -32,6 +32,7 @@ const {
   loadRunner,
   localImageDigest,
   localImagesCurrent,
+  reclaimRunnerImages,
   vmStatus,
   servicesState,
   sourceDigest,
@@ -57,6 +58,7 @@ const NAMED_FAILURES = new Set([
   'vm_guest_service_provision_failed',
   'vm_guest_service_conflict',
   'vm_runner_image_name_reserved',
+  'vm_disk_full',
   'vm_setup_cancelled',
 ])
 
@@ -94,10 +96,28 @@ async function ensureImages(context) {
   return 'changed'
 }
 
+/**
+ * Reports what a reclaim freed. A failed reclaim is reported and skipped: it only frees space, and
+ * a load that then runs out of space fails as `vm_disk_full`.
+ */
+async function reclaimSuperseded(context, options) {
+  const { plan, write } = context
+  try {
+    const reclaimed = await reclaimRunnerImages(context, options)
+    if (reclaimed) {
+      write.out(`Removed superseded runner images from VM ${plan.name}, freeing ${reclaimed}.\n`)
+    }
+  } catch {
+    write.err(`Could not remove superseded runner images from VM ${plan.name}; continuing.\n`)
+  }
+}
+
+/** Loads the runner after making room for it: `vm:setup` may run beside `pnpm dev`'s relays. */
 async function ensureRunnerLoaded(context) {
   if ((await guestImageDigest(context)) === context.digest) {
     return 'done'
   }
+  await reclaimSuperseded(context)
   await loadRunner(context)
   return 'changed'
 }
@@ -122,6 +142,8 @@ async function provisionGuest(context) {
   await step('Operator key', write, () => ensureOperatorKey(context), signal)
   await step('Browser policy', write, () => ensureBrowserPolicy(context), signal)
   await step('Guest services', write, () => ensureGuestServices(context), signal)
+  // The services now run the current image, so the one they ran before is unused.
+  await reclaimSuperseded(context)
 }
 
 function nextSteps(plan) {
@@ -202,8 +224,9 @@ async function runVmSetup({
 }
 
 /**
- * Before `pnpm dev` starts the relays: checks the guest image, the services and the browser
- * policy, and runs only the steps still needed. Resolves true when it refreshed anything.
+ * Before `pnpm dev` starts the relays: removes what a stopped VM left, checks the guest image, the
+ * services and the browser policy, and runs only the steps still needed. A `localBuild` started
+ * earlier is awaited before the local image is checked. Resolves true when it refreshed anything.
  */
 async function refreshRunner({
   plan,
@@ -215,6 +238,7 @@ async function refreshRunner({
   env,
   write = STANDARD_WRITE,
   settleMs,
+  localBuild,
 }) {
   const context = {
     plan,
@@ -232,6 +256,8 @@ async function refreshRunner({
   checkRunnerTag(plan)
   // A pairing that doesn't match its guest would never authenticate; nothing starts on it.
   await checkPairing(context)
+  // No relay runs yet, so turn containers left by a stopped VM can go, and the images they held.
+  await reclaimSuperseded(context, { leftoverTurns: true })
   context.digest = await sourceDigest(repository, { exec })
   const imageCurrent = (await guestImageDigest(context)) === context.digest
   const policyCurrent = !plan.tools || (await browserPolicyCurrent(context))
@@ -246,11 +272,18 @@ async function refreshRunner({
   if (!imageCurrent) {
     write.out(`Refreshing the runner image in VM ${plan.name}.\n`)
     try {
+      const built = await localBuild
+      if (built?.error) {
+        throw built.error
+      }
       if ((await localImageDigest(context, plan.image)) !== context.digest) {
         await buildImages(context)
       }
       await loadRunner(context)
     } catch (error) {
+      if (error instanceof VmSetupError && error.code === 'vm_disk_full') {
+        throw error
+      }
       throw new VmSetupError('vm_runner_image_refresh_failed', plan.image, { cause: error })
     }
   }
@@ -265,13 +298,49 @@ async function refreshRunner({
   }
   // Checks the operator key before reprovisioning, and starts stopped services.
   await ensureGuestServices(context)
+  if (!imageCurrent) {
+    // The services moved to the loaded image, so the one they ran before is unused.
+    await reclaimSuperseded(context)
+  }
   return true
+}
+
+/**
+ * Builds the local images if they are older than the checkout, while the VM boots. Resolves with
+ * `{ error }` on failure rather than rejecting, for the refresh to report; `cancel` stops it.
+ */
+function startLocalBuild({
+  plan,
+  repository,
+  env,
+  signal,
+  exec = runCommand,
+  write = STANDARD_WRITE,
+}) {
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  signal?.addEventListener('abort', cancel, { once: true })
+  const context = { plan, repository, env, exec, write, buildSignal: controller.signal }
+  const build = async () => {
+    context.digest = await sourceDigest(repository, { exec })
+    if ((await localImageDigest(context, plan.image)) === context.digest) {
+      return {}
+    }
+    write.out('Building the runner images while the VM starts.\n')
+    await buildImages(context)
+    return {}
+  }
+  const result = build()
+    .catch((error) => ({ error }))
+    .finally(() => signal?.removeEventListener('abort', cancel))
+  return { result, cancel }
 }
 
 /**
  * The launcher's VM side, in order: boot (recorded through `onBoot` before it starts, so the
  * launcher's shutdown stops a VM this run booted even after a failure), the guest directory, the
- * runner refresh, then the tunnel and relays. A failed refresh starts no relay.
+ * runner refresh, then the tunnel and relays. A failed refresh starts no relay. A stale local
+ * image is built while the VM boots, and that build is finished or stopped before this returns.
  */
 async function startManagedVm(plan, options) {
   const {
@@ -290,15 +359,38 @@ async function startManagedVm(plan, options) {
     ensureRunning = ensureVmRunning,
     guestDirectory = resolveGuestDir,
     refresh = refreshRunner,
+    startBuild = startLocalBuild,
     startChildren = startVmChildren,
     confirmChildren = confirmVmChildren,
   } = steps
-  await ensureRunning(plan, { signal, env, onBoot })
-  signal?.throwIfAborted()
-  const guestDir = await guestDirectory(plan, { env, signal })
-  signal?.throwIfAborted()
-  if (await refresh({ plan, guestDir, repository, origin, keyFile, env })) {
-    onRefreshed?.()
+  const bootAndRefresh = async (localBuild) => {
+    await ensureRunning(plan, { signal, env, onBoot })
+    signal?.throwIfAborted()
+    const guestDir = await guestDirectory(plan, { env, signal })
+    signal?.throwIfAborted()
+    const refreshed = await refresh({
+      plan,
+      guestDir,
+      repository,
+      origin,
+      keyFile,
+      env,
+      localBuild: localBuild.result,
+    })
+    if (refreshed) {
+      onRefreshed?.()
+    }
+    return guestDir
+  }
+
+  const localBuild = startBuild({ plan, repository, env, signal })
+  let guestDir
+  try {
+    guestDir = await bootAndRefresh(localBuild)
+  } finally {
+    // A build the refresh didn't wait for (its guest image was current) is not needed.
+    localBuild.cancel()
+    await localBuild.result
   }
   signal?.throwIfAborted()
   const children = startChildren(
@@ -404,6 +496,7 @@ module.exports = {
   runVmSetup,
   refreshRunner,
   startManagedVm,
+  startLocalBuild,
   hostToolEnv,
   staleImageWarning,
   VM_OPERATOR_KEY_FILE,
