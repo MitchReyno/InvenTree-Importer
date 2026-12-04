@@ -107,25 +107,23 @@ test('once the lookup closes, a path InvenTree couldn’t give names its read ti
   )
 })
 
-test('once the lookup closes, a location InvenTree didn’t find, and a new one under it, name the read time', () => {
-  const read: ExistingRead = {
-    ...closedRead,
-    data: {
-      target_context_id: context,
-      truncated: false,
-      records: [{ key: 'location:43', status: 'not_found' }],
-    },
-  }
-  expect(locationPath(batch, record('location:43', true), read)).toEqual({
-    kind: 'unknown',
-    checkedAt,
-  })
-  // The new location's parent is location 43, so its path is as unknown, and as old.
-  expect(locationPath(batch, record(`location:draft:${draftId}`, false), read)).toEqual({
-    kind: 'unknown',
-    checkedAt,
-  })
-  expect(locationPathText({ kind: 'unknown', checkedAt })).toBe(
-    `Not known (last checked at ${at}; reload the page to read InvenTree again)`,
-  )
-})
+test.each([
+  ['didn’t find', { key: 'location:43', status: 'not_found' as const }],
+  ['found with no path', { key: 'location:43', status: 'found' as const, fields: [] }],
+])(
+  'once the lookup closes, a location InvenTree %s, and a new one under it, name the read time',
+  (_name, found) => {
+    const read: ExistingRead = {
+      ...closedRead,
+      data: { target_context_id: context, truncated: false, records: [found] },
+    }
+    const text = `Not known (last checked at ${at}; reload the page to read InvenTree again)`
+    const mapped = locationPath(batch, record('location:43', true), read)
+    expect(mapped).toEqual({ kind: 'unknown', checkedAt })
+    expect(locationPathText(mapped as Exclude<typeof mapped, { kind: 'reading' }>)).toBe(text)
+    // The new location's parent is location 43, so its path is as unknown, and as old.
+    const draft = locationPath(batch, record(`location:draft:${draftId}`, false), read)
+    expect(draft).toEqual({ kind: 'unknown', checkedAt })
+    expect(locationPathText(draft as Exclude<typeof draft, { kind: 'reading' }>)).toBe(text)
+  },
+)
