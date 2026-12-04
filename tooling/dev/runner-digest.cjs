@@ -23,7 +23,24 @@ const RUNNER_DOCKERFILES = [
 const GUEST_CONTEXT = 'tooling/deployment/guest'
 
 function instructionLines(dockerfile) {
-  return dockerfile.replace(/\\\n/g, ' ').split('\n')
+  const lines = []
+  let pending = null
+  for (const line of dockerfile.split('\n')) {
+    // Inside a continued instruction, BuildKit skips comment and blank lines.
+    if (pending !== null && /^\s*(#|$)/.test(line)) {
+      continue
+    }
+    const continued = /\\\s*$/.test(line)
+    pending = (pending ?? '') + (continued ? line.replace(/\\\s*$/, ' ') : line)
+    if (!continued) {
+      lines.push(pending)
+      pending = null
+    }
+  }
+  if (pending !== null) {
+    lines.push(pending)
+  }
+  return lines
 }
 
 function words(line) {
@@ -263,6 +280,10 @@ function compilePattern(pattern) {
         index += 1
         // In a class, an escaped `-`, `]` or `^` stays literal rather than forming a range.
         const escaped = pattern[index]
+        // Go's regexp reads `\\t`, `\\d` and the like as classes or controls; JavaScript differs.
+        if (/[A-Za-z0-9]/.test(escaped)) {
+          throw new Error('runner_digest_unsupported_pattern')
+        }
         source += inClass && /[-\]^\\[]/.test(escaped) ? `\\${escaped}` : escapeRegex(escaped)
         type = 'regexp'
       } else {
@@ -348,31 +369,43 @@ async function contextFiles(repository, context, paths, ignore) {
     return !excluded || sent
   }
   for (const path of paths) {
-    if (await throughLink(join(repository, context), path)) {
+    const found = await sourceState(join(repository, context), path)
+    if (found === 'link') {
       throw new Error('runner_digest_unsupported_copy')
     }
-    await visit(path)
+    if (found === 'present') {
+      await visit(path)
+    }
   }
   return files
 }
 
-/** Whether `path`, or a directory on the way to it, is a link, under `root`. */
-async function throughLink(root, path) {
+/**
+ * Whether `path` under `root` is `present`, `missing` or goes through a `link`. Each part
+ * must be listed in its directory under exactly that spelling: on a case-insensitive volume,
+ * `LICENSE` would otherwise find `license`, which BuildKit's walk sends under its own name.
+ */
+async function sourceState(root, path) {
   let current = root
   for (const part of path === '.' ? [] : path.split('/')) {
-    current = join(current, part)
+    let names
     try {
-      if ((await lstat(current)).isSymbolicLink()) {
-        return true
-      }
+      names = await readdir(current)
     } catch (error) {
-      if (error.code === 'ENOENT') {
-        return false
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+        return 'missing'
       }
       throw error
     }
+    if (!names.includes(part)) {
+      return 'missing'
+    }
+    current = join(current, part)
+    if ((await lstat(current)).isSymbolicLink()) {
+      return 'link'
+    }
   }
-  return false
+  return 'present'
 }
 
 /**
@@ -383,7 +416,7 @@ async function throughLink(root, path) {
 async function inputGroups(repository, { read = readFile } = {}) {
   const groups = []
   for (const { file, target } of RUNNER_DOCKERFILES) {
-    const text = await read(join(repository, file), 'utf8')
+    const text = await requiredControl(repository, file, read)
     groups.push({
       context: '',
       dockerfile: file,
@@ -397,7 +430,7 @@ async function inputGroups(repository, { read = readFile } = {}) {
     context: GUEST_CONTEXT,
     dockerfile: guestDockerfile,
     ignoreFiles: [`${GUEST_CONTEXT}/Dockerfile.dockerignore`, `${GUEST_CONTEXT}/.dockerignore`],
-    paths: copySources(await read(join(repository, guestDockerfile), 'utf8')),
+    paths: copySources(await requiredControl(repository, guestDockerfile, read)),
   })
   return groups
 }
@@ -414,22 +447,43 @@ async function digestInputs(repository, { read = readFile } = {}) {
   return [...inputs].sort()
 }
 
-/** A file's content, or null when it doesn't exist. */
-async function readIfPresent(read, path, encoding) {
+/**
+ * A Dockerfile's or ignore file's text, or null when it doesn't exist. A link or anything but a
+ * regular file is refused before it is read.
+ */
+async function controlText(repository, file, read) {
+  let entry
   try {
-    return await read(path, encoding)
+    entry = await lstat(join(repository, file))
   } catch (error) {
     if (error.code === 'ENOENT') {
       return null
     }
     throw error
   }
+  // BuildKit reads it from an input of its own, where a link may resolve elsewhere; and reading
+  // a FIFO or device could block.
+  if (entry.isSymbolicLink()) {
+    throw new Error('runner_digest_unsupported_link')
+  }
+  if (!entry.isFile()) {
+    throw new Error('runner_digest_unsupported_input')
+  }
+  return read(join(repository, file), 'utf8')
 }
 
-/** The first ignore file of a group that exists, or an empty one. */
+/** A Dockerfile's text, checked as `controlText` checks it; a missing one is an error. */
+async function requiredControl(repository, file, read) {
+  const text = await controlText(repository, file, read)
+  if (text === null) {
+    throw new Error('runner_digest_missing_dockerfile')
+  }
+  return text
+}
+
 async function effectiveIgnore(repository, ignoreFiles, read) {
   for (const file of ignoreFiles) {
-    const text = await readIfPresent(read, join(repository, file), 'utf8')
+    const text = await controlText(repository, file, read)
     if (text !== null) {
       return ignoreMatcher(text)
     }

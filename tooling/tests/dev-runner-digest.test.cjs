@@ -210,6 +210,16 @@ test('ignore patterns follow Docker: root-anchored names, ** across directories,
   const slashed = ignoreMatcher('src/.env*\n/!src/.env.example\n')
   assert.ok(!slashed.ignored('src/.env.example'))
   assert.ok(slashed.ignored('src/.env'))
+  // Go's regexp reads `\\t` as a tab, so an escaped letter is refused rather than guessed.
+  assert.throws(() => ignoreMatcher('src/\\temp.ts\n'), {
+    message: 'runner_digest_unsupported_pattern',
+  })
+})
+
+test('a comment inside a continued COPY is skipped, as BuildKit skips it', () => {
+  assert.deepEqual(copySources('FROM node\nCOPY \\\n# dependency manifest\n\npackage.json ./\n'), [
+    'package.json',
+  ])
 })
 
 test('the context listing skips ignored directories and follows re-included paths', async (t) => {
@@ -353,6 +363,27 @@ test('the digest follows edits, Dockerfile ignore files and new sources, not Doc
   await write('tooling/deployment/guest/package.json', '{}\n')
   assert.notEqual(await sourceDigest(root), added)
 })
+
+test('a COPY source is found only under its exact spelling', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'runner-case-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'license'), 'text\n')
+  // On a case-insensitive volume `LICENSE` would open `license`, which BuildKit sends as is.
+  assert.deepEqual(await contextFiles(root, '', ['LICENSE'], ignoreMatcher('')), [])
+  assert.deepEqual(await contextFiles(root, '', ['license'], ignoreMatcher('')), ['license'])
+})
+
+test(
+  'an ignore file that is a FIFO is refused before it is read',
+  { timeout: 10000 },
+  async (t) => {
+    const { root } = await repository(t)
+    const path = join(root, 'tooling/deployment/images/app.Dockerfile.dockerignore')
+    await rm(path)
+    await execFileAsync('mkfifo', [path])
+    await assert.rejects(sourceDigest(root), { message: 'runner_digest_unsupported_input' })
+  },
+)
 
 test('a Dockerfile or ignore file that is a link is refused', async (t) => {
   for (const file of ['app.Dockerfile', 'app.Dockerfile.dockerignore']) {

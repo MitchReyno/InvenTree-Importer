@@ -18,7 +18,7 @@ Each build SHALL tag the images the runner is built from with tags no other buil
 
 ### Requirement: The runner digest covers what the build contexts send
 
-The runner's source digest SHALL cover the files each build context in its chain sends under the paths its stages copy, whether or not Git ignores them. The context's ignore file SHALL be the one BuildKit uses: the Dockerfile's own, else the context root's. Links, permission bits and directories SHALL count as COPY reproduces them, and files hard-linked together SHALL count as linked. A COPY source whose path goes through a link, and a Dockerfile or ignore file that is a link, SHALL be refused.
+The runner's source digest SHALL cover the files each build context in its chain sends under the paths its stages copy, whether or not Git ignores them. The context's ignore file SHALL be the one BuildKit uses: the Dockerfile's own, else the context root's. Links, permission bits and directories SHALL count as COPY reproduces them, and files hard-linked together SHALL count as linked. Extended attributes are not covered.
 
 #### Scenario: A Git-ignored file the build copies
 
@@ -31,3 +31,14 @@ The runner's source digest SHALL cover the files each build context in its chain
 - **GIVEN** a file under a copied path that the context's `.dockerignore` excludes, such as a `__pycache__` file
 - **WHEN** it changes
 - **THEN** the digest is unchanged
+
+### Requirement: Runner inputs the digest can't reproduce are refused
+
+The runner's source digest SHALL refuse an input whose effect on the build it can't reproduce, rather than leave it out: a COPY source whose path goes through a link, a Dockerfile or ignore file that is a link or not a regular file, a wildcard or variable COPY source, a RUN mount or heredoc, and an ignore pattern with an escaped letter or digit.
+
+#### Scenario: A Dockerfile that is a link
+
+- **GIVEN** a runner Dockerfile that is a symbolic link
+- **WHEN** the digest is computed
+- **THEN** it fails with `runner_digest_unsupported_link` rather than hashing the link
+
