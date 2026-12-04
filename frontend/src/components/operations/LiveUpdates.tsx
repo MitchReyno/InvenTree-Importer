@@ -57,6 +57,8 @@ export function LiveUpdates({
   const cursors = useRef<LiveCursorDto[]>([])
   // The live connection's foreground work: check the last-frame deadline, then reconcile.
   const onForeground = useRef<() => void>(() => undefined)
+  // Set when a subscription is replaced locally; its successor reconciles at once.
+  const replaced = useRef(false)
   useOnForeground(() => onForeground.current())
   useEffect(() => {
     if (!scope || updateRequired) {
@@ -287,6 +289,11 @@ export function LiveUpdates({
     }
     const unwatch = registry.watchCoverage(checkDeadline)
     connect()
+    if (replaced.current) {
+      // Fallback reads start now, so a read after the replacement can verify before its ready.
+      replaced.current = false
+      reconcile()
+    }
     return () => {
       stopped = true
       clearTimeout(retry)
@@ -297,6 +304,7 @@ export function LiveUpdates({
       socket?.close()
       // A replacement (another batch or token) covers nothing until its own ready.
       registry.noteCoverageLost()
+      replaced.current = true
     }
   }, [scope, csrfToken, batchId, queryClient, refreshBootstrap, gate, updateRequired])
   let status = 'Connecting live updates…'

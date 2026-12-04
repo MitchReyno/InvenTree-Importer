@@ -94,27 +94,27 @@ export type LocationPath =
   | { kind: 'unavailable'; checkedAt?: number }
   /** Not read before the page needed reloading, so it can't be read until then. */
   | { kind: 'closed' }
-  | { kind: 'unknown' }
+  /** `checkedAt` is set once the page needs reloading: InvenTree gave no path then. */
+  | { kind: 'unknown'; checkedAt?: number }
 
 /** InvenTree's path for a location it holds, as the existing-values read gives it. */
 function readPath(key: string, read: ExistingRead): LocationPath {
   const entry = read.data?.records.find((item) => item.key === key)
+  const checkedAt = entry ? read.closed?.checkedAt.get(key) : undefined
+  const at = checkedAt === undefined ? {} : { checkedAt }
   if (entry?.status === 'found') {
     const path = entry.fields.find((field) => field.name === 'path')?.value
-    const checkedAt = read.closed?.checkedAt.get(key)
-    if (!path) {
-      return { kind: 'unknown' }
-    }
 
-    return checkedAt === undefined ? { kind: 'known', path } : { kind: 'known', path, checkedAt }
+    return path ? { kind: 'known', path, ...at } : { kind: 'unknown', ...at }
+  }
+  if (entry?.status === 'not_found') {
+    return { kind: 'unknown', ...at }
   }
   if (!entry && read.closed) {
     return { kind: 'closed' }
   }
   if (entry?.status === 'unavailable') {
-    const checkedAt = read.closed?.checkedAt.get(key)
-
-    return checkedAt === undefined ? { kind: 'unavailable' } : { kind: 'unavailable', checkedAt }
+    return { kind: 'unavailable', ...at }
   }
   if (!entry && (read.failed || read.failedKeys?.has(key))) {
     return { kind: 'unavailable' }
@@ -168,10 +168,8 @@ export function locationPathText(path: SettledLocationPath): string {
   if (path.kind === 'closed') {
     return 'Path not read: reload the page to read InvenTree again'
   }
-  if (path.kind === 'unknown') {
-    return 'Not known'
-  }
-  const text = path.kind === 'known' ? path.path : UNAVAILABLE
+  const text =
+    path.kind === 'known' ? path.path : path.kind === 'unavailable' ? UNAVAILABLE : 'Not known'
   if (path.checkedAt === undefined) {
     return text
   }

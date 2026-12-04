@@ -505,20 +505,26 @@ describe('coverage loss retires the whole scope', () => {
       press()
       expect(gate.sent).toHaveBeenCalledOnce()
 
-      // The replacement's ready alone proves nothing about the read shown before it.
-      await act(async () => {
-        replacement.onopen?.()
-        replacement.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: [], truncated: false })
-        await vi.advanceTimersByTimeAsync(200)
-      })
-      expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
-      press()
-      expect(gate.sent).toHaveBeenCalledOnce()
-
+      // With ready held, a fallback read started after the replacement restores the command.
+      act(() => replacement.onopen?.())
       await gate.releaseReads()
+      expect(screen.getByLabelText('Live state')).toHaveTextContent('connecting')
       press()
       expect(gate.sent).toHaveBeenCalledTimes(2)
       expect(gate.afterLoss()).toBe(true)
+
+      // The replacement's ready fences it again until a read started after it lands.
+      gate.holdReads()
+      await act(async () => {
+        replacement.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: [], truncated: false })
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
+      press()
+      expect(gate.sent).toHaveBeenCalledTimes(2)
+      await gate.releaseReads()
+      press()
+      expect(gate.sent).toHaveBeenCalledTimes(3)
     },
   )
 

@@ -106,3 +106,26 @@ test('once the lookup closes, a path InvenTree couldn’t give names its read ti
     `Path unavailable: InvenTree couldn’t be read (last checked at ${at}; reload the page to read InvenTree again)`,
   )
 })
+
+test('once the lookup closes, a location InvenTree didn’t find, and a new one under it, name the read time', () => {
+  const read: ExistingRead = {
+    ...closedRead,
+    data: {
+      target_context_id: context,
+      truncated: false,
+      records: [{ key: 'location:43', status: 'not_found' }],
+    },
+  }
+  expect(locationPath(batch, record('location:43', true), read)).toEqual({
+    kind: 'unknown',
+    checkedAt,
+  })
+  // The new location's parent is location 43, so its path is as unknown, and as old.
+  expect(locationPath(batch, record(`location:draft:${draftId}`, false), read)).toEqual({
+    kind: 'unknown',
+    checkedAt,
+  })
+  expect(locationPathText({ kind: 'unknown', checkedAt })).toBe(
+    `Not known (last checked at ${at}; reload the page to read InvenTree again)`,
+  )
+})
