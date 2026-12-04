@@ -100,6 +100,11 @@ export class AgentChild {
     // later, and the app's kill of that descendant must not hide how the CLI itself ended.
     this.child.once('exit', (_code, exitSignal) => {
       this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
+      if (this.exitedForMemory) {
+        // Fail a waiting read now; 'close' may wait on a descendant until the app reaps it.
+        this.recordExitFailure(null)
+        this.wake?.()
+      }
     })
     this.child.once('error', () => this.reject('agent_process_unavailable'))
     this.child.stdin.on('error', () => this.reject('agent_input_closed'))

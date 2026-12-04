@@ -214,20 +214,23 @@ test("an effort the model refuses is still sent as saved, and the provider's ref
 
 /** An out-of-memory kill count that rises after its first read, as a killed CLI's container. */
 function risingOomKills() {
-  let reads = 0
-  return () => (reads++ === 0 ? 0 : 1)
+  const counter = { reads: 0, read: () => (counter.reads++ === 0 ? 0 : 1) }
+  return counter
 }
 
 test('a Claude CLI the kernel kills for memory fails the turn as memory exhaustion', async (t) => {
   const h = await harness(t)
   await h.useMode('oom-kill')
-  const host = { ...h.host, containerOomKills: risingOomKills() }
+  const oomKills = risingOomKills()
+  const host = { ...h.host, containerOomKills: oomKills.read }
   await assert.rejects(
     runClaudeSession(host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
     /agent_memory_exhausted/,
   )
-  // A pending operator item whose delivery meets the dead CLI reports the same kill.
-  const delivering = { ...h.host, containerOomKills: risingOomKills() }
+  assert.equal(oomKills.reads, 2)
+  // A turn with an operator item pending reports the same kill, whichever of its read and its
+  // write meets the dead CLI first; AgentChild's own tests pin the failed-write ordering.
+  const delivering = { ...h.host, containerOomKills: risingOomKills().read }
   await assert.rejects(
     runClaudeSession(
       delivering,
@@ -249,9 +252,12 @@ test('a Claude CLI the kernel kills for memory fails the turn as memory exhausti
 test('a failure the turn already had is kept when the kernel then kills the CLI', async (t) => {
   const h = await harness(t)
   await h.useMode('oversize-then-oom')
-  const host = { ...h.host, containerOomKills: risingOomKills() }
+  const oomKills = risingOomKills()
+  const host = { ...h.host, containerOomKills: oomKills.read }
   await assert.rejects(
     runClaudeSession(host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
     /agent_frame_capacity/,
   )
+  // The second read is the kernel's kill, at the CLI's exit, not the app's escalation.
+  assert.equal(oomKills.reads, 2)
 })

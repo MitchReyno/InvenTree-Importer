@@ -109,8 +109,10 @@ async function work(waitForDelivery, opening) {
   }
   // The kernel's out-of-memory kill, optionally after a line longer than any frame limit.
   if (mode === 'oversize-then-oom') {
+    // The app's SIGTERM on the oversize line must not end it before the kernel's kill.
+    process.on('SIGTERM', () => {})
     process.stdout.write(JSON.stringify({ type: 'user', data: 'x'.repeat(300 * 1024) }) + '\n')
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await new Promise((resolve) => setTimeout(resolve, 50))
   }
   if (mode === 'oom-kill' || mode === 'oversize-then-oom') {
     process.kill(process.pid, 'SIGKILL')

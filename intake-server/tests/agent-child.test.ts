@@ -171,8 +171,9 @@ test("a memory kill is read from the CLI's own exit, not from reaping what it le
     [0, 1],
   )
   assert.deepEqual(await child.next(), { ready: true })
-  await new Promise((resolve) => setTimeout(resolve, 300))
-  await child.close()
+  // The waiting read fails before anything reaps the descendant.
+  await assert.rejects(child.next(), /agent_memory_exhausted/)
   assert.equal(child.killedForMemory, true)
+  await child.close()
   await assert.rejects(child.next(), /agent_memory_exhausted/)
 })

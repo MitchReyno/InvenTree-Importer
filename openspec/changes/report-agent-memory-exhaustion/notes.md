@@ -27,3 +27,9 @@ The round-1 adapter fix closed the child in the catch block and promoted any mar
 The mark was read at `close`, after the stdio pipes close. A descendant that held the CLI's output open could be reaped by the app's `SIGKILL` first, and that hid the kernel's earlier kill. The mark is now taken at the CLI's own `exit`. The reader moved onto the host (`containerOomKills`), which lets the adapter tests supply a rising count through the fake CLI.
 
 The existing test "a reader that falls behind fails the turn before the queue outgrows its limit" waits a fixed 1.5 s. It failed once while four test files ran together, then passed four times alone and in the full suite. It is timing-sensitive under load, and this change does not touch it.
+
+## 2026-12-04T18:40+11:00, review round 3 (GPT-6.2 Sol on 3feba2e2)
+
+The memory mark was taken at `exit`, but a waiting read was only failed at `close`. A descendant holding the CLI's output open could therefore stall the turn until its deadline. A marked exit now records the failure and wakes the reader at once, and the test checks that the read fails before `close()` is called. The adapter tests now count the reads of the out-of-memory count, which proves the oversize case reached the kernel-kill path. The oversize fixture also ignores the app's `SIGTERM`.
+
+Not changed: the adapter's `deliveryFailure` flag can still replace an earlier error, as it did before this change, and a failed inbox poll sets the same flag as a failed write. This is the existing delivery handling, and this change only narrows which delivery failures become memory kills. Recorded as an open item.
