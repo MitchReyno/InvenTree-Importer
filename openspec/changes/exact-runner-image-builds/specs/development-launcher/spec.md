@@ -34,7 +34,7 @@ The runner's source digest SHALL cover the files each build context in its chain
 
 ### Requirement: Runner inputs the digest can't reproduce are refused
 
-The runner's source digest SHALL refuse an input whose effect on the build it can't reproduce, rather than leave it out: a COPY source whose path goes through a link, a Dockerfile or ignore file that is a link or not a regular file, a wildcard, variable, quoted or escaped COPY source, a RUN mount, a heredoc, an ONBUILD trigger, an escape character other than `\`, and an ignore pattern with an escaped letter or digit.
+The runner's source digest SHALL refuse an input whose effect on the build it can't reproduce, rather than leave it out: a COPY source whose path goes through a link, a Dockerfile or ignore file that is a link or not a regular file, a wildcard, variable, quoted or escaped COPY source, a RUN mount, a heredoc, an ONBUILD trigger, a FROM expression it cannot resolve, an escape character other than `\`, and an ignore pattern with an escaped letter or digit.
 
 #### Scenario: A Dockerfile that is a link
 

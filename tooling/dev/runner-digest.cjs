@@ -24,6 +24,7 @@ const GUEST_CONTEXT = 'tooling/deployment/guest'
 
 function instructionLines(dockerfile) {
   // Parser directives lead the file; another escape character changes how lines continue.
+  dockerfile = dockerfile.replace(/^\uFEFF/, '')
   for (const line of dockerfile.split('\n')) {
     const directive = /^#\s*([a-z]+)\s*=\s*(.*?)\s*$/i.exec(line)
     if (!directive) {
@@ -36,8 +37,9 @@ function instructionLines(dockerfile) {
   const lines = []
   let pending = null
   for (const line of dockerfile.split('\n')) {
-    // Inside a continued instruction, BuildKit skips comment and blank lines.
-    if (pending !== null && /^\s*(#|$)/.test(line)) {
+    // A comment line is skipped wherever it is, so a `\\` ending one continues nothing; inside
+    // a continued instruction a blank line is skipped too.
+    if (/^\s*#/.test(line) || (pending !== null && /^\s*$/.test(line))) {
       continue
     }
     const continued = /\\\s*$/.test(line)
@@ -59,12 +61,19 @@ function words(line) {
 }
 
 /** A COPY line's `--from` stage, or null. */
+/** An instruction's leading flags and the words after them; BuildKit stops at the first other. */
+function leadingFlags(rest) {
+  const count = rest.findIndex((word) => !word.startsWith('--'))
+  const end = count === -1 ? rest.length : count
+  return { flags: rest.slice(0, end), args: rest.slice(end) }
+}
+
 function copyFrom(line) {
   const [instruction, ...rest] = words(line)
   if (instruction?.toUpperCase() !== 'COPY') {
     return null
   }
-  const from = rest.find((word) => word.startsWith('--from='))
+  const from = leadingFlags(rest).flags.find((word) => word.startsWith('--from='))
   return from ? from.slice('--from='.length) : null
 }
 
@@ -101,6 +110,7 @@ function expand(reference, defaults) {
 function parseStages(dockerfile) {
   const stages = []
   const defaults = new Map()
+  const supplied = new Set()
   for (const line of instructionLines(dockerfile)) {
     const [word, ...rest] = words(line)
     const instruction = word?.toUpperCase()
@@ -110,6 +120,8 @@ function parseStages(dockerfile) {
       if (value !== undefined) {
         // A default may name an earlier ARG, as BuildKit resolves it in declaration order.
         defaults.set(name, expand(value.replace(/^"(.*)"$/, '$1'), defaults))
+      } else {
+        supplied.add(name)
       }
     }
     if (instruction !== 'FROM') {
@@ -118,9 +130,16 @@ function parseStages(dockerfile) {
     }
     const args = rest.filter((arg) => !arg.startsWith('--'))
     const named = args.length === 3 && args[1].toUpperCase() === 'AS'
+    const base = expand(args[0], defaults)
+    // Only a plain reference to an ARG the build supplies stays unresolved; any other
+    // expression, such as `${BASE:-workspace}`, could name a stage the parser can't see.
+    const argument = /^\$\{?(\w+)\}?$/.exec(base)
+    if (base.includes('$') && !(argument && supplied.has(argument[1]))) {
+      throw new Error('runner_digest_unsupported_from')
+    }
     stages.push({
       name: named ? args[2].toLowerCase() : null,
-      base: expand(args[0], defaults),
+      base,
       lines: [],
       defaults,
     })
@@ -181,8 +200,7 @@ function copySources(dockerfile, target) {
     if (words[0]?.toUpperCase() !== 'COPY') {
       continue
     }
-    const flags = words.slice(1).filter((word) => word.startsWith('--'))
-    const paths = words.slice(1 + flags.length)
+    const { flags, args: paths } = leadingFlags(words.slice(1))
     if (flags.some((flag) => flag.startsWith('--from='))) {
       continue
     }
@@ -300,11 +318,11 @@ function compilePattern(pattern) {
         if (type === 'exact') {
           type = 'prefix'
         } else {
-          source += '.*'
+          source += '[^\\n]*'
           type = 'regexp'
         }
       } else {
-        source += '(.*/)?'
+        source += '([^\\n]*/)?'
         type = 'regexp'
       }
       if (step === 0) {

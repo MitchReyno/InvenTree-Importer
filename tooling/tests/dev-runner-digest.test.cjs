@@ -111,7 +111,7 @@ test('a stage named through a global ARG default is followed; an ARG with none i
   ].join('\n')
   assert.deepEqual(copySources(text, 'runtime'), ['payload'])
   assert.deepEqual(copySources(text, 'app'), ['payload'])
-  const chained = 'ARG BASE=assets\nARG SELECTED=${BASE}\n' + text.split('\n').slice(2).join('\n')
+  const chained = 'ARG BASE=assets\nARG SELECTED=${BASE}\n' + text.split('\n').slice(1).join('\n')
   assert.deepEqual(
     copySources(
       chained.replace('FROM ${BASE} AS runtime', 'FROM ${SELECTED} AS runtime'),
@@ -196,6 +196,8 @@ test('ignore patterns follow Docker: root-anchored names, ** across directories,
   assert.ok(comments.ignored('first'))
   assert.ok(comments.ignored('#scratch'))
   assert.ok(!comments.ignored('# comment'))
+  // Go's `.` excludes only a newline, so `**` spans a carriage return.
+  assert.ok(!ignoreMatcher('**\n!src/**/keep?.txt\n').ignored('src/a\rb/keep1.txt'))
   // `^` keeps its meaning in a class, and `?` is one character, outside the BMP too.
   const negated = ignoreMatcher('config/[^a]*.yaml\n')
   assert.ok(!negated.ignored('config/a.yaml'))
@@ -214,6 +216,31 @@ test('ignore patterns follow Docker: root-anchored names, ** across directories,
   // Go's regexp reads `\\t` as a tab, so an escaped letter is refused rather than guessed.
   assert.throws(() => ignoreMatcher('src/\\temp.ts\n'), {
     message: 'runner_digest_unsupported_pattern',
+  })
+})
+
+test('a comment ending in a backslash continues nothing', () => {
+  assert.deepEqual(copySources('FROM node\n# the C:\\ drive\nCOPY package.json /app/\n'), [
+    'package.json',
+  ])
+})
+
+test('only leading words are COPY flags', () => {
+  // BuildKit stops reading flags at the first source, so this is a stage copy no longer.
+  assert.deepEqual(copySources('FROM node\nCOPY package.json --from=local /app/\n'), [
+    'package.json',
+    '--from=local',
+  ])
+})
+
+test('a FROM naming a build-supplied ARG is an image; another expression is refused', () => {
+  assert.deepEqual(copySources('ARG APP_IMAGE\nFROM ${APP_IMAGE} AS app\nCOPY a /a\n', 'app'), [
+    'a',
+  ])
+  const fallback =
+    'ARG BASE=x\nFROM node AS workspace\nCOPY w /w\nFROM ${BASE:-workspace} AS runtime\n'
+  assert.throws(() => copySources(fallback, 'runtime'), {
+    message: 'runner_digest_unsupported_from',
   })
 })
 
@@ -304,6 +331,7 @@ test('a COPY form the parser cannot read is refused rather than skipped', () => 
     'COPY backend/config/*.yaml /opt',
     'COPY src/file?.ts /opt',
     'COPY onlyone',
+    '\uFEFF# escape=`\nFROM node\nCOPY a /opt',
     'FROM node AS base\nONBUILD COPY extras/ /extras/',
     'FROM node\nRUN cat 3<<EOF\nCOPY notes.txt /notes.txt\nEOF',
     '# escape=`\nFROM node\nCOPY a `\n  /opt',
