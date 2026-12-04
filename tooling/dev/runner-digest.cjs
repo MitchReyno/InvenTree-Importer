@@ -3,9 +3,8 @@
  * image built from older sources is found without building. Images carry it as a label.
  */
 const { createHash } = require('node:crypto')
-const { readFile } = require('node:fs/promises')
-const { join } = require('node:path')
-const { runCommand } = require('./vm.cjs')
+const { lstat, readdir, readFile } = require('node:fs/promises')
+const { join, posix } = require('node:path')
 
 const DIGEST_LABEL = 'org.bench-intake.source-digest'
 
@@ -22,8 +21,6 @@ const RUNNER_DOCKERFILES = [
 ]
 /** The guest image is built from this directory as its whole context. */
 const GUEST_CONTEXT = 'tooling/deployment/guest'
-
-const GIT_TIMEOUT_MS = 30_000
 
 function instructionLines(dockerfile) {
   return dockerfile.replace(/\\\n/g, ' ').split('\n')
@@ -162,61 +159,199 @@ function copySources(dockerfile, target) {
   return sources
 }
 
+/**
+ * A `.dockerignore` file as BuildKit reads it: each pattern cleaned of `./` and of leading and
+ * trailing `/`, `!` re-including, and the last pattern that matches a path or one of its parent
+ * directories deciding whether the context sends it.
+ */
+function ignoreMatcher(text) {
+  const patterns = []
+  for (const raw of text.split('\n')) {
+    let line = raw.trim()
+    if (!line || line.startsWith('#')) {
+      continue
+    }
+    const include = line.startsWith('!')
+    if (include) {
+      line = line.slice(1).trim()
+    }
+    const cleaned = posix.normalize(line).replace(/^\/+/, '').replace(/\/+$/, '')
+    if (!cleaned || cleaned === '.') {
+      continue
+    }
+    patterns.push({ include, regex: patternRegex(cleaned), prefix: literalPrefix(cleaned) })
+  }
+  const matches = (regex, path) => {
+    const parts = path.split('/')
+    return parts.some((_, index) => regex.test(parts.slice(0, index + 1).join('/')))
+  }
+  return {
+    ignored(path) {
+      let ignored = false
+      for (const { include, regex } of patterns) {
+        if (matches(regex, path)) {
+          ignored = !include
+        }
+      }
+      return ignored
+    },
+    /** Whether something under an ignored directory could still be sent, so a walk goes in. */
+    mayReinclude(directory) {
+      return patterns.some(
+        ({ include, prefix }) =>
+          include && (prefix.startsWith(`${directory}/`) || `${directory}/`.startsWith(prefix)),
+      )
+    },
+  }
+}
+
+/** Moby's pattern rules: `**` spans directories; `*` and `?` stay within one. */
+function patternRegex(pattern) {
+  let source = ''
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern[index]
+    if (char === '*' && pattern[index + 1] === '*') {
+      index += 1
+      if (pattern[index + 1] === '/') {
+        index += 1
+      }
+      source += index + 1 >= pattern.length ? '.*' : '(.*/)?'
+    } else if (char === '*') {
+      source += '[^/]*'
+    } else if (char === '?') {
+      source += '[^/]'
+    } else if (char === '\\' && index + 1 < pattern.length) {
+      index += 1
+      source += `\\${pattern[index]}`
+    } else if (char === '[' || char === ']') {
+      source += char
+    } else {
+      source += char.replace(/[.+^${}()|]/g, '\\$&')
+    }
+  }
+  return new RegExp(`^${source}$`)
+}
+
+/** The part of a pattern before its first wildcard. */
+function literalPrefix(pattern) {
+  const wildcard = pattern.search(/[*?[\\]/)
+  return wildcard === -1 ? pattern : pattern.slice(0, wildcard)
+}
+
+/**
+ * The files a build context sends under `paths`, as repository paths: whatever `ignore` doesn't
+ * exclude, whether Git tracks them, ignores them or has never seen them.
+ */
+async function contextFiles(repository, context, paths, ignore) {
+  const files = []
+  const visit = async (path) => {
+    const absolute = join(repository, context, path)
+    let entry
+    try {
+      entry = await lstat(absolute)
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return
+      }
+      throw error
+    }
+    const excluded = path !== '.' && ignore.ignored(path)
+    if (entry.isDirectory()) {
+      if (excluded && !ignore.mayReinclude(path)) {
+        return
+      }
+      for (const name of await readdir(absolute)) {
+        await visit(path === '.' ? name : `${path}/${name}`)
+      }
+    } else if (!excluded) {
+      files.push(posix.join(context, path))
+    }
+  }
+  for (const path of paths) {
+    await visit(path)
+  }
+  return files
+}
+
+/**
+ * Each build context the runner's chain sends: the Dockerfile and ignore file that define it, and
+ * the paths its stages copy.
+ */
+async function inputGroups(repository, { read = readFile } = {}) {
+  const groups = []
+  for (const { file, target } of RUNNER_DOCKERFILES) {
+    const text = await read(join(repository, file), 'utf8')
+    groups.push({
+      context: '',
+      ignoreFile: `${file}.dockerignore`,
+      files: [file, `${file}.dockerignore`],
+      paths: copySources(text, target),
+    })
+  }
+  // The guest image is built with its whole directory as the context.
+  groups.push({
+    context: GUEST_CONTEXT,
+    ignoreFile: `${GUEST_CONTEXT}/.dockerignore`,
+    files: [`${GUEST_CONTEXT}/Dockerfile`, `${GUEST_CONTEXT}/.dockerignore`],
+    paths: ['.'],
+  })
+  return groups
+}
+
 /** Every path the digest covers, from the Dockerfiles themselves. */
 async function digestInputs(repository, { read = readFile } = {}) {
-  const inputs = new Set([GUEST_CONTEXT])
-  for (const { file, target } of RUNNER_DOCKERFILES) {
-    inputs.add(file)
-    inputs.add(`${file}.dockerignore`)
-    const text = await read(join(repository, file), 'utf8')
-    for (const source of copySources(text, target)) {
-      inputs.add(source)
-    }
+  const inputs = new Set()
+  for (const { context, files, paths } of await inputGroups(repository, { read })) {
+    files.forEach((file) => inputs.add(file))
+    paths.forEach((path) => inputs.add(posix.join(context, path)))
   }
   return [...inputs].sort()
 }
 
-/** Tracked and untracked files under the inputs that Git doesn't ignore, sorted. */
-async function inputFiles(repository, inputs, { exec = runCommand } = {}) {
-  const output = await exec(
-    'git',
-    [
-      '-C',
-      repository,
-      'ls-files',
-      '-z',
-      '--cached',
-      '--others',
-      '--exclude-standard',
-      '--deduplicate',
-      '--',
-      ...inputs,
-    ],
-    { timeout: GIT_TIMEOUT_MS },
-  )
-  return [...new Set(output.split('\0').filter(Boolean))].sort()
+/** A file's content, or null when it doesn't exist. */
+async function readIfPresent(read, path, encoding) {
+  try {
+    return await read(path, encoding)
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return null
+    }
+    throw error
+  }
 }
 
-/** The digest of the runner's sources as they are in the checkout now, uncommitted edits included. */
-async function sourceDigest(repository, { exec = runCommand, read = readFile } = {}) {
-  const inputs = await digestInputs(repository, { read })
-  const files = await inputFiles(repository, inputs, { exec })
-  const digest = createHash('sha256')
-  for (const file of files) {
-    let content
-    try {
-      content = await read(join(repository, file))
-    } catch (error) {
-      // A tracked file deleted from the working tree isn't part of the build.
-      if (error.code === 'ENOENT') {
-        continue
-      }
-      throw error
+/**
+ * The digest of the runner's sources as they are in the checkout now: every file its build
+ * contexts send, chosen by Docker's ignore files rather than Git's, uncommitted edits included.
+ */
+async function sourceDigest(repository, { read = readFile } = {}) {
+  const files = new Set()
+  for (const group of await inputGroups(repository, { read })) {
+    const ignore = ignoreMatcher(
+      (await readIfPresent(read, join(repository, group.ignoreFile), 'utf8')) ?? '',
+    )
+    group.files.forEach((file) => files.add(file))
+    for (const file of await contextFiles(repository, group.context, group.paths, ignore)) {
+      files.add(file)
     }
-    const fileHash = createHash('sha256').update(content).digest('hex')
-    digest.update(`${file}\0${fileHash}\n`)
+  }
+  const digest = createHash('sha256')
+  for (const file of [...files].sort()) {
+    const content = await readIfPresent(read, join(repository, file))
+    if (content !== null) {
+      const fileHash = createHash('sha256').update(content).digest('hex')
+      digest.update(`${file}\0${fileHash}\n`)
+    }
   }
   return digest.digest('hex')
 }
 
-module.exports = { APP_TARGET, DIGEST_LABEL, copySources, digestInputs, sourceDigest }
+module.exports = {
+  APP_TARGET,
+  DIGEST_LABEL,
+  contextFiles,
+  copySources,
+  digestInputs,
+  ignoreMatcher,
+  sourceDigest,
+}

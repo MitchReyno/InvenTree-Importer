@@ -47,5 +47,5 @@ Task 1 fixes the failure and stops it recurring. Task 2 makes startup faster. Th
 
 ## 3. Review and publication
 
-- [ ] 3.1 Independent local review until a round finds nothing new.
-- [ ] 3.2 Publish PR-A to `interactive-app`.
+- [x] 3.1 Independent local review until a round finds nothing new.
+- [x] 3.2 Publish PR-A to `interactive-app`.

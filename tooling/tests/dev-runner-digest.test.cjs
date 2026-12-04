@@ -1,10 +1,15 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { execFileSync } = require('node:child_process')
 const { mkdtemp, mkdir, readFile, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
-const { copySources, digestInputs, sourceDigest } = require('../dev/runner-digest.cjs')
+const {
+  contextFiles,
+  copySources,
+  digestInputs,
+  ignoreMatcher,
+  sourceDigest,
+} = require('../dev/runner-digest.cjs')
 
 const REPOSITORY = resolve(__dirname, '../..')
 
@@ -129,6 +134,49 @@ test('COPY sources skip stage copies and keep every source before the destinatio
   ])
 })
 
+test('ignore patterns follow Docker: root-anchored names, ** across directories, last match wins', () => {
+  const ignore = ignoreMatcher(
+    [
+      '# a comment',
+      '**',
+      '!backend/',
+      '**/__pycache__/',
+      '!/docs/*.md',
+      'docs/secret?.md',
+      'node_modules',
+      '!keep/**/*.txt',
+    ].join('\n'),
+  )
+  const sent = (path) => !ignore.ignored(path)
+  assert.ok(!sent('README.md'))
+  // A re-included directory sends what is under it.
+  assert.ok(sent('backend/src/app.py'))
+  assert.ok(!sent('backend/src/__pycache__/app.cpython-313.pyc'))
+  assert.ok(sent('docs/guide.md'))
+  assert.ok(!sent('docs/nested/guide.md'), '* stays within one directory')
+  assert.ok(!sent('docs/secret1.md'))
+  assert.ok(sent('keep/a/b/notes.txt'))
+  // Without **, a pattern names a path from the context root only.
+  const rootOnly = ignoreMatcher('node_modules\n')
+  assert.ok(rootOnly.ignored('node_modules/x.js'))
+  assert.ok(!rootOnly.ignored('src/node_modules/x.js'))
+  // A walk goes into an ignored directory only where a later pattern could send something.
+  assert.ok(ignore.mayReinclude('keep'))
+  assert.ok(!ignore.mayReinclude('frontend'))
+})
+
+test('the context listing skips ignored directories and follows re-included paths', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'runner-context-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  for (const path of ['ctx/a.txt', 'ctx/deep/node_modules/x.js', 'ctx/deep/keep.txt', 'ctx/b.md']) {
+    await mkdir(join(root, path, '..'), { recursive: true })
+    await writeFile(join(root, path), path)
+  }
+  const ignore = ignoreMatcher('*\n!deep\n**/node_modules\n')
+  assert.deepEqual((await contextFiles(root, 'ctx', ['.'], ignore)).sort(), ['ctx/deep/keep.txt'])
+  assert.deepEqual(await contextFiles(root, 'ctx', ['missing'], ignore), [])
+})
+
 test('a COPY form the parser cannot read is refused rather than skipped', () => {
   for (const line of [
     'ADD archive.tar /opt',
@@ -152,7 +200,7 @@ async function repository(t) {
     'tooling/deployment/images/app.Dockerfile',
     'FROM node AS ui\nCOPY ui ui\nFROM node AS runtime\nCOPY src src\nFROM runtime AS app\nCOPY --from=ui /ui /ui\n',
   )
-  await write('tooling/deployment/images/app.Dockerfile.dockerignore', 'node_modules\n')
+  await write('tooling/deployment/images/app.Dockerfile.dockerignore', '**/node_modules\n')
   await write(
     'tooling/deployment/images/runner.Dockerfile',
     'FROM app AS app\nFROM tools AS personal\nCOPY --from=app /app /app\n',
@@ -161,19 +209,26 @@ async function repository(t) {
   await write('tooling/deployment/images/runner.Dockerfile.dockerignore', '\n')
   await write('tooling/deployment/guest/Dockerfile', 'FROM node\n')
   await write('src/main.ts', 'export {}\n')
-  await write('.gitignore', 'src/*.log\n')
-  execFileSync('git', ['init', '-q', root])
-  execFileSync('git', ['-C', root, 'add', '.'])
+  await write('.gitignore', 'src/*.local.ts\n')
   return { root, write }
 }
 
-test('the digest follows edits, Dockerfile ignore files and untracked sources, not ignored files', async (t) => {
+test('the digest follows edits, Dockerfile ignore files and new sources, not Docker-ignored files', async (t) => {
   const { root, write } = await repository(t)
   const first = await sourceDigest(root)
   assert.match(first, /^[0-9a-f]{64}$/)
   assert.equal(await sourceDigest(root), first)
 
-  await write('src/debug.log', 'ignored')
+  await write('src/node_modules/x/index.js', 'not sent')
+  assert.equal(await sourceDigest(root), first)
+
+  // Git ignores it, but the build context sends it and the stage copies it.
+  await write('src/adapter.local.ts', 'export {}\n')
+  const gitIgnored = await sourceDigest(root)
+  assert.notEqual(gitIgnored, first)
+  await write('src/adapter.local.ts', 'export const changed = true\n')
+  assert.notEqual(await sourceDigest(root), gitIgnored)
+  await rm(join(root, 'src/adapter.local.ts'))
   assert.equal(await sourceDigest(root), first)
 
   // Only the full app stage copies the UI; the runner is built on the runtime stage.
@@ -184,7 +239,10 @@ test('the digest follows edits, Dockerfile ignore files and untracked sources, n
   const edited = await sourceDigest(root)
   assert.notEqual(edited, first)
 
-  await write('tooling/deployment/images/app.Dockerfile.dockerignore', 'node_modules\nsrc/extra\n')
+  await write(
+    'tooling/deployment/images/app.Dockerfile.dockerignore',
+    '**/node_modules\nsrc/extra\n',
+  )
   const ignoreChanged = await sourceDigest(root)
   assert.notEqual(ignoreChanged, edited)
 
