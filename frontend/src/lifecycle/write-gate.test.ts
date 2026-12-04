@@ -50,3 +50,22 @@ test('a latched gate refuses mutating requests at dispatch, for the rest of the 
   await gate.fetch('/api/v1/header-work')
   expect(transport).toHaveBeenCalledTimes(2)
 })
+
+test('a later update-required replaces a no-database latch, and the lookup POST then stops', async () => {
+  const lookup = url('/api/v1/batches/b/records/existing/lookup')
+  const transport = vi.fn(async () => new Response('{}'))
+  const gate = createWriteGate(transport)
+  const listener = vi.fn()
+  gate.subscribe(listener)
+
+  gate.latch('no_database')
+  await gate.fetch(lookup, { method: 'POST' })
+  expect(transport).toHaveBeenCalledOnce()
+
+  gate.latch('update_required')
+  gate.latch('no_database')
+  expect(gate.blocked()).toBe('update_required')
+  expect(listener).toHaveBeenCalledTimes(2)
+  await expect(gate.fetch(lookup, { method: 'POST' })).rejects.toBeInstanceOf(WritesBlocked)
+  expect(transport).toHaveBeenCalledOnce()
+})

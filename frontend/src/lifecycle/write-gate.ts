@@ -63,8 +63,9 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
 
   return {
     blocked: () => blocked,
+    /** Latches writes off; update-required replaces a no-database latch, and nothing reopens them. */
     latch(reason: WriteBlock) {
-      if (blocked !== null) {
+      if (blocked === reason || blocked === 'update_required') {
         return
       }
       blocked = reason

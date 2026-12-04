@@ -504,3 +504,43 @@ test.each([
   expect(result.current.closed?.checkedAt.get('location:1')).toBe(checked)
   expect(existingLookup).toHaveBeenCalledTimes(2)
 })
+
+test('once closed, a reordered view finds values read in another chunk, after the cache lets them go', async () => {
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: body.keys.map((key) => ({
+      key,
+      status: 'found' as const,
+      fields: [{ name: 'name', value: key }],
+    })),
+  }))
+  const gate = createWriteGate()
+  const queryClient = createServerQueryClient()
+  const { result, rerender } = renderHook(
+    ({ keys }: { keys: string[] }) =>
+      useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+    {
+      initialProps: { keys: ['location:a', 'location:b'] },
+      wrapper: makeWrapper(queryClient, gate),
+    },
+  )
+  await waitFor(() => expect(result.current.data?.records).toHaveLength(2))
+  const checked = queryClient
+    .getQueryCache()
+    .getAll()
+    .find((query) => query.queryKey.includes('records-existing-lookup'))?.state.dataUpdatedAt
+
+  act(() => gate.latch('update_required'))
+  // Selecting B puts it first; its chunk key changes, and unused reads leave the cache in time.
+  queryClient.removeQueries()
+  rerender({ keys: ['location:b', 'location:a'] })
+  expect(result.current.data?.records.map((record) => record.key)).toEqual([
+    'location:b',
+    'location:a',
+  ])
+  expect(result.current.closed?.checkedAt.get('location:b')).toBe(checked)
+  rerender({ keys: ['location:b'] })
+  expect(result.current.data?.records.map((record) => record.key)).toEqual(['location:b'])
+  expect(existingLookup).toHaveBeenCalledOnce()
+})

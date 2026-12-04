@@ -18,25 +18,38 @@ async function freePort() {
   return port
 }
 
-/** Starts a process and resolves once a line of its output passes `ready`. */
-async function start(command, args, options, ready) {
+/** Starts a process, collecting its output; the caller stops it whatever happens next. */
+function start(command, args, options) {
   const child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
-  let output = ''
-  child.stdout.on('data', (value) => (output += String(value)))
-  child.stderr.on('data', (value) => (output += String(value)))
-  const deadline = Date.now() + 45_000
-  while (!output.split('\n').some(ready)) {
-    assert.equal(child.exitCode, null, `process exited before readiness:\n${output}`)
-    assert(Date.now() < deadline, `readiness timeout:\n${output}`)
-    await new Promise((done) => setTimeout(done, 50))
-  }
+  child.output = ''
+  child.stdout.on('data', (value) => (child.output += String(value)))
+  child.stderr.on('data', (value) => (child.output += String(value)))
   return child
 }
 
+/** Resolves once a line of the child's output passes `ready`, within 45 s. */
+async function ready(child, isReady) {
+  const deadline = Date.now() + 45_000
+  while (!child.output.split('\n').some(isReady)) {
+    assert.equal(child.exitCode, null, `process exited before readiness:\n${child.output}`)
+    assert(Date.now() < deadline, `readiness timeout:\n${child.output}`)
+    await new Promise((done) => setTimeout(done, 50))
+  }
+}
+
+/** Stops the child with SIGTERM, then SIGKILL if it hasn't exited within 5 s. */
 async function stop(child) {
-  if (child && child.exitCode === null && child.signalCode === null) {
-    const exited = once(child, 'exit')
-    child.kill('SIGTERM')
+  if (!child || child.exitCode !== null || child.signalCode !== null) {
+    return
+  }
+  const exited = once(child, 'exit')
+  child.kill('SIGTERM')
+  const settled = await Promise.race([
+    exited.then(() => true),
+    new Promise((done) => setTimeout(() => done(false), 5000)),
+  ])
+  if (!settled) {
+    child.kill('SIGKILL')
     await exited
   }
 }
@@ -75,35 +88,27 @@ test(
     let api
     let ui
     try {
-      api = await start(
-        process.execPath,
-        ['--import', 'tsx', 'src/main.ts'],
-        {
-          cwd: join(repository, 'intake-server'),
-          env: {
-            PATH: process.env.PATH,
-            INTAKE_ORIGIN: origin,
-            INTAKE_DEV_LISTEN_PORT: String(apiPort),
-            INTAKE_ACTOR_ID: '00000000-0000-4000-8000-000000000009',
-            INTAKE_CREDENTIAL_REF: 'dev-ui-fixture',
-            INTAKE_DEV_API_KEY: 'fake-process-only',
-          },
+      api = start(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
+        cwd: join(repository, 'intake-server'),
+        env: {
+          PATH: process.env.PATH,
+          INTAKE_ORIGIN: origin,
+          INTAKE_DEV_LISTEN_PORT: String(apiPort),
+          INTAKE_ACTOR_ID: '00000000-0000-4000-8000-000000000009',
+          INTAKE_CREDENTIAL_REF: 'dev-ui-fixture',
+          INTAKE_DEV_API_KEY: 'fake-process-only',
         },
-        isWebReady,
-      )
-      ui = await start(
-        process.execPath,
-        [join(repository, 'tooling/dev/ui.cjs')],
-        {
-          env: {
-            PATH: process.env.PATH,
-            INTAKE_DEV_PUBLIC_PORT: String(uiPort),
-            INTAKE_DEV_API_PORT: String(apiPort),
-            INTAKE_PERSONAL_MANAGEMENT: '1',
-          },
+      })
+      await ready(api, isWebReady)
+      ui = start(process.execPath, [join(repository, 'tooling/dev/ui.cjs')], {
+        env: {
+          PATH: process.env.PATH,
+          INTAKE_DEV_PUBLIC_PORT: String(uiPort),
+          INTAKE_DEV_API_PORT: String(apiPort),
+          INTAKE_PERSONAL_MANAGEMENT: '1',
         },
-        (line) => line === 'DEV_UI_READY',
-      )
+      })
+      await ready(ui, (line) => line === 'DEV_UI_READY')
       const response = await fetch(`${origin}/api/v1/bootstrap`, {
         signal: AbortSignal.timeout(5000),
       })
