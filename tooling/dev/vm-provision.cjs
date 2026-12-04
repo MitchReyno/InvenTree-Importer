@@ -349,11 +349,45 @@ async function leftoverTurnContainers(context) {
     '--format',
     '{{.ID}} {{.Names}}',
   ])
-  return output
+  const candidates = output
     .split('\n')
     .map((line) => line.trim().split(/\s+/))
     .filter(([id, name]) => /^[0-9a-f]{12,64}$/.test(id ?? '') && TURN_CONTAINER.test(name ?? ''))
     .map(([id]) => id)
+  if (candidates.length === 0) {
+    return []
+  }
+  return createdBeforeBoot(context, candidates)
+}
+
+/**
+ * The containers Docker created before the guest's current boot. A relay that outlived the VM
+ * may start a turn as soon as it is reachable, so a stopped container is only taken as left over
+ * when it predates the boot; one whose times can't be read is kept.
+ */
+async function createdBeforeBoot(context, ids) {
+  const stat = await guestCommand(context, ['cat', '/proc/stat'])
+  const bootSeconds = Number(/^btime (\d+)$/m.exec(stat)?.[1])
+  if (!Number.isFinite(bootSeconds)) {
+    return []
+  }
+  const inspected = await guestCommand(context, [
+    'sudo',
+    'docker',
+    'inspect',
+    '--format',
+    '{{.Id}} {{.Created}}',
+    ...ids,
+  ])
+  const before = new Set()
+  for (const line of inspected.split('\n')) {
+    const [fullId, created] = line.trim().split(/\s+/)
+    const createdMs = Date.parse(created ?? '')
+    if (fullId && Number.isFinite(createdMs) && createdMs < bootSeconds * 1000) {
+      before.add(fullId)
+    }
+  }
+  return ids.filter((id) => [...before].some((fullId) => fullId.startsWith(id)))
 }
 
 /**

@@ -26,7 +26,7 @@ Rejected: `docker system prune`, which removes resources the tooling doesn't own
 
 ### Leftover turn containers only from `pnpm dev`, before the relays
 
-With `leftoverTurns`, the reclaim first removes turn containers that are exited, created or dead. It takes only names of the exact shape a relay gives (`bench-tool-<run UUID>` with an optional `-peer` or `-egress`, or `bench-turn-<run UUID>`), so a lookalike such as `bench-tool-debug` is kept. It removes them by container ID and without `--force`, so a replacement of the same name is never taken, and a container that started since the listing is refused rather than killed. Only `refreshRunner` asks for this, and only when this run booted the VM. A VM that was already running may have a relay this run doesn't own, standalone or from `pnpm vm:setup` beside a live `pnpm dev`. Removing that relay's just-exited worker would make its exit trap's own removal fail, so it writes no receipt and the slot stays held. On a freshly booted VM no relay has started, so no turn can be ending. Setup never removes turn containers.
+With `leftoverTurns`, the reclaim first removes turn containers that are exited, created or dead. It takes only names of the exact shape a relay gives (`bench-tool-<run UUID>` with an optional `-peer` or `-egress`, or `bench-turn-<run UUID>`), so a lookalike such as `bench-tool-debug` is kept. It keeps only containers Docker created before the guest's current boot (`btime` in `/proc/stat`), so a turn that a relay outliving the VM started after the boot is left alone. A container whose times can't be read is kept. It removes them by container ID and without `--force`, so a replacement of the same name is never taken, and a container that started since the listing is refused rather than killed. Only `refreshRunner` asks for this, and only when this run booted the VM. A VM that was already running may have a relay this run doesn't own, standalone or from `pnpm vm:setup` beside a live `pnpm dev`. Removing that relay's just-exited worker would make its exit trap's own removal fail, so it writes no receipt and the slot stays held. On a freshly booted VM no relay has started, so no turn can be ending. Setup never removes turn containers.
 
 ### Report a full disk from the load's own output
 
@@ -54,7 +54,7 @@ The guest prefixes its load messages inside the VM, so only the guest's `no spac
 
 The digest parser matches stage names without regard to case, as BuildKit does. It refuses `RUN --mount`, which can read a stage or the build context it doesn't follow, and heredocs, whose body lines would read as instructions. A base or `COPY --from` that names a global `ARG` takes its default, so a stage named that way is followed. An `ARG` with no default is an image the build supplies, as `runner.Dockerfile`'s `APP_IMAGE` is.
 
-Accepted trade-off: when the local image is stale but the guest's is current (a host image pruned by hand), the parallel build does work that is then not needed.
+Accepted trade-off: the build starts before the guest can be asked whether it needs one. When the local image is stale but the guest's is current (a host image pruned by hand), it does work that is then not needed and is cancelled.
 
 ## State, authority and failure behavior
 

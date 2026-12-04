@@ -78,7 +78,8 @@ function parseStages(dockerfile) {
     if (instruction === 'ARG' && stages.length === 0) {
       const [name, value] = (rest[0] ?? '').split(/=(.*)/s)
       if (value !== undefined) {
-        defaults.set(name, value.replace(/^"(.*)"$/, '$1'))
+        // A default may name an earlier ARG, as BuildKit resolves it in declaration order.
+        defaults.set(name, expand(value.replace(/^"(.*)"$/, '$1'), defaults))
       }
     }
     if (instruction !== 'FROM') {

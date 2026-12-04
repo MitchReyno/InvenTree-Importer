@@ -38,6 +38,12 @@ const containerId = (name) => sha256(`container ${name}`).slice(0, 12)
 /** Turn containers are named for their run's UUID. */
 const RUN = '11111111-2222-4333-8444-555555555555'
 const OTHER_RUN = '66666666-7777-4888-9999-000000000000'
+const LATE_RUN = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+
+/** The guest's boot time, and container creation times either side of it. */
+const GUEST_BOOT_SECONDS = Date.parse('2026-12-04T02:00:00Z') / 1000
+const BEFORE_BOOT = '2026-12-03T10:00:00.123456789Z'
+const AFTER_BOOT = '2026-12-04T02:00:05.000000001Z'
 
 /**
  * A fake host and guest behind the injected `exec`. Host pairing and key files are real files in a
@@ -154,8 +160,21 @@ async function world(t, initial = {}) {
       }
       return fileProbe(state.policyHash)
     }
+    if (first === 'cat' && second === '/proc/stat') {
+      return `cpu  1 2 3\nbtime ${GUEST_BOOT_SECONDS}\nprocesses 9\n`
+    }
     if (first === 'sudo' && second === 'docker') {
       const rest = args.slice(2)
+      if (rest[0] === 'inspect' && rest[2] === '{{.Id}} {{.Created}}') {
+        const byId = new Map(Object.keys(state.turns).map((name) => [containerId(name), name]))
+        return rest
+          .slice(3)
+          .map((id) => {
+            const turn = state.turns[byId.get(id)]
+            return `${id}${'0'.repeat(52)} ${turn.created ?? BEFORE_BOOT}\n`
+          })
+          .join('')
+      }
       if (rest[0] === 'ps') {
         failIf('list turns')
         assert.ok(rest.includes('name=^bench-tool-') && rest.includes('status=exited'))
@@ -874,6 +893,8 @@ function leftoverTurns(fake) {
     [`bench-tool-${OTHER_RUN}`]: { image: current, running: true },
     // A container someone else named like a turn's is not one.
     'bench-tool-debug': { image: current, running: false },
+    // A relay that outlived the VM started this turn after the boot.
+    [`bench-tool-${LATE_RUN}`]: { image: current, running: false, created: AFTER_BOOT },
   }
   return current
 }
@@ -886,7 +907,11 @@ test('after its own boot, a refresh first removes turns a stopped VM left, and i
     `remove turns bench-tool-${RUN} bench-tool-${RUN}-egress`,
     'prune 2 runner images',
   ])
-  assert.deepEqual(Object.keys(fake.state.turns), [`bench-tool-${OTHER_RUN}`, 'bench-tool-debug'])
+  assert.deepEqual(Object.keys(fake.state.turns), [
+    `bench-tool-${OTHER_RUN}`,
+    'bench-tool-debug',
+    `bench-tool-${LATE_RUN}`,
+  ])
   assert.deepEqual([...fake.state.guestImages], [current])
 })
 
@@ -925,8 +950,38 @@ test('on a VM that was already running, turn containers are left, which another 
   leftoverTurns(fake)
   await fake.refresh()
   assert.deepEqual(fake.actions, ['prune 1 runner images'])
-  assert.deepEqual(Object.keys(fake.state.turns).length, 4)
+  assert.deepEqual(Object.keys(fake.state.turns).length, 5)
   assert.ok(fake.state.guestImages.has('sha256:older'))
+})
+
+test('a refresh cancelled while it installs the browser policy changes no service', async (t) => {
+  const fake = await prepared(t)
+  fake.state.policyHash = null
+  fake.state.containers['bench-codex-management'].image = 'sha256:old'
+  const cancel = new AbortController()
+  const exec = fake.exec
+  const execAndCancel = async (command, args, options) => {
+    const output = await exec(command, args, options)
+    if (command === 'bash' && args[0].endsWith('browser-policy.sh')) {
+      cancel.abort(new Error('cancelled'))
+    }
+    return output
+  }
+  await assert.rejects(
+    refreshRunner({
+      plan: fake.plan,
+      guestDir: GUEST_DIR,
+      repository: REPOSITORY,
+      origin: ORIGIN,
+      keyFile: fake.keyFile,
+      exec: execAndCancel,
+      write: { out: () => {}, err: () => {} },
+      settleMs: 0,
+      signal: cancel.signal,
+    }),
+    { message: 'cancelled' },
+  )
+  assert.deepEqual(fake.actions, ['browser-policy.sh'])
 })
 
 test('a refresh cancelled during its build loads and reprovisions nothing', async (t) => {

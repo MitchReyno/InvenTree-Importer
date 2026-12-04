@@ -90,6 +90,14 @@ test('a stage named through a global ARG default is followed; an ARG with none i
   ].join('\n')
   assert.deepEqual(copySources(text, 'runtime'), ['payload'])
   assert.deepEqual(copySources(text, 'app'), ['payload'])
+  const chained = 'ARG BASE=assets\nARG SELECTED=${BASE}\n' + text.split('\n').slice(2).join('\n')
+  assert.deepEqual(
+    copySources(
+      chained.replace('FROM ${BASE} AS runtime', 'FROM ${SELECTED} AS runtime'),
+      'runtime',
+    ),
+    ['payload'],
+  )
 })
 
 test('a heredoc, whose body could read as instructions, is refused', () => {

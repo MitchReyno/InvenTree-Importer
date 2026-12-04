@@ -308,6 +308,8 @@ async function refreshRunner({
     }
   }
   // Checks the operator key before reprovisioning, and starts stopped services.
+  // A Ctrl-C during the policy install changes no service.
+  signal?.throwIfAborted()
   const servicesResult = await ensureGuestServices(context)
   if (servicesResult === 'changed') {
     // The services may have moved off an image, this run's load or an earlier one's.
