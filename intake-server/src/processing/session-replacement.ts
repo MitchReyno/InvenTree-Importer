@@ -1,5 +1,4 @@
 import { queueLotWork } from './lot-work.ts'
-import { groupHolding } from './lot-groups.ts'
 import type { MatchStage } from './match-outcome.ts'
 import type { Pool, PoolClient } from 'pg'
 import { validate, type SealedMatchDto, type SessionReplacementDto } from '@invimport/contracts'
@@ -20,7 +19,7 @@ import { matchGate } from './match/gate.ts'
 import { effectiveMatch, restartIdentity } from './match/modes.ts'
 import { supersedeJobAttempts } from './supersede.ts'
 import {
-  REPLACEABLE_STATES,
+  replaceableSession,
   preclaimRestartRefusal,
   jobsHoldingSlots,
   pinnedProposals,
@@ -126,6 +125,9 @@ export async function replaceSession(
           ) {
             return fail('session_not_replaceable', 409)
           }
+          if ((await jobsHoldingSlots(client, [jobId])).size) {
+            fail('session_reap_pending', 409)
+          }
           const reason = await preclaimRestartRefusal(
             client,
             config,
@@ -169,9 +171,12 @@ export async function replaceSession(
           current_attempt_id: string
           number: string
           input_id: string
+          grouped: boolean
+          membership_state: string | null
           session_state: string
         }>(
-          `SELECT j.revision,j.current_attempt_id,a.number,w.input_id,s.session_state
+          `SELECT j.revision,j.current_attempt_id,a.number,w.input_id,s.session_state,
+                w.group_lineage_id IS NOT NULL AS grouped, w.membership_state
          FROM processing_job j JOIN processing_lot_work w ON w.job_id=j.id
          JOIN processing_attempt a ON a.id=w.attempt_id
          JOIN agent_session s ON s.attempt_id=a.id
@@ -187,11 +192,10 @@ export async function replaceSession(
         }
         // A lot a group holds leaves it for a new session whatever the group is doing; the group
         // keeps its slot and its other lots.
-        const group = await groupHolding(client, jobId)
-        if (!group && !REPLACEABLE_STATES.has(prior.session_state)) {
+        if (!replaceableSession(prior.grouped, prior.membership_state, prior.session_state)) {
           fail('session_not_replaceable', 409)
         }
-        if (!group && (await jobsHoldingSlots(client, [jobId])).size) {
+        if ((await jobsHoldingSlots(client, [jobId])).size) {
           fail('session_reap_pending', 409)
         }
         if (
@@ -268,7 +272,7 @@ export async function replaceSession(
               stage: job.stage as MatchStage,
             },
             match,
-            group?.attemptId,
+            prior.grouped ? prior.current_attempt_id : undefined,
           )
         }
         await supersedeJobAttempts(client, jobId)

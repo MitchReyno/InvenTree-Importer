@@ -947,6 +947,60 @@ test('cancel takes an unclaimed lot by job and revision, and a claimed lot out o
   assert.equal(cancelled.attempt_id, null)
 })
 
+test('a cancelled non-anchor lot restarts while peers run, and waits if the old group has emptied', async (t) => {
+  const batch = await groupBatch(t, { research: 3, images: 1 })
+  const { fixture, batchId } = batch
+  const jobs = await stageJobs(fixture, batchId, 'research')
+  const attempt = jobs[0].attempt_id!
+  const anchor = await fixture.db.pool.query<{ job_id: string }>(
+    'SELECT job_id FROM processing_attempt WHERE id=$1',
+    [attempt],
+  )
+  const [a, b] = jobs.filter((row) => row.job_id !== anchor.rows[0].job_id)
+  assert.ok(
+    await transaction(fixture.runner.pool, (client) =>
+      claimSessionSlot(client, fixture.config, attempt),
+    ),
+  )
+  const revision = async (job: string) =>
+    (
+      await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [job],
+      )
+    ).rows[0].revision
+  const cancel = async (job: string) =>
+    cancelProcessing(fixture.api.pool, fixture.config, batchId, job, randomUUID(), {
+      attempt_id: attempt,
+      expected_revision: await revision(job),
+    })
+  const restart = async (job: string) => {
+    const allowed = await transaction(fixture.api.pool, (client) =>
+      startFreshEligibility(client, fixture.config, [job]),
+    )
+    assert.deepEqual(allowed.get(job), { allowed: true })
+    await replaceSession(fixture.api.pool, fixture.config, batchId, job, randomUUID(), {
+      attempt_id: attempt,
+      expected_revision: await revision(job),
+      expected_capture_revision: (await batch.read()).revision,
+    })
+    await claimLotGroups(fixture.writer.pool, fixture.config)
+    return (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === job)!
+  }
+  await cancel(a.job_id)
+  const moved = await restart(a.job_id)
+  assert.ok(moved.attempt_id && moved.attempt_id !== attempt)
+  await cancel(anchor.rows[0].job_id)
+  await cancel(b.job_id)
+  assert.equal((await restart(b.job_id)).state, 'unclaimed')
+  await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, attempt))
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+  assert.ok(
+    (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === b.job_id)
+      ?.attempt_id,
+  )
+})
+
 test('Start fresh accepts the last lot once and waits for its old slot to be released', async (t) => {
   const batch = await groupBatch(t, { research: 1, images: 1 })
   const { fixture, batchId } = batch

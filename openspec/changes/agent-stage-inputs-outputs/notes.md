@@ -690,3 +690,5 @@ The PR-I1 integration with #316 preserves the operator’s selected Part when a 
 Mitch confirmed that Start fresh on the last active lot is accepted immediately. Its replacement waits unclaimed until the previous worker releases its slot. Other active lots can continue in their existing group.
 
 Mitch confirmed that Start fresh must refuse a replacement when its provider or runner channel is unavailable. The existing lot membership and session remain intact until the configuration is repaired.
+
+Start fresh follows the lot’s current membership even after it was cancelled out of a group. Its peers may continue in the old session. If the group has emptied, the new claim waits for that attempt’s retained slot. Grouped identity notices use each active member’s own input. Attempt history sorts by membership chronology while retaining each recorded attempt number.

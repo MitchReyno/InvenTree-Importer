@@ -90,7 +90,7 @@ export async function claimLotGroups(writerPool: Pool, config: ProcessingConfig)
       ).catch(async (error: unknown) => {
         // A lot whose own input can't be sealed fails alone, and the next round claims the rest.
         if (error instanceof UnsealableLot) {
-          await failUnsealable(writerPool, error)
+          await failUnsealable(writerPool, config, pair.batch_id, error)
           return true
         }
         process.stderr.write(`${JSON.stringify({ event: 'lot_claim_retrying' })}\n`)
@@ -158,10 +158,17 @@ async function claimGroup(
     }
     // A retired lot's job never runs: it ends here, as a regroup ends a queued one.
     if (retired.has(job.subject_id)) {
-      await endUnclaimedLot(client, job.id, 'superseded', job.generation)
+      await endQueuedLot(client, batchId, capture.streamId, job, 'superseded')
       continue
     }
-    const candidate = await claimable(client, config, capture.snapshot, stage, job)
+    const candidate = await claimable(
+      client,
+      config,
+      capture.snapshot,
+      capture.streamId,
+      stage,
+      job,
+    )
     if (!candidate || (chosen.length && candidate.mode !== chosen[0].mode)) {
       continue
     }
@@ -258,6 +265,7 @@ async function claimable(
   client: PoolClient,
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
+  streamId: string,
   stage: LotGroupStage,
   job: QueuedLot,
 ): Promise<Candidate | undefined> {
@@ -268,7 +276,7 @@ async function claimable(
   const gate = await matchGate(client, job.subject_id, stage)
   // A stage the outcome skips never runs: its queue entry ends.
   if (!gate.allowed && gate.reason === 'skipped') {
-    await endUnclaimedLot(client, job.id, 'superseded', job.generation)
+    await endQueuedLot(client, snapshot.id, streamId, job, 'superseded')
     return undefined
   }
   if (!gate.allowed || !gate.outcome || !gate.binding) {
@@ -308,7 +316,7 @@ async function claimable(
     // A lot whose own media is over one input's limits can never be claimed: it fails, as a
     // one-lot session over them always has, and Start fresh retries it once it fits.
     if (error instanceof MediaInputUnavailableError && error.reason !== 'not_ready') {
-      await endUnclaimedLot(client, job.id, 'failed', job.generation)
+      await endQueuedLot(client, snapshot.id, streamId, job, 'failed')
       return undefined
     }
     if (error instanceof MediaInputUnavailableError || error instanceof ProcessingError) {
@@ -394,8 +402,34 @@ async function sealLot<T>(jobId: string, generation: string, seal: () => Promise
 }
 
 /** Fails the unclaimed entry whose input couldn't be sealed, in its own transaction. */
-async function failUnsealable(writerPool: Pool, lot: UnsealableLot) {
-  await transaction(writerPool, (client) =>
-    endUnclaimedLot(client, lot.jobId, 'failed', lot.generation),
-  )
+async function failUnsealable(
+  writerPool: Pool,
+  config: ProcessingConfig,
+  batchId: string,
+  lot: UnsealableLot,
+) {
+  await transaction(writerPool, async (client) => {
+    await prepareMediaTransaction(client)
+    const capture = await lockCaptureForInputs(client, config, batchId)
+    await endQueuedLot(
+      client,
+      batchId,
+      capture.streamId,
+      { id: lot.jobId, generation: lot.generation },
+      'failed',
+    )
+  })
+}
+
+/** Notify Processing readers in the transaction that ended this queue generation. */
+async function endQueuedLot(
+  client: PoolClient,
+  batchId: string,
+  streamId: string,
+  job: Pick<QueuedLot, 'id' | 'generation'>,
+  state: 'failed' | 'superseded',
+) {
+  if (await endUnclaimedLot(client, job.id, state, job.generation)) {
+    await appendEvent(client, streamId, 'processing_changed', { batch_id: batchId })
+  }
 }

@@ -154,7 +154,8 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
     settled_state: ProcessingStateDto | null
     last_activity_at: Date | null
   }>(
-    `SELECT a.id, a.number::text, a.state, a.profile_id, s.session_state, s.queued_at,
+    `SELECT a.id, a.number::text,
+            a.state, a.profile_id, s.session_state, s.queued_at,
             s.actual_model, s.sent_effort, i.id AS input_id, i.manifest_bytes, i.manifest_digest,
             latest.state AS last_state, latest.created_at AS last_state_at,
             (SELECT t.state FROM public.processing_transition t
@@ -173,7 +174,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
           WHERE t.attempt_id=a.id ORDER BY t.sequence DESC LIMIT 1
        ) latest ON true
       WHERE m.job_id=$1 AND s.session_state IS NOT NULL
-      ORDER BY a.number DESC`,
+      ORDER BY m.joined_at DESC, a.number DESC, a.id DESC`,
     [job.id],
   )
   const failures = await latestSessionFailures(
@@ -181,9 +182,8 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
     rows.rows.map((row) => row.id),
   )
   // Start fresh supersedes a failed or interrupted attempt, so its state before that counts.
-  const settledOfNumber = new Map(rows.rows.map((row) => [row.number, row.settled_state]))
   const briefs: AttemptBrief[] = []
-  const headers = rows.rows.map((row): SessionHistoryAttemptDto => {
+  const headers = rows.rows.map((row, index): SessionHistoryAttemptDto => {
     const manifest = decodeJobInput(row.manifest_bytes, row.manifest_digest)
     if (!isSessionInput(manifest)) {
       return fail('agent_session_binding_invalid', 503)
@@ -197,7 +197,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
       })
     }
     const number = Number(row.number)
-    const previous = settledOfNumber.get((BigInt(row.number) - 1n).toString()) ?? undefined
+    const previous = rows.rows[index + 1]
     const failure = failures.get(row.id)
     return {
       id: row.id,
@@ -206,7 +206,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
       session_state: row.session_state,
       queued_at: row.queued_at.toISOString(),
       ...attemptEnd(row),
-      started_because: startedBecause(number, previous),
+      started_because: startedBecause(previous === undefined, previous?.settled_state ?? undefined),
       profile_id: row.profile_id,
       runs_on: runsOn(row.profile_id),
       selection: manifest.agent,
@@ -247,10 +247,10 @@ function attemptEnd(row: {
 
 /** Attempts record no reason for starting; only the first and a retry after a failure show. */
 function startedBecause(
-  number: number,
+  first: boolean,
   previous: ProcessingStateDto | undefined,
 ): SessionHistoryAttemptDto['started_because'] {
-  if (number === 1) {
+  if (first) {
     return 'first'
   }
   return previous && FAILED_STATES.includes(previous) ? 'after_failure' : null

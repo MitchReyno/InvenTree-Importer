@@ -305,10 +305,11 @@ async function processingVisible(client: PoolClient) {
 async function lotSessions(client: PoolClient, lotId: string) {
   const rows = await client.query<{ id: string }>(
     `SELECT j.id FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-     JOIN public.agent_session s ON s.attempt_id=a.id
+     JOIN public.processing_lot_work w ON w.job_id=j.id
+     JOIN public.agent_session s ON s.attempt_id=w.attempt_id
      WHERE j.subject_id=$1 AND j.stage IN ('research','images')
-       AND a.state NOT IN ('cancelled','superseded') AND s.session_state IS NOT NULL
+       AND w.attempt_state NOT IN ('cancelled','superseded')
+       AND (w.group_lineage_id IS NULL OR w.membership_state='active') AND s.session_state IS NOT NULL
      ORDER BY j.id`,
     [lotId],
   )
@@ -333,9 +334,10 @@ async function addPinned(
        SELECT jsonb_array_elements_text(convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')
      ) AS pinned
      FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-     JOIN public.processing_input i ON i.id=a.input_id
-     WHERE j.batch_id=$1 AND a.state NOT IN ('cancelled','superseded')
+     JOIN public.processing_lot_work w ON w.job_id=j.id
+     JOIN public.processing_input i ON i.id=w.input_id
+     WHERE j.batch_id=$1 AND w.attempt_state NOT IN ('cancelled','superseded')
+       AND (w.group_lineage_id IS NULL OR w.membership_state='active')
        AND (convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids') ?| $2::text[]`,
     [batchId, [...ids]],
   )

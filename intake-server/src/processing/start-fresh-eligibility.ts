@@ -29,13 +29,25 @@ import { matchGate } from './match/gate.ts'
 import { effectiveMatch, restartIdentity } from './match/modes.ts'
 
 /** Session states an explicit Start fresh may replace. */
-export const REPLACEABLE_STATES: ReadonlySet<string> = new Set([
+const REPLACEABLE_STATES: ReadonlySet<string> = new Set([
   'cancelled',
   'failed',
   'interrupted',
   'resume_unavailable',
   'waiting_for_login',
 ])
+
+/** A grouped lot's own membership decides whether it can move to another session. */
+export function replaceableSession(
+  grouped: boolean,
+  membership: string | null,
+  session: string | null,
+) {
+  if (grouped) {
+    return membership === 'active' || membership === 'cancelled' || membership === 'failed'
+  }
+  return session !== null && REPLACEABLE_STATES.has(session)
+}
 
 const REFUSALS = new Set<string>(START_FRESH_REFUSALS)
 
@@ -55,7 +67,8 @@ export async function jobsHoldingSlots(client: PoolClient, jobIds: readonly stri
     `SELECT DISTINCT a.job_id
        FROM public.agent_slot s
        JOIN public.processing_attempt a ON a.id=s.attempt_id
-      WHERE a.job_id=ANY($1::uuid[])`,
+      WHERE a.job_id=ANY($1::uuid[])
+        AND NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=a.id)`,
     [jobIds],
   )
   return new Set(rows.rows.map((row) => row.job_id))
@@ -84,7 +97,8 @@ interface CurrentJob {
   attempt_id: string | null
   job_state: string
   retry_match: SealedMatchDto | null
-  group_active: boolean
+  grouped: boolean
+  membership_state: string | null
   manifest_bytes: Buffer | null
   manifest_digest: Buffer | null
 }
@@ -92,7 +106,7 @@ interface CurrentJob {
 async function currentJobs(client: PoolClient, jobIds: readonly string[]) {
   const rows = await client.query<CurrentJob>(
     `SELECT j.id, j.batch_id, j.subject_id, j.stage, j.retry_match, s.session_state, j.state AS job_state, j.current_attempt_id AS attempt_id,
-            (w.group_lineage_id IS NOT NULL AND w.membership_state='active') AS group_active,
+            (w.group_lineage_id IS NOT NULL) AS grouped, w.membership_state,
             i.manifest_bytes, i.manifest_digest
        FROM public.processing_job j
        JOIN public.processing_lot_work w ON w.job_id=j.id
@@ -186,9 +200,8 @@ export async function startFreshEligibility(
   // Only a stopped session can start again; nothing more is read for the rest.
   const replaceable = jobs.filter(
     (job) =>
-      job.group_active ||
       (job.attempt_id === null && job.job_state === 'failed') ||
-      (job.session_state !== null && REPLACEABLE_STATES.has(job.session_state)),
+      replaceableSession(job.grouped, job.membership_state, job.session_state),
   )
   for (const jobId of jobIds) {
     eligibility.set(jobId, refused('session_not_replaceable'))
@@ -278,7 +291,7 @@ async function jobEligibility(
   if (media.kind === 'blocked') {
     return refused(media.code)
   }
-  if (!job.group_active && held.has(job.id)) {
+  if (held.has(job.id)) {
     return refused('session_reap_pending')
   }
   if (
