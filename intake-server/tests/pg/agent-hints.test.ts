@@ -111,6 +111,42 @@ test('releasing the slot of a session whose attempt was cancelled publishes a se
   assert.equal(state.rows[0].session_state, 'cancelled')
 })
 
+test('a slot release takes its stream head only after its slot update', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  await heldSlot(fixture, session.attempt)
+  const { streamId } = await streamOf(fixture, capture.batch.id)
+  const competitor: PoolClient = await fixture.db.pool.connect()
+  let recovering: Promise<unknown> | undefined
+  try {
+    await competitor.query('BEGIN')
+    await competitor.query("SET LOCAL lock_timeout='5s'")
+    await competitor.query('UPDATE ui_stream SET head=head WHERE id=$1', [streamId])
+    recovering = recoverAsSupervisor(fixture)
+    recovering.catch(() => undefined)
+    await untilLockWait(fixture)
+    // Waiting on the head, the release already holds its slot row: publication came last.
+    await assert.rejects(
+      fixture.db.pool.query(`SELECT 1 FROM agent_slot WHERE attempt_id=$1 FOR UPDATE NOWAIT`, [
+        session.attempt,
+      ]),
+      (error: { code?: string }) => error.code === '55P03',
+    )
+    await competitor.query('COMMIT')
+  } finally {
+    await competitor.query('ROLLBACK').catch(() => undefined)
+    competitor.release(true)
+  }
+  assert.ok(recovering)
+  await recovering
+  const slot = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
+    session.attempt,
+  ])
+  assert.equal(slot.rowCount, 0)
+})
+
 test('a slot release that loses its compare-and-update publishes nothing', async (t) => {
   const fixture = await processingFixture()
   t.after(() => fixture.dispose())
@@ -207,7 +243,7 @@ async function oppositelyOrderedBatches(fixture: Fixture) {
     const streamOrder = a.streamId < b.streamId
     if (batchOrder !== streamOrder) {
       const streams = [a.streamId, b.streamId].sort()
-      return { lower: streams[0], higher: streams[1] }
+      return { lower: streams[0], higher: streams[1], captures: [first, second] }
     }
     await fixture.db.pool.query('UPDATE capture_batch SET archived=true WHERE id = ANY($1)', [
       [first.batch.id, second.batch.id],
@@ -254,6 +290,39 @@ test('Pause all takes its stream heads in stream order, whatever the batch order
   assert.ok(pausing)
   const result = await pausing
   assert.equal(result.batch_ids.length, 2)
+})
+
+test('instruction relay takes its stream heads in stream order, whatever the batch order', async (t) => {
+  const { deliverMissingInstructions } = await import('#/agents/instructions.ts')
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const { lower, higher, captures } = await oppositelyOrderedBatches(fixture)
+  for (const capture of captures) {
+    await lotSession(fixture, capture, capture.packetA)
+    await fixture.db.pool.query(
+      `INSERT INTO capture_instruction(id,batch_id,group_id,version,text,actor_id)
+       VALUES(gen_random_uuid(),$1,NULL,(SELECT revision FROM capture_batch WHERE id=$1),$2,$3)`,
+      [capture.batch.id, 'Keep the packets apart.', fixture.identity.actor],
+    )
+  }
+  const competitor: PoolClient = await fixture.db.pool.connect()
+  let relaying: Promise<number> | undefined
+  try {
+    await competitor.query('BEGIN')
+    await competitor.query("SET LOCAL lock_timeout='3s'")
+    await competitor.query('UPDATE ui_stream SET head=head WHERE id=$1', [lower])
+    relaying = deliverMissingInstructions(fixture.runner.pool, fixture.config)
+    relaying.catch(() => undefined)
+    await untilLockWait(fixture)
+    // In stream order the relay waits on the lower head holding no other, so this lock is free.
+    await competitor.query('UPDATE ui_stream SET head=head WHERE id=$1', [higher])
+    await competitor.query('COMMIT')
+  } finally {
+    await competitor.query('ROLLBACK').catch(() => undefined)
+    competitor.release(true)
+  }
+  assert.ok(relaying)
+  assert.equal(await relaying, 2)
 })
 
 test('an inbox item publishes an inbox hint', async (t) => {

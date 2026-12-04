@@ -22,6 +22,7 @@ import {
   UpdateHealthContext,
 } from '#/context'
 import { HEADER_FRESH_MS, OCCUPANCY_VERIFY_MS } from '#/header/observations'
+import { useHeaderObservations } from '#/header/useHeaderObservations'
 
 const scope = {
   actor_id: fixtureScope.actorId,
@@ -1529,6 +1530,126 @@ test.each(['poll', 'manual', 'late manual'])(
     }
   },
 )
+
+describe('a contact recovery check racing other connection reads', () => {
+  /** Mounts the hook under a contact observer, and returns its latest result. */
+  function observe(api: HeaderClient, read: () => Promise<unknown>) {
+    const latest: { current?: ReturnType<typeof useHeaderObservations> } = {}
+
+    function Probe() {
+      latest.current = useHeaderObservations(api)
+      return null
+    }
+
+    const view = render(
+      <IntakeConnectionProvider
+        read={read}
+        refreshBootstrap={() => undefined}
+        bootstrapFailed={false}
+      >
+        <Probe />
+      </IntakeConnectionProvider>,
+    )
+    return { latest, view }
+  }
+
+  /** Takes contact down and back, so a recovery check starts. */
+  async function recover(read: ReturnType<typeof vi.fn>) {
+    read.mockRejectedValueOnce(new Error('intake offline'))
+    await act(async () => vi.advanceTimersByTimeAsync(10_100))
+    await act(async () => vi.advanceTimersByTimeAsync(4500))
+  }
+
+  function held<T>() {
+    let settle!: (value: T) => void
+    const promise = new Promise<T>((resolve) => {
+      settle = resolve
+    })
+    return { promise, settle }
+  }
+
+  function reachable(): ConnectionStatusDto {
+    const value = connection()
+    return { ...value, target: { ...value.target, state: 'reachable', failure_code: null } }
+  }
+
+  test('an old token’s recovery check, answered after a replacement token was read, is not shown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = client()
+    const read = vi.fn(async () => undefined)
+    const check = held<ConnectionStatusDto>()
+    api.checkConnection = vi.fn(() => check.promise)
+    const { latest, view } = observe(api, read)
+    try {
+      await waitFor(() => expect(latest.current?.connection.data).toBeDefined())
+      await recover(read)
+      await waitFor(() => expect(api.checkConnection).toHaveBeenCalledOnce())
+      // The replacement token is saved and read while the old token's check is still out.
+      vi.mocked(api.replaceInventoryCredential).mockResolvedValueOnce({
+        credential_source: 'saved',
+        credential_saved_at: new Date().toISOString(),
+      })
+      api.connection = vi.fn(async () => reachable())
+      await act(async () => {
+        await latest.current?.replaceToken('fresh-token')
+      })
+      await waitFor(() => expect(latest.current?.connection.data?.target.state).toBe('reachable'))
+      const refused = connection()
+      await act(async () => {
+        check.settle({
+          ...refused,
+          target: {
+            ...refused.target,
+            failure_code: 'unauthorized',
+            observed_at: new Date(Date.now() + 1000).toISOString(),
+          },
+        })
+        await vi.advanceTimersByTimeAsync(50)
+      })
+      expect(latest.current?.connection.data?.target.state).toBe('reachable')
+    } finally {
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  test('a read that started before a recovery check never replaces its result', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = client()
+    const read = vi.fn(async () => undefined)
+    const check = held<ConnectionStatusDto>()
+    api.checkConnection = vi.fn(() => check.promise)
+    const { latest, view } = observe(api, read)
+    try {
+      await waitFor(() => expect(latest.current?.connection.data).toBeDefined())
+      await recover(read)
+      await waitFor(() => expect(api.checkConnection).toHaveBeenCalledOnce())
+      // A foreground read starts, and is still out when the check confirms the recovery.
+      const older = held<ConnectionStatusDto>()
+      api.connection = vi.fn(() => older.promise)
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      await waitFor(() => expect(api.connection).toHaveBeenCalled())
+      await act(async () => {
+        check.settle({
+          ...reachable(),
+          target: { ...reachable().target, observed_at: new Date(Date.now() + 1000).toISOString() },
+        })
+        await vi.advanceTimersByTimeAsync(50)
+      })
+      expect(latest.current?.connection.data?.target.state).toBe('reachable')
+      await act(async () => {
+        older.settle(connection())
+        await vi.advanceTimersByTimeAsync(50)
+      })
+      expect(latest.current?.connection.data?.target.state).toBe('reachable')
+    } finally {
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+})
 
 describe('header work read cadence', () => {
   /** Counts work reads over `elapsedMs` at the given retained poll interval. */

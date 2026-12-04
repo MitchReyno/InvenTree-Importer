@@ -78,15 +78,16 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
           reading = true
           const pass = new AbortController()
           pending = pass
-          const deadline = setTimeout(
-            () => pass.abort(new ProjectionAborted('deadline')),
-            PROJECTION_DEADLINE_MS,
-          )
+          // The socket closes at the deadline, without waiting for the pass to clean up.
+          const deadline = setTimeout(() => {
+            pass.abort(new ProjectionAborted('deadline'))
+            socket.close(1012, 'projection_deadline')
+          }, PROJECTION_DEADLINE_MS)
           try {
             const state = await gate.pass(pass.signal, (client, signal) =>
               projectHeads(client, config, batchId, cursors, signal),
             )
-            if (socket.readyState !== socket.OPEN) {
+            if (pass.signal.aborted || socket.readyState !== socket.OPEN) {
               return
             }
             const previous = new Map(cursors.map((cursor) => [cursor.stream_id, cursor.sequence]))

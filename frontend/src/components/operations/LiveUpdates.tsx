@@ -46,9 +46,10 @@ export function LiveUpdates({
     observedAt: null,
   })
   const gate = useWriteGate()
-  const writesBlocked = useWritesBlocked()
-  // A latched update stands for the page's lifetime, whatever socket or batch comes next.
-  const shownHealth: typeof health = writesBlocked
+  // A latched update stands for the page's lifetime, whatever socket or batch comes next. A server
+  // without a database blocks writes too, but needs no update and serves no live route.
+  const updateRequired = useWritesBlocked() === 'update_required'
+  const shownHealth: typeof health = updateRequired
     ? { state: 'update_required', observedAt: health.observedAt }
     : health
   const connection = shownHealth.state
@@ -58,7 +59,7 @@ export function LiveUpdates({
   const onForeground = useRef<() => void>(() => undefined)
   useOnForeground(() => onForeground.current())
   useEffect(() => {
-    if (!scope || writesBlocked) {
+    if (!scope || updateRequired) {
       return
     }
     let stopped = false
@@ -78,6 +79,16 @@ export function LiveUpdates({
       stopped = true
       clearInterval(deadline)
       gate?.latch('update_required')
+    }
+
+    /**
+     * A retired socket's close: it no longer reconnects or covers anything, but a protocol
+     * mismatch still latches the page, which the replacement may not report before a write.
+     */
+    const retiredClose = (event: { code: number }) => {
+      if (event.code === 1002) {
+        gate?.latch('update_required')
+      }
     }
 
     // A frame says saved state changed: commands with no revision wait for a read started after it,
@@ -105,7 +116,7 @@ export function LiveUpdates({
     /** Retires a socket that missed its last-frame deadline, without waiting for its close. */
     const expire = (current: WebSocket) => {
       current.onmessage = null
-      current.onclose = null
+      current.onclose = retiredClose
       current.onerror = null
       current.close()
       lost()
@@ -242,6 +253,7 @@ export function LiveUpdates({
       current.onerror = () => current.close()
       current.onclose = (event) => {
         if (stopped) {
+          retiredClose(event)
           return
         }
         clearInterval(deadline)
@@ -285,7 +297,7 @@ export function LiveUpdates({
       // A replacement (another batch or token) covers nothing until its own ready.
       registry.noteHint()
     }
-  }, [scope, csrfToken, batchId, queryClient, refreshBootstrap, gate, writesBlocked])
+  }, [scope, csrfToken, batchId, queryClient, refreshBootstrap, gate, updateRequired])
   let status = 'Connecting live updates…'
   if (connection === 'live') {
     status = 'Live updates connected'

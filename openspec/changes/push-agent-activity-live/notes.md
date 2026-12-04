@@ -30,6 +30,14 @@ In progress. PR-A (tasks 1–2) is implemented on `feat/push-agent-activity-live
 - The sign-in failure summary is `GET /api/v1/agents/sign-in-failures`, typed `ProviderSignInFailures`. `useProviderStatus` takes it as an optional `signInFailures` read and shows the status read's copy only until it answers.
 - Names the design left open for the forward-compatible HTTP fields (task 2.5): the history page's bottom-of-page cursor is `bottom_cursor`; the per-decision settings revision on `start_fresh` is `settings_revision`, null when settings were not consulted; `chat_eligible` is a boolean; `stream_cursor` has the live cursor's shape (`stream_id`, `sequence`); `history_id` on bootstrap is an `Id`. PR-B and PR-C must emit these names.
 
+- The projection gate's cleanup has one 1 s budget from the abort, across `BEGIN`, the work, `COMMIT` and the rollback. A connection whose running statement was cancelled is discarded even when the cancel settles promptly, because a protocol cancel can still reach that session's next statement. The route closes the socket with 1012 at the deadline instead of after cleanup.
+- Contact recovery's check and Check connection now publish through one guarded path (`publishCheck`), fenced by token commands and the recovery generation, which cancels any connection read in flight first.
+- A retired socket (expired, or replaced by navigation or token rotation) still latches the write gate on a 1002 close. The `no_database` reason doesn't show the live channel as needing an update.
+- Check again's fresh reads run under their own keys below `provider-status`, so cancelling the status read's keys still cancels them. Against TanStack Query 5.105 the old shared key didn't reuse the forced fetcher in a test (the observer resets the query's options), but task 2.4 asks for the separate key, and its regression test stays.
+- The sign-in-failures line follows its own read once that answers: shown when the provider-status read fails, hidden while its own latest refresh failed.
+
 ## Open items
 
 - The 2.4b test of PR-A's own no-database server runs without the runner proxy; the runner's direct calls are covered by the frontend gate tests.
+- The pre-PR-A decoder checks use the current schemas, which are the pre-PR-A ones for these responses: `ProviderStatus` is unchanged since the base, and the only `Bootstrap` change is the optional `history_id`, which PR-A never sends (the startup test asserts it is absent).
+- The event-kind audit is static and can't prove what a transaction wrote; each writer's kind is covered at runtime in `tests/pg/agent-hints.test.ts` and the answered-questions and session tests.

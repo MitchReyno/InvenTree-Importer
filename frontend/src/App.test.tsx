@@ -22,6 +22,7 @@ import { ApiClientsProvider, BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { agentSettings } from '#/test/agent-settings'
 import { stubSubsectionLayout } from '#/test/subsection-layout'
+import { setDebugMode } from '#/test/debug-mode'
 
 // Pre-transform lazy route modules before tests so parallel-suite load does not trigger 1s findBy timeouts.
 beforeAll(async () => {
@@ -1582,64 +1583,155 @@ test('a cold-start Intake outage recovers through HTTP and retries bootstrap wit
   }
 })
 
-test('after a 1002 close the app says it needs an update, keeps the draft and sends no write, across a batch change', async () => {
+/** A browser socket each test drives by hand; every one the app opens is kept, in order. */
+class HandSocket {
+  static opened: HandSocket[] = []
+  onopen?: () => void
+  onmessage?: ((event: { data: string }) => void) | null
+  onclose?: ((event: { code: number }) => void) | null
+  onerror?: (() => void) | null
+
+  constructor() {
+    HandSocket.opened.push(this)
+  }
+
+  send() {}
+
+  close() {}
+}
+
+/** Every request sent with a method other than GET or HEAD. */
+function sentWrites() {
+  return vi
+    .mocked(fetch)
+    .mock.calls.filter(
+      ([input, init]) =>
+        !['GET', 'HEAD'].includes(
+          (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase(),
+        ),
+    )
+}
+
+/** Renders the batch page with hand-driven sockets, once its first socket is open. */
+async function batchWithSockets() {
   history.replaceState(null, '', `#${batchId}/batch`)
   navigationServer()
-  const sockets: { onopen?: () => void; onclose?: (event: { code: number }) => void }[] = []
-  vi.stubGlobal(
-    'WebSocket',
-    class {
-      onopen?: () => void
-      onclose?: (event: { code: number }) => void
-
-      constructor() {
-        sockets.push(this)
-      }
-
-      send() {}
-
-      close() {}
-    },
-  )
-
-  const writes = () =>
-    vi
-      .mocked(fetch)
-      .mock.calls.filter(
-        ([input, init]) =>
-          !['GET', 'HEAD'].includes(
-            (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase(),
-          ),
-      )
-
-  const user = userEvent.setup()
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
   const view = render(<App />)
+  const title = await screen.findByLabelText('Batch title')
+  await waitFor(() => expect(HandSocket.opened.length).toBeGreaterThan(0))
+  return { view, title }
+}
+
+/** Lets an idle-debounced save fire, if anything would still send one. */
+async function pastSaveDebounce() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+  })
+}
+
+test('a 1002 close names the update, and a save queued before it is never sent', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
   try {
-    const title = await screen.findByLabelText('Batch title')
-    await waitFor(() => expect(sockets.length).toBeGreaterThan(0))
-
-    // Connection details stay shut; the notice is on the page itself.
-    act(() => sockets.at(-1)!.onclose?.({ code: 1002 }))
-    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
-
     await user.clear(title)
-    await user.type(title, 'UNSAVED after update')
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-    })
-    expect(title).toHaveValue('UNSAVED after update')
-    expect(writes()).toEqual([])
-
-    location.hash = activityDestination
-    await screen.findByText(/Your unsaved input is preserved/)
-    expect(screen.getByLabelText('Batch title')).toHaveValue('UNSAVED after update')
-    expect(screen.getByText(/This app needs an update/)).toBeVisible()
-    expect(writes()).toEqual([])
+    await user.type(title, 'UNSAVED before update')
+    // The idle save is queued, not yet sent, when the close arrives.
+    act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1002 }))
+    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
+    await pastSaveDebounce()
+    expect(title).toHaveValue('UNSAVED before update')
+    expect(sentWrites()).toEqual([])
     // Only saved server reads are cached; the draft never is.
     const stored = Object.keys(sessionStorage).map((key) => sessionStorage.getItem(key))
-    expect(stored.some((value) => value?.includes('UNSAVED after update'))).toBe(false)
+    expect(stored.some((value) => value?.includes('UNSAVED before update'))).toBe(false)
   } finally {
     view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('after a 1002 close, leaving the batch and coming back opens no socket and sends no write', async () => {
+  const user = userEvent.setup()
+  const { view } = await batchWithSockets()
+  try {
+    act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1002 }))
+    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
+    const opened = HandSocket.opened.length
+
+    // The live subscription's batch changes twice: to none, then back.
+    location.hash = '#settings/appearance'
+    await screen.findByRole('heading', { name: 'Appearance' })
+    location.hash = `#${batchId}/batch`
+    // Back on the batch, its own reads land before the editor takes input.
+    await waitFor(
+      () => expect(screen.getByLabelText('Batch title').closest('[inert]')).toBeNull(),
+      { timeout: 5000 },
+    )
+    const title = screen.getByLabelText('Batch title')
+    expect(screen.getByText(/This app needs an update/)).toBeVisible()
+    await user.clear(title)
+    await user.type(title, 'UNSAVED after update')
+    await pastSaveDebounce()
+    expect(title).toHaveValue('UNSAVED after update')
+    expect(sentWrites()).toEqual([])
+    expect(HandSocket.opened).toHaveLength(opened)
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a socket retired by leaving the batch still latches the page on a 1002 close', async () => {
+  const user = userEvent.setup()
+  const { view } = await batchWithSockets()
+  try {
+    const retired = HandSocket.opened.at(-1)!
+    location.hash = '#settings/appearance'
+    await screen.findByRole('heading', { name: 'Appearance' })
+    // The replacement is open but not ready when the old socket reports the mismatch.
+    await waitFor(() => expect(HandSocket.opened.at(-1)).not.toBe(retired))
+    act(() => retired.onclose?.({ code: 1002 }))
+    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
+    location.hash = `#${batchId}/batch`
+    // Back on the batch, its own reads land before the editor takes input.
+    await waitFor(
+      () => expect(screen.getByLabelText('Batch title').closest('[inert]')).toBeNull(),
+      { timeout: 5000 },
+    )
+    const title = screen.getByLabelText('Batch title')
+    await user.clear(title)
+    await user.type(title, 'UNSAVED after a retired close')
+    await pastSaveDebounce()
+    expect(sentWrites()).toEqual([])
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a socket retired at its last-frame deadline still latches the page on a 1002 close', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  const { view, title } = await batchWithSockets()
+  try {
+    const retired = HandSocket.opened.at(-1)!
+    // No frame for over 30 s: the next foreground return retires the socket.
+    await act(async () => vi.advanceTimersByTimeAsync(31_000))
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => expect(retired.onmessage).toBeNull())
+    act(() => retired.onclose?.({ code: 1002 }))
+    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
+    await user.clear(title)
+    await user.type(title, 'UNSAVED after expiry')
+    await act(async () => vi.advanceTimersByTimeAsync(1500))
+    expect(sentWrites()).toEqual([])
+  } finally {
+    view.unmount()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   }
 })
@@ -1678,7 +1770,15 @@ test('a server without a database is named in the page, and the page sends no wr
     })
     expect(title).toHaveValue('UNSAVED without a database')
     expect(writes()).toEqual([])
+
+    // Connection details name no update either.
+    setDebugMode(true)
+    await user.click(screen.getByRole('button', { name: 'Connection status' }))
+    const panel = screen.getByRole('dialog', { name: 'Connection details' })
+    expect(within(panel).queryByText(/update required/i)).toBeNull()
+    expect(within(panel).queryByText(/reloading/)).toBeNull()
   } finally {
+    setDebugMode(false)
     view.unmount()
   }
 })

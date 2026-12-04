@@ -148,3 +148,72 @@ test('a failed pass rolls back and rethrows its own error', async () => {
   assert.deepEqual(fake.statements, ['BEGIN', 'ROLLBACK'])
   assert.deepEqual(fake.releases, [false])
 })
+
+test('a pass whose running statement was cancelled discards its connection, however promptly it settles', async () => {
+  const fake = fakePool(1)
+  const gate = projectionGate(fake.pool, () => true)
+  const pass = new AbortController()
+  const result = gate.pass(pass.signal, async (_client, signal) => {
+    pass.abort(new ProjectionAborted('deadline'))
+    signal.throwIfAborted()
+  })
+  await assert.rejects(result, (error) => error instanceof ProjectionAborted)
+  // The cancel could still reach the next statement on that session, so it is never reused.
+  assert.deepEqual(fake.statements, ['BEGIN'])
+  assert.deepEqual(fake.releases, [true])
+})
+
+test('work that finishes after the abort commits nothing', async () => {
+  const fake = fakePool(1)
+  const gate = projectionGate(fake.pool, () => false)
+  const pass = new AbortController()
+  const result = gate.pass(pass.signal, async () => {
+    pass.abort(new ProjectionAborted('deadline'))
+    return 'late'
+  })
+  await assert.rejects(
+    result,
+    (error) => error instanceof ProjectionAborted && error.reason === 'deadline',
+  )
+  assert.deepEqual(fake.statements, ['BEGIN', 'ROLLBACK'])
+  assert.deepEqual(fake.releases, [false])
+})
+
+test('a stalled BEGIN is bounded by the same budget and discards its connection', async () => {
+  const fake = fakePool(1)
+  const never = new Promise<void>(() => undefined)
+  fake.holdStatements((text) => (text === 'BEGIN' ? never : undefined))
+  const gate = projectionGate(fake.pool, () => true)
+  const pass = new AbortController()
+  let worked = false
+  const result = gate.pass(pass.signal, async () => {
+    worked = true
+  })
+  const started = Date.now()
+  setImmediate(() => pass.abort(new ProjectionAborted('deadline')))
+  await assert.rejects(result, (error) => error instanceof ProjectionAborted)
+  const elapsed = Date.now() - started
+  assert.ok(elapsed >= CANCEL_SETTLE_MS - 50 && elapsed < CANCEL_SETTLE_MS + 500, `${elapsed} ms`)
+  assert.equal(worked, false)
+  assert.deepEqual(fake.releases, [true])
+})
+
+test('cancellation and rollback share one budget from the abort', async () => {
+  const fake = fakePool(1)
+  const never = new Promise<void>(() => undefined)
+  fake.holdStatements((text) => (text === 'ROLLBACK' ? never : undefined))
+  const gate = projectionGate(fake.pool, () => false)
+  const pass = new AbortController()
+  const started = Date.now()
+  const result = gate.pass(pass.signal, async (_client, signal) => {
+    pass.abort(new ProjectionAborted('deadline'))
+    // The work takes most of the budget to stop; the rollback gets only what is left.
+    await new Promise((resolve) => setTimeout(resolve, CANCEL_SETTLE_MS * 0.7))
+    signal.throwIfAborted()
+  })
+  await assert.rejects(result, (error) => error instanceof ProjectionAborted)
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < CANCEL_SETTLE_MS + 300, `${elapsed} ms`)
+  assert.deepEqual(fake.statements, ['BEGIN', 'ROLLBACK'])
+  assert.deepEqual(fake.releases, [true])
+})

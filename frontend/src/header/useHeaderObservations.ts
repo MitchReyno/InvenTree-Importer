@@ -43,7 +43,37 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
   }, [recoveredAt])
   const confirmedRecovery = useRef(0)
   const baseline = useRef<{ recovery: number; observedAt: string | null } | null>(null)
+  // Counts token commands, so a check sent before one can't describe the token after it.
+  const tokenCommands = useRef(0)
   const connectionKey = serverQueryKey(scope, 'header-connection')
+
+  /**
+   * Publishes a forced check as the connection read, unless a token command or a newer recovery
+   * came after it was sent. A read already running started before the check, so it is cancelled
+   * first. `adopt` runs just before the result is written.
+   */
+  async function publishCheck(
+    result: ConnectionStatusDto,
+    sentAfter: number,
+    recovery: number,
+    adopt?: () => void,
+  ) {
+    const current = () =>
+      sentAfter === tokenCommands.current && recovery === currentRecovery.current
+
+    if (!current()) {
+      return false
+    }
+    await queryClient.cancelQueries({ queryKey: connectionKey })
+    // A token command or recovery may have come while the cancel was awaited.
+    if (!current()) {
+      return false
+    }
+    adopt?.()
+    queryClient.setQueryData(connectionKey, result)
+    return true
+  }
+
   // Only reads, so live reconciliation may refresh it; the forced check belongs to recovery.
   const connection = useQuery({
     queryKey: connectionKey,
@@ -81,16 +111,19 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
         baseline.current = { recovery: recoveredAt, observedAt: initial.target.observed_at }
       }
       const before = baseline.current.observedAt
+      const sentAfter = tokenCommands.current
       const result = await client.checkConnection()
       assertHeaderScope(result, scope)
       signal.throwIfAborted()
       if (!confirmsRecovery(result.target, before)) {
-        queryClient.setQueryData(connectionKey, { ...result, target: unobserved(result.target) })
+        const unconfirmed = { ...result, target: unobserved(result.target) }
+        await publishCheck(unconfirmed, sentAfter, recoveredAt)
         return false
       }
-      confirmedRecovery.current = Math.max(confirmedRecovery.current, recoveredAt)
-      queryClient.setQueryData(connectionKey, result)
-      return true
+      // Unpublished, the recovery stays unconfirmed and the next check runs.
+      return publishCheck(result, sentAfter, recoveredAt, () => {
+        confirmedRecovery.current = Math.max(confirmedRecovery.current, recoveredAt)
+      })
     },
     enabled: intake?.contact !== 'disconnected' && recovering,
     refetchInterval: (query) => (query.state.data === true ? false : 4000),
@@ -115,8 +148,6 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
     // Live hints cover in-scope work; the timed read verifies the rest of lane occupancy.
     refetchInterval: poll === false ? OCCUPANCY_VERIFY_MS : poll,
   })
-  // Counts token commands, so a check sent before one can't describe the token after it.
-  const tokenCommands = useRef(0)
   const [confirmed, setConfirmed] = useState<{ value: InventoryCredentialDto; at: number }>()
   // One shared check, so the server menu and Settings can't both send one; its result replaces
   // the connection read everywhere.
@@ -127,24 +158,15 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
       assertHeaderScope(result, scope)
       return { result, sentAfter, recovery: recoveredAt }
     },
-    // A read already running started before the check, so it must not replace the result.
     onSuccess: async ({ result, sentAfter, recovery }) => {
-      if (sentAfter !== tokenCommands.current || recovery !== currentRecovery.current) {
-        return
-      }
-      const key = serverQueryKey(scope, 'header-connection')
-      await queryClient.cancelQueries({ queryKey: key })
-      // A token command may have finished while the cancel was awaited.
-      if (sentAfter !== tokenCommands.current || recovery !== currentRecovery.current) {
-        return
-      }
-      if (
-        baseline.current?.recovery === recovery &&
-        confirmsRecovery(result.target, baseline.current.observedAt)
-      ) {
-        confirmedRecovery.current = Math.max(confirmedRecovery.current, recovery)
-      }
-      queryClient.setQueryData(key, result)
+      await publishCheck(result, sentAfter, recovery, () => {
+        if (
+          baseline.current?.recovery === recovery &&
+          confirmsRecovery(result.target, baseline.current.observedAt)
+        ) {
+          confirmedRecovery.current = Math.max(confirmedRecovery.current, recovery)
+        }
+      })
     },
   })
 
