@@ -8,11 +8,27 @@ const { copySources, digestInputs, sourceDigest } = require('../dev/runner-diges
 
 const REPOSITORY = resolve(__dirname, '../..')
 
-test('the digest covers every build-context COPY source in the runner Dockerfiles', async () => {
+/** The text of the stages from `first` up to, not including, `next` (or the end). */
+function stageText(text, first, next) {
+  const start = text.indexOf(` AS ${first}\n`)
+  const end = next ? text.indexOf(` AS ${next}\n`) : text.length
+  assert.ok(start >= 0 && end > start, `${first}..${next}`)
+  return text.slice(text.lastIndexOf('\n', start) + 1, text.lastIndexOf('\n', end))
+}
+
+test('the digest covers every COPY source of the stages the runner build runs', async () => {
   const inputs = await digestInputs(REPOSITORY)
   const covered = (path) => inputs.some((input) => path === input || path.startsWith(`${input}/`))
-  for (const dockerfile of ['app.Dockerfile', 'runner.Dockerfile']) {
-    const text = await readFile(join(REPOSITORY, 'tooling/deployment/images', dockerfile), 'utf8')
+  const images = join(REPOSITORY, 'tooling/deployment/images')
+  const app = await readFile(join(images, 'app.Dockerfile'), 'utf8')
+  const runner = await readFile(join(images, 'runner.Dockerfile'), 'utf8')
+  // Picked by hand: the app image up to its runtime stage less the UI stage, and the runner's
+  // base stages without the test-only ones.
+  const built = {
+    'app.Dockerfile': stageText(app, 'workspace', 'ui') + stageText(app, 'dependencies', 'app'),
+    'runner.Dockerfile': stageText(runner, 'app', 'controlled-provider'),
+  }
+  for (const [dockerfile, text] of Object.entries(built)) {
     // Read independently of the parser: each COPY line without --from, minus its destination.
     for (const line of text
       .split('\n')
@@ -29,6 +45,71 @@ test('the digest covers every build-context COPY source in the runner Dockerfile
     assert.ok(inputs.includes(`tooling/deployment/images/${dockerfile}.dockerignore`))
   }
   assert.ok(inputs.includes('tooling/deployment/guest'))
+  // The UI and test fixtures are not in the runner, so editing them leaves it current.
+  assert.ok(!covered('frontend/src/main.tsx'))
+  assert.ok(!covered('intake-server/tests/fixtures/session-agent.cjs'))
+})
+
+test("a target's sources follow its base stages and the stages it copies from, and no other", () => {
+  const text = [
+    'ARG BASE',
+    'FROM node AS deps',
+    'COPY package.json ./',
+    'FROM deps AS ui',
+    'COPY frontend frontend',
+    'FROM python AS tools',
+    'COPY tools tools',
+    'FROM python AS runtime',
+    'COPY --from=deps /app /app',
+    // A stage numbered from 0: this is `ui`.
+    'COPY --from=1 /x /x',
+    'COPY src src',
+    'FROM runtime AS app',
+    'COPY --from=ui /dist /dist',
+  ].join('\n')
+  assert.deepEqual(copySources(text, 'runtime').sort(), ['frontend', 'package.json', 'src'])
+  assert.deepEqual(copySources(text, 'app').sort(), ['frontend', 'package.json', 'src'])
+  assert.deepEqual(copySources(text, 'deps'), ['package.json'])
+  assert.throws(() => copySources(text, 'missing'), { message: 'runner_digest_unknown_target' })
+})
+
+test('stage names match without regard to case, as BuildKit matches them', () => {
+  const text = 'FROM node AS Deps\nCOPY lock lock\nFROM python AS runtime\nCOPY --from=DEPS /a /a\n'
+  assert.deepEqual(copySources(text, 'RUNTIME'), ['lock'])
+})
+
+test('a stage named through a global ARG default is followed; an ARG with none is an image', () => {
+  const text = [
+    'ARG BASE=assets',
+    'ARG EXTERNAL',
+    'FROM node AS assets',
+    'COPY payload /payload',
+    'FROM ${BASE} AS runtime',
+    'FROM ${EXTERNAL} AS app',
+    'COPY --from=$BASE /payload /payload',
+  ].join('\n')
+  assert.deepEqual(copySources(text, 'runtime'), ['payload'])
+  assert.deepEqual(copySources(text, 'app'), ['payload'])
+  const chained = 'ARG BASE=assets\nARG SELECTED=${BASE}\n' + text.split('\n').slice(2).join('\n')
+  assert.deepEqual(
+    copySources(
+      chained.replace('FROM ${BASE} AS runtime', 'FROM ${SELECTED} AS runtime'),
+      'runtime',
+    ),
+    ['payload'],
+  )
+})
+
+test('a heredoc, whose body could read as instructions, is refused', () => {
+  const text = 'FROM node AS runtime\nRUN <<EOF\nFROM other AS x\nEOF\nCOPY payload /payload\n'
+  assert.throws(() => copySources(text, 'runtime'), {
+    message: 'runner_digest_unsupported_heredoc',
+  })
+})
+
+test('a RUN mount, which can read another stage or the context, is refused', () => {
+  const text = 'FROM node AS deps\nFROM node AS runtime\nRUN --mount=from=deps,target=/d true\n'
+  assert.throws(() => copySources(text, 'runtime'), { message: 'runner_digest_unsupported_mount' })
 })
 
 test('COPY sources skip stage copies and keep every source before the destination', () => {
@@ -67,12 +148,16 @@ async function repository(t) {
     await mkdir(join(root, path, '..'), { recursive: true })
     await writeFile(join(root, path), content)
   }
-  await write('tooling/deployment/images/app.Dockerfile', 'FROM node AS app\nCOPY src src\n')
+  await write(
+    'tooling/deployment/images/app.Dockerfile',
+    'FROM node AS ui\nCOPY ui ui\nFROM node AS runtime\nCOPY src src\nFROM runtime AS app\nCOPY --from=ui /ui /ui\n',
+  )
   await write('tooling/deployment/images/app.Dockerfile.dockerignore', 'node_modules\n')
   await write(
     'tooling/deployment/images/runner.Dockerfile',
-    'FROM app\nCOPY --from=app /app /app\n',
+    'FROM app AS app\nFROM tools AS personal\nCOPY --from=app /app /app\n',
   )
+  await write('ui/main.tsx', 'export {}\n')
   await write('tooling/deployment/images/runner.Dockerfile.dockerignore', '\n')
   await write('tooling/deployment/guest/Dockerfile', 'FROM node\n')
   await write('src/main.ts', 'export {}\n')
@@ -89,6 +174,10 @@ test('the digest follows edits, Dockerfile ignore files and untracked sources, n
   assert.equal(await sourceDigest(root), first)
 
   await write('src/debug.log', 'ignored')
+  assert.equal(await sourceDigest(root), first)
+
+  // Only the full app stage copies the UI; the runner is built on the runtime stage.
+  await write('ui/main.tsx', 'export const changed = true\n')
   assert.equal(await sourceDigest(root), first)
 
   await write('src/main.ts', 'export const changed = true\n')

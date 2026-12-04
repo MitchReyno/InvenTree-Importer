@@ -296,7 +296,7 @@ One turn at a time starts on the VM: its containers and provider CLI start, and 
 | Raspberry Pi 5, 4 GB | — | — | — | Don't run parallel VM agents: a 2 GiB VM holds one turn, and the rest of the stack needs the remaining 2 GB |
 | Any VM of 2 GiB | 2 | 2 GiB | 1 | The previous template's size |
 
-`pnpm vm:setup` gives an existing development VM the template's size. Lima changes CPUs and memory only while a VM is stopped, so setup resizes a stopped VM before it starts it, and leaves a running one at its size with a line saying how to apply the template's: stop `pnpm dev`, run `limactl stop <vm>`, then run `pnpm vm:setup` again. For another VM, stop it and run `limactl edit --tty=false --cpus=N --memory=M <vm>`.
+`pnpm vm:setup` gives an existing development VM the template's size: its CPUs and memory, and a disk of at least the template's 20 GiB. One runner image takes about 5 GB in the guest's Docker, and a refresh holds the old image until the services move to the new one. Lima can only grow a disk, so a larger one is kept. Lima changes the size only while a VM is stopped, so setup resizes a stopped VM before it starts it, and leaves a running one at its size with a line saying how to apply the template's: stop `pnpm dev`, run `limactl stop <vm>`, then run `pnpm vm:setup` again. For another VM, stop it and run `limactl edit --tty=false --cpus=N --memory=M --disk=G <vm>`.
 
 ### Evidence delivery mode
 
