@@ -11,7 +11,7 @@ type Account = {
   verificationUrl?: string
 }
 
-const POLL_MS = 3000
+export const POLL_MS = 3000
 
 /**
  * The runner takes one action at a time, and `/personal-runner/codex` is one same-origin endpoint,

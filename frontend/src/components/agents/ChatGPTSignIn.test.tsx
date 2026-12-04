@@ -5,7 +5,7 @@ import { createServerQueryClient } from '#/queries/client'
 import { render } from '#/test/render'
 import { ChatGPTSignIn } from './ChatGPTSignIn'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
-import { resetRunnerQueue } from './useChatGPTSignIn'
+import { POLL_MS, resetRunnerQueue } from './useChatGPTSignIn'
 import { deferred } from '#/test/deferred'
 import { WriteGateContext } from '#/context'
 import { createWriteGate } from '#/lifecycle/write-gate'
@@ -474,5 +474,35 @@ it('once the page needs an update, an open sign-in sends no further runner call 
   act(() => gate.latch('update_required'))
   await wait(10_000)
   expect(send).toHaveBeenCalledTimes(calls)
+  expect(sessionStorage.length).toBe(0)
+})
+
+it('a runner call already out when the page needs an update is the last one sent', async () => {
+  const gate = createWriteGate()
+  const poll = deferred<Response>()
+  send
+    .mockResolvedValueOnce(signedOut())
+    .mockResolvedValueOnce(challenge())
+    .mockImplementationOnce(() => poll.promise)
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+  await enterKey()
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+  expect(await screen.findByText('TEST-CODE')).toBeVisible()
+  // The next poll goes out and is held there.
+  await wait(POLL_MS)
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+
+  act(() => gate.latch('update_required'))
+  // The held poll answers that the login still waits, so another poll would come due.
+  await act(async () => {
+    poll.resolve(challenge())
+  })
+  await wait(10_000)
+  expect(send).toHaveBeenCalledTimes(3)
   expect(sessionStorage.length).toBe(0)
 })

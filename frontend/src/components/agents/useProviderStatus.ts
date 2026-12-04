@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import {
   isCancelledError,
   useIsFetching,
@@ -62,9 +62,11 @@ type SettlingState = {
   changes: Partial<Record<AgentProviderId, Settling>>
   /** The newest fresh read asked for; each one gets a larger number, even within a millisecond. */
   latestFresh: number
+  /** Fresh reads still out, kept with the scope so a remounted section still sees them. */
+  freshOut: number
 }
 
-const NONE_SETTLING: SettlingState = { changes: {}, latestFresh: 0 }
+const NONE_SETTLING: SettlingState = { changes: {}, latestFresh: 0, freshOut: 0 }
 
 /** Fresh reads a cancellation or a joined older read cost before they give up. */
 const FRESH_ATTEMPTS = 3
@@ -148,14 +150,12 @@ export function useProviderStatus(client: StatusSource) {
   // Each fresh read's own key, below the status read's, so cancelling that cancels them too.
   const freshKey = serverQueryKey(scope, 'provider-status', 'fresh')
   const freshFetching = useIsFetching({ queryKey: freshKey }) > 0
-  // Fresh reads asked for and not yet landed, failed or given up.
-  const pendingFresh = useRef(0)
   const query = useQuery({
     queryKey,
     queryFn: () => readAndRecord(),
     retry: false,
     // A fresh read owns the status while it runs; plain polling resumes once it lands.
-    refetchInterval: (current) => (pendingFresh.current > 0 ? false : pollInterval(current)),
+    refetchInterval: (current) => (freshOut() > 0 ? false : pollInterval(current)),
     // A read can start a Codex account check in the VM, so only this UI refreshes it.
     meta: { liveReconcile: false },
   })
@@ -181,6 +181,11 @@ export function useProviderStatus(client: StatusSource) {
   /** The newest fresh read asked for. */
   function latestFresh() {
     return queryClient.getQueryData<SettlingState>(settleKey)?.latestFresh ?? 0
+  }
+
+  /** How many fresh reads are out. */
+  function freshOut() {
+    return queryClient.getQueryData<SettlingState>(settleKey)?.freshOut ?? 0
   }
 
   function updateSettling(update: (current: SettlingState) => SettlingState) {
@@ -227,27 +232,34 @@ export function useProviderStatus(client: StatusSource) {
   }
 
   /**
-   * A status read that records what it settles, or that it failed. A plain read that started
-   * while a fresh read was out, or before a newer one was asked for, records nothing and keeps
-   * what the status read holds, since it may carry the run that fresh read replaced.
+   * A status read that records what it settles, or that it failed. A read a newer fresh read
+   * overtook records nothing: a plain read that started while a fresh read was out, or before a
+   * newer one was asked for, keeps what the status read holds, even when it fails, since it may
+   * carry the run that fresh read replaced; an older fresh read leaves its outcome to the newer.
    */
   async function readAndRecord(freshAt?: number) {
     const requestedAt = Date.now()
     const freshBefore = latestFresh()
-    const freshOut = pendingFresh.current > 0
+    const startedDuringFresh = freshOut() > 0
 
-    const overtakenPlain = () =>
-      freshAt === undefined && (freshOut || latestFresh() > freshBefore)
+    const overtakenRead = () =>
+      freshAt === undefined ? startedDuringFresh || latestFresh() > freshBefore : overtaken(freshAt)
+
+    const held = () => queryClient.getQueryData<StatusRead>(queryKey)
 
     try {
-      const read = await readStatus(client, queryClient.getQueryData<StatusRead>(queryKey), freshAt)
-      if (overtakenPlain()) {
-        return queryClient.getQueryData<StatusRead>(queryKey) ?? read
+      const read = await readStatus(client, held(), freshAt)
+      if (overtakenRead()) {
+        return freshAt === undefined ? (held() ?? read) : read
       }
       settleBy(read)
       return read
     } catch (error) {
-      if (!isCancelledError(error) && !overtakenPlain()) {
+      const kept = held()
+      if (overtakenRead() && freshAt === undefined && kept) {
+        return kept
+      }
+      if (!isCancelledError(error) && !overtakenRead()) {
         settleByFailure(requestedAt)
       }
       throw error
@@ -275,11 +287,11 @@ export function useProviderStatus(client: StatusSource) {
    * taken over. It runs through the query client, so it completes after leaving too.
    */
   async function readAfresh(freshAt: number) {
-    pendingFresh.current++
+    updateSettling((current) => ({ ...current, freshOut: current.freshOut + 1 }))
     try {
       await readAfreshAttempts(freshAt)
     } finally {
-      pendingFresh.current--
+      updateSettling((current) => ({ ...current, freshOut: Math.max(0, current.freshOut - 1) }))
     }
   }
 

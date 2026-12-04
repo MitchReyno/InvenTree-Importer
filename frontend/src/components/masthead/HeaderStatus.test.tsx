@@ -1654,6 +1654,48 @@ describe('a contact recovery check racing other connection reads', () => {
     }
   })
 
+  test('a manual check answering after a later recovery check keeps the recovery’s result', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const api = client()
+    const read = vi.fn(async () => undefined)
+    const manual = held<ConnectionStatusDto>()
+    const recovered = reachable()
+    api.checkConnection = vi
+      .fn<HeaderClient['checkConnection']>()
+      .mockImplementationOnce(async () => connection())
+      .mockImplementationOnce(() => manual.promise)
+      .mockImplementation(async () => recovered)
+    const { latest, view } = observe(api, read)
+    try {
+      await waitFor(() => expect(latest.current?.connection.data).toBeDefined())
+      await recover(read)
+      await waitFor(() => expect(api.checkConnection).toHaveBeenCalledOnce())
+      let checked!: Promise<unknown>
+      act(() => {
+        checked = latest.current!.check.mutateAsync()
+      })
+      await waitFor(() => expect(api.checkConnection).toHaveBeenCalledTimes(2))
+      // Recovery's next check is sent after the manual one and answers first.
+      recovered.target.observed_at = new Date(Date.now() + 60_000).toISOString()
+      await act(async () => vi.advanceTimersByTimeAsync(4500))
+      await waitFor(() => expect(latest.current?.connection.data?.target.state).toBe('reachable'))
+      const older = connection()
+      await act(async () => {
+        manual.settle({
+          ...older,
+          target: { ...older.target, state: 'unavailable', failure_code: 'unreachable' },
+        })
+        await checked
+        await vi.advanceTimersByTimeAsync(50)
+      })
+      expect(latest.current?.connection.data?.target.state).toBe('reachable')
+      expect(latest.current?.connection.data?.target.observed_at).toBe(recovered.target.observed_at)
+    } finally {
+      view.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   test('a read that started before a recovery check never replaces its result', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const api = client()

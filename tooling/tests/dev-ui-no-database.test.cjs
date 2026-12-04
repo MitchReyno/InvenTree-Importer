@@ -2,8 +2,10 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { once } = require('node:events')
+const { createServer: createHttpServer } = require('node:http')
 const { createServer } = require('node:net')
 const { join, resolve } = require('node:path')
+const { CREDENTIAL_PORTS } = require('../dev/vm.cjs')
 
 const repository = resolve(__dirname, '../..')
 
@@ -48,11 +50,28 @@ function isWebReady(line) {
 }
 
 test(
-  'the no-database web API behind the dev UI, runner proxy on, marks its bootstrap as having no history',
+  'the no-database web API behind the dev UI, runner proxy on, marks its bootstrap as having no history and proxies runner calls',
   { timeout: 120_000 },
-  async () => {
+  async (t) => {
     const [apiPort, uiPort] = [await freePort(), await freePort()]
     const origin = `http://127.0.0.1:${uiPort}`
+    // A stand-in for the runner's Claude credential endpoint, counting what reaches it.
+    const runnerCalls = []
+    const runner = createHttpServer((req, res) => {
+      runnerCalls.push(`${req.method} ${req.url}`)
+      res.writeHead(204).end()
+    })
+    runner.listen(CREDENTIAL_PORTS.claude, '127.0.0.1')
+    try {
+      await once(runner, 'listening')
+    } catch (error) {
+      // A running development VM forwards this port; the proxy target can't be stood in for.
+      if (error.code === 'EADDRINUSE') {
+        t.skip(`the runner credential port ${CREDENTIAL_PORTS.claude} is in use`)
+        return
+      }
+      throw error
+    }
     let api
     let ui
     try {
@@ -94,9 +113,18 @@ test(
       const body = await response.json()
       assert.equal('history_id' in body, false)
       assert.equal(body.mutation_enabled, false)
+
+      // The runner route is proxied, so only the app's gate keeps its mutations from the runner.
+      const proxied = await fetch(`${origin}/personal-runner/claude`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(5000),
+      })
+      assert.equal(proxied.status, 204)
+      assert.deepEqual(runnerCalls, ['POST /personal-runner/claude'])
     } finally {
       await stop(ui)
       await stop(api)
+      await new Promise((done) => runner.close(done))
     }
   },
 )

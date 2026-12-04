@@ -46,30 +46,34 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
   // Counts token commands, so a check sent before one can't describe the token after it.
   const tokenCommands = useRef(0)
   const connectionKey = serverQueryKey(scope, 'header-connection')
+  // Numbers every forced check as it is sent, recovery's and the operator's alike, so a check
+  // answering after one sent later never replaces it.
+  const checksSent = useRef(0)
+  const checkPublished = useRef(0)
 
-  /** Whether the connection read already holds an observation newer than `observedAt`. */
-  function heldNewer(observedAt: string | null) {
-    const held = queryClient.getQueryData<ConnectionStatusDto>(connectionKey)?.target.observed_at
-    return Boolean(held && observedAt && Date.parse(held) > Date.parse(observedAt))
+  /** The fence a forced check is published under, taken as it is sent. */
+  function sendCheck() {
+    return {
+      sent: ++checksSent.current,
+      sentAfter: tokenCommands.current,
+      recovery: currentRecovery.current,
+    }
   }
 
   /**
-   * Publishes a forced check as the connection read, unless a token command or a newer recovery
-   * came after it was sent, or the read already holds an observation newer than `observedAt`
-   * (recovery's check answering after another check). A read already running is cancelled first.
-   * `observedAt` is the check's own observation time, which an unconfirmed result no longer
-   * carries, or null for a check that no earlier observation outranks; `adopt` runs just before
-   * the result is written.
+   * Publishes a forced check as the connection read, unless a token command, a newer recovery or
+   * a check sent after it already came. A read already running is cancelled first. `adopt` runs
+   * just before the result is written.
    */
   async function publishCheck(
     result: ConnectionStatusDto,
-    fence: { sentAfter: number; recovery: number; observedAt: string | null },
+    fence: ReturnType<typeof sendCheck>,
     adopt?: () => void,
   ) {
     const current = () =>
       fence.sentAfter === tokenCommands.current &&
       fence.recovery === currentRecovery.current &&
-      !heldNewer(fence.observedAt)
+      fence.sent > checkPublished.current
 
     if (!current()) {
       return false
@@ -79,6 +83,7 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
     if (!current()) {
       return false
     }
+    checkPublished.current = fence.sent
     adopt?.()
     queryClient.setQueryData(connectionKey, result)
     return true
@@ -121,11 +126,10 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
         baseline.current = { recovery: recoveredAt, observedAt: initial.target.observed_at }
       }
       const before = baseline.current.observedAt
-      const sentAfter = tokenCommands.current
+      const fence = { ...sendCheck(), recovery: recoveredAt }
       const result = await client.checkConnection()
       assertHeaderScope(result, scope)
       signal.throwIfAborted()
-      const fence = { sentAfter, recovery: recoveredAt, observedAt: result.target.observed_at }
       if (!confirmsRecovery(result.target, before)) {
         const unconfirmed = { ...result, target: unobserved(result.target) }
         await publishCheck(unconfirmed, fence)
@@ -164,14 +168,14 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
   // the connection read everywhere.
   const check = useMutation({
     mutationFn: async () => {
-      const sentAfter = tokenCommands.current
+      const fence = { ...sendCheck(), recovery: recoveredAt }
       const result = await client.checkConnection()
       assertHeaderScope(result, scope)
-      return { result, sentAfter, recovery: recoveredAt }
+      return { result, fence }
     },
-    onSuccess: async ({ result, sentAfter, recovery }) => {
-      // The operator asked for this check, so no earlier observation outranks it.
-      await publishCheck(result, { sentAfter, recovery, observedAt: null }, () => {
+    onSuccess: async ({ result, fence }) => {
+      const { recovery } = fence
+      await publishCheck(result, fence, () => {
         if (
           baseline.current?.recovery === recovery &&
           confirmsRecovery(result.target, baseline.current.observedAt)
