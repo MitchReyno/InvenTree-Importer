@@ -211,13 +211,16 @@ export function useProviderStatus(client: StatusSource) {
     })
   }
 
-  /** A failed read ends the wait for every change asked for before it, and the run it was in. */
-  function settleByFailure(requestedAt: number) {
+  /**
+   * A failed read ends the wait for every change asked for up to `generation`, the newest fresh
+   * read asked for when it was sent, and the run it was in.
+   */
+  function settleByFailure(generation: number) {
     updateSettling((current) => {
       const changes = { ...current.changes }
       for (const provider of ['claude', 'codex'] as const) {
         const change = changes[provider]
-        if (change && !change.settled && change.freshAt <= requestedAt) {
+        if (change && !change.settled && change.freshAt <= generation) {
           changes[provider] = { ...change, settled: true }
         }
       }
@@ -234,11 +237,11 @@ export function useProviderStatus(client: StatusSource) {
   /**
    * A status read that records what it settles, or that it failed. A read a newer fresh read
    * overtook records nothing: a plain read that started while a fresh read was out, or before a
-   * newer one was asked for, keeps what the status read holds, even when it fails, since it may
-   * carry the run that fresh read replaced; an older fresh read leaves its outcome to the newer.
+   * newer one was asked for, ends as the status read stands, its answer or its failure, since it
+   * may carry the run that fresh read replaced; an older fresh read leaves its outcome to the
+   * newer.
    */
   async function readAndRecord(freshAt?: number) {
-    const requestedAt = Date.now()
     const freshBefore = latestFresh()
     const startedDuringFresh = freshOut() > 0
 
@@ -247,20 +250,37 @@ export function useProviderStatus(client: StatusSource) {
 
     const held = () => queryClient.getQueryData<StatusRead>(queryKey)
 
+    /** How an overtaken plain read ends: as the status read stands, never with its own result. */
+    function asStanding(own: { read: StatusRead } | { error: unknown }): StatusRead {
+      const standing = queryClient.getQueryState<StatusRead>(queryKey)
+      if (standing?.status === 'error') {
+        throw standing.error
+      }
+      if (standing?.data) {
+        return standing.data
+      }
+      if ('read' in own) {
+        return own.read
+      }
+      throw own.error
+    }
+
     try {
       const read = await readStatus(client, held(), freshAt)
       if (overtakenRead()) {
-        return freshAt === undefined ? (held() ?? read) : read
+        return freshAt === undefined ? asStanding({ read }) : read
       }
       settleBy(read)
       return read
     } catch (error) {
-      const kept = held()
-      if (overtakenRead() && freshAt === undefined && kept) {
-        return kept
+      if (overtakenRead()) {
+        if (freshAt === undefined) {
+          return asStanding({ error })
+        }
+        throw error
       }
-      if (!isCancelledError(error) && !overtakenRead()) {
-        settleByFailure(requestedAt)
+      if (!isCancelledError(error)) {
+        settleByFailure(freshAt ?? freshBefore)
       }
       throw error
     }
