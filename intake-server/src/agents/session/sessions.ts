@@ -614,6 +614,10 @@ export async function recordSentEffort(
             eq(commands.actorId, binding.actorId),
             eq(commands.targetId, binding.targetId),
             eq(commands.targetContextId, binding.targetContextId),
+            // The batch is held to the same scope, as a Capture read would hold it.
+            eq(captureBatches.actorId, binding.actorId),
+            eq(captureBatches.targetId, binding.targetId),
+            eq(captureBatches.targetContextId, binding.targetContextId),
           ),
         ),
     )

@@ -13,7 +13,7 @@ import {
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import { useServerScope } from '#/context'
+import { useServerScope, useWritesBlocked } from '#/context'
 import { parameterMatrix } from './parameter-matrix'
 
 const EXISTING_STALE_MS = 60_000
@@ -40,6 +40,11 @@ export type ExistingValuesState = {
   failedKeys: ReadonlySet<string>
   /** Keys whose chunk is pending or queued behind an earlier sequential chunk. */
   pendingKeys: ReadonlySet<string>
+  /**
+   * Set once the page needs reloading: no lookup is sent, and any values shown are as last read
+   * at this time (epoch ms; undefined when none were read).
+   */
+  closed?: { checkedAt: number | undefined }
   refetch: () => Promise<unknown>
 }
 
@@ -197,13 +202,14 @@ export function useExistingValues(
   const isRevisionStale = staleRevisionKey === revisionScopeKey
   const conflictCallback = useRef(onRevisionConflict)
   conflictCallback.current = onRevisionConflict
+  const lookupClosed = useWritesBlocked() === 'update_required'
 
   const chunks = useMemo(
     () => (useLookup ? chunkKeys(keys, MAX_EXISTING_RECORDS) : []),
     [keys, useLookup],
   )
   const baseLookupEnabled =
-    useLookup && !isRevisionStale && revision !== undefined && chunks.length > 0
+    useLookup && !lookupClosed && !isRevisionStale && revision !== undefined && chunks.length > 0
 
   let settledPrefix = 0
   if (baseLookupEnabled && revision !== undefined) {
@@ -359,6 +365,12 @@ export function useExistingValues(
         }
       : undefined
 
+  const checkedAt = chunkQueries.reduce<number | undefined>(
+    (latest, query) =>
+      query.data && query.dataUpdatedAt > (latest ?? 0) ? query.dataUpdatedAt : latest,
+    undefined,
+  )
+
   return {
     data,
     isPending: !anySuccess && !anyError && pendingKeys.size > 0,
@@ -367,6 +379,7 @@ export function useExistingValues(
     fetchStatus: anyPaused ? 'paused' : anyFetching ? 'fetching' : 'idle',
     failedKeys,
     pendingKeys,
+    ...(lookupClosed ? { closed: { checkedAt } } : {}),
     refetch: refetchChunks,
   }
 }

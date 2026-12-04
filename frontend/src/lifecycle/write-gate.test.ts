@@ -13,6 +13,19 @@ test('reads, and the Records lookup POST, stay allowed once writes are blocked',
   expect(readsOnly('DELETE', url('/api/v1/batches/b'))).toBe(false)
 })
 
+test('after update-required the Records lookup POST is refused too; without a database it is not', async () => {
+  const lookup = url('/api/v1/batches/b/records/existing/lookup')
+  expect(readsOnly('POST', lookup, 'no_database')).toBe(true)
+  expect(readsOnly('POST', lookup, 'update_required')).toBe(false)
+  expect(readsOnly('GET', url('/api/v1/batches/b/records'), 'update_required')).toBe(true)
+
+  const transport = vi.fn(async () => new Response('{}'))
+  const gate = createWriteGate(transport)
+  gate.latch('update_required')
+  await expect(gate.fetch(lookup, { method: 'POST' })).rejects.toBeInstanceOf(WritesBlocked)
+  expect(transport).not.toHaveBeenCalled()
+})
+
 test('a latched gate refuses mutating requests at dispatch, for the rest of the page', async () => {
   const transport = vi.fn(async () => new Response('{}'))
   const gate = createWriteGate(transport)

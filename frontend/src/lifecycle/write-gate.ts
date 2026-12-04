@@ -19,13 +19,20 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 /** The audited POSTs that only read: the Records existing-record lookup. */
 const READ_ONLY_POSTS = [/^\/api\/v1\/batches\/[^/]+\/records\/existing\/lookup$/]
 
-/** Whether a request may still be sent once writes are blocked. */
-export function readsOnly(method: string, url: URL) {
+/**
+ * Whether a request may still be sent once writes are blocked. After update-required the
+ * read-only POSTs stop too: the server's CSRF token may have changed, and only a reload renews it.
+ */
+export function readsOnly(method: string, url: URL, reason: WriteBlock | null = null) {
   if (READ_METHODS.has(method.toUpperCase())) {
     return true
   }
 
-  return method.toUpperCase() === 'POST' && READ_ONLY_POSTS.some((path) => path.test(url.pathname))
+  return (
+    reason !== 'update_required' &&
+    method.toUpperCase() === 'POST' &&
+    READ_ONLY_POSTS.some((path) => path.test(url.pathname))
+  )
 }
 
 function requestOf(input: RequestInfo | URL, init: RequestInit | undefined) {
@@ -47,7 +54,7 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
 
   const gatedFetch: typeof fetch = async (input, init) => {
     const request = requestOf(input, init)
-    if (blocked !== null && !readsOnly(request.method, request.url)) {
+    if (blocked !== null && !readsOnly(request.method, request.url, blocked)) {
       throw new WritesBlocked(blocked)
     }
 

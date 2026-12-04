@@ -3,11 +3,14 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { PoolClient } from 'pg'
+import type { ProcessingSnapshotDto } from '@invimport/contracts'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
-import { manualFixture } from '../support/manual.ts'
-import { captureInTransaction } from '#/capture/repository.ts'
+import { formedBatch } from '../support/lot-pipeline.ts'
+import { recordsReader } from '#/records/reader.ts'
+import { processingRepository } from '#/processing/repository.ts'
+import { captureInTransaction, lockCaptureForEdit } from '#/capture/repository.ts'
 import { transaction } from '#/db/database.ts'
 import { recoverHeldCapacity, type HeldCapacityChecks } from '#/agents/held-capacity.ts'
 import {
@@ -253,28 +256,87 @@ test('recording sent effort never depends on the Capture snapshot building', asy
   assert.equal(sent.rows[0].sent_effort, 'high')
 })
 
-test('the Records read, which a sessions hint leaves alone, reads no session table', async () => {
-  const fixture = await manualFixture({ processing: true })
+test('recording sent effort refuses an attempt whose batch is outside the binding’s scope', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  // An inconsistent retained row: the attempt's command is in scope, its batch belongs elsewhere.
+  const admin = await fixture.db.pool.connect()
+  try {
+    await admin.query('BEGIN')
+    await admin.query('SET LOCAL session_replication_role = replica')
+    const stranger = randomUUID()
+    await admin.query(
+      "INSERT INTO operator(id,identity_kind,subject_key) VALUES($1,'development',$2)",
+      [stranger, `stranger-${stranger}`],
+    )
+    await admin.query('UPDATE capture_batch SET actor_id=$2 WHERE id=$1', [
+      capture.batch.id,
+      stranger,
+    ])
+    await admin.query('COMMIT')
+  } finally {
+    admin.release()
+  }
+  const head = async () =>
+    (
+      await fixture.db.pool.query<{ head: string }>(
+        'SELECT s.head::text AS head FROM ui_stream s JOIN capture_batch b ON b.stream_id=s.id WHERE b.id=$1',
+        [capture.batch.id],
+      )
+    ).rows[0].head
+  const before = await head()
+  await assert.rejects(
+    recordSentEffort(fixture.runner.pool, fixture.config, session.attempt, 'high'),
+    /attempt_not_found/,
+  )
+  assert.equal(await head(), before)
+  const sent = await fixture.db.pool.query<{ sent_effort: string | null }>(
+    'SELECT sent_effort FROM agent_session WHERE attempt_id=$1',
+    [session.attempt],
+  )
+  assert.equal(sent.rows[0].sent_effort, null)
+})
+
+test('the Records read, which a sessions hint leaves alone, reads no session table', async (t) => {
+  // Agent sessions have proposed lots and asked questions, and media is on.
+  const { fixture, store, batchId } = await formedBatch(t, { images: true })
+  const readRecords = recordsReader(
+    fixture.api.pool,
+    fixture.config as never,
+    fixture.config,
+    lockCaptureForEdit,
+    Boolean(store),
+  )
+  const before = await readRecords(batchId)
+  // The session-free Processing read gives Records the same jobs and proposals as the full read.
+  const processing = processingRepository(fixture.api.pool, fixture.config, lockCaptureForEdit)
+  const recordsInput = (snapshot: ProcessingSnapshotDto) =>
+    snapshot.jobs.map(({ id, stage, state, proposals }) => ({ id, stage, state, proposals }))
+  const full = recordsInput(await processing.read(batchId))
+  assert.ok(full.some((job) => job.proposals.length > 0))
+  assert.deepEqual(recordsInput(await processing.read(batchId, { sessions: false })), full)
+  const tables = await fixture.db.pool.query<{ name: string }>(
+    "SELECT quote_ident(tablename) AS name FROM pg_tables WHERE schemaname='public' AND tablename LIKE 'agent_session%'",
+  )
+  assert.ok(tables.rows.length >= 5)
   const holder = await fixture.db.pool.connect()
   try {
-    const seeded = await fixture.seedCapture()
-    // A job with a session, so a Processing read would reach the session tables.
-    await lotSession(fixture, { batch: seeded.batch, packetA: seeded.a }, seeded.a)
-    const path = `/batches/${seeded.batch.id}/records`
-    assert.equal((await fixture.http(path)).status, 200)
     await holder.query('BEGIN')
-    await holder.query('LOCK TABLE agent_session, agent_session_outbox IN ACCESS EXCLUSIVE MODE')
-    // Any read of those tables would wait for the lock and miss this limit.
-    const read = fixture.http(path)
+    await holder.query(
+      `LOCK TABLE ${tables.rows.map((row) => row.name).join(', ')} IN ACCESS EXCLUSIVE MODE`,
+    )
+    // Any read of a session table would wait for the lock and miss this limit.
+    const read = readRecords(batchId)
     const limit = new Promise<'blocked'>((resolve) => setTimeout(() => resolve('blocked'), 3000))
-    const outcome = await Promise.race([read, limit])
+    const during = await Promise.race([read, limit])
     await holder.query('ROLLBACK')
     await read
-    assert.notEqual(outcome, 'blocked')
-    assert.equal((outcome as { status: number }).status, 200)
+    assert.notEqual(during, 'blocked')
+    assert.deepEqual(during, before)
   } finally {
     holder.release()
-    await fixture.dispose()
   }
 })
 

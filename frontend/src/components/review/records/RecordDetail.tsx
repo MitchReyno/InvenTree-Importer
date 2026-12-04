@@ -95,7 +95,16 @@ function ExistingValues({
   const entry = query.data?.records.find((item) => item.key === record.key)
   const keyFailed = 'failedKeys' in query && query.failedKeys.has(record.key)
   const keyPending = 'pendingKeys' in query && query.pendingKeys.has(record.key)
+  const closed = 'closed' in query ? query.closed : undefined
   useReportRefreshing(query.data !== undefined && query.isFetching)
+  if (closed && !entry) {
+    return (
+      <Banner tone="warn">
+        InvenTree can’t be read until this page is reloaded, so this record’s current values are not
+        shown.
+      </Banner>
+    )
+  }
   if (!entry && (query.isPending || keyPending) && !query.isError && !keyFailed) {
     return (
       <ReadState phase="empty" skeleton={<Skeleton width="100%" height={space[12]} />}>
@@ -109,9 +118,11 @@ function ExistingValues({
         <Banner
           tone="warn"
           action={
-            <Button size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
-              Read InvenTree again
-            </Button>
+            closed ? undefined : (
+              <Button size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
+                Read InvenTree again
+              </Button>
+            )
           }
         >
           InvenTree could not be read, so this record’s current values are not shown.
@@ -128,7 +139,7 @@ function ExistingValues({
   if (entry.status !== 'found') {
     return <Banner tone="bad">This record was not found in InvenTree.</Banner>
   }
-  return (
+  const table = (
     <DataTable
       caption="In InvenTree"
       columns={EXISTING_COLUMNS}
@@ -150,6 +161,18 @@ function ExistingValues({
           }
         })}
     />
+  )
+  if (!closed) {
+    return table
+  }
+  const at = closed.checkedAt
+    ? new Date(closed.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : undefined
+  return (
+    <>
+      {table}
+      <Small>{at ? `Last checked at ${at}. ` : ''}Reload the page to read InvenTree again.</Small>
+    </>
   )
 }
 

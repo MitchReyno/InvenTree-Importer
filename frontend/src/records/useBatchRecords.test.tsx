@@ -13,6 +13,8 @@ import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
 import { deriveExistingKeys, useExistingValues, type RecordsClient } from './useBatchRecords'
+import { WriteGateContext } from '#/context'
+import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -49,15 +51,51 @@ const mappedRecord = (key: string, type: BatchRecordDto['type'], pk: string): Ba
     mapped: { model: type === 'location' ? 'location' : 'company', pk },
   }) as unknown as BatchRecordDto
 
-function makeWrapper(client = createServerQueryClient()) {
+function makeWrapper(client = createServerQueryClient(), gate?: WriteGate) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <ServerStateProvider scope={fixtureScope} client={client}>
-        {children}
-      </ServerStateProvider>
+      <WriteGateContext.Provider value={gate}>
+        <ServerStateProvider scope={fixtureScope} client={client}>
+          {children}
+        </ServerStateProvider>
+      </WriteGateContext.Provider>
     )
   }
 }
+
+test('once the page needs an update, no lookup is sent and the values read stay, marked last checked', async () => {
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: body.keys.map((key) => ({
+      key,
+      status: 'found' as const,
+      fields: [{ name: 'name', value: key }],
+    })),
+  }))
+  const client: RecordsClient = { read: vi.fn(), existingLookup }
+  const gate = createWriteGate()
+  const { result, rerender } = renderHook(
+    ({ keys, revision }: { keys: string[]; revision: string }) =>
+      useExistingValues(client, batchBase.id, revision, keys),
+    {
+      initialProps: { keys: ['location:1'], revision: '7' },
+      wrapper: makeWrapper(createServerQueryClient(), gate),
+    },
+  )
+  await waitFor(() => expect(result.current.data?.records).toHaveLength(1))
+  expect(result.current.closed).toBeUndefined()
+
+  act(() => gate.latch('update_required'))
+  expect(result.current.closed?.checkedAt).toEqual(expect.any(Number))
+  expect(result.current.data?.records.map((item) => item.key)).toEqual(['location:1'])
+  // A new key or revision would read again; neither does now.
+  rerender({ keys: ['location:1', 'location:2'], revision: '8' })
+  rerender({ keys: ['location:1'], revision: '7' })
+  expect(existingLookup).toHaveBeenCalledOnce()
+  expect(result.current.failedKeys.size).toBe(0)
+  expect(result.current.data?.records.map((item) => item.key)).toEqual(['location:1'])
+})
 
 test('deriveExistingKeys puts selected detail first, includes draft parents, and deduplicates overlapping keys', () => {
   const batchWithDraftParent: CaptureSnapshotDto = {
