@@ -529,4 +529,10 @@ it('a start the page refuses after it needs an update says nothing was sent and 
   await wait(10_000)
   expect(sent()).toEqual([{ action: 'status' }])
   expect(onChanged).not.toHaveBeenCalled()
+
+  // Closing doesn't treat it as a start whose outcome is unknown.
+  close()
+  await wait(10_000)
+  expect(sent()).toEqual([{ action: 'status' }])
+  expect(onChanged).not.toHaveBeenCalled()
 })
