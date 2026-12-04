@@ -1074,6 +1074,8 @@ test('after Capture rebinds a lot, its session publishes nothing and what it pub
 
 test('an Examine lot whose draft confirms an MPN Match never searched takes the operator’s identity, and Research can’t amend it from before', async (t) => {
   const { batch, fixture, batchId, lot } = await identifying(t, REEL)
+  const session = await research(fixture, lot.id)
+  const token = await running(fixture, session.attemptId)
   // The operator gives the lot a draft confirming 1N4148 by a manufacturer they chose.
   const company = randomUUID()
   const category = randomUUID()
@@ -1154,8 +1156,6 @@ test('an Examine lot whose draft confirms an MPN Match never searched takes the 
   )
   await settleMatch(fixture)
   // Research, sealed under Examine's identity, can't amend the operator's.
-  const session = await research(fixture, lot.id)
-  const token = await running(fixture, session.attemptId)
   const published = await propose(
     fixture,
     token,
@@ -1166,7 +1166,12 @@ test('an Examine lot whose draft confirms an MPN Match never searched takes the 
     }),
   )
   assert.equal(published.ok, false, JSON.stringify(published))
-  assert.equal(published.error, 'stale')
+  assert.equal(published.error, 'validation_failed', JSON.stringify(published))
+  const membership = await fixture.db.pool.query(
+    'SELECT state FROM processing_attempt_lot WHERE attempt_id=$1 AND job_id=$2',
+    [session.attemptId, session.jobId],
+  )
+  assert.notEqual(membership.rows[0].state, 'active')
   assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), [])
 })
 

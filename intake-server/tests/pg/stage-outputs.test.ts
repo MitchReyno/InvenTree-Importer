@@ -544,7 +544,7 @@ test('an operator’s reading correction tells the /7 lead and the lot’s sessi
   assert.equal(stale.rows[0].reason, 'operator_correction')
 
   // Published after the correction, a proposal relying on the stale identity, or on the reading
-  // at its earlier revision, is refused as stale; one citing the current facts is accepted.
+  // at its earlier revision, is refused. Even a fresh reading cannot repair the session’s stale identity.
   const onIdentity = await result(
     session.propose(researcher, {
       proposal: researchOutput(research.lot.id, manifest, {
@@ -573,7 +573,7 @@ test('an operator’s reading correction tells the /7 lead and the lot’s sessi
       }),
     )
   assert.equal((await onReading(observation.revision)).error, 'stale')
-  assert.equal((await onReading(corrected.revision)).ok, true)
+  assert.equal((await onReading(corrected.revision)).error, 'stale')
 
   // The finished lead has an unread item, which the wake sweep resumes it for; resumed, its
   // turn reads and acknowledges it.
@@ -1685,8 +1685,10 @@ test('typed outputs read back, refuse unstorable text, and keep removed readings
     expected_revision: media.rows[0].revision,
     change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
   })
+  const held = await result(session.read_inbox(researcher, { after_seq: '0' }))
+  assert.deepEqual(held.items, [])
   const read = await result(
-    session.read_inbox(await running(fixture, research.attemptId), { after_seq: '0' }),
+    session.read_inbox(await running(fixture, leadAttempt), { after_seq: '0' }),
   )
   const given = JSON.stringify(read.items)
   assert.ok(!given.includes('16.000 MHz ECS'), given)
