@@ -22,6 +22,7 @@ export const FIRST_RECORD_PK = 12001
 export async function initializeEffectsFake(pool: Pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS fake_part(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 8101) PRIMARY KEY,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_supported(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH 9101) PRIMARY KEY,family text NOT NULL,request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL);
+  CREATE TABLE IF NOT EXISTS fake_part_image(path text PRIMARY KEY,part text NOT NULL,bytes bytea NOT NULL);
   CREATE TABLE IF NOT EXISTS fake_record(pk bigint GENERATED ALWAYS AS IDENTITY(START WITH ${FIRST_RECORD_PK}) PRIMARY KEY,family text NOT NULL CHECK(family IN ('location','company')),request_id bigint NOT NULL REFERENCES fake_request(id),body jsonb NOT NULL,image_sha256 text);`)
   await initializePartAttachmentFake(pool)
 }
@@ -44,6 +45,9 @@ export async function effectsFakeRequest(
   const tagsField = url.searchParams.get('tags') === 'true'
   response.setHeader('content-type', 'application/json')
   if (await recordFakeRequest(pool, request, response, path, bytes, fault, requestId)) {
+    return true
+  }
+  if (await updateFakeRequest(pool, request, response, path, bytes, fault)) {
     return true
   }
   const catalogue =
@@ -83,6 +87,18 @@ export async function effectsFakeRequest(
     response.end(JSON.stringify(body))
     return true
   }
+  const partImage = /^\/media\/part_images\/[a-z0-9-]+\.png$/.exec(path)
+  if (request.method === 'GET' && partImage) {
+    const row = (await pool.query('SELECT bytes FROM fake_part_image WHERE path=$1', [path]))
+      .rows[0]
+    if (!row) {
+      response.writeHead(404).end('{}')
+      return true
+    }
+    response.writeHead(200, { 'content-type': 'image/png' })
+    response.end(fault === 'part_image_wrong_content' ? Buffer.from('another image') : row.bytes)
+    return true
+  }
   const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(path)
   if (request.method === 'GET' && part) {
     const row = (await pool.query('SELECT pk,body FROM fake_part WHERE pk=$1', [part[1]])).rows[0]
@@ -91,7 +107,12 @@ export async function effectsFakeRequest(
     }
     const { tags, ...fields } = row.body
     response.end(
-      JSON.stringify({ pk: row.pk, ...fields, ...(tagsField ? { tags: tags ?? [] } : {}) }),
+      JSON.stringify({
+        pk: row.pk,
+        image: null,
+        ...fields,
+        ...(tagsField ? { tags: tags ?? [] } : {}),
+      }),
     )
     return true
   }
@@ -137,6 +158,10 @@ export async function effectsFakeRequest(
       response.destroy()
       return true
     }
+    if (fault === 'parameter_fill_drop' && family === 'parameter') {
+      response.destroy()
+      return true
+    }
     response.statusCode = 201
     if (fault === 'part_multiple' && family === 'part') {
       response.end(JSON.stringify([{ pk: row.pk }, { pk: '7777' }, { pk: 'invalid' }]))
@@ -158,6 +183,13 @@ export async function effectsFakeRequest(
   }
   const effect =
     /^\/api\/(parameter|company\/part\/manufacturer|company\/part)\/([1-9][0-9]*)\/$/.exec(path)
+  if (request.method === 'GET' && effect && effect[1] === 'parameter') {
+    const seeded = await seededParameter(pool, effect[2])
+    if (seeded) {
+      response.end(JSON.stringify(onAnotherPart(seeded, fault)))
+      return true
+    }
+  }
   if (request.method === 'GET' && effect) {
     const family =
       effect[1] === 'parameter'
@@ -176,6 +208,107 @@ export async function effectsFakeRequest(
     return true
   }
   return false
+}
+
+/** A Match-seeded parameter row in InvenTree's generic parameter shape. */
+async function seededParameter(pool: Pool, pk: string) {
+  const exists = await pool.query("SELECT to_regclass('public.fake_match_parameter') AS relation")
+  if (!exists.rows[0].relation) {
+    return null
+  }
+  const row = (await pool.query('SELECT * FROM fake_match_parameter WHERE pk=$1', [pk])).rows[0]
+  return row
+    ? {
+        pk: Number(row.pk),
+        template: Number(row.template),
+        // InvenTree's serializer names the model by its content type; seeds may say `part`.
+        model_type: row.model_type === 'part' ? 'part.part' : row.model_type,
+        model_id: Number(row.model_id),
+        data: row.data,
+      }
+    : null
+}
+
+/**
+ * PATCH of a Part's image (multipart, as InvenTree's Part detail accepts) or a parameter's value
+ * (JSON). Seeded Match rows and rows the effects created are both updated in place.
+ */
+async function updateFakeRequest(
+  pool: Pool,
+  request: IncomingMessage,
+  response: ServerResponse,
+  path: string,
+  bytes: Buffer,
+  fault: string,
+) {
+  if (request.method !== 'PATCH') {
+    return false
+  }
+  const part = /^\/api\/part\/([1-9][0-9]*)\/$/.exec(path)
+  if (part) {
+    const { image } = multipartFields(String(request.headers['content-type'] ?? ''), bytes)
+    if (!image) {
+      response.writeHead(400).end('{}')
+      return true
+    }
+    const digest = createHash('sha256').update(image).digest('hex').slice(0, 16)
+    const url = `/media/part_images/bench-${part[1]}-${digest}.png`
+    await pool.query(
+      'INSERT INTO fake_part_image(path,part,bytes) VALUES($1,$2,$3) ON CONFLICT (path) DO NOTHING',
+      [url, part[1], image],
+    )
+    const seeded = await pool.query(
+      'UPDATE fake_match_part SET image=$2 WHERE pk=$1 RETURNING pk,name',
+      [part[1], url],
+    )
+    const created = seeded.rowCount
+      ? null
+      : await pool.query(
+          `UPDATE fake_part SET body=body || jsonb_build_object('image',$2::text) WHERE pk=$1 RETURNING pk,body`,
+          [part[1], url],
+        )
+    if (!seeded.rowCount && !created?.rowCount) {
+      response.writeHead(404).end('{}')
+      return true
+    }
+    if (fault === 'part_image_drop') {
+      response.destroy()
+      return true
+    }
+    const name = seeded.rows[0]?.name ?? created!.rows[0].body.name
+    response.writeHead(200).end(JSON.stringify({ pk: Number(part[1]), name, image: url }))
+    return true
+  }
+  const parameter = /^\/api\/parameter\/([1-9][0-9]*)\/$/.exec(path)
+  if (parameter) {
+    const { data } = JSON.parse(bytes.toString('utf8')) as { data: string }
+    const updated = await pool.query('UPDATE fake_match_parameter SET data=$2 WHERE pk=$1', [
+      parameter[1],
+      data,
+    ])
+    const created = updated.rowCount
+      ? null
+      : await pool.query(
+          `UPDATE fake_supported SET body=body || jsonb_build_object('data',$2::text)
+           WHERE pk=$1 AND family='parameter' RETURNING pk,body`,
+          [parameter[1], data],
+        )
+    if (fault === 'parameter_fill_drop') {
+      response.destroy()
+      return true
+    }
+    const row = created?.rows[0]
+      ? { pk: created.rows[0].pk, ...created.rows[0].body }
+      : await seededParameter(pool, parameter[1])
+    response.writeHead(row ? 200 : 404).end(JSON.stringify(row ? onAnotherPart(row, fault) : {}))
+    return true
+  }
+  return false
+}
+
+/** `parameter_wrong_part` answers a parameter row as if it belonged to Part 145. */
+function onAnotherPart(row: Record<string, unknown>, fault: string) {
+  return fault === 'parameter_wrong_part' ? { ...row, model_id: 145 } : row
 }
 
 /** Minimal multipart reader for the owned fake: text fields plus one `image` file. */

@@ -79,6 +79,7 @@ export const MatchOutcome = Type.Union([
     images: Type.Union([
       imagesFull,
       imagesStock,
+      object({ stage: Type.Literal('images'), mode: Type.Literal('waiting') }),
       object({ stage: Type.Literal('images'), mode: Type.Literal('skipped') }),
     ]),
   }),

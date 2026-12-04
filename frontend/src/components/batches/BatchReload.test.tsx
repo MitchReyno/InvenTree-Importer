@@ -1,8 +1,8 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { QueryClient } from '@tanstack/react-query'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { validate, type CaptureSnapshotDto, type ProcessingSnapshotDto } from '@invimport/contracts'
 import type { Client } from '#/capture/client'
 import type { ManualClient } from '#/manual/types'
 import type { ProcessingClient } from '#/processing/types'
@@ -149,6 +149,12 @@ function noReloadMessage() {
   expect(screen.queryByText(/Couldn’t load the latest values/)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Discard/ })).not.toBeInTheDocument()
 }
+
+// Check the snapshots at setup so the first reload measures the interaction after compilation.
+beforeAll(() => {
+  validate('CaptureSnapshot', saved)
+  validate('ProcessingSnapshot', processing)
+})
 
 beforeEach(() => {
   sessionStorage.clear()

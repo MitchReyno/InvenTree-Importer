@@ -10,6 +10,26 @@ import {
   type SupportedRequestKind,
 } from './effects-journal.ts'
 import type { EffectStep } from './effects-step.ts'
+import { canonical } from '@invimport/contracts/json'
+
+/**
+ * How a mutation's response is read: an update (PATCH) answers 200 and is attributed to the
+ * record it was sent to; a file (attachment, datasheet or Part image) is confirmed only by a
+ * later verified download.
+ */
+function mutationShape(step: EffectStep, specification: unknown) {
+  const kind = 'kind' in step ? step.kind : 'create_stock'
+  const updatedPk =
+    specification && typeof specification === 'object' && 'updatedPk' in specification
+      ? String(specification.updatedPk)
+      : null
+  return {
+    successStatus: updatedPk === null ? 201 : 200,
+    updatedPk,
+    fileConfirmation:
+      kind === 'part_attachment' || kind === 'datasheet_fill' || kind === 'part_image',
+  }
+}
 
 export interface SupportedRequest {
   status: number
@@ -64,18 +84,31 @@ export async function performSupportedRequest(
   return received ? { ...received, intentId: intent.intentId } : null
 
   async function retain(recorded: typeof outcome, body: { status: number; bytes: Buffer } | null) {
+    const shape = mutationShape(step, specification)
     let evidence = { pks: [] as string[], confirmed: false }
     if (kind === 'create' && body) {
       try {
         const spec = specification as { body: Record<string, string | string[] | null | boolean> }
-        evidence = supportedResponseEvidence(body.status, body.bytes, spec.body)
+        evidence = supportedResponseEvidence(
+          body.status,
+          body.bytes,
+          spec.body,
+          shape.successStatus,
+        )
         evidence = {
           pks: evidence.pks,
-          confirmed: evidence.confirmed && !('kind' in step && step.kind === 'part_attachment'),
+          confirmed:
+            evidence.confirmed &&
+            !shape.fileConfirmation &&
+            (shape.updatedPk === null || canonical(evidence.pks) === canonical([shape.updatedPk])),
         }
       } catch {
         /* Retain uncertainty when complete output validation fails. */
       }
+    }
+    if (kind === 'create' && recorded !== 'proven_not_sent' && shape.updatedPk !== null) {
+      // An update can only have changed the record it was sent to, whatever came back.
+      evidence = { ...evidence, pks: [shape.updatedPk] }
     }
     await checkpointSupportedRequest(context, step, kind, intent.intentId, recorded, body, evidence)
     await deps.checkpoint?.('result_committed', kind, intent.intentId)

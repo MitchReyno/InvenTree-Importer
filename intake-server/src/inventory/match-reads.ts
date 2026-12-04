@@ -1,3 +1,4 @@
+import { proveCompleteList } from './complete-list.ts'
 import { PositivePk } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { BoundedBodyError, readBoundedBody } from '#/capture/bounded-body.ts'
@@ -47,6 +48,8 @@ export interface MatchStock {
   batch: string | null
   /** The target's number as a plain decimal string, such as `500` or `0.5`. */
   quantity: string
+  /** The stock location's PK; null when the item has none. */
+  location: string | null
   part_detail?: MatchPart
 }
 
@@ -54,6 +57,7 @@ export interface MatchParameter {
   pk: string
   template: string
   data: string
+  model_type: string
   model_id: string
 }
 
@@ -62,6 +66,7 @@ export interface MatchAttachment {
   attachment: string | null
   link: string | null
   comment: string | null
+  model_type: string
   model_id: string
 }
 
@@ -113,6 +118,11 @@ export interface MatchReader {
   part(pk: string): Promise<MatchRecordResult<MatchPart>>
   stock(pk: string): Promise<MatchRecordResult<MatchStock>>
 }
+
+/** The pinned API names a Part's parameter model by content type and its attachment model plainly. */
+export const PART_PARAMETER_MODEL = 'part.part'
+/** InvenTree's model name for a Part's attachments. */
+export const PART_ATTACHMENT_MODEL = 'part'
 
 const PAGE_BODY_MAX_BYTES = 512 * 1024
 const DETAIL_BODY_MAX_BYTES = 64 * 1024
@@ -281,6 +291,7 @@ function projectStock(value: unknown): MatchStock {
     part,
     batch: blankAsNull(row.batch),
     quantity: quantity(row.quantity),
+    location: row.location === undefined || row.location === null ? null : pk(row.location),
     ...detail,
   }
 }
@@ -291,6 +302,7 @@ function projectParameter(value: unknown): MatchParameter {
     pk: pk(row.pk),
     template: pk(row.template),
     data: text(row.data),
+    model_type: text(row.model_type),
     model_id: pk(row.model_id),
   }
 }
@@ -302,6 +314,7 @@ function projectAttachment(value: unknown): MatchAttachment {
     attachment: nullableText(row.attachment),
     link: nullableText(row.link),
     comment: nullableText(row.comment),
+    model_type: text(row.model_type),
     model_id: pk(row.model_id),
   }
 }
@@ -339,8 +352,13 @@ const ROW_PROJECTIONS: { [K in MatchListKind]: (value: unknown) => MatchRowsByKi
  * same id, or a variant's stock, must never pass as the requested Part's.
  */
 function rowMatchesOperation(operation: MatchListOperation, row: unknown) {
-  if (operation.kind === 'list_part_parameters' || operation.kind === 'list_part_attachments') {
-    return (row as MatchParameter | MatchAttachment).model_id === operation.part
+  if (operation.kind === 'list_part_parameters') {
+    const parameter = row as MatchParameter
+    return parameter.model_type === PART_PARAMETER_MODEL && parameter.model_id === operation.part
+  }
+  if (operation.kind === 'list_part_attachments') {
+    const attachment = row as MatchAttachment
+    return attachment.model_type === PART_ATTACHMENT_MODEL && attachment.model_id === operation.part
   }
   if (operation.kind === 'list_stock' && operation.part !== undefined) {
     return (row as MatchStock).part === operation.part
@@ -418,6 +436,22 @@ function decodeRows<K extends MatchListKind>(
   return { count, rows }
 }
 
+/**
+ * One already-received list page, such as a journalled executor read, decoded with the same strict
+ * scoped checks as `list`; null when the page is unusable.
+ */
+export function decodeMatchListPage<K extends MatchListKind>(
+  operation: Extract<MatchListOperation, { kind: K }>,
+  bytes: Buffer,
+): { count: number; rows: MatchRowsByKind[K][] } | null {
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return decodeRows(operation, strictJson(text, PAGE_BODY_MAX_BYTES))
+  } catch {
+    return null
+  }
+}
+
 function unavailable(error: unknown): MatchUnavailable {
   if (error instanceof Unavailable) {
     return { kind: 'unavailable', reason: error.reason }
@@ -453,10 +487,11 @@ export function matchReader(target: MatchTarget): MatchReader {
       const body = await jsonBody(response, PAGE_BODY_MAX_BYTES, timeoutMs)
       const { count, rows } = decodeRows(operation, body)
       // Mappings come in one response; more than it holds (rows ≤ the bound) is never paged.
-      const mappingsIncomplete =
-        operation.kind === 'list_category_parameters' && count > rows.length
-      if (mappingsIncomplete) {
-        return { kind: 'unavailable', reason: 'over_bound' }
+      if (
+        operation.kind === 'list_category_parameters' &&
+        proveCompleteList([{ count, rows }], null).kind === 'unknown'
+      ) {
+        return { kind: 'unavailable', reason: count > rows.length ? 'over_bound' : 'malformed' }
       }
       return { kind: 'found', count, rows }
     } catch (error) {

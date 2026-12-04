@@ -1,3 +1,4 @@
+import { priorTransferComment } from '#/execution/attachments/part-attachment-index.ts'
 import type { CaptureObservationDto, InventoryModelDto } from '@invimport/contracts'
 import { decodeInventoryObservation, readKind } from '#/capture/read.ts'
 import { partSpecReferences, validatePartSpec } from '#/capture/part-spec.ts'
@@ -187,15 +188,34 @@ async function knownPartAttachmentsMatch(
   body: SupportedCreateBody,
   recovery: SupportedRecovery | undefined,
 ) {
+  const checked = new Set<string>()
   for (const transfer of context.plan.partAttachments.filter(
     (transfer) => transfer.prior !== null && transfer.part === body.part,
   )) {
     const prior = transfer.prior!
+    // Each stock operation journals one verification of an original upload, even when
+    // independent Capture subjects selected different copies of the same file.
+    const key = JSON.stringify([
+      prior.runId,
+      prior.intentId,
+      prior.operationKey,
+      prior.pk,
+      prior.artifactKey,
+      transfer.part,
+      transfer.version.blobDigest,
+      transfer.version.mediaType,
+      transfer.version.byteSize,
+    ])
+    if (checked.has(key)) {
+      continue
+    }
+    checked.add(key)
     const verified = await verifyPartAttachment({
       transfer,
       partPk: body.part as string,
       remotePk: prior.pk,
       artifactKey: prior.artifactKey,
+      comment: await priorTransferComment(context.pool, prior),
       request: (_requestKind, spec, send, max) =>
         performSupportedRequest(
           deps,

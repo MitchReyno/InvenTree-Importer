@@ -20,6 +20,7 @@ import { startMatchSweep } from '#/processing/match/sweep.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { currentBinding, decodeRequest } from '#/processing/match/state.ts'
 import { transaction } from '#/db/database.ts'
+import { recordsReader } from '#/records/reader.ts'
 import { inventoryFake, type MatchFakeRecords } from '../fixtures/inventory-fake.ts'
 import { processingFixture } from '../support/processing.ts'
 import { formedBatch, settleMatch, type Fixture } from '../support/lot-pipeline.ts'
@@ -767,7 +768,7 @@ test('a changed gap asks again, and an equivalent repeat search keeps the open q
   assert.equal((stale.value as { code: string }).code, 'stale_question')
 })
 
-test('a search reads every page of its matches before it can settle clear', async (t) => {
+test('a search spanning multiple responses stays unavailable even if a later row would match', async (t) => {
   const crowd = Array.from({ length: 120 }, (_, index) => ({
     pk: 400 + index,
     name: `Aaa crowd ${String(index).padStart(3, '0')}`,
@@ -781,11 +782,9 @@ test('a search reads every page of its matches before it can settle clear', asyn
   const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
     (item) => item.lot_id === a.id,
   )!
-  assert.equal(lot.verdict, 'possible')
-  assert.deepEqual(
-    lot.candidates.map((candidate) => (candidate.kind === 'part' ? candidate.part.pk : null)),
-    ['900'],
-  )
+  assert.equal(lot.state, 'unavailable')
+  assert.equal(lot.verdict, undefined)
+  assert.deepEqual(lot.candidates, [])
 })
 
 test('a generation settles once: a duplicate sweep’s result never replaces it', async (t) => {
@@ -1135,6 +1134,97 @@ test('a lot relinked in Capture away from its decided Part is asked about again 
   assert.equal((await gate()).allowed, false)
 })
 
+test('a lot relinked before its drift search settles offers no old target or location, and confirming it is refused', async (t) => {
+  const { fixture, reader } = await matchFixture(t, {
+    ...RES_0144,
+    stock: [{ pk: 7201, part: 144, quantity: '20', location: 44 }],
+  })
+  const { capture, part, a, b } = await operatorLots(fixture, MPN)
+  const batchId = capture.batch.id
+  await settleMatch(fixture, reader)
+  for (const lot of [a, b]) {
+    const question = openQuestion(await readMatch(fixture, batchId), lot.id)!
+    const answered = await fixture.http(
+      `/batches/${batchId}/match/questions/${question.id}/answers`,
+      answer(question, 'add_stock_1'),
+    )
+    assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  }
+  const context = fixture.config.targetContextId
+  const drawer = randomUUID()
+  await fixture.db.pool.query(
+    `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label)
+     VALUES($1,$2,$3,$4,'location','44','Drawer 4')`,
+    [drawer, batchId, fixture.config.targetId, context],
+  )
+  const records = recordsReader(
+    fixture.api.pool,
+    {
+      actorId: fixture.config.actorId,
+      targetId: fixture.config.targetId,
+      targetContextId: context,
+    },
+    fixture.config,
+    false,
+  )
+  const proposedFor = async () =>
+    (await records(batchId)).records
+      .find((record) => record.key === 'location:proposed:44')
+      ?.location_proposal?.reasons.map((reason) => [reason.lot_id, reason.part_pk])
+      .sort((x, y) => String(x[0]).localeCompare(String(y[0])))
+  assert.deepEqual(
+    await proposedFor(),
+    [
+      [a.id, '144'],
+      [b.id, '144'],
+    ].sort((x, y) => x[0].localeCompare(y[0])),
+  )
+
+  // The operator moves A back to the shared draft before the drift search settles.
+  const edit = async (change: unknown) => {
+    const current = (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
+    return fixture.http(`/batches/${batchId}/edits`, {
+      expected_revision: current.revision,
+      change,
+    })
+  }
+  const moved = await edit({ kind: 'lot', id: a.id, part_subject_id: part.id })
+  assert.equal(moved.status, 200, JSON.stringify(moved.value))
+  const drifted = (await readMatch(fixture, batchId)).lots.find((item) => item.lot_id === a.id)!
+  assert.equal(drifted.state, 'searching')
+  assert.equal(drifted.target, undefined)
+  assert.equal(drifted.outcome, undefined)
+  assert.deepEqual(drifted.candidates, [])
+  assert.deepEqual(await proposedFor(), [[b.id, '144']])
+
+  // An already open panel's confirmation of the overtaken proposal is refused; B's still saves.
+  const confirm = (lotId: string) =>
+    edit({
+      kind: 'confirm_location',
+      lot_id: lotId,
+      part_pk: '144',
+      location: { observation_id: drawer, target_context_id: context, model: 'location', pk: '44' },
+    })
+  const stale = await confirm(a.id)
+  assert.equal(stale.status, 409, JSON.stringify(stale.value))
+  assert.equal((stale.value as { code: string }).code, 'location_proposal_stale')
+  const saved = await confirm(b.id)
+  assert.equal(saved.status, 200, JSON.stringify(saved.value))
+  const lotB = (saved.value as CaptureSnapshotDto).lots.find((lot) => lot.id === b.id)!
+  assert.deepEqual(lotB.location, {
+    mode: 'set',
+    value: { observation_id: drawer, target_context_id: context, model: 'location', pk: '44' },
+  })
+  // A location nothing proposes for the lot is refused too.
+  const elsewhere = await edit({
+    kind: 'confirm_location',
+    lot_id: b.id,
+    part_pk: '144',
+    location: { observation_id: drawer, target_context_id: context, model: 'location', pk: '45' },
+  })
+  assert.equal(elsewhere.status, 409, JSON.stringify(elsewhere.value))
+})
+
 test('a lot Match holds keeps no place in the slot queue ahead of runnable work', async (t) => {
   const batch = await formedBatch(t, { stageInputs: true })
   const { fixture, batchId } = batch
@@ -1208,8 +1298,8 @@ async function existingPart(fixture: Fixture, batchId: string, pk: string) {
   return { part, edit }
 }
 
-test('a cleared lot bound in Capture to an existing Part is asked about before Research runs', async (t) => {
-  const { fixture, reader } = await matchFixture(t)
+test('binding an operator lot to a previously observed Part records add stock and holds its stages if the Part is gone', async (t) => {
+  const { fixture, fake, reader } = await matchFixture(t)
   const { capture, a } = await operatorLots(fixture, MPN)
   assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
   const research = (await stageJobs(fixture, a.id)).find((job) => job.stage === 'research')!
@@ -1219,10 +1309,79 @@ test('a cleared lot bound in Capture to an existing Part is asked about before R
     transaction(fixture.runner.pool, (client) =>
       matchGate(client, a.id, 'research', research.match),
     )
+  const before = (await readMatch(fixture, capture.batch.id)).lots.find(
+    (item) => item.lot_id === a.id,
+  )!
+  assert.deepEqual(before.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
+  assert.equal(before.target?.part_pk, '29')
+  const priorReads = (await fake.records()).length
+  await fake.fault('part_not_found')
+  assert.deepEqual(await settleMatch(fixture, reader), ['unavailable'])
+  const reads = (await fake.records()).slice(priorReads)
+  assert.deepEqual(
+    reads.map((read) => [read.method, new URL(read.path, fake.origin).pathname]),
+    [['GET', '/api/part/29/']],
+  )
+  const lot = (await readMatch(fixture, capture.batch.id)).lots.find(
+    (item) => item.lot_id === a.id,
+  )!
+  assert.equal(lot.outcome?.revision, before.outcome?.revision)
+  assert.equal(lot.state, 'unavailable')
+  assert.deepEqual(lot.waits, ['research', 'images'])
+  assert.deepEqual(lot.outcome?.basis, { kind: 'decision', decision: 'add_stock' })
+  assert.equal(lot.target?.part_pk, '29')
+  assert.equal(openQuestion(await readMatch(fixture, capture.batch.id), a.id), undefined)
   assert.equal((await gate()).allowed, false)
-  assert.deepEqual(await settleMatch(fixture, reader), ['question'])
-  assert.equal(openQuestion(await readMatch(fixture, capture.batch.id), a.id)!.kind, 'target_lost')
-  assert.equal((await gate()).allowed, false)
+})
+
+test('a Records read sees one snapshot: a Part choice committed between its reads never puts the new Part’s decision on the old record', async (t) => {
+  const { fixture, reader } = await matchFixture(t)
+  const { capture, a } = await operatorLots(fixture, MPN)
+  assert.deepEqual(await settleMatch(fixture, reader), ['clear', 'clear'])
+  const batchId = capture.batch.id
+  const { part, edit } = await existingPart(fixture, batchId, '29')
+  await edit({ kind: 'lot', id: a.id, part_subject_id: part.id })
+  const later = randomUUID()
+  await fixture.db.pool.query(
+    `INSERT INTO capture_observation(id,batch_id,target_id,target_context_id,model,pk,label)
+     VALUES($1,$2,$3,$4,'part','30','Existing 30')`,
+    [later, batchId, fixture.config.targetId, fixture.config.targetContextId],
+  )
+  const scope = {
+    actorId: fixture.config.actorId,
+    targetId: fixture.config.targetId,
+    targetContextId: fixture.config.targetContextId,
+  }
+  // After Capture is read, the operator switches the Part to 30, committing its decision.
+  let switched = false
+  const read = recordsReader(fixture.api.pool, scope, fixture.config, false, {
+    afterCapture: async () => {
+      await edit({
+        kind: 'part',
+        id: part.id,
+        choice: {
+          mode: 'set',
+          value: {
+            observation_id: later,
+            target_context_id: fixture.config.targetContextId,
+            model: 'part',
+            pk: '30',
+          },
+        },
+      })
+      switched = true
+    },
+  })
+  const records = await read(batchId)
+  assert.equal(switched, true)
+  const record = records.records.find((item) => item.key === `part:${part.id}`)!
+  assert.deepEqual(record.mapped, { model: 'part', pk: '29' })
+  assert.equal(record.match_target?.part_pk, '29')
+  // The next read sees the switch whole.
+  const after = await recordsReader(fixture.api.pool, scope, fixture.config, false)(batchId)
+  const now = after.records.find((item) => item.key === `part:${part.id}`)!
+  assert.deepEqual(now.mapped, { model: 'part', pk: '30' })
+  assert.equal(now.match_target?.part_pk, '30')
 })
 
 test('a lot relinked by a path that asks Match nothing keeps no place in the slot queue', async (t) => {

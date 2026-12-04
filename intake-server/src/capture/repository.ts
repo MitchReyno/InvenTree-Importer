@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { streams } from '#/db/schema.ts'
 import {
@@ -21,7 +21,10 @@ import {
   RecordEditError,
   applyRecordChange,
   validate,
+  validParameterFillValue,
   type CaptureEditDto,
+  type ConfirmFillChangeDto,
+  type ConfirmLocationChangeDto,
   type CaptureLotContextDto,
   type CaptureListQueryDto,
   type CaptureSnapshotDto,
@@ -531,6 +534,87 @@ async function insertSelection(
   )
 }
 
+/**
+ * Confirms or clears a key parameter fill on a lot. Refused unless the lot's Match decision is
+ * fill what's missing for that Part and Match found the template missing there; a value taken
+ * from a proposal must be that proposal's value for the template, from the lot's current Research.
+ */
+async function confirmFill(
+  c: PoolClient,
+  b: Batch,
+  change: ConfirmFillChangeDto,
+  revision: string,
+) {
+  if (change.value !== null && !validParameterFillValue(change.value)) {
+    fail('invalid_parameter_fill', 422)
+  }
+  // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+  const { fillTargetOf } = await import('#/processing/match/read.ts')
+  const privilege = await c.query<{ match: boolean }>(
+    "SELECT has_table_privilege('processing_match', 'SELECT') AS match",
+  )
+  const target = privilege.rows[0]?.match ? await fillTargetOf(c, change.lot_id) : undefined
+  if (!target || target.partPk !== change.part_pk) {
+    fail('fill_not_decided', 409)
+  }
+  if (change.value !== null && !target.missingTemplates.includes(change.template_pk)) {
+    fail('fill_template_not_missing', 409)
+  }
+  if (change.source.kind === 'proposal') {
+    if (change.value === null) {
+      fail('fill_source_mismatch', 409)
+    }
+    // Loaded on use: records reads Processing, which depends on capture.
+    const { proposalBacksFill } = await import('#/records/fills.ts')
+    const backed = await proposalBacksFill(c, b.id, {
+      lotId: change.lot_id,
+      proposalId: change.source.proposal_id,
+      templatePk: change.template_pk,
+      value: change.value,
+    })
+    if (!backed) {
+      fail('fill_source_mismatch', 409)
+    }
+  }
+  await c.query(
+    `INSERT INTO public.capture_fill_confirmation
+       (id,batch_id,lot_id,part_pk,template_pk,value,source_kind,source_proposal_id,revision,actor_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [
+      randomUUID(),
+      b.id,
+      change.lot_id,
+      change.part_pk,
+      change.template_pk,
+      change.value,
+      change.source.kind,
+      change.source.kind === 'proposal' ? change.source.proposal_id : null,
+      revision,
+      b.actor_id,
+    ],
+  )
+}
+
+/**
+ * A location confirmed from a proposal must still be proposed: the lot's Match decision in force
+ * targets that Part, whose stock is there. A Review panel opened before a rebind can't save it.
+ */
+async function requireLocationProposal(c: PoolClient, change: ConfirmLocationChangeDto) {
+  // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
+  const { locationProposalOf } = await import('#/processing/match/read.ts')
+  const privilege = await c.query<{ match: boolean }>(
+    "SELECT has_table_privilege('processing_match', 'SELECT') AS match",
+  )
+  const proposal = privilege.rows[0]?.match ? await locationProposalOf(c, change.lot_id) : undefined
+  const proposed =
+    proposal !== undefined &&
+    proposal.partPk === change.part_pk &&
+    proposal.locationPks.includes(change.location.pk)
+  if (!proposed) {
+    fail('location_proposal_stale', 409)
+  }
+}
+
 async function applyLockedCaptureEdit(
   c: PoolClient,
   b: Batch,
@@ -670,6 +754,79 @@ async function applyLockedCaptureEdit(
       }
       break
     }
+    case 'start_part': {
+      // Confirming a proposed Part: a new Part subject with its first spec, linked to lots that
+      // have none, in one revision.
+      if (subjects.length >= 100) {
+        fail('capture_capacity', 409)
+      }
+      for (const lotId of change.lot_ids) {
+        subject(lotId, 'lot')
+        if (retired.has(lotId)) {
+          fail('lot_retired', 409)
+        }
+      }
+      // A lot that has a Part is decided through the Part editor, not by starting another.
+      const linked = await executeDatabaseQuery(
+        queryDatabase(c)
+          .select({ id: captureLots.id })
+          .from(captureLots)
+          .where(
+            and(inArray(captureLots.id, [...change.lot_ids]), isNotNull(captureLots.partSubjectId)),
+          ),
+      )
+      if (linked.length) {
+        fail('lot_has_part', 409)
+      }
+      const partId = randomUUID()
+      await executeDatabaseQuery(
+        queryDatabase(c)
+          .insert(captureSubjects)
+          .values({ batchId: id, id: partId, kind: 'part', label: change.label }),
+      )
+      await executeDatabaseQuery(
+        queryDatabase(c).insert(captureParts).values({ batchId: id, id: partId }),
+      )
+      await select(partId, 'choice', { mode: 'create', spec: change.spec })
+      for (const lotId of [...change.lot_ids].sort()) {
+        await markLotEdited(c, lotId, BigInt(nextRevision))
+        await executeDatabaseQuery(
+          queryDatabase(c)
+            .update(captureLots)
+            .set({ partSubjectId: partId })
+            .where(eq(captureLots.id, lotId)),
+        )
+        await executeDatabaseQuery(
+          queryDatabase(c)
+            .update(captureSubjects)
+            .set({ revision: sql`${captureSubjects.revision}+1` })
+            .where(eq(captureSubjects.id, lotId)),
+        )
+      }
+      break
+    }
+    case 'confirm_fill':
+      subject(change.lot_id, 'lot')
+      if (retired.has(change.lot_id)) {
+        fail('lot_retired', 409)
+      }
+      await confirmFill(c, b, change, nextRevision)
+      break
+    case 'confirm_location':
+      subject(change.lot_id, 'lot')
+      if (retired.has(change.lot_id)) {
+        fail('lot_retired', 409)
+      }
+      await requireLocationProposal(c, change)
+      await markLotEdited(c, change.lot_id, BigInt(nextRevision))
+      await select(change.lot_id, 'location', { mode: 'set', value: change.location })
+      await executeDatabaseQuery(
+        queryDatabase(c)
+          .update(captureSubjects)
+          .set({ revision: sql`${captureSubjects.revision}+1` })
+          .where(eq(captureSubjects.id, change.lot_id)),
+      )
+      break
     case 'lot':
       subject(change.id, 'lot')
       // Any operator change to a lot keeps the lead session to suggestions for it.
@@ -1424,6 +1581,29 @@ function choiceText(choice: CaptureSnapshotDto['parts'][number]['choice'] | unde
   return [...(named ? `${choice.mode} ${named}` : choice.mode)].slice(0, 512).join('')
 }
 
+/**
+ * What of a Part choice identifies the Part: an existing Part's PK, or a draft's identifiers (its
+ * MPN and maker, SKU and supplier, and its name only when it has neither).
+ */
+function identifyingChoice(choice: CaptureSnapshotDto['parts'][number]['choice'] | undefined) {
+  if (!choice) {
+    return null
+  }
+  if (choice.mode === 'set') {
+    return { mode: 'set', pk: choice.value.pk }
+  }
+  if (choice.mode !== 'create') {
+    return { mode: choice.mode }
+  }
+  const { manufacturer, supplier, name } = choice.spec
+  return {
+    mode: 'create',
+    manufacturer: manufacturer ? [manufacturer.company.pk, manufacturer.mpn] : null,
+    supplier: supplier ? [supplier.company.pk, supplier.sku] : null,
+    name: manufacturer || supplier ? null : name,
+  }
+}
+
 /** Tells what relied on the identity of each lot linked to a Part whose choice changed. */
 async function tellPartChoice(
   client: PoolClient,
@@ -1435,12 +1615,18 @@ async function tellPartChoice(
 ) {
   const was = before.parts.find((part) => part.id === partId)?.choice
   const now = after.parts.find((part) => part.id === partId)?.choice
-  if (canonicalRecord(was ?? null) === canonicalRecord(now ?? null)) {
+  // Only what identifies the Part counts: a description, tags or parameters say nothing of it.
+  if (canonicalRecord(identifyingChoice(was)) === canonicalRecord(identifyingChoice(now))) {
     return
   }
   // Loaded on use: Processing depends on capture, so capture must not import it eagerly.
   const { fieldsSuperseded } = await import('#/processing/currentness.ts')
+  const { confirmsMergedIdentity } = await import('#/processing/match/correction.ts')
   for (const lot of after.lots.filter((item) => item.part_subject_id === partId)) {
+    // Confirming what the lot's merged identity already says leaves Examine's identity standing.
+    if (await confirmsMergedIdentity(client, after, lot)) {
+      continue
+    }
     await fieldsSuperseded(client, {
       batchId,
       subjectId: lot.id,
@@ -1560,7 +1746,11 @@ function lotCorrections(
 
 /** Work another module does inside an operator's edit, before it publishes. */
 export interface CaptureHooks {
-  afterEdit(client: PoolClient, after: CaptureSnapshotDto): Promise<void>
+  afterEdit(
+    client: PoolClient,
+    after: CaptureSnapshotDto,
+    change: CaptureEditDto['change'],
+  ): Promise<void>
 }
 
 export function captureRepository(pool: Pool, config: Binding, hooks?: CaptureHooks) {
@@ -1680,7 +1870,7 @@ export function captureRepository(pool: Pool, config: Binding, hooks?: CaptureHo
             })
           }
         }
-        await hooks?.afterEdit(c, applied)
+        await hooks?.afterEdit(c, applied, input.change)
         await locked.publish()
         return locked.readPublished()
       })

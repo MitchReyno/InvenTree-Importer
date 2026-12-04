@@ -7,6 +7,8 @@ export interface PartAttachmentWire {
   artifactKey: string
   partPk: string
   version: MediaPlanEvidence
+  /** A datasheet fill's "Datasheet"; other Part attachments name their artifact. */
+  comment?: string
 }
 export interface PartAttachmentMetadata {
   pk: string
@@ -28,7 +30,7 @@ export function partAttachmentFilename(wire: PartAttachmentWire) {
 }
 
 export function partAttachmentComment(wire: PartAttachmentWire) {
-  return `Bench Intake artifact ${wire.artifactKey}`
+  return wire.comment ?? `Bench Intake artifact ${wire.artifactKey}`
 }
 
 /** A deterministic recipe binds multipart framing and retained file bytes to one request intent. */

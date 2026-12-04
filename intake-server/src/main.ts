@@ -23,6 +23,7 @@ import { registerMediaRoutes } from './media/routes.ts'
 import { captureRead } from './capture/read.ts'
 import { catalogueReader } from './capture/catalogue.ts'
 import { registerManual } from './review/routes.ts'
+import { stageEffectsDeployed } from './review/authority.ts'
 import { registerAttention } from './attention/routes.ts'
 import { attentionReader } from './attention/reader.ts'
 import { registerRecords } from './records/routes.ts'
@@ -225,17 +226,13 @@ async function main() {
           `${process.env.INTAKE_BLOB_ROOT!.replace(/\/+$/, '')}-region-crops`,
         )
       }
-      const readRecords = recordsReader(
-        db.pool,
-        config,
-        processing,
-        lockCaptureForEdit,
-        runtime.mediaEnabled,
-      )
+      const readRecords = recordsReader(db.pool, config, processing, runtime.mediaEnabled, {
+        stageEffects: stageEffectsDeployed(manualConfig),
+      })
       registerAttention(
         server,
         config,
-        attentionReader(db.pool, manualConfig, processing, lockCaptureForEdit, readRecords),
+        attentionReader(db.pool, manualConfig, readRecords.withProcessing),
       )
       registerRecords(
         server,
@@ -249,7 +246,9 @@ async function main() {
           fence: () => requireCurrentTargetContext(db.pool, config),
         },
       )
-      registerManual(server, db.pool, manualConfig, read, targetReads?.attachments, processing)
+      registerManual(server, db.pool, manualConfig, read, targetReads?.attachments, processing, {
+        reader,
+      })
     }
     if (existsSync(FRONTEND_ASSETS)) {
       await registerFrontendAssets(server, FRONTEND_ASSETS, secretsDir)

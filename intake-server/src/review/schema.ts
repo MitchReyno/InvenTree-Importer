@@ -1,4 +1,13 @@
-import { bigint, customType, pgTable, text, primaryKey, timestamp, uuid } from 'drizzle-orm/pg-core'
+import {
+  bigint,
+  customType,
+  integer,
+  pgTable,
+  text,
+  primaryKey,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core'
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' })
 
@@ -27,6 +36,7 @@ export const manualPreparations = pgTable('manual_preparation', {
   dependencyBytes: bytea('dependency_bytes').notNull(),
   dependencyDigest: bytea('dependency_digest').notNull(),
   previewBytes: bytea('preview_bytes').notNull(),
+  matchValidationDigest: bytea('match_validation_digest'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
@@ -141,3 +151,44 @@ export const manualDispatches = pgTable('manual_dispatch', {
   safeCode: text('safe_code'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+/** Migration 0052: Match's validation reads and results, per preparation command and lot. */
+export const manualListReadIntents = pgTable('manual_list_read_intent', {
+  id: uuid('id').primaryKey(),
+  batchId: uuid('batch_id').notNull(),
+  prepareCommandId: uuid('prepare_command_id').notNull(),
+  lotId: uuid('lot_id').notNull(),
+  sequence: integer('sequence').notNull(),
+  intentBytes: bytea('intent_bytes').notNull(),
+  intentDigest: bytea('intent_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const manualListReadResults = pgTable('manual_list_read_result', {
+  intentId: uuid('intent_id').primaryKey(),
+  outcome: text('outcome').$type<'found' | 'empty' | 'unavailable'>().notNull(),
+  receiptBytes: bytea('receipt_bytes').notNull(),
+  receiptDigest: bytea('receipt_digest').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const manualMatchValidations = pgTable(
+  'manual_match_validation',
+  {
+    prepareCommandId: uuid('prepare_command_id').notNull(),
+    batchId: uuid('batch_id').notNull(),
+    lotId: uuid('lot_id').notNull(),
+    kind: text('kind').$type<'search' | 'no_searchable_key' | 'operator_choice'>().notNull(),
+    result: text('result').$type<'passed' | 'blocked' | 'unavailable'>().notNull(),
+    searchGeneration: bigint('search_generation', { mode: 'bigint' }).notNull(),
+    identityRevision: bigint('identity_revision', { mode: 'bigint' }).notNull(),
+    outcomeRevision: bigint('outcome_revision', { mode: 'bigint' }).notNull(),
+    keysDigest: bytea('keys_digest').notNull(),
+    localBytes: bytea('local_bytes').notNull(),
+    localDigest: bytea('local_digest').notNull(),
+    findingsBytes: bytea('findings_bytes').notNull(),
+    findingsDigest: bytea('findings_digest').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.prepareCommandId, table.lotId] })],
+)

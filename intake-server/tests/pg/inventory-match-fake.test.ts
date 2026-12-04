@@ -107,6 +107,7 @@ test('a Part and its variant sharing a batch code: only the Part stock is read',
         pk: '9001',
         part: '12',
         batch: 'B7',
+        location: null,
         quantity: '500',
         part_detail: {
           pk: '12',
@@ -146,7 +147,7 @@ test('Part-scoped reads return only the Part rows, not another model with the sa
   assert.deepEqual(parameters, {
     kind: 'found',
     count: 1,
-    rows: [{ pk: '3001', template: '201', data: '10k', model_id: '12' }],
+    rows: [{ pk: '3001', template: '201', data: '10k', model_type: 'part.part', model_id: '12' }],
   })
   const attachments = await reader.list({
     kind: 'list_part_attachments',
@@ -163,6 +164,7 @@ test('Part-scoped reads return only the Part rows, not another model with the sa
         attachment: null,
         link: 'https://example.test/r.pdf',
         comment: '',
+        model_type: 'part',
         model_id: '12',
       },
     ],

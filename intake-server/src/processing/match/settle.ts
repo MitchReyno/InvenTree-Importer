@@ -91,6 +91,10 @@ export async function standingOf(
       ? inForce
       : undefined
   const recorded = await latestOutcome(client, row.lotId)
+
+  const chosen = async (generation: bigint) =>
+    (await requestReason(client, row.lotId, generation)) === 'operator_choice'
+
   const question = await openQuestion(client, row)
   const content = question ? decodeQuestionContent(question) : undefined
   return {
@@ -101,10 +105,13 @@ export async function standingOf(
             outcome: outcome.outcome,
             covered: outcome.covered,
             targetPartPk: outcome.targetPartPk,
+            chosen: await chosen(outcome.generation),
           },
         }
       : {}),
-    ...(recorded ? { recorded: { outcome: recorded } } : {}),
+    ...(recorded
+      ? { recorded: { outcome: recorded.outcome, chosen: await chosen(recorded.generation) } }
+      : {}),
     ...(snapshot ? { captureTarget: captureTargetOf(snapshot, row.lotId) } : {}),
     ...(question && content
       ? {
@@ -168,7 +175,7 @@ export async function questionPinned(
 }
 
 /** Why a request of the lot was made. */
-async function requestReason(client: PoolClient, lotId: string, generation: bigint) {
+export async function requestReason(client: PoolClient, lotId: string, generation: bigint) {
   const rows = await client.query<{ request_bytes: Buffer }>(
     'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
     [lotId, generation.toString()],
@@ -429,6 +436,32 @@ export async function lotsMedia(
   }
 }
 
+/**
+ * Settles a request at once with no reads, as a local result that found nothing, for a decision
+ * or question that needs no search: any search still in flight is discarded when it arrives.
+ * Caller holds the capture and Match locks, in the request's transaction.
+ */
+export async function settleWithoutReads(
+  client: PoolClient,
+  config: ProcessingConfig,
+  request: MatchRequest,
+  notes: MatchResult['notes'] = [],
+) {
+  const result: MatchResult = {
+    schema_version: 'bench-intake-match-result/1',
+    lot_id: request.lot_id,
+    generation: request.generation,
+    target_context_id: config.targetContextId,
+    searched: 'local_only',
+    keys: [...request.keys],
+    candidates: [],
+    verdict: 'none',
+    notes,
+  }
+  await recordSettlement(client, request, 'settled', result)
+  return result
+}
+
 async function recordSettlement(
   client: PoolClient,
   request: MatchRequest,
@@ -538,13 +571,42 @@ export async function settleInTransaction(
     }
     case 'keep': {
       const kept = (await currentOutcome(client, row))!
+      let outcome = kept.outcome
+      const image = result.chosenPartImage
+      if (
+        standing.outcome?.chosen &&
+        image &&
+        image.pk === kept.targetPartPk &&
+        (outcome.images.mode !== 'stock' || outcome.images.part_image === image.present)
+      ) {
+        outcome = await recordOutcome(client, row, {
+          basis: kept.outcome.basis,
+          modes: {
+            research: kept.outcome.research,
+            images: { stage: 'images', mode: 'stock', part_image: !image.present },
+          },
+          covered: kept.covered,
+          generation: kept.generation,
+          targetPartPk: image.pk,
+        })
+        outcomeRevision = BigInt(outcome.revision)
+      }
       await updateRow(client, row.lotId, {
         settledGeneration: generation,
-        state: outcomeState(kept.outcome),
-        waits: outcomeWaits(kept.outcome),
+        outcomeRevision,
+        state: outcomeState(outcome),
+        waits: outcomeWaits(outcome),
       })
       await recordSettlement(client, request, 'settled', result)
-      await queueWithinSavepoint(client, config, snapshot, row.lotId, kept.outcome, row, media)
+      await queueWithinSavepoint(
+        client,
+        config,
+        snapshot,
+        row.lotId,
+        outcome,
+        { ...row, settledGeneration: generation, outcomeRevision },
+        media,
+      )
       break
     }
     case 'identify': {

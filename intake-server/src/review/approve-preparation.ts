@@ -25,6 +25,9 @@ import {
 import { materializeWithMedia } from './media-material.ts'
 import { retainedPreparation } from './runs.ts'
 import { commandScope, warningIssues } from './selection.ts'
+import { requireMatchValidations, requireTargetsAgree, type MatchGateDeps } from './match-gate.ts'
+import { datasheetSubjects, stageScope } from './stage-plan.ts'
+import { STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 
 /**
  * Removed evidence can't be approved. Checked before the plan is materialized again, which would
@@ -58,6 +61,7 @@ export async function approvePreparation(
   config: ManualConfig,
   key: string,
   input: ApprovalInput,
+  match: MatchGateDeps = {},
 ) {
   const payload = { ...input, selected_lot_ids: [...input.selected_lot_ids].sort() }
   return transaction(pool, (client) =>
@@ -114,6 +118,17 @@ export async function approvePreparation(
             preparation_id: preview.id,
           }
         }
+        // A `/7` batch's lots need this preparation's successful pass 3, still current.
+        const stageFacts = await requireMatchValidations(
+          client,
+          match,
+          preview.batch_id,
+          preparation.row.prepare_command_id,
+          preview.selected_lot_ids,
+        )
+        if (stageFacts.size && preparation.row.match_validation_digest === null) {
+          fail('match_validation_required', 409)
+        }
         await requirePresentPreparationEvidence(client, preview.batch_id, preparation.plan)
         const material = await materializeWithMedia(
           client,
@@ -126,7 +141,13 @@ export async function approvePreparation(
         const problems = [
           ...material.issues,
           ...warningIssues(material),
-          ...(await historyIssues(client, capture.source, material, capture.guard.activeRunId)),
+          ...(await historyIssues(
+            client,
+            config,
+            capture.source,
+            material,
+            capture.guard.activeRunId,
+          )),
         ]
         if (problems.length) {
           fail(problems[0].code, 409)
@@ -140,6 +161,38 @@ export async function approvePreparation(
           fail('stale_preparation', 409)
         }
         requireReviews(material, reviews)
+        const parts = await knownPartBindings(client, capture.source, material)
+        requireTargetsAgree(stageFacts, material, parts)
+        const stage = await stageScope(
+          client,
+          config,
+          capture.snapshot,
+          material,
+          parts,
+          stageFacts,
+          binding.capability === STAGE_EFFECTS_CAPABILITY,
+          match.confirmedFills,
+        )
+        const datasheets = datasheetSubjects(
+          capture.snapshot,
+          material,
+          new Map([...stageFacts].map(([lotId, facts]) => [lotId, facts.decision])),
+        )
+        if (stage.issues.length) {
+          fail(stage.issues[0].code, 409)
+        }
+        const selected = isEffectsBinding(binding)
+          ? await selectedPartTransfers(
+              client,
+              capture.source,
+              material,
+              parts,
+              binding.capability === STAGE_EFFECTS_CAPABILITY,
+            )
+          : { transfers: [], issue: null }
+        if (selected.issue) {
+          fail(selected.issue.code, 409)
+        }
         const currentPlan = encodeExecutablePlan(
           isEffectsBinding(binding)
             ? supportedPlan(
@@ -147,14 +200,12 @@ export async function approvePreparation(
                 capture.sourceId,
                 capture.originalSourceKey,
                 material,
-                await knownPartBindings(client, capture.source, material),
-                await selectedPartTransfers(
-                  client,
-                  capture.source,
-                  material,
-                  await knownPartBindings(client, capture.source, material),
+                parts,
+                selected.transfers.filter(
+                  (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
                 ),
                 await knownRecordBindings(client, capture.source, material),
+                stage,
               )
             : preparedPlan(binding, capture.sourceId, capture.originalSourceKey, material),
         )
