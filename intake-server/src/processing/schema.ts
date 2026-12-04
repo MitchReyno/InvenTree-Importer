@@ -64,7 +64,7 @@ export const processingAttempts = pgTable('processing_attempt', {
   lastSequence: bigint('last_sequence', { mode: 'bigint' }).notNull().default(0n),
 })
 
-/** Which lot jobs an attempt holds (migration 0052): one for every attempt, N for a lot group. */
+/** Which lot jobs an attempt holds (migration 0062): one for every attempt, N for a lot group. */
 export const processingAttemptLots = pgTable('processing_attempt_lot', {
   attemptId: uuid('attempt_id').notNull(),
   jobId: uuid('job_id').notNull(),
@@ -74,7 +74,7 @@ export const processingAttemptLots = pgTable('processing_attempt_lot', {
   endedAt: timestamp('ended_at', { withTimezone: true }),
 })
 
-/** One row per lot job's work (migration 0052's view): every per-lot reader takes its input here. */
+/** One row per lot job's work (migration 0062's view): every per-lot reader takes its input here. */
 export const processingLotWork = pgView('processing_lot_work', {
   jobId: uuid('job_id').notNull(),
   batchId: uuid('batch_id').notNull(),

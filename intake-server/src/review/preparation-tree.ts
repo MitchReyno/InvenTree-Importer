@@ -4,10 +4,17 @@ import {
   locationCreateKey,
   logicalEffectKey,
 } from '#/execution/effects/effects-plan.ts'
+import { gapsFillKey, partImageKey } from '#/execution/effects/stage-effects-scope.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 
 type Node = PreparationNodeDto
 type Label = (observationId: string) => string | undefined
+
+/** Names the plan keeps only as keys: retained evidence by its id, parameter templates by pk. */
+export interface TreeNames {
+  evidence?: (evidenceId: string) => string | undefined
+  template?: (pk: string) => string | undefined
+}
 
 /** A lot of the batch the preparation leaves out, with why. */
 export type UntickedLot = {
@@ -29,6 +36,7 @@ const KNOWN = new Set([
   'bench-media-plan/1',
   'bench-effects-plan/1',
   'bench-effects-plan/2',
+  'bench-effects-plan/3',
 ])
 
 /**
@@ -40,6 +48,7 @@ export function preparationTree(
   preview: ManualPreviewDto,
   label: Label,
   unticked: readonly UntickedLot[] = [],
+  names: TreeNames = {},
 ): Node[] | null {
   if (!KNOWN.has(plan.version)) {
     return null
@@ -280,6 +289,7 @@ export function preparationTree(
       ]
     }
   }
+  addStageEffects(plan, nodes, add, partKey, names)
   for (const lot of unticked) {
     const part = lot.part_subject_id ? `part:${lot.part_subject_id}` : null
     add({
@@ -294,4 +304,150 @@ export function preparationTree(
     })
   }
   return nodes
+}
+
+type AddNode = (
+  node: Omit<Node, 'parent_key' | 'location_key' | 'lot_id' | 'part_subject_id' | 'detail'> &
+    Partial<Node>,
+) => void
+type Operation = ExecutablePlan['operations'][number]
+
+/** The node key each kind of plan effect is shown under; a kind with none cannot be shown. */
+function effectNodeKey(effect: {
+  kind: string
+  operationKey: string
+  partSubjectId: string
+  input: Record<string, string>
+}) {
+  switch (effect.kind) {
+    case 'create_part':
+      return `part:${effect.partSubjectId}`
+    case 'parameter':
+      return `parameter:${effect.partSubjectId}:${effect.input.template}`
+    case 'manufacturer':
+      return `manufacturer_part:${effect.partSubjectId}`
+    case 'supplier':
+      return `supplier_part:${effect.partSubjectId}`
+    case 'part_attachment':
+      return `attachment:${effect.input.artifact_key}`
+    case 'create_location':
+      return `location:new:${effect.partSubjectId}`
+    case 'create_company':
+      return `company:new:${effect.partSubjectId}`
+    case 'part_image':
+      return `part_image:${effect.operationKey}`
+    case 'datasheet_fill':
+      return `datasheet:${effect.operationKey}`
+    case 'parameter_fill':
+      return `parameter_fill:${effect.operationKey}`
+    default:
+      return null
+  }
+}
+
+/**
+ * Whether the nodes show every write the stored plan makes: each effect, stock line and stock
+ * attachment. Approval waits for this, so a plan the UI cannot fully show is never approved.
+ */
+export function accountsForPlan(plan: ExecutablePlan, nodes: readonly Node[] | null) {
+  if (nodes === null) {
+    return false
+  }
+  const shown = new Set(nodes.map((node) => node.key))
+  const effects = isEffectsPlan(plan) ? plan.effects : []
+  const effectsShown = effects.every((effect) => {
+    const key = effectNodeKey(effect)
+    return key !== null && shown.has(key)
+  })
+  const stockShown = plan.operations.every((operation) =>
+    shown.has(`stock:${operation.operationKey}`),
+  )
+  const attachments = 'attachments' in plan ? plan.attachments : []
+  const attachmentsShown = attachments.every((attachment) =>
+    shown.has(`attachment:${attachment.artifactKey}`),
+  )
+  return effectsShown && stockShown && attachmentsShown
+}
+
+/** Marks an existing Part as updated, naming the field a `/3` effect gives it. */
+function partGains(nodes: Node[], partKey: string, field: string, after: string) {
+  const part = nodes.find((node) => node.key === partKey)
+  if (!part || part.state === 'new') {
+    return
+  }
+  part.state = 'update'
+  part.changes = [...(part.changes ?? []), { field: clip(field), before: null, after: clip(after) }]
+}
+
+/**
+ * `/3`'s Part images and gaps fills, each under the Part it writes to with its artifact or value.
+ * An existing Part gaining a field is an update; filling an existing empty row updates that row.
+ */
+function addStageEffects(
+  plan: ExecutablePlan,
+  nodes: Node[],
+  add: AddNode,
+  partKey: (operation: Operation) => string,
+  names: TreeNames,
+) {
+  if (!isEffectsPlan(plan)) {
+    return
+  }
+
+  const targetOf = (part: string | null, partOperationKey: string | null) => {
+    const operation = plan.operations.find((value) =>
+      part === null ? value.partOperationKey === partOperationKey : value.part === part,
+    )
+    return operation ? partKey(operation) : `part:pk:${part}`
+  }
+
+  const evidenceName = (evidenceId: string, fallback: string) =>
+    names.evidence?.(evidenceId) || fallback
+
+  for (const image of plan.partImages ?? []) {
+    const parent = targetOf(image.part, image.partOperationKey)
+    const artifact = evidenceName(image.version.evidenceId, 'Confirmed image')
+    add({
+      key: `part_image:${partImageKey(image)}`,
+      kind: 'attachment',
+      label: `Part image · ${artifact}`,
+      state: 'new',
+      parent_key: parent,
+      part_subject_id: image.partSubjectId,
+    })
+    partGains(nodes, parent, 'Image', artifact)
+  }
+  for (const fill of plan.gapsFills ?? []) {
+    const parent = targetOf(fill.part, null)
+    const key = gapsFillKey(fill)
+    if (fill.kind === 'datasheet') {
+      const artifact = evidenceName(fill.version.evidenceId, 'Datasheet PDF')
+      add({
+        key: `datasheet:${key}`,
+        kind: 'attachment',
+        label: `Datasheet · ${artifact}`,
+        state: 'new',
+        parent_key: parent,
+        part_subject_id: fill.partSubjectId,
+      })
+      partGains(nodes, parent, 'Datasheet', artifact)
+      continue
+    }
+    const template = names.template?.(fill.template) || `Parameter ${fill.template}`
+    const update = fill.expected.row !== null
+    add({
+      key: `parameter_fill:${key}`,
+      kind: 'parameter',
+      label: `${template}: ${fill.value}`,
+      state: update ? 'update' : 'new',
+      parent_key: parent,
+      part_subject_id: fill.partSubjectId,
+      ...(update
+        ? { changes: [{ field: clip(template), before: null, after: clip(fill.value) }] }
+        : {}),
+    })
+    if (!update) {
+      partGains(nodes, parent, template, fill.value)
+    }
+  }
 }

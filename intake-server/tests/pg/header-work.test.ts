@@ -124,6 +124,8 @@ test('rotated target context fences cached connection observations', async () =>
         return new Response('{}', { headers: { 'content-type': 'application/json' } })
       },
     )
+    assert.equal((await read()).target.state, 'unknown')
+    assert.equal((await read.check()).target.state, 'reachable')
     assert.equal((await read()).target.state, 'reachable')
     await fixture.db.pool.query('UPDATE target SET current_context_id=NULL WHERE id=$1', [
       fixture.config.targetId,
@@ -150,7 +152,7 @@ test('rotated target context fences cached connection observations', async () =>
         })
       },
     )
-    const late = waiting()
+    const late = waiting.check()
     await began
     await fixture.db.pool.query('UPDATE target SET current_context_id=NULL WHERE id=$1', [
       fixture.config.targetId,

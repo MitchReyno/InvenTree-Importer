@@ -3,6 +3,20 @@ import { color, space } from '#/theme/generated/tokens'
 import type { SupportedEffectResultDto } from '@invimport/contracts'
 import { Link, Paragraph, Small, Button } from '#/components/ui'
 
+type Conflict = NonNullable<SupportedEffectResultDto['conflict']>
+
+/** Why a Part image or gaps fill was not written: its re-read found the field no longer empty. */
+const CONFLICTS: Record<Conflict, string> = {
+  image_present: 'the Part had an image in InvenTree before this run could set one',
+  datasheet_present: 'the Part had a datasheet in InvenTree before this run could add one',
+  parameter_present:
+    'the Part had a value for this parameter in InvenTree before this run could add one',
+  parameter_filled:
+    'the parameter’s empty value was filled in InvenTree before this run could fill it',
+  parameter_missing:
+    'the empty parameter it was to fill is gone from InvenTree, or now has another template',
+}
+
 interface Props {
   effect: SupportedEffectResultDto
   busy: boolean
@@ -32,6 +46,11 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
     status = record
       ? `Created new ${record} #${effect.remote_pks[0]}`
       : 'Historical effect confirmed'
+  } else if (effect.conflict) {
+    status = `Not written: ${CONFLICTS[effect.conflict]}. Nothing was changed, and it isn’t sent again.`
+  } else if (effect.manual_inspection) {
+    const part = effect.inputs.part ? `Part ${effect.inputs.part}` : 'the Part'
+    status = `It isn’t known whether this was written, and nothing here can check it. Look at ${part} in InvenTree. It is never sent again.`
   } else if (effect.rejected) {
     status =
       'InvenTree refused this value, so nothing was created. The round stays open, so a corrected value cannot be sent yet.'
@@ -50,7 +69,8 @@ export function EffectOutcome({ effect, busy, recover, unstarted = false, fix }:
       {effect.verification && (
         <Small>Latest inspection: {effect.verification.replaceAll('_', ' ')}</Small>
       )}
-      {!planned && effect.recovery_action && (
+      {/* A conflict or an effect only InvenTree can settle is never offered again. */}
+      {!planned && effect.recovery_action && !effect.conflict && !effect.manual_inspection && (
         <Button disabled={busy} onClick={recover}>
           {effect.recovery_action === 'verify_effect'
             ? 'Inspect known original effect'

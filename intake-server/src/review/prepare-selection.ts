@@ -5,6 +5,7 @@ import {
   MAX_PLAN_EFFECTS,
   MAX_PLAN_OPERATIONS,
   MAX_PLAN_PARTS,
+  STAGE_EFFECTS_CAPABILITY,
   type PartBinding,
 } from '#/execution/effects/effects-plan.ts'
 import { and, eq, inArray, sql } from 'drizzle-orm'
@@ -30,6 +31,10 @@ import type { PartTransfer } from '#/execution/attachments/part-attachment-plan.
 import { knownPartBindings, knownRecordBindings, supportedPlan } from './effects-plan.ts'
 import { partSpecReferences } from '#/capture/part-spec.ts'
 import type { InventoryModelDto, InventoryMappingDto } from '@invimport/contracts'
+import { redactRuns } from './run-access.ts'
+import { blockedPreparation } from './preparation-issues.ts'
+import { retainedPreparation } from './runs.ts'
+import { matchValidationDigest } from './match-receipts.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import {
@@ -60,8 +65,18 @@ import {
   type DeploymentBinding,
   type ReviewBinding,
 } from './authority.ts'
-import { materializeWithMedia } from './media-material.ts'
+import { evidenceWithinBounds, materializeWithMedia } from './media-material.ts'
 import { commandScope, normalizedScope, warningIssues, checkedSelection } from './selection.ts'
+import {
+  decisionOf,
+  matchStandings,
+  publishValidations,
+  runValidations,
+  type MatchGateDeps,
+} from './match-gate.ts'
+import type { ValidationStanding } from '#/processing/match/validation.ts'
+import { EMPTY_STAGE_SCOPE, datasheetSubjects, stageScope } from './stage-plan.ts'
+import { MAX_GAPS_FILLS } from '#/execution/effects/stage-effects-scope.ts'
 
 /** Report an oversized selection as a typed issue before the plan decoder refuses it. */
 export function planCapacityIssue(plan: ExecutablePlan) {
@@ -70,6 +85,21 @@ export function planCapacityIssue(plan: ExecutablePlan) {
     (plan.parts.length > MAX_PLAN_PARTS ||
       plan.effects.length > MAX_PLAN_EFFECTS ||
       plan.operations.length > MAX_PLAN_OPERATIONS)
+  const fills = isEffectsPlan(plan) ? (plan.gapsFills?.length ?? 0) : 0
+  if (fills > MAX_GAPS_FILLS) {
+    return issue(
+      'gaps_fill_capacity',
+      `Choose fewer lots, or confirm fewer key parameters: one preparation fills at most ${MAX_GAPS_FILLS} missing fields of existing Parts.`,
+    )
+  }
+  // The logo, the lots' own media and `/3`'s crops are bounded separately before the plan
+  // combines them; the plan that will be approved must fit too.
+  if (plan.version !== 'bench-stock-plan/1' && !evidenceWithinBounds(plan.evidence)) {
+    return issue(
+      'media_scope_limit',
+      'Choose a smaller scope: one preparation supports at most 64 media versions, each crop and its photo and a new supplier’s logo counted, and 256 MiB of exact retained bytes.',
+    )
+  }
   if (effectsExceeded || Buffer.byteLength(canonical(plan)) > MAX_PLAN_BYTES) {
     return issue(
       'effects_capacity',
@@ -88,6 +118,8 @@ interface PreparationContext {
   reviewBytes: Buffer
   parts: PartBinding[]
   partTransfers: PartTransfer[]
+  /** Each selected `/7` lot's settled Match outcome, which pass 3 measures against. */
+  matchStandings: ValidationStanding[]
 }
 
 async function boundedRead(
@@ -272,6 +304,55 @@ async function observePreparation(
   return issues
 }
 
+/** Older commands retained every issue inline. Page their replay once under the original scope. */
+async function replayPreparation(
+  pool: Pool,
+  config: ManualConfig,
+  batchId: string,
+  key: string,
+  response: unknown,
+  commandId?: string,
+): Promise<ManualPreparationResultDto> {
+  if (
+    response &&
+    typeof response === 'object' &&
+    'status' in response &&
+    response.status === 'blocked' &&
+    'issues' in response &&
+    Array.isArray(response.issues) &&
+    response.issues.length > 100
+  ) {
+    const issues = response.issues as ManualIssueDto[]
+    // Each persisted page validates its members before the transaction commits.
+    response = await transaction(pool, (client) =>
+      idempotent(
+        client,
+        commandScope(config, 'manual_prepare_issue_pages', batchId, key),
+        { digest: sha256(Buffer.from(canonical(issues))).toString('hex') },
+        async () => blockedPreparation(client, batchId, await redactRuns(client, config, issues)),
+      ),
+    )
+  }
+  validate('ManualPreparationResult', response)
+  const result = response as ManualPreparationResultDto
+  if (result.status === 'prepared') {
+    return transaction(pool, async (client) => {
+      const verified = await retainedPreparation(client, config, result.preparation.id)
+      if (verified.row.prepare_command_id !== commandId || verified.row.batch_id !== batchId) {
+        fail('retained_preparation_corrupt', 409)
+      }
+      return { status: 'prepared', preparation: verified.preview }
+    })
+  }
+  if (result.status === 'blocked' && result.issues.some((issue) => issue.run_id)) {
+    return {
+      ...result,
+      issues: await transaction(pool, (client) => redactRuns(client, config, result.issues)),
+    }
+  }
+  return result
+}
+
 export async function prepareSelection(
   pool: Pool,
   config: ManualConfig,
@@ -280,6 +361,7 @@ export async function prepareSelection(
   key: string,
   input: ManualScopeDto,
   attachmentRead?: ManualAttachmentRead,
+  match: MatchGateDeps = {},
 ): Promise<ManualPreparationResultDto> {
   let context: PreparationContext | undefined
   const started = (await transaction(pool, (client) =>
@@ -290,7 +372,7 @@ export async function prepareSelection(
       async () => {
         const selected = await checkedSelection(client, config, batchId, input)
         if (selected.issues.length) {
-          return { issues: selected.issues }
+          return blockedPreparation(client, batchId, selected.issues)
         }
         const reviews = await currentReviews(client, batchId, selected.material)
         if (reviews.length !== selected.material.subjects.length) {
@@ -303,15 +385,39 @@ export async function prepareSelection(
             ],
           }
         }
-        const commandId = randomUUID()
-        const reviewBytes = Buffer.from(canonical(reviews))
+        // A `/7` lot with an open question, a pending search or identity work, no settled
+        // outcome, or a target its outcome didn't decide is blocked without a validation search.
         const binding = selected.binding!
         const parts = effectsCapable(binding.capability)
           ? await knownPartBindings(client, selected.capture.source, selected.material)
           : []
-        const partTransfers = effectsCapable(binding.capability)
-          ? await selectedPartTransfers(client, selected.capture.source, selected.material, parts)
-          : []
+        const gate = await matchStandings(client, match, batchId, selected.material, parts)
+        if (gate.issues.length) {
+          return blockedPreparation(client, batchId, gate.issues)
+        }
+        const commandId = randomUUID()
+        const reviewBytes = Buffer.from(canonical(reviews))
+        // A fill lot's selected datasheet PDF becomes its datasheet fill, not a Part attachment.
+        const datasheets = datasheetSubjects(
+          selected.capture.snapshot,
+          selected.material,
+          new Map(gate.standings.map((standing) => [standing.lotId, decisionOf(standing)])),
+        )
+        const selectedTransfers = effectsCapable(binding.capability)
+          ? await selectedPartTransfers(
+              client,
+              selected.capture.source,
+              selected.material,
+              parts,
+              binding.capability === STAGE_EFFECTS_CAPABILITY,
+            )
+          : { transfers: [], issue: null }
+        if (selectedTransfers.issue) {
+          return blockedPreparation(client, batchId, [selectedTransfers.issue])
+        }
+        const partTransfers = selectedTransfers.transfers.filter(
+          (transfer) => !datasheets.has(transfer.partSubjectId) || transfer.prior,
+        )
         await executeDatabaseQuery(
           queryDatabase(client)
             .insert(manualPrepareCommands)
@@ -337,6 +443,7 @@ export async function prepareSelection(
           reviewBytes,
           parts,
           partTransfers,
+          matchStandings: gate.standings,
         }
         await appendEvent(client, selected.capture.streamId, 'manual_preparation_started', {
           batch_id: batchId,
@@ -345,9 +452,13 @@ export async function prepareSelection(
         return { command_id: commandId }
       },
     ),
-  )) as { command_id?: string; issues?: ManualIssueDto[] }
+  )) as { command_id?: string; issues?: ManualIssueDto[]; issue_groups?: string }
   if (started.issues) {
-    return { status: 'blocked', issues: started.issues }
+    return replayPreparation(pool, config, batchId, key, {
+      status: 'blocked',
+      issues: started.issues,
+      ...(started.issue_groups ? { issue_groups: started.issue_groups } : {}),
+    })
   }
   const previous = await executeDatabaseQuery(
     queryDatabase(pool)
@@ -361,8 +472,7 @@ export async function prepareSelection(
   if (previous[0]) {
     verifyBytes(previous[0].response_bytes, previous[0].response_digest)
     const retained: unknown = strictJson(previous[0].response_bytes.toString('utf8'))
-    validate('ManualPreparationResult', retained)
-    return retained as ManualPreparationResultDto
+    return replayPreparation(pool, config, batchId, key, retained, started.command_id)
   }
   if (!context) {
     fail('preparation_in_progress', 409)
@@ -385,6 +495,14 @@ export async function prepareSelection(
       deadline,
     )),
   )
+  // Pass 3: Match's search rerun as preparation target reads, within the same read budget.
+  const validations = await runValidations(
+    pool,
+    match,
+    { batchId, commandId: retained.commandId },
+    retained.matchStandings,
+    deadline,
+  )
   return transaction(pool, async (client) => {
     const capture = await lockedCapture(client, config, batchId)
     const material = await materializeWithMedia(
@@ -397,8 +515,52 @@ export async function prepareSelection(
     const reviews = await currentReviews(client, batchId, material)
     const issues = [...readIssues, ...material.issues, ...warningIssues(material)]
     issues.push(
-      ...(await historyIssues(client, capture.source, material, capture.guard.activeRunId)),
+      ...(await historyIssues(client, config, capture.source, material, capture.guard.activeRunId)),
     )
+    issues.push(
+      ...(await publishValidations(
+        client,
+        config,
+        { batchId, commandId: retained.commandId },
+        validations,
+      )),
+    )
+    // `/7` lots' confirmed images and gaps fills, from their outcomes and pass 3's reads.
+    const stage = binding
+      ? await stageScope(
+          client,
+          config,
+          capture.snapshot,
+          material,
+          retained.parts,
+          new Map(
+            validations.flatMap((validation) =>
+              validation.stage ? [[validation.standing.lotId, validation.stage] as const] : [],
+            ),
+          ),
+          binding.capability === STAGE_EFFECTS_CAPABILITY,
+          match.confirmedFills,
+        )
+      : EMPTY_STAGE_SCOPE
+    issues.push(...stage.issues)
+    for (const fill of stage.gapsFills) {
+      if (
+        fill.kind === 'datasheet' &&
+        retained.partTransfers.some(
+          (transfer) =>
+            transfer.prior &&
+            transfer.part === fill.part &&
+            transfer.version.blobDigest === fill.version.blobDigest,
+        )
+      ) {
+        issues.push(
+          issue(
+            'datasheet_transfer_conflict',
+            'This PDF already has a recorded upload to the Part. Check the existing attachment before confirming a datasheet.',
+          ),
+        )
+      }
+    }
     const changed =
       !material.bytes.equals(retained.material.bytes) ||
       canonical(reviews) !== retained.reviewBytes.toString('utf8') ||
@@ -423,6 +585,7 @@ export async function prepareSelection(
             retained.parts,
             retained.partTransfers,
             await knownRecordBindings(client, capture.source, material),
+            stage,
           )
         : preparedPlan(binding!, capture.sourceId, capture.originalSourceKey, material)
       const capacity = planCapacityIssue(plan)
@@ -432,7 +595,7 @@ export async function prepareSelection(
     }
     let response: ManualPreparationResultDto
     if (issues.length || !plan) {
-      response = { status: 'blocked', issues }
+      response = await blockedPreparation(client, batchId, issues)
     } else {
       const encoded = encodeExecutablePlan(plan)
       const preparationId = randomUUID()
@@ -511,6 +674,7 @@ export async function prepareSelection(
             dependencyBytes: material.bytes,
             dependencyDigest: material.digest,
             previewBytes: Buffer.from(canonical(preview)),
+            matchValidationDigest: await matchValidationDigest(client, batchId, retained.commandId),
           }),
       )
       if (plan.version !== 'bench-stock-plan/1') {
@@ -541,6 +705,7 @@ export async function prepareSelection(
       }
       response = { status: 'prepared', preparation: preview }
     }
+    validate('ManualPreparationResult', response)
     const bytes = Buffer.from(canonical(response))
     await executeDatabaseQuery(
       queryDatabase(client)

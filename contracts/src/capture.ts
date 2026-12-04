@@ -8,7 +8,12 @@ import {
   EvidenceRegion,
 } from './evidence-observations.ts'
 import { InventoryModel, InventoryPartSpec, InventoryMapping, mappedReference } from './effects.ts'
-import { RecordChange } from './records.ts'
+import {
+  ConfirmFillChange,
+  ConfirmLocationChange,
+  RecordChange,
+  StartPartChange,
+} from './records.ts'
 import {
   CaptureAssignedLocation,
   CaptureAssignedLocationChange,
@@ -127,6 +132,9 @@ export const CaptureEdit = object({
     object({ kind: Type.Literal('note'), subject_id: Type.Union([Id, Type.Null()]), text: note }),
     CaptureBatchSettingsChange,
     RecordChange,
+    StartPartChange,
+    ConfirmFillChange,
+    ConfirmLocationChange,
     /** Creates a region (no `observation_id`) or adjusts one; either marks it operator-edited. */
     object({
       kind: Type.Literal('observation'),
@@ -167,6 +175,11 @@ export const CaptureEdit = object({
 export const CaptureObserve = object({
   model: InventoryModel,
   pk: PositivePk,
+  /**
+   * The target context a proposal named the record in, such as a location Review proposed: the
+   * observation is refused once the current context is another.
+   */
+  target_context_id: Type.Optional(Id),
 })
 export const CaptureObservation = object({
   id: Id,

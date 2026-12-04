@@ -1,4 +1,4 @@
-import { effectsCapable } from '#/execution/effects/effects-plan.ts'
+import { effectsCapable, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { and, desc, eq } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { manualReviews } from './schema.ts'
@@ -18,6 +18,7 @@ import { mediaDeployment, type MediaDeployment } from '#/execution/media-source.
 import type { StockPlan } from '#/execution/plan.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { issue, type ManualMaterial } from './model.ts'
+import { redactRuns } from './run-access.ts'
 
 export interface ManualConfig extends DevConfig {
   deploymentId?: string
@@ -52,6 +53,12 @@ export async function deploymentBinding(
   return (await mediaDeployment(client, input)) ?? (await effectsDeployment(client, input))
 }
 
+/** Whether this deployment can apply `/3`'s Part images and gaps fills, as preparation decides. */
+export function stageEffectsDeployed(config: ManualConfig) {
+  return async (client: PoolClient) =>
+    (await deploymentBinding(client, config))?.capability === STAGE_EFFECTS_CAPABILITY
+}
+
 export async function lockedCapture(client: PoolClient, config: ManualConfig, batchId: string) {
   const observed = await captureInTransaction(client, config, batchId)
   const source = {
@@ -64,8 +71,13 @@ export async function lockedCapture(client: PoolClient, config: ManualConfig, ba
   return { ...retained, source, guard }
 }
 
+/**
+ * Blockers from the source's cumulative history: an unsettled earlier run, or an approval of a
+ * selected lot's original contribution. Each names its run only when the operator may read it.
+ */
 export async function historyIssues(
   client: PoolClient,
+  config: ManualConfig,
   source: Parameters<typeof stockSourceHistory>[1],
   material: ManualMaterial,
   activeRunId: string | null,
@@ -102,7 +114,7 @@ export async function historyIssues(
       ),
     )
   }
-  return issues
+  return redactRuns(client, config, issues)
 }
 
 export interface ReviewBinding {

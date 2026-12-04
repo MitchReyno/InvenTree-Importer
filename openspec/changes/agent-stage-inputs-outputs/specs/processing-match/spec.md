@@ -286,6 +286,26 @@ Match's validation searches SHALL be preparation target reads, each with its com
 - **WHEN** both preparations run
 - **THEN** only lot A is searched, lot B's open match question doesn't block A's preparation, and the earlier-profile preparation runs without Match's gate.
 
+### Requirement: Validation compares the resolved target
+
+Preparation and approval SHALL compare a lot's Match outcome with the Part its stock would actually go to: the existing Part Capture chose, else the Part an earlier run created for the lot's draft, else a Part the run creates. A decided existing Part SHALL be that Part; an explicit New Part SHALL need a Part the run creates; a clear verdict SHALL take a new Part or the earlier run's Part for the same draft. Records SHALL apply the same rule.
+
+#### Scenario: New Part against an earlier run's Part
+
+- **GIVEN** lots A and B on one draft, A approved so its run created Part 144, and B then decided New Part with 144 among its candidates
+- **WHEN** B is prepared
+- **THEN** it is blocked until the operator gives B a draft of its own, while B with a clear verdict would add its stock to 144.
+
+### Requirement: Unknown validation facts block
+
+Every fact pass 3 records about a lot's target (its image, its datasheet and the key parameters it lacks, with each one's row) SHALL be present, absent or unknown. A plan that depends on an unknown fact SHALL be blocked; unknown SHALL never be read as absent.
+
+#### Scenario: Key parameters can't be established
+
+- **GIVEN** a lot decided fill what's missing for RES-0144 with a confirmed value for its missing template 201
+- **WHEN** at preparation RES-0144's category can no longer be read
+- **THEN** the lot is blocked, and its confirmed fill is never silently dropped.
+
 ### Requirement: Approval checks the latest search
 
 A preparation SHALL record each selected `/7` lot's validation search generation. Approval SHALL refuse it when a newer search for a lot has been requested, settled or not, when the validation read failed, or when the batch's pipeline version, by the same rule Start uses, is now `/7` and a selected lot has no recorded successful validation. An approval that already committed SHALL replay unchanged.
@@ -333,6 +353,59 @@ Match SHALL record the lot's Capture binding with each search and each binding d
 - **GIVEN** a lot decided as add stock to Part A, with Images queued
 - **WHEN** Capture binds it to another Part or moves it off every Part
 - **THEN** Images waits, Match searches and asks again, and an answer of new Part gives the lot a draft of its own.
+
+### Requirement: Confirming a proposed Part keeps the binding
+
+Confirming a lot's own proposed Part with the identifiers Match searched SHALL preserve its Capture binding for the stage gate, queue scans, drift checks, proposal currentness and answers. Changing identifiers or Parts, or moving a lot onto another lot's draft, SHALL rebind it and request a search. Confirming an identifier absent from the last search or searched with weaker evidence SHALL correct the identity and request a search.
+
+#### Scenario: Confirm all with the searched identifiers
+
+- **GIVEN** an Examine lot cleared by Match on its merged MPN and maker, with Research's proposal published
+- **WHEN** the operator confirms its proposed Part with that MPN and maker
+- **THEN** Match requests no search, its stages aren't queued again, and Research's proposal stays current.
+
+#### Scenario: A maker added to a weak MPN
+
+- **GIVEN** an Examine lot cleared on its NSN, whose MPN Match searched without a maker
+- **WHEN** the operator confirms its proposed Part with that MPN and a manufacturer
+- **THEN** the lot's identity becomes the operator's at a new revision and Match searches the MPN with that maker, so pass 3 validates the new keys.
+
+#### Scenario: A correction's last identifier removed
+
+- **GIVEN** an Examine lot whose identity the operator's draft corrected to another MPN, cleared by Match
+- **WHEN** the operator removes the draft's manufacturer, so the draft confirms nothing
+- **THEN** the correction lapses: the lot's identity moves to a new revision without that MPN and is searched again, and preparation waits for that search.
+
+#### Scenario: Confirmed with another MPN, or another Part
+
+- **GIVEN** that lot on its confirmed draft
+- **WHEN** the operator changes the draft's MPN, or sets it to an existing InvenTree Part, or another lot is moved onto that draft
+- **THEN** the lot whose binding changed is rebound and searched again.
+
+### Requirement: Choosing an existing Part for an operator lot is a Match decision
+
+For an evidence-free operator lot, the Capture edit selecting an existing Part SHALL record an add-stock decision pinned to its identity revision and key digest in the same transaction, without a remote read. After commit, Match SHALL check contribution history and, if clear, read the selected Part by PK before Images starts. Pass 3 SHALL record an operator-choice validation against retained contributions and the chosen Part by PK without an identity search.
+
+#### Scenario: A selected Part changes before Images
+
+- **WHEN** the operator changes the selected Part while the earlier Part read is in flight
+- **THEN** the earlier response cannot start Images. Match reads the newly selected Part. Images requests stock photos and requests a Part photo only if that Part lacks an image.
+
+#### Scenario: Selected Part unavailable at validation
+
+- **WHEN** pass 3 cannot read the chosen Part or finds that it is gone
+- **THEN** preparation blocks.
+
+#### Scenario: Selected Part has no image
+
+- **WHEN** the operator selects an existing Part that has no image
+- **THEN** the add-stock decision is saved immediately, Research is skipped, and after reading the selected Part, Images requests both a Part photo and stock photos.
+
+#### Scenario: Operator lot on an existing Part
+
+- **GIVEN** an operator lot with no evidence
+- **WHEN** the operator sets its Part to RES-0144
+- **THEN** Match records add stock to RES-0144 for the lot's identity, nothing is searched, pass 3 makes no list read for it and approval accepts its preparation.
 
 ### Requirement: Stage work is sealed with the binding
 

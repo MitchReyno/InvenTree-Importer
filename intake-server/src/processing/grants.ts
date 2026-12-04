@@ -18,13 +18,14 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
     processing_proposal_image,processing_match,processing_match_search,processing_match_outcome,
     processing_match_question,processing_match_answer,processing_identity_work,
     processing_identity_work_settlement,processing_attempt_mode,processing_proposal_match,
-    agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
+    processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
     -- A group's inbox appends lock its lineage row, which FOR UPDATE needs an UPDATE privilege
     -- for; the row itself is immutable. A lot's part in a group ends without its attempt ending.
     GRANT UPDATE(created_at) ON agent_session_lineage TO ${role};
     GRANT UPDATE(state,ended_at) ON processing_attempt_lot TO ${role};
     -- Claims, Start and queue scans compare each lot's Capture binding with Match's.
-    GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};`)
+    GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};
+    GRANT EXECUTE ON FUNCTION processing_match_part_identifiers(jsonb) TO ${role};`)
   if (purpose === 'api') {
     // Match runs its searches and records outcomes, questions and answers in the API; its
     // import reference lookup reads the retained execution journal.
@@ -32,6 +33,8 @@ export async function grantProcessing(pool: Pool, role: string, purpose: 'api' |
         identity_bytes,binding,question_id,updated_at,identity_revision) ON processing_match TO ${role};
       GRANT INSERT, UPDATE(settlement,result_bytes,result_digest,settled_at,attempts,retry_after) ON processing_match_search TO ${role};
       GRANT INSERT ON processing_match_outcome,processing_match_question,processing_match_answer TO ${role};
+      -- Confirming a lot's own proposed Part keeps the binding Match searched.
+      GRANT INSERT ON processing_match_own_part TO ${role};
       GRANT UPDATE(state,closed_at) ON processing_match_question TO ${role};
       GRANT SELECT ON executor_operation,executor_run,executor_guard,executor_approval,executor_effect,executor_supported_effect,
         manual_preparation TO ${role};`)
@@ -135,7 +138,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
       agent_session_inbox_release,processing_question_basis,processing_identity_basis,processing_proposal_image,
       processing_match,processing_match_search,processing_match_outcome,processing_match_question,
       processing_identity_work,processing_identity_work_settlement,processing_attempt_mode,
-      processing_proposal_match,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
+      processing_proposal_match,processing_match_own_part,agent_session_lineage,processing_attempt_lot,processing_lot_group,processing_lot_work,processing_lot_restart,processing_group_control_cursor TO ${role};
     -- The lot-group claim seals a group, its lineage and memberships; a lot leaves a group by its
     -- membership, and a requeued lot waits unclaimed again.
     GRANT INSERT ON agent_session_lineage,processing_attempt_lot,processing_lot_group TO ${role};
@@ -153,6 +156,7 @@ export async function grantAgentWriter(pool: Pool, role: string) {
     GRANT INSERT ON processing_match_question TO ${role};
     GRANT UPDATE(state,closed_at,binding) ON processing_match_question TO ${role};
     GRANT EXECUTE ON FUNCTION processing_match_binding(uuid) TO ${role};
+    GRANT EXECUTE ON FUNCTION processing_match_part_identifiers(jsonb) TO ${role};
     GRANT INSERT ON processing_proposal,processing_proposal_stale,processing_message,agent_session_outbox,
       processing_question,processing_question_figure,processing_figure_render,processing_identity_basis TO ${role};
     GRANT UPDATE(state,revision) ON processing_job TO ${role};

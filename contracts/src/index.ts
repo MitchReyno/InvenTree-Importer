@@ -1,5 +1,6 @@
 import { Type, type Static, type TProperties } from '@sinclair/typebox'
 import { copyValidationIssues } from './validation-issues.ts'
+import { sharedValidationSchemas } from './validation-schemas.ts'
 export type { ValidationIssue } from './validation-issues.ts'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
 import {
@@ -48,6 +49,7 @@ import { matchOutcomeSchemas } from './match-outcome.ts'
 export * from './match-outcome.ts'
 import { matchSchemas } from './match.ts'
 export * from './match.ts'
+export * from './match-target.ts'
 import { imagesReviewSchemas } from './images-review.ts'
 export * from './images-review.ts'
 export * from './evidence-observations.ts'
@@ -224,26 +226,145 @@ export type BootstrapDto = Static<typeof Bootstrap>
 export type ApprovalDto = Static<typeof Approval>
 
 // Public failures deliberately expose no diagnostic list; stop on the first error.
-const ajv = new Ajv2020({
-  strict: true,
-  allErrors: false,
-  coerceTypes: false,
-  useDefaults: false,
-  removeAdditional: false,
-})
-ajv.addFormat('int64', validInt64)
-/**
- * Each schema is compiled on its first use and kept, so importing the contracts doesn't spend
- * seconds compiling schemas a process never validates (a server must answer its health check
- * within seconds of starting).
- */
-const validators = new Map<keyof typeof schemas, ValidateFunction>()
+function contractAjv() {
+  const instance = new Ajv2020({
+    strict: true,
+    allErrors: false,
+    coerceTypes: false,
+    useDefaults: false,
+    removeAdditional: false,
+  })
+  instance.addFormat('int64', validInt64)
+  return instance
+}
 
-function validatorFor(name: keyof typeof schemas) {
+type ContractName = keyof typeof schemas
+
+/**
+ * Validators are compiled on a contract's first use and kept, so importing the contracts doesn't
+ * spend seconds compiling schemas a process never validates (a server must answer its health
+ * check within seconds of starting).
+ *
+ * Accept-or-reject checks compile from the registry with repeated sub-schemas shared, rewritten
+ * once per process, so a first compile no longer takes seconds inside a caller's transaction.
+ * The shared form is only an optimisation of the original schemas: each contract registers just
+ * the shared schemas it reaches, and a contract whose shared form cannot be registered or
+ * compiled uses its original schema instead, failing exactly as it always did if that is faulty.
+ */
+type SharedCompiler = {
+  ajv: Ajv2020
+  schemas: Record<string, unknown>
+  shared: Map<string, Record<string, unknown>>
+  registered: Set<string>
+}
+let sharedCompiler: SharedCompiler | undefined
+const validators = new Map<ContractName, ValidateFunction>()
+
+function compiler(): SharedCompiler {
+  if (!sharedCompiler) {
+    let rewritten: ReturnType<typeof sharedValidationSchemas>
+    try {
+      rewritten = sharedValidationSchemas(schemas)
+    } catch {
+      // The shared form is an optimisation; without it every contract uses its original schema.
+      rewritten = { schemas: {}, shared: [] }
+    }
+    sharedCompiler = {
+      ajv: contractAjv(),
+      schemas: rewritten.schemas,
+      shared: new Map(rewritten.shared.map((schema) => [String(schema.$id), schema])),
+      registered: new Set(),
+    }
+  }
+  return sharedCompiler
+}
+
+/** The shared schema ids a schema references, directly or through other shared schemas. */
+function reachableIds(schema: unknown, shared: SharedCompiler['shared']): string[] {
+  const found = new Set<string>()
+  const pending = [schema]
+  while (pending.length) {
+    const node = pending.pop()
+    // One at a time: spreading a large annotation, such as a long `examples` array, would pass
+    // every element as an argument.
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        pending.push(item)
+      }
+    } else if (node && typeof node === 'object') {
+      const reference = (node as { $ref?: unknown }).$ref
+      if (typeof reference === 'string' && shared.has(reference) && !found.has(reference)) {
+        found.add(reference)
+        pending.push(shared.get(reference))
+      }
+      for (const child of Object.values(node)) {
+        pending.push(child)
+      }
+    }
+  }
+  return [...found]
+}
+
+function sharedValidatorFor(
+  target: SharedCompiler,
+  name: ContractName,
+  ids: string[],
+): ValidateFunction {
+  for (const id of ids) {
+    if (!target.registered.has(id)) {
+      // A schema ajv rejected stays unregistered here, and adding it again throws, so every
+      // contract that reaches it falls back to its original schema.
+      target.ajv.addSchema(target.shared.get(id) as object)
+      target.registered.add(id)
+    }
+  }
+  return target.ajv.compile(target.schemas[name] as object)
+}
+
+/**
+ * The shared form's validator, or the original's when the contract was left out, reaches no
+ * shared schema, or its shared form fails to register or compile. The shared form is an
+ * optimisation: the original schema decides, and reports its own error if it is faulty.
+ */
+function sharedOrOriginalValidator(target: SharedCompiler, name: ContractName) {
+  let ids: string[] = []
+  try {
+    if (Object.hasOwn(target.schemas, name)) {
+      ids = reachableIds(target.schemas[name], target.shared)
+    }
+    // A contract the rewrite left out compiles apart, so its own ids meet no generated ones, and
+    // one that reaches no shared schema gains nothing, so its one validator also serves issues.
+    if (ids.length) {
+      return sharedValidatorFor(target, name, ids)
+    }
+  } catch {
+    // Fall through to the original schema.
+  }
+  return originalValidatorFor(name)
+}
+
+function validatorFor(name: ContractName) {
   let validator = validators.get(name)
   if (!validator) {
-    validator = ajv.compile(schemas[name])
+    validator = sharedOrOriginalValidator(compiler(), name)
     validators.set(name, validator)
+  }
+  return validator
+}
+
+/**
+ * Validators compiled from the original inlined schemas. Issue lists come from these, because a
+ * shared schema reports fewer errors inside `anyOf`; only rejected values reach them, compiling
+ * on each contract's first rejection. Contracts the rewrite leaves out use them throughout.
+ */
+const originalAjv = contractAjv()
+const originalValidators = new Map<ContractName, ValidateFunction>()
+
+function originalValidatorFor(name: ContractName) {
+  let validator = originalValidators.get(name)
+  if (!validator) {
+    validator = originalAjv.compile(schemas[name])
+    originalValidators.set(name, validator)
   }
   return validator
 }
@@ -260,5 +381,10 @@ export function validationIssues(name: keyof typeof schemas, value: unknown) {
   if (validator(value)) {
     return []
   }
-  return copyValidationIssues(schemas[name], validator.errors ?? [])
+  const diagnostic = originalValidatorFor(name)
+  // A contract left out of the rewrite already ran its original validator.
+  if (diagnostic !== validator) {
+    diagnostic(value)
+  }
+  return copyValidationIssues(schemas[name], diagnostic.errors ?? [])
 }

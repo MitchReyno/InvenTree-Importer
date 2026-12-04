@@ -133,6 +133,8 @@ export async function formedBatch(
     beforeExamine,
     beforeMatch,
     lotsPerSession = { research: 1, images: 1 },
+    fixture: given,
+    store: givenStore,
   }: {
     stageInputs?: boolean
     images?: boolean
@@ -151,19 +153,25 @@ export async function formedBatch(
     beforeMatch?: (fixture: Fixture, batchId: string) => Promise<void>
     /** Each stage's lots per session; one by default. */
     lotsPerSession?: { research: number; images: number }
+    /** A fixture to form the batch on instead of a new Processing one; it is disposed after. */
+    fixture?: Fixture
+    /** The blob store the photo's bytes go to, instead of a new one under `images`. */
+    store?: BlobStore
   } = {},
 ) {
-  const fixture = await processingFixture({ profileId })
+  const fixture = given ?? (await processingFixture({ profileId }))
   if (stageInputs) {
     fixture.config.stageInputs = 'local'
   }
   const stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
-  const store = images
-    ? await BlobStore.initialize(
-        join(stateRoot, 'blobs'),
-        await readMediaStoreIdentity(fixture.db.pool),
-      )
-    : undefined
+  const store = givenStore
+    ? givenStore
+    : images
+      ? await BlobStore.initialize(
+          join(stateRoot, 'blobs'),
+          await readMediaStoreIdentity(fixture.db.pool),
+        )
+      : undefined
   const serverOptions = {
     pool: fixture.runner.pool,
     writerPool: fixture.writer.pool,

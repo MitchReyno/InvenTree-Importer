@@ -375,11 +375,15 @@ export function Batch({
   async function observe(
     model: import('@invimport/contracts').InventoryModelDto,
     pk: string,
+    targetContextId?: string,
   ): Promise<CaptureObservationDto | null> {
     setBusy(true)
     setError('')
     try {
-      const observed = await client.observe(id, { model, pk }, crypto.randomUUID())
+      const body = targetContextId
+        ? { model, pk, target_context_id: targetContextId }
+        : { model, pk }
+      const observed = await client.observe(id, body, crypto.randomUUID())
       setAccepted((current) =>
         current
           ? {

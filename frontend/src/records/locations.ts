@@ -9,7 +9,11 @@ import type { ExistingValuesState } from './useBatchRecords'
 
 /** Why the batch's stock goes to a location: the batch default, lots that override it, or neither yet. */
 export type LocationUse =
-  { kind: 'default' } | { kind: 'override'; lots: number } | { kind: 'decision' }
+  | { kind: 'default' }
+  | { kind: 'override'; lots: number }
+  | { kind: 'decision' }
+  /** The app proposes it for `/7` lots, each with its reason, until the operator confirms it. */
+  | { kind: 'proposed'; reasons: string[] }
 
 const DRAFT_PREFIX = 'location:draft:'
 
@@ -27,6 +31,12 @@ export function defaultLocationKey(batch: CaptureSnapshotDto): string | null {
 }
 
 export function locationUse(batch: CaptureSnapshotDto, record: BatchRecordDto): LocationUse {
+  if (record.location_proposal) {
+    return {
+      kind: 'proposed',
+      reasons: record.location_proposal.reasons.map((item) => item.reason),
+    }
+  }
   if (record.decision) {
     return { kind: 'decision' }
   }
@@ -38,6 +48,9 @@ export function locationUse(batch: CaptureSnapshotDto, record: BatchRecordDto): 
 }
 
 export function locationUseText(use: LocationUse) {
+  if (use.kind === 'proposed') {
+    return `proposed ${[...new Set(use.reasons)].join('; ')}`
+  }
   if (use.kind === 'default') {
     return 'batch default'
   }

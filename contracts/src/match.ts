@@ -83,6 +83,8 @@ export const MatchMissing = Type.Union([
 
 export const MAX_MATCH_CANDIDATES = 5
 export const MAX_MATCH_CANDIDATE_STOCK = 5
+/** The distinct locations of a candidate's stock that Review offers. */
+export const MAX_MATCH_STOCK_LOCATIONS = 5
 
 /** An InvenTree Part that may be this lot, with why and what it lacks. */
 export const MatchPartCandidate = object({
@@ -106,6 +108,13 @@ export const MatchPartCandidate = object({
   stock: Type.Array(
     object({ pk: PositivePk, batch: keyText, quantity: Type.Union([Quantity, Type.Literal('0')]) }),
     { maxItems: MAX_MATCH_CANDIDATE_STOCK },
+  ),
+  /**
+   * Where the Part's stock is, from the first page of its stock: the locations Review proposes
+   * for a lot that adds stock to it. Absent for candidates searched before it was read.
+   */
+  stock_locations: Type.Optional(
+    Type.Array(object({ pk: PositivePk }), { maxItems: MAX_MATCH_STOCK_LOCATIONS }),
   ),
 })
 
@@ -213,6 +222,11 @@ export const MatchLot = object({
   /** The stages Match holds until it settles or the operator decides. */
   waits: Type.Array(MatchStage, { maxItems: 2, uniqueItems: true }),
   question_id: Type.Optional(Id),
+  /**
+   * The label an applied amendment identified for an edited lot, which keeps its own: shown in
+   * Review as a suggestion.
+   */
+  label_suggestion: Type.Optional(object({ label, proposal_id: Id })),
   searched_at: Type.Optional(IsoTime),
   decided_at: Type.Optional(IsoTime),
 })

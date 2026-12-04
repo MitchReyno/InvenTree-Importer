@@ -19,6 +19,7 @@ import {
   type RunRecoverySelection,
 } from '#/manual/types'
 import { useDirtySources } from '#/operator/useDirtySources'
+import { PreparationIssues } from './PreparationIssues'
 import { ReviewWorkspace } from './ReviewWorkspace'
 import { ReviewSkeleton } from './ReviewSkeleton'
 import { ChangesSkeleton } from '#/components/changes/ChangesSkeleton'
@@ -141,6 +142,7 @@ export function ManualWorkspace({
   const [busy, setBusy] = useState('')
   const confirm = useConfirmation()
   const [error, setError] = useState('')
+  const [issueGroups, setIssueGroups] = useState<{ batchId: string; pageId: string } | null>(null)
 
   /** Reads the workspace again, waiting through a live update's cancel for its replacement. */
   function refresh() {
@@ -217,6 +219,7 @@ export function ManualWorkspace({
   const stale = workspace ? workspace.revision !== batch.revision : true
 
   async function perform(label: string, work: () => Promise<void>) {
+    setIssueGroups(null)
     setBusy(label)
     setError('')
     try {
@@ -307,6 +310,7 @@ export function ManualWorkspace({
         crypto.randomUUID(),
       )
       if (result.status === 'blocked') {
+        if (result.issue_groups) {setIssueGroups({ batchId: batch.id, pageId: result.issue_groups })}
         setError(result.issues.map((value) => value.message).join(' '))
         return
       }
@@ -471,6 +475,14 @@ export function ManualWorkspace({
             </Button>
           </Banner>
         </div>
+      )}
+      {issueGroups?.batchId === batch.id && client.issuePage && (
+        <PreparationIssues
+          key={issueGroups.pageId}
+          pageId={issueGroups.pageId}
+          batch={batch}
+          read={client.issuePage}
+        />
       )}
       {stale && workspace && (
         <Banner tone="warn">

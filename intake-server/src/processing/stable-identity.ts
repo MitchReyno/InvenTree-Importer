@@ -13,7 +13,8 @@ import { brokenBases, notCurrent } from './identity-basis.ts'
 import { prepareMediaTransaction } from '#/media/transaction.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { checkJobCapacity, queueJob, supersedeJobAttempts } from './jobs.ts'
-import { requestSearch } from './match/state.ts'
+import { correctedIdentity, correctionStands } from './match/correction.ts'
+import { lockMatch, requestSearch } from './match/state.ts'
 import { searchKeysOf } from './match/identity.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.ts'
 import {
@@ -244,6 +245,22 @@ export async function onLeadIdentity(
       }
     }
     await tellDependents()
+    // An operator's correction stands over Examine's republished identity while the draft keeps
+    // the identifiers they confirmed.
+    const lot = snapshot.lots.find((item) => item.id === lotId)
+    const row = await lockMatch(client, lotId)
+    if (lot && row && correctionStands(snapshot, lot, row)) {
+      const corrected = await correctedIdentity(client, snapshot, lot, row)
+      await requestSearch(client, {
+        batchId: snapshot.id,
+        lotId,
+        identity: corrected.identity,
+        keys: corrected.keys,
+        coreKeys: corrected.coreKeys,
+        reason: 'operator',
+      })
+      return 'searching'
+    }
     await requestSearch(client, {
       batchId: snapshot.id,
       lotId,

@@ -1,13 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { validate, type ManualPreviewDto, type InventoryPartSpecDto } from '@invimport/contracts'
-import { preparationTree } from '#/review/preparation-tree.ts'
+import { accountsForPlan, preparationTree } from '#/review/preparation-tree.ts'
 import type { ExecutablePlan } from '#/execution/media-plan.ts'
 import {
   logicalEffectKey,
   partEffects,
   locationCreateKey,
 } from '#/execution/effects/effects-plan.ts'
+import {
+  gapsFillKey,
+  stageEffects,
+  type GapsFill,
+  type PartImageBinding,
+} from '#/execution/effects/stage-effects-scope.ts'
 
 const context = '0c6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
 const id = (n: number) => `0c6f9a52-4e1d-4c1a-9f65-${n.toString(16).padStart(12, '0')}`
@@ -125,7 +131,13 @@ test('a stock plan places each stock item under its existing Part and location',
     ['stock_item', 'Lot B · 5', 'new', 'part:pk:29', null],
   ])
   assert.equal(nodes?.find((node) => node.kind === 'stock_item')?.lot_id, lotA)
-  validate('PreparationTree', { preparation_id: id(50), plan_version: plan.version, nodes })
+  validate('PreparationTree', {
+    preparation_id: id(50),
+    plan_version: plan.version,
+    nodes,
+    complete: accountsForPlan(plan, nodes),
+  })
+  assert.equal(accountsForPlan(plan, nodes), true)
 })
 
 function effectsPlan(version: 'bench-effects-plan/1' | 'bench-effects-plan/2', prior = false) {
@@ -215,7 +227,13 @@ test('an effects plan nests a new Part and its records under its category', () =
       ?.filter((node) => node.parent_key === part)
       .every((node) => node.part_subject_id === subject),
   )
-  validate('PreparationTree', { preparation_id: id(50), plan_version: plan.version, nodes })
+  validate('PreparationTree', {
+    preparation_id: id(50),
+    plan_version: plan.version,
+    nodes,
+    complete: accountsForPlan(plan, nodes),
+  })
+  assert.equal(accountsForPlan(plan, nodes), true)
 })
 
 test('a /2 plan lists the new location and company it creates', () => {
@@ -396,7 +414,13 @@ test('an unticked lot stays in the tree under its Part, with the reason it is le
       ['stock_item', 'Lot C', 'Needs review', null, id(103)],
     ],
   )
-  validate('PreparationTree', { preparation_id: id(50), plan_version: plan.version, nodes })
+  validate('PreparationTree', {
+    preparation_id: id(50),
+    plan_version: plan.version,
+    nodes,
+    complete: accountsForPlan(plan, nodes),
+  })
+  assert.equal(accountsForPlan(plan, nodes), true)
 })
 
 test('an existing Part that gains a file is an update, naming the field it changes', () => {
@@ -429,4 +453,214 @@ test('an existing Part that gains a file is an update, naming the field it chang
   )
   assert.equal(again?.find((node) => node.key === `part:${subject}`)?.state, 'exists')
   assert.equal(again?.find((node) => node.key === `part:${subject}`)?.changes, undefined)
+})
+
+const evidence = (n: number, mediaType: string) => ({
+  versionId: id(n),
+  evidenceId: id(n + 1),
+  blobDigest: 'a'.repeat(64),
+  byteSize: '100',
+  mediaType,
+  kind: 'derived',
+  originalVersionId: id(n + 2),
+  originalDigest: 'b'.repeat(64),
+  recipeDigest: 'c'.repeat(64),
+})
+
+/** A `/3` plan: a new Part with its image, and an existing Part 29 filled and given an image. */
+function stagePlan() {
+  const base = effectsPlan('bench-effects-plan/2') as unknown as Record<string, unknown>
+  const createKey = logicalEffectKey(subject, 'create_part')
+  const fillSubject = id(11)
+  const partImages = [
+    {
+      partSubjectId: subject,
+      part: null,
+      partOperationKey: createKey,
+      version: evidence(80, 'image/png'),
+      expected: { image: null },
+    },
+    {
+      partSubjectId: fillSubject,
+      part: '29',
+      partOperationKey: null,
+      version: evidence(84, 'image/jpeg'),
+      expected: { image: null },
+    },
+  ]
+  const gapsFills = [
+    {
+      kind: 'datasheet',
+      partSubjectId: fillSubject,
+      part: '29',
+      artifactKey: id(90),
+      version: evidence(86, 'application/pdf'),
+      expected: { datasheet: null },
+    },
+    {
+      kind: 'parameter',
+      partSubjectId: fillSubject,
+      part: '29',
+      template: '202',
+      value: '32 KB',
+      expected: { row: null },
+    },
+    {
+      kind: 'parameter',
+      partSubjectId: fillSubject,
+      part: '29',
+      template: '203',
+      value: '2 KB',
+      expected: { row: '501', data: '' },
+    },
+  ]
+  return {
+    ...base,
+    version: 'bench-effects-plan/3',
+    build: 'bench-effects/3',
+    capability: 'owned-fake-effects/3',
+    effects: [
+      ...(base.effects as object[]),
+      ...stageEffects(
+        partImages as unknown as PartImageBinding[],
+        gapsFills as unknown as GapsFill[],
+      ),
+    ],
+    operations: [
+      ...(base.operations as object[]),
+      {
+        operationKey: lotB,
+        contributionKey: id(201),
+        part: '29',
+        partOperationKey: null,
+        location: '43',
+        locationOperationKey: null,
+        quantity: '5',
+        barcode: 'y',
+      },
+    ],
+    attachments: [
+      { artifactKey: id(71), stockOperationKey: lotB, destination: 'stock_attachment' },
+      { artifactKey: id(72), stockOperationKey: lotB, destination: 'stock_attachment' },
+    ],
+    partImages,
+    gapsFills,
+  } as unknown as ExecutablePlan
+}
+
+const stagePreview = () =>
+  preview(
+    [
+      newPartEffect({
+        location_id: null,
+        location_label: 'Shelf B (new location)',
+        location_operation_key: locationCreateKey(id(30)),
+      }),
+      stockEffect(lotB, { part_id: '29', part_label: 'MCU-0012' }),
+    ],
+    {
+      capability: 'owned-fake-effects/3',
+      attachments: [id(71), id(72)].map((key, index) => ({
+        artifact_key: key,
+        lot_id: lotB,
+        lot_label: 'Lot B',
+        evidence_label: `Tube photo ${index + 1}`,
+        destination: 'stock_attachment',
+      })),
+    },
+  )
+
+const names = {
+  evidence: (evidenceId: string) =>
+    ({ [id(81)]: 'Crystal crop', [id(85)]: 'Tube label', [id(87)]: 'mcu.pdf' })[evidenceId],
+  template: (pk: string) => ({ '202': 'Flash' })[pk],
+}
+
+test('a /3 plan shows every Part image, gaps fill and stock attachment with where it goes', () => {
+  const plan = stagePlan()
+  const nodes = preparationTree(plan, stagePreview(), label, [], names)
+  const fill = (key: string) => nodes?.find((node) => node.key === key)
+  const created = `part:${subject}`
+  const existing = 'part:pk:29'
+  assert.deepEqual(
+    nodes
+      ?.filter((node) =>
+        ['part_image', 'datasheet', 'parameter_fill'].includes(node.key.split(':')[0]),
+      )
+      .map((node) => [node.kind, node.label, node.state, node.parent_key]),
+    [
+      ['attachment', 'Part image · Crystal crop', 'new', created],
+      ['attachment', 'Part image · Tube label', 'new', existing],
+      ['attachment', 'Datasheet · mcu.pdf', 'new', existing],
+      ['parameter', 'Flash: 32 KB', 'new', existing],
+      ['parameter', 'Parameter 203: 2 KB', 'update', existing],
+    ],
+  )
+  assert.deepEqual(
+    nodes
+      ?.filter((node) => node.parent_key === `stock:${lotB}`)
+      .map((node) => [node.kind, node.label]),
+    [
+      ['attachment', 'Tube photo 1'],
+      ['attachment', 'Tube photo 2'],
+    ],
+  )
+  // The existing Part is an update naming each field it gains; an empty row's fill says so.
+  assert.equal(fill(existing)?.state, 'update')
+  assert.deepEqual(fill(existing)?.changes, [
+    { field: 'Image', before: null, after: 'Tube label' },
+    { field: 'Datasheet', before: null, after: 'mcu.pdf' },
+    { field: 'Flash', before: null, after: '32 KB' },
+  ])
+  assert.deepEqual(
+    fill(
+      `parameter_fill:${gapsFillKey((plan as unknown as { gapsFills: GapsFill[] }).gapsFills[2])}`,
+    )?.changes,
+    [{ field: 'Parameter 203', before: null, after: '2 KB' }],
+  )
+  assert.equal(fill(created)?.state, 'new')
+  assert.equal(accountsForPlan(plan, nodes), true)
+  validate('PreparationTree', {
+    preparation_id: id(50),
+    plan_version: plan.version,
+    nodes,
+    complete: true,
+  })
+})
+
+test('a plan whose effects the tree cannot all show is not accounted for', () => {
+  const plan = stagePlan() as unknown as { effects: { kind: string; operationKey: string }[] }
+  const shown = preparationTree(plan as unknown as ExecutablePlan, stagePreview(), label, [], names)
+  assert.equal(accountsForPlan(plan as unknown as ExecutablePlan, shown), true)
+  // An effect kind the tree does not know, or one with no node, leaves the plan unaccounted for.
+  const unknown = {
+    ...plan,
+    effects: [...plan.effects, { kind: 'part_update', operationKey: id(99), input: {} }],
+  } as unknown as ExecutablePlan
+  assert.equal(
+    accountsForPlan(unknown, preparationTree(unknown, stagePreview(), label, [], names)),
+    false,
+  )
+  const missing = shown!.filter((node) => !node.key.startsWith('datasheet:'))
+  assert.equal(accountsForPlan(plan as unknown as ExecutablePlan, missing), false)
+  assert.equal(accountsForPlan(plan as unknown as ExecutablePlan, null), false)
+  // Earlier plans are accounted for by the records they already show.
+  const earlier = effectsPlan('bench-effects-plan/2')
+  assert.equal(
+    accountsForPlan(
+      earlier,
+      preparationTree(
+        earlier,
+        preview([
+          newPartEffect({
+            location_id: null,
+            location_label: 'Shelf B (new location)',
+            location_operation_key: locationCreateKey(id(30)),
+          }),
+        ]),
+        label,
+      ),
+    ),
+    true,
+  )
 })

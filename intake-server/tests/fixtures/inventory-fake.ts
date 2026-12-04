@@ -136,6 +136,10 @@ export async function inventoryFake(
           await new Promise((resolve) => setTimeout(resolve, 25))
       }
       response.statusCode = 201
+      if (fault === 'stock_multiple') {
+        response.end(JSON.stringify([{ pk: stock.pk }, { pk: '7777' }]))
+        return
+      }
       response.end(
         JSON.stringify(
           fault === 'malformed'
@@ -198,6 +202,7 @@ export interface MatchFakeRecords {
     image?: string | null
     active?: boolean
     variant_of?: number | null
+    link?: string | null
   }[]
   manufacturerParts?: {
     pk: number
@@ -213,7 +218,14 @@ export interface MatchFakeRecords {
     supplier: number
     supplier_name: string
   }[]
-  stock?: { pk: number; part: number; batch?: string | null; quantity: string; tags?: string[] }[]
+  stock?: {
+    pk: number
+    part: number
+    batch?: string | null
+    quantity: string
+    tags?: string[]
+    location?: number | null
+  }[]
   parameters?: {
     pk: number
     model_type: string
@@ -251,6 +263,7 @@ async function initializeMatchFake(pool: Pool) {
       active boolean NOT NULL DEFAULT true,
       variant_of bigint
     );
+    ALTER TABLE fake_match_part ADD COLUMN IF NOT EXISTS link text;
     CREATE TABLE IF NOT EXISTS fake_match_manufacturer_part (
       pk bigint PRIMARY KEY,
       part bigint NOT NULL,
@@ -270,7 +283,8 @@ async function initializeMatchFake(pool: Pool) {
       part bigint NOT NULL,
       batch text,
       quantity text NOT NULL,
-      tags text[] NOT NULL DEFAULT '{}'
+      tags text[] NOT NULL DEFAULT '{}',
+      location bigint
     );
     CREATE TABLE IF NOT EXISTS fake_match_parameter (
       pk bigint PRIMARY KEY,
@@ -306,8 +320,8 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
     for (const part of records.parts ?? []) {
       await client.query(
         `INSERT INTO fake_match_part
-           (pk, name, ipn, description, category, image, active, variant_of)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           (pk, name, ipn, description, category, image, active, variant_of, link)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [
           part.pk,
           part.name,
@@ -317,6 +331,7 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
           part.image ?? null,
           part.active ?? true,
           part.variant_of ?? null,
+          part.link ?? null,
         ],
       )
     }
@@ -336,9 +351,9 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
     }
     for (const row of records.stock ?? []) {
       await client.query(
-        `INSERT INTO fake_match_stock (pk, part, batch, quantity, tags)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [row.pk, row.part, row.batch ?? null, row.quantity, row.tags ?? []],
+        `INSERT INTO fake_match_stock (pk, part, batch, quantity, tags, location)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [row.pk, row.part, row.batch ?? null, row.quantity, row.tags ?? [], row.location ?? null],
       )
     }
     for (const row of records.parameters ?? []) {
@@ -365,10 +380,11 @@ async function seedMatchFake(pool: Pool, records: MatchFakeRecords) {
       )
     }
     for (const row of records.categories ?? []) {
-      await client.query(
-        'INSERT INTO fake_match_category (pk, name, parent) VALUES ($1, $2, $3)',
-        [row.pk, row.name, row.parent ?? null],
-      )
+      await client.query('INSERT INTO fake_match_category (pk, name, parent) VALUES ($1, $2, $3)', [
+        row.pk,
+        row.name,
+        row.parent ?? null,
+      ])
     }
     for (const row of records.categoryParameters ?? []) {
       await client.query(
@@ -418,6 +434,8 @@ function fullPart(row: Record<string, unknown>) {
     image: row.image,
     active: row.active,
     variant_of: row.variant_of === null ? null : Number(row.variant_of),
+    // Only Parts seeded with a link carry one, so earlier reads keep their shape.
+    ...(row.link === null || row.link === undefined ? {} : { link: row.link }),
   }
 }
 
@@ -564,7 +582,12 @@ async function matchRows(
     return rows.map(fullPart)
   }
   const partDetail = flag(query, 'part_detail', path === '/api/stock/')
-  const parts = partDetail ? await partsByPk(pool, rows.map((row) => row.part)) : new Map()
+  const parts = partDetail
+    ? await partsByPk(
+        pool,
+        rows.map((row) => row.part),
+      )
+    : new Map()
   const detail = (row: Record<string, unknown>) =>
     partDetail ? { part_detail: briefPart(parts.get(String(row.part))) } : {}
   if (path === '/api/company/part/manufacturer/') {
@@ -602,6 +625,7 @@ async function matchRows(
       batch: row.batch,
       // InvenTree serializes quantity as a JSON number.
       quantity: Number(row.quantity),
+      location: row.location === null ? null : Number(row.location),
       ...detail(row),
     }))
   }
@@ -609,7 +633,8 @@ async function matchRows(
     return rows.map((row) => ({
       pk: Number(row.pk),
       template: Number(row.template),
-      model_type: row.model_type,
+      // InvenTree's parameter serializer names the model by its content type.
+      model_type: row.model_type === 'part' ? 'part.part' : row.model_type,
       model_id: Number(row.model_id),
       data: row.data,
     }))
@@ -633,7 +658,53 @@ async function matchRows(
   }))
 }
 
-async function matchList(pool: Pool, path: string, query: URLSearchParams) {
+/** Parameters and Part attachments the effects created, listed beside the seeded rows. */
+async function createdListRows(pool: Pool, path: string, query: URLSearchParams) {
+  const modelId = idFilter(query, 'model_id')
+  if (query.get('model_type') !== 'part' || modelId === null) {
+    return []
+  }
+  if (path === '/api/parameter/') {
+    const exists = await pool.query("SELECT to_regclass('public.fake_supported') AS relation")
+    if (!exists.rows[0].relation) {
+      return []
+    }
+    const created = await pool.query(
+      `SELECT pk, body FROM fake_supported
+       WHERE family = 'parameter' AND body->>'model_id' = $1 ORDER BY pk`,
+      [modelId],
+    )
+    return created.rows.map((row) => ({
+      pk: row.pk,
+      model_type: 'part',
+      model_id: row.body.model_id,
+      template: row.body.template,
+      data: row.body.data,
+    }))
+  }
+  if (path === '/api/attachment/') {
+    const exists = await pool.query("SELECT to_regclass('public.fake_part_attachment') AS relation")
+    if (!exists.rows[0].relation) {
+      return []
+    }
+    const created = await pool.query(
+      'SELECT pk, part, filename, comment FROM fake_part_attachment WHERE part = $1 ORDER BY pk',
+      [modelId],
+    )
+    return created.rows.map((row) => ({
+      pk: row.pk,
+      model_type: 'part',
+      model_id: row.part,
+      attachment: `/media/attachments/part/${row.part}/${row.filename}`,
+      link: null,
+      comment: row.comment,
+      upload_date: new Date(),
+    }))
+  }
+  return []
+}
+
+async function matchList(pool: Pool, path: string, query: URLSearchParams, fault: string) {
   const page = MATCH_LIST_ROUTES[path](query)
   let rows: Record<string, unknown>[]
   try {
@@ -644,15 +715,27 @@ async function matchList(pool: Pool, path: string, query: URLSearchParams) {
     }
     rows = []
   }
-  const results = await matchRows(pool, path, query, rows)
+  rows = [...rows, ...(await createdListRows(pool, path, query))]
+  const listed = await matchRows(pool, path, query, rows)
+  // `list_wrong_model` answers Part-scoped rows as if they belonged to a company.
+  const results =
+    fault === 'list_wrong_model' && Array.isArray(listed)
+      ? listed.map((row) => ({ ...row, model_type: 'company.company' }))
+      : listed
   const limit = query.get('limit')
   // Without a limit InvenTree returns a bare array of every row.
   if (limit === null) {
     return results
   }
   const offset = Number(query.get('offset') ?? '0')
+  // `list_count_ahead` reports one row more than any page will hold, as a concurrent insert can.
+  const count = fault === 'list_count_ahead' ? results.length + 1 : results.length
+  // `list_duplicate_first` repeats the first row in place of the rest, at a count that matches.
+  if (fault === 'list_duplicate_first' && results.length > 1) {
+    return { count, next: null, previous: null, results: results.map(() => results[0]) }
+  }
   return {
-    count: results.length,
+    count,
     next: null,
     previous: null,
     results: results.slice(offset, offset + Number(limit)),
@@ -705,11 +788,15 @@ async function matchFakeRequest(
     return false
   }
   const url = new URL(request.url ?? '/', 'http://inventory-fake.invalid')
+  if (fault === 'part_not_found' && /^\/api\/part\/[1-9][0-9]*\/$/.test(url.pathname)) {
+    response.writeHead(404, { 'content-type': 'application/json' }).end('{}')
+    return true
+  }
   const listed = Object.hasOwn(MATCH_LIST_ROUTES, url.pathname)
   let body: unknown
   try {
     body = listed
-      ? await matchList(pool, url.pathname, url.searchParams)
+      ? await matchList(pool, url.pathname, url.searchParams, fault)
       : await matchRecord(pool, request.url ?? '/')
   } catch (error) {
     if (!(error instanceof FakeBadRequest)) {

@@ -397,6 +397,7 @@ const manualClient = {
       preparation_id: preparationId,
       plan_version: 'bench-effects-plan/2',
       nodes: treeFor(shown),
+      complete: true,
     }
   },
   approve: async (input: { preparation_id: string }) => {

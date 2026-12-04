@@ -8,7 +8,9 @@ import { lockMediaRevision } from '#/media/commands.ts'
 import { mediaSnapshot } from '#/media/read.ts'
 import { scopeMediaInputs, type MediaInputs, type MediaInputVersion } from '#/media/inputs.ts'
 import type { MediaSnapshotDto } from '@invimport/contracts'
-import { materialize, issue, type ManualMaterial } from './model.ts'
+import { materialize, issue, type LotStageInputs, type ManualMaterial } from './model.ts'
+import { currentImageSelections } from '#/media/image-selections.ts'
+import { fillConfirmations } from '#/records/fills.ts'
 import { loadReviewContext } from '#/capture/review-context.ts'
 import type { ManualConfig } from './authority.ts'
 
@@ -41,6 +43,19 @@ async function unavailableMedia(
   return material
 }
 
+/**
+ * Whether a preparation's final evidence, each version once, fits the approved media limits:
+ * the check on the plan that will be approved, which the subsets checked earlier don't add up to.
+ */
+export function evidenceWithinBounds(evidence: readonly { versionId: string; byteSize: string }[]) {
+  const unique = new Map(evidence.map((version) => [version.versionId, version.byteSize]))
+  let totalBytes = 0n
+  for (const size of unique.values()) {
+    totalBytes += BigInt(size)
+  }
+  return unique.size <= MAX_APPROVED_MEDIA_VERSIONS && totalBytes <= MAX_APPROVED_MEDIA_BYTES
+}
+
 export function requireBoundedClosure(
   inputsBySubject: ReadonlyMap<string, MediaInputs>,
   extra: readonly MediaInputVersion[] = [],
@@ -58,6 +73,44 @@ export function requireBoundedClosure(
   return unique.size <= MAX_APPROVED_MEDIA_VERSIONS && totalBytes <= MAX_APPROVED_MEDIA_BYTES
 }
 
+/**
+ * The selected lots' confirmed images (with media) and confirmed key-parameter fills, which a
+ * `/7` plan uses: each lot's own review facts bind them. A lot with neither has no entry.
+ */
+async function lotStageInputs(
+  client: PoolClient,
+  batchId: string,
+  selectedIds: readonly string[],
+  mediaEnabled: boolean,
+): Promise<Map<string, LotStageInputs>> {
+  const selected = new Set(selectedIds)
+  const fills = await fillConfirmations(client, batchId, [...selected])
+  const selections = mediaEnabled ? await currentImageSelections(client, batchId) : []
+  const inputs = new Map<string, LotStageInputs>()
+  for (const lotId of [...selected].sort()) {
+    const images = (selections.find((selection) => selection.lotId === lotId)?.images ?? []).map(
+      (image) => ({
+        role: image.role,
+        evidence_id: image.evidenceId,
+        version_id: image.derivationId,
+        recipe_sha256: image.recipeDigest.toString('hex'),
+      }),
+    )
+    const lotFills = fills
+      .filter((fill) => fill.lot_id === lotId)
+      .map((fill) => ({ part_pk: fill.part_pk, template_pk: fill.template_pk, value: fill.value }))
+      .sort((a, b) =>
+        a.part_pk === b.part_pk
+          ? a.template_pk.localeCompare(b.template_pk)
+          : a.part_pk.localeCompare(b.part_pk),
+      )
+    if (images.length || lotFills.length) {
+      inputs.set(lotId, { images, fills: lotFills })
+    }
+  }
+  return inputs
+}
+
 /** Scope media per subject so lot-only edits do not invalidate unrelated lots. */
 export async function materializeWithMedia(
   client: PoolClient,
@@ -67,13 +120,15 @@ export async function materializeWithMedia(
   lock = true,
 ): Promise<ManualMaterial> {
   const context = await loadReviewContext(client, snapshot.id)
-  const base = materialize(snapshot, selectedIds, new Map(), context)
   if (!config.mediaEnabled) {
+    const stage = await lotStageInputs(client, snapshot.id, selectedIds, false)
+    const base = materialize(snapshot, selectedIds, new Map(), context, new Set(), null, stage)
     if (base.companies?.some((company) => company.logo)) {
       base.issues.push(logoUnavailable())
     }
     return unavailableMedia(client, config, snapshot, base)
   }
+  const base = materialize(snapshot, selectedIds, new Map(), context)
   if (lock) {
     await lockMediaRevision(client, snapshot.id)
   }
@@ -118,6 +173,7 @@ export async function materializeWithMedia(
     context,
     linkedMediaSubjects,
     lotLocationGroups(media.evidence),
+    await lotStageInputs(client, snapshot.id, selectedIds, true),
   )
   material.mediaConfigured = true
   material.mediaInputs = inputsBySubject

@@ -17,17 +17,82 @@ import { stockSourceHistory } from '#/execution/source.ts'
 import type { CaptureRead } from '#/capture/routes.ts'
 import { deploymentBinding, currentReviews, type ManualConfig } from './authority.ts'
 import { issue } from './model.ts'
+import { redactRuns } from './run-access.ts'
 import { materializeWithMedia } from './media-material.ts'
 import { manualRunSnapshot, retainedPreparation } from './runs.ts'
-import { preparationTree, type UntickedLot } from './preparation-tree.ts'
+import {
+  accountsForPlan,
+  preparationTree,
+  type TreeNames,
+  type UntickedLot,
+} from './preparation-tree.ts'
 import { operatorReview } from '#/operator-review/projection.ts'
 import { captureObservations } from '#/capture/schema.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import type { ExecutablePlan } from '#/execution/media-plan.ts'
+import { mediaEvidence } from '#/media/schema.ts'
 import { approvePreparation } from './approve-preparation.ts'
+import type { MatchGateDeps } from './match-gate.ts'
 import { markReviewed } from './mark-reviewed.ts'
 import { prepareSelection } from './prepare-selection.ts'
 import { warningIssues } from './selection.ts'
 import { runCommand } from './commands.ts'
+
+/**
+ * The names a `/3` plan keeps only as keys: its Part images' and datasheets' evidence labels, and
+ * its parameter fills' templates as the batch observed them.
+ */
+async function stageNames(
+  client: PoolClient,
+  batchId: string,
+  plan: ExecutablePlan,
+): Promise<TreeNames> {
+  if (!isEffectsPlan(plan)) {
+    return {}
+  }
+  const evidenceIds = [
+    ...(plan.partImages ?? []).map((image) => image.version.evidenceId),
+    ...(plan.gapsFills ?? []).flatMap((fill) =>
+      fill.kind === 'datasheet' ? [fill.version.evidenceId] : [],
+    ),
+  ]
+  const templates = (plan.gapsFills ?? []).flatMap((fill) =>
+    fill.kind === 'parameter' ? [fill.template] : [],
+  )
+  const evidenceRows = evidenceIds.length
+    ? await executeDatabaseQuery(
+        queryDatabase(client)
+          .select({ id: mediaEvidence.id, label: mediaEvidence.label })
+          .from(mediaEvidence)
+          .where(
+            and(
+              eq(mediaEvidence.batchId, batchId),
+              inArray(mediaEvidence.id, [...new Set(evidenceIds)]),
+            ),
+          ),
+      )
+    : []
+  const templateRows = templates.length
+    ? await executeDatabaseQuery(
+        queryDatabase(client)
+          .select({ pk: captureObservations.pk, label: captureObservations.label })
+          .from(captureObservations)
+          .where(
+            and(
+              eq(captureObservations.batchId, batchId),
+              eq(captureObservations.model, 'parameter_template'),
+              inArray(captureObservations.pk, [...new Set(templates)]),
+            ),
+          ),
+      )
+    : []
+  const evidenceLabels = new Map(evidenceRows.map((value) => [value.id, value.label]))
+  const templateLabels = new Map(templateRows.map((value) => [value.pk, value.label]))
+  return {
+    evidence: (evidenceId) => evidenceLabels.get(evidenceId),
+    template: (pk) => templateLabels.get(pk),
+  }
+}
 
 /** Why the operator review leaves a lot out of a preparation, as Changes says it. */
 function untickedReason(lot: OperatorReviewDto['lots'][number]) {
@@ -49,6 +114,7 @@ export function manualRepository(
   config: ManualConfig,
   read?: CaptureRead,
   attachmentRead?: ManualAttachmentRead,
+  match: MatchGateDeps = {},
 ) {
   return {
     async activity() {
@@ -121,19 +187,22 @@ export function manualRepository(
             reason: untickedReason(lot),
             part_subject_id: lot.part_subject_id,
           }))
+        const names = await stageNames(client, row.batch_id, plan)
+        const nodes = preparationTree(plan, preview, (id) => labels.get(id), unticked, names)
         return {
           preparation_id: preparationId,
           plan_version: plan.version,
-          nodes: preparationTree(plan, preview, (id) => labels.get(id), unticked),
+          nodes,
+          complete: accountsForPlan(plan, nodes),
         }
       })
     },
     review: (batchId: string, key: string, input: Parameters<typeof markReviewed>[4]) =>
       markReviewed(pool, config, batchId, key, input),
     prepare: (batchId: string, key: string, input: Parameters<typeof prepareSelection>[5]) =>
-      prepareSelection(pool, config, read, batchId, key, input, attachmentRead),
+      prepareSelection(pool, config, read, batchId, key, input, attachmentRead, match),
     approve: (key: string, input: Parameters<typeof approvePreparation>[3]) =>
-      approvePreparation(pool, config, key, input),
+      approvePreparation(pool, config, key, input, match),
     command: (
       runId: string,
       key: string,
@@ -218,7 +287,8 @@ export function manualRepository(
           lots.push({
             lot_id: lot.id,
             reviewed: reviews.length === material.subjects.length && !material.issues.length,
-            issues,
+            // An earlier run is named only when the operator may read it; the issue still blocks.
+            issues: await redactRuns(client, config, issues),
           })
         }
         const runsResult = await executeDatabaseQuery(

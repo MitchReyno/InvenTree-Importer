@@ -1,6 +1,6 @@
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, isNull } from 'drizzle-orm'
-import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+import { strictJson } from '@invimport/contracts/json'
 import {
   validate,
   type CaptureSnapshotDto,
@@ -35,20 +35,17 @@ import {
 } from './identity.ts'
 import { MAX_MATCH_KEYS } from '@invimport/contracts'
 import { operatorKeys, noteKeys, searchable, strongKey } from './keys.ts'
-import type { MatchResult } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { appliedMode, effectiveMatch, reliesOnMovedOutcome } from './modes.ts'
 import { pinsOf } from './queue.ts'
-import {
-  processingIdentityWork,
-  processingIdentityWorkSettlements,
-  processingMatchSearches,
-} from './schema.ts'
-import { openMatchQuestion, tellOutcome } from './settle.ts'
+import { processingIdentityWork, processingIdentityWorkSettlements } from './schema.ts'
+import { openMatchQuestion, settleWithoutReads, tellOutcome } from './settle.ts'
 import {
   currentBinding,
   decodeIdentity,
   lockMatch,
+  requestKeysDigest,
+  keysDigest,
   requestSearch,
   sameBinding,
   type MatchRow,
@@ -178,7 +175,7 @@ export async function recordIdentityWork(
   const identity = decodeIdentity(row)
   const next =
     kind === 'amendment' ? withAmendment(identity, proposalId) : withNote(identity, proposalId)
-  const operator = operatorKeysOf(publisher.snapshot, lotId, identity)
+  const operator = await operatorKeysOf(client, publisher.snapshot, row, identity)
   const strong = (await strongKeysOf(client, next, proposal, proposalId, operator)).length
   if (strong > MAX_MATCH_KEYS) {
     throw new ToolRefusal(
@@ -302,9 +299,20 @@ async function proposalOf(client: PoolClient, proposalId: string) {
 }
 
 /** The operator's confirmed identifiers, for a lot whose identity is theirs. */
-function operatorKeysOf(snapshot: CaptureSnapshotDto, lotId: string, identity: MatchIdentityDto) {
-  const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
-  return identity.kind === 'operator' && lot ? operatorKeys(snapshot, lot) : []
+async function operatorKeysOf(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  row: MatchRow,
+  identity: MatchIdentityDto,
+) {
+  if (
+    identity.kind !== 'operator' ||
+    (await requestKeysDigest(client, row.lotId, row.searchGeneration))?.equals(keysDigest([]))
+  ) {
+    return []
+  }
+  const lot = snapshot.lots.find((candidate) => candidate.id === row.lotId)
+  return lot ? operatorKeys(snapshot, lot) : []
 }
 
 /**
@@ -406,34 +414,7 @@ async function askWithoutSearch(
     reason: 'amendment_question',
   })
   const generation = BigInt(requested.generation)
-  const result: MatchResult = {
-    schema_version: 'bench-intake-match-result/1',
-    lot_id: row.lotId,
-    generation: requested.generation,
-    target_context_id: config.targetContextId,
-    searched: 'local_only',
-    keys: [...input.keys],
-    candidates: [],
-    verdict: 'none',
-    notes: input.notes,
-  }
-  const bytes = Buffer.from(canonicalRecord(result))
-  await executeDatabaseQuery(
-    queryDatabase(client)
-      .update(processingMatchSearches)
-      .set({
-        settlement: 'settled',
-        resultBytes: bytes,
-        resultDigest: sha256(bytes),
-        settledAt: new Date(),
-      })
-      .where(
-        and(
-          eq(processingMatchSearches.lotId, row.lotId),
-          eq(processingMatchSearches.generation, generation),
-        ),
-      ),
-  )
+  const result = await settleWithoutReads(client, config, requested.request, input.notes)
   const fresh = (await lockMatch(client, row.lotId))!
   const label = snapshot.lots.find((lot) => lot.id === row.lotId)?.label ?? 'this lot'
   const question = matchQuestion(input.kind, label, result)
@@ -506,7 +487,7 @@ async function applyAmendment(
     return { settlement: 'ignored' as const, revision: row.identityRevision }
   }
   const baseId = identity.kind === 'examine' ? identity.proposal_id : undefined
-  const operator = operatorKeysOf(snapshot, row.lotId, identity)
+  const operator = await operatorKeysOf(client, snapshot, row, identity)
   const before = mergeIdentity(await identityProposals(client, identity), baseId, operator)
   // The operator's confirmed identifiers on the lot's draft are checked as confirmed, whatever
   // the identity's origin and whatever earlier amendments merged over them.
@@ -742,7 +723,7 @@ async function applyNote(
   const { keys, coreKeys } = await searchKeysOf(
     client,
     noted,
-    operatorKeysOf(snapshot, row.lotId, identity),
+    await operatorKeysOf(client, snapshot, row, identity),
   )
   const added = noteKeys((value as ResearchV1Dto).match_notes, undefined)
   if (!added.length) {

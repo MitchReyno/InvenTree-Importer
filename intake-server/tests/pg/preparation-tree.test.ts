@@ -59,6 +59,7 @@ test('a stock preparation reads as a tree without changing what replay compares'
 
     const read = await tree(fixture, preview.id)
     assert.equal(read.plan_version, 'bench-stock-plan/1')
+    assert.equal(read.complete, true)
     assert.deepEqual(
       read.nodes?.map((node) => [node.kind, node.state, node.parent_key, node.location_key]),
       [
@@ -134,6 +135,7 @@ test('a new Part reads under its observed category, with its parameter', async (
     const before = await stored(fixture, preview.id)
 
     const read = await tree(fixture, preview.id)
+    assert.equal(read.complete, true)
     const labels = new Map(
       (
         await fixture.db.pool.query(

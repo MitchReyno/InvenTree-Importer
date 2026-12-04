@@ -8,6 +8,7 @@ import {
 
 export const preparationColumns = {
   id: manualPreparations.id,
+  match_validation_digest: manualPreparations.matchValidationDigest,
   batch_id: manualPreparations.batchId,
   prepare_command_id: manualPreparations.prepareCommandId,
   actor_id: manualPreparations.actorId,

@@ -896,3 +896,45 @@ test(
     }
   },
 )
+
+test(
+  'a /3 runner prepares and applies a plan that creates a new location and stock in it',
+  { timeout: 60000 },
+  async () => {
+    const fixture = await manualFixture({ stage: true })
+    try {
+      const { capture, locationDraft } = await draftedBatch(fixture)
+      const prepared = await prepare(fixture, capture.batch, capture.a.id)
+      assert.equal(prepared.value.status, 'prepared', JSON.stringify(prepared.value))
+      const preview = prepared.value.preparation as ManualPreviewDto
+      assert.equal(preview.capability, 'owned-fake-effects/3')
+      assert.equal(preview.effects[0].location_operation_key, locationCreateKey(locationDraft))
+      const plan = (
+        await fixture.db.pool.query('SELECT plan_bytes FROM manual_preparation WHERE id=$1', [
+          preview.id,
+        ])
+      ).rows[0].plan_bytes.toString('utf8')
+      assert.equal(JSON.parse(plan).version, 'bench-effects-plan/3')
+      const accepted = await fixture.http(
+        `/preparations/${preview.id}/approvals`,
+        approval(preview),
+        randomUUID(),
+      )
+      assert.equal(accepted.status, 200, JSON.stringify(accepted.value))
+      const result = await apply(fixture, accepted.value.run_id)
+      assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+      const location = (
+        await fixture.db.pool.query("SELECT pk FROM fake_record WHERE family='location'")
+      ).rows[0].pk
+      const stock = (await fixture.fake.records()).find(
+        (value) => value.method === 'POST' && value.path === '/api/stock/',
+      )!
+      assert.equal(JSON.parse(stock.body.toString()).location, String(location))
+      const read = await fixture.http(`/runs/${accepted.value.run_id}`)
+      assert.equal(read.status, 200, JSON.stringify(read.value))
+      assert.equal((read.value as ManualRunDto).state, 'settled_complete')
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)

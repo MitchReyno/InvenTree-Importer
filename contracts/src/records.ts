@@ -1,5 +1,5 @@
 import { Type, type Static } from '@sinclair/typebox'
-import { Id, PositivePk, Revision } from './scalars.ts'
+import { Id, PositivePk, Quantity, Revision } from './scalars.ts'
 import {
   InventoryPartSpec,
   PartDescription,
@@ -106,8 +106,15 @@ export const RecordOrigin = Type.Union([
     ),
     chosen_because: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
   }),
-  /** The Examine lead session's estimate, which the operator accepts or replaces. */
-  object({ kind: Type.Literal('estimate'), step: Type.Literal('examine') }),
+  /**
+   * The Examine lead session's estimate, which the operator accepts or replaces; under `/7` it
+   * names the identity that gave it, and is withdrawn once that identity goes stale.
+   */
+  object({
+    kind: Type.Literal('estimate'),
+    step: Type.Literal('examine'),
+    proposal_id: Type.Optional(Id),
+  }),
 ])
 export const RecordField = object({
   name: Type.String({ minLength: 1, maxLength: 64 }),
@@ -133,6 +140,149 @@ export const RecordUnsupported = object({
   value: text,
   why: reasonText,
   reason: Type.Union([reasonText, Type.Null()]),
+  /** The nearest choice the app supports instead, when there is one. */
+  nearest: Type.Optional(reasonText),
+})
+
+/**
+ * Starts a Part with its first spec for lots that have none, and links them to it, as one
+ * operator edit: how an agent-made lot's proposed Part is confirmed.
+ */
+export const StartPartChange = object({
+  kind: Type.Literal('start_part'),
+  label: text,
+  spec: InventoryPartSpec,
+  lot_ids: Type.Array(Id, { minItems: 1, maxItems: 100, uniqueItems: true }),
+})
+
+/** Where a confirmed fill value came from: a Research proposal, or the operator's own. */
+export const FillSource = Type.Union([
+  object({ kind: Type.Literal('proposal'), proposal_id: Id }),
+  object({ kind: Type.Literal('operator') }),
+])
+
+export function validParameterFillValue(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    [...value].length <= 256 &&
+    !/[\x00-\x1f\x7f]/.test(value)
+  )
+}
+
+/**
+ * Confirms, or with a null value clears, a key parameter fill on a lot decided as fill what's
+ * missing: the value approval may write into that existing Part's empty parameter.
+ */
+export const ConfirmFillChange = object({
+  kind: Type.Literal('confirm_fill'),
+  lot_id: Id,
+  part_pk: PositivePk,
+  template_pk: PositivePk,
+  value: Type.Union([text, Type.Null()]),
+  source: FillSource,
+})
+
+/**
+ * Confirms a location the app proposed for a `/7` lot from the existing Part's stock: refused
+ * unless the lot's Match decision in force still targets that Part and proposes that location.
+ */
+export const ConfirmLocationChange = object({
+  kind: Type.Literal('confirm_location'),
+  lot_id: Id,
+  part_pk: PositivePk,
+  location: object({
+    observation_id: Id,
+    target_context_id: Id,
+    model: Type.Literal('location'),
+    pk: PositivePk,
+  }),
+})
+
+/**
+ * The capture change that confirms a proposed value, sent as the operator's own edit: a record
+ * edit on a Part with a spec, a Part's first spec, or a lot's label or quantity.
+ */
+export const RecordConfirmChange = Type.Union([
+  RecordChange,
+  object({
+    kind: Type.Literal('part'),
+    id: Id,
+    choice: object({ mode: Type.Literal('create'), spec: InventoryPartSpec }),
+  }),
+  StartPartChange,
+  object({ kind: Type.Literal('lot'), id: Id, label: text }),
+  object({
+    kind: Type.Literal('lot'),
+    id: Id,
+    quantity: object({ mode: Type.Literal('set'), value: Quantity }),
+  }),
+])
+
+/**
+ * A value a `/7` stage proposed for a record, shown with its stage and source until the
+ * operator confirms it. `proposed`: the record has no value of its own for the field yet;
+ * `suggestion`: the operator's value stands and differs.
+ */
+export const RecordProposedValue = object({
+  field: choice(['name', 'description', 'category', 'mpn', 'parameter', 'label', 'quantity']),
+  /** A parameter's template. */
+  template_pk: Type.Optional(PositivePk),
+  /** The field as Records names it, such as a parameter's template. */
+  label: text,
+  value: text,
+  /** The stage that owns the field. */
+  step: choice(['examine', 'research']),
+  /** Set when the value is the lot's merged identity, as Match merged Research's amendments. */
+  via: Type.Optional(Type.Literal('match')),
+  proposal_id: Id,
+  ...valueEvidence,
+  state: choice(['proposed', 'suggestion']),
+  /** The change that confirms it alone; null when it can't be, with why in `blocked`. */
+  confirm: Type.Union([RecordConfirmChange, Type.Null()]),
+  blocked: Type.Optional(reasonText),
+  /** Confirming it differs from the lot's merged identity, so Match searches again. */
+  identity_correction: Type.Optional(Type.Literal(true)),
+})
+
+/** What one approval can add to an existing Part a `/7` lot adds stock to or fills. */
+export const RecordFill = object({
+  kind: choice(['part_image', 'datasheet', 'parameter']),
+  label: text,
+  /**
+   * `ready`: confirmed, so approval applies it. `confirmed_unavailable`: confirmed, but this
+   * deployment can't apply it yet. Otherwise it waits for the operator.
+   */
+  state: choice([
+    'ready',
+    'confirmed_unavailable',
+    'needs_confirmation',
+    'needs_file',
+    'needs_recheck',
+  ]),
+  detail: reasonText,
+  /** A parameter fill: the lot it is confirmed for, the Part and the template Match found missing. */
+  lot_id: Type.Optional(Id),
+  part_pk: Type.Optional(PositivePk),
+  template_pk: Type.Optional(PositivePk),
+  /** Research's value for the template, when it proposed one. */
+  proposed: Type.Optional(object({ value: text, proposal_id: Id })),
+  /** The operator's confirmed value. */
+  confirmed: Type.Optional(object({ value: text, source: FillSource })),
+})
+
+/** Where the app proposes a `/7` lot's stock goes, and why, until the operator confirms it. */
+export const RecordLocationProposal = object({
+  pk: PositivePk,
+  /** The target context Match read it in; confirming in another is refused. */
+  target_context_id: Id,
+  /** Each lot it is proposed for, with the existing Part whose stock is there. */
+  reasons: Type.Array(object({ lot_id: Id, reason: reasonText, part_pk: PositivePk }), {
+    minItems: 1,
+    maxItems: 100,
+  }),
+  /** The batch's observation of it, when Capture already holds one. */
+  observation_id: Type.Union([Id, Type.Null()]),
 })
 /** The target record a record already is, so its current values can be read beside the batch's. */
 export const RecordMapped = object({
@@ -169,6 +319,17 @@ export const BatchRecord = object({
   unsupported: Type.Optional(Type.Array(RecordUnsupported, { maxItems: 40 })),
   /** Present when the record already exists in the target. */
   mapped: Type.Optional(RecordMapped),
+  /** `/7` values proposed for the record until the operator confirms them. */
+  proposed_values: Type.Optional(Type.Array(RecordProposedValue, { minItems: 1, maxItems: 64 })),
+  /** Confirms every proposed (not suggested) value in one edit. */
+  confirm_all: Type.Optional(RecordConfirmChange),
+  /** The Match decision of the lots taking an existing Part. */
+  match_target: Type.Optional(
+    object({ decision: choice(['add_stock', 'fill_gaps']), part_pk: PositivePk, name: text }),
+  ),
+  /** What one approval can add to that existing Part. */
+  fills: Type.Optional(Type.Array(RecordFill, { minItems: 1, maxItems: 40 })),
+  location_proposal: Type.Optional(RecordLocationProposal),
   /** The nearest existing Part its step chose not to reuse, and why. */
   reuse: Type.Optional(
     object({
@@ -213,6 +374,8 @@ export const BatchRecords = object({
   // supplier parts, 32 parameters) and up to 67 shared ones (32 templates, 32 tags, a category,
   // two companies): 102 × 100 = 10,200. A lot yields a stock item and at most one location.
   records: Type.Array(BatchRecord, { maxItems: 12000 }),
+  /** Present when the batch follows `/7`'s pipeline: Match in place of the Inventory step. */
+  pipeline: Type.Optional(Type.Literal('match')),
 })
 
 /** At most this many mapped records are read from the target in one request. */
@@ -263,6 +426,8 @@ export const recordSchemas = {
   RecordState,
   RecordOrigin,
   RecordField,
+  RecordConfirmChange,
+  RecordProposedValue,
   BatchRecord,
   BatchRecords,
   RecordMapped,
@@ -278,6 +443,11 @@ export type RecordExistingLookupRequestDto = Static<typeof RecordExistingLookupR
 export type RecordStateDto = Static<typeof RecordState>
 export type RecordOriginDto = Static<typeof RecordOrigin>
 export type RecordFieldDto = Static<typeof RecordField>
+export type ConfirmFillChangeDto = Static<typeof ConfirmFillChange>
+export type ConfirmLocationChangeDto = Static<typeof ConfirmLocationChange>
+export type FillSourceDto = Static<typeof FillSource>
+export type RecordConfirmChangeDto = Static<typeof RecordConfirmChange>
+export type RecordProposedValueDto = Static<typeof RecordProposedValue>
 export type BatchRecordDto = Static<typeof BatchRecord>
 export type BatchRecordsDto = Static<typeof BatchRecords>
 export type RecordMappedDto = Static<typeof RecordMapped>
@@ -594,4 +764,13 @@ export function applyRecordChange(
     throw new RecordEditError('record_scope_empty')
   }
   return { specs: next, partIds, lotIds: lotsOf(snapshot, partIds) }
+}
+
+/** The confirmed, usable crop versions across the lots supplying one Part image. */
+export function partImageChoice(versions: readonly string[]): 'missing' | 'ready' | 'conflict' {
+  const count = new Set(versions).size
+  if (!count) {
+    return 'missing'
+  }
+  return count === 1 ? 'ready' : 'conflict'
 }

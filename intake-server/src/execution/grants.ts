@@ -46,6 +46,15 @@ export async function grantExecutor(
       )
     }
   }
+  const conflicts = await pool.query(
+    "SELECT to_regclass('public.executor_supported_conflict') AS relation",
+  )
+  if (conflicts.rows[0].relation) {
+    await pool.query(`GRANT SELECT ON executor_supported_conflict TO ${role}`)
+    if (purpose === 'apply') {
+      await pool.query(`GRANT INSERT ON executor_supported_conflict TO ${role}`)
+    }
+  }
   const records = await pool.query(
     "SELECT to_regclass('public.executor_record_identity') AS relation",
   )

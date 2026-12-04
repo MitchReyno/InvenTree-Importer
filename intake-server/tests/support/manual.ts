@@ -4,15 +4,19 @@ import { registerAttention } from '#/attention/routes.ts'
 import { attentionReader } from '#/attention/reader.ts'
 import { registerRecords } from '#/records/routes.ts'
 import { recordsReader } from '#/records/reader.ts'
+import { stageEffectsDeployed } from '#/review/authority.ts'
 import { existingValuesReader } from '#/records/existing.ts'
 import { requireCurrentTargetContext } from '#/capture/target-context.ts'
-import { grantProcessing } from '#/processing/grants.ts'
+import { grantAgentWriter, grantProcessing } from '#/processing/grants.ts'
+import { registerAgents } from '#/agents/routes.ts'
 import { lockCaptureForEdit } from '#/capture/repository.ts'
 import {
   EFFECTS_BUILD,
   EFFECTS_CAPABILITY,
   RECORD_EFFECTS_BUILD,
   RECORD_EFFECTS_CAPABILITY,
+  STAGE_EFFECTS_BUILD,
+  STAGE_EFFECTS_CAPABILITY,
 } from '#/execution/effects/effects-plan.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { realpath } from 'node:fs/promises'
@@ -44,6 +48,8 @@ import { registerManual } from '#/review/routes.ts'
 import { captureRead } from '#/capture/read.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
+import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
+import { matchCaptureHooks } from '#/processing/match/commands.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
@@ -52,29 +58,54 @@ export async function manualFixture(
     media?: boolean
     effects?: boolean
     records?: boolean
+    /** A `/3` deployment: every `/2` effect plus Part images and gaps fills. */
+    stage?: boolean
     /** Also serves synthetic Processing on the same disposable database, for connected journeys. */
     processing?: boolean
+    /**
+     * Serves Match on the same database as a `/7` batch's pipeline: `synthetic-session/1` with
+     * the test-only switch on, Capture's Match hooks, and Match's reads over the fake for both
+     * the sweep and preparation's validation. Implies `processing`.
+     */
+    match?: boolean
+    /**
+     * Also gives the Examine lead and lot sessions their roles and agent settings, so a test can
+     * form agent-made lots with `formedBatch` on this fixture. Implies `match`.
+     */
+    sessions?: boolean
+    /** Wraps the Match reader preparation's validation uses, such as to act between its reads. */
+    wrapMatchReader?: (reader: MatchReader) => MatchReader
     retainedRoot?: string
   } = {},
 ) {
-  // Record creation is a separate `/2` deployment; it includes every `/1` effect.
-  const effectsCapability = options.records
-    ? RECORD_EFFECTS_CAPABILITY
-    : options.effects
-      ? EFFECTS_CAPABILITY
-      : undefined
+  if (options.sessions) {
+    options = { ...options, match: true }
+  }
+  if (options.match) {
+    options = { ...options, processing: true }
+  }
+  // Record creation is a separate `/2` deployment; it includes every `/1` effect, and `/3` both.
+  const effectsCapability = options.stage
+    ? STAGE_EFFECTS_CAPABILITY
+    : options.records
+      ? RECORD_EFFECTS_CAPABILITY
+      : options.effects
+        ? EFFECTS_CAPABILITY
+        : undefined
   const db = await isolatedDatabase(options.retainedRoot ? { retainedDev: true } : {})
   const identity = await seedAuthority(db.pool)
   const root = options.retainedRoot
     ? await realpath(options.retainedRoot)
     : await realpath(await mkdtemp(join(tmpdir(), 'bench-manual-')))
-  const build = options.records
-    ? RECORD_EFFECTS_BUILD
-    : options.effects
-      ? EFFECTS_BUILD
-      : options.media
-        ? MEDIA_EXECUTOR_BUILD
-        : EXECUTOR_BUILD
+  const build = options.stage
+    ? STAGE_EFFECTS_BUILD
+    : options.records
+      ? RECORD_EFFECTS_BUILD
+      : options.effects
+        ? EFFECTS_BUILD
+        : options.media
+          ? MEDIA_EXECUTOR_BUILD
+          : EXECUTOR_BUILD
   const capability = effectsCapability
     ? effectsCapability
     : options.media
@@ -116,7 +147,9 @@ export async function manualFixture(
       capability,
     }),
   )
-  async function role(purpose: 'api' | 'runner' | 'apply' | 'scheduler' | 'processing') {
+  async function role(
+    purpose: 'api' | 'runner' | 'apply' | 'scheduler' | 'processing' | 'agent_writer',
+  ) {
     const name = `intake_${randomUUID().replaceAll('-', '')}`
     const password = randomUUID()
     roles.push(name)
@@ -136,6 +169,8 @@ export async function manualFixture(
     }
     if (purpose === 'processing') {
       await grantProcessing(db.pool, name, 'runner')
+    } else if (purpose === 'agent_writer') {
+      await grantAgentWriter(db.pool, name)
     } else if (purpose === 'scheduler') {
       await db.pool.query(`GRANT CREATE ON DATABASE ${db.name} TO ${name}`)
     } else {
@@ -153,6 +188,7 @@ export async function manualFixture(
   const apply = await role('apply')
   const scheduler = await role('scheduler')
   const processingRunner = options.processing ? await role('processing') : undefined
+  const writer = options.sessions ? await role('agent_writer') : undefined
   const profile: TargetProfile = {
     kind: 'owned-disposable' as const,
     targetId: identity.target,
@@ -185,29 +221,53 @@ export async function manualFixture(
     readOrigin: fake.origin,
     ...(options.media ? { mediaEnabled: true } : {}),
     ...(options.processing ? { channelSecret: `synthetic-channel-${randomUUID()}` } : {}),
+    ...(options.match
+      ? { profileId: 'synthetic-session/1' as const, stageInputs: 'local' as 'local' | undefined }
+      : {}),
   }
   const transport = inventoryTransport({ ...profile, kind: 'protected-read-only' })
   const read = captureRead((operation) =>
     transport.read({ targetId: identity.target, contextId: identity.context }, operation),
   )
+  const targetBinding = { targetId: identity.target, contextId: identity.context }
+  const matchReads = matchReader({
+    matchList: (operation, timeoutMs) => transport.matchList(targetBinding, operation, timeoutMs),
+    read: (operation) => transport.read(targetBinding, operation),
+    targetContextId: identity.context,
+  })
   let app: ReturnType<typeof createServer> | undefined
   let token = ''
   async function start() {
     app = createServer(config, { mediaEnabled: Boolean(store) })
     registerLive(app, api.pool, config)
-    registerCapture(app, api.pool, config, read)
-    registerManual(app, api.pool, config, read, {
-      metadata: (pk) =>
-        transport.readPartAttachmentMetadata(
-          { targetId: identity.target, contextId: identity.context },
-          pk,
-        ),
-      file: (input) =>
-        transport.readPartAttachmentFile(
-          { targetId: identity.target, contextId: identity.context },
-          input,
-        ),
-    })
+    registerCapture(
+      app,
+      api.pool,
+      config,
+      read,
+      undefined,
+      options.match ? matchCaptureHooks(config as never) : undefined,
+    )
+    registerManual(
+      app,
+      api.pool,
+      config,
+      read,
+      {
+        metadata: (pk) =>
+          transport.readPartAttachmentMetadata(
+            { targetId: identity.target, contextId: identity.context },
+            pk,
+          ),
+        file: (input) =>
+          transport.readPartAttachmentFile(
+            { targetId: identity.target, contextId: identity.context },
+            input,
+          ),
+      },
+      options.match ? (config as never) : undefined,
+      options.match ? { reader: (options.wrapMatchReader ?? ((value) => value))(matchReads) } : {},
+    )
     if (store) {
       registerMediaRoutes(app, api.pool, config, store)
     }
@@ -215,8 +275,8 @@ export async function manualFixture(
       api.pool,
       config,
       options.processing ? (config as never) : undefined,
-      lockCaptureForEdit,
       Boolean(store),
+      { stageEffects: stageEffectsDeployed(config) },
     )
     registerRecords(app, config, readRecords, {
       read: existingValuesReader({
@@ -226,13 +286,12 @@ export async function manualFixture(
       }),
       fence: () => requireCurrentTargetContext(api.pool, config),
     })
+    if (options.sessions) {
+      registerAgents(app, api.pool, config as never)
+    }
     if (options.processing) {
       registerProcessing(app, api.pool, config as never, lockCaptureForEdit)
-      registerAttention(
-        app,
-        config,
-        attentionReader(api.pool, config, config as never, lockCaptureForEdit, readRecords),
-      )
+      registerAttention(app, config, attentionReader(api.pool, config, readRecords.withProcessing))
     }
     config.origin = await app.listen({ host: '127.0.0.1', port: 0 })
     await authenticate()
@@ -272,6 +331,10 @@ export async function manualFixture(
     runnerConfig,
     runnerConfigPath,
     processingRunner,
+    /** The lead session's `agent_writer` role, with `sessions`. */
+    writer,
+    /** Match's reads over the fake, as the API's sweep uses them. */
+    matchReader: matchReads,
     http,
     start,
     stop,

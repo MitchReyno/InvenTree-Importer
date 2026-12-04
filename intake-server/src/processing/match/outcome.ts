@@ -1,5 +1,6 @@
 import { canonicalRecord } from '@invimport/contracts/json'
 import type {
+  DecidedTarget,
   MatchCandidateDto,
   MatchContributionHitDto,
   MatchDecisionDto,
@@ -25,6 +26,7 @@ export interface MatchResult {
    * import reference was looked up; `unavailable` couldn't read InvenTree.
    */
   searched: 'remote' | 'local_only' | 'unavailable'
+  chosenPartImage?: { pk: string; present: boolean }
   keys: MatchKeyDto[]
   candidates: MatchCandidateDto[]
   contribution?: MatchContributionHitDto
@@ -86,7 +88,8 @@ export function coveredOf(result: Pick<MatchResult, 'candidates' | 'contribution
 
 /**
  * What an open question shows, as canonical text: what a decision covers, and each candidate's
- * verdict, matched keys and gaps, so a repeat search that changes any of them asks afresh.
+ * verdict, matched keys, gaps and stock quantities, so a repeat search that changes any of them
+ * asks afresh rather than leaving a question answerable for figures it no longer shows.
  */
 export function questionCoveredOf(result: Pick<MatchResult, 'candidates' | 'contribution'>) {
   // Each candidate as the question quotes it: its verdict, what matched and every gap.
@@ -99,6 +102,7 @@ export function questionCoveredOf(result: Pick<MatchResult, 'candidates' | 'cont
             matched_by: candidate.matched_by,
             missing: candidate.missing,
             parameters_known: candidate.parameters_known,
+            stock: candidate.stock.map((item) => `${item.pk}:${item.quantity}`).sort(),
           }
         : { lot_id: candidate.lot_id, matched_by: candidate.matched_by },
     ),
@@ -179,12 +183,18 @@ export interface MatchStanding {
    * The outcome in force for the lot's current identity and key set; none while a question is
    * open, after one was left held, or when the outcome was decided for another identity.
    */
-  outcome?: { outcome: MatchOutcomeDto; covered: string; targetPartPk: string | null }
+  outcome?: {
+    outcome: MatchOutcomeDto
+    covered: string
+    targetPartPk: string | null
+    /** The operator's own choice of an existing Part in Capture, decided without a search. */
+    chosen?: boolean
+  }
   /**
    * The latest outcome recorded, in force or not: a question opened after an add stock decision
    * leaves that decision here, so a later clear search still can't drop its target.
    */
-  recorded?: { outcome: MatchOutcomeDto }
+  recorded?: { outcome: MatchOutcomeDto; chosen?: boolean }
   /** The open question, with what it shows (`questionCoveredOf`) and the identity it asked of. */
   openQuestion?: {
     kind: MatchQuestionKindDto
@@ -223,6 +233,21 @@ export function outcomeTarget(
   return existing ? outcome!.targetPartPk : null
 }
 
+/** What the outcome decided for the lot's target, as `targetAgrees` compares it. */
+export function decidedTarget(outcome: {
+  outcome: MatchOutcomeDto
+  targetPartPk: string | null
+}): DecidedTarget {
+  const target = outcomeTarget(outcome)
+  if (target !== null) {
+    return { kind: 'existing', pk: target }
+  }
+  const basis = outcome.outcome.basis
+  return basis.kind === 'decision' && basis.decision === 'new_part'
+    ? { kind: 'new_part' }
+    : { kind: 'clear' }
+}
+
 /** What settling a search does to the lot. */
 export type MatchStep =
   | { kind: 'unavailable' }
@@ -233,11 +258,26 @@ export type MatchStep =
   /** Nothing to search with yet: Research identifies the lot first, and Images waits. */
   | { kind: 'identify' }
 
-/** Whether the lot's outcome sends stock to an existing Part. */
+/**
+ * Whether the lot's outcome sends stock to an existing Part Match decided on. The operator's own
+ * choice in Capture isn't asked about once Capture no longer selects it: that was their change.
+ */
 function targetsExistingPart(standing: MatchStanding) {
-  const basis = (standing.outcome ?? standing.recorded)?.outcome.basis
+  const latest = standing.outcome ?? standing.recorded
+  const basis = latest?.outcome.basis
   return (
-    basis?.kind === 'decision' && (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
+    basis?.kind === 'decision' &&
+    (basis.decision === 'add_stock' || basis.decision === 'fill_gaps') &&
+    latest?.chosen !== true
+  )
+}
+
+/** Whether the operator's choice of an existing Part is in force and still Capture's. */
+function choiceStands(standing: MatchStanding) {
+  return (
+    standing.outcome?.chosen === true &&
+    standing.captureTarget !== undefined &&
+    standing.captureTarget === outcomeTarget(standing.outcome)
   )
 }
 
@@ -305,6 +345,10 @@ export function nextStep(result: MatchResult, standing: MatchStanding): MatchSte
       return { kind: 'keep' }
     }
     return asking('candidates')
+  }
+  // Nothing found besides the Part the operator chose for their lot: their decision stands.
+  if (choiceStands(standing)) {
+    return { kind: 'keep' }
   }
   if (targetsExistingPart(standing)) {
     return asking('target_lost')

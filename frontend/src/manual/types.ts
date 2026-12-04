@@ -10,6 +10,7 @@ import type {
   ManualScopeDto,
   ManualWorkspaceDto,
   PreparationTreeDto,
+  PreparationIssuePageDto,
 } from '@invimport/contracts'
 
 /** Browser domain port; generated wire clients satisfy these runtime-schema DTOs. */
@@ -24,6 +25,7 @@ export interface ManualClient {
   ) => Promise<ManualPreparationResultDto>
   approve: (input: ApprovalDto, key: string) => Promise<ManualAcceptedDto>
   /** Absent in setups that predate the tree read; Ready to add then shows By type only. */
+  issuePage?: (pageId: string) => Promise<PreparationIssuePageDto>
   tree?: (preparationId: string) => Promise<PreparationTreeDto>
   run: (runId: string) => Promise<ManualRunDto>
   start: (runId: string, input: ManualRunCommandDto, key: string) => Promise<ManualAcceptedDto>

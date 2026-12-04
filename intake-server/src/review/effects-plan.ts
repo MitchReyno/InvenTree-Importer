@@ -1,3 +1,5 @@
+import { plannedPartTransfers } from './part-attachments.ts'
+import { resolvedPartPk, resolvedTarget } from './resolved-target.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import {
   partTransferEffects,
@@ -12,6 +14,7 @@ import { fail } from '#/capture/model.ts'
 import {
   EFFECTS_VERSIONS,
   RECORD_EFFECTS_CAPABILITY,
+  STAGE_EFFECTS_CAPABILITY,
   companyCreateKey,
   locationCreateKey,
   recordEffects,
@@ -19,7 +22,6 @@ import {
   type CompanyBinding,
   type LocationBinding,
   type RecordPrior,
-  logicalEffectKey,
   partSpecDigest,
   partEffects,
   type EffectsPlan,
@@ -35,6 +37,8 @@ import {
   selectedAttachments,
 } from './media-plan.ts'
 import type { ManualMaterial } from './model.ts'
+import { EMPTY_STAGE_SCOPE, type StageScope } from './stage-plan.ts'
+import { stageEffects } from '#/execution/effects/stage-effects-scope.ts'
 
 /** Retained source/subject identity is authoritative even when the remote Part has disappeared. */
 export async function knownPartBindings(
@@ -182,20 +186,32 @@ export function supportedPlan(
   originalSourceKey: string,
   material: ManualMaterial,
   parts: PartBinding[],
-  partAttachments: PartTransfer[],
+  transfers: PartTransfer[],
   records: RecordBindings = { locations: [], companies: [] },
+  /** A `/3` plan's Part images, gaps fills and stock images, built from its `/7` lots. */
+  stage: StageScope = EMPTY_STAGE_SCOPE,
 ): EffectsPlan {
-  const recordPlan = binding.capability === RECORD_EFFECTS_CAPABILITY
-  const version = recordPlan ? 'bench-effects-plan/2' : 'bench-effects-plan/1'
+  // A `/3` deployment prepares `/3` bytes; Part images and gaps fills come from `/7` lots only.
+  const partAttachments = plannedPartTransfers(transfers, stage.gapsFills)
+  const stagePlan = binding.capability === STAGE_EFFECTS_CAPABILITY
+  const recordPlan = binding.capability === RECORD_EFFECTS_CAPABILITY || stagePlan
+  const version = stagePlan
+    ? 'bench-effects-plan/3'
+    : recordPlan
+      ? 'bench-effects-plan/2'
+      : 'bench-effects-plan/1'
   const effects = [
     ...(recordPlan ? recordEffects(records.locations, records.companies) : []),
     ...parts.flatMap(partEffects),
     ...partTransferEffects(partAttachments),
+    ...(stagePlan ? stageEffects(stage.partImages, stage.gapsFills) : []),
   ]
-  const evidence = retainedEvidence(
-    material.mediaInputs ?? new Map(),
-    (recordPlan ? (material.companies ?? []) : []).flatMap((company) => company.logoVersions ?? []),
-  )
+  const evidence = retainedEvidence(material.mediaInputs ?? new Map(), [
+    ...(recordPlan ? (material.companies ?? []) : []).flatMap(
+      (company) => company.logoVersions ?? [],
+    ),
+    ...(stagePlan ? stage.versions : []),
+  ])
   return {
     version,
     build: EFFECTS_VERSIONS[version].build,
@@ -213,20 +229,18 @@ export function supportedPlan(
     partAttachments,
     effects,
     operations: material.effects.map((effect) => {
-      const part = parts.find(
-        (part) =>
-          logicalEffectKey(part.subjectId, 'create_part') ===
-          ('part_operation_key' in effect ? effect.part_operation_key : null),
-      )
+      const target = resolvedTarget(effect, parts)
       const draft = records.locations.find(
         (location) => locationCreateKey(location.draftId) === effect.location_operation_key,
       )
       return {
         operationKey: effect.lot_id,
         contributionKey: effect.contribution_key,
-        part: effect.part_id ?? part?.prior?.pk ?? null,
+        part: resolvedPartPk(target),
         partOperationKey:
-          effect.part_id === null && !part?.prior ? effect.part_operation_key : null,
+          target.kind === 'new' && 'part_operation_key' in effect
+            ? effect.part_operation_key
+            : null,
         location: effect.location_id ?? draft?.prior?.pk ?? null,
         ...(recordPlan
           ? { locationOperationKey: draft && !draft.prior ? effect.location_operation_key! : null }
@@ -236,8 +250,12 @@ export function supportedPlan(
       }
     }),
     ...(recordPlan ? { locations: records.locations, companies: records.companies } : {}),
+    ...(stagePlan ? { partImages: stage.partImages, gapsFills: stage.gapsFills } : {}),
     evidence,
-    attachments: selectedAttachments(material, evidence),
+    attachments: [
+      ...selectedAttachments(material, evidence),
+      ...(stagePlan ? stage.attachments : []),
+    ].sort((left, right) => left.artifactKey.localeCompare(right.artifactKey)),
     mediaInputsDigest: mediaManifestDigest(material.mediaInputs ?? new Map()),
   }
 }
