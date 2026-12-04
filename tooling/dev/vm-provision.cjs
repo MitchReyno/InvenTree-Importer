@@ -137,18 +137,43 @@ function runnerDigest(output, expected = 'runner') {
  * labels come from one inspection, so a tag another build moves later can't change what it names.
  */
 async function currentLocalRunner(context) {
-  const runner = await localRunner(context)
+  const runner = await localRunner(context, context.plan.image)
   return runner?.digest === context.digest ? runner.id : null
 }
 
-/** The local runner image's ID and digest label, or null when it is missing or not a runner. */
-async function localRunner(context) {
+/**
+ * Pins the local runner image under a tag of this run's own if it carries the current digest,
+ * and resolves with that tag, or null. Its labels are read through the pin, so they describe the
+ * image the pin holds, and another build moving the runner tag can't delete it before the load.
+ * The caller passes the tag to `releaseRunner` once it is done with the image.
+ */
+async function pinCurrentRunner(context) {
   const { exec = runCommand, env, plan } = context
+  const pin = uniqueTag(TRANSFER_REPOSITORY, 'pin')
+  try {
+    await exec('docker', ['image', 'tag', plan.image, pin], {
+      timeout: GUEST_COMMAND_TIMEOUT_MS,
+      env,
+    })
+  } catch {
+    return null
+  }
+  const runner = await localRunner(context, pin)
+  if (runner?.digest === context.digest) {
+    return pin
+  }
+  await removeTags(context, [pin])
+  return null
+}
+
+/** The ID and digest label of the runner `reference` names, or null when missing or not a runner. */
+async function localRunner(context, reference) {
+  const { exec = runCommand, env } = context
   let output
   try {
     output = await exec(
       'docker',
-      ['image', 'inspect', '--format', `{{.Id}}|${LABELS_FORMAT}`, plan.image],
+      ['image', 'inspect', '--format', `{{.Id}}|${LABELS_FORMAT}`, reference],
       { timeout: GUEST_COMMAND_TIMEOUT_MS, env },
     )
   } catch {
@@ -232,9 +257,9 @@ async function buildImages(context) {
   }
 }
 
-/** Removes a runner tag `buildImages` made; any other reference is left alone. */
+/** Removes a tag `buildImages` or `pinCurrentRunner` made; any other reference is left alone. */
 async function releaseRunner(context, reference) {
-  if (reference?.startsWith(`${TRANSFER_REPOSITORY}:build-`)) {
+  if (/^bench-intake-runner-transfer:(build|pin)-/.test(reference ?? '')) {
     await removeTags(context, [reference])
   }
 }
@@ -1116,6 +1141,7 @@ module.exports = {
   loadRunner,
   releaseRunner,
   currentLocalRunner,
+  pinCurrentRunner,
   reclaimRunnerImages,
   vmStatus,
   servicesState,

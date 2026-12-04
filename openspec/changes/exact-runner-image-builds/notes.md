@@ -6,7 +6,7 @@
 
 ## Surprises
 
-- Review found that `--iidfile` can name a config digest that a containerd image store won't resolve for `docker image tag`. The runner build now gets a tag of its own, and its ID is read from that tag.
+- Review found that `--iidfile` can name a config digest that a containerd image store won't resolve for `docker image tag`. The runner build now gets a tag of its own, which the load uses. Round 2 kept that tag until the load, and round 3 found the same gap for a runner found current, which is now pinned under a tag of its own before its labels are read.
 - Moby compiles a pattern that starts with `**` and has no other wildcard as a suffix match, not a regex, so `!**.ts` re-includes `src/main.ts`. The matcher follows that.
 - The containerd image store can report a failed unpack and still exit 0, so the guest checks the load's output before it moves the runner tag.
 - Docker recreates the excluded parent directories of re-included files, with their modes, so the walk lists those too. Compared again with BuildKit's output for the three real contexts, directories included: no entry missing or extra.

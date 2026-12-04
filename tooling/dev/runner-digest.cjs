@@ -19,7 +19,7 @@ const RUNNER_DOCKERFILES = [
   { file: 'tooling/deployment/images/app.Dockerfile', target: APP_TARGET },
   { file: 'tooling/deployment/images/runner.Dockerfile', target: 'personal' },
 ]
-/** The guest image is built from this directory as its whole context. */
+/** The guest image is built with this directory as its context. */
 const GUEST_CONTEXT = 'tooling/deployment/guest'
 
 function instructionLines(dockerfile) {
@@ -155,9 +155,17 @@ function copySources(dockerfile, target) {
     if (paths.length < 2 || paths[0].startsWith('[') || paths.some((path) => /[$*?[]/.test(path))) {
       throw new Error('runner_digest_unsupported_copy')
     }
-    sources.push(...paths.slice(0, -1).map((path) => path.replace(/^\.\//, '').replace(/\/$/, '')))
+    sources.push(...paths.slice(0, -1).map(contextPath))
   }
   return sources
+}
+
+/**
+ * A COPY source as a path from the context root, as BuildKit resolves it: `/LICENSE`,
+ * `./LICENSE` and `././LICENSE` are all `LICENSE`, and `..` stops at the root.
+ */
+function contextPath(source) {
+  return posix.normalize(`/${source}`).replace(/^\/+/, '').replace(/\/+$/, '') || '.'
 }
 
 /**
@@ -247,7 +255,7 @@ function compilePattern(pattern) {
     } else if (char === '\\') {
       if (index + 1 < pattern.length) {
         index += 1
-        source += `\\${pattern[index]}`
+        source += escapeRegex(pattern[index])
         type = 'regexp'
       } else {
         source += '\\\\'
@@ -256,7 +264,8 @@ function compilePattern(pattern) {
       source += char
       type = 'regexp'
     } else {
-      source += char.replace(/[.+^${}()|]/g, '\\$&')
+      // As Moby escapes: `^` stays, so `[^a]` is a negated class.
+      source += /[.+(){}|$]/.test(char) ? `\\${char}` : char
     }
   }
   if (type === 'exact') {
@@ -270,8 +279,14 @@ function compilePattern(pattern) {
     // `**/foo` also matches `foo`.
     return (path) => path.endsWith(suffix) || (suffix.startsWith('/') && path === suffix.slice(1))
   }
-  const regex = new RegExp(`${source}$`)
+  // By code point, so `?` matches one character outside the Basic Multilingual Plane.
+  const regex = new RegExp(`${source}$`, 'u')
   return (path) => regex.test(path)
+}
+
+/** A character escaped in a pattern, as a regular expression matching it literally. */
+function escapeRegex(char) {
+  return /[\\^$.*+?()[\]{}|/]/.test(char) ? `\\${char}` : char
 }
 
 /** The part of a pattern before its first wildcard. */
@@ -283,17 +298,18 @@ function literalPrefix(pattern) {
 /**
  * The entries a build context sends under `paths`, as repository paths: files, links and
  * directories `ignore` doesn't exclude, whether Git tracks them, ignores them or has never seen
- * them. A source COPY names itself is followed if it is a link, as BuildKit follows it (`follow`);
- * a link found inside a copied directory is copied as a link.
+ * them. A link inside a copied directory is copied as a link. A source whose own path goes
+ * through a link is refused: BuildKit resolves such a link inside the context, which this walk
+ * doesn't reproduce.
  */
 async function contextFiles(repository, context, paths, ignore) {
-  const entries = []
+  const files = []
   /** Lists an entry and what it holds; resolves whether anything at or under it is sent. */
-  const visit = async (path, top) => {
+  const visit = async (path) => {
     const absolute = join(repository, context, path)
     let entry
     try {
-      entry = await (top ? stat : lstat)(absolute)
+      entry = await lstat(absolute)
     } catch (error) {
       if (error.code === 'ENOENT') {
         return false
@@ -301,32 +317,53 @@ async function contextFiles(repository, context, paths, ignore) {
       throw error
     }
     const excluded = path !== '.' && ignore.ignored(path)
-    const own = { path: posix.join(context, path), follow: top }
     if (!entry.isDirectory()) {
       if (!excluded) {
-        entries.push(own)
+        files.push(posix.join(context, path))
       }
       return !excluded
     }
     if (excluded && !ignore.mayReinclude(path)) {
       return false
     }
-    const at = entries.length
+    const at = files.length
     let sent = false
     for (const name of await readdir(absolute)) {
-      sent = (await visit(path === '.' ? name : `${path}/${name}`, false)) || sent
+      sent = (await visit(path === '.' ? name : `${path}/${name}`)) || sent
     }
     // A directory is copied even when empty, and an excluded one is recreated, with its mode,
     // for what it holds.
     if (path !== '.' && (!excluded || sent)) {
-      entries.splice(at, 0, own)
+      files.splice(at, 0, posix.join(context, path))
     }
     return !excluded || sent
   }
   for (const path of paths) {
-    await visit(path, true)
+    if (await throughLink(join(repository, context), path)) {
+      throw new Error('runner_digest_unsupported_copy')
+    }
+    await visit(path)
   }
-  return entries
+  return files
+}
+
+/** Whether `path`, or a directory on the way to it, is a link, under `root`. */
+async function throughLink(root, path) {
+  let current = root
+  for (const part of path === '.' ? [] : path.split('/')) {
+    current = join(current, part)
+    try {
+      if ((await lstat(current)).isSymbolicLink()) {
+        return true
+      }
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return false
+      }
+      throw error
+    }
+  }
+  return false
 }
 
 /**
@@ -345,12 +382,13 @@ async function inputGroups(repository, { read = readFile } = {}) {
       paths: copySources(text, target),
     })
   }
-  // The guest image is built with its whole directory as the context.
+  // The guest image is built with its own directory as the context.
+  const guestDockerfile = `${GUEST_CONTEXT}/Dockerfile`
   groups.push({
     context: GUEST_CONTEXT,
-    dockerfile: `${GUEST_CONTEXT}/Dockerfile`,
+    dockerfile: guestDockerfile,
     ignoreFiles: [`${GUEST_CONTEXT}/Dockerfile.dockerignore`, `${GUEST_CONTEXT}/.dockerignore`],
-    paths: ['.'],
+    paths: copySources(await read(join(repository, guestDockerfile), 'utf8')),
   })
   return groups
 }
@@ -392,8 +430,8 @@ async function effectiveIgnore(repository, ignoreFiles, read) {
 
 /**
  * One entry's line in the digest, as COPY would reproduce it: a directory by its path and mode, a
- * link by its target, a file by its mode and content. A followed source is read through its
- * link. Null when it doesn't exist.
+ * link by its target, a file by its mode and content, any other entry by its kind and mode. A
+ * followed entry is read through its link. Null when it doesn't exist.
  */
 async function entryLine(repository, { path, follow }, read) {
   const absolute = join(repository, path)
@@ -414,6 +452,13 @@ async function entryLine(repository, { path, follow }, read) {
   if (entry.isSymbolicLink()) {
     return `l ${path}\0${await readlink(absolute)}\n`
   }
+  if (!entry.isFile()) {
+    // A FIFO, socket or device is sent as an entry of its kind; reading it could block.
+    const kind = ['FIFO', 'Socket', 'CharacterDevice', 'BlockDevice'].find((name) =>
+      entry[`is${name}`](),
+    )
+    return `o ${path}\0${mode}\0${kind}\n`
+  }
   const content = await read(absolute)
   return `f ${path}\0${mode}\0${createHash('sha256').update(content).digest('hex')}\n`
 }
@@ -429,9 +474,10 @@ async function sourceDigest(repository, { read = readFile } = {}) {
   const add = (entry) => entries.set(`${entry.path}\0${entry.follow}`, entry)
   for (const group of await inputGroups(repository, { read })) {
     const ignore = await effectiveIgnore(repository, group.ignoreFiles, read)
-    ;[group.dockerfile, ...group.ignoreFiles].forEach((path) => add({ path, follow: false }))
-    for (const entry of await contextFiles(repository, group.context, group.paths, ignore)) {
-      add(entry)
+    // BuildKit reads a Dockerfile or ignore file through a link; a copied link stays one.
+    ;[group.dockerfile, ...group.ignoreFiles].forEach((path) => add({ path, follow: true }))
+    for (const path of await contextFiles(repository, group.context, group.paths, ignore)) {
+      add({ path, follow: false })
     }
   }
   const digest = createHash('sha256')

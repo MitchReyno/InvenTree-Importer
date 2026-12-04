@@ -19,11 +19,11 @@
 
 Rejected: per-checkout tags. Two runs in one checkout (`pnpm dev` and `pnpm vm:setup`) would still share them.
 
-### Load by image ID through a transfer tag
+### Load the exact image through a transfer tag
 
-`currentLocalRunner` reads a runner's ID and labels in one `docker image inspect`, so the ID it returns carries the digest it checked. `loadRunner(context, reference)` tags that ID, or a build tag, `bench-intake-runner-transfer:load-<random>` on the host and saves that tag. In the guest it loads the archive and moves the runner tag to the transfer tag only if the load exited 0 and its output reports no `Error unpacking` or `no space left on device`: the containerd store can report a failed unpack and still exit 0. A trap removes the guest's transfer tag however the script ends. The host's transfer tag is removed in a `finally`.
+A current local runner is pinned before it is checked: `pinCurrentRunner` tags the runner tag's image `bench-intake-runner-transfer:pin-<random>` and reads its labels through the pin, so the image it checked can't be deleted by another build moving the runner tag before the load. A stale pin is removed at once; a current one is released like a build tag. `currentLocalRunner`, which only compares digests, reads the ID and labels in one inspection. `loadRunner(context, reference)` tags the pin or build tag `bench-intake-runner-transfer:load-<random>` on the host and saves that tag. In the guest it loads the archive and moves the runner tag to the transfer tag only if the load exited 0 and its output reports no `Error unpacking` or `no space left on device`: the containerd store can report a failed unpack and still exit 0. A trap removes the guest's transfer tag however the script ends. The host's transfer tag is removed in a `finally`.
 
-The refresh loads the ID that `startLocalBuild` built if it built the digest the refresh computed. Otherwise it loads a current local runner, and builds only when there is none. Setup loads the ID its images step found or built.
+The refresh loads the runner `startLocalBuild` built if it built the digest the refresh computed. Otherwise it pins and loads a current local runner, and builds only when there is none. Setup loads the runner its images step pinned or built.
 
 Rejected: `docker save <ID>`. The archive has no tag, and the guest's containerd store names the loaded image by a digest the host doesn't know.
 
@@ -31,7 +31,7 @@ These tag repositories are reserved: a runner tag in one of them is refused.
 
 ### Inputs from the build contexts
 
-`sourceDigest` walks each copy source of the runner chain's stages, plus the guest directory, and keeps what that context's `.dockerignore` sends. `ignoreMatcher` follows Moby's rules:
+`sourceDigest` walks each copy source of the runner chain's stages and of the guest Dockerfile, and keeps what that context's `.dockerignore` sends. A source is read as BuildKit resolves it from the context root: `/LICENSE`, `./LICENSE` and `././LICENSE` are one path, and `..` stops at the root. `ignoreMatcher` follows Moby's rules:
 
 - Patterns are cleaned and lose a leading `/`.
 - `**` spans directories; `*` and `?` stay within one.
@@ -41,9 +41,9 @@ As in Moby, a pattern with no wildcard matches exactly, one ending in its only `
 
 The walk skips an ignored directory unless a `!` pattern could re-include something under it. Each context's ignore file is the first that exists of `<Dockerfile>.dockerignore` and the context's `.dockerignore`, as BuildKit picks it; each Dockerfile and every candidate ignore file are inputs, so one appearing changes the digest.
 
-Each entry is hashed as COPY reproduces it: a directory by its path and permission bits (so an empty one counts, and an excluded one Docker recreates for a re-included file under it is listed), a link by its target text, a file by its permission bits and content. A source a `COPY` names itself is followed if it is a link, as BuildKit follows it; a link inside a copied directory stays a link. A wildcard or variable in a `COPY` source is refused, since the walk finds sources by path.
+Each entry is hashed as COPY reproduces it: a directory by its path and permission bits (so an empty one counts, and an excluded one Docker recreates for a re-included file under it is listed), a link by its target text, a file by its permission bits and content. Any other entry, such as a FIFO, is hashed by its kind and mode without being read, so it can't block. A link inside a copied directory stays a link. A source whose own path goes through a link is refused: BuildKit resolves that link inside the context, which the walk doesn't reproduce. The Dockerfiles and ignore files are hashed by what BuildKit reads through any link. A wildcard or variable in a `COPY` source is refused, since the walk finds sources by path.
 
-The ignore file is read as Moby reads it: a leading BOM is dropped, and only a `#` in the first column starts a comment. When pruning, only a re-including pattern after the one that excluded a directory makes the walk go into it.
+The ignore file is read as Moby reads it: a leading BOM is dropped, and only a `#` in the first column starts a comment. Patterns compile as Moby compiles them: `^` is not escaped, so `[^a]` is a negated class, and matching is by code point. When pruning, only a re-including pattern after the one that excluded a directory makes the walk go into it.
 
 The tests inject a digest computed once (`digestOf`). Other test files add and remove files under the inputs while they run, and the digest now sees those files as Docker would.
 

@@ -1,8 +1,10 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { execFile } = require('node:child_process')
 const { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
+const { promisify } = require('node:util')
 const {
   contextFiles,
   copySources,
@@ -10,6 +12,8 @@ const {
   ignoreMatcher,
   sourceDigest,
 } = require('../dev/runner-digest.cjs')
+
+const execFileAsync = promisify(execFile)
 
 const REPOSITORY = resolve(__dirname, '../..')
 
@@ -49,7 +53,9 @@ test('the digest covers every COPY source of the stages the runner build runs', 
     assert.ok(inputs.includes(`tooling/deployment/images/${dockerfile}`))
     assert.ok(inputs.includes(`tooling/deployment/images/${dockerfile}.dockerignore`))
   }
-  assert.ok(inputs.includes('tooling/deployment/guest'))
+  for (const file of ['package.json', 'package-lock.json', 'CODEX-LICENSE', 'CODEX-NOTICE']) {
+    assert.ok(inputs.includes(`tooling/deployment/guest/${file}`), file)
+  }
   // The UI and test fixtures are not in the runner, so editing them leaves it current.
   assert.ok(!covered('frontend/src/main.tsx'))
   assert.ok(!covered('intake-server/tests/fixtures/session-agent.cjs'))
@@ -180,6 +186,11 @@ test('ignore patterns follow Docker: root-anchored names, ** across directories,
   assert.ok(comments.ignored('first'))
   assert.ok(comments.ignored('#scratch'))
   assert.ok(!comments.ignored('# comment'))
+  // `^` keeps its meaning in a class, and `?` is one character, outside the BMP too.
+  const negated = ignoreMatcher('config/[^a]*.yaml\n')
+  assert.ok(!negated.ignored('config/a.yaml'))
+  assert.ok(negated.ignored('config/b.yaml'))
+  assert.ok(!ignoreMatcher('**\n!x?.txt\n').ignored('x\u{1F9EA}.txt'))
 })
 
 test('the context listing skips ignored directories and follows re-included paths', async (t) => {
@@ -196,8 +207,7 @@ test('the context listing skips ignored directories and follows re-included path
     await writeFile(join(root, path), path)
   }
   const ignore = ignoreMatcher('*\n!deep\n**/node_modules\n!other/kept.txt\n')
-  const listed = async (paths) =>
-    (await contextFiles(root, 'ctx', paths, ignore)).map(({ path }) => path).sort()
+  const listed = async (paths) => (await contextFiles(root, 'ctx', paths, ignore)).sort()
   // `other` is excluded, but Docker recreates it for the file re-included under it.
   assert.deepEqual(await listed(['.']), [
     'ctx/deep',
@@ -208,19 +218,37 @@ test('the context listing skips ignored directories and follows re-included path
   assert.deepEqual(await listed(['missing']), [])
 })
 
-test('a COPY source that is a link is followed; a link inside a copied directory is not', async (t) => {
+test('a COPY source through a link is refused; a link inside a copied directory is listed', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'runner-links-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   await mkdir(join(root, 'dir'))
   await writeFile(join(root, 'target.txt'), 'a\n')
   await symlink('target.txt', join(root, 'LICENSE'))
   await symlink('../target.txt', join(root, 'dir/link'))
-  const entries = await contextFiles(root, '', ['LICENSE', 'dir'], ignoreMatcher(''))
-  assert.deepEqual(entries, [
-    { path: 'LICENSE', follow: true },
-    { path: 'dir', follow: true },
-    { path: 'dir/link', follow: false },
-  ])
+  await symlink('dir', join(root, 'linked'))
+  const none = ignoreMatcher('')
+  assert.deepEqual(await contextFiles(root, '', ['dir'], none), ['dir', 'dir/link'])
+  for (const path of ['LICENSE', 'linked/link']) {
+    await assert.rejects(contextFiles(root, '', [path], none), {
+      message: 'runner_digest_unsupported_copy',
+    })
+  }
+})
+
+test('COPY sources are paths from the context root, however they are spelt', () => {
+  for (const spelling of ['LICENSE', '/LICENSE', './LICENSE', '././LICENSE', 'docs/../LICENSE']) {
+    assert.deepEqual(copySources(`COPY ${spelling} /LICENSE`), ['LICENSE'], spelling)
+  }
+  assert.deepEqual(copySources('COPY ./ /app'), ['.'])
+  assert.deepEqual(copySources('COPY ../outside /opt'), ['outside'])
+})
+
+test("the app's allowlist sends LICENSE, so a COPY of it is an input", async () => {
+  const allowlist = await readFile(
+    join(__dirname, '../deployment/images/app.Dockerfile.dockerignore'),
+    'utf8',
+  )
+  assert.ok(!ignoreMatcher(allowlist).ignored('LICENSE'))
 })
 
 test('a COPY form the parser cannot read is refused rather than skipped', () => {
@@ -255,7 +283,7 @@ async function repository(t) {
   )
   await write('ui/main.tsx', 'export {}\n')
   await write('tooling/deployment/images/runner.Dockerfile.dockerignore', '\n')
-  await write('tooling/deployment/guest/Dockerfile', 'FROM node\n')
+  await write('tooling/deployment/guest/Dockerfile', 'FROM node\nCOPY package.json ./\n')
   await write('src/main.ts', 'export {}\n')
   await write('.gitignore', 'src/*.local.ts\n')
   return { root, write }
@@ -298,21 +326,32 @@ test('the digest follows edits, Dockerfile ignore files and new sources, not Doc
   const added = await sourceDigest(root)
   assert.notEqual(added, ignoreChanged)
 
-  // The guest image's whole context is an input, whatever its Dockerfile copies.
+  // The guest's context counts for what its Dockerfile copies, and nothing else.
+  await write('tooling/deployment/guest/README.md', 'notes\n')
+  assert.equal(await sourceDigest(root), added)
   await write('tooling/deployment/guest/package.json', '{}\n')
   assert.notEqual(await sourceDigest(root), added)
 })
 
-test("a COPY source that is a link changes the digest when its target's content changes", async (t) => {
+test('a Dockerfile or ignore file that is a link is hashed by what BuildKit reads through it', async (t) => {
   const { root, write } = await repository(t)
-  await write(
-    'tooling/deployment/images/app.Dockerfile',
-    'FROM node AS runtime\nCOPY LICENSE /LICENSE\nFROM runtime AS app\n',
-  )
-  await write('ui/licence.txt', 'one\n')
-  await symlink('ui/licence.txt', join(root, 'LICENSE'))
+  const dockerfile = 'tooling/deployment/images/app.Dockerfile'
+  await write('tooling/deployment/images/app.real', await readFile(join(root, dockerfile), 'utf8'))
+  await rm(join(root, dockerfile))
+  await symlink('app.real', join(root, dockerfile))
   const first = await sourceDigest(root)
-  await write('ui/licence.txt', 'two\n')
+  // A RUN instruction changes; the COPY lines, and so the sources, don't.
+  await write(
+    'tooling/deployment/images/app.real',
+    `${await readFile(join(root, dockerfile), 'utf8')}RUN echo changed\n`,
+  )
+  assert.notEqual(await sourceDigest(root), first)
+})
+
+test('a FIFO in a copied directory is counted without being read', async (t) => {
+  const { root } = await repository(t)
+  const first = await sourceDigest(root)
+  await execFileAsync('mkfifo', [join(root, 'src/pipe')])
   assert.notEqual(await sourceDigest(root), first)
 })
 

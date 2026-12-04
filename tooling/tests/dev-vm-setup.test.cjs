@@ -78,6 +78,7 @@ async function world(t, initial = {}) {
     // build and transfer tags with what each names.
     localImageId: 'sha256:local-0',
     localImages: {},
+    localRoles: {},
     tags: {},
     guestLabel: null,
     guestImageId: null,
@@ -324,8 +325,17 @@ async function world(t, initial = {}) {
         }
         return `${state.tags[args[4]]}\n`
       }
+      if (args[0] === 'image' && args[1] === 'inspect' && args.at(-1) in state.tags) {
+        // A pin, read for the labels of the image it holds.
+        const id = state.tags[args.at(-1)]
+        return `${id}|${state.localImages[id]}|${state.localRoles[id] ?? 'runner'}`
+      }
       if (args[0] === 'image' && args[1] === 'inspect') {
-        assert.equal(args.at(-1), plan.image, 'only the runner tag is inspected for labels')
+        assert.equal(
+          args.at(-1),
+          plan.image,
+          'only the runner tag or a pin is inspected for labels',
+        )
         if (state.localLabel === null) {
           throw new Error('command_failed')
         }
@@ -334,10 +344,17 @@ async function world(t, initial = {}) {
         return `${state.localImageId}|${state.localLabel}|${state.localRole}`
       }
       if (args[0] === 'image' && args[1] === 'tag') {
-        // By ID, or by a build's own tag.
-        const id = state.tags[args[2]] ?? args[2]
+        // By ID, by a build's own tag or pin, or the runner tag itself.
+        if (args[2] === plan.image) {
+          if (state.localLabel === null) {
+            throw new Error('command_failed')
+          }
+          state.localImages[state.localImageId] = state.localLabel
+          state.localRoles[state.localImageId] = state.localRole
+        }
+        const id = args[2] === plan.image ? state.localImageId : (state.tags[args[2]] ?? args[2])
         assert.ok(id in state.localImages, `tags a known image: ${args[2]}`)
-        assert.match(args[3], /^bench-intake-runner-transfer:load-[0-9a-f]{16}$/)
+        assert.match(args[3], /^bench-intake-runner-transfer:(load|pin)-[0-9a-f]{16}$/)
         state.tags[args[3]] = id
         return ''
       }
@@ -805,6 +822,36 @@ test('the load carries the image this run built, even when the runner tag moves 
     assert.ok(fake.actions.includes('load runner'), run)
     assert.equal(fake.state.guestLabel, await DIGEST, run)
     assert.deepEqual(fake.state.tags, {}, `${run}: no build or transfer tag is left`)
+  }
+})
+
+test('the load carries the current image found locally, even when the runner tag moves meanwhile', async (t) => {
+  for (const run of ['setup', 'refresh']) {
+    const fake = await prepared(t)
+    fake.state.guestLabel = 'old'
+    const exec = fake.exec
+    let moved = false
+    fake.exec = async (command, args, options) => {
+      const output = await exec(command, args, options)
+      const labels = args[1] === 'inspect' && args[3] !== '{{.Id}}'
+      if (command === 'docker' && labels && !moved) {
+        // Another checkout's build takes the tag, and the image goes with its last tag.
+        moved = true
+        const old = fake.state.localImageId
+        fake.state.localImageId = 'sha256:other-checkout'
+        fake.state.localLabel = 'other'
+        if (!Object.values(fake.state.tags).includes(old)) {
+          delete fake.state.localImages[old]
+        }
+      }
+      return output
+    }
+    fake.actions.length = 0
+    await (run === 'setup' ? fake.setup({ plan: { keepRunning: true } }) : fake.refresh())
+    assert.ok(!fake.actions.some((action) => action.startsWith('build')), run)
+    assert.ok(fake.actions.includes('load runner'), run)
+    assert.equal(fake.state.guestLabel, await DIGEST, run)
+    assert.deepEqual(fake.state.tags, {}, `${run}: no pin or transfer tag is left`)
   }
 })
 

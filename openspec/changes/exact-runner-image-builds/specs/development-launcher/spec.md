@@ -2,7 +2,7 @@
 
 ### Requirement: A runner build and load stay exact
 
-Each build SHALL tag the images the runner is built from with tags no other build uses, and SHALL remove them once the runner is built. The guest SHALL receive, by image ID, the runner image the run built or found current, even if the runner tag has moved since. No build or transfer tag SHALL remain on either engine after the load.
+Each build SHALL tag the images the runner is built from with tags no other build uses, and SHALL remove them once the runner is built. The guest SHALL receive the exact runner image the run built or found current, even if the runner tag has moved since. A run SHALL hold the image under a tag of its own until the load is done. No build, pin or transfer tag SHALL remain on either engine after the load.
 
 #### Scenario: Two checkouts build at once
 
@@ -18,7 +18,7 @@ Each build SHALL tag the images the runner is built from with tags no other buil
 
 ### Requirement: The runner digest covers what the build contexts send
 
-The runner's source digest SHALL cover the files each build context in its chain sends under the paths its stages copy, whether or not Git ignores them. The context's ignore file SHALL be the one BuildKit uses: the Dockerfile's own, else the context root's. Links, permission bits and directories SHALL count as COPY reproduces them, and a COPY source that is itself a link SHALL count as what it points to.
+The runner's source digest SHALL cover the files each build context in its chain sends under the paths its stages copy, whether or not Git ignores them. The context's ignore file SHALL be the one BuildKit uses: the Dockerfile's own, else the context root's. Links, permission bits and directories SHALL count as COPY reproduces them, and Dockerfiles and ignore files SHALL count by what BuildKit reads through any link. A COPY source whose path goes through a link SHALL be refused.
 
 #### Scenario: A Git-ignored file the build copies
 

@@ -32,6 +32,7 @@ const {
   loadRunner,
   releaseRunner,
   currentLocalRunner,
+  pinCurrentRunner,
   reclaimRunnerImages,
   vmStatus,
   servicesState,
@@ -88,7 +89,7 @@ async function step(name, write, action, signal) {
 
 /** Builds the images unless the local runner already carries the current digest. */
 async function ensureImages(context) {
-  context.runner = await currentLocalRunner(context)
+  context.runner = await pinCurrentRunner(context)
   if (context.runner) {
     return 'done'
   }
@@ -286,7 +287,7 @@ async function refreshRunner({
   await checkOperatorKey(context, { allowNone: false })
   if (!imageCurrent) {
     write.out(`Refreshing the runner image in VM ${plan.name}.\n`)
-    let ownBuild = null
+    let owned = null
     try {
       const built = await localBuild
       if (built?.error) {
@@ -294,10 +295,9 @@ async function refreshRunner({
       }
       // The image the early build made, if it built these sources; else a current local one.
       let runner = built?.digest === context.digest ? built.runner : null
-      runner ??= await currentLocalRunner(context)
       if (!runner) {
-        ownBuild = await buildImages(context)
-        runner = ownBuild
+        owned = (await pinCurrentRunner(context)) ?? (await buildImages(context))
+        runner = owned
       }
       signal?.throwIfAborted()
       await loadRunner(context, runner)
@@ -307,7 +307,7 @@ async function refreshRunner({
       }
       throw new VmSetupError('vm_runner_image_refresh_failed', plan.image, { cause: error })
     } finally {
-      await releaseRunner(context, ownBuild)
+      await releaseRunner(context, owned)
     }
   }
   signal?.throwIfAborted()
