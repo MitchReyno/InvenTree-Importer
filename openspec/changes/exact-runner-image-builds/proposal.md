@@ -25,7 +25,7 @@ Linked BI items: None. This closes the open items of `streamline-dev-vm-startup`
 Included:
 
 - Give each build's app and guest images tags of their own, pass those to the runner build, and remove them once the runner is built.
-- Take the runner's image ID from the build (`--iidfile`), or from the same inspection that checks its digest, and load that exact image. On the host it gets a one-off transfer tag; in the guest the runner tag is moved to it and the transfer tag dropped.
+- Take the runner's image ID from a tag only that build made, or from the same inspection that checks its digest, and load that exact image. On the host it gets a one-off transfer tag; in the guest the runner tag is moved to it and the transfer tag dropped.
 - List the digest's files as each build context sends them, by its `.dockerignore`, rather than through Git.
 
 Not included:

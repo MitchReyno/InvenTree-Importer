@@ -15,13 +15,13 @@
 
 ### Build-unique base tags
 
-`buildImages` tags the app and guest images `bench-intake-app:build-<random>` and `bench-intake-personal-guest:build-<random>`, passes those tags to the runner build, and removes them in a `finally`. The runner build writes its image ID with `--iidfile`, and `buildImages` resolves with it. Only the runner tag is checked to decide whether a build is needed, because the runner's label already covers every input.
+`buildImages` tags the app and guest images `bench-intake-app:build-<random>` and `bench-intake-personal-guest:build-<random>`, passes those tags to the runner build, and removes them in a `finally`. The runner also gets a tag of its own, `bench-intake-runner-transfer:build-<random>`, and `buildImages` resolves with the ID that tag names, read with `docker image inspect`. That is the ID as this engine names images, which `docker image tag` accepts on both the classic and the containerd store; `--iidfile` can give a config digest that a containerd store doesn't resolve. Only the runner tag is checked to decide whether a build is needed, because the runner's label already covers every input.
 
 Rejected: per-checkout tags. Two runs in one checkout (`pnpm dev` and `pnpm vm:setup`) would still share them.
 
 ### Load by image ID through a transfer tag
 
-`currentLocalRunner` reads a runner's ID and labels in one `docker image inspect`, so the ID it returns carries the digest it checked. `loadRunner(context, imageId)` tags that ID `bench-intake-runner-transfer:load-<random>` on the host and saves that tag. In the guest it loads the archive, tags the transfer tag as the runner tag, and removes the transfer tag. The host's transfer tag is removed in a `finally`.
+`currentLocalRunner` reads a runner's ID and labels in one `docker image inspect`, so the ID it returns carries the digest it checked. `loadRunner(context, imageId)` tags that ID `bench-intake-runner-transfer:load-<random>` on the host and saves that tag. In the guest it loads the archive and moves the runner tag to the transfer tag only if the load exited 0 and its output reports no `Error unpacking` or `no space left on device`: the containerd store can report a failed unpack and still exit 0. A trap removes the guest's transfer tag however the script ends. The host's transfer tag is removed in a `finally`.
 
 The refresh loads the ID that `startLocalBuild` built if it built the digest the refresh computed. Otherwise it loads a current local runner, and builds only when there is none. Setup loads the ID its images step found or built.
 
@@ -37,7 +37,11 @@ These tag repositories are reserved: a runner tag in one of them is refused.
 - `**` spans directories; `*` and `?` stay within one.
 - A pattern matches a path or any of its parents, and the last pattern to match decides.
 
-The walk skips an ignored directory unless a `!` pattern could re-include something under it. Each Dockerfile and its ignore file are always inputs.
+As in Moby, a pattern with no wildcard matches exactly, one ending in its only `**` matches a prefix, and one starting with `**` and no other wildcard matches a suffix (`**.ts` matches `src/main.ts`).
+
+The walk skips an ignored directory unless a `!` pattern could re-include something under it. Each context's ignore file is the first that exists of `<Dockerfile>.dockerignore` and the context's `.dockerignore`, as BuildKit picks it; each Dockerfile and every candidate ignore file are inputs, so one appearing changes the digest.
+
+Each entry is hashed as COPY reproduces it: a directory by its path (so an empty one counts), a link by its target text, a file by its executable bit and content.
 
 The tests inject a digest computed once (`digestOf`). Other test files add and remove files under the inputs while they run, and the digest now sees those files as Docker would.
 
@@ -45,11 +49,17 @@ Rejected: a dependency for the matcher (see the proposal).
 
 ## State, authority and failure behavior
 
-If tag removal fails, the run is not stopped: a tag left by a crash names an image no build reads again. A failed guest re-tag fails the load, and the transfer tag is still removed.
+If removing a host tag fails, the run is not stopped; the tag is named on standard error with the command that removes it. A failed guest load or re-tag fails the load, and the guest reports a transfer tag it could not remove.
+
+## Limits
+
+- **Edits during a build.** The digest is read before the build reads the files. An edit saved after that is in the image under the earlier digest. Kept, the edit makes the next start rebuild, since the checkout's digest no longer matches. Reverted before the next start, the image keeps the edit under the checkout's digest. Closing that needs the build to read a staged copy of exactly the hashed files, which is out of scope.
+- **One runner tag per VM.** Two checkouts that share one VM and runner tag replace each other's runner and services by design, as before. The guarantee is per run: what a run loads is what it built or checked.
 
 ## Verification strategy
 
 - **Fake host and guest:** the runner must be built from that build's own base tags, and no build or transfer tag may remain. A runner tag moved by another build between the build and the load must not change what is loaded. Running this test against code that loads the image the runner tag names makes it fail.
+- **Guest script:** the real guest load script, run with a stub `sudo docker`, moves the runner tag only after a clean load, and drops the transfer tag after a failed load or a failed unpack reported with exit 0.
 - **Digest tests:** cover the matcher rules, the walk, and the digest's response to Git-ignored and Docker-ignored files.
 - **Against BuildKit:** the walk's listing is compared with what BuildKit actually sends, for each real ignore file.
 - **Live:** a refresh against the developer's VM, with the tags afterwards checked on both engines.

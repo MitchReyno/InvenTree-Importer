@@ -1,7 +1,8 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { execFile } = require('node:child_process')
 const { createHash } = require('node:crypto')
-const { mkdtemp, mkdir, readFile, rm, writeFile } = require('node:fs/promises')
+const { chmod, mkdtemp, mkdir, readFile, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const {
@@ -12,6 +13,7 @@ const {
   staleImageWarning,
   failureLine,
 } = require('../dev/vm-setup.cjs')
+const { GUEST_LOAD } = require('../dev/vm-provision.cjs')
 const { sourceDigest } = require('../dev/runner-digest.cjs')
 
 const REPOSITORY = resolve(__dirname, '../..')
@@ -315,8 +317,15 @@ async function world(t, initial = {}) {
       }
     }
     if (command === 'docker') {
+      if (args[0] === 'image' && args[1] === 'inspect' && args[3] === '{{.Id}}') {
+        // A build or transfer tag, read for the ID it names or to see that it exists.
+        if (!(args[4] in state.tags)) {
+          throw new Error('command_failed')
+        }
+        return `${state.tags[args[4]]}\n`
+      }
       if (args[0] === 'image' && args[1] === 'inspect') {
-        assert.equal(args.at(-1), plan.image, 'only the runner tag is inspected')
+        assert.equal(args.at(-1), plan.image, 'only the runner tag is inspected for labels')
         if (state.localLabel === null) {
           throw new Error('command_failed')
         }
@@ -352,7 +361,10 @@ async function world(t, initial = {}) {
         state.localImages[state.localImageId] = label
         state.localLabel = label
         state.localRole = 'runner'
-        await writeFile(args[args.indexOf('--iidfile') + 1], `${state.localImageId}\n`)
+        const tags = args.flatMap((arg, index) => (args[index - 1] === '-t' ? [arg] : []))
+        assert.deepEqual(tags[0], plan.image)
+        assert.match(tags[1], /^bench-intake-runner-transfer:build-[0-9a-f]{16}$/)
+        state.tags[tags[1]] = state.localImageId
       } else {
         const repository = target === 'app' ? 'bench-intake-app' : 'bench-intake-personal-guest'
         assert.match(tag, new RegExp(`^${repository}:build-[0-9a-f]{16}$`))
@@ -1477,4 +1489,51 @@ test('a failed first VM lookup is reported as the VM step', async (t) => {
     return true
   })
   assert.deepEqual(fake.actions, [])
+})
+
+test('the guest moves the runner tag only after a load that reported no error, and drops the transfer tag', async (t) => {
+  const bin = await mkdtemp(join(tmpdir(), 'guest-load-'))
+  t.after(() => rm(bin, { recursive: true, force: true }))
+  // A stand-in for `sudo docker`: logs each command, and loads as LOAD_OUT and LOAD_STATUS say.
+  await writeFile(
+    join(bin, 'sudo'),
+    [
+      '#!/bin/sh',
+      'echo "$*" >> "$LOG"',
+      'shift',
+      'case "$1 $2" in',
+      '  "load ") cat >/dev/null; printf "%s\\n" "$LOAD_OUT"; exit "$LOAD_STATUS" ;;',
+      '  "image inspect") [ ! -f "$LOG.removed" ] ;;',
+      '  "image rm") touch "$LOG.removed" ;;',
+      'esac',
+    ].join('\n'),
+  )
+  await chmod(join(bin, 'sudo'), 0o755)
+  const run = async (name, out, status) => {
+    const log = join(bin, `${name}.log`)
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOG: log }
+    Object.assign(env, { LOAD_OUT: out, LOAD_STATUS: String(status) })
+    const code = await new Promise((done) => {
+      const child = execFile('sh', ['-c', GUEST_LOAD, 'sh', 'transfer:1', 'runner:dev'], { env })
+      child.stdin.end('archive')
+      child.on('exit', done)
+    })
+    return { code, commands: (await readFile(log, 'utf8')).trim().split('\n') }
+  }
+  assert.deepEqual(await run('ok', 'Loaded image: transfer:1', 0), {
+    code: 0,
+    commands: ['docker load', 'docker tag transfer:1 runner:dev', 'docker image rm transfer:1'],
+  })
+  // The image store can report a failed unpack and still exit 0.
+  const unpack = 'Error unpacking image: write /var/lib/docker: no space left on device'
+  for (const [name, out, status] of [
+    ['unpack', unpack, 0],
+    ['failed', 'failed to load', 1],
+  ]) {
+    assert.deepEqual(
+      await run(name, out, status),
+      { code: 1, commands: ['docker load', 'docker image rm transfer:1'] },
+      name,
+    )
+  }
 })

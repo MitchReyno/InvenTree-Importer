@@ -6,6 +6,10 @@
 
 ## Surprises
 
+- Review found that `--iidfile` can name a config digest that a containerd image store won't resolve for `docker image tag`. The runner build now gets a tag of its own, and its ID is read from that tag.
+- Moby compiles a pattern that starts with `**` and has no other wildcard as a suffix match, not a regex, so `!**.ts` re-includes `src/main.ts`. The matcher follows that.
+- The containerd image store can report a failed unpack and still exit 0, so the guest checks the load's output before it moves the runner tag.
+- Docker recreates the excluded parent directories of re-included files. The walk doesn't list them, but their paths are part of their children's, so the digest is unaffected.
 - In Docker's rules a bare `node_modules` pattern matches only at the context root, unlike Git's. The test fixture needed `**/node_modules`.
 - The fake world had listed only tracked files, because other test files add files under the digest's inputs while they run. Listing by the build contexts sees those files as Docker would, so the launcher tests now inject a digest computed once.
 

@@ -28,7 +28,7 @@ Task 1 makes builds and loads exact. Task 2 makes the digest follow the build co
 - Verification: fake host and guest tests, a mutation check, and a live refresh.
 
 - [x] 1.1 RED: tests for build-unique base tags and their removal, and for a runner tag moved between build and load.
-- [x] 1.2 GREEN: build-unique tags, `--iidfile`, the load by ID through a transfer tag, and the reserved repositories.
+- [x] 1.2 GREEN: build-unique tags, a build-unique runner tag read for its ID, the load by ID through a transfer tag, and the reserved repositories.
 - [x] 1.3 Verify live: a refresh on the developer's VM leaves no build or transfer tag on either engine.
 
 ## 2. Digest the files the build contexts send

@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { mkdtemp, mkdir, readFile, rm, writeFile } = require('node:fs/promises')
+const { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const {
@@ -160,6 +160,15 @@ test('ignore patterns follow Docker: root-anchored names, ** across directories,
   const rootOnly = ignoreMatcher('node_modules\n')
   assert.ok(rootOnly.ignored('node_modules/x.js'))
   assert.ok(!rootOnly.ignored('src/node_modules/x.js'))
+  // A leading ** with no other wildcard is a suffix match, as in Moby.
+  const suffix = ignoreMatcher('**\n!**.ts\n')
+  assert.ok(!suffix.ignored('src/main.ts'))
+  assert.ok(suffix.ignored('src/main.js'))
+  assert.ok(!ignoreMatcher('**/cache\n').ignored('mycache'))
+  assert.ok(ignoreMatcher('**/cache\n').ignored('cache/x'))
+  // A trailing ** after a literal is a prefix match.
+  assert.ok(ignoreMatcher('build/**\n').ignored('build/out.js'))
+  assert.ok(!ignoreMatcher('build/**\n').ignored('builder/out.js'))
   // A walk goes into an ignored directory only where a later pattern could send something.
   assert.ok(ignore.mayReinclude('keep'))
   assert.ok(!ignore.mayReinclude('frontend'))
@@ -173,7 +182,10 @@ test('the context listing skips ignored directories and follows re-included path
     await writeFile(join(root, path), path)
   }
   const ignore = ignoreMatcher('*\n!deep\n**/node_modules\n')
-  assert.deepEqual((await contextFiles(root, 'ctx', ['.'], ignore)).sort(), ['ctx/deep/keep.txt'])
+  assert.deepEqual((await contextFiles(root, 'ctx', ['.'], ignore)).sort(), [
+    'ctx/deep',
+    'ctx/deep/keep.txt',
+  ])
   assert.deepEqual(await contextFiles(root, 'ctx', ['missing'], ignore), [])
 })
 
@@ -253,4 +265,46 @@ test('the digest follows edits, Dockerfile ignore files and new sources, not Doc
   // The guest image's whole context is an input, whatever its Dockerfile copies.
   await write('tooling/deployment/guest/package.json', '{}\n')
   assert.notEqual(await sourceDigest(root), added)
+})
+
+test('the digest follows what COPY reproduces: links, executable bits and empty directories', async (t) => {
+  const { root, write } = await repository(t)
+  await write('src/a.txt', 'same\n')
+  await write('src/b.txt', 'same\n')
+  await symlink('a.txt', join(root, 'src/link'))
+  // A link to a directory, or to nothing, is copied as a link.
+  await symlink('../ui', join(root, 'src/dir-link'))
+  await symlink('missing', join(root, 'src/dangling'))
+  const first = await sourceDigest(root)
+
+  await rm(join(root, 'src/link'))
+  await symlink('b.txt', join(root, 'src/link'))
+  const retargeted = await sourceDigest(root)
+  assert.notEqual(retargeted, first, 'a link to equal content elsewhere')
+
+  await chmod(join(root, 'src/a.txt'), 0o755)
+  const executable = await sourceDigest(root)
+  assert.notEqual(executable, retargeted)
+
+  await mkdir(join(root, 'src/empty'))
+  assert.notEqual(await sourceDigest(root), executable)
+})
+
+test('BuildKit takes the Dockerfile ignore file, else the context root one, and both are inputs', async (t) => {
+  const { root, write } = await repository(t)
+  await write('src/local.yaml', 'a\n')
+  const specific = 'tooling/deployment/images/app.Dockerfile.dockerignore'
+  await rm(join(root, specific))
+  const unfiltered = await sourceDigest(root)
+  // With no Dockerfile ignore file, the context root's applies.
+  await write('.dockerignore', 'src/local.yaml\n')
+  const rootIgnore = await sourceDigest(root)
+  assert.notEqual(rootIgnore, unfiltered)
+  await write('src/local.yaml', 'b\n')
+  assert.equal(await sourceDigest(root), rootIgnore, 'excluded by the root ignore file')
+  // The Dockerfile's own file takes over from it.
+  await write(specific, '\n')
+  const specificIgnore = await sourceDigest(root)
+  await write('src/local.yaml', 'c\n')
+  assert.notEqual(await sourceDigest(root), specificIgnore)
 })

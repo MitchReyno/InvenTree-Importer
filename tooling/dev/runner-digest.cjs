@@ -3,7 +3,7 @@
  * image built from older sources is found without building. Images carry it as a label.
  */
 const { createHash } = require('node:crypto')
-const { lstat, readdir, readFile } = require('node:fs/promises')
+const { lstat, readdir, readFile, readlink } = require('node:fs/promises')
 const { join, posix } = require('node:path')
 
 const DIGEST_LABEL = 'org.bench-intake.source-digest'
@@ -179,17 +179,17 @@ function ignoreMatcher(text) {
     if (!cleaned || cleaned === '.') {
       continue
     }
-    patterns.push({ include, regex: patternRegex(cleaned), prefix: literalPrefix(cleaned) })
+    patterns.push({ include, test: compilePattern(cleaned), prefix: literalPrefix(cleaned) })
   }
-  const matches = (regex, path) => {
+  const matches = (test, path) => {
     const parts = path.split('/')
-    return parts.some((_, index) => regex.test(parts.slice(0, index + 1).join('/')))
+    return parts.some((_, index) => test(parts.slice(0, index + 1).join('/')))
   }
   return {
     ignored(path) {
       let ignored = false
-      for (const { include, regex } of patterns) {
-        if (matches(regex, path)) {
+      for (const { include, test } of patterns) {
+        if (matches(test, path)) {
           ignored = !include
         }
       }
@@ -205,31 +205,69 @@ function ignoreMatcher(text) {
   }
 }
 
-/** Moby's pattern rules: `**` spans directories; `*` and `?` stay within one. */
-function patternRegex(pattern) {
-  let source = ''
-  for (let index = 0; index < pattern.length; index += 1) {
+/**
+ * A pattern as Moby's `patternmatcher` compiles it: `**` spans directories, `*` and `?` stay
+ * within one. Like Moby, a pattern with no wildcard is an exact match, one ending in its only
+ * `**` a prefix match, and one starting with `**` and no other wildcard a suffix match.
+ */
+function compilePattern(pattern) {
+  let source = '^'
+  let type = 'exact'
+  for (let index = 0, step = 0; index < pattern.length; index += 1, step += 1) {
     const char = pattern[index]
     if (char === '*' && pattern[index + 1] === '*') {
       index += 1
       if (pattern[index + 1] === '/') {
         index += 1
       }
-      source += index + 1 >= pattern.length ? '.*' : '(.*/)?'
+      if (index + 1 >= pattern.length) {
+        if (type === 'exact') {
+          type = 'prefix'
+        } else {
+          source += '.*'
+          type = 'regexp'
+        }
+      } else {
+        source += '(.*/)?'
+        type = 'regexp'
+      }
+      if (step === 0) {
+        type = 'suffix'
+      }
     } else if (char === '*') {
       source += '[^/]*'
+      type = 'regexp'
     } else if (char === '?') {
       source += '[^/]'
-    } else if (char === '\\' && index + 1 < pattern.length) {
-      index += 1
-      source += `\\${pattern[index]}`
+      type = 'regexp'
+    } else if (char === '\\') {
+      if (index + 1 < pattern.length) {
+        index += 1
+        source += `\\${pattern[index]}`
+        type = 'regexp'
+      } else {
+        source += '\\\\'
+      }
     } else if (char === '[' || char === ']') {
       source += char
+      type = 'regexp'
     } else {
       source += char.replace(/[.+^${}()|]/g, '\\$&')
     }
   }
-  return new RegExp(`^${source}$`)
+  if (type === 'exact') {
+    return (path) => path === pattern
+  }
+  if (type === 'prefix') {
+    return (path) => path.startsWith(pattern.slice(0, -2))
+  }
+  if (type === 'suffix') {
+    const suffix = pattern.slice(2)
+    // `**/foo` also matches `foo`.
+    return (path) => path.endsWith(suffix) || (suffix.startsWith('/') && path === suffix.slice(1))
+  }
+  const regex = new RegExp(`${source}$`)
+  return (path) => regex.test(path)
 }
 
 /** The part of a pattern before its first wildcard. */
@@ -239,8 +277,9 @@ function literalPrefix(pattern) {
 }
 
 /**
- * The files a build context sends under `paths`, as repository paths: whatever `ignore` doesn't
- * exclude, whether Git tracks them, ignores them or has never seen them.
+ * The entries a build context sends under `paths`, as repository paths: files, links and
+ * directories `ignore` doesn't exclude, whether Git tracks them, ignores them or has never seen
+ * them.
  */
 async function contextFiles(repository, context, paths, ignore) {
   const files = []
@@ -260,6 +299,10 @@ async function contextFiles(repository, context, paths, ignore) {
       if (excluded && !ignore.mayReinclude(path)) {
         return
       }
+      // A directory is copied even when empty.
+      if (!excluded && path !== '.') {
+        files.push(posix.join(context, path))
+      }
       for (const name of await readdir(absolute)) {
         await visit(path === '.' ? name : `${path}/${name}`)
       }
@@ -274,8 +317,9 @@ async function contextFiles(repository, context, paths, ignore) {
 }
 
 /**
- * Each build context the runner's chain sends: the Dockerfile and ignore file that define it, and
- * the paths its stages copy.
+ * Each build context the runner's chain sends: its Dockerfile, the ignore files BuildKit looks
+ * for in order (`<Dockerfile>.dockerignore`, then the context's `.dockerignore`; the first that
+ * exists applies), and the paths its stages copy.
  */
 async function inputGroups(repository, { read = readFile } = {}) {
   const groups = []
@@ -283,16 +327,16 @@ async function inputGroups(repository, { read = readFile } = {}) {
     const text = await read(join(repository, file), 'utf8')
     groups.push({
       context: '',
-      ignoreFile: `${file}.dockerignore`,
-      files: [file, `${file}.dockerignore`],
+      dockerfile: file,
+      ignoreFiles: [`${file}.dockerignore`, '.dockerignore'],
       paths: copySources(text, target),
     })
   }
   // The guest image is built with its whole directory as the context.
   groups.push({
     context: GUEST_CONTEXT,
-    ignoreFile: `${GUEST_CONTEXT}/.dockerignore`,
-    files: [`${GUEST_CONTEXT}/Dockerfile`, `${GUEST_CONTEXT}/.dockerignore`],
+    dockerfile: `${GUEST_CONTEXT}/Dockerfile`,
+    ignoreFiles: [`${GUEST_CONTEXT}/Dockerfile.dockerignore`, `${GUEST_CONTEXT}/.dockerignore`],
     paths: ['.'],
   })
   return groups
@@ -301,8 +345,10 @@ async function inputGroups(repository, { read = readFile } = {}) {
 /** Every path the digest covers, from the Dockerfiles themselves. */
 async function digestInputs(repository, { read = readFile } = {}) {
   const inputs = new Set()
-  for (const { context, files, paths } of await inputGroups(repository, { read })) {
-    files.forEach((file) => inputs.add(file))
+  for (const { context, dockerfile, ignoreFiles, paths } of await inputGroups(repository, {
+    read,
+  })) {
+    ;[dockerfile, ...ignoreFiles].forEach((file) => inputs.add(file))
     paths.forEach((path) => inputs.add(posix.join(context, path)))
   }
   return [...inputs].sort()
@@ -320,27 +366,63 @@ async function readIfPresent(read, path, encoding) {
   }
 }
 
+/** The first ignore file of a group that exists, or an empty one. */
+async function effectiveIgnore(repository, ignoreFiles, read) {
+  for (const file of ignoreFiles) {
+    const text = await readIfPresent(read, join(repository, file), 'utf8')
+    if (text !== null) {
+      return ignoreMatcher(text)
+    }
+  }
+  return ignoreMatcher('')
+}
+
 /**
- * The digest of the runner's sources as they are in the checkout now: every file its build
+ * One entry's line in the digest, as COPY would reproduce it: a directory by its path, a link by
+ * its target, a file by whether it is executable and its content. Null when it doesn't exist.
+ */
+async function entryLine(repository, path, read) {
+  const absolute = join(repository, path)
+  let entry
+  try {
+    entry = await lstat(absolute)
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return null
+    }
+    throw error
+  }
+  if (entry.isDirectory()) {
+    return `d ${path}\n`
+  }
+  if (entry.isSymbolicLink()) {
+    return `l ${path}\0${await readlink(absolute)}\n`
+  }
+  const content = await read(absolute)
+  const executable = entry.mode & 0o111 ? 'x' : '-'
+  return `f ${path}\0${executable}\0${createHash('sha256').update(content).digest('hex')}\n`
+}
+
+/**
+ * The digest of the runner's sources as they are in the checkout now: every entry its build
  * contexts send, chosen by Docker's ignore files rather than Git's, uncommitted edits included.
+ * Each Dockerfile and every ignore file BuildKit would look for are inputs too, so one appearing
+ * or going changes it.
  */
 async function sourceDigest(repository, { read = readFile } = {}) {
-  const files = new Set()
+  const paths = new Set()
   for (const group of await inputGroups(repository, { read })) {
-    const ignore = ignoreMatcher(
-      (await readIfPresent(read, join(repository, group.ignoreFile), 'utf8')) ?? '',
-    )
-    group.files.forEach((file) => files.add(file))
-    for (const file of await contextFiles(repository, group.context, group.paths, ignore)) {
-      files.add(file)
+    const ignore = await effectiveIgnore(repository, group.ignoreFiles, read)
+    ;[group.dockerfile, ...group.ignoreFiles].forEach((file) => paths.add(file))
+    for (const path of await contextFiles(repository, group.context, group.paths, ignore)) {
+      paths.add(path)
     }
   }
   const digest = createHash('sha256')
-  for (const file of [...files].sort()) {
-    const content = await readIfPresent(read, join(repository, file))
-    if (content !== null) {
-      const fileHash = createHash('sha256').update(content).digest('hex')
-      digest.update(`${file}\0${fileHash}\n`)
+  for (const path of [...paths].sort()) {
+    const line = await entryLine(repository, path, read)
+    if (line !== null) {
+      digest.update(line)
     }
   }
   return digest.digest('hex')

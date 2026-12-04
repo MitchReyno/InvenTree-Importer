@@ -4,8 +4,7 @@
  * is already in place. Commands are passed in, so tests can substitute them.
  */
 const { createHash, randomBytes } = require('node:crypto')
-const { lstat: fsLstat, mkdir, mkdtemp, readFile, rm } = require('node:fs/promises')
-const { tmpdir } = require('node:os')
+const { lstat: fsLstat, mkdir, readFile } = require('node:fs/promises')
 const { setTimeout: delay } = require('node:timers/promises')
 const { dirname, join } = require('node:path')
 const { APP_TARGET, DIGEST_LABEL, sourceDigest } = require('./runner-digest.cjs')
@@ -212,36 +211,51 @@ async function guestImageDigest(context) {
 
 /**
  * Builds the app, guest and runner images, each labelled with the source digest, and resolves
- * with the runner's image ID. The app and guest images get tags of this build's own, removed
- * once the runner is built, so the runner holds exactly what this build made.
+ * with the runner's image ID. Every image also gets a tag of this build's own: the app and guest
+ * tags are what the runner is built from, and the runner's names exactly the image this build
+ * made, from which its ID is read as the engine names it. All three are removed afterwards.
  */
 async function buildImages(context) {
-  const appImage = uniqueTag(APP_REPOSITORY, 'build')
-  const guestImage = uniqueTag(GUEST_REPOSITORY, 'build')
-  const scratch = await mkdtemp(join(tmpdir(), 'bench-runner-build-'))
+  const { exec = runCommand, env } = context
+  const own = {
+    appImage: uniqueTag(APP_REPOSITORY, 'build'),
+    guestImage: uniqueTag(GUEST_REPOSITORY, 'build'),
+    runnerImage: uniqueTag(TRANSFER_REPOSITORY, 'build'),
+  }
   try {
-    const idFile = join(scratch, 'runner-id')
-    await runBuilds(context, { appImage, guestImage, idFile })
-    return (await readFile(idFile, 'utf8')).trim()
+    await runBuilds(context, own)
+    const id = await exec('docker', ['image', 'inspect', '--format', '{{.Id}}', own.runnerImage], {
+      timeout: GUEST_COMMAND_TIMEOUT_MS,
+      env,
+    })
+    return id.trim()
   } finally {
-    await removeTags(context, [appImage, guestImage])
-    await rm(scratch, { recursive: true, force: true })
+    await removeTags(context, Object.values(own))
   }
 }
 
-/** Removes tags, leaving the images to any other tag. A tag already gone is not an error. */
+/**
+ * Removes tags this run made, leaving the images to any other tag. A tag that was never made is
+ * skipped; one that can't be removed is reported with the command that removes it.
+ */
 async function removeTags(context, tags) {
-  const { exec = runCommand, env } = context
+  const { exec = runCommand, env, write } = context
+  const options = { timeout: GUEST_COMMAND_TIMEOUT_MS, env }
   for (const tag of tags) {
     try {
-      await exec('docker', ['image', 'rm', tag], { timeout: GUEST_COMMAND_TIMEOUT_MS, env })
+      await exec('docker', ['image', 'inspect', '--format', '{{.Id}}', tag], options)
     } catch {
-      // Nothing was made under it, or it is gone already.
+      continue
+    }
+    try {
+      await exec('docker', ['image', 'rm', tag], options)
+    } catch {
+      write?.err(`Could not remove the temporary tag ${tag}; run docker image rm ${tag}.\n`)
     }
   }
 }
 
-async function runBuilds(context, { appImage, guestImage, idFile }) {
+async function runBuilds(context, { appImage, guestImage, runnerImage }) {
   const { exec = runCommand, env, repository, plan, digest, write } = context
   const label = (role) => [
     '--label',
@@ -306,11 +320,11 @@ async function runBuilds(context, { appImage, guestImage, idFile }) {
       join(repository, images, 'runner.Dockerfile'),
       '--target',
       'personal',
-      // The tag may move to another build; the ID names this one's image.
-      '--iidfile',
-      idFile,
       '-t',
       plan.image,
+      // The runner tag may move to another build; this one names only this build's image.
+      '-t',
+      runnerImage,
       ...label('runner'),
       repository,
     ],
@@ -326,16 +340,23 @@ function buildMessages(write) {
 const GUEST_LOAD_PREFIX = 'guest: '
 
 /**
- * In the guest: loads the archive, moves the runner tag to the image it carried, and drops the
- * transfer tag. Load messages are prefixed, so the host can tell them from its own.
+ * In the guest, with the transfer tag and the runner tag as arguments: loads the archive and,
+ * only if the load reported no error, moves the runner tag to the image it carried. The image
+ * store can report a failed unpack and still exit 0, so the output is checked too. The transfer
+ * tag is dropped however it ends. Load messages are prefixed, so the host can tell them from its
+ * own. It is passed inside single quotes, so it holds none.
  */
 const GUEST_LOAD = [
-  'set -o pipefail',
-  `sudo docker load 2>&1 >/dev/null | sed "s/^/${GUEST_LOAD_PREFIX}/" >&2 || exit 1`,
-  'sudo docker tag "$1" "$2"',
-  'tagged=$?',
-  'sudo docker image rm "$1" >/dev/null',
-  'exit $tagged',
+  'transfer="$1"',
+  'runner="$2"',
+  `drop() { sudo docker image rm "$transfer" >/dev/null 2>&1 || ! sudo docker image inspect "$transfer" >/dev/null 2>&1 || echo "${GUEST_LOAD_PREFIX}could not remove $transfer" >&2; }`,
+  'trap drop EXIT',
+  'out=$(sudo docker load 2>&1)',
+  'status=$?',
+  `printf "%s\\n" "$out" | sed "s/^/${GUEST_LOAD_PREFIX}/" >&2`,
+  '[ "$status" -eq 0 ] || exit 1',
+  'case "$out" in *"Error unpacking"*|*"no space left on device"*) exit 1;; esac',
+  'sudo docker tag "$transfer" "$runner"',
 ].join('; ')
 
 /**
@@ -1061,6 +1082,7 @@ async function ensureGuestServices(context, { lstat = fsLstat, read = readFile }
 }
 
 module.exports = {
+  GUEST_LOAD,
   VmSetupError,
   browserPolicyCurrent,
   buildImages,
