@@ -136,8 +136,22 @@ function ExistingValues({
       <Small>This batch maps more records than one read covers; this one was not read.</Small>
     ) : null
   }
+  const checkedAt = closed?.checkedAt.get(record.key)
+  const lastChecked = closed && (
+    <Small>
+      {checkedAt
+        ? `Last checked at ${new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. `
+        : ''}
+      Reload the page to read InvenTree again.
+    </Small>
+  )
   if (entry.status !== 'found') {
-    return <Banner tone="bad">This record was not found in InvenTree.</Banner>
+    return (
+      <>
+        <Banner tone="bad">This record was not found in InvenTree.</Banner>
+        {lastChecked}
+      </>
+    )
   }
   const table = (
     <DataTable
@@ -162,16 +176,10 @@ function ExistingValues({
         })}
     />
   )
-  if (!closed) {
-    return table
-  }
-  const at = closed.checkedAt
-    ? new Date(closed.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : undefined
   return (
     <>
       {table}
-      <Small>{at ? `Last checked at ${at}. ` : ''}Reload the page to read InvenTree again.</Small>
+      {lastChecked}
     </>
   )
 }

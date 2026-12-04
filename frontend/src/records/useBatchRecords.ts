@@ -41,10 +41,10 @@ export type ExistingValuesState = {
   /** Keys whose chunk is pending or queued behind an earlier sequential chunk. */
   pendingKeys: ReadonlySet<string>
   /**
-   * Set once the page needs reloading: no lookup is sent, and any values shown are as last read
-   * at this time (epoch ms; undefined when none were read).
+   * Set once the page needs reloading: no lookup is sent, and each record shown is as its own
+   * chunk last read it, at the time (epoch ms) kept here by record key.
    */
-  closed?: { checkedAt: number | undefined }
+  closed?: { checkedAt: ReadonlyMap<string, number> }
   refetch: () => Promise<unknown>
 }
 
@@ -325,6 +325,7 @@ export function useExistingValues(
   let anyPaused = false
   let anyError = false
   let anySuccess = false
+  const checkedAt = new Map<string, number>()
 
   for (let index = 0; index < chunkQueries.length; index += 1) {
     const query = chunkQueries[index]
@@ -335,7 +336,9 @@ export function useExistingValues(
     if (query.fetchStatus === 'paused') {
       anyPaused = true
     }
-    if (query.isError || query.fetchStatus === 'paused') {
+    // Once closed, a chunk's last successful read stands even if a later refresh failed.
+    const retained = lookupClosed && query.data !== undefined
+    if (!retained && (query.isError || query.fetchStatus === 'paused')) {
       anyError = true
       for (const key of chunk) {
         failedKeys.add(key)
@@ -347,6 +350,7 @@ export function useExistingValues(
         if (!seenRecords.has(record.key)) {
           seenRecords.add(record.key)
           mergedRecords.push(record)
+          checkedAt.set(record.key, query.dataUpdatedAt)
         }
       }
     } else if (baseLookupEnabled) {
@@ -364,12 +368,6 @@ export function useExistingValues(
           truncated: false,
         }
       : undefined
-
-  const checkedAt = chunkQueries.reduce<number | undefined>(
-    (latest, query) =>
-      query.data && query.dataUpdatedAt > (latest ?? 0) ? query.dataUpdatedAt : latest,
-    undefined,
-  )
 
   return {
     data,
