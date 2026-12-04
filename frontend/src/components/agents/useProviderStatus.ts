@@ -315,6 +315,21 @@ export function useProviderStatus(client: StatusSource) {
     }
   }
 
+  /**
+   * Makes a fresh read's outcome the status read's, unless a newer fresh read was asked for. A
+   * plain read still out started before this outcome, so it is cancelled first: its result, even
+   * one it took from the cache, is never published after this one.
+   */
+  async function publishFresh(freshAt: number, publish: () => void) {
+    if (overtaken(freshAt)) {
+      return
+    }
+    await queryClient.cancelQueries({ queryKey, exact: true })
+    if (!overtaken(freshAt)) {
+      publish()
+    }
+  }
+
   async function readAfreshAttempts(freshAt: number) {
     for (let attempt = 0; attempt < FRESH_ATTEMPTS; attempt++) {
       await queryClient.cancelQueries({ queryKey, exact: true })
@@ -326,19 +341,17 @@ export function useProviderStatus(client: StatusSource) {
           gcTime: 0,
           meta: { liveReconcile: false },
         })
-        if (!overtaken(freshAt)) {
-          queryClient.setQueryData(queryKey, read)
-        }
+        await publishFresh(freshAt, () => queryClient.setQueryData(queryKey, read))
         return
       } catch (error) {
         if (!isCancelledError(error)) {
           // The status read takes the failure, which the cards show.
-          if (!overtaken(freshAt)) {
+          await publishFresh(freshAt, () =>
             queryClient
               .getQueryCache()
               .find<StatusRead>({ queryKey, exact: true })
-              ?.setState({ status: 'error', error: error as Error, errorUpdatedAt: Date.now() })
-          }
+              ?.setState({ status: 'error', error: error as Error, errorUpdatedAt: Date.now() }),
+          )
           return
         }
       }

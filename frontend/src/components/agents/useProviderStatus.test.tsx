@@ -341,6 +341,63 @@ test.each([
   },
 )
 
+test.each([
+  [
+    'answers',
+    (plain: ReturnType<typeof deferred<ProviderStatusDto>>) => plain.resolve(status('saved')),
+  ],
+  [
+    'fails',
+    (plain: ReturnType<typeof deferred<ProviderStatusDto>>) =>
+      plain.reject(new Error('status unavailable')),
+  ],
+])(
+  'a newer fresh read’s failure cancels a plain read still out, which then %s without covering it',
+  async (_outcome, land) => {
+    const calls: boolean[] = []
+    const fresh = deferred<ProviderStatusDto>()
+    const plain = deferred<ProviderStatusDto>()
+    const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
+      calls.push(options?.refresh === true)
+      if (calls.length === 1) {
+        return status('saved')
+      }
+      return options?.refresh ? fresh.promise : plain.promise
+    })
+    const { cache, latest } = renderStatus(providerStatus)
+    await waitFor(() => expect(latest.current.claude.pill.word).toBe('Token saved'))
+
+    let checked!: Promise<void>
+    act(() => {
+      checked = latest.current.checkAgain()
+    })
+    await waitFor(() => expect(calls).toEqual([false, true]))
+    act(() => latest.shown(false))
+    await cache.invalidateQueries({
+      queryKey: serverQueryKey(fixtureScope, 'provider-status'),
+      exact: true,
+    })
+    act(() => latest.shown(true))
+    await waitFor(() => expect(calls).toEqual([false, true, false]))
+    await act(async () => {
+      fresh.reject(new Error('status unavailable'))
+      await checked
+    })
+    // Published with the plain read cancelled, so nothing it returns can follow the failure.
+    const standing = cache.getQueryState(serverQueryKey(fixtureScope, 'provider-status'))
+    expect(standing?.status).toBe('error')
+    expect(standing?.fetchStatus).toBe('idle')
+    await act(async () => {
+      land(plain)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(cache.getQueryState(serverQueryKey(fixtureScope, 'provider-status'))?.status).toBe(
+      'error',
+    )
+    expect(latest.current.claude.pill.word).toBe(READ_FAILED.word)
+  },
+)
+
 test('the newest of two sign-in changes in one millisecond is settled by its own failed read', async () => {
   let reads = 0
   const providerStatus = vi.fn(async (options?: { refresh?: boolean }) => {
