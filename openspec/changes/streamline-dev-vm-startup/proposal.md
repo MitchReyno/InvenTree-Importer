@@ -28,7 +28,7 @@ On the speed side, the source digest covers every `COPY` source in `app.Dockerfi
 
 Included:
 
-- After a load, remove runner images that no container uses any more. Before the relays start, also remove turn containers a stopped VM left, so the images they held can go.
+- After a load, remove runner images that no container uses any more. On a VM this run booted, also remove the turn containers its last stop left before the relays start, so the images they held can go.
 - Report a guest that runs out of disk during a load as `vm_disk_full`, saying how to make room.
 - Raise the Lima template's disk from 12 GiB to 20 GiB, and let `pnpm vm:setup` grow a smaller existing disk.
 - Build the runner on a new UI-free `runtime` stage of `app.Dockerfile`, and limit the digest to the stages the runner build runs.

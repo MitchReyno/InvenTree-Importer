@@ -26,7 +26,7 @@ Rejected: `docker system prune`, which removes resources the tooling doesn't own
 
 ### Leftover turn containers only from `pnpm dev`, before the relays
 
-With `leftoverTurns`, the reclaim first removes turn containers that are exited, created or dead. Only `refreshRunner` asks for this, because no relay of this run is up yet, so no turn can be ending at that moment. `pnpm vm:setup` may run beside a live `pnpm dev`, where removing a just-exited worker could make its exit trap's removal fail and leave its slot held. So setup leaves turn containers alone.
+With `leftoverTurns`, the reclaim first removes turn containers that are exited, created or dead, by name and without `--force`, so a container that started since the listing is refused rather than killed. Only `refreshRunner` asks for this, and only when this run booted the VM. A VM that was already running may have a relay this run doesn't own, standalone or from `pnpm vm:setup` beside a live `pnpm dev`. Removing that relay's just-exited worker would make its exit trap's own removal fail, so it writes no receipt and the slot stays held. On a freshly booted VM no relay has started, so no turn can be ending. Setup never removes turn containers.
 
 ### Report a full disk from the load's own output
 
@@ -48,7 +48,11 @@ Rejected: a separate Dockerfile for the runner's app layer. It would duplicate t
 
 ### Build while the VM boots
 
-`startManagedVm` starts `startLocalBuild` before booting. That checks the local digest and builds if it is stale. The refresh waits for its result before it checks the local image again. The build is cancelled if the refresh didn't need it, and awaited in every case before `startManagedVm` returns or throws, so no build outlives a failed start. Its result is `{ error }` rather than a rejection, so a refresh that never awaits it leaves no unhandled rejection. Only this build gets an abort signal (`buildSignal`). `pnpm vm:setup` keeps finishing a step before it stops.
+`startManagedVm` starts `startLocalBuild` before booting. That checks the local digest and builds if it is stale. The refresh waits for its result before it checks the local image again. The build is cancelled if the refresh didn't need it, and awaited in every case before `startManagedVm` returns or throws, so no build outlives a failed start. Its result is `{ error }` rather than a rejection, so a refresh that never awaits it leaves no unhandled rejection. The runner tag is checked before it starts, so a reserved tag is refused before any build. The refresh gets the startup signal too: its own fallback build stops on Ctrl-C, and the signal is checked before the load and before any reprovisioning. `pnpm vm:setup` passes no build signal and keeps finishing a step before it stops.
+
+The guest prefixes its load messages inside the VM, so only the guest's `no space left on device` maps to `vm_disk_full`. The same error from the host's `docker save` stays `vm_runner_image_refresh_failed`.
+
+The digest parser matches stage names without regard to case, as BuildKit does. It refuses `RUN --mount`, which can read a stage or the build context it doesn't follow.
 
 Accepted trade-off: when the local image is stale but the guest's is current (a host image pruned by hand), the parallel build does work that is then not needed.
 

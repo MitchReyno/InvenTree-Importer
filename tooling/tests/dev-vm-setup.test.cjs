@@ -177,8 +177,12 @@ async function world(t, initial = {}) {
         }
         return `Deleted Images:\n...\nTotal reclaimed space: ${unused.length * 4.8}GB\n`
       }
-      if (rest[0] === 'rm' && rest[1] === '--force') {
-        const names = rest.slice(2)
+      if (rest[0] === 'rm' && rest[1] !== '-f') {
+        const names = rest.slice(1)
+        assert.ok(
+          names.every((name) => !state.turns[name]?.running),
+          'never a running turn',
+        )
         actions.push(`remove turns ${names.join(' ')}`)
         for (const name of names) {
           delete state.turns[name]
@@ -310,8 +314,12 @@ async function world(t, initial = {}) {
       actions.push('load runner')
       if (state.fail.has('guest disk full')) {
         options.stderr(
-          'failed to ingest "blobs/sha256/bc21": failed to copy: write /var/lib/docker/containerd/ingest/data: no space left on device',
+          'guest: failed to ingest "blobs/sha256/bc21": failed to copy: write /var/lib/docker/containerd/ingest/data: no space left on device',
         )
+        throw new Error('command_failed')
+      }
+      if (state.fail.has('host disk full')) {
+        options.stderr('write /var/lib/docker/tmp/docker-export: no space left on device')
         throw new Error('command_failed')
       }
       failIf('load runner')
@@ -373,6 +381,8 @@ async function world(t, initial = {}) {
       exec,
       write,
       settleMs: 0,
+      freshBoot: overrides.freshBoot,
+      signal: overrides.signal,
     })
   return { state, actions, output, plan, keyFile, root, exec, setup, refresh, policy }
 }
@@ -840,8 +850,8 @@ test('a stale guest image is rebuilt, loaded and its services restarted, and say
   assert.match(fake.output.join(''), /Removed superseded runner images from VM bench-agent-test/)
 })
 
-test('a refresh first removes turn containers a stopped VM left, and the images only they held', async (t) => {
-  const fake = await prepared(t)
+/** A guest holding two older runner images, one of them only by two stopped turn containers. */
+function leftoverTurns(fake) {
   const current = fake.state.guestImageId
   fake.state.guestImages.add('sha256:older')
   fake.state.guestImages.add('sha256:oldest')
@@ -850,13 +860,59 @@ test('a refresh first removes turn containers a stopped VM left, and the images 
     'bench-tool-1-egress': { image: 'sha256:older', running: false },
     'bench-tool-2': { image: current, running: true },
   }
-  assert.equal(await fake.refresh(), false)
+  return current
+}
+
+test('after its own boot, a refresh first removes turns a stopped VM left, and images only they held', async (t) => {
+  const fake = await prepared(t)
+  const current = leftoverTurns(fake)
+  assert.equal(await fake.refresh({ freshBoot: true }), false)
   assert.deepEqual(fake.actions, [
     'remove turns bench-tool-1 bench-tool-1-egress',
     'prune 2 runner images',
   ])
   assert.deepEqual(Object.keys(fake.state.turns), ['bench-tool-2'])
   assert.deepEqual([...fake.state.guestImages], [current])
+})
+
+test('on a VM that was already running, turn containers are left, which another relay may own', async (t) => {
+  const fake = await prepared(t)
+  leftoverTurns(fake)
+  await fake.refresh()
+  assert.deepEqual(fake.actions, ['prune 1 runner images'])
+  assert.deepEqual(Object.keys(fake.state.turns).length, 3)
+  assert.ok(fake.state.guestImages.has('sha256:older'))
+})
+
+test('a refresh cancelled during its build loads and reprovisions nothing', async (t) => {
+  const fake = await prepared(t)
+  fake.state.guestLabel = 'old'
+  fake.state.localLabel = 'old'
+  const cancel = new AbortController()
+  const exec = fake.exec
+  const execAndCancel = async (command, args, options) => {
+    if (command === 'docker' && args.includes('personal')) {
+      assert.equal(options.signal, cancel.signal, 'the build gets the startup signal')
+      cancel.abort(new Error('cancelled'))
+    }
+    return exec(command, args, options)
+  }
+  await assert.rejects(
+    refreshRunner({
+      plan: fake.plan,
+      guestDir: GUEST_DIR,
+      repository: REPOSITORY,
+      origin: ORIGIN,
+      keyFile: fake.keyFile,
+      exec: execAndCancel,
+      write: { out: () => {}, err: () => {} },
+      settleMs: 0,
+      signal: cancel.signal,
+    }),
+    { message: 'cancelled' },
+  )
+  assert.ok(!fake.actions.includes('load runner'))
+  assert.ok(!fake.actions.some((action) => action.startsWith('personal-')))
 })
 
 test('a guest that runs out of disk during a load fails as vm_disk_full, saying what to do', async (t) => {
@@ -876,6 +932,13 @@ test('a guest that runs out of disk during a load fails as vm_disk_full, saying 
       assert.ok(!fake.actions.some((action) => action.startsWith('personal-')))
     })
   }
+})
+
+test('a host that runs out of space exporting the image is not taken for a full guest', async (t) => {
+  const fake = await prepared(t)
+  fake.state.guestLabel = 'old'
+  fake.state.fail.add('host disk full')
+  await assert.rejects(fake.refresh(), { code: 'vm_runner_image_refresh_failed' })
 })
 
 test('a failed image reclaim is reported and the refresh goes on', async (t) => {
@@ -1020,6 +1083,8 @@ test('an unmanaged VM with a stale local image gets a warning naming pnpm vm:set
   assert.deepEqual(fake.actions, [])
 })
 
+const LAUNCH_PLAN = { name: 'bench-agent-test', image: 'bench-intake-runner:personal-test' }
+
 /** The launcher's VM side with recorded steps; `refresh` decides what the refresh does. */
 function launcherSteps(refresh, { build = async () => ({}) } = {}) {
   const order = []
@@ -1053,13 +1118,39 @@ function launcherSteps(refresh, { build = async () => ({}) } = {}) {
   return { order, steps }
 }
 
+test('a reserved runner tag is refused before any build or boot', async () => {
+  const { order, steps } = launcherSteps(async () => true)
+  for (const image of ['bench-intake-app:dev', 'docker.io/library/bench-intake-app:dev']) {
+    await assert.rejects(startManagedVm({ ...LAUNCH_PLAN, image }, { steps, onBoot: () => {} }), {
+      code: 'vm_runner_image_name_reserved',
+    })
+  }
+  assert.deepEqual(order, [])
+})
+
+test('the refresh is told whether this run booted the VM', async () => {
+  for (const booted of [true, false]) {
+    const seen = []
+    const { steps } = launcherSteps(async ({ freshBoot }) => seen.push(freshBoot))
+    if (!booted) {
+      steps.ensureRunning = async () => false
+    }
+    await (
+      await startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => {} })
+    ).confirmed
+    assert.deepEqual(seen, [booted])
+  }
+})
+
 test('pnpm dev refreshes the runner before starting any relay', async () => {
   const { order, steps } = launcherSteps(async () => true)
   let refreshed = false
-  const vm = await startManagedVm(
-    { name: 'bench-agent-test' },
-    { steps, onBoot: () => {}, onRefreshed: () => (refreshed = true), origin: ORIGIN },
-  )
+  const vm = await startManagedVm(LAUNCH_PLAN, {
+    steps,
+    onBoot: () => {},
+    onRefreshed: () => (refreshed = true),
+    origin: ORIGIN,
+  })
   await vm.confirmed
   assert.deepEqual(order, [
     'build started',
@@ -1087,7 +1178,7 @@ test('the local build runs while the VM boots, and the refresh waits for it', as
     },
     { build: () => building },
   )
-  const started = startManagedVm({ name: 'bench-agent-test' }, { steps, onBoot: () => {} })
+  const started = startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => {} })
   await new Promise((resolve) => setImmediate(resolve))
   // The VM booted while the build is still going.
   assert.deepEqual(order.slice(0, 2), ['build started', 'boot'])
@@ -1111,7 +1202,7 @@ test('a failed boot stops the local build and waits for it before failing', asyn
     order.push('boot failed')
     throw new Error('boot_failed')
   }
-  const started = startManagedVm({ name: 'bench-agent-test' }, { steps, onBoot: () => {} })
+  const started = startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => {} })
   await new Promise((resolve) => setImmediate(resolve))
   assert.deepEqual(order, ['build started', 'boot failed', 'build cancelled'])
   finishBuild({})
@@ -1125,10 +1216,9 @@ test('a failed refresh starts no relay, and the boot is already recorded for shu
     throw new VmSetupError('vm_runner_image_refresh_failed', 'bench-intake-runner:personal')
   })
   let booted = false
-  await assert.rejects(
-    startManagedVm({ name: 'bench-agent-test' }, { steps, onBoot: () => (booted = true) }),
-    { code: 'vm_runner_image_refresh_failed' },
-  )
+  await assert.rejects(startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => (booted = true) }), {
+    code: 'vm_runner_image_refresh_failed',
+  })
   assert.deepEqual(order, [
     'build started',
     'boot',

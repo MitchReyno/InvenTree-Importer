@@ -239,6 +239,8 @@ async function refreshRunner({
   write = STANDARD_WRITE,
   settleMs,
   localBuild,
+  freshBoot = false,
+  signal,
 }) {
   const context = {
     plan,
@@ -252,12 +254,15 @@ async function refreshRunner({
     settleMs,
     // A refresh only verifies the operator key; only setup makes one.
     keyVerifyOnly: true,
+    // Ctrl-C stops a build mid-way; nothing is loaded or reprovisioned after it.
+    buildSignal: signal,
   }
   checkRunnerTag(plan)
   // A pairing that doesn't match its guest would never authenticate; nothing starts on it.
   await checkPairing(context)
-  // No relay runs yet, so turn containers left by a stopped VM can go, and the images they held.
-  await reclaimSuperseded(context, { leftoverTurns: true })
+  // Only a VM this run just booted can have no turn under way: another relay may be using one
+  // that was already running. Then turn containers left by its last stop can go, with their images.
+  await reclaimSuperseded(context, { leftoverTurns: freshBoot })
   context.digest = await sourceDigest(repository, { exec })
   const imageCurrent = (await guestImageDigest(context)) === context.digest
   const policyCurrent = !plan.tools || (await browserPolicyCurrent(context))
@@ -279,14 +284,16 @@ async function refreshRunner({
       if ((await localImageDigest(context, plan.image)) !== context.digest) {
         await buildImages(context)
       }
+      signal?.throwIfAborted()
       await loadRunner(context)
     } catch (error) {
-      if (error instanceof VmSetupError && error.code === 'vm_disk_full') {
+      if (signal?.aborted || (error instanceof VmSetupError && error.code === 'vm_disk_full')) {
         throw error
       }
       throw new VmSetupError('vm_runner_image_refresh_failed', plan.image, { cause: error })
     }
   }
+  signal?.throwIfAborted()
   if (!policyCurrent) {
     try {
       await ensureBrowserPolicy(context)
@@ -364,7 +371,12 @@ async function startManagedVm(plan, options) {
     confirmChildren = confirmVmChildren,
   } = steps
   const bootAndRefresh = async (localBuild) => {
-    await ensureRunning(plan, { signal, env, onBoot })
+    let booted = false
+    const recordBoot = () => {
+      booted = true
+      onBoot?.()
+    }
+    await ensureRunning(plan, { signal, env, onBoot: recordBoot })
     signal?.throwIfAborted()
     const guestDir = await guestDirectory(plan, { env, signal })
     signal?.throwIfAborted()
@@ -376,6 +388,8 @@ async function startManagedVm(plan, options) {
       keyFile,
       env,
       localBuild: localBuild.result,
+      freshBoot: booted,
+      signal,
     })
     if (refreshed) {
       onRefreshed?.()
@@ -383,6 +397,8 @@ async function startManagedVm(plan, options) {
     return guestDir
   }
 
+  // A reserved runner tag is refused before the build could overwrite the image it names.
+  checkRunnerTag(plan)
   const localBuild = startBuild({ plan, repository, env, signal })
   let guestDir
   try {

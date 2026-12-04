@@ -282,17 +282,20 @@ function buildMessages(write) {
   return (line) => write.err(`[docker] ${line}\n`)
 }
 
+const GUEST_LOAD_PREFIX = 'guest: '
+
 /**
  * Copies the local runner image into the guest's Docker engine. The guest writes only the layers
  * it lacks, so the space a load needs is not known before it starts; a guest that runs out is
- * reported as `vm_disk_full`.
+ * reported as `vm_disk_full`. The guest prefixes its own messages, so a host that runs out of
+ * space exporting the image is not taken for a full guest.
  */
 async function loadRunner(context) {
   const { exec = runCommand, env, plan } = context
   const show = messages(context.write, 'load')
   let outOfSpace = false
   const watch = (line) => {
-    outOfSpace ||= line.includes('no space left on device')
+    outOfSpace ||= line.startsWith(GUEST_LOAD_PREFIX) && line.includes('no space left on device')
     show?.(line)
   }
   try {
@@ -302,7 +305,7 @@ async function loadRunner(context) {
         '-o',
         'pipefail',
         '-c',
-        'docker save "$1" | limactl shell --workdir=/ "$2" sudo docker load',
+        `docker save "$1" | limactl shell --workdir=/ "$2" sh -c 'set -o pipefail; sudo docker load 2>&1 >/dev/null | sed "s/^/${GUEST_LOAD_PREFIX}/" >&2'`,
         'bash',
         plan.image,
         plan.name,
@@ -351,14 +354,16 @@ async function leftoverTurnContainers(context) {
  * Removes runner images a newer load has replaced, once no container uses them. Only images
  * labelled as runners are touched, and Docker keeps any image a container still uses. With
  * `leftoverTurns`, turn containers left by a stopped VM go first, so the images they hold can go
- * too; only call it so while no relay runs, or a turn ending at that moment loses its receipt.
+ * too. Only ask for it on a VM just booted with no relay started: a turn ending while its worker
+ * is removed loses its reap receipt.
  * Resolves with the space Docker reports reclaimed, or null when nothing was.
  */
 async function reclaimRunnerImages(context, { leftoverTurns = false } = {}) {
   if (leftoverTurns) {
     const names = await leftoverTurnContainers(context)
     if (names.length > 0) {
-      await guestCommand(context, ['sudo', 'docker', 'rm', '--force', ...names])
+      // Without --force, a container that has started since the listing is refused, not killed.
+      await guestCommand(context, ['sudo', 'docker', 'rm', ...names])
     }
   }
   const output = await guestCommand(

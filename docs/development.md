@@ -104,7 +104,7 @@ Explicit values always win. The startup summary names the VM and lists each valu
 
 Before anything starts, `pnpm dev` checks that the pairing directory holds `ca.pem`, `cert.pem` and `key.pem`, and otherwise stops with `vm_pairing_missing`, telling you to run `pnpm vm:setup`.
 
-After the database is ready, `pnpm dev` boots the VM if it is stopped (about 22 s on an M1) and looks up the default guest directory if needed. While the VM boots it builds the local images if they are older than the checkout. It then removes turn containers that a stopped VM left behind, and runner images nothing uses any more. Then it keeps the runner current, checking each part on its own so a refresh that failed part-way is finished on the next start:
+After the database is ready, `pnpm dev` boots the VM if it is stopped (about 22 s on an M1) and looks up the default guest directory if needed. While the VM boots it builds the local images if they are older than the checkout. It then removes runner images nothing uses any more. When it booted the VM itself, it first removes turn containers that the VM's last stop left behind. Then it keeps the runner current, checking each part on its own so a refresh that failed part-way is finished on the next start:
 
 - the guest runner image's source digest, a SHA-256 of every file the stages the runner is built from copy (`tooling/dev/runner-digest.cjs`), which each image carries as the label `org.bench-intake.source-digest`. The runner is built on the app image's `runtime` stage, which has no UI, so a frontend edit leaves it current;
 - each guest service container's image, operator origin and running state;

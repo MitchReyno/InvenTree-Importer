@@ -43,18 +43,25 @@ function copyFrom(line) {
   return from ? from.slice('--from='.length) : null
 }
 
-/** Each stage's name, base and instruction lines, in order. */
+/**
+ * Each stage's name, base and instruction lines, in order. Stage names are matched as BuildKit
+ * matches them, ignoring case. A `RUN --mount` can read another stage or the build context, which
+ * this parser doesn't follow, so it is refused rather than left out of the digest.
+ */
 function parseStages(dockerfile) {
   const stages = []
   for (const line of instructionLines(dockerfile)) {
     const [instruction, ...rest] = words(line)
+    if (instruction?.toUpperCase() === 'RUN' && rest.some((word) => word.startsWith('--mount'))) {
+      throw new Error('runner_digest_unsupported_mount')
+    }
     if (instruction?.toUpperCase() !== 'FROM') {
       stages.at(-1)?.lines.push(line)
       continue
     }
     const args = rest.filter((word) => !word.startsWith('--'))
     const named = args.length === 3 && args[1].toUpperCase() === 'AS'
-    stages.push({ name: named ? args[2] : null, base: args[0], lines: [] })
+    stages.push({ name: named ? args[2].toLowerCase() : null, base: args[0], lines: [] })
   }
   return stages
 }
@@ -66,11 +73,11 @@ function parseStages(dockerfile) {
 function targetLines(dockerfile, target) {
   const stages = parseStages(dockerfile)
   const named = new Map(stages.filter((stage) => stage.name).map((stage) => [stage.name, stage]))
-  if (!named.has(target)) {
+  if (!named.has(target.toLowerCase())) {
     throw new Error('runner_digest_unknown_target')
   }
   const needed = new Set()
-  const pending = [named.get(target)]
+  const pending = [named.get(target.toLowerCase())]
   while (pending.length > 0) {
     const stage = pending.pop()
     if (needed.has(stage)) {
@@ -81,7 +88,8 @@ function targetLines(dockerfile, target) {
     for (const reference of references) {
       // A stage is named, or numbered from 0; anything else is an image.
       const dependency =
-        named.get(reference) ?? (/^\d+$/.test(reference) ? stages[Number(reference)] : null)
+        named.get(reference.toLowerCase()) ??
+        (/^\d+$/.test(reference) ? stages[Number(reference)] : null)
       if (dependency) {
         pending.push(dependency)
       }

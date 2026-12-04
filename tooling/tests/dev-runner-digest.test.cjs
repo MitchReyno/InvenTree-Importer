@@ -73,6 +73,16 @@ test("a target's sources follow its base stages and the stages it copies from, a
   assert.throws(() => copySources(text, 'missing'), { message: 'runner_digest_unknown_target' })
 })
 
+test('stage names match without regard to case, as BuildKit matches them', () => {
+  const text = 'FROM node AS Deps\nCOPY lock lock\nFROM python AS runtime\nCOPY --from=DEPS /a /a\n'
+  assert.deepEqual(copySources(text, 'RUNTIME'), ['lock'])
+})
+
+test('a RUN mount, which can read another stage or the context, is refused', () => {
+  const text = 'FROM node AS deps\nFROM node AS runtime\nRUN --mount=from=deps,target=/d true\n'
+  assert.throws(() => copySources(text, 'runtime'), { message: 'runner_digest_unsupported_mount' })
+})
+
 test('COPY sources skip stage copies and keep every source before the destination', () => {
   const text = [
     'FROM base AS one',
