@@ -459,9 +459,20 @@ test.each([
     }
   })
   const gate = createWriteGate()
-  const { result } = renderHook(
-    () => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', ['location:1']),
-    { wrapper: makeWrapper(createServerQueryClient(), gate) },
+  const queryClient = createServerQueryClient()
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+  const onConflict = vi.fn()
+
+  const { result, rerender } = renderHook(
+    ({ shown }: { shown: boolean }) =>
+      useExistingValues(
+        { read: vi.fn(), existingLookup },
+        batchBase.id,
+        '7',
+        shown ? ['location:1'] : [],
+        onConflict,
+      ),
+    { initialProps: { shown: true }, wrapper: makeWrapper(queryClient, gate) },
   )
   await waitFor(() => expect(result.current.data?.records).toHaveLength(1))
   const first = result.current
@@ -481,4 +492,15 @@ test.each([
     { key: 'location:1', status: 'found', fields: [{ name: 'name', value: 'location:1' }] },
   ])
   expect(result.current.closed?.checkedAt.get('location:1')).toBe(checked)
+  // No conflict recovery reloads Records under unsaved work.
+  expect(onConflict).not.toHaveBeenCalled()
+  expect(invalidate).not.toHaveBeenCalled()
+
+  // Leaving the record and coming back keeps the value read before the latch.
+  rerender({ shown: false })
+  expect(result.current.data).toBeUndefined()
+  rerender({ shown: true })
+  expect(result.current.data?.records.map((record) => record.status)).toEqual(['found'])
+  expect(result.current.closed?.checkedAt.get('location:1')).toBe(checked)
+  expect(existingLookup).toHaveBeenCalledTimes(2)
 })

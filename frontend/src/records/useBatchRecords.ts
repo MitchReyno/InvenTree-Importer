@@ -13,7 +13,8 @@ import {
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import { useServerScope, useWritesBlocked } from '#/context'
+import { useServerScope, useWriteGate, useWritesBlocked } from '#/context'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 import { parameterMatrix } from './parameter-matrix'
 
 const EXISTING_STALE_MS = 60_000
@@ -202,9 +203,8 @@ export function useExistingValues(
   const isRevisionStale = staleRevisionKey === revisionScopeKey
   const conflictCallback = useRef(onRevisionConflict)
   conflictCallback.current = onRevisionConflict
+  const gate = useWriteGate()
   const lookupClosed = useWritesBlocked() === 'update_required'
-  // What this view had read when the lookup closed; nothing that answers later replaces it.
-  const [frozen, setFrozen] = useState<{ scope: string; state: ExistingValuesState } | null>(null)
 
   const chunks = useMemo(
     () => (useLookup ? chunkKeys(keys, MAX_EXISTING_RECORDS) : []),
@@ -238,12 +238,20 @@ export function useExistingValues(
     queries: chunks.map((chunk, index) => ({
       queryKey: existingChunkQueryKey(scope, batchId, revision ?? 'unknown', chunk),
       queryFn: async () => {
+        // An answer landing after update-required is refused, so the cache keeps what was read
+        // before it, with its time, and no conflict recovery reloads Records under unsaved work.
+        const closedNow = () => gate?.blocked() === 'update_required'
+
+        let found: RecordExistingValuesDto
         try {
-          return await client!.existingLookup!(batchId, {
+          found = await client!.existingLookup!(batchId, {
             revision: revision!,
             keys: chunk,
           })
         } catch (error) {
+          if (closedNow()) {
+            throw new WritesBlocked('update_required')
+          }
           if (isRevisionConflict(error) && currentScopeRef.current === revisionScopeKey) {
             setStaleRevisionKey(revisionScopeKey)
             void queryClient.invalidateQueries({
@@ -253,6 +261,11 @@ export function useExistingValues(
           }
           throw error
         }
+        if (closedNow()) {
+          throw new WritesBlocked('update_required')
+        }
+
+        return found
       },
       enabled: baseLookupEnabled && index <= settledPrefix,
       staleTime: EXISTING_STALE_MS,
@@ -290,10 +303,6 @@ export function useExistingValues(
       pendingKeys: pending ? new Set(keys) : new Set(),
       refetch: () => legacyQuery.refetch(),
     }
-  }
-
-  if (lookupClosed && frozen?.scope === revisionScopeKey) {
-    return frozen.state
   }
 
   if (chunks.length === 0) {
@@ -342,7 +351,7 @@ export function useExistingValues(
     if (query.fetchStatus === 'paused') {
       anyPaused = true
     }
-    // Once closed, a chunk's last successful read stands even if a refresh had failed.
+    // Once closed, a chunk's last successful read stands; the query function refuses later answers.
     const retained = lookupClosed && query.data !== undefined
     if (!retained && (query.isError || query.fetchStatus === 'paused')) {
       anyError = true
@@ -387,7 +396,8 @@ export function useExistingValues(
       refetch: refetchChunks,
     }
   }
-  const closed: ExistingValuesState = {
+
+  return {
     data,
     isPending: false,
     isFetching: false,
@@ -398,7 +408,4 @@ export function useExistingValues(
     closed: { checkedAt },
     refetch: async () => undefined,
   }
-  setFrozen({ scope: revisionScopeKey, state: closed })
-
-  return closed
 }
