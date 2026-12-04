@@ -37,9 +37,18 @@ async function restartLot(
   streamId: string,
   job: { id: string; subject_id: string; stage: MatchStage },
   match?: SealedMatchDto,
+  previousAttempt?: string,
 ) {
-  await client.query('INSERT INTO processing_lot_restart(job_id) VALUES($1)', [job.id])
   await queueLotWork(client, config, batchId, job, { requeue: true, retryMatch: match })
+  // Queueing ended this membership under the lane lock. Peers keep their conversation;
+  // only a group that lost its final lot must stop before this lot is claimed again.
+  await client.query(
+    `INSERT INTO public.processing_lot_restart(job_id,wait_for_attempt_id)
+     VALUES($1, (SELECT s.attempt_id FROM public.agent_slot s
+       WHERE s.attempt_id=$2 AND NOT EXISTS (
+         SELECT 1 FROM public.processing_attempt_lot m WHERE m.attempt_id=s.attempt_id AND m.state='active')))`,
+    [job.id, previousAttempt ?? null],
+  )
   await appendEvent(client, streamId, 'processing_changed', { batch_id: batchId })
   return {
     schema_version: 'bench-intake-processing-receipt/2' as const,
@@ -127,6 +136,21 @@ export async function replaceSession(
           if (reason) {
             fail(reason, 409)
           }
+          const { pins } = await restartIdentity(client, job.subject_id, [])
+          await prepareSessionAttempt(
+            client,
+            config,
+            profileId,
+            capture.snapshot,
+            { id: jobId, ...job },
+            media,
+            {
+              pinnedProposalIds: pins,
+              inputVersion: 'bench-intake-input/7',
+              superseding: true,
+              match: row.retry_match ?? undefined,
+            },
+          )
           return restartLot(
             client,
             config,
@@ -220,6 +244,17 @@ export async function replaceSession(
         ) {
           fail('match_waiting', 409)
         }
+        // Every refusal comes before the first write, so a refused replacement supersedes nothing.
+        const prepared = await prepareSessionAttempt(
+          client,
+          config,
+          profileId,
+          capture.snapshot,
+          { id: jobId, ...job },
+          media,
+          // Sealed before the prior attempt is superseded below, as the brief shows it.
+          { pinnedProposalIds: pinned, inputVersion, superseding: true, match },
+        )
         // A `/7` lot moves to a new session: it waits unclaimed for the next group, sealed then.
         if (lotStage && inputVersion === 'bench-intake-input/7') {
           return restartLot(
@@ -233,19 +268,9 @@ export async function replaceSession(
               stage: job.stage as MatchStage,
             },
             match,
+            group?.attemptId,
           )
         }
-        // Every refusal comes before the first write, so a refused replacement supersedes nothing.
-        const prepared = await prepareSessionAttempt(
-          client,
-          config,
-          profileId,
-          capture.snapshot,
-          { id: jobId, ...job },
-          media,
-          // Sealed before the prior attempt is superseded below, as the brief shows it.
-          { pinnedProposalIds: pinned, inputVersion, superseding: true, match },
-        )
         await supersedeJobAttempts(client, jobId)
         const attempt = await createSessionAttempt(
           client,

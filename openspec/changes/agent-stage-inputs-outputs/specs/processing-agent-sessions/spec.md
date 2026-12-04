@@ -250,6 +250,11 @@ A lot whose identity is changed after the claim by anyone but the group's own se
 - **WHEN** it fails
 - **THEN** the two unfinished lots are requeued individually, and the finished lot keeps its proposal.
 
+#### Scenario: Start fresh on the last active lot
+
+- **WHEN** the operator restarts the last active lot of a group whose provider process still holds its slot
+- **THEN** the command accepts the restart, the lot waits for a replacement, and the worker can claim the replacement once the old slot is released after confirmed process exit.
+
 ### Requirement: Skipped lots leave their group
 
 When a decision skips a stage for a lot held in that stage's group, such as already imported for a held Images lot, its membership SHALL end as finished. Its peers SHALL continue, and the session SHALL settle when no active member remains.

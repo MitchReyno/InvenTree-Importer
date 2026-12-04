@@ -5,7 +5,12 @@ import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing
 import { matchGate } from '#/processing/match/gate.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
 import { supersedeJobAttempts } from '#/processing/jobs.ts'
-import { lotGroupOf, lotGroupOfLineage, sessionLineageFor } from '#/processing/lot-groups.ts'
+import {
+  LIVE_ATTEMPT_STATES,
+  lotGroupOf,
+  lotGroupOfLineage,
+  sessionLineageFor,
+} from '#/processing/lot-groups.ts'
 import {
   claimGroupLots,
   retainHeldLotWaits,
@@ -316,6 +321,9 @@ async function setSessionState(
   )
   if (!updated.length) {
     return false
+  }
+  if (group && replaced && LIVE_ATTEMPT_STATES.some((live) => live === attempt.state)) {
+    await transitionAttempt(client, job, attempt, 'cancelled')
   }
   if (!cancelled) {
     await transitionAttempt(client, job, attempt, attemptStateFor[state])

@@ -4,6 +4,7 @@ import type {
   AgentSettingsDto,
   CaptureSnapshotDto,
   SessionStateDto,
+  SealedMatchDto,
   StartFreshEligibilityDto,
   StartFreshRefusal,
 } from '@invimport/contracts'
@@ -82,6 +83,7 @@ interface CurrentJob {
   session_state: SessionStateDto | null
   attempt_id: string | null
   job_state: string
+  retry_match: SealedMatchDto | null
   group_active: boolean
   manifest_bytes: Buffer | null
   manifest_digest: Buffer | null
@@ -89,7 +91,7 @@ interface CurrentJob {
 
 async function currentJobs(client: PoolClient, jobIds: readonly string[]) {
   const rows = await client.query<CurrentJob>(
-    `SELECT j.id, j.batch_id, j.subject_id, j.stage, s.session_state, j.state AS job_state, j.current_attempt_id AS attempt_id,
+    `SELECT j.id, j.batch_id, j.subject_id, j.stage, j.retry_match, s.session_state, j.state AS job_state, j.current_attempt_id AS attempt_id,
             (w.group_lineage_id IS NOT NULL AND w.membership_state='active') AS group_active,
             i.manifest_bytes, i.manifest_digest
        FROM public.processing_job j
@@ -285,6 +287,8 @@ async function jobEligibility(
   ) {
     return refused('inventory_waiting')
   }
+  let pinned: readonly string[]
+  let match: SealedMatchDto | undefined
   if (job.attempt_id === null || !job.manifest_bytes || !job.manifest_digest) {
     if (
       job.attempt_id !== null ||
@@ -301,39 +305,44 @@ async function jobEligibility(
       job.stage,
       inputVersion,
     )
-    return reason ? refused(reason) : { allowed: true }
-  }
-  const input = { manifest_bytes: job.manifest_bytes, manifest_digest: job.manifest_digest }
-  // The lot's identity now, with the amendments merged since, as replacement seals it.
-  const pinned = (await restartIdentity(client, job.subject_id, pinnedProposals(input))).pins
-  if (!(await pinnedIdentityCurrent(client, pinned))) {
-    return refused('identity_waiting')
-  }
-  // The mode the attempt works in now: one a `match` item gave it replaces the sealed one.
-  const match = await effectiveMatch(
-    client,
-    job.attempt_id,
-    sealedMatch(input),
-    job.subject_id ?? undefined,
-  )
-  const lotStage = job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
-  // Work sealed without a Match outcome goes through Match before a `/7` restart.
-  if (
-    lotStage &&
-    (match?.outcome
-      ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match, inputVersion))
-          .allowed
-      : inputVersion === 'bench-intake-input/7')
-  ) {
-    return refused('match_waiting')
-  }
-  // After replacement's own checks and before any settings read: no saved setting lets a
-  // configuration that can't seal `/7` run a `/7` batch.
-  const incompatible =
-    inputVersion === 'bench-intake-input/7' &&
-    configuredInputVersion(config) !== 'bench-intake-input/7'
-  if (incompatible) {
-    return refused('unsupported_processing_profile')
+    if (reason) {
+      return refused(reason)
+    }
+    pinned = (await restartIdentity(client, job.subject_id, [])).pins
+    match = job.retry_match ?? undefined
+  } else {
+    const input = { manifest_bytes: job.manifest_bytes, manifest_digest: job.manifest_digest }
+    // The lot's identity now, with the amendments merged since, as replacement seals it.
+    pinned = (await restartIdentity(client, job.subject_id, pinnedProposals(input))).pins
+    if (!(await pinnedIdentityCurrent(client, pinned))) {
+      return refused('identity_waiting')
+    }
+    // The mode the attempt works in now: one a `match` item gave it replaces the sealed one.
+    match = await effectiveMatch(
+      client,
+      job.attempt_id,
+      sealedMatch(input),
+      job.subject_id ?? undefined,
+    )
+    const lotStage = job.subject_id !== null && (job.stage === 'research' || job.stage === 'images')
+    // Work sealed without a Match outcome goes through Match before a `/7` restart.
+    if (
+      lotStage &&
+      (match?.outcome
+        ? !(await matchGate(client, job.subject_id!, job.stage as MatchStage, match, inputVersion))
+            .allowed
+        : inputVersion === 'bench-intake-input/7')
+    ) {
+      return refused('match_waiting')
+    }
+    // After replacement's own checks and before any settings read: no saved setting lets a
+    // configuration that can't seal `/7` run a `/7` batch.
+    const incompatible =
+      inputVersion === 'bench-intake-input/7' &&
+      configuredInputVersion(config) !== 'bench-intake-input/7'
+    if (incompatible) {
+      return refused('unsupported_processing_profile')
+    }
   }
   const settings = await readSettings()
   try {
@@ -347,7 +356,14 @@ async function jobEligibility(
         manifest: media.inputs.bytes.toString('utf8'),
         manifestDigest: media.inputs.digest.toString('hex'),
       },
-      { settings, pinnedProposalIds: pinned, inputVersion, superseding: true },
+      {
+        settings,
+        lockSettings: false,
+        pinnedProposalIds: pinned,
+        inputVersion,
+        superseding: true,
+        match,
+      },
     )
   } catch (error) {
     if (error instanceof ProcessingError && REFUSALS.has(error.code)) {

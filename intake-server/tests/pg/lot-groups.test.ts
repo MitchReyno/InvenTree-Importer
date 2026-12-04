@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { SessionRevisionV2Dto } from '@invimport/contracts'
 import { formedBatch, type Fixture } from '../support/lot-pipeline.ts'
-import { claimSessionSlot } from '#/agents/session/slots.ts'
+import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
 import { call, running, withClients, type StageToolResult } from '../support/stage-sessions.ts'
 import { transaction } from '#/db/database.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
@@ -947,6 +947,56 @@ test('cancel takes an unclaimed lot by job and revision, and a claimed lot out o
   assert.equal(cancelled.attempt_id, null)
 })
 
+test('Start fresh accepts the last lot once and waits for its old slot to be released', async (t) => {
+  const batch = await groupBatch(t, { research: 1, images: 1 })
+  const { fixture, batchId } = batch
+  const [job] = await stageJobs(fixture, batchId, 'research')
+  const attempt = job.attempt_id!
+  assert.ok(
+    await transaction(fixture.runner.pool, (client) =>
+      claimSessionSlot(client, fixture.config, attempt),
+    ),
+  )
+  const current = await fixture.db.pool.query<{ revision: string }>(
+    'SELECT revision::text FROM processing_job WHERE id=$1',
+    [job.job_id],
+  )
+  const key = randomUUID()
+  const body = {
+    expected_capture_revision: (await batch.read()).revision,
+    expected_revision: current.rows[0].revision,
+    attempt_id: attempt,
+  }
+  const disabled = { ...fixture.config, channelSecret: '' }
+  const unavailable = await transaction(fixture.api.pool, (client) =>
+    startFreshEligibility(client, disabled, [job.job_id]),
+  )
+  assert.deepEqual(unavailable.get(job.job_id), {
+    allowed: false,
+    reason: 'processing_channel_unconfigured',
+  })
+  await assert.rejects(
+    replaceSession(fixture.api.pool, disabled, batchId, job.job_id, randomUUID(), body),
+    {
+      code: 'processing_channel_unconfigured',
+    },
+  )
+  const restart = () =>
+    replaceSession(fixture.api.pool, fixture.config, batchId, job.job_id, key, body)
+  const accepted = await restart()
+  assert.deepEqual(await restart(), accepted)
+  const state = async () =>
+    (await stageJobs(fixture, batchId, 'research')).find((row) => row.job_id === job.job_id)!
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+  assert.equal((await state()).state, 'unclaimed')
+  assert.equal((await state()).attempt_id, null)
+  await transaction(fixture.runner.pool, (client) => releaseSessionSlot(client, attempt))
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+  const next = await state()
+  assert.ok(next.attempt_id)
+  assert.notEqual(next.attempt_id, attempt)
+})
+
 test('Start fresh requeues the exact failed preclaim generation and replays its receipt', async (t) => {
   const { fixture, batchId } = await groupBatch(t, { research: 3, images: 3 })
   const [job] = await stageJobs(fixture, batchId, 'research')
@@ -968,6 +1018,20 @@ test('Start fresh requeues the exact failed preclaim generation and replays its 
     expected_revision: failed,
     attempt_id: null,
   }
+  const disabled = { ...fixture.config, channelSecret: '' }
+  const unavailable = await transaction(fixture.api.pool, (client) =>
+    startFreshEligibility(client, disabled, [job.job_id]),
+  )
+  assert.deepEqual(unavailable.get(job.job_id), {
+    allowed: false,
+    reason: 'processing_channel_unconfigured',
+  })
+  await assert.rejects(
+    replaceSession(fixture.api.pool, disabled, batchId, job.job_id, randomUUID(), body),
+    {
+      code: 'processing_channel_unconfigured',
+    },
+  )
   const eligibility = await transaction(fixture.api.pool, (client) =>
     startFreshEligibility(client, fixture.config, [job.job_id]),
   )

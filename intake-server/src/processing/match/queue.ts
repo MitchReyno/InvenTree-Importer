@@ -211,6 +211,14 @@ export async function reconcileOutcomeStages(
     if (keptOutcome && entry && ['cancelled', 'failed', 'unclaimed'].includes(entry.state)) {
       continue
     }
+    if (
+      keptOutcome &&
+      entry?.state === 'ready' &&
+      job &&
+      (await finishedIn(client, job.attemptId, lotId))
+    ) {
+      continue
+    }
     const work = live ? await workOf(client, job) : undefined
     if (work && workingUnder(work, outcome, pins, binding)) {
       // A search can hold a member mid-turn. Give its unfinished work a continuation when

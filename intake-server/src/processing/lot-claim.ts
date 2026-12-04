@@ -132,8 +132,10 @@ async function claimGroup(
     return false
   }
   const jobs = await client.query<QueuedLot>(
-    `SELECT id, subject_id, queue_generation::text AS generation, retry_match FROM public.processing_job
+    `SELECT id, subject_id, queue_generation::text AS generation, retry_match FROM public.processing_job j
      WHERE batch_id=$1 AND stage=$2 AND state='unclaimed'
+       AND NOT EXISTS (SELECT 1 FROM public.processing_lot_restart r
+         JOIN public.agent_slot s ON s.attempt_id=r.wait_for_attempt_id WHERE r.job_id=j.id)
      ORDER BY unclaimed_since, id`,
     [batchId, stage],
   )
@@ -319,8 +321,8 @@ async function claimable(
     Buffer.from(media.manifestDigest, 'hex'),
   )
   const parent = await client.query<{ input_id: string }>(
-    `SELECT m.input_id FROM public.processing_attempt_lot m
-     WHERE m.job_id=$1 ORDER BY m.joined_at DESC LIMIT 1`,
+    `SELECT m.input_id FROM public.processing_attempt_lot m JOIN public.processing_attempt a ON a.id=m.attempt_id
+     WHERE m.job_id=$1 ORDER BY m.joined_at DESC,a.number DESC,m.attempt_id LIMIT 1`,
     [job.id],
   )
   return {

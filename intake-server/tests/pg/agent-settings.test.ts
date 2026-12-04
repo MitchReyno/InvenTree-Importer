@@ -435,7 +435,7 @@ test('migration 0032 carries an existing selection over to its provider, on', as
       // Added by 0045: a row saved before it has no step instructions.
       stage_instructions: {},
       session_concurrency: 2,
-      // Added by 0052: a row saved before it reads the column defaults.
+      // Added by 0062: a row saved before it reads the column defaults.
       lots_per_session: { research: 5, images: 8 },
       new_batch_instructions: '',
       part_description_style: '',

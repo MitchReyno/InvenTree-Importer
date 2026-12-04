@@ -102,8 +102,8 @@ async function scopedSessionJob(
     // A lot job waiting unclaimed has no current attempt; its history is its latest one's.
     `SELECT j.id, j.batch_id, j.stage, j.subject_id,
        COALESCE(j.current_attempt_id, (
-         SELECT m.attempt_id FROM public.processing_attempt_lot m WHERE m.job_id=j.id
-          ORDER BY m.joined_at DESC LIMIT 1)) AS current_attempt_id
+         SELECT m.attempt_id FROM public.processing_attempt_lot m JOIN public.processing_attempt a ON a.id=m.attempt_id WHERE m.job_id=j.id
+          ORDER BY m.joined_at DESC,a.number DESC,m.attempt_id LIMIT 1)) AS current_attempt_id
        FROM public.processing_job j
        JOIN public.capture_batch b ON b.id=j.batch_id
       WHERE j.id=$1 AND j.batch_id=$2
