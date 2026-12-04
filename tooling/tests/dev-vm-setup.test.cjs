@@ -1,20 +1,26 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const { execFile } = require('node:child_process')
 const { createHash } = require('node:crypto')
-const { mkdtemp, mkdir, readFile, rm, writeFile } = require('node:fs/promises')
+const { chmod, mkdtemp, mkdir, readFile, rm, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
-const { runCommand } = require('../dev/vm.cjs')
 const {
   runVmSetup,
   refreshRunner,
   startManagedVm,
+  startLocalBuild,
   hostToolEnv,
   staleImageWarning,
   failureLine,
 } = require('../dev/vm-setup.cjs')
+const { GUEST_LOAD } = require('../dev/vm-provision.cjs')
+const { sourceDigest } = require('../dev/runner-digest.cjs')
 
 const REPOSITORY = resolve(__dirname, '../..')
+/** The checkout's digest, read once: other test files add and remove files under its inputs. */
+const DIGEST = sourceDigest(REPOSITORY)
+const digestOf = () => DIGEST
 const GUEST_DIR = '/home/dev/bench-intake-guest'
 const ORIGIN = 'http://127.0.0.1:4330'
 const SERVICES = {
@@ -69,7 +75,12 @@ async function world(t, initial = {}) {
     // Turn containers by name: the image ID each uses and whether it runs.
     turns: {},
     localRole: 'runner',
-    baseLabels: {},
+    // The local runner tag's image, every local image by ID with its digest label, and the
+    // build and transfer tags with what each names.
+    localImageId: 'sha256:local-0',
+    localImages: {},
+    localRoles: {},
+    tags: {},
     guestLabel: null,
     guestImageId: null,
     guestPairing: false,
@@ -258,18 +269,7 @@ async function world(t, initial = {}) {
     throw new Error(`unexpected guest command: ${args.join(' ')}`)
   }
 
-  // Tracked files only, listed once: other test files running in parallel add and remove
-  // untracked files under the digest's inputs, which would change the digest between two runs.
-  const gitListings = new Map()
   const exec = async (command, args, options) => {
-    if (command === 'git') {
-      const tracked = args.filter((arg) => arg !== '--others' && arg !== '--exclude-standard')
-      const key = JSON.stringify(tracked)
-      if (!gitListings.has(key)) {
-        gitListings.set(key, runCommand(command, tracked, options))
-      }
-      return gitListings.get(key)
-    }
     if (command === 'sh' && args[1].includes('openssl verify')) {
       // `cd` checks the host side; `printf` checks the guest's certificate against the host CA.
       failIf(args[1].startsWith('cd') ? 'host pairing invalid' : 'guest certificate from elsewhere')
@@ -319,30 +319,92 @@ async function world(t, initial = {}) {
       }
     }
     if (command === 'docker') {
-      if (args[0] === 'image' && args[1] === 'inspect') {
-        const tag = args.at(-1)
-        const base = { 'bench-intake-app:dev': 'app', 'bench-intake-personal-guest:dev': 'guest' }[
-          tag
-        ]
-        const label = base ? state.baseLabels[base] : state.localLabel
-        if (label === null || label === undefined) {
+      if (args[0] === 'image' && args[1] === 'inspect' && args[3] === '{{.Id}}') {
+        // A build or transfer tag, read for the ID it names or to see that it exists.
+        if (!(args[4] in state.tags)) {
           throw new Error('command_failed')
         }
-        return `${label}|${base ?? state.localRole}`
+        return `${state.tags[args[4]]}\n`
+      }
+      if (args[0] === 'image' && args[1] === 'inspect' && args.at(-1) in state.tags) {
+        // A pin, read for the labels of the image it holds.
+        const id = state.tags[args.at(-1)]
+        return `${id}|${state.localImages[id]}|${state.localRoles[id] ?? 'runner'}`
+      }
+      if (args[0] === 'image' && args[1] === 'inspect') {
+        assert.equal(
+          args.at(-1),
+          plan.image,
+          'only the runner tag or a pin is inspected for labels',
+        )
+        if (state.localLabel === null) {
+          throw new Error('command_failed')
+        }
+        // An image's ID and labels are fixed together.
+        state.localImages[state.localImageId] = state.localLabel
+        return `${state.localImageId}|${state.localLabel}|${state.localRole}`
+      }
+      if (args[0] === 'image' && args[1] === 'tag') {
+        // By ID, by a build's own tag or pin, or the runner tag itself.
+        if (args[2] === plan.image) {
+          if (state.localLabel === null) {
+            throw new Error('command_failed')
+          }
+          state.localImages[state.localImageId] = state.localLabel
+          state.localRoles[state.localImageId] = state.localRole
+        }
+        const id = args[2] === plan.image ? state.localImageId : (state.tags[args[2]] ?? args[2])
+        assert.ok(id in state.localImages, `tags a known image: ${args[2]}`)
+        assert.match(args[3], /^bench-intake-runner-transfer:(load|pin)-[0-9a-f]{16}$/)
+        state.tags[args[3]] = id
+        return ''
+      }
+      if (args[0] === 'image' && args[1] === 'ls') {
+        return args[3] in state.tags ? 'abc123\n' : ''
+      }
+      if (args[0] === 'image' && args[1] === 'rm') {
+        if (!(args[2] in state.tags)) {
+          throw new Error('command_failed')
+        }
+        const id = state.tags[args[2]]
+        delete state.tags[args[2]]
+        // An image goes with its last tag.
+        const tagged = id === state.localImageId || Object.values(state.tags).includes(id)
+        if (id in state.localImages && !tagged) {
+          delete state.localImages[id]
+        }
+        return ''
       }
       const target = args.includes('personal') ? 'runner' : args.includes('-f') ? 'app' : 'guest'
       actions.push(`build ${target}`)
       failIf(`build ${target}`)
       const label = args[args.indexOf('--label') + 1].split('=')[1]
+      const tag = args[args.indexOf('-t') + 1]
       if (target === 'runner') {
+        // The runner is built from this build's own base images.
+        const buildArg = (name) => args.find((arg) => arg.startsWith(`${name}=`)).split('=')[1]
+        assert.equal(state.tags[buildArg('APP_IMAGE')], `app ${label}`)
+        assert.equal(state.tags[buildArg('PERSONAL_TOOLS_IMAGE')], `guest ${label}`)
+        state.builds = (state.builds ?? 0) + 1
+        state.localImageId = `sha256:local-${state.builds}`
+        state.localImages[state.localImageId] = label
         state.localLabel = label
         state.localRole = 'runner'
+        const tags = args.flatMap((arg, index) => (args[index - 1] === '-t' ? [arg] : []))
+        assert.deepEqual(tags[0], plan.image)
+        assert.match(tags[1], /^bench-intake-runner-transfer:build-[0-9a-f]{16}$/)
+        state.tags[tags[1]] = state.localImageId
       } else {
-        state.baseLabels[target] = label
+        const repository = target === 'app' ? 'bench-intake-app' : 'bench-intake-personal-guest'
+        assert.match(tag, new RegExp(`^${repository}:build-[0-9a-f]{16}$`))
+        state.tags[tag] = `${target} ${label}`
       }
       return ''
     }
     if (command === 'bash' && args[0] === '-o') {
+      const [transfer, vm, image] = args.slice(5)
+      assert.deepEqual([vm, image], [plan.name, plan.image])
+      assert.ok(transfer in state.tags, 'the transfer tag names the image to load')
       actions.push('load runner')
       if (state.fail.has('guest disk full')) {
         options.stderr(
@@ -355,10 +417,10 @@ async function world(t, initial = {}) {
         throw new Error('command_failed')
       }
       failIf('load runner')
-      state.guestLabel = state.localLabel
+      state.guestLabel = state.localImages[state.tags[transfer]]
       // Each load gives a new image ID, as a rebuilt image does.
       state.loads = (state.loads ?? 0) + 1
-      state.guestImageId = `sha256:${state.localLabel}-${state.loads}`
+      state.guestImageId = `sha256:${state.guestLabel}-${state.loads}`
       state.guestImages.add(state.guestImageId)
       return ''
     }
@@ -392,16 +454,19 @@ async function world(t, initial = {}) {
 
   const output = []
   const write = { out: (text) => output.push(text), err: () => {} }
+  // A test may wrap `fake.exec`; setup and refresh go through whatever it is then.
+  const viaFake = (...args) => fake.exec(...args)
   const setup = (overrides = {}) =>
     runVmSetup({
       plan: { ...plan, ...overrides.plan },
       repository: REPOSITORY,
       origin: overrides.origin ?? ORIGIN,
       keyFile,
-      exec,
+      exec: viaFake,
       write,
       signal: overrides.signal,
       settleMs: 0,
+      digestOf,
     })
   const refresh = (overrides = {}) =>
     refreshRunner({
@@ -410,13 +475,16 @@ async function world(t, initial = {}) {
       repository: REPOSITORY,
       origin: overrides.origin ?? ORIGIN,
       keyFile,
-      exec,
+      exec: viaFake,
       write,
       settleMs: 0,
       freshBoot: overrides.freshBoot,
       signal: overrides.signal,
+      localBuild: overrides.localBuild,
+      digestOf,
     })
-  return { state, actions, output, plan, keyFile, root, exec, setup, refresh, policy }
+  const fake = { state, actions, output, plan, keyFile, root, exec, setup, refresh, policy }
+  return fake
 }
 
 const FRESH_ORDER = [
@@ -726,15 +794,112 @@ test('a service in restart backoff is not taken as running', async (t) => {
   })
 })
 
-test('a missing app or guest image is rebuilt even when the runner image is current', async (t) => {
-  for (const base of ['app', 'guest']) {
-    const fake = await world(t)
-    await fake.setup({ plan: { keepRunning: true } })
-    delete fake.state.baseLabels[base]
+test("a build's base images carry tags of its own, removed once the runner is built", async (t) => {
+  const fake = await world(t)
+  await fake.setup({ plan: { keepRunning: true } })
+  assert.deepEqual(fake.state.tags, {})
+  // The runner alone shows the build is current; there are no base images left to check.
+  fake.actions.length = 0
+  await fake.setup({ plan: { keepRunning: true } })
+  assert.ok(!fake.actions.some((action) => action.startsWith('build')))
+})
+
+test('the load carries the image this run built, even when the runner tag moves meanwhile', async (t) => {
+  for (const run of ['setup', 'refresh']) {
+    const fake = await prepared(t)
+    fake.state.guestLabel = 'old'
+    fake.state.localLabel = 'old'
+    const exec = fake.exec
+    fake.exec = async (command, args, options) => {
+      const output = await exec(command, args, options)
+      if (command === 'docker' && args.includes('personal')) {
+        // Another checkout's build takes the tag as soon as this one has made its image.
+        fake.state.localImageId = 'sha256:other-checkout'
+        fake.state.localLabel = 'other'
+      }
+      return output
+    }
     fake.actions.length = 0
-    await fake.setup({ plan: { keepRunning: true } })
-    assert.deepEqual(fake.actions, ['build app', 'build guest', 'build runner'], base)
+    await (run === 'setup' ? fake.setup({ plan: { keepRunning: true } }) : fake.refresh())
+    assert.ok(fake.actions.includes('load runner'), run)
+    assert.equal(fake.state.guestLabel, await DIGEST, run)
+    assert.deepEqual(fake.state.tags, {}, `${run}: no build or transfer tag is left`)
   }
+})
+
+test('the load carries the current image found locally, even when the runner tag moves meanwhile', async (t) => {
+  for (const run of ['setup', 'refresh']) {
+    const fake = await prepared(t)
+    fake.state.guestLabel = 'old'
+    const exec = fake.exec
+    let moved = false
+    fake.exec = async (command, args, options) => {
+      const output = await exec(command, args, options)
+      const labels = args[1] === 'inspect' && args[3] !== '{{.Id}}'
+      if (command === 'docker' && labels && !moved) {
+        // Another checkout's build takes the tag, and the image goes with its last tag.
+        moved = true
+        const old = fake.state.localImageId
+        fake.state.localImageId = 'sha256:other-checkout'
+        fake.state.localLabel = 'other'
+        if (!Object.values(fake.state.tags).includes(old)) {
+          delete fake.state.localImages[old]
+        }
+      }
+      return output
+    }
+    fake.actions.length = 0
+    await (run === 'setup' ? fake.setup({ plan: { keepRunning: true } }) : fake.refresh())
+    assert.ok(!fake.actions.some((action) => action.startsWith('build')), run)
+    assert.ok(fake.actions.includes('load runner'), run)
+    assert.equal(fake.state.guestLabel, await DIGEST, run)
+    assert.deepEqual(fake.state.tags, {}, `${run}: no pin or transfer tag is left`)
+  }
+})
+
+test('a pin whose command failed after making the tag is still removed', async (t) => {
+  const fake = await world(t)
+  fake.state.localLabel = await DIGEST
+  const exec = fake.exec
+  fake.exec = async (command, args, options) => {
+    const output = await exec(command, args, options)
+    if (command === 'docker' && args[1] === 'tag' && args[3].includes(':pin-')) {
+      throw new Error('command_timed_out')
+    }
+    return output
+  }
+  await fake.setup({ plan: { keepRunning: true } })
+  assert.deepEqual(fake.state.tags, {})
+})
+
+test("the early build's runner is held until the refresh has loaded it, then released", async (t) => {
+  const fake = await prepared(t)
+  fake.state.guestLabel = 'old'
+  fake.state.localLabel = 'old'
+  const exec = fake.exec
+  fake.exec = async (command, args, options) => {
+    const output = await exec(command, args, options)
+    if (command === 'docker' && args.includes('personal')) {
+      // Another checkout's build takes the runner tag as soon as this one has made its image.
+      fake.state.localImageId = 'sha256:other-checkout'
+      fake.state.localLabel = 'other'
+    }
+    return output
+  }
+  const build = startLocalBuild({
+    plan: fake.plan,
+    repository: REPOSITORY,
+    exec: (...args) => fake.exec(...args),
+    write: { out: () => {}, err: () => {} },
+    digestOf,
+  })
+  assert.match((await build.result).runner, /^bench-intake-runner-transfer:build-/)
+  fake.actions.length = 0
+  assert.equal(await fake.refresh({ localBuild: build.result }), true)
+  assert.ok(!fake.actions.some((action) => action.startsWith('build')))
+  assert.equal(fake.state.guestLabel, await DIGEST)
+  await build.release()
+  assert.deepEqual(fake.state.tags, {})
 })
 
 test('a container of the same name from another installation is neither reused nor replaced', async (t) => {
@@ -929,6 +1094,7 @@ test('a start cancelled while listing leftover turns removes nothing and is not 
   }
   await assert.rejects(
     refreshRunner({
+      digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
@@ -969,6 +1135,7 @@ test('a refresh cancelled while it installs the browser policy changes no servic
   }
   await assert.rejects(
     refreshRunner({
+      digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
@@ -999,6 +1166,7 @@ test('a refresh cancelled during its build loads and reprovisions nothing', asyn
   }
   await assert.rejects(
     refreshRunner({
+      digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
@@ -1048,6 +1216,7 @@ test('a failed image reclaim is reported and the refresh goes on', async (t) => 
   const errors = []
   assert.equal(
     await refreshRunner({
+      digestOf,
       plan: fake.plan,
       guestDir: GUEST_DIR,
       repository: REPOSITORY,
@@ -1177,10 +1346,13 @@ test('a stopped guest service is started by the refresh', async (t) => {
 test('an unmanaged VM with a stale local image gets a warning naming pnpm vm:setup', async (t) => {
   const fake = await prepared(t)
   const plan = fake.plan
-  assert.equal(await staleImageWarning({ plan, repository: REPOSITORY, exec: fake.exec }), null)
+  assert.equal(
+    await staleImageWarning({ plan, repository: REPOSITORY, exec: fake.exec, digestOf }),
+    null,
+  )
   fake.state.localLabel = 'old'
   assert.match(
-    await staleImageWarning({ plan, repository: REPOSITORY, exec: fake.exec }),
+    await staleImageWarning({ plan, repository: REPOSITORY, exec: fake.exec, digestOf }),
     /pnpm vm:setup/,
   )
   assert.deepEqual(fake.actions, [])
@@ -1422,4 +1594,51 @@ test('a failed first VM lookup is reported as the VM step', async (t) => {
     return true
   })
   assert.deepEqual(fake.actions, [])
+})
+
+test('the guest moves the runner tag only after a load that reported no error, and drops the transfer tag', async (t) => {
+  const bin = await mkdtemp(join(tmpdir(), 'guest-load-'))
+  t.after(() => rm(bin, { recursive: true, force: true }))
+  // A stand-in for `sudo docker`: logs each command, and loads as LOAD_OUT and LOAD_STATUS say.
+  await writeFile(
+    join(bin, 'sudo'),
+    [
+      '#!/bin/sh',
+      'echo "$*" >> "$LOG"',
+      'shift',
+      'case "$1 $2" in',
+      '  "load ") cat >/dev/null; printf "%s\\n" "$LOAD_OUT"; exit "$LOAD_STATUS" ;;',
+      '  "image ls") [ -f "$LOG.removed" ] || echo abc123 ;;',
+      '  "image rm") touch "$LOG.removed" ;;',
+      'esac',
+    ].join('\n'),
+  )
+  await chmod(join(bin, 'sudo'), 0o755)
+  const run = async (name, out, status) => {
+    const log = join(bin, `${name}.log`)
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOG: log }
+    Object.assign(env, { LOAD_OUT: out, LOAD_STATUS: String(status) })
+    const code = await new Promise((done) => {
+      const child = execFile('sh', ['-c', GUEST_LOAD, 'sh', 'transfer:1', 'runner:dev'], { env })
+      child.stdin.end('archive')
+      child.on('exit', done)
+    })
+    return { code, commands: (await readFile(log, 'utf8')).trim().split('\n') }
+  }
+  assert.deepEqual(await run('ok', 'Loaded image: transfer:1', 0), {
+    code: 0,
+    commands: ['docker load', 'docker tag transfer:1 runner:dev', 'docker image rm transfer:1'],
+  })
+  // The image store can report a failed unpack and still exit 0.
+  const unpack = 'Error unpacking image: write /var/lib/docker: no space left on device'
+  for (const [name, out, status] of [
+    ['unpack', unpack, 0],
+    ['failed', 'failed to load', 1],
+  ]) {
+    assert.deepEqual(
+      await run(name, out, status),
+      { code: 1, commands: ['docker load', 'docker image rm transfer:1'] },
+      name,
+    )
+  }
 })

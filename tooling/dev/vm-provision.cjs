@@ -3,17 +3,26 @@
  * keep the runner image current. Each step checks before it acts, so a rerun changes nothing that
  * is already in place. Commands are passed in, so tests can substitute them.
  */
-const { createHash } = require('node:crypto')
+const { createHash, randomBytes } = require('node:crypto')
 const { lstat: fsLstat, mkdir, readFile } = require('node:fs/promises')
 const { setTimeout: delay } = require('node:timers/promises')
 const { dirname, join } = require('node:path')
 const { APP_TARGET, DIGEST_LABEL, sourceDigest } = require('./runner-digest.cjs')
 const { runCommand } = require('./vm.cjs')
 
-/** Local tags for the two images the runner is built from. */
-const APP_IMAGE = 'bench-intake-app:dev'
-const GUEST_IMAGE = 'bench-intake-personal-guest:dev'
+/**
+ * Repositories for the two images the runner is built from, and for the tag that carries one
+ * runner image into the guest. Each build or load uses a tag of its own in them, so builds from
+ * two checkouts on one engine never read each other's images.
+ */
+const APP_REPOSITORY = 'bench-intake-app'
+const GUEST_REPOSITORY = 'bench-intake-personal-guest'
+const TRANSFER_REPOSITORY = 'bench-intake-runner-transfer'
+const RESERVED_REPOSITORIES = [APP_REPOSITORY, GUEST_REPOSITORY, TRANSFER_REPOSITORY]
 const PLATFORM = 'linux/arm64'
+
+/** A tag no other build or load uses. */
+const uniqueTag = (repository, kind) => `${repository}:${kind}-${randomBytes(8).toString('hex')}`
 
 const IMAGE_BUILD_TIMEOUT_MS = 30 * 60_000
 const IMAGE_LOAD_TIMEOUT_MS = 10 * 60_000
@@ -123,44 +132,69 @@ function runnerDigest(output, expected = 'runner') {
   return role === expected && digest && digest !== '<no value>' ? digest : null
 }
 
-/** Whether every local image the runner is built from carries the current digest. */
-async function localImagesCurrent(context) {
-  const images = [
-    [APP_IMAGE, 'app'],
-    [GUEST_IMAGE, 'guest'],
-    [context.plan.image, 'runner'],
-  ]
-  for (const [image, role] of images) {
-    if ((await localImageDigest(context, image, role)) !== context.digest) {
-      return false
-    }
-  }
-  return true
+/**
+ * The ID of the local runner image if it carries the current digest, or null. The ID and its
+ * labels come from one inspection, so a tag another build moves later can't change what it names.
+ */
+async function currentLocalRunner(context) {
+  const runner = await localRunner(context, context.plan.image)
+  return runner?.digest === context.digest ? runner.id : null
 }
 
-/** A local image's digest label, or null when it is missing or wasn't built for `role`. */
-async function localImageDigest(context, image, role = 'runner') {
-  const { exec = runCommand, env } = context
-  let output
+/**
+ * Pins the local runner image under a tag of this run's own if it carries the current digest,
+ * and resolves with that tag, or null. Its labels are read through the pin, so they describe the
+ * image the pin holds, and another build moving the runner tag can't delete it before the load.
+ * The caller passes the tag to `releaseRunner` once it is done with the image.
+ */
+async function pinCurrentRunner(context) {
+  const { exec = runCommand, env, plan } = context
+  const pin = uniqueTag(TRANSFER_REPOSITORY, 'pin')
   try {
-    output = await exec('docker', ['image', 'inspect', '--format', LABELS_FORMAT, image], {
+    await exec('docker', ['image', 'tag', plan.image, pin], {
       timeout: GUEST_COMMAND_TIMEOUT_MS,
       env,
     })
   } catch {
+    // The tag may have been made even though the command failed.
+    await removeTags(context, [pin])
     return null
   }
-  return runnerDigest(output, role)
+  const runner = await localRunner(context, pin)
+  if (runner?.digest === context.digest) {
+    return pin
+  }
+  await removeTags(context, [pin])
+  return null
 }
 
-/** Refuses a runner tag that names one of the images it is built from. */
+/** The ID and digest label of the runner `reference` names, or null when missing or not a runner. */
+async function localRunner(context, reference) {
+  const { exec = runCommand, env } = context
+  let output
+  try {
+    output = await exec(
+      'docker',
+      ['image', 'inspect', '--format', `{{.Id}}|${LABELS_FORMAT}`, reference],
+      { timeout: GUEST_COMMAND_TIMEOUT_MS, env },
+    )
+  } catch {
+    return null
+  }
+  const [id, ...labels] = output.trim().split('|')
+  const digest = runnerDigest(labels.join('|'))
+  return id && digest ? { id, digest } : null
+}
+
+/** Refuses a runner tag in a repository the builds and loads tag their own images in. */
 function checkRunnerTag(plan) {
   const reference = canonicalImage(plan.image)
   // Without a tag, `docker save` would export every tag of the repository.
   if (reference === null) {
     throw new VmSetupError('vm_runner_image_tag_required', plan.image)
   }
-  if (reference === canonicalImage(APP_IMAGE) || reference === canonicalImage(GUEST_IMAGE)) {
+  const repository = reference.slice(0, reference.lastIndexOf(':'))
+  if (RESERVED_REPOSITORIES.includes(repository)) {
     throw new VmSetupError('vm_runner_image_name_reserved', plan.image)
   }
 }
@@ -202,8 +236,64 @@ async function guestImageDigest(context) {
   return runnerDigest(output)
 }
 
-/** Builds the app, guest and runner images, each labelled with the source digest. */
+/**
+ * Builds the app, guest and runner images, each labelled with the source digest, and resolves
+ * with a tag naming exactly the runner this build made. The app and guest images get tags of this
+ * build's own, which the runner is built from and which are removed afterwards. The runner's own
+ * tag is kept, so the image stays even if another build moves the runner tag: the caller loads
+ * from it and then passes it to `releaseRunner`.
+ */
 async function buildImages(context) {
+  const own = {
+    appImage: uniqueTag(APP_REPOSITORY, 'build'),
+    guestImage: uniqueTag(GUEST_REPOSITORY, 'build'),
+    runnerImage: uniqueTag(TRANSFER_REPOSITORY, 'build'),
+  }
+  let built = false
+  try {
+    await runBuilds(context, own)
+    built = true
+    return own.runnerImage
+  } finally {
+    await removeTags(context, built ? [own.appImage, own.guestImage] : Object.values(own))
+  }
+}
+
+/** Removes a tag `buildImages` or `pinCurrentRunner` made; any other reference is left alone. */
+async function releaseRunner(context, reference) {
+  if (/^bench-intake-runner-transfer:(build|pin)-/.test(reference ?? '')) {
+    await removeTags(context, [reference])
+  }
+}
+
+/**
+ * Removes tags this run made, leaving the images to any other tag. A tag that is confirmed gone
+ * is skipped; one that can't be removed, or whose state can't be read, is reported with the
+ * command that removes it.
+ */
+async function removeTags(context, tags) {
+  const { exec = runCommand, env, write } = context
+  const options = { timeout: GUEST_COMMAND_TIMEOUT_MS, env }
+  for (const tag of tags) {
+    try {
+      await exec('docker', ['image', 'rm', tag], options)
+      continue
+    } catch {
+      // Gone already, or the engine didn't answer: the listing tells which.
+    }
+    try {
+      const listed = await exec('docker', ['image', 'ls', '--quiet', tag], options)
+      if (listed.trim() === '') {
+        continue
+      }
+    } catch {
+      // Unknown, so reported below.
+    }
+    write?.err(`Could not remove the temporary tag ${tag}; run docker image rm ${tag}.\n`)
+  }
+}
+
+async function runBuilds(context, { appImage, guestImage, runnerImage }) {
   const { exec = runCommand, env, repository, plan, digest, write } = context
   const label = (role) => [
     '--label',
@@ -233,7 +323,7 @@ async function buildImages(context) {
       '--target',
       APP_TARGET,
       '-t',
-      APP_IMAGE,
+      appImage,
       ...label('app'),
       repository,
     ],
@@ -248,7 +338,7 @@ async function buildImages(context) {
       '--platform',
       PLATFORM,
       '-t',
-      GUEST_IMAGE,
+      guestImage,
       ...label('guest'),
       join(repository, 'tooling/deployment/guest'),
     ],
@@ -261,15 +351,18 @@ async function buildImages(context) {
       '--platform',
       PLATFORM,
       '--build-arg',
-      `APP_IMAGE=${APP_IMAGE}`,
+      `APP_IMAGE=${appImage}`,
       '--build-arg',
-      `PERSONAL_TOOLS_IMAGE=${GUEST_IMAGE}`,
+      `PERSONAL_TOOLS_IMAGE=${guestImage}`,
       '-f',
       join(repository, images, 'runner.Dockerfile'),
       '--target',
       'personal',
       '-t',
       plan.image,
+      // The runner tag may move to another build; this one names only this build's image.
+      '-t',
+      runnerImage,
       ...label('runner'),
       repository,
     ],
@@ -285,12 +378,34 @@ function buildMessages(write) {
 const GUEST_LOAD_PREFIX = 'guest: '
 
 /**
- * Copies the local runner image into the guest's Docker engine. The guest writes only the layers
- * it lacks, so the space a load needs is not known before it starts; a guest that runs out is
- * reported as `vm_disk_full`. The guest prefixes its own messages, so a host that runs out of
- * space exporting the image is not taken for a full guest.
+ * In the guest, with the transfer tag and the runner tag as arguments: loads the archive and,
+ * only if the load reported no error, moves the runner tag to the image it carried. The image
+ * store can report a failed unpack and still exit 0, so the output is checked too. The transfer
+ * tag is dropped however it ends. Load messages are prefixed, so the host can tell them from its
+ * own. It is passed inside single quotes, so it holds none.
  */
-async function loadRunner(context) {
+const GUEST_LOAD = [
+  'transfer="$1"',
+  'runner="$2"',
+  // Only a listing that answers and shows nothing confirms the tag is gone.
+  `drop() { sudo docker image rm "$transfer" >/dev/null 2>&1 || [ -z "$(sudo docker image ls -q "$transfer" 2>/dev/null || echo unknown)" ] || echo "${GUEST_LOAD_PREFIX}could not remove $transfer; run sudo docker image rm $transfer" >&2; }`,
+  'trap drop EXIT',
+  'out=$(sudo docker load 2>&1)',
+  'status=$?',
+  `printf "%s\\n" "$out" | sed "s/^/${GUEST_LOAD_PREFIX}/" >&2`,
+  '[ "$status" -eq 0 ] || exit 1',
+  'case "$out" in *"Error unpacking"*|*"no space left on device"*) exit 1;; esac',
+  'sudo docker tag "$transfer" "$runner"',
+].join('; ')
+
+/**
+ * Copies the runner image `reference` names (an image ID, or a build's own tag) into the guest's
+ * Docker engine under the runner tag. It goes under a transfer tag of its own, so the load
+ * carries that exact image even if another build moves the runner tag meanwhile. The guest writes
+ * only the layers it lacks, so the space a load needs is not known before it starts; a guest that
+ * runs out is reported as `vm_disk_full`.
+ */
+async function loadRunner(context, reference) {
   const { exec = runCommand, env, plan } = context
   const show = messages(context.write, 'load')
   let outOfSpace = false
@@ -298,17 +413,23 @@ async function loadRunner(context) {
     outOfSpace ||= line.startsWith(GUEST_LOAD_PREFIX) && line.includes('no space left on device')
     show?.(line)
   }
+  const transfer = uniqueTag(TRANSFER_REPOSITORY, 'load')
   try {
+    await exec('docker', ['image', 'tag', reference, transfer], {
+      timeout: GUEST_COMMAND_TIMEOUT_MS,
+      env,
+    })
     await exec(
       'bash',
       [
         '-o',
         'pipefail',
         '-c',
-        `docker save "$1" | limactl shell --workdir=/ "$2" sh -c 'set -o pipefail; sudo docker load 2>&1 >/dev/null | sed "s/^/${GUEST_LOAD_PREFIX}/" >&2'`,
+        `docker save "$1" | limactl shell --workdir=/ "$2" sh -c '${GUEST_LOAD}' sh "$1" "$3"`,
         'bash',
-        plan.image,
+        transfer,
         plan.name,
+        plan.image,
       ],
       { timeout: IMAGE_LOAD_TIMEOUT_MS, env, stderr: watch },
     )
@@ -321,6 +442,8 @@ async function loadRunner(context) {
       )
     }
     throw error
+  } finally {
+    await removeTags(context, [transfer])
   }
 }
 
@@ -999,6 +1122,7 @@ async function ensureGuestServices(context, { lstat = fsLstat, read = readFile }
 }
 
 module.exports = {
+  GUEST_LOAD,
   VmSetupError,
   browserPolicyCurrent,
   buildImages,
@@ -1017,8 +1141,9 @@ module.exports = {
   guestImageDigest,
   hostPairingValid,
   loadRunner,
-  localImageDigest,
-  localImagesCurrent,
+  releaseRunner,
+  currentLocalRunner,
+  pinCurrentRunner,
   reclaimRunnerImages,
   vmStatus,
   servicesState,
