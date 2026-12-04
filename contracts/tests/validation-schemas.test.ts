@@ -240,7 +240,7 @@ test('a dependentSchemas branch that needs its parent properties stays inline', 
   ])
 })
 
-test('sparse arrays and cyclic data leave a contract out, and the rest still validate', () => {
+test('arrays holding more than their indices and cyclic data leave a contract out, and the rest still validate', () => {
   const tuple = (value: unknown) => ({
     type: 'object',
     description: 's'.repeat(240),
@@ -249,8 +249,18 @@ test('sparse arrays and cyclic data leave a contract out, and the rest still val
   // An example that refers back to its parent is an in-memory TypeBox value JSON cannot hold.
   const cyclic: Record<string, unknown> = { type: 'string', description: 'c'.repeat(240) }
   cyclic.examples = [cyclic]
+  // A hole padded out by another key, and an array with its own `map`, hold more than indices.
+  const padded = Object.assign(Array(1), { extra: 0 })
+  const ownMap = Object.assign([null], { map: 0 })
   const rewritten = assertSameValidation(
-    { Sparse: tuple(Array(1)), Dense: tuple([null]), Cyclic: cyclic, Plain: tuple([null]) },
+    {
+      Sparse: tuple(Array(1)),
+      Padded: tuple(padded),
+      OwnMap: tuple(ownMap),
+      Dense: tuple([null]),
+      Cyclic: cyclic,
+      Plain: tuple([null]),
+    },
     [{ x: [null] }, { x: [] }, 'x'],
   )
   assert.deepEqual(Object.keys(rewritten.schemas).sort(), ['Dense', 'Plain'])

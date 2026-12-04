@@ -370,9 +370,17 @@ function originalValidatorFor(name: ContractName) {
 }
 
 export function validate(name: keyof typeof schemas, value: unknown): void {
-  if (!validatorFor(name)(value)) {
+  if (!conforms(name, value)) {
     throw new Error('invalid_contract')
   }
+}
+
+/**
+ * Whether a value matches a contract. Unlike `validationIssues`, a rejection compiles nothing
+ * more, so it suits a check made inside a database transaction.
+ */
+export function conforms(name: keyof typeof schemas, value: unknown): boolean {
+  return validatorFor(name)(value)
 }
 
 /** Copies bounded schema issues immediately; existing validate callers keep their error contract. */

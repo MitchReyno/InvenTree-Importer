@@ -131,7 +131,7 @@ test('inbox publishes only a ready retained original preview and never sends an 
   const fixture = await manualFixture({ media: true })
   try {
     const { mediaRepository } = await import('#/media/repository.ts')
-    const { processMediaCommand } = await import('#/media/worker.ts')
+    const { decodeQueuedMedia } = await import('../support/media-decode.ts')
     const sharp = (await import('sharp')).default
     const seeded = await fixture.seedCapture()
     assert.ok(fixture.store)
@@ -151,10 +151,7 @@ test('inbox publishes only a ready retained original preview and never sends an 
     assert.equal(before.workflow.thumbnail, null)
     const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
     assert.ok(image, 'Explicit immutable decoder image is required')
-    assert.equal(
-      await processMediaCommand(fixture.db.pool, fixture.store, fixture.config, image),
-      true,
-    )
+    await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image)
     const media = await repository.snapshot(seeded.batch.id)
     const ready = list((await fixture.http('/inbox')).value).batches[0]
     assert.deepEqual(ready.workflow.thumbnail, {

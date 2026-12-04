@@ -15,10 +15,10 @@ import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { mediaContent } from '#/media/content.ts'
-import { processMediaCommand } from '#/media/worker.ts'
 import { backfillRenditions, mediaWorkerStep } from '#/media/backfill.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 const skip = image ? false : 'Explicit decoder image needed for PG/decoder boundary'
@@ -63,7 +63,7 @@ async function retainedFixture() {
   let revision = 1
   async function upload(label: string, bytes: Buffer) {
     await repository.upload(batch.id, randomUUID(), String(revision++), label, bytes)
-    assert.equal(await processMediaCommand(decoder.pool, store, binding, image!), true)
+    await decodeQueuedMedia(decoder.pool, store, binding, image!)
   }
   async function forgetRenditions() {
     const client = await db.pool.connect()
@@ -647,10 +647,7 @@ test('a derived documentary crop is backfilled from its own retained page', { sk
         },
       },
     })
-    assert.equal(
-      await processMediaCommand(fixture.decoder, fixture.store, fixture.binding, image!),
-      true,
-    )
+    await decodeQueuedMedia(fixture.decoder, fixture.store, fixture.binding, image!)
     await fixture.forgetRenditions()
     assert.equal(
       await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!),

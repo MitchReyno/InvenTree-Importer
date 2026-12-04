@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { SessionInputDto } from '@invimport/contracts'
 import { decodeMediaInputs } from '#/media/inputs.ts'
 import { sha256 } from '#/db/authority.ts'
@@ -37,29 +38,57 @@ interface BatchLots {
   lots: { id: string; observation_set_version: string }[]
 }
 
+/** Tries of a batch read the server failed, as a model would retry, and the pause between them. */
+const BATCH_READ_TRIES = 3
+const BATCH_READ_RETRY_MS = 250
+
+/** One `read_batch` call, tried again while the server answers `tool_failed`. */
+async function readBatch(call: Call, args: Record<string, unknown>) {
+  for (let tries = 1; ; tries += 1) {
+    const read = await call('read_batch', args)
+    const transient = read.ok !== true && read.error === 'tool_failed'
+    if (!transient || tries >= BATCH_READ_TRIES) {
+      return read
+    }
+    await delay(BATCH_READ_RETRY_MS)
+  }
+}
+
 /**
  * The batch's revision and lots: from read_batch's view for `/6`, or by paging its brief for
- * `/7`, whose lot entries carry the same versions.
+ * `/7`, whose lot entries carry the same versions. A read that still fails fails the turn, since
+ * an unread batch is not an empty one; a page token for a view no longer kept starts paging over.
  */
 async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<BatchLots> {
   if (manifest.schema_version !== 'bench-intake-input/7') {
-    const view = (await call('read_batch', {})).batch as BatchLots | undefined
-    return { revision: view?.revision, lots: view?.lots ?? [] }
+    const read = await readBatch(call, {})
+    if (read.ok !== true) {
+      throw new Error('synthetic_batch_read_failed')
+    }
+    const view = read.batch as BatchLots
+    return { revision: view.revision, lots: view.lots }
   }
-  const lots: BatchLots['lots'] = []
+  let lots: BatchLots['lots'] = []
   let revision: string | undefined
   let args: Record<string, unknown> = {}
+  let restarts = 0
   for (;;) {
-    const read = await call('read_batch', args)
-    const brief = read.brief as
-      | {
-          revision: string
-          entries: { kind: string; lot_id?: string; observation_set_version?: string }[]
-          next_page_token: string | null
-        }
-      | undefined
-    if (!brief) {
-      return { revision, lots }
+    const read = await readBatch(call, args)
+    const viewGone = read.error === 'brief_revision_unavailable' && 'page_token' in args
+    if (viewGone && restarts < BATCH_READ_TRIES) {
+      restarts += 1
+      lots = []
+      revision = undefined
+      args = {}
+      continue
+    }
+    if (read.ok !== true) {
+      throw new Error('synthetic_batch_read_failed')
+    }
+    const brief = read.brief as {
+      revision: string
+      entries: { kind: string; lot_id?: string; observation_set_version?: string }[]
+      next_page_token: string | null
     }
     revision ??= brief.revision
     for (const entry of brief.entries) {
@@ -264,8 +293,12 @@ export async function syntheticLeadTurn(
     const source = sourceOf(note)
     for (const { lotId, marking, quantity, basis, observationIds, evidenceIds } of formedNew) {
       const version = lots.find((lot) => lot.id === lotId)?.observation_set_version
+      // A lot formed from observations has a set; without it the identity would be refused.
+      if (!version) {
+        throw new Error('synthetic_lot_version_unread')
+      }
       const lotSources = [
-        ...(version ? [{ kind: 'observation_set', lot_id: lotId, version }] : []),
+        { kind: 'observation_set', lot_id: lotId, version },
         // The observations this turn read on the lot; moving one out makes these stale.
         ...observationIds.map((id) => ({
           kind: 'evidence_observation',

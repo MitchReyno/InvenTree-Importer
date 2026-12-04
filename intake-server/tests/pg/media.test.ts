@@ -34,6 +34,7 @@ import sharp from 'sharp'
 import { grantCapture } from '#/capture/grants.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 function captureValue(value: unknown): CaptureSnapshotDto {
   validate('CaptureSnapshot', value)
@@ -270,7 +271,7 @@ test(
         await repository.upload(batch.id, randomUUID(), '1', 'Actual PNG', original),
       )
       const image = process.env.INTAKE_MEDIA_DECODER_IMAGE!
-      assert.equal(await processMediaCommand(runtime.pool, store, binding, image), true)
+      await decodeQueuedMedia(runtime.pool, store, binding, image)
       let snapshot = await repository.snapshot(batch.id)
       const version = snapshot.evidence[0].versions[0]
       assert.equal(version.state, 'ready')
@@ -296,7 +297,7 @@ test(
           },
         },
       })
-      assert.equal(await processMediaCommand(runtime.pool, store, binding, image), true)
+      await decodeQueuedMedia(runtime.pool, store, binding, image)
       snapshot = await repository.snapshot(batch.id)
       assert.equal(snapshot.evidence[0].versions.length, 2)
       const derived = snapshot.evidence[0].versions.find((item) => item.kind === 'derived')!
@@ -316,10 +317,7 @@ test(
           original,
         ),
       )
-      assert.equal(
-        await processMediaCommand(runtime.pool, store, binding, 'sha256:' + '0'.repeat(64)),
-        true,
-      )
+      await decodeQueuedMedia(runtime.pool, store, binding, 'sha256:' + '0'.repeat(64))
       const interruptedSnapshot = await repository.snapshot(batch.id)
       const interrupted = interruptedSnapshot.evidence
         .flatMap((item) => item.versions)
@@ -511,7 +509,7 @@ test(
       const receipt = receiptValue(
         await repository.upload(batch.id, randomUUID(), '1', 'Pin fixture', png),
       )
-      await processMediaCommand(db.pool, store, binding, process.env.INTAKE_MEDIA_DECODER_IMAGE!)
+      await decodeQueuedMedia(db.pool, store, binding, process.env.INTAKE_MEDIA_DECODER_IMAGE!)
       await editMedia(db.pool, binding, batch.id, randomUUID(), {
         expected_revision: '2',
         change: { kind: 'link', evidence_id: receipt.evidence_id, subject_id: lotId, linked: true },
@@ -895,7 +893,7 @@ test(
       const receipt = receiptValue(
         await repository.upload(batch.id, randomUUID(), '1', 'Capacity source', png),
       )
-      await processMediaCommand(db.pool, store, binding, process.env.INTAKE_MEDIA_DECODER_IMAGE!)
+      await decodeQueuedMedia(db.pool, store, binding, process.env.INTAKE_MEDIA_DECODER_IMAGE!)
       const recipe = {
         version: 'documentary-crop/1' as const,
         source_version_id: receipt.version.id,
@@ -968,7 +966,7 @@ test(
         })
       }
       await derive('2')
-      await processMediaCommand(db.pool, store, binding, process.env.INTAKE_MEDIA_DECODER_IMAGE!)
+      await decodeQueuedMedia(db.pool, store, binding, process.env.INTAKE_MEDIA_DECODER_IMAGE!)
       assert.equal(
         snapshotValue(await repository.snapshot(batch.id)).evidence[0].versions.length,
         99,
@@ -976,7 +974,7 @@ test(
       // Published derivations count once; the failed immutable attempt releases its reservation.
       await derive('3')
       await assert.rejects(derive('4'), /media_capacity/)
-      await processMediaCommand(db.pool, store, binding, process.env.INTAKE_MEDIA_DECODER_IMAGE!)
+      await decodeQueuedMedia(db.pool, store, binding, process.env.INTAKE_MEDIA_DECODER_IMAGE!)
       const retained = snapshotValue(await repository.snapshot(batch.id))
       assert.equal(retained.evidence[0].versions.length, 100)
       assert.equal(retained.derivations.filter((item) => item.state === 'queued').length, 0)

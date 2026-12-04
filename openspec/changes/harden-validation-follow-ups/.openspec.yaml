@@ -1,0 +1,4 @@
+schema: bench-intake
+created: 2026-12-04
+# Behavior-preserving: same contract verdicts and refusals; test tooling and a fixture agent only.
+skip_specs: true

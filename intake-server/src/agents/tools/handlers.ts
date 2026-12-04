@@ -4,6 +4,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import {
   MAX_ANSWER_SUMMARY_BYTES,
+  conforms,
   validate,
   validationIssues,
   type ProcessingMediaSourceDto,
@@ -667,13 +668,13 @@ export interface SessionToolOutput {
   images?: { mediaType: string; base64: string }[]
 }
 
+/** Listing the issues can compile a large validator, so it waits until the transaction ends. */
 function validated<T>(name: Parameters<typeof validate>[0], value: unknown): T {
-  const issues = validationIssues(name, value)
-  if (issues.length) {
+  if (!conforms(name, value)) {
     throw new ToolRefusal(
       'validation_failed',
       `Arguments do not match ${name}. Correct the listed fields and retry.`,
-      issues,
+      () => validationIssues(name, value),
     )
   }
   return value as T
@@ -784,6 +785,7 @@ async function refusalOutput(
   token: string,
   error: ToolRefusal,
 ): Promise<SessionToolOutput> {
+  const issues = error.listIssues()
   const pending = await transaction(context.pool, async (client) => {
     const principal = await resolveSessionCapability(client, token)
     return principal ? pendingSessionInbox(client, principal.lineageId!) : 0
@@ -794,7 +796,7 @@ async function refusalOutput(
       error: error.code,
       message: error.message,
       pending_inbox: pending,
-      ...(error.issues ? { issues: error.issues } : {}),
+      ...(issues ? { issues } : {}),
     },
   }
 }

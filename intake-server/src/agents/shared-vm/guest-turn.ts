@@ -234,13 +234,21 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
         throw new Error('start_refused')
       }
       const resume = typeof command.resume === 'string' ? command.resume : undefined
-      await syntheticTurn({ resume }, { cwd, manifest }, async (tool, args) => {
-        await frames.send({ tool, args })
-        const reply = await frames.read()
-        if (!reply.result || typeof reply.result !== 'object') {
-          throw new Error('invalid_tool_reply')
-        }
-        return reply.result as SyntheticResult
+      // A synthetic turn that fails, like a provider turn, ends as a journaled outcome, so the
+      // coordinator settles it instead of waiting on a turn that will never report.
+      return nativeTurnOutcome({
+        onCause: (code) => {
+          causeCode = code
+        },
+        run: () =>
+          syntheticTurn({ resume }, { cwd, manifest }, async (tool, args) => {
+            await frames.send({ tool, args })
+            const reply = await frames.read()
+            if (!reply.result || typeof reply.result !== 'object') {
+              throw new Error('invalid_tool_reply')
+            }
+            return reply.result as SyntheticResult
+          }),
       })
     }
     return 'done'

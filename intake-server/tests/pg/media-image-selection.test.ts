@@ -20,12 +20,12 @@ import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { operatorRepository } from '#/operator-review/repository.ts'
-import { processMediaCommand } from '#/media/worker.ts'
 import { imageSelections } from '#/media/image-selections.ts'
 import { decodeMediaInputs, scopeMediaInputs } from '#/media/inputs.ts'
 import { database, transaction } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
 import { mediaEditor, seedStoredPhoto } from '../support/media-removal.ts'
+import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 const skipDecoder = image ? false : 'Explicit decoder image needed for PG/decoder boundary'
@@ -520,10 +520,7 @@ test(
         bytes,
       )
       validate('MediaReceipt', receipt)
-      assert.equal(
-        await processMediaCommand(decoder.pool, fixture.store, fixture.binding, image!),
-        true,
-      )
+      await decodeQueuedMedia(decoder.pool, fixture.store, fixture.binding, image!)
       const original = (await fixture.media.snapshot()).evidence[0].versions[0]
       assert.equal(original.state, 'ready')
       await fixture.media.applied({
@@ -551,10 +548,7 @@ test(
       await fixture.media.applied(selectImages(lotA, null, [recipe]))
       assert.equal((await fixture.selections())[0].stock_images[0].state, 'queued')
 
-      assert.equal(
-        await processMediaCommand(decoder.pool, fixture.store, fixture.binding, image!),
-        true,
-      )
+      await decodeQueuedMedia(decoder.pool, fixture.store, fixture.binding, image!)
 
       const item = (await fixture.selections())[0].stock_images[0]
       assert.equal(item.state, 'ready')

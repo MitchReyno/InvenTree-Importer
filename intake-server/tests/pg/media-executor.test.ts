@@ -11,8 +11,8 @@ import {
 import { manualFixture } from '../support/manual.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
-import { processMediaCommand } from '#/media/worker.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
+import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQImWP4ICLHdUIDAAhZAh0cg3OhAAAAAElFTkSuQmCC',
@@ -43,7 +43,7 @@ async function preparedAttachment(fixture: Fixture, image: string) {
   const uploaded = await repository.upload(capture.batch.id, randomUUID(), '1', 'literal.png', png)
   validate('MediaReceipt', uploaded)
   const receipt = uploaded as MediaReceiptDto
-  await processMediaCommand(fixture.db.pool, fixture.store, fixture.config, image)
+  await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image)
   let snapshot = await repository.snapshot(capture.batch.id)
   assert.equal(snapshot.evidence[0].versions[0].state, 'ready')
   for (const change of [
