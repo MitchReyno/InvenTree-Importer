@@ -78,6 +78,27 @@ test('stage names match without regard to case, as BuildKit matches them', () =>
   assert.deepEqual(copySources(text, 'RUNTIME'), ['lock'])
 })
 
+test('a stage named through a global ARG default is followed; an ARG with none is an image', () => {
+  const text = [
+    'ARG BASE=assets',
+    'ARG EXTERNAL',
+    'FROM node AS assets',
+    'COPY payload /payload',
+    'FROM ${BASE} AS runtime',
+    'FROM ${EXTERNAL} AS app',
+    'COPY --from=$BASE /payload /payload',
+  ].join('\n')
+  assert.deepEqual(copySources(text, 'runtime'), ['payload'])
+  assert.deepEqual(copySources(text, 'app'), ['payload'])
+})
+
+test('a heredoc, whose body could read as instructions, is refused', () => {
+  const text = 'FROM node AS runtime\nRUN <<EOF\nFROM other AS x\nEOF\nCOPY payload /payload\n'
+  assert.throws(() => copySources(text, 'runtime'), {
+    message: 'runner_digest_unsupported_heredoc',
+  })
+})
+
 test('a RUN mount, which can read another stage or the context, is refused', () => {
   const text = 'FROM node AS deps\nFROM node AS runtime\nRUN --mount=from=deps,target=/d true\n'
   assert.throws(() => copySources(text, 'runtime'), { message: 'runner_digest_unsupported_mount' })

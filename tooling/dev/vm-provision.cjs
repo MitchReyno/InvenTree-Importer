@@ -327,9 +327,14 @@ async function loadRunner(context) {
 /** The names the relays give a turn's containers. */
 const TURN_CONTAINER_NAMES = ['^bench-tool-', '^bench-turn-']
 
+/** A relay's exact turn container name: its prefix, the run's UUID, and a role suffix. */
+const TURN_CONTAINER =
+  /^bench-(tool|turn)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-peer|-egress)?$/
+
 /**
- * Turn containers that are not running. A turn removes its own containers as it ends, so these
- * are left from a VM stopped mid-turn, and nothing starts them again.
+ * The IDs of turn containers that are not running. A turn removes its own containers as it ends,
+ * so these are left from a VM stopped mid-turn, and nothing starts them again. Only a name of the
+ * exact shape a relay gives is taken as one: a lookalike such as `bench-tool-debug` is kept.
  */
 async function leftoverTurnContainers(context) {
   const filters = ['status=exited', 'status=created', 'status=dead']
@@ -342,12 +347,13 @@ async function leftoverTurnContainers(context) {
     '--all',
     ...filters,
     '--format',
-    '{{.Names}}',
+    '{{.ID}} {{.Names}}',
   ])
   return output
     .split('\n')
-    .map((name) => name.trim())
-    .filter(Boolean)
+    .map((line) => line.trim().split(/\s+/))
+    .filter(([id, name]) => /^[0-9a-f]{12,64}$/.test(id ?? '') && TURN_CONTAINER.test(name ?? ''))
+    .map(([id]) => id)
 }
 
 /**
@@ -356,16 +362,20 @@ async function leftoverTurnContainers(context) {
  * `leftoverTurns`, turn containers left by a stopped VM go first, so the images they hold can go
  * too. Only ask for it on a VM just booted with no relay started: a turn ending while its worker
  * is removed loses its reap receipt.
- * Resolves with the space Docker reports reclaimed, or null when nothing was.
+ * Resolves with the space Docker reports reclaimed, or null when nothing was. A `signal` aborted
+ * between its commands stops it before the next one.
  */
-async function reclaimRunnerImages(context, { leftoverTurns = false } = {}) {
+async function reclaimRunnerImages(context, { leftoverTurns = false, signal } = {}) {
   if (leftoverTurns) {
-    const names = await leftoverTurnContainers(context)
-    if (names.length > 0) {
-      // Without --force, a container that has started since the listing is refused, not killed.
-      await guestCommand(context, ['sudo', 'docker', 'rm', ...names])
+    const ids = await leftoverTurnContainers(context)
+    signal?.throwIfAborted()
+    if (ids.length > 0) {
+      // By ID, so a replacement of the same name is never taken. Without --force, a container
+      // that has started since the listing is refused, not killed.
+      await guestCommand(context, ['sudo', 'docker', 'rm', ...ids])
     }
   }
+  signal?.throwIfAborted()
   const output = await guestCommand(
     context,
     ['sudo', 'docker', 'image', 'prune', '--force', '--filter', `label=${ROLE_LABEL}=runner`],

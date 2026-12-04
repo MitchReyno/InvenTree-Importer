@@ -44,24 +44,55 @@ function copyFrom(line) {
 }
 
 /**
+ * Refuses forms that can hide an input from this parser: a `RUN --mount`, which can read another
+ * stage or the build context, and a heredoc, whose body lines would read as instructions.
+ */
+function checkSupported(instruction, rest) {
+  if (instruction === 'RUN' && rest.some((word) => word.startsWith('--mount'))) {
+    throw new Error('runner_digest_unsupported_mount')
+  }
+  if (rest.some((word) => word.startsWith('<<'))) {
+    throw new Error('runner_digest_unsupported_heredoc')
+  }
+}
+
+/** `${NAME}` and `$NAME` replaced by the global ARG defaults; others are left as they are. */
+function expand(reference, defaults) {
+  return reference.replace(/\$\{(\w+)\}|\$(\w+)/g, (match, braced, bare) => {
+    return defaults.get(braced ?? bare) ?? match
+  })
+}
+
+/**
  * Each stage's name, base and instruction lines, in order. Stage names are matched as BuildKit
- * matches them, ignoring case. A `RUN --mount` can read another stage or the build context, which
- * this parser doesn't follow, so it is refused rather than left out of the digest.
+ * matches them, ignoring case. A base or `COPY --from` naming a global ARG takes its default, so
+ * a stage named through one is followed; an ARG with no default is an image the build supplies.
  */
 function parseStages(dockerfile) {
   const stages = []
+  const defaults = new Map()
   for (const line of instructionLines(dockerfile)) {
-    const [instruction, ...rest] = words(line)
-    if (instruction?.toUpperCase() === 'RUN' && rest.some((word) => word.startsWith('--mount'))) {
-      throw new Error('runner_digest_unsupported_mount')
+    const [word, ...rest] = words(line)
+    const instruction = word?.toUpperCase()
+    checkSupported(instruction, rest)
+    if (instruction === 'ARG' && stages.length === 0) {
+      const [name, value] = (rest[0] ?? '').split(/=(.*)/s)
+      if (value !== undefined) {
+        defaults.set(name, value.replace(/^"(.*)"$/, '$1'))
+      }
     }
-    if (instruction?.toUpperCase() !== 'FROM') {
+    if (instruction !== 'FROM') {
       stages.at(-1)?.lines.push(line)
       continue
     }
-    const args = rest.filter((word) => !word.startsWith('--'))
+    const args = rest.filter((arg) => !arg.startsWith('--'))
     const named = args.length === 3 && args[1].toUpperCase() === 'AS'
-    stages.push({ name: named ? args[2].toLowerCase() : null, base: args[0], lines: [] })
+    stages.push({
+      name: named ? args[2].toLowerCase() : null,
+      base: expand(args[0], defaults),
+      lines: [],
+      defaults,
+    })
   }
   return stages
 }
@@ -84,8 +115,11 @@ function targetLines(dockerfile, target) {
       continue
     }
     needed.add(stage)
-    const references = [stage.base, ...stage.lines.map(copyFrom)].filter(Boolean)
-    for (const reference of references) {
+    const copied = stage.lines
+      .map(copyFrom)
+      .filter(Boolean)
+      .map((from) => expand(from, stage.defaults))
+    for (const reference of [stage.base, ...copied]) {
       // A stage is named, or numbered from 0; anything else is an image.
       const dependency =
         named.get(reference.toLowerCase()) ??

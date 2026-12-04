@@ -100,14 +100,18 @@ async function ensureImages(context) {
  * Reports what a reclaim freed. A failed reclaim is reported and skipped: it only frees space, and
  * a load that then runs out of space fails as `vm_disk_full`.
  */
-async function reclaimSuperseded(context, options) {
+async function reclaimSuperseded(context, options = {}) {
   const { plan, write } = context
   try {
     const reclaimed = await reclaimRunnerImages(context, options)
     if (reclaimed) {
       write.out(`Removed superseded runner images from VM ${plan.name}, freeing ${reclaimed}.\n`)
     }
-  } catch {
+  } catch (error) {
+    // A cancelled start stops here rather than going on as if the reclaim had only failed.
+    if (options.signal?.aborted) {
+      throw error
+    }
     write.err(`Could not remove superseded runner images from VM ${plan.name}; continuing.\n`)
   }
 }
@@ -262,7 +266,7 @@ async function refreshRunner({
   await checkPairing(context)
   // Only a VM this run just booted can have no turn under way: another relay may be using one
   // that was already running. Then turn containers left by its last stop can go, with their images.
-  await reclaimSuperseded(context, { leftoverTurns: freshBoot })
+  await reclaimSuperseded(context, { leftoverTurns: freshBoot, signal })
   context.digest = await sourceDigest(repository, { exec })
   const imageCurrent = (await guestImageDigest(context)) === context.digest
   const policyCurrent = !plan.tools || (await browserPolicyCurrent(context))
@@ -304,10 +308,10 @@ async function refreshRunner({
     }
   }
   // Checks the operator key before reprovisioning, and starts stopped services.
-  await ensureGuestServices(context)
-  if (!imageCurrent) {
-    // The services moved to the loaded image, so the one they ran before is unused.
-    await reclaimSuperseded(context)
+  const servicesResult = await ensureGuestServices(context)
+  if (servicesResult === 'changed') {
+    // The services may have moved off an image, this run's load or an earlier one's.
+    await reclaimSuperseded(context, { signal })
   }
   return true
 }

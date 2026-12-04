@@ -32,6 +32,13 @@ const MOUNTS = {
 
 const sha256 = (content) => createHash('sha256').update(content).digest('hex')
 
+/** A stable fake container ID for a name, as Docker's short IDs look. */
+const containerId = (name) => sha256(`container ${name}`).slice(0, 12)
+
+/** Turn containers are named for their run's UUID. */
+const RUN = '11111111-2222-4333-8444-555555555555'
+const OTHER_RUN = '66666666-7777-4888-9999-000000000000'
+
 /**
  * A fake host and guest behind the injected `exec`. Host pairing and key files are real files in a
  * temporary directory; the guest's state is held here. Mutating commands are recorded in `actions`.
@@ -152,9 +159,10 @@ async function world(t, initial = {}) {
       if (rest[0] === 'ps') {
         failIf('list turns')
         assert.ok(rest.includes('name=^bench-tool-') && rest.includes('status=exited'))
+        // Docker's name filter matches the prefix; the launcher checks the full name.
         return Object.entries(state.turns)
           .filter(([, turn]) => !turn.running)
-          .map(([name]) => `${name}\n`)
+          .map(([name]) => `${containerId(name)} ${name}\n`)
           .join('')
       }
       if (rest[0] === 'image' && rest[1] === 'prune') {
@@ -178,7 +186,12 @@ async function world(t, initial = {}) {
         return `Deleted Images:\n...\nTotal reclaimed space: ${unused.length * 4.8}GB\n`
       }
       if (rest[0] === 'rm' && rest[1] !== '-f') {
-        const names = rest.slice(1)
+        const byId = new Map(Object.keys(state.turns).map((name) => [containerId(name), name]))
+        assert.ok(
+          rest.slice(1).every((id) => byId.has(id)),
+          'removed by ID',
+        )
+        const names = rest.slice(1).map((id) => byId.get(id))
         assert.ok(
           names.every((name) => !state.turns[name]?.running),
           'never a running turn',
@@ -856,9 +869,11 @@ function leftoverTurns(fake) {
   fake.state.guestImages.add('sha256:older')
   fake.state.guestImages.add('sha256:oldest')
   fake.state.turns = {
-    'bench-tool-1': { image: 'sha256:older', running: false },
-    'bench-tool-1-egress': { image: 'sha256:older', running: false },
-    'bench-tool-2': { image: current, running: true },
+    [`bench-tool-${RUN}`]: { image: 'sha256:older', running: false },
+    [`bench-tool-${RUN}-egress`]: { image: 'sha256:older', running: false },
+    [`bench-tool-${OTHER_RUN}`]: { image: current, running: true },
+    // A container someone else named like a turn's is not one.
+    'bench-tool-debug': { image: current, running: false },
   }
   return current
 }
@@ -868,11 +883,41 @@ test('after its own boot, a refresh first removes turns a stopped VM left, and i
   const current = leftoverTurns(fake)
   assert.equal(await fake.refresh({ freshBoot: true }), false)
   assert.deepEqual(fake.actions, [
-    'remove turns bench-tool-1 bench-tool-1-egress',
+    `remove turns bench-tool-${RUN} bench-tool-${RUN}-egress`,
     'prune 2 runner images',
   ])
-  assert.deepEqual(Object.keys(fake.state.turns), ['bench-tool-2'])
+  assert.deepEqual(Object.keys(fake.state.turns), [`bench-tool-${OTHER_RUN}`, 'bench-tool-debug'])
   assert.deepEqual([...fake.state.guestImages], [current])
+})
+
+test('a start cancelled while listing leftover turns removes nothing and is not a reclaim failure', async (t) => {
+  const fake = await prepared(t)
+  leftoverTurns(fake)
+  const cancel = new AbortController()
+  const exec = fake.exec
+  const execAndCancel = async (command, args, options) => {
+    const output = await exec(command, args, options)
+    if (args.includes('ps')) {
+      cancel.abort(new Error('cancelled'))
+    }
+    return output
+  }
+  await assert.rejects(
+    refreshRunner({
+      plan: fake.plan,
+      guestDir: GUEST_DIR,
+      repository: REPOSITORY,
+      origin: ORIGIN,
+      keyFile: fake.keyFile,
+      exec: execAndCancel,
+      write: { out: () => {}, err: () => {} },
+      settleMs: 0,
+      freshBoot: true,
+      signal: cancel.signal,
+    }),
+    { message: 'cancelled' },
+  )
+  assert.deepEqual(fake.actions, [])
 })
 
 test('on a VM that was already running, turn containers are left, which another relay may own', async (t) => {
@@ -880,7 +925,7 @@ test('on a VM that was already running, turn containers are left, which another 
   leftoverTurns(fake)
   await fake.refresh()
   assert.deepEqual(fake.actions, ['prune 1 runner images'])
-  assert.deepEqual(Object.keys(fake.state.turns).length, 3)
+  assert.deepEqual(Object.keys(fake.state.turns).length, 4)
   assert.ok(fake.state.guestImages.has('sha256:older'))
 })
 
@@ -967,7 +1012,7 @@ test('setup removes replaced runner images but leaves turn containers to pnpm de
   const fake = await world(t)
   await fake.setup({ plan: { keepRunning: true } })
   const first = fake.state.guestImageId
-  fake.state.turns = { 'bench-tool-1': { image: first, running: false } }
+  fake.state.turns = { [`bench-tool-${RUN}`]: { image: first, running: false } }
   fake.state.guestLabel = 'old'
   fake.actions.length = 0
   await fake.setup({ plan: { keepRunning: true } })
@@ -975,7 +1020,7 @@ test('setup removes replaced runner images but leaves turn containers to pnpm de
   assert.ok(!fake.actions.some((action) => action.startsWith('remove turns')))
   // The turn container still holds the first image, so it stays.
   assert.ok(fake.state.guestImages.has(first))
-  assert.deepEqual(Object.keys(fake.state.turns), ['bench-tool-1'])
+  assert.deepEqual(Object.keys(fake.state.turns), [`bench-tool-${RUN}`])
 })
 
 test('a current local image is loaded without a build', async (t) => {
@@ -987,9 +1032,12 @@ test('a current local image is loaded without a build', async (t) => {
 
 test('services left on an old image by an earlier failed refresh are reprovisioned without a build', async (t) => {
   const fake = await prepared(t)
+  fake.state.guestImages.add('sha256:old')
   fake.state.containers['bench-codex-management'].image = 'sha256:old'
   assert.equal(await fake.refresh(), true)
-  assert.deepEqual(fake.actions, ['personal-codex.sh'])
+  // The earlier run's load is current; the image the services left is removed now.
+  assert.deepEqual(fake.actions, ['personal-codex.sh', 'prune 1 runner images'])
+  assert.ok(!fake.state.guestImages.has('sha256:old'))
 })
 
 test('a failed rebuild or load is vm_runner_image_refresh_failed, with no service provisioned', async (t) => {
