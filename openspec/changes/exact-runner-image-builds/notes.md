@@ -13,6 +13,7 @@
 - Review round 2 found that removing the runner's build tag inside `buildImages` could delete the image if another build had moved the runner tag. The fake now deletes an image with its last tag, which catches it.
 - In Docker's rules a bare `node_modules` pattern matches only at the context root, unlike Git's. The test fixture needed `**/node_modules`.
 - The fake world had listed only tracked files, because other test files add files under the digest's inputs while they run. Listing by the build contexts sees those files as Docker would, so the launcher tests now inject a digest computed once.
+- Local review ran eight rounds. Rounds 5 to 8 found only Dockerfile and ignore-pattern edge cases absent from this repository's files, each fixed or refused; the user chose to stop there, so round 8's fixes had no review round of their own.
 
 ## Open items
 

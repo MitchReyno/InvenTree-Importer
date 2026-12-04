@@ -46,5 +46,5 @@ Task 1 makes builds and loads exact. Task 2 makes the digest follow the build co
 
 ## 3. Review and publication
 
-- [ ] 3.1 Independent local review until a round finds nothing new.
-- [ ] 3.2 Publish PR-A to `interactive-app`.
+- [x] 3.1 Independent local review until a round finds nothing new. Stopped after eight rounds by the user's decision; see `notes.md`.
+- [x] 3.2 Publish PR-A to `interactive-app`.
