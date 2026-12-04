@@ -77,3 +77,11 @@ test('the specific failure code behind a general outcome crosses the worker sock
     assert.equal((forged as NativeSessionError).cause, undefined, cause)
   }
 })
+
+test('an out-of-memory kill crosses the worker socket as its own outcome', () => {
+  const frame = workerFailure(new NativeSessionError('agent_memory_exhausted'))
+  assert.deepEqual(frame, { outcome: 'agent_memory_exhausted' })
+  const crossed = workerOutcomeError(JSON.parse(JSON.stringify(frame)), 'claude')
+  assert.ok(crossed instanceof NativeSessionError)
+  assert.equal(crossed.code, 'agent_memory_exhausted')
+})

@@ -50,6 +50,8 @@ export class AgentChild {
   private buffer = Buffer.alloc(0)
   private outputBytes = 0
   private errorBytes = 0
+  private stopRequested = false
+  private readonly oomKillsAtStart: number | undefined
   private readonly exit: Promise<void>
 
   constructor(
@@ -60,15 +62,18 @@ export class AgentChild {
     signal: AbortSignal,
     private readonly framing: 'lines' | 'json' = 'lines',
     private readonly limits: ChildLimits = DEFAULT_LIMITS,
+    /** The container's out-of-memory kill count, for a child that runs inside a memory cgroup. */
+    private readonly oomKills?: () => number | undefined,
   ) {
     signal.throwIfAborted()
+    this.oomKillsAtStart = oomKills?.()
     this.child = spawn(executable, args, { cwd, env, shell: false, detached: true, stdio: 'pipe' })
 
     const abort = () => this.reject('agent_cancelled')
 
     signal.addEventListener('abort', abort, { once: true })
     this.exit = new Promise((resolve) => {
-      this.child.once('close', (code) => {
+      this.child.once('close', (code, exitSignal) => {
         signal.removeEventListener('abort', abort)
         if (this.framing === 'json' && this.buffer.length && !this.failure) {
           try {
@@ -85,7 +90,9 @@ export class AgentChild {
         }
         this.ended = true
         if (code !== 0 && !this.failure) {
-          this.failure = new NativeSessionError('agent_process_failed')
+          this.failure = new NativeSessionError(
+            this.killedForMemory(exitSignal) ? 'agent_memory_exhausted' : 'agent_process_failed',
+          )
         }
         this.wake?.()
         resolve()
@@ -100,6 +107,18 @@ export class AgentChild {
         this.reject('agent_output_capacity')
       }
     })
+  }
+
+  /**
+   * The kernel ends a process with SIGKILL when its container runs out of memory, and counts the
+   * kill in the container's memory cgroup. A SIGKILL the app sent while stopping the child is not.
+   */
+  private killedForMemory(exitSignal: NodeJS.Signals | null) {
+    if (exitSignal !== 'SIGKILL' || this.stopRequested || this.oomKillsAtStart === undefined) {
+      return false
+    }
+    const oomKillsNow = this.oomKills?.()
+    return oomKillsNow !== undefined && oomKillsNow > this.oomKillsAtStart
   }
 
   private reject(code: string) {
@@ -221,6 +240,7 @@ export class AgentChild {
   }
 
   private stop() {
+    this.stopRequested = true
     if (this.child.pid) {
       try {
         process.kill(-this.child.pid, 'SIGTERM')

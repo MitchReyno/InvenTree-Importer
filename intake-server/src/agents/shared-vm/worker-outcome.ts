@@ -5,7 +5,7 @@ import {
   retainedProviderError,
 } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
-import { refusalOutcome } from './journal.ts'
+import { keptFailureOutcome } from './journal.ts'
 
 /**
  * The tool worker's frame for a failed turn, with the provider's own error kind when it gave
@@ -19,8 +19,8 @@ export function workerFailure(error: unknown) {
   if (error instanceof NativeSessionError && error.message === 'agent_login_required') {
     outcome = 'agent_login_required'
   }
-  // A tool-policy refusal keeps its code, so the operator sees why the turn stopped.
-  outcome = (error instanceof NativeSessionError && refusalOutcome(error.code)) || outcome
+  // A refusal or a memory kill keeps its code, so the operator sees why the turn stopped.
+  outcome = (error instanceof NativeSessionError && keptFailureOutcome(error.code)) || outcome
   const providerError = error instanceof NativeSessionError ? error.providerError : undefined
   const carriesProviderError =
     providerError && (outcome === 'agent_turn_failed' || outcome === 'agent_login_required')
@@ -50,6 +50,6 @@ export function workerOutcomeError(
       cause: retainedCause(message.cause),
     })
   }
-  const refusal = refusalOutcome(message.outcome)
-  return refusal ? new NativeSessionError(refusal) : undefined
+  const kept = keptFailureOutcome(message.outcome)
+  return kept ? new NativeSessionError(kept) : undefined
 }

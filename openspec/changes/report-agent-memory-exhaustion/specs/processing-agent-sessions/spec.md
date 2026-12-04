@@ -1,0 +1,33 @@
+## ADDED Requirements
+
+### Requirement: Memory exhaustion is its own failure
+
+When the kernel kills a Claude VM tool worker's CLI because its container ran out of memory, the session failure SHALL be `agent_memory_exhausted` in the `resources` category, with guidance about memory rather than the provider's connection. The worker SHALL recognize it as a `SIGKILL` exit during which the container's cgroup out-of-memory kill count rose. Every other exit SHALL keep its existing code.
+
+#### Scenario: The CLI is killed for memory
+
+- **GIVEN** a Claude VM tool session whose worker container reaches its memory limit, and the kernel kills the CLI
+- **WHEN** the turn's failure is retained
+- **THEN** it is stored as `agent_memory_exhausted` with category `resources`, and its summary and recovery speak of memory rather than provider availability.
+
+#### Scenario: A kill that is not for memory
+
+- **GIVEN** a CLI that ends by `SIGKILL` while the container's out-of-memory kill count is unchanged, or that exits with a non-zero code, or a session on a host with no cgroup count
+- **WHEN** the turn's failure is retained
+- **THEN** it keeps `agent_process_failed`.
+
+#### Scenario: The app stopped the CLI
+
+- **GIVEN** a turn the app cancels or reaps, ending the CLI with `SIGKILL`
+- **WHEN** the turn settles
+- **THEN** its existing cancellation or failure code is kept.
+
+### Requirement: File-delivered images steer the agent to the app's image tools
+
+When a VM tool session receives an image as a temporary file, from `fetch_evidence`, an image tool or an ask preview, the result SHALL tell the agent to look at the file with its image/file tool and not to load it into scripts or image libraries, because the session's memory is limited. It SHALL name the app's tools for zooming and cropping: `fetch_evidence` with a region, and `inspect_region` where the stage has it.
+
+#### Scenario: A photo delivered as a file
+
+- **GIVEN** file delivery
+- **WHEN** an authorized `fetch_evidence` succeeds
+- **THEN** the result's guidance tells the agent to view the file, not to process it in a script, and to zoom or crop with `fetch_evidence` regions or `inspect_region`.

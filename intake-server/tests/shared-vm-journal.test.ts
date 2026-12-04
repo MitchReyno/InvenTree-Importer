@@ -14,6 +14,7 @@ test('an exact redelivery after a lost completion ACK returns the recorded outco
     'agent_login_required',
     'agent_turn_failed',
     'resume_unavailable',
+    'agent_memory_exhausted',
   ] as const) {
     const path = join(root, outcome)
     assert.equal(await journalTurn(path, { turn: 1 }, async () => outcome), outcome)

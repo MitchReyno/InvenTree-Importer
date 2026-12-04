@@ -139962,6 +139962,10 @@
                           "type": "string"
                         },
                         {
+                          "const": "resources",
+                          "type": "string"
+                        },
+                        {
                           "const": "internal",
                           "type": "string"
                         }
@@ -140090,6 +140094,10 @@
                             },
                             {
                               "const": "agent_frame_capacity",
+                              "type": "string"
+                            },
+                            {
+                              "const": "agent_memory_exhausted",
                               "type": "string"
                             },
                             {
@@ -140710,6 +140718,10 @@
                                 "type": "string"
                               },
                               {
+                                "const": "resources",
+                                "type": "string"
+                              },
+                              {
                                 "const": "internal",
                                 "type": "string"
                               }
@@ -140838,6 +140850,10 @@
                                   },
                                   {
                                     "const": "agent_frame_capacity",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "agent_memory_exhausted",
                                     "type": "string"
                                   },
                                   {
@@ -164462,6 +164478,10 @@
                               "type": "string"
                             },
                             {
+                              "const": "resources",
+                              "type": "string"
+                            },
+                            {
                               "const": "internal",
                               "type": "string"
                             }
@@ -164590,6 +164610,10 @@
                                 },
                                 {
                                   "const": "agent_frame_capacity",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "agent_memory_exhausted",
                                   "type": "string"
                                 },
                                 {
@@ -237273,6 +237297,10 @@
                 "type": "string"
               },
               {
+                "const": "resources",
+                "type": "string"
+              },
+              {
                 "const": "internal",
                 "type": "string"
               }
@@ -237645,6 +237673,10 @@
                 "type": "string"
               },
               {
+                "const": "resources",
+                "type": "string"
+              },
+              {
                 "const": "internal",
                 "type": "string"
               }
@@ -237773,6 +237805,10 @@
                   },
                   {
                     "const": "agent_frame_capacity",
+                    "type": "string"
+                  },
+                  {
+                    "const": "agent_memory_exhausted",
                     "type": "string"
                   },
                   {
@@ -238146,6 +238182,10 @@
               },
               {
                 "const": "agent_frame_capacity",
+                "type": "string"
+              },
+              {
+                "const": "agent_memory_exhausted",
                 "type": "string"
               },
               {

@@ -160,3 +160,13 @@ test('a failure cause is the innermost informative code and the provider error, 
   const unlisted = { ...untyped, code: 'agent_retired_code', causes: [] }
   assert.equal(failureCause(unlisted), undefined)
 })
+
+test('memory exhaustion is a resources failure whose guidance is about memory', () => {
+  const diagnostic = sessionFailure(new NativeSessionError('agent_memory_exhausted'), context)
+  validate('SessionFailure', diagnostic)
+  assert.equal(diagnostic.code, 'agent_memory_exhausted')
+  assert.equal(diagnostic.category, 'resources')
+  assert.match(diagnostic.summary, /memory/)
+  assert.match(diagnostic.recovery, /memory/)
+  assert.doesNotMatch(diagnostic.recovery, /provider availability/)
+})

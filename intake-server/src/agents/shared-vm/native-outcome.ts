@@ -5,7 +5,7 @@ import {
   NativeSessionError,
   type ProviderErrorDto,
 } from '#/agents/failure-model.ts'
-import { refusalOutcome, type TurnOutcome } from './journal.ts'
+import { keptFailureOutcome, type TurnOutcome } from './journal.ts'
 
 export interface NativeTurnSteps {
   /** Writes this turn's egress policy; the provider must not start until it succeeds. */
@@ -51,6 +51,6 @@ function turnFailureOutcome(error: unknown): TurnOutcome {
   if (error instanceof NativeSessionError && error.code === 'agent_login_required') {
     return 'agent_login_required'
   }
-  const refusal = error instanceof NativeSessionError ? refusalOutcome(error.code) : undefined
-  return refusal ?? 'agent_turn_failed'
+  const kept = error instanceof NativeSessionError ? keptFailureOutcome(error.code) : undefined
+  return kept ?? 'agent_turn_failed'
 }

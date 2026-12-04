@@ -35,6 +35,7 @@ export const categories: Record<Exclude<SessionFailureCode, 'agent_unknown'>, Ca
   agent_truncated_frame: 'provider_network',
   agent_output_capacity: 'provider_network',
   agent_frame_capacity: 'provider_network',
+  agent_memory_exhausted: 'resources',
   agent_timeout: 'timeout',
   agent_cancelled: 'interrupted',
   agent_worker_interrupted: 'interrupted',
@@ -79,6 +80,10 @@ const descriptions: Record<Category, { summary: string; recovery: string }> = {
     summary: 'The provider turn was interrupted.',
     recovery:
       'Wait until the process is confirmed stopped before explicitly resuming or starting fresh.',
+  },
+  resources: {
+    summary: 'The session ran out of a resource it needs and was stopped.',
+    recovery: 'Run the step again. If it stops the same way, review what the session was doing.',
   },
   internal: {
     summary: 'The session failed for an unclassified reason.',
@@ -170,6 +175,11 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery: stri
     summary: "The provider CLI didn't start in time.",
     recovery:
       'The agent VM may be short of memory or CPU. Lower Sessions at once or give the VM more memory, then run the step again.',
+  },
+  agent_memory_exhausted: {
+    summary: 'The agent ran out of memory in its session container and was stopped.',
+    recovery:
+      "Each session has a fixed memory limit, which loading full-size photos into scripts can exceed. Run the step again. If it stops the same way, add a step instruction asking the agent to use the app's image tools instead of scripts.",
   },
   agent_vm_unavailable: {
     summary: 'The agent VM had no connection for this provider.',

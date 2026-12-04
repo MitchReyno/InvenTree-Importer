@@ -10,6 +10,13 @@ const extensions = new Map([
 
 export type EvidenceDelivery = 'inline' | 'file'
 
+/**
+ * A session's worker has a fixed memory ceiling, and a full-size photo decoded in the agent's own
+ * script can exceed it and stop the session. The app's tools cut images within that ceiling.
+ */
+const VIEW_ONLY =
+  "Look at the file; don't load it into a script or image library, because this session's memory is limited and decoding a full-size image can stop the session. To zoom in or crop, call fetch_evidence with a region, or inspect_region where your stage has it."
+
 export function evidenceDelivery(value: string | undefined): EvidenceDelivery {
   if (value === undefined || value === '' || value === 'file') {
     return 'file'
@@ -60,7 +67,7 @@ export async function stageEvidence(
   metadata.local_file = { path, sha256, byte_length: bytes.length, media_type: image.mimeType }
   const guidance = {
     type: 'text',
-    text: 'Open local_file.path with your image/file tool to inspect this image. The file exists only for this turn; fetch evidence again on later turns. Cite the source metadata, not the temporary path.',
+    text: `Open local_file.path with your image/file tool to look at this image. ${VIEW_ONLY} The file exists only for this turn; fetch evidence again on later turns. Cite the source metadata, not the temporary path.`,
   }
   result.content = [
     { type: 'text', text: JSON.stringify(metadata) },
@@ -69,11 +76,9 @@ export async function stageEvidence(
   return JSON.stringify(reply)
 }
 
-const PREVIEW_GUIDANCE =
-  'These are previews of your figures with their marks drawn in, as files in local_files, in figure order. Open each path with your image/file tool to check what the operator will see. The files exist only for this turn. A preview grants no citation; cite only fetched evidence.'
+const PREVIEW_GUIDANCE = `These are previews of your figures with their marks drawn in, as files in local_files, in figure order. Open each path with your image/file tool to check what the operator will see. ${VIEW_ONLY} The files exist only for this turn. A preview grants no citation; cite only fetched evidence.`
 
-const TOOL_IMAGE_GUIDANCE =
-  'The image this tool drew is a file in local_files. Open its path with your image/file tool to inspect it. The file exists only for this turn. It grants no citation; cite only fetched evidence.'
+const TOOL_IMAGE_GUIDANCE = `The image this tool drew is a file in local_files. Open its path with your image/file tool to look at it. ${VIEW_ONLY} The file exists only for this turn. It grants no citation; cite only fetched evidence.`
 
 // The `ask` tool shows at most five figures; an image tool returns exactly one image.
 const MAX_PREVIEW_IMAGES = 5

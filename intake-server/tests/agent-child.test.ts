@@ -78,3 +78,52 @@ test('a reader that falls behind fails the turn before the queue outgrows its li
     await child.close()
   }
 })
+
+/** A child that ends as `script` says, with an out-of-memory kill count that reads `counts` in turn. */
+function ending(script: string, counts?: (number | undefined)[]) {
+  return new AgentChild(
+    process.execPath,
+    ['-e', script],
+    tmpdir(),
+    { PATH: process.env.PATH },
+    new AbortController().signal,
+    'lines',
+    TOOL_SESSION_LIMITS,
+    counts && (() => counts.shift()),
+  )
+}
+
+const KILLED = "process.kill(process.pid, 'SIGKILL')"
+
+async function exitCode(child: AgentChild) {
+  try {
+    while ((await child.next()) !== undefined) {
+      /* Read to the end. */
+    }
+    return 'done'
+  } catch (error) {
+    return (error as Error).message
+  } finally {
+    await child.close()
+  }
+}
+
+test('a CLI killed while its container counts a new out-of-memory kill ran out of memory', async () => {
+  assert.equal(await exitCode(ending(KILLED, [2, 3])), 'agent_memory_exhausted')
+})
+
+test('a kill or exit the container does not count as out of memory keeps its process failure', async () => {
+  assert.equal(await exitCode(ending(KILLED, [2, 2])), 'agent_process_failed')
+  assert.equal(await exitCode(ending(KILLED)), 'agent_process_failed')
+  assert.equal(await exitCode(ending(KILLED, [undefined, 1])), 'agent_process_failed')
+  assert.equal(await exitCode(ending(KILLED, [0, undefined])), 'agent_process_failed')
+  assert.equal(await exitCode(ending('process.exit(1)', [0, 1])), 'agent_process_failed')
+})
+
+test('a CLI the app kills while stopping it is never reported as out of memory', async () => {
+  // It ignores SIGTERM, so close() escalates to SIGKILL.
+  const child = ending("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)", [0, 1])
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  await child.close()
+  await assert.rejects(child.next(), (error: Error) => error.message !== 'agent_memory_exhausted')
+})

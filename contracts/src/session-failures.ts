@@ -13,6 +13,7 @@ export const SessionFailureCategory = Type.Union(
       'provider_network',
       'timeout',
       'interrupted',
+      'resources',
       'internal',
     ] as const
   ).map((value) => Type.Literal(value)),
@@ -96,6 +97,7 @@ export const SESSION_FAILURE_CODES = [
   'agent_truncated_frame',
   'agent_output_capacity',
   'agent_frame_capacity',
+  'agent_memory_exhausted',
   'agent_timeout',
   'agent_cancelled',
   'agent_worker_interrupted',

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
 import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
+import { containerOomKills } from '#/agents/container-memory.ts'
 import { admitClaudeSession } from './claude-session-admission.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import {
@@ -187,6 +188,8 @@ export async function runClaudeSession(
     turnSignal,
     'lines',
     host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
+    // A guest tool worker runs in its own memory-limited container; a host session does not.
+    host.guestTools ? containerOomKills : undefined,
   )
   const expectedTools = [
     ...builtins,
