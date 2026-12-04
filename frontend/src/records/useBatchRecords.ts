@@ -203,6 +203,8 @@ export function useExistingValues(
   const conflictCallback = useRef(onRevisionConflict)
   conflictCallback.current = onRevisionConflict
   const lookupClosed = useWritesBlocked() === 'update_required'
+  // What this view had read when the lookup closed; nothing that answers later replaces it.
+  const [frozen, setFrozen] = useState<{ scope: string; state: ExistingValuesState } | null>(null)
 
   const chunks = useMemo(
     () => (useLookup ? chunkKeys(keys, MAX_EXISTING_RECORDS) : []),
@@ -290,6 +292,10 @@ export function useExistingValues(
     }
   }
 
+  if (lookupClosed && frozen?.scope === revisionScopeKey) {
+    return frozen.state
+  }
+
   if (chunks.length === 0) {
     return {
       data: undefined,
@@ -336,7 +342,7 @@ export function useExistingValues(
     if (query.fetchStatus === 'paused') {
       anyPaused = true
     }
-    // Once closed, a chunk's last successful read stands even if a later refresh failed.
+    // Once closed, a chunk's last successful read stands even if a refresh had failed.
     const retained = lookupClosed && query.data !== undefined
     if (!retained && (query.isError || query.fetchStatus === 'paused')) {
       anyError = true
@@ -369,15 +375,30 @@ export function useExistingValues(
         }
       : undefined
 
-  return {
-    data,
-    isPending: !anySuccess && !anyError && pendingKeys.size > 0,
-    isFetching: anyFetching,
-    isError: anyError && !anySuccess,
-    fetchStatus: anyPaused ? 'paused' : anyFetching ? 'fetching' : 'idle',
-    failedKeys,
-    pendingKeys,
-    ...(lookupClosed ? { closed: { checkedAt } } : {}),
-    refetch: refetchChunks,
+  if (!lookupClosed) {
+    return {
+      data,
+      isPending: !anySuccess && !anyError && pendingKeys.size > 0,
+      isFetching: anyFetching,
+      isError: anyError && !anySuccess,
+      fetchStatus: anyPaused ? 'paused' : anyFetching ? 'fetching' : 'idle',
+      failedKeys,
+      pendingKeys,
+      refetch: refetchChunks,
+    }
   }
+  const closed: ExistingValuesState = {
+    data,
+    isPending: false,
+    isFetching: false,
+    isError: anyError && !anySuccess,
+    fetchStatus: 'idle',
+    failedKeys,
+    pendingKeys: new Set(),
+    closed: { checkedAt },
+    refetch: async () => undefined,
+  }
+  setFrozen({ scope: revisionScopeKey, state: closed })
+
+  return closed
 }

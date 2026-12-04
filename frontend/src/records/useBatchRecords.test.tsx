@@ -427,3 +427,58 @@ test('once closed, each record is labelled with its own chunk’s read time', as
     now.mockRestore()
   }
 })
+
+test.each([
+  ['a revision conflict', () => Promise.reject(new IntakeRequestError(409, 'revision_conflict'))],
+  [
+    'an unavailable answer',
+    () =>
+      Promise.resolve<RecordExistingValuesDto>({
+        target_context_id: fixtureScope.targetContextId,
+        truncated: false,
+        records: [{ key: 'location:1', status: 'unavailable' }],
+      }),
+  ],
+])('once closed, %s answering a held refresh replaces nothing', async (_name, answer) => {
+  const refresh = deferred<void>()
+  let calls = 0
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => {
+    calls += 1
+    if (calls > 1) {
+      await refresh.promise
+      return answer()
+    }
+    return {
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: body.keys.map((key) => ({
+        key,
+        status: 'found' as const,
+        fields: [{ name: 'name', value: key }],
+      })),
+    }
+  })
+  const gate = createWriteGate()
+  const { result } = renderHook(
+    () => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', ['location:1']),
+    { wrapper: makeWrapper(createServerQueryClient(), gate) },
+  )
+  await waitFor(() => expect(result.current.data?.records).toHaveLength(1))
+  const first = result.current
+  act(() => void first.refetch())
+  await waitFor(() => expect(existingLookup).toHaveBeenCalledTimes(2))
+  act(() => gate.latch('update_required'))
+  const checked = result.current.closed?.checkedAt.get('location:1')
+  expect(checked).toEqual(expect.any(Number))
+  await act(async () => {
+    refresh.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+
+  expect(result.current.isPending).toBe(false)
+  expect(result.current.failedKeys.size).toBe(0)
+  expect(result.current.data?.records).toEqual([
+    { key: 'location:1', status: 'found', fields: [{ name: 'name', value: 'location:1' }] },
+  ])
+  expect(result.current.closed?.checkedAt.get('location:1')).toBe(checked)
+})
