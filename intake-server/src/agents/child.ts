@@ -75,7 +75,7 @@ export class AgentChild {
 
     signal.addEventListener('abort', abort, { once: true })
     this.exit = new Promise((resolve) => {
-      this.child.once('close', (code, exitSignal) => {
+      this.child.once('close', (code) => {
         signal.removeEventListener('abort', abort)
         if (this.framing === 'json' && this.buffer.length && !this.failure) {
           try {
@@ -91,11 +91,15 @@ export class AgentChild {
           }
         }
         this.ended = true
-        this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
         this.recordExitFailure(code)
         this.wake?.()
         resolve()
       })
+    })
+    // The CLI's own exit, which precedes 'close': a descendant holding its output open is reaped
+    // later, and the app's kill of that descendant must not hide how the CLI itself ended.
+    this.child.once('exit', (_code, exitSignal) => {
+      this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
     })
     this.child.once('error', () => this.reject('agent_process_unavailable'))
     this.child.stdin.on('error', () => this.reject('agent_input_closed'))

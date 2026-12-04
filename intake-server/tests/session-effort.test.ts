@@ -211,3 +211,47 @@ test("an effort the model refuses is still sent as saved, and the provider's ref
   )
   assert.deepEqual(reported.efforts, ['ultra'])
 })
+
+/** An out-of-memory kill count that rises after its first read, as a killed CLI's container. */
+function risingOomKills() {
+  let reads = 0
+  return () => (reads++ === 0 ? 0 : 1)
+}
+
+test('a Claude CLI the kernel kills for memory fails the turn as memory exhaustion', async (t) => {
+  const h = await harness(t)
+  await h.useMode('oom-kill')
+  const host = { ...h.host, containerOomKills: risingOomKills() }
+  await assert.rejects(
+    runClaudeSession(host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
+    /agent_memory_exhausted/,
+  )
+  // A pending operator item whose delivery meets the dead CLI reports the same kill.
+  const delivering = { ...h.host, containerOomKills: risingOomKills() }
+  await assert.rejects(
+    runClaudeSession(
+      delivering,
+      claude(),
+      sessionTurn(h, { deliver: true }).turn,
+      h.cwd,
+      h.env,
+      signal(),
+    ),
+    /agent_memory_exhausted/,
+  )
+  // Without a count, as on a host, the same exit stays a process failure.
+  await assert.rejects(
+    runClaudeSession(h.host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
+    /agent_process_failed/,
+  )
+})
+
+test('a failure the turn already had is kept when the kernel then kills the CLI', async (t) => {
+  const h = await harness(t)
+  await h.useMode('oversize-then-oom')
+  const host = { ...h.host, containerOomKills: risingOomKills() }
+  await assert.rejects(
+    runClaudeSession(host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
+    /agent_frame_capacity/,
+  )
+})

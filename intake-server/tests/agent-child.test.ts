@@ -162,3 +162,17 @@ test('a write that fails because the kernel killed the CLI reports the memory ki
   assert.equal(child.killedForMemory, true)
   await assert.rejects(child.next(), /agent_memory_exhausted/)
 })
+
+test("a memory kill is read from the CLI's own exit, not from reaping what it left running", async () => {
+  // A descendant ignores SIGTERM and holds the CLI's output open, so only the app's kill of the
+  // group closes it, after the kernel has already killed the CLI.
+  const child = ending(
+    "const { spawn } = require('node:child_process'); spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"], { stdio: 'inherit' }); console.log('{\\\"ready\\\":true}'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 100)",
+    [0, 1],
+  )
+  assert.deepEqual(await child.next(), { ready: true })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  await child.close()
+  assert.equal(child.killedForMemory, true)
+  await assert.rejects(child.next(), /agent_memory_exhausted/)
+})

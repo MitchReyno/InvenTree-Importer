@@ -107,6 +107,14 @@ async function work(waitForDelivery, opening) {
   if (mode === 'crash') {
     process.exit(3)
   }
+  // The kernel's out-of-memory kill, optionally after a line longer than any frame limit.
+  if (mode === 'oversize-then-oom') {
+    process.stdout.write(JSON.stringify({ type: 'user', data: 'x'.repeat(300 * 1024) }) + '\n')
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  if (mode === 'oom-kill' || mode === 'oversize-then-oom') {
+    process.kill(process.pid, 'SIGKILL')
+  }
   if (mode === 'ignore-sigterm') {
     await new Promise(() => {})
   }

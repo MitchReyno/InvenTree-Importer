@@ -119,6 +119,8 @@ test('a grid and a logo sheet are staged as files in file delivery', async (t) =
     assert.equal(staged.content[1].type, 'text')
     assert.match(staged.content[1].text, /local_files/)
     assert.match(staged.content[1].text, /no citation/)
+    assert.match(staged.content[1].text, /don't load it into a script/)
+    assert.match(staged.content[1].text, /fetch_evidence with a region, or inspect_region/)
   }
 })
 

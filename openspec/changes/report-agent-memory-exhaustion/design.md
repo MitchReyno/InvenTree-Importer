@@ -18,13 +18,13 @@ The guidance must work for every stage. Examine and Images have `inspect_region`
 
 ### Compare the cgroup OOM counter at spawn and exit
 
-`AgentChild` takes an optional `oomKills` reader. It reads the counter when it spawns the CLI. When the CLI closes by a `SIGKILL` the app did not send (the app marks its own escalation before sending it), it reads the counter again, and a higher count marks the exit as killed for memory. A reader that cannot read or parse the file returns `undefined`, and an `undefined` at either end means not killed for memory.
+`AgentChild` takes an optional `oomKills` reader. It reads the counter when it spawns the CLI. When the CLI itself exits (its `exit` event, before a descendant holding its output open is reaped) by a `SIGKILL` the app did not send, it reads the counter again, and a higher count marks the exit as killed for memory. The app marks its own `SIGKILL` escalation before sending it. A reader that cannot read or parse the file returns `undefined`, and an `undefined` at either end means not killed for memory.
 
-That mark is kept apart from the failure already recorded. Every earlier failure keeps its code, except `agent_input_closed`: a write fails with a broken pipe when the CLI has just died, so a memory exit replaces it. The Claude adapter, on any failure, closes the child before deciding the turn's error, and reports `agent_memory_exhausted` when the exit was marked. A delivery failure or a read that saw the broken pipe first therefore still reports the memory kill. Cancellation stops the CLI with `SIGTERM` and, if needed, the app's own `SIGKILL`, so it is never marked.
+That mark is kept apart from the failure already recorded. Every earlier failure keeps its code, except `agent_input_closed`: a write fails with a broken pipe when the CLI has just died, so a memory exit replaces it. The Claude adapter keeps one teardown, in order: stop delivery, then close the child. Only after that does it check the mark, and it replaces only the failures a dying CLI causes in the app's own writes (`agent_input_closed`, `agent_delivery_failed`). A login failure, a frame-capacity failure or a refusal recorded earlier keeps its code. Cancellation stops the CLI with `SIGTERM` and, if needed, the app's own `SIGKILL`, so it is never marked.
 
 The count belongs to the container, not to the CLI, so the mark is strong evidence, not proof, that the kernel chose the CLI. The text the operator sees says the container ran out of memory.
 
-Only the Claude session adapter passes the reader, for guest tool sessions (`host.guestTools`). This is a scope decision: the incident was Claude, and the Codex adapter's failure handling is separate and untested for this. The reader lives in its own module with the cgroup path as a parameter, so tests point it at a fixture file.
+Only the Claude session adapter uses the reader. The guest's native turn puts it on the host (`containerOomKills`) for tool workers, so a host session has none and tests can give their own. This is a scope decision: the incident was Claude, and the Codex adapter's failure handling is separate and untested for this. The reader lives in its own module with the cgroup path as a parameter, so tests point it at a fixture file.
 
 Rejected: treating every `SIGKILL` as memory exhaustion, because the app's own escalation uses it. Rejected: Docker's `OOMKilled`, which reports only the container's main process.
 
@@ -52,9 +52,10 @@ No new authority or state. The counter read is a local file read in the worker c
 
 ## Verification strategy
 
-- `AgentChild` unit tests: a child that kills itself with `SIGKILL` while the reader's count rises fails with `agent_memory_exhausted`; the same exit with an unchanged count, or with no reader, fails with `agent_process_failed`; a plain non-zero exit with a rising count stays `agent_process_failed`. A child the app stops with its own `SIGKILL` stays `agent_process_failed`, a cancelled child stays `agent_cancelled`, and a write that fails because the CLI was killed for memory reports the memory kill once the child has exited.
+- `AgentChild` unit tests: a child that kills itself with `SIGKILL` while the reader's count rises fails with `agent_memory_exhausted`; the same exit with an unchanged count, or with no reader, fails with `agent_process_failed`; a plain non-zero exit with a rising count stays `agent_process_failed`. A child the app stops with its own `SIGKILL` stays `agent_process_failed`, a cancelled child stays `agent_cancelled`, a write that fails because the CLI was killed for memory reports the memory kill once the child has exited, and a CLI killed while a descendant holds its output open is still marked after the app reaps the descendant.
+- Adapter tests with the fake CLI: a CLI killed for memory fails the turn with `agent_memory_exhausted`, with or without a pending delivery; with no count it stays `agent_process_failed`; a frame-capacity failure followed by the kill keeps `agent_frame_capacity`.
 - Failure model and worker-outcome tests: a failed turn caused by memory exhaustion is `resources` with memory guidance and keeps its code; the worker frame carries the cause, and the coordinator rebuilds it.
-- Staged-evidence test: the file-delivery text names the image tools and warns against scripts.
+- Staged-evidence, preview and tool-image tests: the file-delivery text names the image tools and warns against scripts.
 - Contracts: the failure-text table covers the new code (it is a typed `Record`).
 
 These tests do not start the VM or a provider. A live check on the VM is recorded in the PR if run.

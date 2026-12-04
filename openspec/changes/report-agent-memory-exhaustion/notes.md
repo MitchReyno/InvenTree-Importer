@@ -19,3 +19,11 @@ Three important findings changed the design.
 - **Rollback.** The design claimed an older build would show the code as unknown. In fact its contract validation refuses the stored failure, and that breaks the reads that include it. The design now says so.
 
 Also from that round: the operator text now names the container rather than the CLI, because the count is the container's. `flock -F` runs Codex without forking, so the earlier reason for leaving Codex out was wrong. Codex is left out as a scope decision. The stop test now waits for a ready frame and asserts the exact code, and cancellation has a test.
+
+## 2026-12-04T17:55+11:00, review round 2 (GPT-6.2 Sol on e0b384e5)
+
+The round-1 adapter fix closed the child in the catch block and promoted any marked exit. That caused three problems. It ran before delivery had stopped, so a write during teardown could turn a login failure into a delivery failure. It closed twice, so a failed first reap could be reported even after the second confirmed it. And it overwrote earlier failures such as `agent_frame_capacity`. The adapter is back to one teardown (stop delivery, then close). It decides the error afterwards and promotes only `agent_input_closed` and `agent_delivery_failed`.
+
+The mark was read at `close`, after the stdio pipes close. A descendant that held the CLI's output open could be reaped by the app's `SIGKILL` first, and that hid the kernel's earlier kill. The mark is now taken at the CLI's own `exit`. The reader moved onto the host (`containerOomKills`), which lets the adapter tests supply a rising count through the fake CLI.
+
+The existing test "a reader that falls behind fails the turn before the queue outgrows its limit" waits a fixed 1.5 s. It failed once while four test files ran together, then passed four times alone and in the full suite. It is timing-sensitive under load, and this change does not touch it.

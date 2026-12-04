@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
 import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
-import { containerOomKills } from '#/agents/container-memory.ts'
 import { admitClaudeSession } from './claude-session-admission.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import {
@@ -180,6 +179,8 @@ export async function runClaudeSession(
   }
 
   const turnSignal = AbortSignal.any([signal, local.signal])
+  let failed = false
+  let turnError: unknown
   const child = new AgentChild(
     host.claudeExecutable,
     args,
@@ -188,8 +189,7 @@ export async function runClaudeSession(
     turnSignal,
     'lines',
     host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
-    // A guest tool worker runs in its own memory-limited container; a host session does not.
-    host.guestTools ? containerOomKills : undefined,
+    host.containerOomKills,
   )
   const expectedTools = [
     ...builtins,
@@ -302,24 +302,38 @@ export async function runClaudeSession(
       throw new NativeSessionError('agent_result_missing')
     }
   } catch (error) {
-    // A delivery or read that failed because the kernel killed the CLI for memory reports that.
-    await child.close()
-    if (child.killedForMemory) {
-      throw new NativeSessionError('agent_memory_exhausted')
-    }
+    failed = true
+    turnError = error
     if (deliveryFailure) {
-      throw new NativeSessionError('agent_delivery_failed')
+      turnError = new NativeSessionError('agent_delivery_failed')
     }
     // A resume the CLI cannot honour exits before init, for example with a missing transcript.
     const exitedBeforeInit = error instanceof Error && error.message === 'agent_process_failed'
-    if (!initialized && turn.resume && exitedBeforeInit) {
-      throw new SessionResumeUnavailable()
+    if (!deliveryFailure && !initialized && turn.resume && exitedBeforeInit) {
+      turnError = new SessionResumeUnavailable()
     }
-    throw error
   } finally {
     await stopDelivery?.()
     await child.close()
   }
+  if (failed) {
+    throw memoryKillOr(turnError, child)
+  }
+}
+
+/** Failures a CLI the kernel killed for memory causes in the app's own writes to it. */
+const DYING_CLI_FAILURES = new Set(['agent_input_closed', 'agent_delivery_failed'])
+
+/**
+ * The turn's error, or the memory kill behind it when the error is one a dying CLI causes.
+ * Read only after the child has exited, since the kill is known from its exit.
+ */
+function memoryKillOr(error: unknown, child: AgentChild) {
+  const causedByDyingCli = error instanceof NativeSessionError && DYING_CLI_FAILURES.has(error.code)
+  if (causedByDyingCli && child.killedForMemory) {
+    return new NativeSessionError('agent_memory_exhausted')
+  }
+  return error
 }
 
 /** Qualified `/2` settings; `/1` retains its independent compatibility policy. */
