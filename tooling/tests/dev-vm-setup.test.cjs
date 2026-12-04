@@ -32,6 +32,19 @@ const MOUNTS = {
 
 const sha256 = (content) => createHash('sha256').update(content).digest('hex')
 
+/** A stable fake container ID for a name, as Docker's short IDs look. */
+const containerId = (name) => sha256(`container ${name}`).slice(0, 12)
+
+/** Turn containers are named for their run's UUID. */
+const RUN = '11111111-2222-4333-8444-555555555555'
+const OTHER_RUN = '66666666-7777-4888-9999-000000000000'
+const LATE_RUN = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+
+/** The guest's boot time, and container creation times either side of it. */
+const GUEST_BOOT_SECONDS = Date.parse('2026-12-04T02:00:00Z') / 1000
+const BEFORE_BOOT = '2026-12-03T10:00:00.123456789Z'
+const AFTER_BOOT = '2026-12-04T02:00:05.000000001Z'
+
 /**
  * A fake host and guest behind the injected `exec`. Host pairing and key files are real files in a
  * temporary directory; the guest's state is held here. Mutating commands are recorded in `actions`.
@@ -49,7 +62,12 @@ async function world(t, initial = {}) {
     // A VM created from the template gets its size.
     vmCpus: 4,
     vmMemoryGib: 4,
+    vmDiskGib: 20,
     localLabel: null,
+    // Every runner image the guest holds, the current one included.
+    guestImages: new Set(),
+    // Turn containers by name: the image ID each uses and whether it runs.
+    turns: {},
     localRole: 'runner',
     baseLabels: {},
     guestLabel: null,
@@ -142,8 +160,67 @@ async function world(t, initial = {}) {
       }
       return fileProbe(state.policyHash)
     }
+    if (first === 'cat' && second === '/proc/stat') {
+      return `cpu  1 2 3\nbtime ${GUEST_BOOT_SECONDS}\nprocesses 9\n`
+    }
     if (first === 'sudo' && second === 'docker') {
       const rest = args.slice(2)
+      if (rest[0] === 'inspect' && rest[2] === '{{.Id}} {{.Created}}') {
+        const byId = new Map(Object.keys(state.turns).map((name) => [containerId(name), name]))
+        return rest
+          .slice(3)
+          .map((id) => {
+            const turn = state.turns[byId.get(id)]
+            return `${id}${'0'.repeat(52)} ${turn.created ?? BEFORE_BOOT}\n`
+          })
+          .join('')
+      }
+      if (rest[0] === 'ps') {
+        failIf('list turns')
+        assert.ok(rest.includes('name=^bench-tool-') && rest.includes('status=exited'))
+        // Docker's name filter matches the prefix; the launcher checks the full name.
+        return Object.entries(state.turns)
+          .filter(([, turn]) => !turn.running)
+          .map(([name]) => `${containerId(name)} ${name}\n`)
+          .join('')
+      }
+      if (rest[0] === 'image' && rest[1] === 'prune') {
+        failIf('prune')
+        assert.ok(rest.includes('label=org.bench-intake.image-role=runner'))
+        const used = new Set(
+          [...Object.values(state.containers), ...Object.values(state.turns)].map(
+            (container) => container.image,
+          ),
+        )
+        const unused = [...state.guestImages].filter(
+          (id) => id !== state.guestImageId && !used.has(id),
+        )
+        if (unused.length === 0) {
+          return 'Total reclaimed space: 0B\n'
+        }
+        actions.push(`prune ${unused.length} runner images`)
+        for (const id of unused) {
+          state.guestImages.delete(id)
+        }
+        return `Deleted Images:\n...\nTotal reclaimed space: ${unused.length * 4.8}GB\n`
+      }
+      if (rest[0] === 'rm' && rest[1] !== '-f') {
+        const byId = new Map(Object.keys(state.turns).map((name) => [containerId(name), name]))
+        assert.ok(
+          rest.slice(1).every((id) => byId.has(id)),
+          'removed by ID',
+        )
+        const names = rest.slice(1).map((id) => byId.get(id))
+        assert.ok(
+          names.every((name) => !state.turns[name]?.running),
+          'never a running turn',
+        )
+        actions.push(`remove turns ${names.join(' ')}`)
+        for (const name of names) {
+          delete state.turns[name]
+        }
+        return ''
+      }
       if (rest[0] === 'image' && rest[1] === 'inspect') {
         if (!state.guestImageId) {
           throw new Error('command_failed')
@@ -206,14 +283,17 @@ async function world(t, initial = {}) {
     }
     if (command === 'limactl') {
       if (args[0] === 'list' && args[2].includes('{{.CPUs}}')) {
-        const bytes = state.vmMemoryGib * 1024 ** 3
-        return `bench-agent-other 2 2147483648\nbench-agent-test ${state.vmCpus} ${bytes}\n`
+        const memory = state.vmMemoryGib * 1024 ** 3
+        const disk = state.vmDiskGib * 1024 ** 3
+        return `bench-agent-other 2 2147483648 1\nbench-agent-test ${state.vmCpus} ${memory} ${disk}\n`
       }
       if (args[0] === 'edit') {
         assert.notEqual(state.vmStatus, 'Running', 'Lima resizes a stopped VM only')
         actions.push(`edit vm ${args.slice(1, -1).join(' ')}`)
-        state.vmCpus = Number(args.find((arg) => arg.startsWith('--cpus=')).split('=')[1])
-        state.vmMemoryGib = Number(args.find((arg) => arg.startsWith('--memory=')).split('=')[1])
+        const flag = (name) => args.find((arg) => arg.startsWith(`--${name}=`))?.split('=')[1]
+        state.vmCpus = Number(flag('cpus') ?? state.vmCpus)
+        state.vmMemoryGib = Number(flag('memory') ?? state.vmMemoryGib)
+        state.vmDiskGib = Number(flag('disk') ?? state.vmDiskGib)
         return ''
       }
       if (args[0] === 'list') {
@@ -264,11 +344,22 @@ async function world(t, initial = {}) {
     }
     if (command === 'bash' && args[0] === '-o') {
       actions.push('load runner')
+      if (state.fail.has('guest disk full')) {
+        options.stderr(
+          'guest: failed to ingest "blobs/sha256/bc21": failed to copy: write /var/lib/docker/containerd/ingest/data: no space left on device',
+        )
+        throw new Error('command_failed')
+      }
+      if (state.fail.has('host disk full')) {
+        options.stderr('write /var/lib/docker/tmp/docker-export: no space left on device')
+        throw new Error('command_failed')
+      }
       failIf('load runner')
       state.guestLabel = state.localLabel
       // Each load gives a new image ID, as a rebuilt image does.
       state.loads = (state.loads ?? 0) + 1
       state.guestImageId = `sha256:${state.localLabel}-${state.loads}`
+      state.guestImages.add(state.guestImageId)
       return ''
     }
     if (command === 'bash') {
@@ -322,6 +413,8 @@ async function world(t, initial = {}) {
       exec,
       write,
       settleMs: 0,
+      freshBoot: overrides.freshBoot,
+      signal: overrides.signal,
     })
   return { state, actions, output, plan, keyFile, root, exec, setup, refresh, policy }
 }
@@ -385,11 +478,30 @@ test('a stopped VM smaller than the template is resized before it boots', async 
   await fake.setup()
   assert.deepEqual(fake.actions.slice(0, 2), ['edit vm --tty=false --cpus=4 --memory=4', 'boot vm'])
   assert.deepEqual([fake.state.vmCpus, fake.state.vmMemoryGib], [4, 4])
-  assert.match(fake.output.join(''), /Resizing VM bench-agent-test from 2 CPUs and 2 GiB to 4 CPUs/)
+  assert.match(
+    fake.output.join(''),
+    /Resizing VM bench-agent-test from 2 CPUs, 2 GiB memory and a 20 GiB disk to 4 CPUs/,
+  )
   // Rerun: nothing more to change.
   fake.actions.length = 0
   await fake.setup()
   assert.ok(!fake.actions.some((action) => action.startsWith('edit')), fake.actions.join())
+})
+
+test("a stopped VM's disk is grown to the template's, and a larger disk is kept", async (t) => {
+  const fake = await world(t)
+  await fake.setup()
+  fake.state.vmDiskGib = 12
+  fake.actions.length = 0
+  await fake.setup()
+  assert.deepEqual(fake.actions.slice(0, 2), ['edit vm --tty=false --disk=20', 'boot vm'])
+  assert.equal(fake.state.vmDiskGib, 20)
+
+  fake.state.vmDiskGib = 40
+  fake.actions.length = 0
+  await fake.setup()
+  assert.ok(!fake.actions.some((action) => action.startsWith('edit')), fake.actions.join())
+  assert.equal(fake.state.vmDiskGib, 40)
 })
 
 test('a running VM smaller than the template is left running, with how to resize it', async (t) => {
@@ -762,8 +874,208 @@ test('a stale guest image is rebuilt, loaded and its services restarted, and say
     'load runner',
     'personal-claude.sh',
     'personal-codex.sh',
+    // The image the services ran before is no longer used.
+    'prune 1 runner images',
   ])
+  assert.deepEqual([...fake.state.guestImages], [fake.state.guestImageId])
   assert.match(fake.output.join(''), /Refreshing the runner image/)
+  assert.match(fake.output.join(''), /Removed superseded runner images from VM bench-agent-test/)
+})
+
+/** A guest holding two older runner images, one of them only by two stopped turn containers. */
+function leftoverTurns(fake) {
+  const current = fake.state.guestImageId
+  fake.state.guestImages.add('sha256:older')
+  fake.state.guestImages.add('sha256:oldest')
+  fake.state.turns = {
+    [`bench-tool-${RUN}`]: { image: 'sha256:older', running: false },
+    [`bench-tool-${RUN}-egress`]: { image: 'sha256:older', running: false },
+    [`bench-tool-${OTHER_RUN}`]: { image: current, running: true },
+    // A container someone else named like a turn's is not one.
+    'bench-tool-debug': { image: current, running: false },
+    // A relay that outlived the VM started this turn after the boot.
+    [`bench-tool-${LATE_RUN}`]: { image: current, running: false, created: AFTER_BOOT },
+  }
+  return current
+}
+
+test('after its own boot, a refresh first removes turns a stopped VM left, and images only they held', async (t) => {
+  const fake = await prepared(t)
+  const current = leftoverTurns(fake)
+  assert.equal(await fake.refresh({ freshBoot: true }), false)
+  assert.deepEqual(fake.actions, [
+    `remove turns bench-tool-${RUN} bench-tool-${RUN}-egress`,
+    'prune 2 runner images',
+  ])
+  assert.deepEqual(Object.keys(fake.state.turns), [
+    `bench-tool-${OTHER_RUN}`,
+    'bench-tool-debug',
+    `bench-tool-${LATE_RUN}`,
+  ])
+  assert.deepEqual([...fake.state.guestImages], [current])
+})
+
+test('a start cancelled while listing leftover turns removes nothing and is not a reclaim failure', async (t) => {
+  const fake = await prepared(t)
+  leftoverTurns(fake)
+  const cancel = new AbortController()
+  const exec = fake.exec
+  const execAndCancel = async (command, args, options) => {
+    const output = await exec(command, args, options)
+    if (args.includes('ps')) {
+      cancel.abort(new Error('cancelled'))
+    }
+    return output
+  }
+  await assert.rejects(
+    refreshRunner({
+      plan: fake.plan,
+      guestDir: GUEST_DIR,
+      repository: REPOSITORY,
+      origin: ORIGIN,
+      keyFile: fake.keyFile,
+      exec: execAndCancel,
+      write: { out: () => {}, err: () => {} },
+      settleMs: 0,
+      freshBoot: true,
+      signal: cancel.signal,
+    }),
+    { message: 'cancelled' },
+  )
+  assert.deepEqual(fake.actions, [])
+})
+
+test('on a VM that was already running, turn containers are left, which another relay may own', async (t) => {
+  const fake = await prepared(t)
+  leftoverTurns(fake)
+  await fake.refresh()
+  assert.deepEqual(fake.actions, ['prune 1 runner images'])
+  assert.deepEqual(Object.keys(fake.state.turns).length, 5)
+  assert.ok(fake.state.guestImages.has('sha256:older'))
+})
+
+test('a refresh cancelled while it installs the browser policy changes no service', async (t) => {
+  const fake = await prepared(t)
+  fake.state.policyHash = null
+  fake.state.containers['bench-codex-management'].image = 'sha256:old'
+  const cancel = new AbortController()
+  const exec = fake.exec
+  const execAndCancel = async (command, args, options) => {
+    const output = await exec(command, args, options)
+    if (command === 'bash' && args[0].endsWith('browser-policy.sh')) {
+      cancel.abort(new Error('cancelled'))
+    }
+    return output
+  }
+  await assert.rejects(
+    refreshRunner({
+      plan: fake.plan,
+      guestDir: GUEST_DIR,
+      repository: REPOSITORY,
+      origin: ORIGIN,
+      keyFile: fake.keyFile,
+      exec: execAndCancel,
+      write: { out: () => {}, err: () => {} },
+      settleMs: 0,
+      signal: cancel.signal,
+    }),
+    { message: 'cancelled' },
+  )
+  assert.deepEqual(fake.actions, ['browser-policy.sh'])
+})
+
+test('a refresh cancelled during its build loads and reprovisions nothing', async (t) => {
+  const fake = await prepared(t)
+  fake.state.guestLabel = 'old'
+  fake.state.localLabel = 'old'
+  const cancel = new AbortController()
+  const exec = fake.exec
+  const execAndCancel = async (command, args, options) => {
+    if (command === 'docker' && args.includes('personal')) {
+      assert.equal(options.signal, cancel.signal, 'the build gets the startup signal')
+      cancel.abort(new Error('cancelled'))
+    }
+    return exec(command, args, options)
+  }
+  await assert.rejects(
+    refreshRunner({
+      plan: fake.plan,
+      guestDir: GUEST_DIR,
+      repository: REPOSITORY,
+      origin: ORIGIN,
+      keyFile: fake.keyFile,
+      exec: execAndCancel,
+      write: { out: () => {}, err: () => {} },
+      settleMs: 0,
+      signal: cancel.signal,
+    }),
+    { message: 'cancelled' },
+  )
+  assert.ok(!fake.actions.includes('load runner'))
+  assert.ok(!fake.actions.some((action) => action.startsWith('personal-')))
+})
+
+test('a guest that runs out of disk during a load fails as vm_disk_full, saying what to do', async (t) => {
+  for (const run of ['refresh', 'setup']) {
+    await t.test(run, async (t) => {
+      const fake = await prepared(t)
+      fake.state.guestLabel = 'old'
+      fake.state.fail.add('guest disk full')
+      await assert.rejects(fake[run](), (error) => {
+        assert.equal(error.code, 'vm_disk_full')
+        assert.equal(
+          failureLine(error),
+          'vm_disk_full: VM bench-agent-test ran out of disk space loading bench-intake-runner:personal-test; free space in it, or stop pnpm dev, then run limactl stop bench-agent-test and limactl edit --disk=<GiB> bench-agent-test',
+        )
+        return true
+      })
+      assert.ok(!fake.actions.some((action) => action.startsWith('personal-')))
+    })
+  }
+})
+
+test('a host that runs out of space exporting the image is not taken for a full guest', async (t) => {
+  const fake = await prepared(t)
+  fake.state.guestLabel = 'old'
+  fake.state.fail.add('host disk full')
+  await assert.rejects(fake.refresh(), { code: 'vm_runner_image_refresh_failed' })
+})
+
+test('a failed image reclaim is reported and the refresh goes on', async (t) => {
+  const fake = await prepared(t)
+  fake.state.guestLabel = 'old'
+  fake.state.fail.add('prune')
+  const errors = []
+  assert.equal(
+    await refreshRunner({
+      plan: fake.plan,
+      guestDir: GUEST_DIR,
+      repository: REPOSITORY,
+      origin: ORIGIN,
+      keyFile: fake.keyFile,
+      exec: fake.exec,
+      write: { out: () => {}, err: (text) => errors.push(text) },
+      settleMs: 0,
+    }),
+    true,
+  )
+  assert.ok(fake.actions.includes('load runner'))
+  assert.match(errors.join(''), /Could not remove superseded runner images/)
+})
+
+test('setup removes replaced runner images but leaves turn containers to pnpm dev', async (t) => {
+  const fake = await world(t)
+  await fake.setup({ plan: { keepRunning: true } })
+  const first = fake.state.guestImageId
+  fake.state.turns = { [`bench-tool-${RUN}`]: { image: first, running: false } }
+  fake.state.guestLabel = 'old'
+  fake.actions.length = 0
+  await fake.setup({ plan: { keepRunning: true } })
+  assert.ok(fake.actions.includes('load runner'))
+  assert.ok(!fake.actions.some((action) => action.startsWith('remove turns')))
+  // The turn container still holds the first image, so it stays.
+  assert.ok(fake.state.guestImages.has(first))
+  assert.deepEqual(Object.keys(fake.state.turns), [`bench-tool-${RUN}`])
 })
 
 test('a current local image is loaded without a build', async (t) => {
@@ -775,9 +1087,12 @@ test('a current local image is loaded without a build', async (t) => {
 
 test('services left on an old image by an earlier failed refresh are reprovisioned without a build', async (t) => {
   const fake = await prepared(t)
+  fake.state.guestImages.add('sha256:old')
   fake.state.containers['bench-codex-management'].image = 'sha256:old'
   assert.equal(await fake.refresh(), true)
-  assert.deepEqual(fake.actions, ['personal-codex.sh'])
+  // The earlier run's load is current; the image the services left is removed now.
+  assert.deepEqual(fake.actions, ['personal-codex.sh', 'prune 1 runner images'])
+  assert.ok(!fake.state.guestImages.has('sha256:old'))
 })
 
 test('a failed rebuild or load is vm_runner_image_refresh_failed, with no service provisioned', async (t) => {
@@ -871,10 +1186,17 @@ test('an unmanaged VM with a stale local image gets a warning naming pnpm vm:set
   assert.deepEqual(fake.actions, [])
 })
 
+const LAUNCH_PLAN = { name: 'bench-agent-test', image: 'bench-intake-runner:personal-test' }
+
 /** The launcher's VM side with recorded steps; `refresh` decides what the refresh does. */
-function launcherSteps(refresh) {
+function launcherSteps(refresh, { build = async () => ({}) } = {}) {
   const order = []
   const steps = {
+    startBuild: () => {
+      order.push('build started')
+      const result = build().finally(() => order.push('build settled'))
+      return { result, cancel: () => order.push('build cancelled') }
+    },
     ensureRunning: async (_plan, { onBoot }) => {
       onBoot()
       order.push('boot')
@@ -899,22 +1221,96 @@ function launcherSteps(refresh) {
   return { order, steps }
 }
 
+test('a reserved runner tag is refused before any build or boot', async () => {
+  const { order, steps } = launcherSteps(async () => true)
+  for (const image of ['bench-intake-app:dev', 'docker.io/library/bench-intake-app:dev']) {
+    await assert.rejects(startManagedVm({ ...LAUNCH_PLAN, image }, { steps, onBoot: () => {} }), {
+      code: 'vm_runner_image_name_reserved',
+    })
+  }
+  assert.deepEqual(order, [])
+})
+
+test('the refresh is told whether this run booted the VM', async () => {
+  for (const booted of [true, false]) {
+    const seen = []
+    const { steps } = launcherSteps(async ({ freshBoot }) => seen.push(freshBoot))
+    if (!booted) {
+      steps.ensureRunning = async () => false
+    }
+    await (
+      await startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => {} })
+    ).confirmed
+    assert.deepEqual(seen, [booted])
+  }
+})
+
 test('pnpm dev refreshes the runner before starting any relay', async () => {
   const { order, steps } = launcherSteps(async () => true)
   let refreshed = false
-  const vm = await startManagedVm(
-    { name: 'bench-agent-test' },
-    { steps, onBoot: () => {}, onRefreshed: () => (refreshed = true), origin: ORIGIN },
-  )
+  const vm = await startManagedVm(LAUNCH_PLAN, {
+    steps,
+    onBoot: () => {},
+    onRefreshed: () => (refreshed = true),
+    origin: ORIGIN,
+  })
   await vm.confirmed
   assert.deepEqual(order, [
+    'build started',
     'boot',
+    'build settled',
     'guest directory',
     'refresh',
+    'build cancelled',
     `relays in ${GUEST_DIR}`,
     'confirm',
   ])
   assert.equal(refreshed, true)
+})
+
+test('the local build runs while the VM boots, and the refresh waits for it', async () => {
+  let finishBuild
+  const building = new Promise((resolve) => {
+    finishBuild = resolve
+  })
+  const { order, steps } = launcherSteps(
+    async ({ localBuild }) => {
+      order.push('refresh waits')
+      assert.deepEqual(await localBuild, { built: true })
+      return true
+    },
+    { build: () => building },
+  )
+  const started = startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => {} })
+  await new Promise((resolve) => setImmediate(resolve))
+  // The VM booted while the build is still going.
+  assert.deepEqual(order.slice(0, 2), ['build started', 'boot'])
+  assert.ok(!order.includes('build settled'))
+  finishBuild({ built: true })
+  await (
+    await started
+  ).confirmed
+  assert.ok(order.indexOf('build settled') > order.indexOf('refresh waits'))
+})
+
+test('a failed boot stops the local build and waits for it before failing', async () => {
+  let finishBuild
+  const { order, steps } = launcherSteps(async () => true, {
+    build: () =>
+      new Promise((resolve) => {
+        finishBuild = resolve
+      }),
+  })
+  steps.ensureRunning = async () => {
+    order.push('boot failed')
+    throw new Error('boot_failed')
+  }
+  const started = startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => {} })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(order, ['build started', 'boot failed', 'build cancelled'])
+  finishBuild({})
+  await assert.rejects(started, { message: 'boot_failed' })
+  assert.equal(order.at(-1), 'build settled')
 })
 
 test('a failed refresh starts no relay, and the boot is already recorded for shutdown', async () => {
@@ -923,11 +1319,17 @@ test('a failed refresh starts no relay, and the boot is already recorded for shu
     throw new VmSetupError('vm_runner_image_refresh_failed', 'bench-intake-runner:personal')
   })
   let booted = false
-  await assert.rejects(
-    startManagedVm({ name: 'bench-agent-test' }, { steps, onBoot: () => (booted = true) }),
-    { code: 'vm_runner_image_refresh_failed' },
-  )
-  assert.deepEqual(order, ['boot', 'guest directory', 'refresh'])
+  await assert.rejects(startManagedVm(LAUNCH_PLAN, { steps, onBoot: () => (booted = true) }), {
+    code: 'vm_runner_image_refresh_failed',
+  })
+  assert.deepEqual(order, [
+    'build started',
+    'boot',
+    'build settled',
+    'guest directory',
+    'refresh',
+    'build cancelled',
+  ])
   assert.equal(booted, true)
 })
 
