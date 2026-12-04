@@ -217,6 +217,21 @@ test('ignore patterns follow Docker: root-anchored names, ** across directories,
   })
 })
 
+test('a continued line follows on directly, without a space between', () => {
+  assert.deepEqual(copySources('FROM node\nCOPY backend/s\\\nrc /app/\n'), ['backend/src'])
+  assert.deepEqual(copySources('FROM node\nCOPY a \\\n  b /opt\n'), ['a', 'b'])
+  assert.deepEqual(copySources('# escape=\\\nFROM node\nCOPY a /opt\n'), ['a'])
+})
+
+test('a re-inclusion with an anchor still lets the walk into its directory', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'runner-anchor-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await mkdir(join(root, 'keep'))
+  await writeFile(join(root, 'keep/file.txt'), 'x\n')
+  const ignore = ignoreMatcher('**\n!^keep/*.txt\n')
+  assert.deepEqual(await contextFiles(root, '', ['.'], ignore), ['keep', 'keep/file.txt'])
+})
+
 test('a comment inside a continued COPY is skipped, as BuildKit skips it', () => {
   assert.deepEqual(copySources('FROM node\nCOPY \\\n# dependency manifest\n\npackage.json ./\n'), [
     'package.json',
@@ -289,6 +304,9 @@ test('a COPY form the parser cannot read is refused rather than skipped', () => 
     'COPY backend/config/*.yaml /opt',
     'COPY src/file?.ts /opt',
     'COPY onlyone',
+    'FROM node AS base\nONBUILD COPY extras/ /extras/',
+    'FROM node\nRUN cat 3<<EOF\nCOPY notes.txt /notes.txt\nEOF',
+    '# escape=`\nFROM node\nCOPY a `\n  /opt',
     'COPY CODEX-LICENSE "CODEX-NOTICE" /usr/share/doc/codex/',
     "COPY 'a b' /opt",
     'COPY a\\ b /opt',

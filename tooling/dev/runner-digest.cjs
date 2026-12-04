@@ -23,6 +23,16 @@ const RUNNER_DOCKERFILES = [
 const GUEST_CONTEXT = 'tooling/deployment/guest'
 
 function instructionLines(dockerfile) {
+  // Parser directives lead the file; another escape character changes how lines continue.
+  for (const line of dockerfile.split('\n')) {
+    const directive = /^#\s*([a-z]+)\s*=\s*(.*?)\s*$/i.exec(line)
+    if (!directive) {
+      break
+    }
+    if (directive[1].toLowerCase() === 'escape' && directive[2] !== '\\') {
+      throw new Error('runner_digest_unsupported_escape')
+    }
+  }
   const lines = []
   let pending = null
   for (const line of dockerfile.split('\n')) {
@@ -31,7 +41,8 @@ function instructionLines(dockerfile) {
       continue
     }
     const continued = /\\\s*$/.test(line)
-    pending = (pending ?? '') + (continued ? line.replace(/\\\s*$/, ' ') : line)
+    // The next line follows on directly, as BuildKit joins them: no space is added.
+    pending = (pending ?? '') + (continued ? line.replace(/\\\s*$/, '') : line)
     if (!continued) {
       lines.push(pending)
       pending = null
@@ -65,7 +76,12 @@ function checkSupported(instruction, rest) {
   if (instruction === 'RUN' && rest.some((word) => word.startsWith('--mount'))) {
     throw new Error('runner_digest_unsupported_mount')
   }
-  if (rest.some((word) => word.startsWith('<<'))) {
+  // A trigger runs in whichever stage builds on this one, copying what the parser can't see.
+  if (instruction === 'ONBUILD') {
+    throw new Error('runner_digest_unsupported_onbuild')
+  }
+  // A heredoc may name a file descriptor first, as in `3<<EOF`.
+  if (rest.some((word) => /^\d*<</.test(word))) {
     throw new Error('runner_digest_unsupported_heredoc')
   }
 }
@@ -346,7 +362,8 @@ function escapeRegex(char) {
 
 /** The part of a pattern before its first wildcard. */
 function literalPrefix(pattern) {
-  const wildcard = pattern.search(/[*?[\\]/)
+  // `^` is a regex anchor to Moby's compiler, so a prefix ends there too.
+  const wildcard = pattern.search(/[*?[\\^]/)
   return wildcard === -1 ? pattern : pattern.slice(0, wildcard)
 }
 
