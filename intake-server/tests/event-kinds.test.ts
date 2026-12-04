@@ -88,7 +88,11 @@ const SESSIONS_WRITER_SYMBOLS = [
   'agentSlots',
 ]
 
-/** Reads of families a `sessions` hint does not refetch. */
+/**
+ * Reads of families a `sessions` hint does not refetch. This scans each family's own files; a read
+ * reached through another family is checked at runtime instead (Records' Processing read, in
+ * `tests/pg/agent-hints.test.ts`, which holds the session tables locked).
+ */
 const SKIPPED_FAMILIES = ['capture', 'media', 'records', 'review', 'operator-review']
 
 /**

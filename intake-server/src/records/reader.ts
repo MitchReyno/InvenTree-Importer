@@ -42,7 +42,9 @@ export function recordsReader(
 
   return async (batchId: string, options?: RecordsReadOptions): Promise<BatchRecordsDto> => {
     const snapshot = await capture.read(batchId)
-    const processingPromise = options?.processingSnapshot ?? processing?.read(batchId)
+    // Records needs proposals, never session rows, so a `sessions` hint needn't refresh it.
+    const processingPromise =
+      options?.processingSnapshot ?? processing?.read(batchId, { sessions: false })
     const [processingSnapshot, media] = await Promise.all([
       processingPromise?.catch((error: unknown) => {
         if (error instanceof ProcessingError) {

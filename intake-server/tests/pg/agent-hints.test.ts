@@ -6,6 +6,8 @@ import type { PoolClient } from 'pg'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
+import { manualFixture } from '../support/manual.ts'
+import { captureInTransaction } from '#/capture/repository.ts'
 import { transaction } from '#/db/database.ts'
 import { recoverHeldCapacity, type HeldCapacityChecks } from '#/agents/held-capacity.ts'
 import {
@@ -220,6 +222,60 @@ test('recording the effort a turn sent publishes a session hint', async (t) => {
     recordSentEffort(fixture.runner.pool, fixture.config, session.attempt, 'high'),
   )
   assert.deepEqual(kinds, ['session_changed'])
+})
+
+test('recording sent effort never depends on the Capture snapshot building', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  // More than a snapshot's bytes may hold, so Capture can't be built at all.
+  await fixture.db.pool.query(
+    `WITH ids AS (SELECT gen_random_uuid() AS id FROM generate_series(1,1500)),
+       s AS (INSERT INTO capture_subject(batch_id,id,kind,label) SELECT $1,id,'part',repeat('x',250) FROM ids RETURNING id)
+     INSERT INTO capture_part(batch_id,id) SELECT $1,id FROM s`,
+    [capture.batch.id],
+  )
+  await assert.rejects(
+    transaction(fixture.runner.pool, (client) =>
+      captureInTransaction(client, fixture.config, capture.batch.id),
+    ),
+    /capture_capacity/,
+  )
+  const kinds = await eventsDuring(fixture, capture.batch.id, () =>
+    recordSentEffort(fixture.runner.pool, fixture.config, session.attempt, 'high'),
+  )
+  assert.deepEqual(kinds, ['session_changed'])
+  const sent = await fixture.db.pool.query<{ sent_effort: string }>(
+    'SELECT sent_effort FROM agent_session WHERE attempt_id=$1',
+    [session.attempt],
+  )
+  assert.equal(sent.rows[0].sent_effort, 'high')
+})
+
+test('the Records read, which a sessions hint leaves alone, reads no session table', async () => {
+  const fixture = await manualFixture({ processing: true })
+  const holder = await fixture.db.pool.connect()
+  try {
+    const seeded = await fixture.seedCapture()
+    // A job with a session, so a Processing read would reach the session tables.
+    await lotSession(fixture, { batch: seeded.batch, packetA: seeded.a }, seeded.a)
+    const path = `/batches/${seeded.batch.id}/records`
+    assert.equal((await fixture.http(path)).status, 200)
+    await holder.query('BEGIN')
+    await holder.query('LOCK TABLE agent_session, agent_session_outbox IN ACCESS EXCLUSIVE MODE')
+    // Any read of those tables would wait for the lock and miss this limit.
+    const read = fixture.http(path)
+    const limit = new Promise<'blocked'>((resolve) => setTimeout(() => resolve('blocked'), 3000))
+    const outcome = await Promise.race([read, limit])
+    await holder.query('ROLLBACK')
+    await read
+    assert.notEqual(outcome, 'blocked')
+    assert.equal((outcome as { status: number }).status, 200)
+  } finally {
+    holder.release()
+    await fixture.dispose()
+  }
 })
 
 test('pause and resume publish one Processing hint per batch', async (t) => {

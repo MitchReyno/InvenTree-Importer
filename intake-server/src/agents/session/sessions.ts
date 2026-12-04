@@ -18,6 +18,7 @@ import { commands } from '#/db/schema.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { processingAttempts } from '#/processing/schema.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
+import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail, mediaProfileId } from '#/processing/model.ts'
 import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
@@ -599,11 +600,14 @@ export async function recordSentEffort(
 ) {
   validate('AgentEffort', effort)
   await transaction(pool, async (client) => {
+    // The stream comes from the batch row, never a rebuilt snapshot: an effort write mustn't
+    // depend on Capture's size limits.
     const attempts = await executeDatabaseQuery(
       queryDatabase(client)
-        .select({ batchId: processingAttempts.batchId })
+        .select({ batchId: processingAttempts.batchId, streamId: captureBatches.streamId })
         .from(processingAttempts)
         .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
+        .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
         .where(
           and(
             eq(processingAttempts.id, attemptId),
@@ -614,7 +618,6 @@ export async function recordSentEffort(
         ),
     )
     const attempt = attempts[0] ?? fail('attempt_not_found', 404)
-    const capture = await captureInTransaction(client, binding, attempt.batchId)
     const updated = await executeDatabaseQuery(
       queryDatabase(client)
         .update(agentSessions)
@@ -626,7 +629,7 @@ export async function recordSentEffort(
       fail('attempt_not_found', 404)
     }
     // Only the session row changed; the session history shows it.
-    await appendEvent(client, capture.streamId, 'session_changed', { batch_id: attempt.batchId })
+    await appendEvent(client, attempt.streamId, 'session_changed', { batch_id: attempt.batchId })
   })
 }
 
