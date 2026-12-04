@@ -302,6 +302,11 @@ export async function runClaudeSession(
       throw new NativeSessionError('agent_result_missing')
     }
   } catch (error) {
+    // A delivery or read that failed because the kernel killed the CLI for memory reports that.
+    await child.close()
+    if (child.killedForMemory) {
+      throw new NativeSessionError('agent_memory_exhausted')
+    }
     if (deliveryFailure) {
       throw new NativeSessionError('agent_delivery_failed')
     }

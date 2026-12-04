@@ -80,13 +80,13 @@ test('a reader that falls behind fails the turn before the queue outgrows its li
 })
 
 /** A child that ends as `script` says, with an out-of-memory kill count that reads `counts` in turn. */
-function ending(script: string, counts?: (number | undefined)[]) {
+function ending(script: string, counts?: (number | undefined)[], signal?: AbortSignal) {
   return new AgentChild(
     process.execPath,
     ['-e', script],
     tmpdir(),
     { PATH: process.env.PATH },
-    new AbortController().signal,
+    signal ?? new AbortController().signal,
     'lines',
     TOOL_SESSION_LIMITS,
     counts && (() => counts.shift()),
@@ -94,6 +94,9 @@ function ending(script: string, counts?: (number | undefined)[]) {
 }
 
 const KILLED = "process.kill(process.pid, 'SIGKILL')"
+// Ignores SIGTERM, then says it is ready, so only a SIGKILL ends it.
+const STUBBORN =
+  "process.on('SIGTERM', () => {}); console.log('{\"ready\":true}'); setInterval(() => {}, 1000)"
 
 async function exitCode(child: AgentChild) {
   try {
@@ -109,7 +112,9 @@ async function exitCode(child: AgentChild) {
 }
 
 test('a CLI killed while its container counts a new out-of-memory kill ran out of memory', async () => {
-  assert.equal(await exitCode(ending(KILLED, [2, 3])), 'agent_memory_exhausted')
+  const child = ending(KILLED, [2, 3])
+  assert.equal(await exitCode(child), 'agent_memory_exhausted')
+  assert.equal(child.killedForMemory, true)
 })
 
 test('a kill or exit the container does not count as out of memory keeps its process failure', async () => {
@@ -120,10 +125,40 @@ test('a kill or exit the container does not count as out of memory keeps its pro
   assert.equal(await exitCode(ending('process.exit(1)', [0, 1])), 'agent_process_failed')
 })
 
-test('a CLI the app kills while stopping it is never reported as out of memory', async () => {
-  // It ignores SIGTERM, so close() escalates to SIGKILL.
-  const child = ending("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)", [0, 1])
-  await new Promise((resolve) => setTimeout(resolve, 300))
+test('a SIGKILL the app sends while stopping the CLI is never read as out of memory', async () => {
+  const child = ending(STUBBORN, [0, 1])
+  assert.deepEqual(await child.next(), { ready: true })
   await child.close()
-  await assert.rejects(child.next(), (error: Error) => error.message !== 'agent_memory_exhausted')
+  await assert.rejects(child.next(), /agent_process_failed/)
+  assert.equal(child.killedForMemory, false)
+})
+
+test('a cancelled turn stays cancelled', async () => {
+  const controller = new AbortController()
+  const child = ending(STUBBORN, [0, 1], controller.signal)
+  assert.deepEqual(await child.next(), { ready: true })
+  controller.abort()
+  assert.equal(await exitCode(child), 'agent_cancelled')
+  assert.equal(child.killedForMemory, false)
+})
+
+test('a write that fails because the kernel killed the CLI reports the memory kill', async () => {
+  // The CLI stops reading its input, then the kernel kills it before the app's own escalation.
+  const child = ending(
+    "process.on('SIGTERM', () => {}); process.stdin.destroy(); console.log('{\"ready\":true}'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 100)",
+    [0, 1],
+  )
+  assert.deepEqual(await child.next(), { ready: true })
+  await assert.rejects(
+    (async () => {
+      for (;;) {
+        await child.send({ type: 'user', text: 'x'.repeat(64 * 1024) })
+      }
+    })(),
+    /agent_input_closed/,
+  )
+  // As the session adapter does, wait for the exit before deciding why the turn failed.
+  await child.close()
+  assert.equal(child.killedForMemory, true)
+  await assert.rejects(child.next(), /agent_memory_exhausted/)
 })

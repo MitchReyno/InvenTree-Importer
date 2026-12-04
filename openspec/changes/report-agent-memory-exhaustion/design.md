@@ -2,7 +2,7 @@
 
 ## Context and grounding
 
-A VM tool turn runs the provider CLI inside a worker container with a 640 MiB memory ceiling (`tooling/deployment/bridge/tool-turn.sh`). The tool worker starts the CLI through `AgentChild`, which maps a non-zero exit to `agent_process_failed`. The worker reports the turn's outcome to the coordinator: `agent_turn_failed` with that code as its `cause`, except for the tool-policy refusals in `REFUSAL_OUTCOMES`, which travel as themselves. The coordinator's `sessionFailure` takes the category from the outer code, so every such exit is `provider_network`.
+A VM tool turn runs the provider CLI inside a worker container with a 640 MiB memory ceiling (`tooling/deployment/bridge/tool-turn.sh`). The tool worker starts the CLI through `AgentChild`, which maps a non-zero exit to `agent_process_failed`. The worker reports the turn's outcome to the coordinator: `agent_turn_failed` with that code as its `cause`, except for the tool-policy refusals in `REFUSAL_OUTCOMES`, which travel as themselves. The coordinator keeps a cause only when it is a registered code. The coordinator's `sessionFailure` takes the category from the outer code, so every such exit is `provider_network`.
 
 When the container's memory cgroup reaches its limit, the kernel kills the process with the highest score, normally the CLI. The CLI then ends with `SIGKILL` and no exit code, and the cgroup's `memory.events` `oom_kill` counter goes up by one.
 
@@ -18,19 +18,27 @@ The guidance must work for every stage. Examine and Images have `inspect_region`
 
 ### Compare the cgroup OOM counter at spawn and exit
 
-`AgentChild` takes an optional `oomKills` reader. It reads the counter when it spawns the CLI. When the CLI closes by `SIGKILL`, with no failure already recorded and no stop requested by the app, it reads the counter again. A higher count is `agent_memory_exhausted`; anything else keeps `agent_process_failed`. A reader that cannot read or parse the file returns `undefined`, and an `undefined` at either end keeps the old code.
+`AgentChild` takes an optional `oomKills` reader. It reads the counter when it spawns the CLI. When the CLI closes by a `SIGKILL` the app did not send (the app marks its own escalation before sending it), it reads the counter again, and a higher count marks the exit as killed for memory. A reader that cannot read or parse the file returns `undefined`, and an `undefined` at either end means not killed for memory.
 
-The Claude session adapter passes the reader only for guest tool sessions (`host.guestTools`). The Codex guest runs its CLI behind `flock`, so a kill of Codex reaches `AgentChild` as `flock`'s exit code, not as `SIGKILL`; Codex keeps `agent_process_failed`. The reader lives in its own module with the cgroup path as a parameter, so tests point it at a fixture file.
+That mark is kept apart from the failure already recorded. Every earlier failure keeps its code, except `agent_input_closed`: a write fails with a broken pipe when the CLI has just died, so a memory exit replaces it. The Claude adapter, on any failure, closes the child before deciding the turn's error, and reports `agent_memory_exhausted` when the exit was marked. A delivery failure or a read that saw the broken pipe first therefore still reports the memory kill. Cancellation stops the CLI with `SIGTERM` and, if needed, the app's own `SIGKILL`, so it is never marked.
+
+The count belongs to the container, not to the CLI, so the mark is strong evidence, not proof, that the kernel chose the CLI. The text the operator sees says the container ran out of memory.
+
+Only the Claude session adapter passes the reader, for guest tool sessions (`host.guestTools`). This is a scope decision: the incident was Claude, and the Codex adapter's failure handling is separate and untested for this. The reader lives in its own module with the cgroup path as a parameter, so tests point it at a fixture file.
 
 Rejected: treating every `SIGKILL` as memory exhaustion, because the app's own escalation uses it. Rejected: Docker's `OOMKilled`, which reports only the container's main process.
 
-### Carry the code as its own outcome
+### Carry the code as the failed turn's cause
 
-`agent_memory_exhausted` joins the outcomes the bridge keeps as themselves. The worker frame, the turn journal and the coordinator's outcome parser already accept that list, so the coordinator builds a `NativeSessionError('agent_memory_exhausted')` and the stored category is `resources`. A coordinator from before this change would not know the outcome; both sides ship in one build.
+The guest reports the turn as it reports any other failure: outcome `agent_turn_failed`, with `agent_memory_exhausted` as its `cause`. The coordinator keeps a cause only when it is a registered code (`retainedCause`). The failure model then lets this cause describe the failed turn: the stored code stays `agent_turn_failed`, and the category, summary and recovery come from the cause.
+
+This keeps mixed versions safe. A coordinator from before this change drops the unknown cause and stores a generic failed turn, so its turn still settles and frees its slot. Rejected: a new bridge outcome alongside the tool-policy refusals, which an older coordinator does not recognize as settled and can treat as an unconfirmed reap that keeps the slot.
+
+A turn whose outcome is recovered later by the journal probe, after a lost connection, carries no cause, so it is stored as a generic failed turn.
 
 ### A `resources` category
 
-The category's summary says the session ran out of a resource it needs and was stopped. The code's own description is more specific: the agent ran out of memory in its session container, and the recovery says what to look for in the history (scripts that load full-size photos) before running the step again. The contracts' `failureCauseText` gets a sentence for the code.
+The category's summary says the session ran out of a resource it needs and was stopped. The code's own description is more specific: the session's container ran out of memory and the agent was stopped. The recovery says that loading full-size photos into scripts can exceed the limit, and suggests a step instruction asking the agent to use the app's image tools if it happens again. The contracts' `failureCauseText` gets a sentence for the code.
 
 ### Steer in the file-delivery text
 
@@ -44,8 +52,8 @@ No new authority or state. The counter read is a local file read in the worker c
 
 ## Verification strategy
 
-- `AgentChild` unit tests: a child that kills itself with `SIGKILL` while the reader's count rises fails with `agent_memory_exhausted`; the same exit with an unchanged count, or with no reader, fails with `agent_process_failed`; a plain non-zero exit with a rising count stays `agent_process_failed`.
-- Failure model and worker-outcome tests: the code maps to `resources`, the worker frame carries it as the outcome and the coordinator rebuilds it.
+- `AgentChild` unit tests: a child that kills itself with `SIGKILL` while the reader's count rises fails with `agent_memory_exhausted`; the same exit with an unchanged count, or with no reader, fails with `agent_process_failed`; a plain non-zero exit with a rising count stays `agent_process_failed`. A child the app stops with its own `SIGKILL` stays `agent_process_failed`, a cancelled child stays `agent_cancelled`, and a write that fails because the CLI was killed for memory reports the memory kill once the child has exited.
+- Failure model and worker-outcome tests: a failed turn caused by memory exhaustion is `resources` with memory guidance and keeps its code; the worker frame carries the cause, and the coordinator rebuilds it.
 - Staged-evidence test: the file-delivery text names the image tools and warns against scripts.
 - Contracts: the failure-text table covers the new code (it is a typed `Record`).
 
@@ -53,8 +61,10 @@ These tests do not start the VM or a provider. A live check on the VM is recorde
 
 ## Migration, rollout and recovery
 
-No migration. Rebuild the runner image (`pnpm dev` does this when its stages change) and restart the coordinator. Rollback is the previous build; failures already stored with the new code keep it, and an older reader without the code shows it as an unknown code.
+No migration. Rebuild the runner image (`pnpm dev` does this when its stages change) and restart the coordinator. The coordinator and the guest may be upgraded in either order.
+
+Rolling back is not clean. A build from before this change does not list the `resources` category or the new cause code, so its contract validation refuses a stored failure that has them. That breaks its session list, history and details reads for any session holding such a failure. Before rolling back, stay on this build, or remove or rewrite those failure rows.
 
 ## Risks and open decisions
 
-An unrelated process OOM-killed during the turn, followed by the CLI being killed by `SIGKILL` for another reason, would be reported as memory exhaustion. Both point at memory pressure in the same container, so the label is still useful.
+An unrelated process OOM-killed during the turn, followed by the CLI being killed by a `SIGKILL` the app did not send, would be reported as memory exhaustion. Both point at memory pressure in the same container, and the operator text names the container, not the CLI. Rolling back is limited; see above.

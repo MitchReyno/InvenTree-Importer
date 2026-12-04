@@ -15,7 +15,7 @@ import {
 } from '#/agents/session/session-adapters.ts'
 import { MAX_SESSION_SLOTS, type TurnChild } from '#/agents/session/slots.ts'
 import { NativeSessionError, retainedCause, retainedProviderError } from '#/agents/failure-model.ts'
-import { keptFailureOutcome } from './journal.ts'
+import { refusalOutcome } from './journal.ts'
 import { LANE_START, LaneOffers, MAX_OFFER_BYTES, offerRoute, peerKey } from './lane-offers.ts'
 import { StartupGate } from './startup-gate.ts'
 import { reportedMemory, vmTurnCapacity } from './turn-capacity.ts'
@@ -167,7 +167,7 @@ function settledFailure(value: unknown) {
   if (value === 'agent_login_required' || value === 'agent_turn_failed') {
     return value
   }
-  return keptFailureOutcome(value)
+  return refusalOutcome(value)
 }
 
 /**

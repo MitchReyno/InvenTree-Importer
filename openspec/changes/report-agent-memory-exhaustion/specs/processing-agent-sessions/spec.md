@@ -2,13 +2,20 @@
 
 ### Requirement: Memory exhaustion is its own failure
 
-When the kernel kills a Claude VM tool worker's CLI because its container ran out of memory, the session failure SHALL be `agent_memory_exhausted` in the `resources` category, with guidance about memory rather than the provider's connection. The worker SHALL recognize it as a `SIGKILL` exit during which the container's cgroup out-of-memory kill count rose. Every other exit SHALL keep its existing code.
+When the kernel kills a Claude VM tool worker's CLI because its container ran out of memory, the failed turn SHALL be recorded with `agent_memory_exhausted` as its cause, in the `resources` category, with guidance about memory rather than the provider's connection. The worker SHALL recognize it as a `SIGKILL` the app did not send, during which the container's cgroup out-of-memory kill count rose. Every other exit SHALL keep its existing code.
 
 #### Scenario: The CLI is killed for memory
 
 - **GIVEN** a Claude VM tool session whose worker container reaches its memory limit, and the kernel kills the CLI
 - **WHEN** the turn's failure is retained
-- **THEN** it is stored as `agent_memory_exhausted` with category `resources`, and its summary and recovery speak of memory rather than provider availability.
+- **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, and its summary and recovery speak of memory rather than provider availability.
+- **AND** a coordinator from before this change stores it as a generic failed turn and still frees its slot.
+
+#### Scenario: A write to the dying CLI fails first
+
+- **GIVEN** the app is writing an operator message to the CLI's input when the kernel kills the CLI for memory
+- **WHEN** the write fails and the turn's failure is retained
+- **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, not as a delivery or input failure.
 
 #### Scenario: A kill that is not for memory
 

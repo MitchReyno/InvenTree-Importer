@@ -50,7 +50,9 @@ export class AgentChild {
   private buffer = Buffer.alloc(0)
   private outputBytes = 0
   private errorBytes = 0
-  private stopRequested = false
+  /** Set before the app itself kills the child, so that kill is never read as the kernel's. */
+  private killSent = false
+  private exitedForMemory = false
   private readonly oomKillsAtStart: number | undefined
   private readonly exit: Promise<void>
 
@@ -89,11 +91,8 @@ export class AgentChild {
           }
         }
         this.ended = true
-        if (code !== 0 && !this.failure) {
-          this.failure = new NativeSessionError(
-            this.killedForMemory(exitSignal) ? 'agent_memory_exhausted' : 'agent_process_failed',
-          )
-        }
+        this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
+        this.recordExitFailure(code)
         this.wake?.()
         resolve()
       })
@@ -110,15 +109,35 @@ export class AgentChild {
   }
 
   /**
-   * The kernel ends a process with SIGKILL when its container runs out of memory, and counts the
-   * kill in the container's memory cgroup. A SIGKILL the app sent while stopping the child is not.
+   * Whether the child ended by a SIGKILL the app didn't send while its container counted a new
+   * out-of-memory kill. The count is the container's, so this is strong evidence, not proof, that
+   * the kernel chose this process.
    */
-  private killedForMemory(exitSignal: NodeJS.Signals | null) {
-    if (exitSignal !== 'SIGKILL' || this.stopRequested || this.oomKillsAtStart === undefined) {
+  get killedForMemory() {
+    return this.exitedForMemory
+  }
+
+  private killedByKernelForMemory(exitSignal: NodeJS.Signals | null) {
+    const killedFromOutside = exitSignal === 'SIGKILL' && !this.killSent
+    if (!killedFromOutside || this.oomKillsAtStart === undefined) {
       return false
     }
     const oomKillsNow = this.oomKills?.()
     return oomKillsNow !== undefined && oomKillsNow > this.oomKillsAtStart
+  }
+
+  /** A write that failed because the CLI had died reports why it died. */
+  private recordExitFailure(code: number | null) {
+    if (code === 0) {
+      return
+    }
+    const inputClosedByExit =
+      this.failure instanceof NativeSessionError && this.failure.code === 'agent_input_closed'
+    if (this.exitedForMemory && (!this.failure || inputClosedByExit)) {
+      this.failure = new NativeSessionError('agent_memory_exhausted')
+      return
+    }
+    this.failure ??= new NativeSessionError('agent_process_failed')
   }
 
   private reject(code: string) {
@@ -133,6 +152,7 @@ export class AgentChild {
     this.escalation ??= setTimeout(() => {
       if (this.child.pid && this.groupAlive()) {
         try {
+          this.killSent = true
           process.kill(-this.child.pid, 'SIGKILL')
         } catch {
           /* Reap checks absence. */
@@ -240,7 +260,6 @@ export class AgentChild {
   }
 
   private stop() {
-    this.stopRequested = true
     if (this.child.pid) {
       try {
         process.kill(-this.child.pid, 'SIGTERM')
@@ -257,6 +276,7 @@ export class AgentChild {
     while (!this.ended || this.groupAlive()) {
       if (Date.now() >= forceAt && this.child.pid) {
         try {
+          this.killSent = true
           process.kill(-this.child.pid, 'SIGKILL')
         } catch {
           /* Absence is checked below. */

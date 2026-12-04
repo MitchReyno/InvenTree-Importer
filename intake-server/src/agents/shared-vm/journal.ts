@@ -2,31 +2,22 @@ import { createHash } from 'node:crypto'
 import { open, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
-/**
- * Failures that keep their own codes through the bridge, so the operator sees why the turn
- * stopped: tool-policy refusals and a provider CLI killed for running out of memory.
- */
-export const KEPT_FAILURE_OUTCOMES = [
-  'agent_tool_refused',
-  'agent_policy_refused',
-  'agent_memory_exhausted',
-] as const
+/** Tool-policy refusals keep their own codes through the bridge, so the operator sees why. */
+export const REFUSAL_OUTCOMES = ['agent_tool_refused', 'agent_policy_refused'] as const
 
 const TURN_OUTCOMES = [
   'done',
   'agent_login_required',
   'agent_turn_failed',
   'resume_unavailable',
-  ...KEPT_FAILURE_OUTCOMES,
+  ...REFUSAL_OUTCOMES,
 ] as const
 
 export type TurnOutcome = (typeof TURN_OUTCOMES)[number]
 
-/** A failure code the bridge carries as itself, or undefined for any other value. */
-export function keptFailureOutcome(
-  value: unknown,
-): (typeof KEPT_FAILURE_OUTCOMES)[number] | undefined {
-  return KEPT_FAILURE_OUTCOMES.find((outcome) => outcome === value)
+/** A refusal code the bridge carries as itself, or undefined for any other value. */
+export function refusalOutcome(value: unknown): (typeof REFUSAL_OUTCOMES)[number] | undefined {
+  return REFUSAL_OUTCOMES.find((outcome) => outcome === value)
 }
 
 // A probe may observe completed work but must never create a journal or run a turn.

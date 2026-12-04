@@ -27,8 +27,8 @@ Claude had written `thumb.py` and `crop.py` in the session folder and was croppi
 Included:
 
 - A new failure code `agent_memory_exhausted` with a new category `resources`, whose summary and recovery describe a session that ran out of memory.
-- `AgentChild` reports that code when the CLI is killed by `SIGKILL` and the container's cgroup `oom_kill` counter rose during the turn. Only Claude guest tool sessions read the counter; a Codex guest runs behind `flock`, which reports its own exit code rather than the kill.
-- The guest carries the code to the coordinator as its own outcome, as it does for tool-policy refusals, so the stored failure has the new category.
+- `AgentChild` reports that code when the CLI is killed by a `SIGKILL` the app did not send and the container's cgroup `oom_kill` counter rose during the turn. Only Claude guest tool sessions read the counter.
+- The guest reports the turn as failed with that code as its cause. The coordinator takes the stored failure's category and guidance from that cause, and an older coordinator stores a generic failed turn.
 - The file-delivery guidance for `fetch_evidence`, image tools and ask previews says to look at the file, not to load it into scripts or image libraries, and to zoom or crop with the app's tools.
 
 Not included: Codex guest sessions, raising the worker's memory ceiling, removing Bash or other built-in tools from guest sessions, changing the sealed stage instruction packs (which needs a new profile), and reporting out-of-memory kills of other processes in the container that the CLI survives.
@@ -58,9 +58,9 @@ None.
 
 ## Impact and dependencies
 
-Contracts (failure code, category and sentence), the intake server's agent child, failure model, guest outcome and staged-evidence text, and the agent architecture document. No migration: failure codes and categories are stored in a JSON diagnostic without a database check.
+Contracts (failure code, category and sentence), the intake server's agent child, Claude session adapter, failure model and staged-evidence text, and the agent architecture document. No migration: failure codes and categories are stored in a JSON diagnostic without a database check.
 
-The coordinator and the guest come from the same build. The runner image must be rebuilt for the guest to send the new outcome; until then the coordinator keeps receiving `agent_turn_failed`.
+The runner image must be rebuilt for the guest to report the new cause. Either side may be upgraded first. A build from before this change refuses to read a stored failure with the new category or code, so rolling back needs those rows removed or rewritten.
 
 ## Open decisions and assumptions
 

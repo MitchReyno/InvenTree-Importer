@@ -177,7 +177,7 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery: stri
       'The agent VM may be short of memory or CPU. Lower Sessions at once or give the VM more memory, then run the step again.',
   },
   agent_memory_exhausted: {
-    summary: 'The agent ran out of memory in its session container and was stopped.',
+    summary: "The session's container ran out of memory, and the agent was stopped.",
     recovery:
       "Each session has a fixed memory limit, which loading full-size photos into scripts can exceed. Run the step again. If it stops the same way, add a step instruction asking the agent to use the app's image tools instead of scripts.",
   },
@@ -197,9 +197,26 @@ function known(error: unknown) {
   return { code, category, ...descriptions[category], ...codeDescriptions[code] }
 }
 
+/**
+ * Causes that say more about a failed turn than the turn's own code. The guest reports them under
+ * `agent_turn_failed`, which a host without the cause still reads as a failed turn.
+ */
+const DESCRIBING_CAUSES = new Set<string>(['agent_memory_exhausted'])
+
+/** A failure's code, with the category and guidance of a cause that describes it better. */
+function described(error: unknown) {
+  const failure = known(error)
+  const causeCode = failureCauseCode(error)
+  if (failure.code !== 'agent_turn_failed' || !DESCRIBING_CAUSES.has(causeCode)) {
+    return failure
+  }
+  const { category, summary, recovery } = known(new NativeSessionError(causeCode))
+  return { ...failure, category, summary, recovery }
+}
+
 /** Construct an allowlisted record; never serialize an Error, stack or provider payload. */
 export function sessionFailure(error: unknown, context: Context): SessionFailureDto {
-  const failure = known(error)
+  const failure = described(error)
   const causes: SessionFailureDto['causes'] = []
   const seen = new Set<unknown>([error])
   let cause = error instanceof Error ? error.cause : undefined

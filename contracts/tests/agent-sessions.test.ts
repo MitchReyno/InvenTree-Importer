@@ -139,7 +139,7 @@ const CODE_SENTENCES: [code: (typeof SESSION_FAILURE_CODES)[number], sentence: s
   ['agent_truncated_frame', "Claude's reply was cut off"],
   ['agent_output_capacity', "Stopped: the agent's reply was larger than the session allows"],
   ['agent_frame_capacity', 'Stopped: an agent message was larger than the session allows'],
-  ['agent_memory_exhausted', 'The Claude process ran out of memory'],
+  ['agent_memory_exhausted', "Claude's session container ran out of memory"],
   ['agent_timeout', 'Stopped: the turn ran past its time limit'],
   ['agent_cancelled', 'The turn was cancelled'],
   ['agent_worker_interrupted', "The session's worker stopped during the turn"],

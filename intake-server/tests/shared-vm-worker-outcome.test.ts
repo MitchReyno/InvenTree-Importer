@@ -78,10 +78,12 @@ test('the specific failure code behind a general outcome crosses the worker sock
   }
 })
 
-test('an out-of-memory kill crosses the worker socket as its own outcome', () => {
+test('an out-of-memory kill crosses the worker socket as the cause of a failed turn', () => {
+  // A failed turn with a cause an older host doesn't know is still a failed turn there.
   const frame = workerFailure(new NativeSessionError('agent_memory_exhausted'))
-  assert.deepEqual(frame, { outcome: 'agent_memory_exhausted' })
+  assert.deepEqual(frame, { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' })
   const crossed = workerOutcomeError(JSON.parse(JSON.stringify(frame)), 'claude')
   assert.ok(crossed instanceof NativeSessionError)
-  assert.equal(crossed.code, 'agent_memory_exhausted')
+  assert.equal(crossed.code, 'agent_turn_failed')
+  assert.equal((crossed.cause as NativeSessionError).code, 'agent_memory_exhausted')
 })

@@ -24,13 +24,13 @@ Two tasks: reporting an out-of-memory kill as its own failure, and steering the 
 
 - Outcome: a VM tool worker's CLI killed for memory is stored as `agent_memory_exhausted`, category `resources`.
 
-- Scope and approach: the contracts' failure code, category and sentence; a cgroup counter reader; `AgentChild`'s close handling; the Claude session adapter; the kept-outcome list in the guest journal; the failure model's category and description; the agent architecture document.
+- Scope and approach: the contracts' failure code, category and sentence; a cgroup counter reader; `AgentChild`'s close handling; the Claude session adapter; the failure model's category, description and promotion of this cause; the agent architecture document.
 
 - Prerequisites: None.
 
 - Acceptance: the "Memory exhaustion is its own failure" requirement in this change's delta.
 
-- TDD approach: `AgentChild` tests with a child that kills itself and a fixture counter, failing until the close handler reads the counter; outcome tests failing until the code is kept through the bridge.
+- TDD approach: `AgentChild` tests with a child that kills itself and a fixture counter, failing until the close handler reads the counter; failure-model tests failing until a failed turn caused by memory exhaustion takes the cause's category.
 
 - Verification: the changed intake unit tests, contracts tests, intake typecheck, readability lint and format.
 
@@ -40,7 +40,7 @@ Two tasks: reporting an out-of-memory kill as its own failure, and steering the 
 
 - [x] 1.2 RED: add the `AgentChild`, failure-model and outcome tests and run them.
 
-- [x] 1.3 GREEN: add the code, category, reader, close handling and kept outcome.
+- [x] 1.3 GREEN: add the code, category, reader, close handling and the cause's category for a failed turn.
 
 - [x] 1.4 Update the agent architecture to match the code.
 
