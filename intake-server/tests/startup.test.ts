@@ -58,7 +58,10 @@ test(
           signal: AbortSignal.timeout(2000),
         })
         assert.equal(response.status, 200)
+        // Without a database the header says nothing can be saved; the body keeps its old shape.
+        assert.equal(response.headers.get('x-intake-history'), 'none')
         const body = await response.json()
+        assert.equal('history_id' in body, false)
         assert.equal(body.actor_id, '00000000-0000-4000-8000-000000000009')
         assert.equal(body.target_id, '00000000-0000-4000-8000-000000000002')
         assert.equal(body.target_context_id, '00000000-0000-4000-8000-000000000003')

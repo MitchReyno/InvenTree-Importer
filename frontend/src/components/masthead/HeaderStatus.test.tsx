@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { setDebugMode } from '#/test/debug-mode'
 import type { BatchAttentionDto, ConnectionStatusDto, HeaderWorkDto } from '@invimport/contracts'
@@ -13,8 +13,15 @@ import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { eventTimeText } from '#/components/ui'
 import { IntakeConnectionProvider } from '#/context'
 import { HeaderStatus } from './HeaderStatus'
+import { LiveUpdates } from '#/components/operations/LiveUpdates'
+import { LIVE_PROTOCOL } from '@invimport/contracts'
 import type { HeaderClient } from '#/header/types'
-import { HeaderObservationsProvider, UpdateHealthContext } from '#/context'
+import {
+  HeaderObservationsProvider,
+  RetainedPollIntervalContext,
+  UpdateHealthContext,
+} from '#/context'
+import { HEADER_FRESH_MS, OCCUPANCY_VERIFY_MS } from '#/header/observations'
 
 const scope = {
   actor_id: fixtureScope.actorId,
@@ -1522,3 +1529,200 @@ test.each(['poll', 'manual', 'late manual'])(
     }
   },
 )
+
+describe('header work read cadence', () => {
+  /** Counts work reads over `elapsedMs` at the given retained poll interval. */
+  async function workReads(poll: number | false, elapsedMs: number) {
+    vi.useFakeTimers()
+    const api = client()
+    render(
+      <RetainedPollIntervalContext.Provider value={poll}>
+        <HeaderStatus client={api} batchId={batchId} />
+      </RetainedPollIntervalContext.Provider>,
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(elapsedMs)
+    })
+    return vi.mocked(api.work).mock.calls.length
+  }
+
+  test('a live channel verifies the work read every 45 seconds', async () => {
+    // Reads at 0, 45 and 90 seconds.
+    expect(await workReads(false, 100_000)).toBe(3)
+  })
+
+  test('the verification interval leaves a successful read fresh until the next one', () => {
+    expect(OCCUPANCY_VERIFY_MS).toBeLessThan(HEADER_FRESH_MS)
+  })
+
+  test('a truncated channel reads work every 15 seconds', async () => {
+    // Reads at 0, 15, 30, 45 and 60 seconds.
+    expect(await workReads(15_000, 61_000)).toBe(5)
+  })
+
+  test('an unavailable channel reads work every 2 seconds', async () => {
+    // Reads at 0, 2, 4, 6, 8 and 10 seconds.
+    expect(await workReads(2000, 10_500)).toBe(6)
+  })
+
+  test('a background tab makes no timed work reads', async () => {
+    focusManager.setFocused(false)
+    try {
+      expect(await workReads(false, 100_000)).toBe(1)
+    } finally {
+      focusManager.setFocused(undefined)
+    }
+  })
+})
+
+describe('Resume on a quiet live channel', () => {
+  function pausedWork(): HeaderWorkDto {
+    return { ...work(), paused_batches: [{ batch_id: batchId, title: 'Heyyy' }] }
+  }
+
+  /** Renders a live header whose first work read shows the batch paused, with no hints after. */
+  async function quietHeader(later: () => Promise<HeaderWorkDto>) {
+    vi.useFakeTimers()
+    const api = client()
+    vi.mocked(api.work).mockImplementationOnce(async () => pausedWork())
+    vi.mocked(api.work).mockImplementation(later)
+    render(
+      <RetainedPollIntervalContext.Provider value={false}>
+        <HeaderStatus client={api} batchId={batchId} />
+      </RetainedPollIntervalContext.Provider>,
+      { clients: { agents: { pause: vi.fn() } as never } },
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Workflow activity' }))
+    return api
+  }
+
+  async function after(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+    return screen.getByRole('region', { name: 'Heyyy · Processing' })
+  }
+
+  test('stays available past 60 seconds while the verification reads succeed', async () => {
+    await quietHeader(async () => pausedWork())
+    const group = await after(130_000)
+    expect(within(group).getByRole('button', { name: 'Resume' })).toBeEnabled()
+    expect(group).not.toHaveTextContent('Resume waits for a current workflow read.')
+  })
+
+  test('becomes unavailable once a slow verification read leaves the last one over 60 seconds old', async () => {
+    await quietHeader(() => new Promise<HeaderWorkDto>(() => undefined))
+    expect(within(await after(50_000)).getByRole('button', { name: 'Resume' })).toBeEnabled()
+    const group = await after(11_000)
+    expect(within(group).getByRole('button', { name: 'Resume' })).toBeDisabled()
+    expect(group).toHaveTextContent('Resume waits for a current workflow read.')
+  })
+
+  test('becomes unavailable once failing verification reads leave the last one over 60 seconds old', async () => {
+    await quietHeader(async () => {
+      throw new Error('work_unavailable')
+    })
+    const group = await after(61_000)
+    expect(within(group).getByRole('button', { name: 'Resume' })).toBeDisabled()
+    expect(group).toHaveTextContent('Resume waits for a current workflow read.')
+  })
+})
+
+test('a lane released in another target context shows after the next verification read, with no hint', async () => {
+  vi.useFakeTimers()
+  const api = client()
+  // A foreign claim: the lane is occupied but no scoped session holds it.
+  vi.mocked(api.work).mockImplementationOnce(async () => ({ ...work(), lane_occupied: true }))
+  render(
+    <RetainedPollIntervalContext.Provider value={false}>
+      <HeaderStatus client={api} batchId={batchId} />
+    </RetainedPollIntervalContext.Provider>,
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Workflow activity' }))
+  const panel = screen.getByRole('dialog', { name: 'Workflow details' })
+  expect(panel).toHaveTextContent('Processing lane occupied')
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(OCCUPANCY_VERIFY_MS)
+  })
+  expect(panel).not.toHaveTextContent('Processing lane occupied')
+})
+
+test('with contact recovery pending, a reconnect, ready and reset send no further check', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const sockets: LiveSocket[] = []
+  vi.stubGlobal(
+    'WebSocket',
+    class extends LiveSocket {
+      constructor() {
+        super()
+        sockets.push(this)
+      }
+    },
+  )
+  const api = client()
+  const read = vi.fn(async () => undefined)
+  // The recovery check stays open, so only another trigger could send a second one.
+  api.checkConnection = vi.fn(() => new Promise<ConnectionStatusDto>(() => undefined))
+  const view = render(
+    <LiveUpdates csrfToken={'a'.repeat(64)} batchId={null} refreshBootstrap={() => undefined}>
+      <IntakeConnectionProvider
+        read={read}
+        refreshBootstrap={() => undefined}
+        bootstrapFailed={false}
+      >
+        <HeaderStatus client={api} />
+      </IntakeConnectionProvider>
+    </LiveUpdates>,
+  )
+  try {
+    await screen.findByText('InvenTree unreachable')
+    read.mockRejectedValueOnce(new Error('intake offline'))
+    await act(async () => vi.advanceTimersByTimeAsync(10_100))
+    await act(async () => vi.advanceTimersByTimeAsync(4500))
+    await screen.findAllByText('Reading connection…')
+    expect(api.checkConnection).toHaveBeenCalledOnce()
+
+    const ready = { type: 'ready', protocol: LIVE_PROTOCOL, cursors: [], truncated: false }
+    await act(async () => {
+      sockets[0].onopen?.()
+      sockets[0].frame(ready)
+      await vi.advanceTimersByTimeAsync(200)
+      // The socket drops and a replacement is ready, with a reset cursor.
+      sockets[0].onclose?.({ code: 1006 })
+      await vi.advanceTimersByTimeAsync(1500)
+      sockets[1].onopen?.()
+      sockets[1].frame({
+        ...ready,
+        cursors: [{ stream_id: '30000000-0000-4000-8000-000000000003', sequence: '1' }],
+      })
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(api.checkConnection).toHaveBeenCalledOnce()
+  } finally {
+    view.unmount()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  }
+})
+
+/** A browser socket the test drives by hand. */
+class LiveSocket {
+  onopen?: () => void
+  onmessage?: (event: { data: string }) => void
+  onclose?: (event: { code: number }) => void
+  onerror?: () => void
+
+  send() {}
+
+  close() {}
+
+  frame(value: unknown) {
+    this.onmessage?.({ data: JSON.stringify(value) })
+  }
+}

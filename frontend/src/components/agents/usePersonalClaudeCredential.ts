@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useWriteGate } from '#/context'
+import { WritesBlocked } from '#/lifecycle/write-gate'
 
 type CredentialStatus = { configured: boolean; revision: string }
 
@@ -32,7 +34,7 @@ export function tokenShapeProblem(token: string) {
 
 /** A management request the VM answered with a refusal, or that never got an answer. */
 class CredentialRequestError extends Error {
-  constructor(readonly status: number | 'insecure' | 'unreachable' | 'invalid') {
+  constructor(readonly status: number | 'insecure' | 'unreachable' | 'invalid' | 'blocked') {
     super(`credential_request_${status}`)
   }
 }
@@ -44,6 +46,9 @@ function reasonFor(error: unknown) {
   }
   if (status === 'insecure') {
     return 'Signing in needs a secure connection. Nothing was sent.'
+  }
+  if (status === 'blocked') {
+    return 'This app needs an update before it can change the token. Nothing was sent.'
   }
   if (status === 400) {
     return 'The agent VM refused the token. The saved token is unchanged.'
@@ -58,7 +63,8 @@ function refused(error: unknown) {
     (error.status === 400 ||
       error.status === 403 ||
       error.status === 409 ||
-      error.status === 'insecure')
+      error.status === 'insecure' ||
+      error.status === 'blocked')
   )
 }
 
@@ -92,6 +98,7 @@ type Options = {
 export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   // Held only while the dialog is open, for the requests this generation sends.
   const key = useRef('')
+  const gate = useWriteGate()
   const token = useRef<HTMLInputElement>(null)
   const generation = useRef(0)
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -136,7 +143,8 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     const deadline = new AbortController()
     const timer = setTimeout(() => deadline.abort(), MANAGEMENT_TIMEOUT_MS)
     try {
-      response = await fetch('/personal-runner/claude', {
+      // The page's write gate refuses it, at send time, once the page needs an update.
+      response = await (gate?.fetch ?? fetch)('/personal-runner/claude', {
         method: 'POST',
         cache: 'no-store',
         credentials: 'omit',
@@ -148,9 +156,9 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
         body: JSON.stringify({ action, revision, token: value }),
         signal: deadline.signal,
       })
-    } catch {
+    } catch (error) {
       clearTimeout(timer)
-      throw new CredentialRequestError('unreachable')
+      throw new CredentialRequestError(error instanceof WritesBlocked ? 'blocked' : 'unreachable')
     }
     if (!response.ok) {
       clearTimeout(timer)

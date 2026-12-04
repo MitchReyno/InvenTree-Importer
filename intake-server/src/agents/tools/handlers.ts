@@ -2964,12 +2964,13 @@ export function sessionTools(context: SessionToolContext) {
         async (client, principal) => {
           const { after_seq } = validated<{ after_seq: string }>('SessionReadInboxArgs', args)
           const read = await readSessionInbox(client, principal.lineageId!, BigInt(after_seq))
-          // An open drawer or session page shows which inputs the session has read.
-          if (read.advanced) {
+          // An open drawer or session page shows which inputs the session has read; an applied
+          // `match` mode changed Processing state too.
+          if (read.acknowledged !== 'unchanged') {
             await appendEvent(
               client,
               await batchStream(client, principal.batchId),
-              'session_changed',
+              read.acknowledged === 'modes' ? 'processing_changed' : 'session_changed',
               { batch_id: principal.batchId },
             )
           }

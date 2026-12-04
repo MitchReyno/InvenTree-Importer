@@ -54,6 +54,7 @@ export class FreshReadRegistry {
   #order = 0
   #lastHint = 0
   #version = 0
+  #coverageCheck: (() => void) | undefined
 
   #unsubscribeCache: (() => void) | null = null
 
@@ -194,6 +195,7 @@ export class FreshReadRegistry {
     const requested = this.nextOrder()
 
     const ready = () => {
+      this.checkCoverage()
       const state = this.#client.getQueryState(queryKey)
       return state?.status === 'success' && this.settledAfterHint(queryKey, requested)
     }
@@ -213,6 +215,29 @@ export class FreshReadRegistry {
     }
 
     return { ready, readAgain }
+  }
+
+  /**
+   * Registers the live channel's check for lost coverage, which `checkCoverage` runs; the returned
+   * cleanup removes it. One channel owns a registry's coverage at a time.
+   */
+  watchCoverage(check: () => void) {
+    this.#coverageCheck = check
+
+    return () => {
+      if (this.#coverageCheck === check) {
+        this.#coverageCheck = undefined
+      }
+    }
+  }
+
+  /**
+   * Runs the live channel's coverage check at once, so a dispatch that relies on a read started
+   * after the last hint first sees a coverage loss a throttled timer has not yet reported. Call it
+   * from event handlers, never during render: a loss stamps every read.
+   */
+  checkCoverage() {
+    this.#coverageCheck?.()
   }
 
   /** Records that a live hint arrived, before any reconciliation it causes. */

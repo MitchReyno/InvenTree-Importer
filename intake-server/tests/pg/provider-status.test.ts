@@ -3,7 +3,11 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import type { ProviderStatusDto } from '@invimport/contracts'
+import {
+  validate,
+  type ProviderSignInFailuresDto,
+  type ProviderStatusDto,
+} from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
@@ -495,6 +499,15 @@ test(
     const route = (await fixture.http('/agents/provider-status')).value as ProviderStatusDto
     assert.equal(route.codex.last_sign_in_failure?.attempt_id, unauthorized)
     assert.equal(route.claude.last_sign_in_failure, null)
+    // The status response is unchanged, so a tab from before the summary read still decodes it.
+    validate('ProviderStatus', route)
+    // The summary read gives the same lines from stored state alone, without the status read.
+    const summary = (await fixture.http('/agents/sign-in-failures'))
+      .value as ProviderSignInFailuresDto
+    assert.deepEqual(summary, {
+      claude: route.claude.last_sign_in_failure,
+      codex: route.codex.last_sign_in_failure,
+    })
     const rateLimited = await settledSession(
       fixture,
       slots,

@@ -186,14 +186,19 @@ test('real PG semantic idempotency is concurrent, atomic, exact and persistent; 
     try {
       await a.query('BEGIN')
       await b.query('BEGIN')
-      const first = await appendEvent(a, stream, 'fixture', { value: 'a' })
+      const first = await appendEvent(a, stream, 'capture_changed', { value: 'a' })
       await b.query("SET LOCAL lock_timeout='100ms'")
-      await assert.rejects(appendEvent(b, stream, 'fixture', { value: 'b' }), { code: '55P03' })
+      await assert.rejects(appendEvent(b, stream, 'capture_changed', { value: 'b' }), {
+        code: '55P03',
+      })
       await b.query('ROLLBACK')
       await a.query('COMMIT')
       assert.equal(first, '9007199254740994')
       await b.query('BEGIN')
-      assert.equal(await appendEvent(b, stream, 'fixture', { value: 'b' }), '9007199254740995')
+      assert.equal(
+        await appendEvent(b, stream, 'capture_changed', { value: 'b' }),
+        '9007199254740995',
+      )
       await b.query('ROLLBACK')
       assert.equal((await db.pool.query('SELECT head FROM ui_stream')).rows[0].head, first)
       assert.equal((await db.pool.query('SELECT count(*) FROM ui_event')).rows[0].count, '1')

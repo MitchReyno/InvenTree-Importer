@@ -25,6 +25,7 @@ import { removeEvidence, restoreEvidence } from './removal-edit.ts'
 import { DECODER_BUILD } from './repository.ts'
 import { reservedVersionCount, requireActiveLot } from './edit-checks.ts'
 import { selectImages } from './image-selection-edit.ts'
+import type { EventKind } from '#/live/topics.ts'
 
 type Change = MediaEditDto['change']
 
@@ -225,7 +226,7 @@ async function selectAttachment(
   )
 }
 
-function mediaEventKind(change: Change) {
+function mediaEventKind(change: Change): EventKind {
   if (change.kind === 'remove') {
     return 'media_removed'
   }

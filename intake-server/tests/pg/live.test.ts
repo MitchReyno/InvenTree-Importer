@@ -8,6 +8,7 @@ import { manualFixture } from '../support/manual.ts'
 import { until } from '../support/manual-process.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { liveProjection } from '#/live/projection.ts'
+import { isEventKind } from '#/live/topics.ts'
 
 async function connect(fixture: Awaited<ReturnType<typeof manualFixture>>) {
   const frames: LiveFrameDto[] = []
@@ -46,7 +47,7 @@ test('commit-ordered projection hints retain exact cursors, reset gaps and refus
     const stream = capture.batch.cursor.stream_id
     const before = capture.batch.cursor.sequence
     await client.query('BEGIN')
-    const next = await appendEvent(client, stream, 'qualification', { safe: true })
+    const next = await appendEvent(client, stream, 'capture_changed', { safe: true })
     assert.equal(BigInt(next), BigInt(before) + 1n)
     const hidden = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
       capture.batch.cursor,
@@ -63,7 +64,7 @@ test('commit-ordered projection hints retain exact cursors, reset gaps and refus
       '9007199254740992',
     ])
     await client.query('BEGIN')
-    await appendEvent(client, stream, 'qualification', {})
+    await appendEvent(client, stream, 'capture_changed', {})
     await client.query('COMMIT')
     const exact = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
       { stream_id: stream, sequence: '9007199254740992' },
@@ -245,6 +246,57 @@ test('a subscribed socket sends its heartbeat while the next projection is waiti
     await lock.query('ROLLBACK')
     lock.release()
     socket?.terminate()
+    await fixture.dispose()
+  }
+})
+
+test('every kind an installed trigger writes to the event journal has topics', async () => {
+  const fixture = await manualFixture()
+  try {
+    const functions = await fixture.db.pool.query<{ name: string; body: string }>(
+      `SELECT p.proname AS name, p.prosrc AS body
+         FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname='public' AND p.prosrc ILIKE '%INSERT INTO public.ui_event%'`,
+    )
+    const written = new Map<string, string>()
+    for (const { name, body } of functions.rows) {
+      const inserts = body.matchAll(
+        /INSERT INTO public\.ui_event\s*\([^)]*\)\s*VALUES\s*\([^,]+,[^,]+,\s*'([a-z_]+)'/gi,
+      )
+      for (const insert of inserts) {
+        written.set(name, insert[1])
+      }
+    }
+    // Each journal-writing trigger function names its kind as a literal the pattern reads.
+    assert.ok(written.size > 0)
+    assert.deepEqual([...written.keys()].sort(), functions.rows.map((row) => row.name).sort())
+    for (const [name, kind] of written) {
+      assert.ok(isEventKind(kind), `${name} writes unmapped kind ${kind}`)
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a retained event of a kind this server does not map still hints its stream', async () => {
+  const fixture = await manualFixture()
+  try {
+    const capture = await fixture.seedCapture()
+    const stream = capture.batch.cursor.stream_id
+    const before = BigInt(capture.batch.cursor.sequence)
+    // A test-only row, as a newer or older server could have left; no writer here can append it.
+    await fixture.db.pool.query(
+      `WITH head AS (UPDATE ui_stream SET head=head+1 WHERE id=$1 RETURNING head)
+       INSERT INTO ui_event(stream_id,sequence,kind,public_bytes)
+       SELECT $1, head, 'retired_kind', convert_to('{}','UTF8') FROM head`,
+      [stream],
+    )
+    assert.equal(isEventKind('retired_kind'), false)
+    const projected = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
+      capture.batch.cursor,
+    ])
+    assert.equal(BigInt(projected.heads[0].sequence), before + 1n)
+  } finally {
     await fixture.dispose()
   }
 })

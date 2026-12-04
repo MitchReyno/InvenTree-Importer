@@ -13,6 +13,7 @@ import type { ProcessingInputV7Dto, SessionInputDto, SessionStateDto } from '@in
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { appendEvent, sha256 } from '#/db/authority.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
+import type { EventKind } from '#/live/topics.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { commands } from '#/db/schema.ts'
 import {
@@ -288,14 +289,26 @@ async function setSessionState(
   return state
 }
 
-async function publish(client: PoolClient, batchId: string) {
+/** The hint a session transition publishes, last in its transaction. */
+type SessionHint = Extract<EventKind, 'processing_changed' | 'session_changed'>
+
+async function publish(client: PoolClient, batchId: string, kind: SessionHint) {
   const batches = await executeDatabaseQuery(
     queryDatabase(client)
       .select({ streamId: captureBatches.streamId })
       .from(captureBatches)
       .where(eq(captureBatches.id, batchId)),
   )
-  await appendEvent(client, batches[0].streamId, 'session_changed', { batch_id: batchId })
+  await appendEvent(client, batches[0].streamId, kind, { batch_id: batchId })
+}
+
+/**
+ * Processing's hint unless only the session moved: a request settled as `cancelled` because the
+ * attempt was already cancelled or replaced leaves the attempt and job as they were.
+ */
+function transitionHint(requested: SessionStateDto, settled: SessionStateDto | false): SessionHint {
+  const onlySessionMoved = settled === 'cancelled' && requested !== 'cancelled'
+  return onlySessionMoved ? 'session_changed' : 'processing_changed'
 }
 
 /** A worker start never continues a turn that was in flight; those sessions wait for a resume. */
@@ -383,16 +396,26 @@ export interface InterruptedSession {
 }
 
 /**
- * Marks one running or cancelling session interrupted, records why, revokes its capability and
- * publishes, in the caller's transaction. Returns false when it was in neither state.
+ * What an interruption changed, so its caller can publish once, last: `processing_changed` when it
+ * moved the attempt, `session_changed` when the attempt was already cancelled and only the session
+ * settled, `unchanged` when the session was neither running nor cancelling.
  */
-export async function interruptSession(client: PoolClient, session: InterruptedSession) {
+export type InterruptOutcome = SessionHint | 'unchanged'
+
+/**
+ * Marks one running or cancelling session interrupted, records why and revokes its capability, in
+ * the caller's transaction, without publishing.
+ */
+export async function interruptSessionState(
+  client: PoolClient,
+  session: InterruptedSession,
+): Promise<InterruptOutcome> {
   const changed = await setSessionState(client, session.attemptId, session.jobId, 'interrupted', [
     'running',
     'cancelling',
   ])
   if (!changed) {
-    return false
+    return 'unchanged'
   }
   // A turn that started and was interrupted ends a run of startup timeouts.
   await executeDatabaseQuery(
@@ -411,7 +434,16 @@ export async function interruptSession(client: PoolClient, session: InterruptedS
     }),
   )
   await revokeSessionCapability(client, session.attemptId)
-  await publish(client, session.batchId)
+  return transitionHint('interrupted', changed)
+}
+
+/** Interrupts one session as `interruptSessionState` does and publishes; false when unchanged. */
+export async function interruptSession(client: PoolClient, session: InterruptedSession) {
+  const outcome = await interruptSessionState(client, session)
+  if (outcome === 'unchanged') {
+    return false
+  }
+  await publish(client, session.batchId, outcome)
   return true
 }
 
@@ -470,7 +502,8 @@ export async function settleCancelledIdleSessions(pool: Pool, config: Processing
         IDLE,
       )
       if (settled === 'cancelled') {
-        await publish(client, session.batchId)
+        // The attempt was already cancelled or superseded: only the session settled.
+        await publish(client, session.batchId, 'session_changed')
       }
     })
   }
@@ -521,7 +554,7 @@ export async function queueSessionResume(client: PoolClient, lineageId: string) 
      ON CONFLICT (attempt_id) DO UPDATE SET from_state=EXCLUDED.from_state`,
     [session.attemptId, session.state],
   )
-  await publish(client, session.batchId)
+  await publish(client, session.batchId, 'processing_changed')
   return session.attemptId
 }
 
@@ -895,7 +928,7 @@ export async function runSessionTurn(
             }),
           )
         }
-        await publish(client, row.batchId)
+        await publish(client, row.batchId, transitionHint('failed', retired))
         return retired === 'failed' ? ('retired' as const) : ('cancelled' as const)
       }
       // Drain a sealed VM turn on its paired deployment. A VM worker must also leave
@@ -921,7 +954,7 @@ export async function runSessionTurn(
       // the session and never run it.
       if (row.attemptState === 'superseded' || row.attemptState === 'cancelled') {
         await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
-        await publish(client, row.batchId)
+        await publish(client, row.batchId, 'session_changed')
         return 'cancelled' as const
       }
       if (row.state !== 'queued') {
@@ -943,7 +976,7 @@ export async function runSessionTurn(
       ) {
         await supersedeJobAttempts(client, row.jobId)
         await setSessionState(client, attemptId, row.jobId, 'cancelled', ['queued'])
-        await publish(client, row.batchId)
+        await publish(client, row.batchId, 'processing_changed')
         return 'cancelled' as const
       }
       // A `/7` lot stage starts or resumes only while Match allows it under the outcome it was
@@ -976,7 +1009,7 @@ export async function runSessionTurn(
         if (!pin.current) {
           // The repair staled the identity and told the lead; views hear of it once.
           if (pin.repaired) {
-            await publish(client, row.batchId)
+            await publish(client, row.batchId, 'processing_changed')
           }
           return 'waiting' as const
         }
@@ -1010,7 +1043,7 @@ export async function runSessionTurn(
             .set({ startupTimeouts: 0 })
             .where(eq(agentSessions.attemptId, attemptId)),
         )
-        await publish(client, row.batchId)
+        await publish(client, row.batchId, transitionHint(idle, settled))
         if (settled === 'cancelled') {
           return 'cancelled' as const
         }
@@ -1025,7 +1058,7 @@ export async function runSessionTurn(
       })
       if (state === 'cancelled') {
         await releaseSessionSlot(client, attemptId)
-        await publish(client, row.batchId)
+        await publish(client, row.batchId, 'session_changed')
         return 'cancelled' as const
       }
       if (state !== 'running') {
@@ -1045,7 +1078,7 @@ export async function runSessionTurn(
       const claimedTurn = claimedRows[0].turnCount
       await recordSlotTurn(client, attemptId, claimedTurn)
       const capability = await issueSessionCapability(client, attemptId)
-      await publish(client, row.batchId)
+      await publish(client, row.batchId, 'processing_changed')
       return {
         ...row,
         turnCount: claimedTurn - 1n,
@@ -1252,7 +1285,7 @@ export async function runSessionTurn(
       try {
         await transaction(pool, async (client) => {
           if (await retainSessionFailure(client, pendingFailure)) {
-            await publish(client, current.batchId)
+            await publish(client, current.batchId, 'session_changed')
           }
         })
       } catch {
@@ -1392,7 +1425,7 @@ export async function runSessionTurn(
           .set({ progress: 'settled', finishedAt: new Date(), startupTimeouts: 0 })
           .where(eq(agentSessions.attemptId, attemptId)),
       )
-      await publish(client, current.batchId)
+      await publish(client, current.batchId, 'processing_changed')
       return settled
     })
 
@@ -1454,7 +1487,7 @@ async function requeueUnstartedTurn(
   )
   await revokeSessionCapability(client, attemptId)
   await releaseSessionSlot(client, attemptId)
-  await publish(client, current.batchId)
+  await publish(client, current.batchId, transitionHint('queued', settled))
   return settled
 }
 
@@ -1479,7 +1512,7 @@ async function requeueStartupTimeout(
   )
   await revokeSessionCapability(client, attemptId)
   await releaseSessionSlot(client, attemptId)
-  await publish(client, current.batchId)
+  await publish(client, current.batchId, transitionHint('queued', settled))
   return settled
 }
 

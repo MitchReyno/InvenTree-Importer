@@ -1,0 +1,79 @@
+/**
+ * Why this page may no longer write: the server speaks a newer live protocol, so this build's
+ * requests may no longer mean what the server expects; or it runs without a database.
+ */
+export type WriteBlock = 'update_required' | 'no_database'
+
+/** The response header a server without a database sends, so this page saves nothing. */
+export const NO_DATABASE_HEADER = 'x-intake-history'
+
+/** Thrown, at dispatch, by a mutating request this page may no longer send. */
+export class WritesBlocked extends Error {
+  constructor(readonly reason: WriteBlock) {
+    super(`writes_blocked:${reason}`)
+  }
+}
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/** The audited POSTs that only read: the Records existing-record lookup. */
+const READ_ONLY_POSTS = [/^\/api\/v1\/batches\/[^/]+\/records\/existing\/lookup$/]
+
+/** Whether a request may still be sent once writes are blocked. */
+export function readsOnly(method: string, url: URL) {
+  if (READ_METHODS.has(method.toUpperCase())) {
+    return true
+  }
+
+  return method.toUpperCase() === 'POST' && READ_ONLY_POSTS.some((path) => path.test(url.pathname))
+}
+
+function requestOf(input: RequestInfo | URL, init: RequestInit | undefined) {
+  if (input instanceof Request) {
+    return { method: init?.method ?? input.method, url: new URL(input.url) }
+  }
+
+  return { method: init?.method ?? 'GET', url: new URL(String(input), location.origin) }
+}
+
+/**
+ * The page's write latch. Once latched it stays latched for the page's lifetime, across batch
+ * navigation and token rotation, and its `fetch` refuses every mutating request at dispatch:
+ * queued saves, retries and the runner's direct calls included.
+ */
+export function createWriteGate(transport: typeof fetch = (...args) => fetch(...args)) {
+  let blocked: WriteBlock | null = null
+  const listeners = new Set<() => void>()
+
+  const gatedFetch: typeof fetch = async (input, init) => {
+    const request = requestOf(input, init)
+    if (blocked !== null && !readsOnly(request.method, request.url)) {
+      throw new WritesBlocked(blocked)
+    }
+
+    return transport(input, init)
+  }
+
+  return {
+    blocked: () => blocked,
+    latch(reason: WriteBlock) {
+      if (blocked !== null) {
+        return
+      }
+      blocked = reason
+      for (const listener of listeners) {
+        listener()
+      }
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    fetch: gatedFetch,
+  }
+}
+
+export type WriteGate = ReturnType<typeof createWriteGate>

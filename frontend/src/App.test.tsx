@@ -1581,3 +1581,104 @@ test('a cold-start Intake outage recovers through HTTP and retries bootstrap wit
     vi.useRealTimers()
   }
 })
+
+test('after a 1002 close the app says it needs an update, keeps the draft and sends no write, across a batch change', async () => {
+  history.replaceState(null, '', `#${batchId}/batch`)
+  navigationServer()
+  const sockets: { onopen?: () => void; onclose?: (event: { code: number }) => void }[] = []
+  vi.stubGlobal(
+    'WebSocket',
+    class {
+      onopen?: () => void
+      onclose?: (event: { code: number }) => void
+
+      constructor() {
+        sockets.push(this)
+      }
+
+      send() {}
+
+      close() {}
+    },
+  )
+
+  const writes = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([input, init]) =>
+          !['GET', 'HEAD'].includes(
+            (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase(),
+          ),
+      )
+
+  const user = userEvent.setup()
+  const view = render(<App />)
+  try {
+    const title = await screen.findByLabelText('Batch title')
+    await waitFor(() => expect(sockets.length).toBeGreaterThan(0))
+
+    // Connection details stay shut; the notice is on the page itself.
+    act(() => sockets.at(-1)!.onclose?.({ code: 1002 }))
+    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
+
+    await user.clear(title)
+    await user.type(title, 'UNSAVED after update')
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    })
+    expect(title).toHaveValue('UNSAVED after update')
+    expect(writes()).toEqual([])
+
+    location.hash = activityDestination
+    await screen.findByText(/Your unsaved input is preserved/)
+    expect(screen.getByLabelText('Batch title')).toHaveValue('UNSAVED after update')
+    expect(screen.getByText(/This app needs an update/)).toBeVisible()
+    expect(writes()).toEqual([])
+    // Only saved server reads are cached; the draft never is.
+    const stored = Object.keys(sessionStorage).map((key) => sessionStorage.getItem(key))
+    expect(stored.some((value) => value?.includes('UNSAVED after update'))).toBe(false)
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a server without a database is named in the page, and the page sends no write, without a reload prompt', async () => {
+  history.replaceState(null, '', `#${batchId}/batch`)
+  navigationServer()
+  const serve = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const response = await serve(input, init)
+    if (!new URL(String(input)).pathname.endsWith('/bootstrap')) {
+      return response
+    }
+    const headers = new Headers(response.headers)
+    headers.set('x-intake-history', 'none')
+    return new Response(await response.text(), { status: response.status, headers })
+  })
+
+  const writes = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([, init]) => !['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase()),
+      )
+
+  const user = userEvent.setup()
+  const view = render(<App />)
+  try {
+    const title = await screen.findByLabelText('Batch title')
+    expect(await screen.findByText(/running without its database/)).toBeVisible()
+    expect(screen.queryByText(/reload the page/)).not.toBeInTheDocument()
+    await user.clear(title)
+    await user.type(title, 'UNSAVED without a database')
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    })
+    expect(title).toHaveValue('UNSAVED without a database')
+    expect(writes()).toEqual([])
+  } finally {
+    view.unmount()
+  }
+})

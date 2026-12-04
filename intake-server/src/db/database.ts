@@ -21,10 +21,12 @@ export async function executeDatabaseQuery<T>(query: PromiseLike<T>): Promise<T>
 }
 
 /** Explicit database only; no default connection, secret discovery or import-time work. */
-export function database(connectionString: string, maxConnections = 4) {
+/** `applicationName` labels the pool's sessions in `pg_stat_activity`. */
+export function database(connectionString: string, maxConnections = 4, applicationName?: string) {
   const pool = new Pool({
     connectionString,
     max: maxConnections,
+    ...(applicationName ? { application_name: applicationName } : {}),
     connectionTimeoutMillis: 3000,
     idleTimeoutMillis: 5000,
     statement_timeout: 5000,

@@ -4,6 +4,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { canonical, canonicalRecord } from '@invimport/contracts/json'
 import { executeDatabaseQuery, queryDatabase } from './database.ts'
 import { events, idempotencyRecords, streams } from './schema.ts'
+import type { EventKind } from '#/live/topics.ts'
 
 const SHA256_BYTES = 32
 
@@ -123,11 +124,30 @@ export async function idempotent(
   return result
 }
 
+/**
+ * Publications in stream-ID order, the order a transaction that appends to several streams must
+ * take their heads in, so two such transactions never wait on each other's heads.
+ */
+export function inStreamOrder<T extends { streamId: string }>(publications: readonly T[]): T[] {
+  return [...publications].sort(byStreamId)
+}
+
+/** Code-unit order, which is PostgreSQL's order for canonical lower-case UUID text. */
+function byStreamId(left: { streamId: string }, right: { streamId: string }) {
+  if (left.streamId < right.streamId) {
+    return -1
+  }
+  if (left.streamId > right.streamId) {
+    return 1
+  }
+  return 0
+}
+
 /** Acquire stream heads LAST, sorted by id for multi-stream transactions; holds until COMMIT. */
 export async function appendEvent(
   client: PoolClient,
   streamId: string,
-  kind: string,
+  kind: EventKind,
   payload: unknown,
 ): Promise<string> {
   const result = await executeDatabaseQuery(

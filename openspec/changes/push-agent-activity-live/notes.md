@@ -1,0 +1,35 @@
+# Implementation notes
+
+In progress. PR-A (tasks 1–2) is implemented on `feat/push-agent-activity-live-intervals`. PR-B and PR-C remain.
+
+## Changes to the plan
+
+- Two writers the inventory found had no hint or the wrong one, and were fixed in task 1: `recordSentEffort` changed `agent_session.sent_effort` with no event (it now runs in a transaction and appends `session_changed`), and `read_inbox` published `session_changed` even when its acknowledgement applied a `match` mode, which is Processing state (it now publishes `processing_changed` then).
+- `interruptSession` is split: `interruptSessionState` changes the session and returns the kind to publish, so a held slot's release can publish once, after its slot update. `interruptSession` still publishes for every other caller.
+- The no-database signal (task 2.4b) is sent on every response, not only bootstrap, through one `onSend` hook. The frontend reads it from bootstrap.
+- Task 2.6's one-minute request counts are derived from the configured intervals and the fake-timer cadence tests, not measured with a live agent. On a live channel, header work drops from 2 timed GETs a minute (30 s) to 4 every 3 minutes (45 s). Provider status, which a hint used to refetch (and which could start a Codex account check), is replaced on each hint by one sign-in-failures GET that probes nothing. The other retained intervals are unchanged in PR-A.
+
+## Unexpected challenges
+
+- The projection pass's 5 s deadline equals the pool's 5 s `statement_timeout`. The deadline starts first (at queueing), so it normally wins and the socket closes with reason `projection_deadline`; if the statement timeout wins, the close is still 1012, with `projection_unavailable`. The process test asserts the code, not the reason.
+- The four-connection process test first counted every non-idle statement of the web role that named `capture_batch`. Under load it caught an unrelated Match query from the same child process waiting on the test's lock. The projection pool now sets `application_name = 'intake-live-projection'` and the test counts only that session.
+- The query audit found reads that contact InvenTree on every run (`catalogue-candidates`, `records-existing`, `records-existing-lookup`, `batch-defaults`). They write nothing, so they stay reconciled as before. Only reads that can change state are excluded: provider status (a read can start a Codex account check), the Codex sign-in poll (a status call can complete or end the login) and contact recovery's forced connection check.
+
+- Some PG and process tests fail on the base commit too, and were left alone: `header-work`'s "rotated target context fences cached connection observations" fails every run; process `stage-briefs`' "fake Research session" test reads the Research session about 500 ms before it settles and fails about two runs in three. At the PG tier's concurrency of 4, connections killed by the 10 s idle-in-transaction timeout fail about 30 tests on the base and on this branch alike.
+- A settled turn now publishes `processing_changed`, so `answered-questions`' steered-turn test counts that kind.
+
+## Decisions made during implementation
+
+- Multi-stream publication sorts by stream ID in code-unit order (`inStreamOrder` in `db/authority.ts`), which matches PostgreSQL's order for canonical lower-case UUID text and doesn't depend on locale.
+- Projection passes queue in `live/projection-gate.ts`, whose capacity is the projection pool's size (one connection in `main.ts`; the test fixtures pass their API pool).
+- `captureProcess` returns its restricted role name, so the four-connection test can watch that role's backends in `pg_stat_activity`.
+- The write gate is one page-level latch created by `App` (`lifecycle/write-gate.ts`). Its `fetch` is every contract client's transport and the runner hooks' transport, and refuses mutating requests at dispatch, so a queued save or a timed poll is refused when it is sent, not when it was queued. Its reasons are `update_required` (a 1002 close or an invalid frame) and `no_database`.
+- Effectful reads opt out of live reconciliation with `meta: { liveReconcile: false }`, declared on TanStack Query's `Register` interface. `fetchQuery` replaces a query's options, so the provider UI's fresh read sets the same `meta`.
+- Contact recovery's forced check is its own query (`header-connection-recovery`, keyed by the recovery time), which writes its result into `header-connection`; the reconciled `header-connection` read only GETs.
+- Live reconciliation refreshes each query key on its own (`reconciling` is a per-hash map), and dispatch-time coverage checks go through `FreshReadRegistry.checkCoverage`, which `LiveUpdates` registers with `watchCoverage`.
+- The sign-in failure summary is `GET /api/v1/agents/sign-in-failures`, typed `ProviderSignInFailures`. `useProviderStatus` takes it as an optional `signInFailures` read and shows the status read's copy only until it answers.
+- Names the design left open for the forward-compatible HTTP fields (task 2.5): the history page's bottom-of-page cursor is `bottom_cursor`; the per-decision settings revision on `start_fresh` is `settings_revision`, null when settings were not consulted; `chat_eligible` is a boolean; `stream_cursor` has the live cursor's shape (`stream_id`, `sequence`); `history_id` on bootstrap is an `Id`. PR-B and PR-C must emit these names.
+
+## Open items
+
+- The 2.4b test of PR-A's own no-database server runs without the runner proxy; the runner's direct calls are covered by the frontend gate tests.

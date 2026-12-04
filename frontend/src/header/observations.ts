@@ -1,8 +1,16 @@
 import type { ConnectionStatusDto, HeaderWorkDto } from '@invimport/contracts'
 import type { ServerScope } from '#/queries/scope'
 
+/** The connection read's interval while its target is reachable or refused. */
 export const HEADER_POLL_MS = 30_000
+/** How long a work or connection observation stays current. */
 export const HEADER_FRESH_MS = 60_000
+/**
+ * The work read's interval while the live channel is healthy. Lane occupancy includes claims in
+ * other target contexts, which no subscribed stream hints, so a successful read every 45 s keeps
+ * it, and Resume, current within `HEADER_FRESH_MS`.
+ */
+export const OCCUPANCY_VERIFY_MS = 45_000
 
 export function assertHeaderScope(
   value: { actor_id: string; target_id: string; target_context_id: string },

@@ -1145,11 +1145,19 @@ export type StartFreshRefusal = (typeof START_FRESH_REFUSALS)[number]
  * Whether Start fresh would be accepted now, from a read-only run of the command's checks. The
  * command stays authoritative and checks again; agent settings are not on a batch's event stream.
  */
+/**
+ * The agent-settings revision a decision used, or null when it was made without reading settings.
+ * Absent from older servers.
+ */
+const settingsRevision = {
+  settings_revision: Type.Optional(Type.Union([CursorSequence, Type.Null()])),
+}
 export const StartFreshEligibility = Type.Union([
-  object({ allowed: Type.Literal(true) }),
+  object({ allowed: Type.Literal(true), ...settingsRevision }),
   object({
     allowed: Type.Literal(false),
     reason: Type.Union(START_FRESH_REFUSALS.map((code) => Type.Literal(code))),
+    ...settingsRevision,
   }),
 ])
 export type StartFreshEligibilityDto = Static<typeof StartFreshEligibility>
@@ -1169,9 +1177,18 @@ export const ProcessingJob = object({
   /** Present for session profiles: the state of the job's latest session. */
   session_state: Type.Optional(SessionState),
   /** The latest session's newest status line, when it has posted one. */
-  latest_status: Type.Optional(object({ text: statusLine, at: Type.String({ maxLength: 40 }) })),
+  latest_status: Type.Optional(
+    object({
+      text: statusLine,
+      at: Type.String({ maxLength: 40 }),
+      /** The line's outbox sequence, comparable only within its attempt. */
+      seq: Type.Optional(CursorSequence),
+    }),
+  ),
   /** Session profiles only: whether Start fresh would be accepted for this job now. */
   start_fresh: Type.Optional(StartFreshEligibility),
+  /** Session profiles only: whether the job's current attempt takes a chat message now. */
+  chat_eligible: Type.Optional(Type.Boolean()),
   proposals: Type.Array(
     object({
       id: Id,
@@ -1208,6 +1225,8 @@ export const ProcessingSnapshot = object({
   cursor: object({ stream_id: Id, sequence: CursorSequence }),
   /** The batch's agents are paused: its sessions start no new work until resumed. */
   paused: Type.Optional(Type.Literal(true)),
+  /** Whether the batch is archived, from the same read as its jobs. */
+  archived: Type.Optional(Type.Boolean()),
   /** Present when the batch follows `/7`'s pipeline, whose Match step replaces Inventory. */
   pipeline: Type.Optional(Type.Literal('match')),
 })

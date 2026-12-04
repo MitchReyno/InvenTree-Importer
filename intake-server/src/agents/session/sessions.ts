@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import {
   MAX_EARLIER_ATTEMPTS,
   validate,
@@ -588,8 +588,8 @@ function sessionRow(
 }
 
 /**
- * Records the effort a turn passed to the CLI. Every turn of an attempt sends the effort its
- * input sealed, so a later turn writes the same value.
+ * Records the effort a turn passed to the CLI, and tells open session views. Every turn of an
+ * attempt sends the effort its input sealed, so a later turn writes the same value.
  */
 export async function recordSentEffort(
   pool: Pool,
@@ -598,28 +598,36 @@ export async function recordSentEffort(
   effort: AgentEffortDto,
 ) {
   validate('AgentEffort', effort)
-  const inScope = queryDatabase(pool)
-    .select({ id: processingAttempts.id })
-    .from(processingAttempts)
-    .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-    .where(
-      and(
-        eq(processingAttempts.id, attemptId),
-        eq(commands.actorId, binding.actorId),
-        eq(commands.targetId, binding.targetId),
-        eq(commands.targetContextId, binding.targetContextId),
-      ),
+  await transaction(pool, async (client) => {
+    const attempts = await executeDatabaseQuery(
+      queryDatabase(client)
+        .select({ batchId: processingAttempts.batchId })
+        .from(processingAttempts)
+        .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
+        .where(
+          and(
+            eq(processingAttempts.id, attemptId),
+            eq(commands.actorId, binding.actorId),
+            eq(commands.targetId, binding.targetId),
+            eq(commands.targetContextId, binding.targetContextId),
+          ),
+        ),
     )
-  const updated = await executeDatabaseQuery(
-    queryDatabase(pool)
-      .update(agentSessions)
-      .set({ sentEffort: effort })
-      .where(inArray(agentSessions.attemptId, inScope))
-      .returning({ attemptId: agentSessions.attemptId }),
-  )
-  if (!updated.length) {
-    fail('attempt_not_found', 404)
-  }
+    const attempt = attempts[0] ?? fail('attempt_not_found', 404)
+    const capture = await captureInTransaction(client, binding, attempt.batchId)
+    const updated = await executeDatabaseQuery(
+      queryDatabase(client)
+        .update(agentSessions)
+        .set({ sentEffort: effort })
+        .where(eq(agentSessions.attemptId, attemptId))
+        .returning({ attemptId: agentSessions.attemptId }),
+    )
+    if (!updated.length) {
+      fail('attempt_not_found', 404)
+    }
+    // Only the session row changed; the session history shows it.
+    await appendEvent(client, capture.streamId, 'session_changed', { batch_id: attempt.batchId })
+  })
 }
 
 export interface SessionProgress {

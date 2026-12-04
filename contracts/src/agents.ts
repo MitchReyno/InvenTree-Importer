@@ -242,6 +242,8 @@ export const AgentSessionList = object({
     object({
       batch_id: Id,
       archived: Type.Boolean(),
+      /** Whether the batch's agents are paused; absent from older servers. */
+      paused: Type.Optional(Type.Boolean()),
       sessions: sessionCount,
       matching: sessionCount,
       /** The earliest retained start of any of its attempts; a resumed turn doesn't move it. */
@@ -337,6 +339,14 @@ export const CodexProviderStatus = Type.Union([
  * Each VM provider's sign-in status, read without the management key. Display only: it carries no
  * token, account, key or credential revision, so nothing can be saved with it.
  */
+/**
+ * Each provider's latest retained session sign-in failure in the scope, read from stored session
+ * state only: it never asks a provider or the VM anything.
+ */
+export const ProviderSignInFailures = object({
+  claude: Type.Union([ProviderSignInFailure, Type.Null()]),
+  codex: Type.Union([ProviderSignInFailure, Type.Null()]),
+})
 export const ProviderStatus = object({
   claude: ClaudeProviderStatus,
   codex: CodexProviderStatus,
@@ -369,6 +379,7 @@ export const agentSchemas = {
   InstructionDelivery,
   ProviderStatus,
   ProviderStatusQuery,
+  ProviderSignInFailures,
 }
 export type InstructionDeliveryDto = Static<typeof InstructionDelivery>
 export type AgentPauseUpdateDto = Static<typeof AgentPauseUpdate>
@@ -390,4 +401,5 @@ export type ProviderSignInFailureDto = Static<typeof ProviderSignInFailure>
 export type ClaudeProviderStatusDto = Static<typeof ClaudeProviderStatus>
 export type CodexProviderStatusDto = Static<typeof CodexProviderStatus>
 export type ProviderStatusDto = Static<typeof ProviderStatus>
+export type ProviderSignInFailuresDto = Static<typeof ProviderSignInFailures>
 export type ProviderStatusQueryDto = Static<typeof ProviderStatusQuery>

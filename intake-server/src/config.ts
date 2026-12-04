@@ -24,6 +24,8 @@ export interface DevConfig {
 
 export interface RuntimeFeatures {
   mediaEnabled: boolean
+  /** No database: nothing can be saved, which every response's `X-Intake-History` header says. */
+  noDatabase?: boolean
 }
 
 /** Explicit injected server configuration only. Never discovers or loads a .env. */

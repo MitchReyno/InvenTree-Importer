@@ -1,0 +1,369 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { PoolClient } from 'pg'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { processingFixture } from '../support/processing.ts'
+import { lotSession } from '../support/sessions.ts'
+import { transaction } from '#/db/database.ts'
+import { recoverHeldCapacity, type HeldCapacityChecks } from '#/agents/held-capacity.ts'
+import { interruptRunningSessions, interruptSession } from '#/agents/session/session-runner.ts'
+import { recordSentEffort } from '#/agents/session/sessions.ts'
+import { lockAgentSupervisor } from '#/agents/worker.ts'
+import { setAllPause, setBatchPause } from '#/agents/pause.ts'
+import { issueSessionCapability } from '#/agents/tools/capability.ts'
+import { submitSessionInbox } from '#/agents/tools/inbox.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+
+type Fixture = Awaited<ReturnType<typeof processingFixture>>
+
+/** A batch stream's head and the kinds of the events it gained since `from`. */
+async function streamOf(fixture: Fixture, batchId: string, from = 0n) {
+  const rows = await fixture.db.pool.query<{ stream_id: string; head: string }>(
+    `SELECT b.stream_id, s.head::text AS head
+       FROM capture_batch b JOIN ui_stream s ON s.id=b.stream_id
+      WHERE b.id=$1`,
+    [batchId],
+  )
+  const { stream_id: streamId, head } = rows.rows[0]
+  const events = await fixture.db.pool.query<{ kind: string }>(
+    'SELECT kind FROM ui_event WHERE stream_id=$1 AND sequence>$2 ORDER BY sequence',
+    [streamId, from.toString()],
+  )
+  return { streamId, head: BigInt(head), kinds: events.rows.map((row) => row.kind) }
+}
+
+/** Runs `run` and returns the kinds the batch's stream gained meanwhile. */
+async function eventsDuring(fixture: Fixture, batchId: string, run: () => Promise<unknown>) {
+  const before = await streamOf(fixture, batchId)
+  await run()
+  const after = await streamOf(fixture, batchId, before.head)
+  assert.equal(after.head - before.head, BigInt(after.kinds.length))
+  return after.kinds
+}
+
+async function heldSlot(fixture: Fixture, attemptId: string) {
+  await fixture.db.pool.query(
+    `INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at,turn,turn_child)
+     VALUES($1,0,$2,now(),1,'none')`,
+    [fixture.identity.actor, attemptId],
+  )
+}
+
+async function recoverAsSupervisor(
+  fixture: Fixture,
+  confirmVmReaped?: HeldCapacityChecks['confirmVmReaped'],
+) {
+  const { owner } = await lockAgentSupervisor(fixture.runner.pool, fixture.config)
+  try {
+    return await recoverHeldCapacity(owner, fixture.config, { confirmVmReaped })
+  } finally {
+    owner.release(true)
+  }
+}
+
+test('releasing a running session’s slot interrupts it and publishes one Processing hint', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  await heldSlot(fixture, session.attempt)
+  const kinds = await eventsDuring(fixture, capture.batch.id, () => recoverAsSupervisor(fixture))
+  // The interruption moved the attempt, so the hint is Processing's, not the session list's.
+  assert.deepEqual(kinds, ['processing_changed'])
+})
+
+test('releasing a terminal session’s slot publishes a slot-release hint', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  await heldSlot(fixture, session.attempt)
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET session_state='finished' WHERE attempt_id=$1",
+    [session.attempt],
+  )
+  const kinds = await eventsDuring(fixture, capture.batch.id, () => recoverAsSupervisor(fixture))
+  assert.deepEqual(kinds, ['session_slot_released'])
+  const slot = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
+    session.attempt,
+  ])
+  assert.equal(slot.rowCount, 0)
+})
+
+test('releasing the slot of a session whose attempt was cancelled publishes a session hint', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  await heldSlot(fixture, session.attempt)
+  // Cancelled after the session's turn started: recovery settles only the session.
+  await fixture.db.pool.query("UPDATE processing_attempt SET state='cancelled' WHERE id=$1", [
+    session.attempt,
+  ])
+  const kinds = await eventsDuring(fixture, capture.batch.id, () => recoverAsSupervisor(fixture))
+  assert.deepEqual(kinds, ['session_changed'])
+  const state = await fixture.db.pool.query<{ session_state: string }>(
+    'SELECT session_state FROM agent_session WHERE attempt_id=$1',
+    [session.attempt],
+  )
+  assert.equal(state.rows[0].session_state, 'cancelled')
+})
+
+test('a slot release that loses its compare-and-update publishes nothing', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  await fixture.db.pool.query(
+    `INSERT INTO agent_slot(actor_id,slot_index,attempt_id,claimed_at,turn,turn_child,vm_command)
+     VALUES($1,0,$2,now(),1,'vm','{"command":"a"}')`,
+    [fixture.identity.actor, session.attempt],
+  )
+  const kinds = await eventsDuring(fixture, capture.batch.id, () =>
+    recoverAsSupervisor(fixture, async () => {
+      await fixture.db.pool.query('UPDATE agent_slot SET turn=2 WHERE attempt_id=$1', [
+        session.attempt,
+      ])
+      return true
+    }),
+  )
+  assert.deepEqual(kinds, [])
+})
+
+test('the start sweep’s interruption publishes a Processing hint', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  await lotSession(fixture, capture, capture.packetA)
+  const kinds = await eventsDuring(fixture, capture.batch.id, () =>
+    interruptRunningSessions(fixture.runner.pool, fixture.config),
+  )
+  assert.deepEqual(kinds, ['processing_changed'])
+})
+
+test('an interruption whose transaction rolls back publishes nothing and changes nothing', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  const kinds = await eventsDuring(fixture, capture.batch.id, () =>
+    assert.rejects(
+      transaction(fixture.runner.pool, async (client) => {
+        const published = await interruptSession(client, {
+          attemptId: session.attempt,
+          jobId: session.job,
+          batchId: capture.batch.id,
+          turnCount: 0n,
+        })
+        assert.equal(published, true)
+        throw new Error('rolled_back')
+      }),
+      /rolled_back/,
+    ),
+  )
+  assert.deepEqual(kinds, [])
+  const state = await fixture.db.pool.query<{ state: string }>(
+    'SELECT state FROM processing_attempt WHERE id=$1',
+    [session.attempt],
+  )
+  assert.equal(state.rows[0].state, 'running')
+})
+
+test('recording the effort a turn sent publishes a session hint', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  const kinds = await eventsDuring(fixture, capture.batch.id, () =>
+    recordSentEffort(fixture.runner.pool, fixture.config, session.attempt, 'high'),
+  )
+  assert.deepEqual(kinds, ['session_changed'])
+})
+
+test('pause and resume publish one Processing hint per batch', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const paused = await eventsDuring(fixture, capture.batch.id, () =>
+    setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true),
+  )
+  assert.deepEqual(paused, ['processing_changed'])
+  const resumed = await eventsDuring(fixture, capture.batch.id, () =>
+    setAllPause(fixture.api.pool, fixture.config, false),
+  )
+  assert.deepEqual(resumed, ['processing_changed'])
+})
+
+/** Two live batches whose stream IDs sort opposite to their batch IDs. */
+async function oppositelyOrderedBatches(fixture: Fixture) {
+  for (let tries = 0; tries < 32; tries++) {
+    const first = await fixture.seedCapture()
+    const second = await fixture.seedCapture()
+    const a = await streamOf(fixture, first.batch.id)
+    const b = await streamOf(fixture, second.batch.id)
+    const batchOrder = first.batch.id < second.batch.id
+    const streamOrder = a.streamId < b.streamId
+    if (batchOrder !== streamOrder) {
+      const streams = [a.streamId, b.streamId].sort()
+      return { lower: streams[0], higher: streams[1] }
+    }
+    await fixture.db.pool.query('UPDATE capture_batch SET archived=true WHERE id = ANY($1)', [
+      [first.batch.id, second.batch.id],
+    ])
+  }
+  throw new Error('no oppositely ordered batches')
+}
+
+/** Waits until a backend is waiting on a lock, so the competing order is established. */
+async function untilLockWait(fixture: Fixture) {
+  for (let tries = 0; tries < 200; tries++) {
+    const waiting = await fixture.db.pool.query(
+      `SELECT 1 FROM pg_stat_activity
+        WHERE datname=current_database() AND wait_event_type='Lock'`,
+    )
+    if (waiting.rowCount) {
+      return
+    }
+    await delay(25)
+  }
+  throw new Error('no lock wait')
+}
+
+test('Pause all takes its stream heads in stream order, whatever the batch order', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const { lower, higher } = await oppositelyOrderedBatches(fixture)
+  const competitor: PoolClient = await fixture.db.pool.connect()
+  let pausing: ReturnType<typeof setAllPause> | undefined
+  try {
+    await competitor.query('BEGIN')
+    await competitor.query("SET LOCAL lock_timeout='3s'")
+    await competitor.query('UPDATE ui_stream SET head=head WHERE id=$1', [lower])
+    pausing = setAllPause(fixture.api.pool, fixture.config, true)
+    pausing.catch(() => undefined)
+    await untilLockWait(fixture)
+    // In stream order the pause waits on the lower head holding no other, so this lock is free.
+    await competitor.query('UPDATE ui_stream SET head=head WHERE id=$1', [higher])
+    await competitor.query('COMMIT')
+  } finally {
+    await competitor.query('ROLLBACK').catch(() => undefined)
+    competitor.release(true)
+  }
+  assert.ok(pausing)
+  const result = await pausing
+  assert.equal(result.batch_ids.length, 2)
+})
+
+test('an inbox item publishes an inbox hint', async (t) => {
+  const fixture = await processingFixture()
+  t.after(() => fixture.dispose())
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  const kinds = await eventsDuring(fixture, capture.batch.id, () =>
+    submitSessionInbox(fixture.api.pool, {
+      binding: fixture.config,
+      batchId: capture.batch.id,
+      lineageId: session.job,
+      actorId: fixture.identity.actor,
+      idempotencyKey: `chat:${randomUUID()}`,
+      kind: 'chat',
+      payload: { text: 'Count the packet again.' },
+    }),
+  )
+  assert.deepEqual(kinds, ['session_inbox_changed'])
+})
+
+async function connect(url: string, token: string) {
+  const client = new Client({ name: 'agent-hints-test', version: '1' })
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    }),
+  )
+  return client
+}
+
+test('status lines, replies and inbox reads publish session hints; an applied mode publishes Processing’s', async () => {
+  const fixture = await processingFixture()
+  const server = await startSessionToolServer({
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    statusIntervalMs: 0,
+  })
+  try {
+    await toolHints(fixture, server.url)
+  } finally {
+    await server.close()
+    await fixture.dispose()
+  }
+})
+
+async function toolHints(fixture: Fixture, url: string) {
+  const capture = await fixture.seedCapture()
+  const session = await lotSession(fixture, capture, capture.packetA)
+  const token = await transaction(fixture.runner.pool, (client) =>
+    issueSessionCapability(client, session.attempt),
+  )
+  const tools = await connect(url, token)
+  try {
+    const call = (name: string, args: Record<string, unknown>) =>
+      tools.callTool({ name, arguments: args })
+
+    const status = await eventsDuring(fixture, capture.batch.id, () =>
+      call('status', { text: 'Reading the label' }),
+    )
+    assert.deepEqual(status, ['session_changed'])
+
+    const message = randomUUID()
+    await fixture.db.pool.query(
+      `INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key,actor_id)
+       VALUES($1,$2,1,'chat','{"text":"Count again."}',$3,$4)`,
+      [message, session.job, `chat:${message}`, fixture.identity.actor],
+    )
+    const read = await eventsDuring(fixture, capture.batch.id, () =>
+      call('read_inbox', { after_seq: '1' }),
+    )
+    assert.deepEqual(read, ['session_changed'])
+    const reply = await eventsDuring(fixture, capture.batch.id, () =>
+      call('reply', { inbox_item_id: message, text: 'Counted 21.' }),
+    )
+    assert.deepEqual(reply, ['session_changed'])
+
+    // Acknowledging a `match` item records the attempt's mode, which is Processing state.
+    const revision = randomUUID()
+    await fixture.db.pool.query(
+      `INSERT INTO agent_session_inbox(id,session_lineage_id,seq,kind,payload,idempotency_key)
+       VALUES($1,$2,2,'revision',$3,$4)`,
+      [
+        revision,
+        session.job,
+        JSON.stringify({
+          changes: [
+            {
+              kind: 'match',
+              lot_id: capture.packetA.id,
+              to: '1',
+              generation: '1',
+              identity_revision: '1',
+              mode: { stage: 'research', mode: 'full' },
+            },
+          ],
+        }),
+        `revision:${revision}`,
+      ],
+    )
+    const applied = await eventsDuring(fixture, capture.batch.id, () =>
+      call('read_inbox', { after_seq: '2' }),
+    )
+    assert.deepEqual(applied, ['processing_changed'])
+    const modes = await fixture.db.pool.query(
+      'SELECT 1 FROM processing_attempt_mode WHERE attempt_id=$1',
+      [session.attempt],
+    )
+    assert.equal(modes.rowCount, 1)
+  } finally {
+    await tools.close()
+  }
+}

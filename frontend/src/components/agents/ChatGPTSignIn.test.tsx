@@ -7,6 +7,8 @@ import { ChatGPTSignIn } from './ChatGPTSignIn'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
 import { resetRunnerQueue } from './useChatGPTSignIn'
 import { deferred } from '#/test/deferred'
+import { WriteGateContext } from '#/context'
+import { createWriteGate } from '#/lifecycle/write-gate'
 
 let send: Mock<typeof fetch>
 let onConfirmed: Mock<() => void | Promise<boolean | void>>
@@ -453,4 +455,24 @@ it('a disconnect whose answer was lost has the card read the VM again', async ()
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm sign-in status')
   expect(onChanged).toHaveBeenCalledTimes(1)
   expect(sent()).toEqual([{ action: 'status' }, { action: 'disconnect' }])
+})
+
+it('once the page needs an update, an open sign-in sends no further runner call and stores nothing', async () => {
+  const gate = createWriteGate()
+  send.mockResolvedValueOnce(signedOut()).mockResolvedValueOnce(challenge())
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+  await enterKey()
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+  expect(await screen.findByText('TEST-CODE')).toBeVisible()
+  const calls = send.mock.calls.length
+
+  act(() => gate.latch('update_required'))
+  await wait(10_000)
+  expect(send).toHaveBeenCalledTimes(calls)
+  expect(sessionStorage.length).toBe(0)
 })

@@ -16,6 +16,7 @@ import { ProcessingError } from '#/processing/model.ts'
 import { readAgentSettings, saveAgentSettings } from './settings.ts'
 import { listAgentSessions } from './session/sessions.ts'
 import { setAllPause, setBatchPause } from './pause.ts'
+import { lastSignInFailures } from './sign-in-failures.ts'
 import { deliverInstructions } from './instructions.ts'
 import { readModelCatalog, refreshModelCatalog } from './model-catalog/api.ts'
 import {
@@ -69,6 +70,12 @@ export function registerAgents(
         },
       },
       (request) => readProviderStatus(pool, config, guestStatus, request.query.refresh === 'true'),
+    )
+    // Stored session state only, so a live hint can refresh it without probing a provider.
+    scope.get(
+      '/api/v1/agents/sign-in-failures',
+      { schema: { response: { 200: schemas.ProviderSignInFailures } } },
+      () => lastSignInFailures(pool, config),
     )
     scope.get(
       '/api/v1/agents/models',

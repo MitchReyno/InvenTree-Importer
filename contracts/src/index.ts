@@ -177,6 +177,8 @@ export const Bootstrap = object({
   media_enabled: Type.Optional(Type.Boolean()),
   permission_gate: Type.Literal('deferred_T11'),
   csrf_token: Type.Union([Digest, Type.Null()]),
+  /** The database history this server serves; later servers send it, so a tab can see a restore. */
+  history_id: Type.Optional(Id),
 })
 export const Health = object({
   status: Type.Literal('ok'),

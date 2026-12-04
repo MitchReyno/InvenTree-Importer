@@ -112,7 +112,7 @@ test('a fresh read cancelled by a live hint asks again instead of settling on a 
 
   act(() => latest.current.signInChanged('claude', 'not_saved'))
   await waitFor(() => expect(calls).toEqual([false, true]))
-  // A live hint cancels every read in the scope, the fresh one included.
+  // Another fresh read cancels the one running, this one included.
   await act(() =>
     cache.cancelQueries({ queryKey: serverQueryKey(fixtureScope, 'provider-status') }),
   )

@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { isCancelledError, useQuery, useQueryClient, type Query } from '@tanstack/react-query'
-import type { AgentProviderId, ProviderStatusDto } from '@invimport/contracts'
+import type {
+  AgentProviderId,
+  ProviderSignInFailuresDto,
+  ProviderStatusDto,
+} from '@invimport/contracts'
 import { useServerScope } from '#/context'
 import { serverQueryKey } from '#/queries/scope'
 import {
@@ -61,6 +65,8 @@ const FRESH_ATTEMPTS = 3
 
 type StatusSource = {
   providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusDto>
+  /** The last-session lines from stored state alone, so live updates can refresh them. */
+  signInFailures?: () => Promise<ProviderSignInFailuresDto>
 }
 
 /**
@@ -138,6 +144,8 @@ export function useProviderStatus(client: StatusSource) {
     queryFn: () => readAndRecord(),
     retry: false,
     refetchInterval: pollInterval,
+    // A read can start a Codex account check in the VM, so only this UI refreshes it.
+    meta: { liveReconcile: false },
   })
   // Sign-in changes are kept with the status read, not this section, so a change made just
   // before leaving still holds when Settings › Agents opens again.
@@ -150,6 +158,12 @@ export function useProviderStatus(client: StatusSource) {
     gcTime: Infinity,
   })
   const settling = settlingQuery.data
+  const failures = useQuery({
+    queryKey: serverQueryKey(scope, 'provider-sign-in-failures'),
+    queryFn: () => client.signInFailures!(),
+    enabled: client.signInFailures !== undefined,
+    retry: false,
+  })
   const [checking, setChecking] = useState(false)
 
   function updateSettling(update: (current: SettlingState) => SettlingState) {
@@ -221,9 +235,9 @@ export function useProviderStatus(client: StatusSource) {
   /**
    * A fresh read, identified by `freshAt`: the server skips its reused read and asks Codex for a
    * new check. A read still running may have been asked for before it, so it is cancelled rather
-   * than joined; when this read is cancelled itself (a live hint refreshing every read) or joins
-   * an older one, it asks again, unless a newer fresh read has taken over. It runs through the
-   * query client, so it completes after leaving too.
+   * than joined; when this read is cancelled itself (by another fresh read or a sign-in change) or
+   * joins an older one, it asks again, unless a newer fresh read has taken over. It runs through
+   * the query client, so it completes after leaving too.
    */
   async function readAfresh(freshAt: number) {
     for (let attempt = 0; attempt < FRESH_ATTEMPTS; attempt++) {
@@ -233,6 +247,8 @@ export function useProviderStatus(client: StatusSource) {
           queryKey,
           queryFn: () => readAndRecord(freshAt),
           retry: false,
+          // The fetch replaces the query's options, so it keeps the read out of reconciliation.
+          meta: { liveReconcile: false },
         })
         // A read of this fresh read's run, or a newer one's, answers it; a joined older one doesn't.
         if ((read.run?.from ?? 0) >= freshAt) {
@@ -300,7 +316,8 @@ export function useProviderStatus(client: StatusSource) {
 
   function cardStatus(provider: AgentProviderId): ProviderCardStatus {
     const answer = read?.status[provider]
-    const failedAt = answer?.last_sign_in_failure?.failed_at ?? null
+    const line = failures.data ? failures.data[provider] : answer?.last_sign_in_failure
+    const failedAt = line?.failed_at ?? null
     const savedAt = answer?.state === 'saved' ? answer.saved_at : null
     // Only Codex has a check that runs in the VM; Claude is read on every request.
     const checks = provider === 'codex'
