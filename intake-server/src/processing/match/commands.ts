@@ -1,0 +1,451 @@
+import type { Pool, PoolClient } from 'pg'
+import { canonicalRecord, strictJson } from '@invimport/contracts/json'
+import {
+  validate,
+  type CaptureEditDto,
+  type CaptureSnapshotDto,
+  type MatchCheckDto,
+  type MatchBindingDto,
+  type MatchIdentityDto,
+  type MatchKeyDto,
+} from '@invimport/contracts'
+import { transaction } from '#/db/database.ts'
+import { appendEvent, idempotent, sha256 } from '#/db/authority.ts'
+import { lockCaptureForInputs } from '#/capture/repository.ts'
+import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { fail } from '#/processing/model.ts'
+import { commandScope } from '#/processing/scope.ts'
+import { batchInputVersion } from '#/processing/stage-policy.ts'
+import { stableIdentityOf } from '#/processing/stable-identity.ts'
+import { choiceChanged, chosenPartPk, recordOperatorChoice, recordOwnParts } from './choice.ts'
+import {
+  correctedIdentity,
+  correctionStands,
+  followCorrections,
+  recordIdentityCorrections,
+} from './correction.ts'
+import { keysOfIdentity, searchKeysOf } from './identity.ts'
+import { questionAmendmentCurrent } from './modes.ts'
+import { operatorKeys, operatorLot } from './keys.ts'
+import type { MatchResult } from './outcome.ts'
+import { matchQuestion } from './questions.ts'
+import { openMatchQuestion, standingOf } from './settle.ts'
+import {
+  currentBinding,
+  decodeIdentity,
+  decodeRequest,
+  lockMatch,
+  readMatch,
+  requestSearch,
+  sameBinding,
+  searchPending,
+  type MatchRow,
+} from './state.ts'
+
+/** The keys the lot's latest request searched with. */
+async function requestedKeys(client: PoolClient, row: MatchRow) {
+  const latest = await client.query<{ request_bytes: Buffer }>(
+    `SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2`,
+    [row.lotId, row.searchGeneration.toString()],
+  )
+  return latest.rows[0] ? decodeRequest(latest.rows[0].request_bytes).keys : []
+}
+
+/**
+ * The operator's identifiers for their lot now. A lot a decision bound to an existing Part keeps
+ * the keys it was searched with: its target changed, not what it is.
+ */
+async function operatorKeysNow(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  lot: CaptureSnapshotDto['lots'][number],
+  row: MatchRow | undefined,
+) {
+  const part = snapshot.parts.find((candidate) => candidate.id === lot.part_subject_id)
+  if (row && part?.choice.mode === 'set') {
+    return requestedKeys(client, row)
+  }
+  return operatorKeys(snapshot, lot)
+}
+
+/** The operator identity's next revision: the same while its keys stay the same. */
+async function operatorIdentity(
+  client: PoolClient,
+  row: MatchRow | undefined,
+  keys: readonly MatchKeyDto[],
+): Promise<{ identity: MatchIdentityDto; changed: boolean }> {
+  if (!row) {
+    return { identity: { kind: 'operator', revision: '1' }, changed: true }
+  }
+  const identity = decodeIdentity(row)
+  const before = await requestedKeys(client, row)
+  // Compared with the keys searched last, which carry any merged amendments' keys too.
+  const merged = identity.kind === 'operator' ? await keysOfIdentity(client, identity, keys) : keys
+  const same = canonicalRecord(before) === canonicalRecord(merged)
+  if (identity.kind === 'operator' && same) {
+    return { identity, changed: false }
+  }
+  const revision = identity.kind === 'operator' ? (BigInt(identity.revision) + 1n).toString() : '1'
+  return { identity: { kind: 'operator', revision }, changed: true }
+}
+
+/**
+ * What Match searches a lot with now: Examine's stable identity, or, for a lot the operator added
+ * without evidence, the identifiers they confirmed. None for a lot Examine hasn't identified.
+ */
+async function identityNow(
+  client: PoolClient,
+  snapshot: CaptureSnapshotDto,
+  lotId: string,
+  row: MatchRow | undefined,
+) {
+  const lot = snapshot.lots.find(
+    (candidate) => candidate.id === lotId && candidate.retired !== true,
+  )
+  if (!lot) {
+    return undefined
+  }
+  // An operator's correction of an Examine lot stands while its draft confirms the identifiers.
+  if (row && correctionStands(snapshot, lot, row)) {
+    return correctedIdentity(client, snapshot, lot, row)
+  }
+  if (operatorLot(lot)) {
+    const keys = await operatorKeysNow(client, snapshot, lot, row)
+    const next = await operatorIdentity(client, row, keys)
+    // The amendments merged into an unchanged operator identity add their keys.
+    return { ...next, ...(await searchKeysOf(client, next.identity, keys)) }
+  }
+  const [stable] = await stableIdentityOf(client, snapshot.id, lotId)
+  if (!stable) {
+    return undefined
+  }
+  // Research's amendments and notes stay merged while Examine's identity is the same one.
+  const known = row ? decodeIdentity(row) : undefined
+  const identity: MatchIdentityDto =
+    known?.kind === 'examine' && known.proposal_id === stable
+      ? known
+      : { kind: 'examine', proposal_id: stable }
+  return { identity, ...(await searchKeysOf(client, identity)), changed: true }
+}
+
+/**
+ * Whether the lot's open question is an amendment's, opened with no search, that still holds: its
+ * amendment current and Capture binding the lot as when it was asked.
+ */
+async function openConflict(client: PoolClient, row: MatchRow) {
+  if (!row.questionId) {
+    return false
+  }
+  const rows = await client.query<{
+    binding: MatchBindingDto | null
+    request_bytes: Buffer | null
+  }>(
+    `SELECT q.binding, s.request_bytes FROM public.processing_match_question q
+     LEFT JOIN public.processing_match_search s ON s.lot_id=q.lot_id AND s.generation=q.generation
+     WHERE q.id=$1 AND q.state='open'`,
+    [row.questionId],
+  )
+  const found = rows.rows[0]
+  if (!found?.request_bytes) {
+    return false
+  }
+  if (decodeRequest(found.request_bytes).reason !== 'amendment_question') {
+    return false
+  }
+  const binding = await currentBinding(client, row.lotId)
+  if (found.binding && !sameBinding(found.binding, binding)) {
+    return false
+  }
+  return questionAmendmentCurrent(client, row.questionId)
+}
+
+/**
+ * Check InvenTree again: a new search for each lot, from its current identity, including a lot
+ * Match has never searched. A batch check skips lots with nothing to search with yet.
+ */
+export async function checkMatches(
+  pool: Pool,
+  config: ProcessingConfig,
+  batchId: string,
+  key: string,
+  body: MatchCheckDto,
+) {
+  validate('MatchCheck', body)
+  return transaction(pool, (client) =>
+    idempotent(client, commandScope(config, 'match_check', batchId, key), body, async () => {
+      const capture = await lockCaptureForInputs(client, config, batchId)
+      if ((await batchInputVersion(client, config, batchId)) !== 'bench-intake-input/7') {
+        fail('unsupported_processing_profile', 422)
+      }
+      const lots: { lot_id: string; generation: string }[] = []
+      const several = body.lot_ids.length > 1
+      for (const lotId of [...body.lot_ids].sort()) {
+        const row = await lockMatch(client, lotId)
+        const now = await identityNow(client, capture.snapshot, lotId, row)
+        // Checking a whole batch skips a lot with nothing to search with yet (Examine's next
+        // identity, or a lot never searched with no identifiers); one lot asked alone refuses.
+        if (several && (!now || (!row && !now.keys.length))) {
+          continue
+        }
+        if (!now) {
+          fail('match_not_searchable', 409)
+        }
+        // An amendment's question waits for its answer: Check again searches nothing.
+        if (row && (await openConflict(client, row))) {
+          if (several) {
+            continue
+          }
+          fail('match_waiting', 409)
+        }
+        const requested = await requestSearch(client, {
+          batchId,
+          lotId,
+          identity: now.identity,
+          keys: now.keys,
+          coreKeys: now.coreKeys,
+          reason: 'check_again',
+        })
+        lots.push({ lot_id: lotId, generation: requested.generation })
+      }
+      if (!lots.length) {
+        fail('match_not_searchable', 409)
+      }
+      await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
+      return { batch_id: batchId, lots }
+    }),
+  )
+}
+
+/** The latest settled search's findings, for a question asked again from them. */
+async function settledResult(client: PoolClient, row: MatchRow) {
+  const rows = await client.query<{ result_bytes: Buffer | null; result_digest: Buffer | null }>(
+    'SELECT result_bytes,result_digest FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
+    [row.lotId, row.settledGeneration.toString()],
+  )
+  const found = rows.rows[0]
+  if (
+    !found?.result_bytes ||
+    !found.result_digest ||
+    !sha256(found.result_bytes).equals(found.result_digest)
+  ) {
+    return undefined
+  }
+  return strictJson(found.result_bytes.toString('utf8')) as MatchResult
+}
+
+/**
+ * Decide again: asks the lot's question afresh from its latest settled search, so the operator
+ * can change a decision. Its stages wait for the answer, as for any match question.
+ */
+export async function reopenMatch(
+  pool: Pool,
+  config: ProcessingConfig,
+  batchId: string,
+  lotId: string,
+  key: string,
+) {
+  return transaction(pool, (client) =>
+    idempotent(
+      client,
+      commandScope(config, 'match_reopen', batchId, key),
+      { lot_id: lotId },
+      async () => {
+        const capture = await lockCaptureForInputs(client, config, batchId)
+        const row = (await lockMatch(client, lotId)) ?? fail('not_found', 404)
+        if (row.batchId !== batchId) {
+          fail('not_found', 404)
+        }
+        if (searchPending(row) || row.state === 'question') {
+          fail('match_waiting', 409)
+        }
+        const result = await settledResult(client, row)
+        if (!result || result.searched === 'unavailable') {
+          return fail('match_waiting', 409)
+        }
+        const standing = await standingOf(client, row)
+        const basis = standing.outcome?.outcome.basis
+        const kind = result.contribution
+          ? 'contribution'
+          : result.candidates.length
+            ? 'candidates'
+            : basis?.kind === 'decision' &&
+                (basis.decision === 'add_stock' || basis.decision === 'fill_gaps')
+              ? 'target_lost'
+              : 'unresolved'
+        const label = capture.snapshot.lots.find((lot) => lot.id === lotId)?.label ?? 'this lot'
+        const question = matchQuestion(kind, label, result)
+        const opened = await openMatchQuestion(client, row, question, row.settledGeneration)
+        await client.query(
+          `UPDATE public.processing_match SET state='question', waits=ARRAY['research','images']::text[],
+           outcome_revision=$2, question_id=$3, updated_at=now() WHERE lot_id=$1`,
+          [lotId, opened.revision.toString(), opened.id],
+        )
+        await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
+        return {
+          batch_id: batchId,
+          lots: [{ lot_id: lotId, generation: row.searchGeneration.toString() }],
+        }
+      },
+    ),
+  )
+}
+
+/** How many lots one sweep looks at whose Capture binding has moved on from Match's. */
+export const MATCH_DRIFT_LIMIT = 50
+
+/**
+ * Requests a search for each lot of this actor, target and context whose Capture binding is no
+ * longer the one Match last searched or decided for, whatever path changed it: a relink, a draft's
+ * identifiers, a Review move. Its stages wait at the gate until that search settles. Returns the
+ * lots searched.
+ */
+export async function requestDriftedSearches(
+  pool: Pool,
+  config: ProcessingConfig,
+  limit = MATCH_DRIFT_LIMIT,
+) {
+  const drifted = await pool.query<{ lot_id: string; batch_id: string }>(
+    `SELECT m.lot_id, m.batch_id FROM public.processing_match m
+     JOIN public.capture_batch b ON b.id=m.batch_id
+     WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3 AND NOT b.archived
+       AND m.search_generation=m.settled_generation
+       AND NOT EXISTS (SELECT 1 FROM public.capture_lot_retirement r WHERE r.lot_id=m.lot_id)
+       AND public.processing_match_binding(m.lot_id) IS DISTINCT FROM m.binding
+     ORDER BY m.updated_at, m.lot_id
+     LIMIT $4`,
+    [config.actorId, config.targetId, config.targetContextId, limit],
+  )
+  const byBatch = new Map<string, string[]>()
+  for (const row of drifted.rows) {
+    byBatch.set(row.batch_id, [...(byBatch.get(row.batch_id) ?? []), row.lot_id])
+  }
+  const searched: string[] = []
+  for (const [batchId, lotIds] of [...byBatch].sort(([a], [b]) => a.localeCompare(b))) {
+    await transaction(pool, async (client) => {
+      const capture = await lockCaptureForInputs(client, config, batchId)
+      let requested = 0
+      for (const lotId of [...lotIds].sort()) {
+        const row = await lockMatch(client, lotId)
+        if (
+          !row ||
+          searchPending(row) ||
+          sameBinding(await currentBinding(client, lotId), row.binding)
+        ) {
+          continue
+        }
+        const now = await identityNow(client, capture.snapshot, lotId, row)
+        if (!now) {
+          // Nothing to search with yet (Examine's next identity, say): it waits behind the rest.
+          await client.query(
+            'UPDATE public.processing_match SET updated_at=now() WHERE lot_id=$1',
+            [lotId],
+          )
+          continue
+        }
+        await requestSearch(client, {
+          batchId,
+          lotId,
+          identity: now.identity,
+          keys: now.keys,
+          coreKeys: now.coreKeys,
+          reason: 'operator',
+        })
+        searched.push(lotId)
+        requested += 1
+      }
+      if (requested) {
+        await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
+      }
+    })
+  }
+  return searched
+}
+
+/** Whether this role can read Match: a deployment whose capture role can't has no Processing. */
+async function readsMatch(client: PoolClient) {
+  const privilege = await client.query<{ match: boolean }>(
+    "SELECT has_table_privilege('processing_match', 'SELECT') AS match",
+  )
+  return privilege.rows[0]?.match === true
+}
+
+/** The operator lots whose existing Part the operator chose or changed since Match bound them. */
+async function undecidedChoices(
+  client: PoolClient,
+  config: ProcessingConfig,
+  after: CaptureSnapshotDto,
+  change: CaptureEditDto['change'],
+) {
+  const lots: string[] = []
+  for (const lot of after.lots) {
+    const pk = chosenPartPk(after, lot, config)
+    if (pk && (await choiceChanged(client, change, lot, await readMatch(client, lot.id)))) {
+      lots.push(lot.id)
+    }
+  }
+  return lots.sort()
+}
+
+/**
+ * After an operator's Capture edit: a lot they added without evidence enters Match from the
+ * identifiers they confirmed, as a revisioned operator identity, whenever those change, and their
+ * choice of an existing Part for it is Match's add stock decision for that Part. Any lot bound to
+ * another Part than its outcome set is searched again, to be decided afresh. Examine lots given
+ * their own proposed Part keep the binding Match searched (`recordOwnParts`), and an Examine lot
+ * whose draft now confirms identifiers its merged identity contradicts records an operator
+ * identity correction (`recordIdentityCorrections`), which follows the draft and lapses once it
+ * confirms nothing (`followCorrections`). Runs in the edit's transaction, before it
+ * publishes, for batches whose pipeline is `/7`'s; it reads nothing remote.
+ */
+export function matchCaptureHooks(config: ProcessingConfig) {
+  return {
+    async afterEdit(
+      client: PoolClient,
+      after: CaptureSnapshotDto,
+      change: CaptureEditDto['change'],
+    ) {
+      if (!(await readsMatch(client))) {
+        return
+      }
+      if ((await batchInputVersion(client, config, after.id)) !== 'bench-intake-input/7') {
+        return
+      }
+      const choices = await undecidedChoices(client, config, after, change)
+      for (const lot of after.lots.filter(operatorLot)) {
+        const row = await lockMatch(client, lot.id)
+        const keys = await operatorKeysNow(client, after, lot, row)
+        const chosen = choices.includes(lot.id) ? chosenPartPk(after, lot, config) : undefined
+        if (chosen) {
+          const identity = await operatorIdentity(client, row, keys)
+          await recordOperatorChoice(client, after, {
+            lotId: lot.id,
+            partPk: chosen,
+            identity: identity.identity,
+            ...(await searchKeysOf(client, identity.identity, keys)),
+          })
+          continue
+        }
+        if (!row && !keys.length) {
+          continue
+        }
+        const next = await operatorIdentity(client, row, keys)
+        if (!next.changed) {
+          continue
+        }
+        await requestSearch(client, {
+          batchId: after.id,
+          lotId: lot.id,
+          identity: next.identity,
+          ...(await searchKeysOf(client, next.identity, keys)),
+          reason: 'operator',
+        })
+      }
+      // Before any correction requests a search, so it records the binding the lots keep.
+      if (change.kind === 'start_part') {
+        await recordOwnParts(client, after, change.lot_ids)
+      }
+      await recordIdentityCorrections(client, after)
+      await followCorrections(client, after)
+    },
+  }
+}

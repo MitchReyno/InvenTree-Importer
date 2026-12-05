@@ -1,0 +1,116 @@
+import { useCallback, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import type { CatalogueModelDto } from '@invimport/contracts'
+import { type PickerSearch } from '#/forms'
+import { serverQueryKey } from '#/queries/scope'
+import { useServerScope } from '#/context'
+import type { CatalogueClient } from './types'
+
+const CANDIDATE_STALE_MS = 5 * 60_000
+
+export type CatalogueStatus = 'idle' | 'loading' | 'ready' | 'unavailable'
+
+function catalogueStatus(
+  hasClient: boolean,
+  fetchStatus: string,
+  isFetching: boolean,
+  isError: boolean,
+  isSuccess: boolean,
+): CatalogueStatus {
+  if (!hasClient || fetchStatus === 'paused') {
+    return 'unavailable'
+  }
+  if (isFetching) {
+    return 'loading'
+  }
+  if (isError) {
+    return 'unavailable'
+  }
+  if (isSuccess) {
+    return 'ready'
+  }
+  return 'idle'
+}
+
+/**
+ * Bounded candidate snapshot plus strict search for one model. Both are scoped to the actor,
+ * target and context query key, so a scope change never reuses another target's records.
+ * Candidates are requested only when an enabled menu opens; without a batch (Settings) it reads
+ * the same catalogue through the batch-free routes.
+ */
+export function useCatalogue(
+  client: CatalogueClient | undefined,
+  batchId: string | null,
+  model: CatalogueModelDto,
+  enabled: boolean,
+) {
+  const scope = useServerScope()
+  const queryKey = serverQueryKey(scope, 'catalogue-candidates', batchId ?? 'settings', model)
+  const identityKey = JSON.stringify(queryKey)
+  const [openDemand, setOpenDemand] = useState<{ key: string; count: number }>({
+    key: '',
+    count: 0,
+  })
+  const isOpen = openDemand.key === identityKey && openDemand.count > 0
+  const queryEnabled = enabled && isOpen && client !== undefined
+  const candidates = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const result =
+        batchId === null
+          ? await client!.candidatesAll(model)
+          : await client!.candidates(batchId, model)
+      if (result.target_context_id !== scope.targetContextId || result.model !== model) {
+        throw new Error('catalogue_scope_mismatch')
+      }
+      return result
+    },
+    enabled: queryEnabled,
+    staleTime: CANDIDATE_STALE_MS,
+    retry: false,
+  })
+  const onMenuOpen = useCallback(() => {
+    setOpenDemand((previous) => ({
+      key: identityKey,
+      count: previous.key === identityKey ? previous.count + 1 : 1,
+    }))
+  }, [identityKey])
+  const onMenuClose = useCallback(() => {
+    setOpenDemand((previous) => {
+      if (previous.key !== identityKey || previous.count <= 0) {
+        return previous
+      }
+      return { key: identityKey, count: previous.count - 1 }
+    })
+  }, [identityKey])
+  const search = useCallback<PickerSearch>(
+    async (query, signal) => {
+      const result =
+        batchId === null
+          ? await client!.searchAll(model, query, signal)
+          : await client!.search(batchId, model, query, signal)
+      if (result.target_context_id !== scope.targetContextId || result.model !== model) {
+        throw new Error('catalogue_scope_mismatch')
+      }
+      return {
+        results: result.results,
+        exact: result.exact_id.status === 'found' ? result.exact_id.record : null,
+      }
+    },
+    [batchId, client, model, scope.targetContextId],
+  )
+  return {
+    candidates: candidates.data?.candidates ?? [],
+    coverage: candidates.data?.coverage ?? null,
+    status: catalogueStatus(
+      client !== undefined,
+      candidates.fetchStatus,
+      candidates.isFetching,
+      candidates.isError,
+      candidates.isSuccess,
+    ),
+    search,
+    onMenuOpen,
+    onMenuClose,
+  }
+}
