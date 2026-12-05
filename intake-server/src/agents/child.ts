@@ -121,6 +121,9 @@ export class AgentChild {
     this.child.stdin.on('error', () => this.reject('agent_input_closed'))
     this.child.stdout.on('data', (bytes: Buffer) => this.receive(bytes))
     this.child.stderr.on('data', (bytes: Buffer) => {
+      if (this.memoryExitDrained) {
+        return
+      }
       this.errorBytes += bytes.length
       if (this.errorBytes > MAX_STDERR_BYTES) {
         this.reject('agent_output_capacity')
@@ -193,8 +196,9 @@ export class AgentChild {
   }
 
   private receive(bytes: Buffer) {
-    // A failed child is being stopped; whatever it still prints is discarded.
-    if (this.failure) {
+    // A failed child is being stopped, and a drained memory exit has its result; whatever
+    // either still prints is discarded.
+    if (this.failure || this.memoryExitDrained) {
       return
     }
     this.outputBytes += bytes.length

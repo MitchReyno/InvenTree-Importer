@@ -218,8 +218,8 @@ test('output that arrives just after a memory kill is still read before the kill
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
     await writeFile(marker, '')
-    assert.deepEqual(await reading, { last: true })
-    await assert.rejects(child.next(), /agent_memory_exhausted/)
+    assert.deepEqual(await within(reading), { last: true })
+    await assert.rejects(within(child.next()), /agent_memory_exhausted/)
   } finally {
     await child.close()
   }
@@ -239,4 +239,35 @@ test('a send refused after an earlier failure reports that failure', async () =>
   assert.equal(child.killedForMemory, true)
   await assert.rejects(child.send({ type: 'user' }), /agent_frame_capacity/)
   await assert.rejects(child.next(), /agent_frame_capacity/)
+})
+
+/** Fails a read that takes longer than `ms`, so the test still reaches its cleanup. */
+function within<T>(read: Promise<T>, ms = 3000): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('read_timed_out')), ms)
+  })
+  return Promise.race([read, late]).finally(() => clearTimeout(timer))
+}
+
+test('output after a memory exit has drained does not replace the kill', async () => {
+  // A descendant holding the CLI's output and error writes malformed and oversized output well
+  // after the drain time; the reader is paused until then.
+  const descendant =
+    "process.on('SIGTERM', () => {}); setTimeout(() => { process.stdout.write('not json\\n'); process.stderr.write('e'.repeat(" +
+    256 * 1024 +
+    ')) }, 500); setInterval(() => {}, 1000)'
+  const child = ending(
+    `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(descendant)}], { stdio: 'inherit' }); process.stdout.write(JSON.stringify({ ready: true }) + '\\n'); process.stdout.write(JSON.stringify({ last: true }) + '\\n'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50)`,
+    [0, 1],
+  )
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    assert.equal(child.killedForMemory, true)
+    assert.deepEqual(await within(child.next()), { ready: true })
+    assert.deepEqual(await within(child.next()), { last: true })
+    await assert.rejects(within(child.next()), /agent_memory_exhausted/)
+  } finally {
+    await child.close()
+  }
 })

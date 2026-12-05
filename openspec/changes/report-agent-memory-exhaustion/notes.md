@@ -64,3 +64,8 @@ Not changed: the adapter's `deliveryFailure` flag can still replace an earlier e
 - After the exit, the delivery loop skipped the write but kept polling. Each poll could hand the coordinator another item, released though Claude never got it, and a failed poll could interrupt the drain. `deliveryLoop` now takes a `finished` check before every poll, and the Claude adapter passes `child.exited`. A unit test shows no second poll starts after the provider finishes during a poll.
 - The late-frame test now has a 3 s deadline for the exit mark, and the pending read's rejection is handled, so a broken detector fails the test and still reaches cleanup.
 - The deployment README now also names the readable, rising cgroup count as a condition, and the process-failure fallback when it is missing.
+
+## 2026-12-05T14:00+11:00, review round 9 (GPT-6.2 Sol on 0875b671)
+
+- Output that arrived after the drain time still went through `receive()` and the error-output limit. Malformed JSON or excess stderr from a descendant could then replace the memory kill and clear the queued frames. Output and error output after the drain time are now discarded. A test pauses the reader past the deadline while a descendant writes bad output. Without the guard the test fails; the guard was restored from a backup.
+- Every read in the late-frame test now has a deadline, so a broken drain fails the test and reaches cleanup.
