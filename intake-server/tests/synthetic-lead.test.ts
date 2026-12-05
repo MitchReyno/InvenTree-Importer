@@ -1130,6 +1130,173 @@ test('a carried identity refused for a removed photo is published from the photo
   })
 })
 
+test('a /6 identity is stated again when a removed photo changes what it cites', async () => {
+  await withCwd(async (cwd) => {
+    const second: Photo = { evidenceId: randomUUID(), versionId: randomUUID(), note: PHOTO.note }
+    const [kept, removed] = [randomUUID(), randomUUID()]
+    // The removal hides one observation but leaves the set version as it was.
+    const afterRemoval: Reply = {
+      ok: true,
+      batch: {
+        revision: '6',
+        lots: [{ id: lotId, observation_set_version: '1', observation_ids: [kept] }],
+      },
+    }
+    const { call, proposals } = scripted(
+      [batchView('1'), batchView('1'), afterRemoval],
+      [batchView(), batchView()],
+      [{ ok: true }, TOOL_FAILED],
+      {
+        recordReplies: [
+          { ok: true, id: kept, revision: '2' },
+          { ok: true, id: removed, revision: '2' },
+        ],
+        notes: { [second.versionId]: second.note },
+      },
+    )
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, []),
+      /synthetic_estimate_refused/,
+    )
+
+    await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
+
+    assert.equal(proposals.length, 3)
+    assert.equal('quantity' in proposals[1], false)
+    assert.equal('quantity' in proposals[2], true)
+  })
+})
+
+test('a reading whose note was edited before a replacement attempt is not cited', async () => {
+  await withCwd(async (cwd) => {
+    const { call, proposals } = scripted(
+      [LOT_PAGE, LOT_PAGE, LOT_PAGE],
+      [EMPTY_BATCH],
+      [TOOL_FAILED],
+    )
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput(), cwd, []),
+      /synthetic_identity_refused/,
+    )
+
+    // The replacement attempt seals the corrected note.
+    await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: 'LED 0603 green ×5' }]), cwd, [])
+
+    assert.equal(proposals.length, 0)
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('an observation whose photo was removed before placement joins a lot after Undo', async () => {
+  await withCwd(async (cwd) => {
+    const removedView: Reply = {
+      exact: true,
+      ok: true,
+      brief: { revision: '6', entries: [], next_page_token: null },
+    }
+    const { call, lotCalls, proposals, tools } = scripted(
+      [removedView, page('7'), LOT_PAGE],
+      [EMPTY_BATCH],
+      [],
+      { lotReplies: [STALE] },
+    )
+    const recorded = () => tools.filter((tool) => tool === 'record_observation').length
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+    assert.equal(lotCalls.length, 1)
+
+    // Undo restored the photo, so the next read lists its observation again.
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(recorded(), 1)
+    assert.deepEqual(lotCalls[1].observation_ids, lotCalls[0].observation_ids)
+    assert.equal(proposals.length, 1)
+  })
+})
+
+test('an identity relies on the sealed note of every photo it cites', async () => {
+  await withCwd(async (cwd) => {
+    const second: Photo = {
+      evidenceId: randomUUID(),
+      versionId: randomUUID(),
+      note: 'LED 0603 red',
+    }
+    const { call, proposals } = scripted([LOT_PAGE], [EMPTY_BATCH], [], {
+      notes: { [second.versionId]: second.note },
+    })
+
+    await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
+
+    const notes = (proposals[0].relies_on as { sources: { kind: string }[] }).sources.filter(
+      (source) => source.kind === 'note',
+    )
+    assert.equal(notes.length, 2)
+  })
+})
+
+test('a /6 count read under a note corrected since is not given to the lot', async () => {
+  await withCwd(async (cwd) => {
+    const { call, lotCalls } = scripted(
+      [batchView(), batchView(), batchView(), batchView('1')],
+      [batchView(), batchView()],
+      [],
+      { lotReplies: [STALE, STALE, STALE] },
+    )
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      /synthetic_examination_incomplete/,
+    )
+
+    // The replacement attempt seals the corrected note.
+    await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: 'LED 0603 red ×9' }], 6), cwd, [])
+
+    assert.equal(lotCalls.length, 4)
+    assert.equal(lotCalls[3].estimated_quantity, undefined)
+  })
+})
+
+test('a sealed note with surrounding whitespace still vouches for its trimmed reading', async () => {
+  await withCwd(async (cwd) => {
+    const { call, proposals } = scripted([LOT_PAGE])
+
+    await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: `  ${PHOTO.note}\n` }]), cwd, [])
+
+    assert.equal(proposals.length, 1)
+  })
+})
+
+test('a checkpoint from before readings kept their note restates a pending /6 identity once', async () => {
+  await withCwd(async (cwd) => {
+    const { call, proposals } = scripted(
+      [batchView('1'), batchView('1'), batchView('1')],
+      [batchView(), batchView()],
+      [{ ok: true }, TOOL_FAILED],
+    )
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      /synthetic_estimate_refused/,
+    )
+    // Rewritten as the previous release wrote it: identities keyed by lot and set version only,
+    // and no note text on readings.
+    const path = join(cwd, 'synthetic-lead.json')
+    const legacy = JSON.parse(await readFile(path, 'utf8')) as {
+      identityPublished: string[]
+      itemTexts?: unknown
+      observations: Record<string, { readFrom?: string } | null>
+    }
+    legacy.identityPublished = [`${lotId}@1`]
+    delete legacy.itemTexts
+    Object.values(legacy.observations).forEach((observation) => delete observation?.readFrom)
+    await writeFile(path, JSON.stringify(legacy))
+
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+
+    // The identity is stated again before the estimate, which a repeat leaves harmless.
+    assert.equal(proposals.length, 3)
+    assert.equal('quantity' in proposals[1], false)
+    assert.equal('quantity' in proposals[2], true)
+  })
+})
+
 test('a refused batch read fails the turn at once', async () => {
   await withCwd(async (cwd) => {
     const { call, proposals } = scripted([{ ok: false, error: 'tool_not_allowed' }, LOT_PAGE])

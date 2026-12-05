@@ -49,7 +49,7 @@ None. `skip_specs: true`: this changes only the deterministic fixture agent, whi
 ## Impact and dependencies
 
 - **Code:** intake server only, in `synthetic-lead.ts` and its fast tests.
-- **Checkpoints:** the format is unchanged, so existing checkpoints stay readable.
+- **Checkpoints:** existing checkpoints stay readable. The design describes how older readings and `/6` identity keys are treated.
 - **Tests:** the PG and process tiers exercise the synthetic lead through real sessions, so both run before publication.
 
 ## Open decisions and assumptions

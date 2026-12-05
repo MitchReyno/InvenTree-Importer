@@ -21,18 +21,18 @@ Rejected alternatives:
 
 ### Cite only active members
 
-The lead records no extra state for a `suggested: true` reply. At publication, each pending lot cites only its unpublished observations that the fresh read lists among the lot's `observation_ids`. Under `/7`, each must also still be at the revision the lead recorded, from the brief's observation entries, because `/7` refuses an identity that cites an old revision. `/6` checks no revisions, so there an observation the operator has edited is left out, and its count with it. A retired lot takes no identity. Unpublished observations that the read doesn't list are settled without being cited, because the operator decides on suggested memberships. If no observation remains to cite, the lot settles without an identity. The set version is required only when there is something to cite, and a lot missing from the read still fails the turn when this turn formed it.
+The lead records no extra state for a `suggested: true` reply. At publication, each pending lot cites only its unpublished observations that the fresh read lists among the lot's `observation_ids`. Under `/7`, each must also still be at the revision the lead recorded, from the brief's observation entries, because `/7` refuses an identity that cites an old revision. `/6` checks no revisions, so there an observation the operator has edited is left out, and its count with it. A retired lot takes no identity. A reading is cited, or gives a `/6` lot its count, only if its photo's sealed note still has the text the item was read from (compared trimmed, as `fetch_evidence` gives it), so a corrected note does not vouch for the old reading. An identity relies on the sealed note of every photo it cites; only a lot whose photos all arrived after the input was sealed cites the batch's first note, as before. A `/6` identity published ahead of a failed estimate is reused only for the same set version and the same cited observations, since a removed photo can hide one without moving the version. Unpublished observations that the read doesn't list are settled without being cited, because the operator decides on suggested memberships. If no observation remains to cite, the lot settles without an identity. The set version is required only when there is something to cite, and a lot missing from the read still fails the turn when this turn formed it.
 
 Rejected alternative: **trust the reply's `suggested` flag alone.** A partial suggestion moves some observations and only suggests others, and the reply doesn't say which. The batch read is the authority.
 
 ## State, authority and failure behavior
 
-- **Checkpoint:** the checkpoint format is unchanged.
+- **Checkpoint:** readings now keep the note text they were read from, and `/6` identity keys include the cited observations. A checkpoint written by the previous release still loads. Its readings carry no note text, so the note check does not apply to them. Its identity keys no longer match, so a pending `/6` estimate restates its identity once first.
 - **Authority:** membership authority stays with the server's batch view. The lead only reads it.
 - **Failure behaviour:**
   - A re-read that fails throws `synthetic_batch_read_failed`, as now.
-  - A refused (not stale) `propose_lot` still marks the group unformed.
-  - Before each `propose_lot`, the lead sends only observations the latest read lists or that it recorded since. An observation on a photo Review removed is set aside as unformed, and no call is made if none remain.
+  - A `propose_lot` refusal other than `stale` or `tool_failed` still marks the group unformed.
+  - Before each `propose_lot`, the lead sends only observations the latest read lists or that it recorded since. An observation on a photo Review removed stays unplaced rather than refused, so it joins a lot if Undo brings the photo back. No call is made if none remain.
   - `tool_failed` keeps its existing retry-on-a-later-turn behaviour.
   - Publishing a carried lot's identity or estimate that is refused as `stale` or `media_evidence_removed` keeps the lot pending and fails the turn, as `tool_failed` does. A replacement attempt reads the batch again and recomputes the citations. Any other refusal of a carried lot is final and drops it.
 
@@ -55,7 +55,7 @@ Each test is mutation-checked against the fix it covers. The PG and process tier
 
 ## Migration, rollout and recovery
 
-Not applicable: the checkpoint format is unchanged, and the fixture agent has no deployment.
+Not applicable beyond checkpoint compatibility, described under state and failure behaviour: the fixture agent has no deployment.
 
 ## Risks and open decisions
 

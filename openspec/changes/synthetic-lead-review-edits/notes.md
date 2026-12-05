@@ -28,8 +28,20 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
 
 - **2026-12-06T12:55+11:00, review round 5:** The lead sent `propose_lot` observations that its own read showed removed. Each call now sends only observations the latest read lists or that the lead recorded since, and skips the call when none remain. A carried lot whose publication is refused with `media_evidence_removed` is kept pending like a `stale` one, so a replacement attempt cites the surviving members. The design now says which rows `base_revision` protects.
 
+- **2026-12-06T13:35+11:00, review round 6:**
+  - **Removal and Undo:** an observation on a removed photo is no longer marked unformed, so it rejoins a lot after Undo without being recorded again.
+  - **Edited notes:** each reading keeps the note text it was read from, and is not cited under a sealed note that has changed since.
+  - **`/6` identity reuse:** a published identity is reused only for the same set version and the same cited observations.
+
+- **2026-12-06T14:15+11:00, review round 7:**
+  - **Note sources:** an identity relies on the sealed note of every photo it cites, instead of the first match or the batch note.
+  - **`/6` counts:** a count is taken only from a reading whose note still holds.
+  - **Note comparison:** notes are compared trimmed, as `fetch_evidence` trims them.
+  - **Compatibility:** the treatment of checkpoints from the previous release is documented and tested.
+  - **Remove then Undo:** this can make a stale `/6` identity look reusable. It shares its cause with the `/6` stale-identity open item, because the server never reports the staleness to the writer, so it is recorded there.
+
 ## Open items
 
-- **`/6` stale identities:** the `/6` `propose` tool replies `ok` to an identity whose lot set moved between the lead's read and the publication. `intake-server/src/processing/stable-identity.ts` marks it stale and starts no successors, but the reply only gives the id, so a writer cannot tell and records it as published. The server should refuse such a `/6` proposal as `stale` before keeping it, as `/7` does. This affects real `/6` agents as well.
+- **`/6` stale identities:** the `/6` `propose` tool replies `ok` to an identity whose lot set moved between the lead's read and the publication. `intake-server/src/processing/stable-identity.ts` marks it stale and starts no successors, but the reply only gives the id, so a writer cannot tell and records it as published. The server should refuse such a `/6` proposal as `stale` before keeping it, as `/7` does. This affects real `/6` agents as well. Because of the same gap, removing a cited photo and then undoing the removal restores the cited observations and set version without clearing the stale marker, so a pending `/6` estimate can be published against a stale identity.
 - **Estimates from removed photos:** `proposeLot` writes a new lot's estimate before deciding membership, and still locks observations on a removed photo. A photo removed after the lead's read can therefore supply a count. The server should refuse removed observations at its write boundary.
 - Operation IDs for agent write tools remain open in `openspec/changes/harden-validation-follow-ups/notes.md`. They are outside this change's scope.
