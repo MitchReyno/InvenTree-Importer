@@ -17,6 +17,56 @@ import { manualFixture } from './manual.ts'
 
 type EffectsCapability = NonNullable<TargetProfile['effectsCapability']>
 
+/** A ready original version of the batch, seeded by the migration owner as the decoder leaves it. */
+export async function seedReadyVersion(
+  fixture: Awaited<ReturnType<typeof manualFixture>>,
+  batchId: string,
+  mediaType: MediaPlanEvidence['mediaType'],
+  bytes: Buffer,
+  label = 'Stage effect evidence',
+): Promise<MediaPlanEvidence> {
+  const ids = { evidence: randomUUID(), version: randomUUID(), decode: randomUUID() }
+  const digest = createHash('sha256').update(bytes).digest()
+  await transaction(fixture.db.pool, async (client) => {
+    await fixture.store!.publish(client, bytes)
+    await client.query('INSERT INTO media_batch(batch_id) VALUES($1) ON CONFLICT DO NOTHING', [
+      batchId,
+    ])
+    await client.query(
+      'INSERT INTO media_blob(digest,byte_size) VALUES($1,$2) ON CONFLICT DO NOTHING',
+      [digest, String(bytes.length)],
+    )
+    await client.query(
+      'INSERT INTO media_evidence(id,batch_id,label,actor_id) VALUES($1,$2,$3,$4)',
+      [ids.evidence, batchId, label, fixture.identity.actor],
+    )
+    await client.query(
+      `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,actor_id)
+       VALUES($1,$2,$3,'original',$4,$5,$6)`,
+      [ids.version, batchId, ids.evidence, digest, mediaType, fixture.identity.actor],
+    )
+    await client.query(
+      "INSERT INTO media_decode_command(id,batch_id,version_id,build) VALUES($1,$2,$3,'stage-effects-fixture/1')",
+      [ids.decode, batchId, ids.version],
+    )
+    await client.query(
+      "INSERT INTO media_decode_result(command_id,state,decoder_build) VALUES($1,'ready','stage-effects-fixture/1')",
+      [ids.decode],
+    )
+  })
+  return {
+    versionId: ids.version,
+    evidenceId: ids.evidence,
+    blobDigest: digest.toString('hex'),
+    byteSize: String(bytes.length),
+    mediaType,
+    kind: 'original',
+    originalVersionId: ids.version,
+    originalDigest: digest.toString('hex'),
+    recipeDigest: null,
+  }
+}
+
 /**
  * Builds and reserves `bench-effects-plan/3` plans directly, without Review material, against the
  * owned fake. The deployment is `/3` with `owned-fake-media/1`; `runnerCapability` lets a test
@@ -41,53 +91,11 @@ export async function stageEffectsFixture() {
       )
     ).rows[0]
 
-    /** A ready original version of the batch, seeded by the migration owner as the decoder leaves it. */
-    async function seedVersion(
+    const seedVersion = (
       mediaType: MediaPlanEvidence['mediaType'],
       bytes: Buffer,
       label = 'Stage effect evidence',
-    ): Promise<MediaPlanEvidence> {
-      const ids = { evidence: randomUUID(), version: randomUUID(), decode: randomUUID() }
-      const digest = createHash('sha256').update(bytes).digest()
-      await transaction(fixture.db.pool, async (client) => {
-        await fixture.store!.publish(client, bytes)
-        await client.query('INSERT INTO media_batch(batch_id) VALUES($1) ON CONFLICT DO NOTHING', [
-          batch.id,
-        ])
-        await client.query(
-          'INSERT INTO media_blob(digest,byte_size) VALUES($1,$2) ON CONFLICT DO NOTHING',
-          [digest, String(bytes.length)],
-        )
-        await client.query(
-          'INSERT INTO media_evidence(id,batch_id,label,actor_id) VALUES($1,$2,$3,$4)',
-          [ids.evidence, batch.id, label, fixture.identity.actor],
-        )
-        await client.query(
-          `INSERT INTO media_version(id,batch_id,evidence_id,kind,blob_digest,media_type,actor_id)
-           VALUES($1,$2,$3,'original',$4,$5,$6)`,
-          [ids.version, batch.id, ids.evidence, digest, mediaType, fixture.identity.actor],
-        )
-        await client.query(
-          "INSERT INTO media_decode_command(id,batch_id,version_id,build) VALUES($1,$2,$3,'stage-effects-fixture/1')",
-          [ids.decode, batch.id, ids.version],
-        )
-        await client.query(
-          "INSERT INTO media_decode_result(command_id,state,decoder_build) VALUES($1,'ready','stage-effects-fixture/1')",
-          [ids.decode],
-        )
-      })
-      return {
-        versionId: ids.version,
-        evidenceId: ids.evidence,
-        blobDigest: digest.toString('hex'),
-        byteSize: String(bytes.length),
-        mediaType,
-        kind: 'original',
-        originalVersionId: ids.version,
-        originalDigest: digest.toString('hex'),
-        recipeDigest: null,
-      }
-    }
+    ) => seedReadyVersion(fixture, batch.id, mediaType, bytes, label)
 
     /** One stock line for a lot of the seeded batch, on an existing Part and location. */
     function stock(

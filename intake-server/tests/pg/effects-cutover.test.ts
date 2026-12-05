@@ -24,7 +24,9 @@ import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effec
 import { switchManualEffectsDeployment } from '#/review/cutover.ts'
 import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-entry.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
-import { requireRunProfile } from '#/execution/apply.ts'
+import { executeRun, requireRunProfile } from '#/execution/apply.ts'
+import { MEDIA_CAPABILITY } from '#/execution/media-plan.ts'
+import { seedReadyVersion } from '../support/stage-effects.ts'
 import { manualFixture } from '../support/manual.ts'
 import {
   approval,
@@ -397,6 +399,143 @@ test(
         await writer.close()
         await claim.releaseAfterReap()
       }
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'after a real /2 drain and the switch, a whole /3 add-stock plan runs on the same target and gate',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true, media: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      await stockAttachment(fixture, capture.batch, capture.a.id)
+      const earlierRun = await approved(
+        fixture,
+        await prepared(fixture, capture.batch, capture.a.id),
+      )
+      await cutover.fence()
+      await start(fixture, earlierRun)
+      assert.equal((await dispatch(fixture, earlierRun)).state, 'settled_complete')
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
+      await cutover.provisionStage()
+
+      await fixture.fake.seedMatch({ parts: [{ pk: 144, name: 'RES-0144', image: null }] })
+      const partVersion = await seedReadyVersion(
+        fixture,
+        capture.batch.id,
+        'image/png',
+        Buffer.from(`part image ${randomUUID()}`),
+      )
+      const stockVersion = await seedReadyVersion(
+        fixture,
+        capture.batch.id,
+        'image/png',
+        Buffer.from(`stock image ${randomUUID()}`),
+      )
+      const source = (
+        await fixture.db.pool.query<{ source_id: string; original_key: string }>(
+          `SELECT s.source_id,s.original_key FROM executor_source s
+           JOIN capture_batch b ON b.source_id=s.source_id WHERE b.id=$1`,
+          [capture.batch.id],
+        )
+      ).rows[0]
+      const operation = {
+        operationKey: capture.b.id,
+        contributionKey: capture.b.contribution_key,
+        part: '144',
+        partOperationKey: null,
+        location: '43',
+        locationOperationKey: null,
+        quantity: '23',
+        barcode: contributionBarcode(source.original_key, capture.b.contribution_key),
+      }
+      const built = buildStageEffectsPlan({
+        deploymentId: cutover.stage.id,
+        targetId: cutover.earlier.target_id,
+        contextId: cutover.earlier.context_id,
+        epoch: cutover.stage.epoch,
+        continuity: cutover.earlier.continuity,
+        sourceId: source.source_id,
+        originalSourceKey: source.original_key,
+        mediaConfigured: true,
+        mediaInputsDigest: 'e'.repeat(64),
+        parts: [],
+        partAttachments: [],
+        locations: [],
+        companies: [],
+        operations: [operation],
+        evidence: [partVersion, stockVersion],
+        attachments: [
+          {
+            ...stockVersion,
+            artifactKey: randomUUID(),
+            stockOperationKey: operation.operationKey,
+            destination: 'stock_attachment',
+          },
+        ],
+        partImages: [
+          {
+            partSubjectId: capture.partId,
+            part: '144',
+            partOperationKey: null,
+            version: partVersion,
+            expected: { image: null },
+          },
+        ],
+        gapsFills: [],
+      })
+      const stageRun = randomUUID()
+      await transaction(fixture.db.pool, (client) =>
+        reserveApprovedStock(client, {
+          approvalId: randomUUID(),
+          preparationId: randomUUID(),
+          runId: stageRun,
+          commandId: randomUUID(),
+          actorId: fixture.identity.actor,
+          bytes: built.bytes,
+          digest: built.digest,
+        }),
+      )
+      const writesBefore = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
+      // The /3 child: the same gate directory and target, under the /3 deployment's writer.
+      const gate = new ExternalGate(fixture.gateRoot)
+      const claim = await gate.claim()
+      const writer = new WriterConnection(fixture.apply.url)
+      try {
+        await writer.acquire(cutover.stage.id)
+        const result = await executeRun(
+          {
+            pool: fixture.apply.pool,
+            writer,
+            gate,
+            claimToken: claim.token,
+            profile: {
+              ...fixture.runnerConfig.profile,
+              attachmentCapability: MEDIA_CAPABILITY,
+              effectsCapability: STAGE_EFFECTS_CAPABILITY,
+            },
+            stopped: () => false,
+            mediaStore: fixture.store,
+          },
+          stageRun,
+          [],
+        )
+        assert.equal(result.state, 'settled_complete', JSON.stringify(result))
+      } finally {
+        await writer.close()
+        await claim.releaseAfterReap()
+      }
+      const writes = (await fixture.fake.records()).filter((r) => r.method !== 'GET')
+      assert.deepEqual(
+        writes.slice(writesBefore).map((record) => `${record.method} ${record.path}`),
+        ['PATCH /api/part/144/', 'POST /api/stock/', 'POST /api/stock/attachment/'],
+      )
+      assert.equal((await loadRun(fixture.db.pool, stageRun)).plan.deploymentId, cutover.stage.id)
     } finally {
       await fixture.dispose()
     }

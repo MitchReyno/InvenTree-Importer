@@ -437,7 +437,7 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 
 ## Task 12 (PR-F2): effects cutover
 
-Integration restores the cutover source on the post-PR-F trunk. Migration 0065 follows the lot-group migrations, and historical upgrade tests provision the earlier deployment before applying it.
+Integration restores the cutover source on the post-PR-F trunk. Its migration is now `0065`, after the lot-group migrations `0062`–`0064`; the notes below, kept as written, call it `0056`. Historical upgrade tests provision the earlier deployment before applying it.
 
 Moved out of PR-F on 2026-12-01 (Mitch's decision after review round 7 kept finding cutover blockers). The cutover's code, tests and migration `0056` are carried on `feat/agent-stage-inputs-outputs-effects-cutover`; PR-F keeps one deployment per target. These are PR-F's Execution notes about it, kept as written.
 

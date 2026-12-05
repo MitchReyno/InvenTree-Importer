@@ -250,8 +250,8 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - **TDD approach:** a retained `/2` command settling through the real scheduler on its own runner before the `/3` deployment is activated, and that activation refused while an earlier run is queued, running, recovery-required or settled incomplete with a write-capable recovery (an effect to resume or an attachment to repair), and allowed when one, settled or recovery-required with a single attributed PK, offers only verification; an earlier run with no verifiable PK retired at cutover with its journal and history block kept; an earlier-version approval racing the cutover refused by the fence; activation waiting for the child's confirmed exit while an authorized request is held open and cancellation is requested; a completed `/2` run's `verify_effect` and `verify_attachment`, and a retained media plan's attachment verification, served after activation through the read-only verification entry point, with the old write activation revoked, `/3` active, and no mutation dispatchable from that path; and an entire `/3` add-stock plan with its Part image, stock and stock attachment run after a real `/2` drain and switch on the same target and gate. PR-F's review rounds 1–7 findings on the cutover (notes.md, task 12) are the regression list to carry.
 - **Verification:** intake tiers including the execution and process tests.
 
-- [ ] 12.1 RED: write the tests listed above.
-- [ ] 12.2 GREEN: implement them.
+- [x] 12.1 RED: write the tests listed above.
+- [x] 12.2 GREEN: implement them.
 - [ ] 12.3 Run the checks.
 
 ## 7. Profile scaffold, instruction packs and guides

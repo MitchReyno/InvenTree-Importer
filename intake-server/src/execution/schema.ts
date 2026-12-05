@@ -372,7 +372,7 @@ export const executorAttachmentVerifications = pgTable('executor_attachment_veri
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-// Migration 0056: the effects cutover, its recorded switch, the target's claim directory and runs
+// Migration 0065: the effects cutover, its recorded switch, the target's claim directory and runs
 // retired by it.
 export const effectsCutovers = pgTable('executor_effects_cutover', {
   id: uuid().primaryKey(),
