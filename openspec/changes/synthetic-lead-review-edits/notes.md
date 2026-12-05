@@ -40,8 +40,15 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
   - **Compatibility:** the treatment of checkpoints from the previous release is documented and tested.
   - **Remove then Undo:** this can make a stale `/6` identity look reusable. It shares its cause with the `/6` stale-identity open item, because the server never reports the staleness to the writer, so it is recorded there.
 
+- **2026-12-06T15:05+11:00, review round 8:**
+  - **`/6` identity reuse:** the reuse key now includes the note sources as well as the cited observations.
+  - **`/6` counts:** before a count goes to `propose_lot`, the lead fetches the counted photo's note again and gives no count if the note has changed.
+  - **Removal before recording:** a `media_evidence_removed` refusal when fetching a photo or recording an item now leaves it for Undo instead of settling it.
+  - **Test provenance:** the multi-note test now asserts exact note IDs and digests in both citation arrays.
+  - **Test fixture:** the fixture now keeps a sealed note's ID stable while its text is unchanged, as the server does.
+
 ## Open items
 
 - **`/6` stale identities:** the `/6` `propose` tool replies `ok` to an identity whose lot set moved between the lead's read and the publication. `intake-server/src/processing/stable-identity.ts` marks it stale and starts no successors, but the reply only gives the id, so a writer cannot tell and records it as published. The server should refuse such a `/6` proposal as `stale` before keeping it, as `/7` does. This affects real `/6` agents as well. Because of the same gap, removing a cited photo and then undoing the removal restores the cited observations and set version without clearing the stale marker, so a pending `/6` estimate can be published against a stale identity.
-- **Estimates from removed photos:** `proposeLot` writes a new lot's estimate before deciding membership, and still locks observations on a removed photo. A photo removed after the lead's read can therefore supply a count. The server should refuse removed observations at its write boundary.
+- **Estimates from removed photos:** `proposeLot` writes a new lot's estimate before deciding membership, and still locks observations on a removed photo. A photo removed after the lead's read can therefore supply a count, and so can a note corrected after the lead's last check of it. The server should refuse removed observations at its write boundary, and check the note an estimate was read from.
 - Operation IDs for agent write tools remain open in `openspec/changes/harden-validation-follow-ups/notes.md`. They are outside this change's scope.

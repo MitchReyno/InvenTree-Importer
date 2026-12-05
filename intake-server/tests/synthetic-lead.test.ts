@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,6 +25,16 @@ const PHOTO: Photo = { evidenceId, versionId, note: 'LED 0603 red ×5' }
  * An Examine lead input sealing `photos`, each with a note listing its items: `/7` unless `/6` is
  * asked for, which differs here only in its schema version.
  */
+// A sealed note keeps its id while its text is unchanged, as each attempt seals it again.
+const noteIds = new Map<string, string>()
+const noteIdOf = (photo: Photo) => {
+  const key = `${photo.evidenceId}:${photo.note}`
+  if (!noteIds.has(key)) {
+    noteIds.set(key, randomUUID())
+  }
+  return noteIds.get(key)!
+}
+
 function leadInput(photos: Photo[] = [PHOTO], version: 6 | 7 = 7): SessionInputDto {
   const media = scopeMediaInputs(
     {
@@ -39,7 +49,7 @@ function leadInput(photos: Photo[] = [PHOTO], version: 6 | 7 = 7): SessionInputD
         group_id: null,
         linked_subject_ids: [],
         note: {
-          id: randomUUID(),
+          id: noteIdOf(photo),
           version: '1',
           text: photo.note,
           actor_id: randomUUID(),
@@ -1220,16 +1230,39 @@ test('an identity relies on the sealed note of every photo it cites', async () =
       versionId: randomUUID(),
       note: 'LED 0603 red',
     }
-    const { call, proposals } = scripted([LOT_PAGE], [EMPTY_BATCH], [], {
-      notes: { [second.versionId]: second.note },
+    const other: Photo = {
+      evidenceId: randomUUID(),
+      versionId: randomUUID(),
+      note: 'Crystal 16 MHz',
+    }
+    const otherLot = randomUUID()
+    const both = page('5', [
+      { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
+    ])
+    const { call, proposals } = scripted([both], [EMPTY_BATCH], [], {
+      lotReplies: [{ ok: true, id: otherLot, revision: '3' }],
+      notes: { [second.versionId]: second.note, [other.versionId]: other.note },
     })
 
-    await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
+    await syntheticLeadTurn(call, leadInput([other, PHOTO, second]), cwd, [])
 
-    const notes = (proposals[0].relies_on as { sources: { kind: string }[] }).sources.filter(
-      (source) => source.kind === 'note',
-    )
-    assert.equal(notes.length, 2)
+    const expected = [PHOTO, second]
+      .map((photo) => ({
+        kind: 'note',
+        note_id: noteIdOf(photo),
+        text_sha256: createHash('sha256').update(photo.note).digest('hex'),
+      }))
+      .sort((a, b) => a.note_id.localeCompare(b.note_id))
+    const notesOf = (sources: { kind: string; note_id: string }[]) =>
+      sources
+        .filter((source) => source.kind === 'note')
+        .sort((a, b) => a.note_id.localeCompare(b.note_id))
+    const identity = proposals.find((proposal) =>
+      String(proposal.summary).includes('led 0603 red'),
+    )!
+    assert.deepEqual(notesOf(identity.sources as never), expected)
+    assert.deepEqual(notesOf((identity.relies_on as { sources: never }).sources), expected)
   })
 })
 
@@ -1294,6 +1327,92 @@ test('a checkpoint from before readings kept their note restates a pending /6 id
     assert.equal(proposals.length, 3)
     assert.equal('quantity' in proposals[1], false)
     assert.equal('quantity' in proposals[2], true)
+  })
+})
+
+test('a /6 identity is stated again when its note changes but its set does not', async () => {
+  await withCwd(async (cwd) => {
+    const { call, proposals } = scripted(
+      [batchView('1'), batchView('1'), batchView('1')],
+      [batchView(), batchView()],
+      [{ ok: true }, TOOL_FAILED],
+    )
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      /synthetic_estimate_refused/,
+    )
+    // A reading from the previous release carries no note text, so the corrected note still
+    // vouches for it; only the identity's note source has changed.
+    const path = join(cwd, 'synthetic-lead.json')
+    const legacy = JSON.parse(await readFile(path, 'utf8')) as {
+      observations: Record<string, { readFrom?: string } | null>
+    }
+    Object.values(legacy.observations).forEach((observation) => delete observation?.readFrom)
+    await writeFile(path, JSON.stringify(legacy))
+
+    await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: 'LED 0603 red ×5 ' }], 6), cwd, [])
+
+    assert.equal(proposals.length, 3)
+    assert.equal('quantity' in proposals[1], false)
+    assert.equal('quantity' in proposals[2], true)
+  })
+})
+
+test('a /6 count whose note is corrected before its lot is proposed is not given', async () => {
+  await withCwd(async (cwd) => {
+    const notes: Record<string, string> = {}
+    const { call: scripts, lotCalls } = scripted([batchView('1')], [batchView(), batchView()], [], {
+      notes,
+    })
+    // Review corrects the note once the observation is recorded.
+    const call: typeof scripts = async (tool, args) => {
+      const reply = await scripts(tool, args)
+      if (tool === 'record_observation') {
+        notes[PHOTO.versionId] = 'LED 0603 red ×9'
+      }
+      return reply
+    }
+
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+
+    assert.equal(lotCalls.length, 1)
+    assert.equal(lotCalls[0].estimated_quantity, undefined)
+  })
+})
+
+test('a photo refused as removed when fetched is read after Undo restores it', async () => {
+  await withCwd(async (cwd) => {
+    const { call, lotCalls, tools } = scripted([LOT_PAGE], [EMPTY_BATCH, EMPTY_BATCH], [], {
+      fetchReplies: [{ ok: false, error: 'media_evidence_removed' }],
+    })
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+    assert.equal(lotCalls.length, 0)
+    assert.equal((await saved(cwd)).examined.includes(PHOTO.versionId), false)
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(tools.filter((tool) => tool === 'record_observation').length, 1)
+    assert.equal(lotCalls.length, 1)
+  })
+})
+
+test('an item refused as removed when recorded is recorded after Undo restores its photo', async () => {
+  await withCwd(async (cwd) => {
+    const photo: Photo = { ...PHOTO, note: 'LED 0603 red ×5; LED 0603 red' }
+    const { call, tools } = scripted([LOT_PAGE, LOT_PAGE, LOT_PAGE, LOT_PAGE], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: randomUUID(), revision: '2' },
+        { ok: false, error: 'media_evidence_removed' },
+      ],
+      notes: { [photo.versionId]: photo.note },
+    })
+    await syntheticLeadTurn(call, leadInput([photo]), cwd, [])
+
+    await syntheticLeadTurn(call, leadInput([photo]), cwd, [])
+
+    // The recorded item is not recorded again; the refused one is recorded once more.
+    assert.equal(tools.filter((tool) => tool === 'record_observation').length, 3)
+    assert.equal((await saved(cwd)).examined.includes(PHOTO.versionId), true)
   })
 })
 

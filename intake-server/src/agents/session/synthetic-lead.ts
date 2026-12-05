@@ -325,6 +325,29 @@ export async function syntheticLeadTurn(
   // A reading relies on its photo's sealed note, so it must have been read from that text, as
   // fetch_evidence gives it (trimmed). A reading from before readings kept their text is taken as
   // read from it.
+  // The photo version each recorded observation is on, from its checkpoint key.
+  const versionOf = (observation: Observation) =>
+    Object.entries(observations)
+      .find(([, recorded]) => recorded === observation)?.[0]
+      .split('#')[0]
+
+  // Review can correct a note at any time, so a count is given only if its photo's note, read
+  // now, is still the text the count was read from.
+  const noteStillHolds = async (observation: Observation) => {
+    const versionId = versionOf(observation)
+    if (!versionId || observation.readFrom === undefined) {
+      return noteHolds(observation)
+    }
+    const current = await call('fetch_evidence', {
+      evidence_id: observation.evidenceId,
+      version_id: versionId,
+    })
+    const text = current.evidence_note
+    return (
+      current.ok === true && typeof text === 'string' && text.trim() === observation.readFrom.trim()
+    )
+  }
+
   const noteHolds = (observation: Observation) => {
     const sealed = noteOf.get(observation.evidenceId)
     if (observation.readFrom === undefined || !sealed) {
@@ -344,10 +367,11 @@ export async function syntheticLeadTurn(
       fetched.pages as { page: number; width: number; height: number }[] | undefined
     )?.[0]
     if (!fetched.ok || !page) {
-      // A server failure may pass, so the photo is tried again; any other answer is final.
+      // A server failure may pass, so the photo is tried again. A removed photo is left unexamined,
+      // so it is read if Undo restores it; any other answer is final.
       if (fetched.error === 'tool_failed') {
         incomplete = true
-      } else {
+      } else if (fetched.error !== 'media_evidence_removed') {
         examined.add(item.versionId)
       }
       continue
@@ -386,10 +410,11 @@ export async function syntheticLeadTurn(
       })
       memory.revision = String(recorded.revision ?? memory.revision)
       if (!recorded.ok) {
-        // As for the photo: only a server failure is tried again.
+        // As for the photo: a server failure is tried again, and a removed photo's item is left
+        // unrecorded.
         if (recorded.error === 'tool_failed') {
           incomplete = true
-        } else {
+        } else if (recorded.error !== 'media_evidence_removed') {
           observations[at] = null
           await checkpoint()
         }
@@ -448,7 +473,7 @@ export async function syntheticLeadTurn(
       memory.revision = String(before.revision ?? memory.revision)
       keepListed()
       const counted = countedOf()
-      countOwned = !counted || ownsCount(before, counted)
+      countOwned = !counted || (ownsCount(before, counted) && (await noteStillHolds(counted)))
     }
     if (!group.length) {
       continue
@@ -483,7 +508,7 @@ export async function syntheticLeadTurn(
         break
       }
       const counted = countedOf()
-      countOwned = !counted || ownsCount(fresh, counted)
+      countOwned = !counted || (ownsCount(fresh, counted) && (await noteStillHolds(counted)))
       formed = await proposeLot(memory.lots[key])
     }
     if (!group.length) {
@@ -665,10 +690,17 @@ export async function syntheticLeadTurn(
       }
       // Keyed by the set version and the observations cited, since a removed photo can hide one
       // without moving the version.
-      const published = `${lotId}@${version}@${cited
-        .map((observation) => observation.id)
-        .sort()
-        .join(',')}`
+      const published = [
+        `${lotId}@${version}`,
+        cited
+          .map((observation) => observation.id)
+          .sort()
+          .join(','),
+        noteSources
+          .map((source) => `${source.note_id}:${source.text_sha256}`)
+          .sort()
+          .join(','),
+      ].join('@')
       if (!memory.identityPublished.includes(published)) {
         const identity = await call('propose', {
           proposal: {
