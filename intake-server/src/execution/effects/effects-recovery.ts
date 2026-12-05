@@ -7,7 +7,7 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { supportedRecoveries, executorRuns, executorGuards } from '#/execution/schema.ts'
 import { lockRun, snapshot } from '#/execution/authority.ts'
 import { supportedStates } from './effects-state.ts'
-import { requireEarlierWriteOpen } from '#/execution/cutover.ts'
+import { requireEarlierWriteOpen } from '#/execution/cutover-policy.ts'
 
 export async function selectSupportedRecovery(
   client: PoolClient,

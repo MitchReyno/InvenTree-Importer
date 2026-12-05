@@ -6,7 +6,7 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { id } from './plan.ts'
 import type { ExecutablePlan } from './media-plan.ts'
 import { checkDeployment } from './authority.ts'
-import { requireCutoverWriter, requireWriterClaimLocation } from './cutover.ts'
+import { requireCutoverWriter, requireWriterClaimLocation } from './cutover-policy.ts'
 
 async function privatePath(path: string, directory: boolean) {
   const stat = await lstat(path)

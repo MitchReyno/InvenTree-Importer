@@ -55,12 +55,13 @@ CREATE TABLE executor_effects_switch (
   cutover_id uuid PRIMARY KEY REFERENCES executor_effects_cutover(id),
   switched_at timestamptz NOT NULL DEFAULT now()
 );
--- An earlier run left unknown with no attributable record: its journal and source history stay,
+-- An earlier run left unknown with no attributable record, or a stock or media plan's stock create
+-- left unknown, which no verifier settles: its journal and source history stay,
 -- and it no longer blocks the switch. Its build's writes are fenced once the switch is recorded.
 CREATE TABLE executor_run_retirement (
   run_id uuid PRIMARY KEY REFERENCES executor_run(id),
   cutover_id uuid NOT NULL REFERENCES executor_effects_cutover(id),
-  reason text NOT NULL CHECK(reason IN ('unattributable_unknown')),
+  reason text NOT NULL CHECK(reason IN ('unattributable_unknown','unverifiable_unknown')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 -- A target's host writer claim lives in one gate directory. The first writer to pass the gate

@@ -21,6 +21,7 @@ import { developmentTarget, type DevelopmentTarget } from './target.ts'
 import { readonlyState } from './readonly-setup.ts'
 import { readLocalInventree } from './local-inventree.ts'
 import { ensureAgentWriter } from './agent-writer.ts'
+import { grantRetainedRunner } from './retained-grants.ts'
 import { grantFoundation } from '#/operations/grants.ts'
 import { grantCapture } from '#/capture/grants.ts'
 import { grantManual } from '#/review/grants.ts'
@@ -174,6 +175,7 @@ async function main() {
     await grantFoundation(db.pool, apiRole)
     await grantCapture(db.pool, apiRole)
     await grantManual(db.pool, apiRole, 'api')
+    await grantRetainedRunner(db.pool, state)
     await grantMedia(db.pool, apiRole, 'api')
     await grantProcessing(db.pool, apiRole)
     await grantProcessing(db.pool, processingRole, 'runner')

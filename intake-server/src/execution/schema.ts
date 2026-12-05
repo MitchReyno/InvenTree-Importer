@@ -391,6 +391,6 @@ export const effectsSwitches = pgTable('executor_effects_switch', {
 export const runRetirements = pgTable('executor_run_retirement', {
   runId: uuid('run_id').primaryKey(),
   cutoverId: uuid('cutover_id').notNull(),
-  reason: text().$type<'unattributable_unknown'>().notNull(),
+  reason: text().$type<'unattributable_unknown' | 'unverifiable_unknown'>().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })

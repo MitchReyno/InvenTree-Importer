@@ -1,19 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
-import {
-  CutoverBlockedError,
-  fenceEffectsCutover,
-  requireCutoverWriter,
-} from '#/execution/cutover.ts'
-import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
+import { CutoverBlockedError } from '#/execution/cutover.ts'
+import { fenceEffectsCutover, requireCutoverWriter } from '#/execution/cutover-policy.ts'
 import { transaction } from '#/db/database.ts'
-import { loadRun, reserveApprovedStock } from '#/execution/authority.ts'
+import { loadRun, reserveApprovedStock, snapshot } from '#/execution/authority.ts'
 import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { migrate } from '#/operations/migrate.ts'
@@ -21,7 +17,8 @@ import { isolatedDatabase, migrateBefore } from '../support/database.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
 import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
-import { switchManualEffectsDeployment } from '#/review/cutover.ts'
+import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.ts'
+import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-entry.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
 import { executeRun, requireRunProfile } from '#/execution/apply.ts'
@@ -155,6 +152,38 @@ test(
       assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
     } finally {
       await single.dispose()
+    }
+  },
+)
+
+test(
+  'a legacy stock create left unknown with one PK, which no verifier can settle, is retired at the switch',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ media: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      assert.equal((await loadRun(fixture.db.pool, runId)).plan.version, 'bench-media-plan/1')
+      await start(fixture, runId)
+      await fixture.fake.fault('malformed')
+      await dispatch(fixture, runId).catch(() => undefined)
+      await fixture.fake.fault('none')
+      const journal = await snapshot(fixture.db.pool, runId)
+      assert.equal(journal.state, 'recovery_required')
+      const stock = journal.operations[0]
+      assert.equal(stock.certainty, 'unknown')
+      assert.ok(stock.remotePk, 'the incomplete response attributed one record')
+      await cutover.fence()
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [runId])
+      const retired = await fixture.db.pool.query(
+        'SELECT reason FROM executor_run_retirement WHERE run_id=$1',
+        [runId],
+      )
+      assert.equal(retired.rows[0].reason, 'unverifiable_unknown')
+    } finally {
+      await fixture.dispose()
     }
   },
 )
@@ -750,6 +779,58 @@ test(
 )
 
 test(
+  'the fence refuses a /3 deployment of the same target on another inventory listener',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const earlier = (
+        await fixture.db.pool.query('SELECT * FROM executor_deployment WHERE id=$1', [
+          fixture.runnerConfig.deploymentId,
+        ])
+      ).rows[0]
+      // Another owned inventory: a free loopback port no deployment names.
+      const elsewhere = createServer()
+      await new Promise<void>((resolve) => elsewhere.listen(0, '127.0.0.1', resolve))
+      const port = (elsewhere.address() as AddressInfo).port
+      await new Promise<void>((resolve) => elsewhere.close(() => resolve()))
+      const stageId = randomUUID()
+      await fixture.db.pool.query(
+        'INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+        [
+          stageId,
+          randomUUID(),
+          earlier.target_id,
+          earlier.context_id,
+          `http://127.0.0.1:${port}`,
+          earlier.continuity,
+          STAGE_EFFECTS_BUILD,
+          STAGE_EFFECTS_CAPABILITY,
+        ],
+      )
+      await assert.rejects(
+        transaction(fixture.db.pool, (client) =>
+          fenceEffectsCutover(client, {
+            cutoverId: randomUUID(),
+            targetId: earlier.target_id,
+            deploymentId: stageId,
+            actorId: fixture.identity.actor,
+          }),
+        ),
+        /cutover_inventory_mismatch/,
+      )
+      assert.equal(
+        (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_effects_cutover'))
+          .rows[0].n,
+        0,
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
   'one origin serves one target: neither build can be provisioned on it under another target id',
   { timeout: 120000 },
   async () => {
@@ -833,12 +914,70 @@ test(
       assert.equal(selected.status, 200, JSON.stringify(selected.value))
       assert.equal((await run(fixture, runId)).dispatch_state, 'queued')
       assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
+      // The earlier writer's runner reaches it first after the switch and leaves it for the verifier.
+      await dispatch(fixture, runId)
+      assert.equal((await run(fixture, runId)).dispatch_state, 'queued')
       await dispatch(fixture, runId, { ...fixture.runnerConfig, verifyOnly: true })
       assert.equal(
         (await run(fixture, runId)).supported_effects!.find((e) => e.kind === 'create_stock')!
           .verification,
         'matches',
       )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a switch racing a runner that is starting a queued verification waits for it and sees it running',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      const stock = (await run(fixture, runId)).supported_effects!.find(
+        (effect) => effect.kind === 'create_stock',
+      )!
+      await cutover.fence()
+      const selected = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
+      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      // As the ordinary runner's claim: the dispatch row locked, then marked running.
+      const runner = await fixture.db.pool.connect()
+      try {
+        await runner.query('BEGIN')
+        const runnerPid = (await runner.query('SELECT pg_backend_pid() AS pid')).rows[0].pid
+        const latest = await runner.query(
+          'SELECT id FROM manual_dispatch WHERE run_id=$1 ORDER BY sequence DESC LIMIT 1 FOR UPDATE',
+          [runId],
+        )
+        const switching = cutover.switchDeployment()
+        switching.catch(() => undefined)
+        const deadline = Date.now() + 30000
+        for (;;) {
+          const waiting = await fixture.db.pool.query(
+            'SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+            [runnerPid],
+          )
+          if (waiting.rows[0].n > 0) {
+            break
+          }
+          assert.ok(Date.now() < deadline, 'the switch never waited for the runner')
+          await new Promise((resolve) => setTimeout(resolve, 25))
+        }
+        await runner.query("UPDATE manual_dispatch SET state='running' WHERE id=$1", [
+          latest.rows[0].id,
+        ])
+        await runner.query('COMMIT')
+        assert.deepEqual(await blockers(switching), ['dispatch_active'])
+      } finally {
+        await runner.query('ROLLBACK').catch(() => undefined)
+        runner.release()
+      }
     } finally {
       await fixture.dispose()
     }
@@ -863,17 +1002,36 @@ test(
           ),
           ['claim_location_unbound'],
         )
+        // Only the earlier runner's own retained configuration names the claim location.
+        const runnerConfig = async (name: string, change: Partial<ManualRunnerConfig>) => {
+          const path = join(fixture.root, name)
+          await writeFile(path, JSON.stringify({ ...fixture.runnerConfig, ...change }), {
+            mode: 0o600,
+          })
+          return path
+        }
         await assert.rejects(
-          bindEarlierClaimLocation(fixture.db.pool, {
+          bindManualClaimLocation(fixture.db.pool, {
             cutoverId: cutover.cutoverId,
-            gateRoot: stageRoot,
+            runnerConfigPath: await runnerConfig('stage-runner.json', {
+              deploymentId: cutover.stage.id,
+              gateRoot: stageRoot,
+            }),
+          }),
+          /earlier_runner_configuration_mismatch/,
+          "another deployment's runner is not the earlier writer",
+        )
+        await assert.rejects(
+          bindManualClaimLocation(fixture.db.pool, {
+            cutoverId: cutover.cutoverId,
+            runnerConfigPath: await runnerConfig('moved-runner.json', { gateRoot: stageRoot }),
           }),
           /earlier_gate_activation_mismatch/,
           "a gate without the earlier deployment's own activation is not its claim location",
         )
-        await bindEarlierClaimLocation(fixture.db.pool, {
+        await bindManualClaimLocation(fixture.db.pool, {
           cutoverId: cutover.cutoverId,
-          gateRoot: fixture.gateRoot,
+          runnerConfigPath: fixture.runnerConfigPath,
         })
         assert.deepEqual(
           await blockers(

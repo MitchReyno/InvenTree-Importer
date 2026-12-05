@@ -5,9 +5,8 @@ import { join } from 'node:path'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
-import { boundClaimRoot, fenceEffectsCutover } from '#/execution/cutover.ts'
-import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
-import { switchManualEffectsDeployment } from '#/review/cutover.ts'
+import { boundClaimRoot, fenceEffectsCutover } from '#/execution/cutover-policy.ts'
+import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.ts'
 import { durableExclusive } from '#/execution/ownership.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
@@ -60,7 +59,10 @@ export async function cutoverFixture(fixture: Fixture) {
   /** The trusted switch: bind the earlier gate as the claim location if none is, then switch. */
   async function switchDeployment() {
     if (!(await boundClaimRoot(fixture.db.pool, earlier.target_id))) {
-      await bindEarlierClaimLocation(fixture.db.pool, { cutoverId, gateRoot: fixture.gateRoot })
+      await bindManualClaimLocation(fixture.db.pool, {
+        cutoverId,
+        runnerConfigPath: fixture.runnerConfigPath,
+      })
     }
     return switchManualEffectsDeployment(fixture.db.pool, { cutoverId })
   }

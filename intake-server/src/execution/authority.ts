@@ -33,7 +33,7 @@ import {
   requireApprovedMediaPins,
 } from '#/media/execution-pins.ts'
 import { retainAttachmentIndex, requireAttachmentIndex } from './attachments/attachment-index.ts'
-import { requireApprovalBuild, requireEarlierWriteOpen } from './cutover.ts'
+import { requireApprovalBuild, requireEarlierWriteOpen } from './cutover-policy.ts'
 
 const approvalColumns = {
   id: executorApprovals.id,

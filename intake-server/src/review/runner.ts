@@ -17,6 +17,7 @@ import { verifyBytes } from '#/db/authority.ts'
 import { loadRun, snapshot } from '#/execution/authority.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import { verificationOnlySelection, verifyEarlierRun } from '#/execution/verification-entry.ts'
+import { cutoverWriterRefusal } from '#/execution/cutover-policy.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
@@ -151,6 +152,15 @@ export async function executeManualDispatch(
       authority.plan,
       recoveryIds,
     )
+    if (
+      !config.verifyOnly &&
+      row.state === 'queued' &&
+      verificationOnly &&
+      (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced'
+    ) {
+      // Switched while queued: the earlier deployment's verify-only runner serves it.
+      return { launch: false as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
+    }
     if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
       await executeDatabaseQuery(
         queryDatabase(client)

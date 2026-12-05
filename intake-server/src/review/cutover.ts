@@ -2,6 +2,8 @@ import { desc, eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { switchEffectsDeployment } from '#/execution/cutover.ts'
+import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
+import { readRunnerConfig } from './runner-config.ts'
 import { executorRuns } from '#/execution/schema.ts'
 import { loadRun } from '#/execution/authority.ts'
 import { verificationOnlySelection } from '#/execution/verification-entry.ts'
@@ -15,6 +17,13 @@ import { manualDispatches } from './schema.ts'
  * A writer child already running is also caught by the switch's own host-claim check.
  */
 async function activeManualDispatches(client: PoolClient, targetId: string) {
+  // A runner moving a dispatch to running holds its row: the switch waits and then sees it, and a
+  // runner arriving later waits for the switch and then sees it recorded.
+  await client.query(
+    `SELECT d.id FROM manual_dispatch d JOIN executor_run r ON r.id=d.run_id
+     WHERE r.target_id=$1 FOR SHARE OF d`,
+    [targetId],
+  )
   const rows = await executeDatabaseQuery(
     queryDatabase(client)
       .selectDistinctOn([manualDispatches.runId], {
@@ -55,4 +64,19 @@ async function queuedVerification(
 /** The trusted switch for a manual deployment, checking its own dispatches as the runner sees them. */
 export function switchManualEffectsDeployment(pool: Pool, input: { cutoverId: string }) {
   return switchEffectsDeployment(pool, { ...input, activeDispatches: activeManualDispatches })
+}
+
+/**
+ * The trusted bind for a manual deployment: the claim location is the gate in the earlier runner's
+ * own retained configuration, never a directory named separately.
+ */
+export async function bindManualClaimLocation(
+  pool: Pool,
+  input: { cutoverId: string; runnerConfigPath: string },
+) {
+  const config = await readRunnerConfig(input.runnerConfigPath)
+  return bindEarlierClaimLocation(pool, {
+    cutoverId: input.cutoverId,
+    runner: { deploymentId: config.deploymentId, gateRoot: config.gateRoot },
+  })
 }
