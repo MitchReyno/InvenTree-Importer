@@ -277,6 +277,42 @@ test(
 )
 
 test(
+  'a legacy stock run interrupted before its first create is recovered on the earlier runner, then the switch proceeds',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({})
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      assert.equal((await loadRun(fixture.db.pool, runId)).plan.version, 'bench-stock-plan/1')
+      await start(fixture, runId)
+      await fixture.fake.fault('read_unavailable')
+      await dispatch(fixture, runId).catch(() => undefined)
+      await fixture.fake.fault('none')
+      // As the runner leaves a dispatch whose child died: interrupted, the create untouched.
+      await fixture.db.pool.query(
+        `UPDATE manual_dispatch SET state='interrupted',safe_code='original_run_inspection_required'
+         WHERE id=(SELECT id FROM manual_dispatch WHERE run_id=$1 ORDER BY sequence DESC LIMIT 1)`,
+        [runId],
+      )
+      assert.equal((await snapshot(fixture.db.pool, runId)).state, 'settled_incomplete')
+      await cutover.fence()
+      assert.deepEqual(await blockers(cutover.switchDeployment()), ['write_recovery_offered'])
+      const interrupted = await run(fixture, runId)
+      const operation = interrupted.operations[0]
+      assert.equal(operation.recovery_allowed, true, 'the untouched create is offered for recovery')
+      const selected = await recover(fixture, runId, { operation_keys: [operation.operation_key] })
+      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
   'a legacy stock create left unknown with one PK, which no verifier can settle, is retired at the switch',
   { timeout: 120000 },
   async () => {
@@ -427,11 +463,35 @@ test(
         const effect = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
         assert.equal(effect.status, 200, JSON.stringify(effect.value))
         await dispatch(fixture, runId, verifyOnly)
+        const receiptsBefore = (
+          await fixture.db.pool.query(
+            'SELECT count(*)::int AS n FROM executor_attachment_verification WHERE run_id=$1',
+            [runId],
+          )
+        ).rows[0].n
+        const attachmentReadsBefore = (await fixture.fake.records()).filter(
+          (r) => r.method === 'GET' && r.path.startsWith('/api/stock/attachment/'),
+        ).length
         const attachment = await recover(fixture, runId, {
           attachment_keys: [completed.attachments![0].artifact_key],
         })
         assert.equal(attachment.status, 200, JSON.stringify(attachment.value))
         await dispatch(fixture, runId, verifyOnly)
+        // The attachment was read again after the switch, with a receipt of its own.
+        assert.ok(
+          (await fixture.fake.records()).filter(
+            (r) => r.method === 'GET' && r.path.startsWith('/api/stock/attachment/'),
+          ).length > attachmentReadsBefore,
+        )
+        assert.equal(
+          (
+            await fixture.db.pool.query(
+              'SELECT count(*)::int AS n FROM executor_attachment_verification WHERE run_id=$1',
+              [runId],
+            )
+          ).rows[0].n,
+          receiptsBefore + 1,
+        )
         const verified = await run(fixture, runId)
         assert.equal(
           verified.supported_effects!.find((item) => item.kind === 'create_stock')!.verification,
@@ -1157,6 +1217,55 @@ test(
         await runner.query('ROLLBACK').catch(() => undefined)
         runner.release()
       }
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a writer whose gate fails validation binds no claim location, so the right gate still can',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      const stray = join(fixture.gateRoot, 'witnesses', 'stray.txt')
+      await writeFile(stray, 'not a witness', { mode: 0o600 })
+      await assert.rejects(dispatch(fixture, runId))
+      assert.equal(
+        (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_target_claim'))
+          .rows[0].n,
+        0,
+        'the rejected gate was not bound',
+      )
+      assert.equal((await fixture.fake.records()).filter((r) => r.method !== 'GET').length, 0)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a fresh writer can’t bind a claim location while another deployment of its target is retained',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      // As a /3 deployment from before 0065 leaves it: retained, its claim location unknown.
+      await fixture.db.pool.query('INSERT INTO executor_retained_deployment VALUES($1)', [
+        cutover.stage.id,
+      ])
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      await assert.rejects(dispatch(fixture, runId))
+      assert.equal((await fixture.fake.records()).filter((r) => r.method !== 'GET').length, 0)
+      assert.equal(await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id), null)
     } finally {
       await fixture.dispose()
     }

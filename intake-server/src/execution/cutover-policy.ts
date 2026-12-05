@@ -196,8 +196,9 @@ export async function requireWriterClaimLocation(
   gateRoot: string,
 ) {
   const claimRoot = await realpath(gateRoot)
-  // A retained deployment's writer never binds by writing: an older child may hold its real gate.
-  if (!(await retainedDeployment(pool, plan.deploymentId))) {
+  // No writer binds by writing while its target has a retained deployment: an older child of that
+  // deployment may hold a claim in a gate nobody recorded.
+  if (!(await retainedDeploymentExists(pool, plan.targetId))) {
     await pool.query(
       `INSERT INTO executor_target_claim(target_id,claim_root) VALUES($1,$2)
        ON CONFLICT (target_id) DO NOTHING`,

@@ -87,7 +87,6 @@ export class ExternalGate {
       throw new Error('external_epoch_mismatch')
     }
     await requireCutoverWriter(pool, plan)
-    await requireWriterClaimLocation(pool, plan, this.root)
     await privatePath(join(this.root, 'witnesses'), true)
     for (const name of await readdir(join(this.root, 'witnesses'))) {
       if (!name.endsWith('.json')) {
@@ -141,6 +140,8 @@ export class ExternalGate {
         throw new Error('restore_history_missing')
       }
     }
+    // Registered only once the whole gate is valid, so a rejected gate never becomes the location.
+    await requireWriterClaimLocation(pool, plan, this.root)
   }
 
   async witness(
