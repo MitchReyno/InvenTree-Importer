@@ -69,3 +69,11 @@ Not changed: the adapter's `deliveryFailure` flag can still replace an earlier e
 
 - Output that arrived after the drain time still went through `receive()` and the error-output limit. Malformed JSON or excess stderr from a descendant could then replace the memory kill and clear the queued frames. Output and error output after the drain time are now discarded. A test pauses the reader past the deadline while a descendant writes bad output. Without the guard the test fails; the guard was restored from a backup.
 - Every read in the late-frame test now has a deadline, so a broken drain fails the test and reaches cleanup.
+
+## 2026-12-06T09:30+11:00, review round 10 (GPT-6.2 Sol on 0a91d08f), the last of the agreed 10
+
+- The drain cut-off was a flag set by its timer, so on a busy worker, output dispatched before an overdue timer still got through. The child now records a monotonic deadline at the exit and checks it before stdout, stderr and the read; the timer only wakes the reader. A test moves the mocked clock past the deadline before the timer runs. It fails under the old timer flag; the code was restored from a backup.
+- The late-frame test's first read now has a deadline too. Under parallel load it once failed when the descendant took longer than the real 200 ms to write, so the test now holds the mocked clock once the exit is seen.
+- The spec's "kill that is not for memory" scenario now says the CLI's failure is `agent_process_failed` and the adapter and bridge map it as before, rather than promising that code is what's retained.
+- The zoom sentence now says it crops the underlying evidence photo, since for a `match_logo` sheet or preview `fetch_evidence` crops the photo, not the generated image.
+- Round 10 is the last round agreed. These fixes have not had an independent review round of their own.

@@ -26,8 +26,8 @@ When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn 
 #### Scenario: A kill that is not for memory
 
 - **GIVEN** a CLI that ends by `SIGKILL` while the container's out-of-memory kill count is unchanged, or that exits with a non-zero code, or a session on a host with no cgroup count
-- **WHEN** the turn's failure is retained
-- **THEN** it keeps `agent_process_failed`.
+- **WHEN** the turn fails
+- **THEN** the CLI's failure is `agent_process_failed`, and the session adapter and the guest's report map it as before, for example to a failed turn caused by `agent_process_failed`, or to an unavailable resume when a resumed CLI exits before it starts.
 
 #### Scenario: The app stopped the CLI
 

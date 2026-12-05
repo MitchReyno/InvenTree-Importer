@@ -1,6 +1,7 @@
 import { NativeSessionError } from './failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
+import { performance } from 'node:perf_hooks'
 import { strictJson } from '@invimport/contracts/json'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 
@@ -58,7 +59,7 @@ export class AgentChild {
   /** Set before the app itself kills the child, so that kill is never read as the kernel's. */
   private killSent = false
   private exitedForMemory = false
-  private memoryExitDrained = false
+  private memoryDrainDeadline: number | undefined
   private exitSeen = false
   private readonly oomKillsAtStart: number | undefined
   private readonly exit: Promise<void>
@@ -111,17 +112,15 @@ export class AgentChild {
       if (this.exitedForMemory) {
         // A waiting read ends once the output drains or the drain time passes, whichever is
         // first; 'close' may wait on a descendant until the app reaps it.
-        setTimeout(() => {
-          this.memoryExitDrained = true
-          this.wake?.()
-        }, MEMORY_EXIT_DRAIN_MS).unref()
+        this.memoryDrainDeadline = performance.now() + MEMORY_EXIT_DRAIN_MS
+        setTimeout(() => this.wake?.(), MEMORY_EXIT_DRAIN_MS).unref()
       }
     })
     this.child.once('error', () => this.reject('agent_process_unavailable'))
     this.child.stdin.on('error', () => this.reject('agent_input_closed'))
     this.child.stdout.on('data', (bytes: Buffer) => this.receive(bytes))
     this.child.stderr.on('data', (bytes: Buffer) => {
-      if (this.memoryExitDrained) {
+      if (this.memoryDrainOver()) {
         return
       }
       this.errorBytes += bytes.length
@@ -138,6 +137,14 @@ export class AgentChild {
    */
   get killedForMemory() {
     return this.exitedForMemory
+  }
+
+  /**
+   * Whether a memory exit's drain time has passed, by the clock rather than its timer, so output
+   * dispatched before an overdue timer is still cut off.
+   */
+  private memoryDrainOver() {
+    return this.memoryDrainDeadline !== undefined && performance.now() >= this.memoryDrainDeadline
   }
 
   /** Whether the CLI itself has exited, though its output may still be draining. */
@@ -198,7 +205,7 @@ export class AgentChild {
   private receive(bytes: Buffer) {
     // A failed child is being stopped, and a drained memory exit has its result; whatever
     // either still prints is discarded.
-    if (this.failure || this.memoryExitDrained) {
+    if (this.failure || this.memoryDrainOver()) {
       return
     }
     this.outputBytes += bytes.length
@@ -270,7 +277,7 @@ export class AgentChild {
         return this.frames.shift()
       }
       // Frames the CLI completed before the kernel killed it are read first.
-      const outputDrained = this.ended || this.memoryExitDrained
+      const outputDrained = this.ended || this.memoryDrainOver()
       if (this.exitedForMemory && outputDrained) {
         throw new NativeSessionError('agent_memory_exhausted')
       }

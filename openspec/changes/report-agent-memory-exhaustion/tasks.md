@@ -66,4 +66,4 @@ Two tasks: reporting an out-of-memory kill as its own failure, and steering the 
 
 - [x] 2.2 GREEN: change the guidance strings.
 
-- [ ] 2.3 Run the owning checks and record the results in the PR description.
+- [x] 2.3 Run the owning checks and record the results in the PR description.

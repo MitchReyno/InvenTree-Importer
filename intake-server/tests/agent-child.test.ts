@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { AgentChild, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
 
 /** A child that prints one JSON line about `bytes` long, as Claude echoes an image tool result. */
@@ -208,7 +209,7 @@ test('output that arrives just after a memory kill is still read before the kill
     [0, 1],
   )
   try {
-    assert.deepEqual(await child.next(), { ready: true })
+    assert.deepEqual(await within(child.next()), { ready: true })
     const reading = child.next()
     // A broken detector fails here rather than leaving the descendant waiting for the marker.
     reading.catch(() => undefined)
@@ -217,10 +218,15 @@ test('output that arrives just after a memory kill is still read before the kill
       assert.ok(Date.now() < deadline, 'the memory exit was never marked')
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
+    // Hold the clock so the drain time can't pass however slowly the descendant writes.
+    const now = performance.now()
+    t.mock.method(performance, 'now', () => now)
     await writeFile(marker, '')
     assert.deepEqual(await within(reading), { last: true })
+    t.mock.restoreAll()
     await assert.rejects(within(child.next()), /agent_memory_exhausted/)
   } finally {
+    t.mock.restoreAll()
     await child.close()
   }
 })
@@ -268,6 +274,35 @@ test('output after a memory exit has drained does not replace the kill', async (
     assert.deepEqual(await within(child.next()), { last: true })
     await assert.rejects(within(child.next()), /agent_memory_exhausted/)
   } finally {
+    await child.close()
+  }
+})
+
+test('output is cut off once the drain time has passed, even before its timer runs', async (t) => {
+  // The descendant writes bad output 50 ms after the test sees the exit, before the 200 ms timer;
+  // the clock is moved past the deadline as a busy worker's would be.
+  const dir = await mkdtemp(join(tmpdir(), 'bench-late-clock-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const marker = join(dir, 'exit-seen')
+  const descendant = `process.on('SIGTERM', () => {}); const wait = setInterval(() => { if (require('node:fs').existsSync(${JSON.stringify(marker)})) { clearInterval(wait); setTimeout(() => process.stdout.write('not json\\n'), 50); setInterval(() => {}, 1000) } }, 5)`
+  const child = ending(
+    `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(descendant)}], { stdio: 'inherit' }); process.stdout.write(JSON.stringify({ ready: true }) + '\\n'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50)`,
+    [0, 1],
+  )
+  try {
+    const deadline = Date.now() + 3000
+    while (!child.killedForMemory) {
+      assert.ok(Date.now() < deadline, 'the memory exit was never marked')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    const now = performance.now()
+    t.mock.method(performance, 'now', () => now + 1000)
+    await writeFile(marker, '')
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    assert.deepEqual(await within(child.next()), { ready: true })
+    await assert.rejects(within(child.next()), /agent_memory_exhausted/)
+  } finally {
+    t.mock.restoreAll()
     await child.close()
   }
 })

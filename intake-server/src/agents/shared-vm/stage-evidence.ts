@@ -15,7 +15,7 @@ export type EvidenceDelivery = 'inline' | 'file'
  * script can exceed it and stop the session. The app's tools cut images within that ceiling.
  */
 const VIEW_ONLY =
-  "Look at the file; don't load it into a script or image library, because this session's memory is limited and decoding a full-size image can stop the session. To zoom in or crop, call fetch_evidence with a region, or inspect_region where your stage has it."
+  "Look at the file; don't load it into a script or image library, because this session's memory is limited and decoding a full-size image can stop the session. To zoom in on or crop the underlying evidence photo, call fetch_evidence with a region, or inspect_region where your stage has it."
 
 export function evidenceDelivery(value: string | undefined): EvidenceDelivery {
   if (value === undefined || value === '' || value === 'file') {
