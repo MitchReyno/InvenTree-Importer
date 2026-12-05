@@ -12,7 +12,7 @@ See the [proposal](proposal.md). The lead must not give up observations because 
 
 ### Re-plan a stale `propose_lot` with a fresh read
 
-On `stale`, the lead takes the reply's `revision` and re-reads the batch. If the lot cached for that marking is gone or retired, it drops the lot from `memory.lots`, so the group forms a new lot. Then it calls `propose_lot` again on the fresh revision, up to `BATCH_READ_TRIES` attempts in all. A group still stale after that stays unplaced: the turn ends with `synthetic_examination_incomplete`, so its notices come again, and a later turn retries.
+On `stale`, the lead takes the reply's `revision` and re-reads the batch. If the lot cached for that marking is gone or retired, it drops the lot from `memory.lots`, so the group forms a new lot. A new `/6` lot proposed with a count is planned from a read just before the call: its `base_revision` comes from that read, so any later edit makes the call stale. It leaves out the estimate when that read, or a retry's fresh read, shows the counted observation edited by the operator, who then owns its count. Then it calls `propose_lot` again on the fresh revision, up to `BATCH_READ_TRIES` attempts in all. A group still stale after that stays unplaced, and the turn fails with `synthetic_examination_incomplete`, leaving its notices unacknowledged. A failed session is not woken by its inbox, so the group is planned again when a replacement attempt is started on the same job.
 
 Rejected alternatives:
 
@@ -21,7 +21,7 @@ Rejected alternatives:
 
 ### Cite only active members
 
-The lead records no extra state for a `suggested: true` reply. At publication, each pending lot cites only its unpublished observations that the fresh read lists among the lot's `observation_ids`. Unpublished observations that the read doesn't list are settled without being cited, because the operator decides on suggested memberships. If no observation remains to cite, the lot settles without an identity.
+The lead records no extra state for a `suggested: true` reply. At publication, each pending lot cites only its unpublished observations that the fresh read lists among the lot's `observation_ids`. Under `/7`, each must also still be at the revision the lead recorded, from the brief's observation entries, because `/7` refuses an identity that cites an old revision. `/6` checks no revisions, so there an observation the operator has edited is left out, and its count with it. A retired lot takes no identity. Unpublished observations that the read doesn't list are settled without being cited, because the operator decides on suggested memberships. If no observation remains to cite, the lot settles without an identity. The set version is required only when there is something to cite, and a lot missing from the read still fails the turn when this turn formed it.
 
 Rejected alternative: **trust the reply's `suggested` flag alone.** A partial suggestion moves some observations and only suggests others, and the reply doesn't say which. The batch read is the authority.
 
@@ -33,6 +33,7 @@ Rejected alternative: **trust the reply's `suggested` flag alone.** A partial su
   - A re-read that fails throws `synthetic_batch_read_failed`, as now.
   - A refused (not stale) `propose_lot` still marks the group unformed.
   - `tool_failed` keeps its existing retry-on-a-later-turn behaviour.
+  - Publishing a carried lot's identity or estimate that is refused as `stale` keeps the lot pending and fails the turn, as `tool_failed` does. A replacement attempt reads the batch again and recomputes the citations. Any other refusal of a carried lot is final and drops it.
 
 ## Verification strategy
 
@@ -40,7 +41,12 @@ Fast tests in `intake-server/tests/synthetic-lead.test.ts` drive scripted tool r
 
 - **Stale, then success:** a `stale` reply followed by success forms the lot within the turn, with the second call on the fresh revision.
 - **Stale target retired:** a `stale` reply for a lot that the re-read shows retired forms a new lot instead.
-- **Stale beyond the budget:** the turn ends `synthetic_examination_incomplete` and a later turn places the group.
+- **Stale beyond the budget:** the turn ends `synthetic_examination_incomplete`, the photo stays unexamined, and a later turn places the same recorded observations.
+- **Review edits seen at publication:**
+  - A suggested-only lot with no set settles without failing.
+  - A retired lot takes no identity.
+  - An observation at a newer revision is not cited.
+  - A `/6` retry after the counted observation was edited sends no estimate.
 - **Suggested, nothing joined:** a `suggested` reply where the read lists no members publishes no identity.
 - **Partial suggestion:** where the read lists one of two observations, the identity cites only that one.
 

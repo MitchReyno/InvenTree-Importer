@@ -79,6 +79,10 @@ interface BatchLot {
 interface BatchLots {
   revision?: string
   lots: BatchLot[]
+  /** `/7` only: each observation's current revision, which an identity must cite. */
+  observationRevisions?: Map<string, string>
+  /** Observations the operator has edited, whose count the lead no longer owns. */
+  operatorEdited: Set<string>
 }
 
 /** Tries of a batch read the server failed, as a model would retry, and the pause between them. */
@@ -108,11 +112,17 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
     if (read.ok !== true) {
       throw new Error('synthetic_batch_read_failed')
     }
-    const view = read.batch as BatchLots
+    const view = read.batch as {
+      revision?: string
+      lots: Partial<BatchLot>[]
+      observations?: { id: string; operator_edited?: boolean }[]
+    }
+    const edited = (view.observations ?? []).filter((observation) => observation.operator_edited)
     return {
       revision: view.revision,
+      operatorEdited: new Set(edited.map((observation) => observation.id)),
       lots: view.lots.map((lot) => ({
-        id: lot.id,
+        id: String(lot.id),
         observation_set_version: lot.observation_set_version ?? '',
         observation_ids: lot.observation_ids ?? [],
         retired: lot.retired === true,
@@ -121,6 +131,8 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
   }
   let lots: BatchLots['lots'] = []
   let revision: string | undefined
+  let observationRevisions = new Map<string, string>()
+  let operatorEdited = new Set<string>()
   let args: Record<string, unknown> = {}
   let restarts = 0
   for (;;) {
@@ -130,6 +142,8 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
       restarts += 1
       lots = []
       revision = undefined
+      observationRevisions = new Map()
+      operatorEdited = new Set()
       args = {}
       continue
     }
@@ -144,6 +158,7 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
         observation_set_version?: string | null
         observation_ids?: string[]
         retired?: boolean
+        observation?: { id: string; revision: string; operator_edited?: boolean }
       }[]
       next_page_token: string | null
     }
@@ -157,9 +172,15 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
           retired: entry.retired === true,
         })
       }
+      if (entry.kind === 'observation' && entry.observation) {
+        observationRevisions.set(entry.observation.id, entry.observation.revision)
+        if (entry.observation.operator_edited) {
+          operatorEdited.add(entry.observation.id)
+        }
+      }
     }
     if (!brief.next_page_token) {
-      return { revision, lots }
+      return { revision, lots, observationRevisions, operatorEdited }
     }
     args = { page_token: brief.next_page_token }
   }
@@ -364,12 +385,23 @@ export async function syntheticLeadTurn(
     // The same items seen again are one count, never a sum.
     const quantity = group.find((observation) => observation.quantity)?.quantity
 
+    const counted = group.find((observation) => observation.quantity)
+    // The operator owns the count of an observation they have edited, so the lot is given none. A
+    // `/6` lot proposed with a count is planned from a read just before it, so an edit after that
+    // read makes the call stale; each re-read after a stale reply is checked again.
+    let countOwned = true
+    if (counted && !existing && !stageInput) {
+      const before = await readBatchLots(call, manifest)
+      memory.revision = String(before.revision ?? memory.revision)
+      countOwned = !before.operatorEdited.has(counted.id)
+    }
+
     const proposeLot = (lotId: string | undefined) =>
       call('propose_lot', {
         base_revision: memory.revision,
         ...(lotId ? { lot_id: lotId } : { label: key }),
         observation_ids: group.map((observation) => observation.id),
-        ...(quantity && !lotId && !stageInput
+        ...(quantity && countOwned && !lotId && !stageInput
           ? { estimated_quantity: quantity, quantity_basis: basisOf(group) }
           : {}),
       })
@@ -385,6 +417,7 @@ export async function syntheticLeadTurn(
       if (cached && !cachedLive) {
         delete memory.lots[key]
       }
+      countOwned = !counted || !fresh.operatorEdited.has(counted.id)
       formed = await proposeLot(memory.lots[key])
     }
     memory.revision = String(formed.revision ?? memory.revision)
@@ -455,7 +488,7 @@ export async function syntheticLeadTurn(
       await settle(lotId)
     }
   } else if (pending.length) {
-    const { lots } = await readBatchLots(call, manifest)
+    const { lots, observationRevisions, operatorEdited } = await readBatchLots(call, manifest)
 
     const sourceOf = (cited: { id: string; text: string }) => ({
       kind: 'note',
@@ -465,10 +498,14 @@ export async function syntheticLeadTurn(
 
     // A lot carried from an earlier turn that has since gone, or whose identity the server refuses
     // outright, is dropped: Review changed it, and it must not block the turn's other lots. A
-    // server failure (`tool_failed`) may pass, so the lot stays pending and fails the turn, as does
-    // anything wrong with a lot this turn formed.
+    // server failure (`tool_failed`) may pass, and a stale reply means rows changed under the
+    // citations, which a replacement attempt reads again; either keeps the lot pending and fails
+    // the turn, as does anything wrong with a lot this turn formed.
+    const retryable = (reply?: Record<string, unknown>) =>
+      reply?.error === 'tool_failed' || reply?.error === 'stale'
+
     const unpublishable = async (lotId: string, code: string, reply?: Record<string, unknown>) => {
-      if (formedThisTurn.has(lotId) || reply?.error === 'tool_failed') {
+      if (formedThisTurn.has(lotId) || retryable(reply)) {
         throw new Error(code)
       }
       await settle(lotId)
@@ -481,19 +518,34 @@ export async function syntheticLeadTurn(
         continue
       }
       const read = lots.find((lot) => lot.id === lotId)
-      const version = read?.observation_set_version
-      // A lot formed from observations has a set. Without it, a `/7` identity is refused and a `/6`
-      // one publishes but starts no successors.
-      if (!version) {
+      if (!read) {
         await unpublishable(lotId, 'synthetic_lot_version_unread')
         continue
       }
-      // Only active members are cited: an observation only suggested for the lot, or placed
-      // elsewhere by the operator, is theirs to decide.
-      const members = new Set(read.observation_ids)
-      const cited = unpublished(lotId).filter((observation) => members.has(observation.id))
+      // Only active members, as the lead recorded them, are cited. An observation only suggested
+      // for the lot, placed elsewhere or changed since by the operator is theirs to decide, and a
+      // retired lot takes no identity.
+      const members = new Set(read.retired ? [] : read.observation_ids)
+
+      // `/7` refuses an identity citing an old revision. `/6` checks none, so an observation the
+      // operator has edited is left out there, its count included.
+      const asRecorded = (observation: Observation) =>
+        observationRevisions
+          ? observationRevisions.get(observation.id) === observation.revision
+          : !operatorEdited.has(observation.id)
+
+      const cited = unpublished(lotId).filter(
+        (observation) => members.has(observation.id) && asRecorded(observation),
+      )
       if (!cited.length) {
         await settle(lotId)
+        continue
+      }
+      const version = read.observation_set_version
+      // A lot with members has a set. Without it, a `/7` identity is refused and a `/6` one
+      // publishes but starts no successors.
+      if (!version) {
+        await unpublishable(lotId, 'synthetic_lot_version_unread')
         continue
       }
       const marking = cited[0].key

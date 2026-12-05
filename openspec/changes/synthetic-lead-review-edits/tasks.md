@@ -28,7 +28,7 @@ There are two tasks with no dependency between them. Both change `synthetic-lead
 - **Acceptance:**
   - A stale reply followed by success forms the lot within the turn, on the fresh revision.
   - A stale reply for a lot the re-read shows retired forms a new lot instead.
-  - A group still stale after the budget fails the turn with `synthetic_examination_incomplete`, and a later turn places it.
+  - A group still stale after the budget fails the turn with `synthetic_examination_incomplete`, and a replacement attempt places it.
 - **TDD approach:** the regressions fail against the current lead, which marks the group unformed.
 - **Verification:**
   - `node --import tsx --test tests/synthetic-lead.test.ts`
