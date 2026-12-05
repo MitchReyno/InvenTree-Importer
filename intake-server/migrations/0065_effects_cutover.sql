@@ -26,17 +26,39 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     ) AS m
   ) parsed
 $$;
+-- Each listener belongs to one target. A primary key, unlike a lookup in the inserting
+-- transaction's snapshot, also sees a concurrent insert that committed after the snapshot.
+CREATE TABLE executor_origin_target (
+  listener text PRIMARY KEY,
+  target_id uuid NOT NULL REFERENCES target(id)
+);
+INSERT INTO executor_origin_target(listener,target_id)
+  SELECT DISTINCT ON (executor_origin_listener(origin)) executor_origin_listener(origin), target_id
+  FROM executor_deployment ORDER BY executor_origin_listener(origin), target_id
+  ON CONFLICT DO NOTHING;
 CREATE FUNCTION executor_deployment_origin_target() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+DECLARE
+  port int;
 BEGIN
-  -- Port 80 is excluded: a URL origin spells it with no port, so a runner can't name it.
-  IF NEW.origin !~ '^http://127\.0\.0\.1:[1-9][0-9]{0,4}$' OR NEW.origin = 'http://127.0.0.1:80' THEN
+  -- The runner's URL origin: port 80 has no port, any other port in range is explicit.
+  IF NEW.origin !~ '^http://127\.0\.0\.1(:[1-9][0-9]{0,4})?$' THEN
     RAISE EXCEPTION 'deployment_origin_not_canonical' USING ERRCODE='23514';
   END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended('executor-deployment-origin:' || NEW.origin, 0));
+  port := coalesce(substring(NEW.origin FROM ':([0-9]+)$')::int, 80);
+  IF port > 65535 OR NEW.origin = 'http://127.0.0.1:80' THEN
+    RAISE EXCEPTION 'deployment_origin_not_canonical' USING ERRCODE='23514';
+  END IF;
+  INSERT INTO public.executor_origin_target(listener,target_id)
+    VALUES (public.executor_origin_listener(NEW.origin), NEW.target_id)
+    ON CONFLICT (listener) DO NOTHING;
   IF EXISTS (
+    SELECT 1 FROM public.executor_origin_target
+    WHERE listener=public.executor_origin_listener(NEW.origin) AND target_id<>NEW.target_id
+  ) OR EXISTS (
     SELECT 1 FROM public.executor_deployment
-    WHERE public.executor_origin_listener(origin)=NEW.origin AND target_id<>NEW.target_id
+    WHERE public.executor_origin_listener(origin)=public.executor_origin_listener(NEW.origin)
+      AND target_id<>NEW.target_id
   ) THEN
     RAISE EXCEPTION 'deployment_origin_bound_to_another_target' USING ERRCODE='23505';
   END IF;

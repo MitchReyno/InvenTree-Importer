@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -22,7 +22,11 @@ import { isolatedDatabase, migrateBefore } from '../support/database.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
 import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
-import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.ts'
+import {
+  bindManualClaimLocation,
+  requireVerifyOnlySwitched,
+  switchManualEffectsDeployment,
+} from '#/review/cutover.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
 import { verifyEarlierRun, readOnlyTransport } from '#/execution/verification-entry.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
@@ -195,6 +199,72 @@ test(
         (effect) => effect.kind === 'create_stock' && effect.recovery_action === 'resume_effect',
       )
       assert.ok(resumed, 'verification offers the untouched write while the earlier build may run it')
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'an unattributable unknown beside an untouched create, which can never resume, is retired at the switch',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(
+        fixture,
+        await prepared(fixture, capture.batch, [capture.a.id, capture.b.id]),
+      )
+      await start(fixture, runId)
+      await fixture.fake.fault('drop_response')
+      await dispatch(fixture, runId).catch(() => undefined)
+      await fixture.fake.fault('none')
+      const stocks = (await run(fixture, runId)).supported_effects!.filter(
+        (effect) => effect.kind === 'create_stock',
+      )
+      assert.deepEqual(stocks.map((effect) => effect.certainty).sort(), ['none', 'unknown'])
+      assert.deepEqual(stocks.find((effect) => effect.certainty === 'unknown')!.remote_pks, [])
+      await cutover.fence()
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [runId])
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a retained media run whose attachment verification would offer a repair blocks the switch until both run',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ media: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      await stockAttachment(fixture, capture.batch, capture.a.id)
+      await stockAttachment(fixture, capture.batch, capture.b.id)
+      const runId = await approved(
+        fixture,
+        await prepared(fixture, capture.batch, [capture.a.id, capture.b.id]),
+      )
+      assert.equal((await loadRun(fixture.db.pool, runId)).plan.version, 'bench-media-plan/1')
+      await start(fixture, runId)
+      await fixture.fake.fault('attachment_drop_response')
+      await dispatch(fixture, runId).catch(() => undefined)
+      await fixture.fake.fault('none')
+      const journal = await snapshot(fixture.db.pool, runId)
+      assert.equal(journal.state, 'recovery_required')
+      assert.deepEqual(journal.operations.map((operation) => operation.certainty), [
+        'confirmed',
+        'confirmed',
+      ])
+      assert.deepEqual(journal.attachments.map((attachment) => attachment.certainty).sort(), [
+        'none',
+        'unknown',
+      ])
+      await cutover.fence()
+      assert.deepEqual(await blockers(cutover.switchDeployment()), ['recovery_required'])
     } finally {
       await fixture.dispose()
     }
@@ -982,6 +1052,33 @@ test(
 )
 
 test(
+  'a verify-only runner started before the switch refuses to start and leaves a queued write to the earlier runner',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      const verifier = { ...fixture.runnerConfig, verifyOnly: true as const }
+      await assert.rejects(
+        requireVerifyOnlySwitched(fixture.db.pool, verifier),
+        /verification_only_runner_not_switched/,
+      )
+      await assert.rejects(dispatch(fixture, runId, verifier), /verification_only_runner_not_switched/)
+      assert.equal((await run(fixture, runId)).dispatch_state, 'queued')
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      await cutover.fence()
+      await cutover.switchDeployment()
+      await requireVerifyOnlySwitched(fixture.db.pool, verifier)
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
   'a switch racing a runner that is starting a queued verification waits for it and sees it running',
   { timeout: 120000 },
   async () => {
@@ -1047,6 +1144,7 @@ test(
       const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
       await start(fixture, runId)
       assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      const pending = await approved(fixture, await prepared(fixture, capture.batch, capture.b.id))
       await cutover.fence()
       // A copy of the earlier activation elsewhere lacks the witness of the create it sent.
       const copied = join(fixture.root, 'copied-gate')
@@ -1067,6 +1165,36 @@ test(
         cutoverId: cutover.cutoverId,
         runnerConfigPath: fixture.runnerConfigPath,
       })
+      // A create still awaiting its response has its witness and no result yet: it counts too.
+      // The copy holds every witness written before it.
+      const witnesses = join(fixture.gateRoot, 'witnesses')
+      for (const name of await readdir(witnesses)) {
+        await copyFile(join(witnesses, name), join(copied, 'witnesses', name))
+      }
+      await start(fixture, pending)
+      await fixture.fake.fault('hold_response')
+      const applying = dispatch(fixture, pending)
+      applying.catch(() => undefined)
+      const deadline = Date.now() + 30000
+      while (
+        (await fixture.fake.records()).filter((record) => record.method === 'POST').length < 2
+      ) {
+        assert.ok(Date.now() < deadline, 'the held create never arrived')
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      try {
+        await assert.rejects(
+          bindManualClaimLocation(fixture.db.pool, {
+            cutoverId: cutover.cutoverId,
+            runnerConfigPath: config,
+          }),
+          /earlier_gate_witness_missing/,
+          "the copy lacks the in-flight create's witness",
+        )
+      } finally {
+        await fixture.fake.fault('none')
+        await applying.catch(() => undefined)
+      }
     } finally {
       await fixture.dispose()
     }
@@ -1167,8 +1295,14 @@ test(
           Buffer.alloc(32),
         ])
       })
-      // Port 80 is spelled with no port by the runner's URL origin, so it is not canonical either.
-      for (const origin of [`http://[::1]:${port}`, `http://localhost:${port}`, 'http://127.0.0.1:80']) {
+      // A runner's URL origin spells port 80 with no port, so `:80` is not canonical; nor is a port
+      // beyond the range.
+      for (const origin of [
+        `http://[::1]:${port}`,
+        `http://localhost:${port}`,
+        'http://127.0.0.1:80',
+        'http://127.0.0.1:70000',
+      ]) {
         await assert.rejects(
           fixture.db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
             randomUUID(),
@@ -1184,6 +1318,21 @@ test(
           origin,
         )
       }
+      // Port 80's canonical spelling is the runner's own, and names the same listener as `:80`.
+      await fixture.db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
+        randomUUID(),
+        randomUUID(),
+        ids.target,
+        ids.context,
+        'http://127.0.0.1',
+        'other',
+        STAGE_EFFECTS_BUILD,
+        STAGE_EFFECTS_CAPABILITY,
+      ])
+      const listeners = await fixture.db.pool.query(
+        "SELECT executor_origin_listener('http://127.0.0.1') = executor_origin_listener('http://[::1]:80') AS same",
+      )
+      assert.equal(listeners.rows[0].same, true)
       // A runner may not reach the canonical deployment through another spelling of its listener.
       const ipv6 = { ...fixture.runnerConfig.profile, origin: `http://[::1]:${port}` }
       assert.throws(
@@ -1196,6 +1345,79 @@ test(
         /apply_profile_mismatch/,
       )
     } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'a listener stays with one target when two deployments on it are inserted concurrently under a repeatable-read snapshot',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    const second = await fixture.db.pool.connect()
+    try {
+      const earlier = (
+        await fixture.db.pool.query('SELECT * FROM executor_deployment WHERE id=$1', [
+          fixture.runnerConfig.deploymentId,
+        ])
+      ).rows[0]
+      const targets = [randomUUID(), randomUUID()].map((target) => ({
+        target,
+        context: randomUUID(),
+      }))
+      for (const ids of targets) {
+        await transaction(fixture.db.pool, async (client) => {
+          await client.query('INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)', [
+            ids.target,
+            ids.context,
+            'owned-disposable',
+          ])
+          await client.query('INSERT INTO target_context VALUES ($1,$2,1,$3)', [
+            ids.context,
+            ids.target,
+            Buffer.alloc(32),
+          ])
+        })
+      }
+      const origin = 'http://127.0.0.1:9'
+      // The second transaction's snapshot predates the first insert's commit.
+      await second.query('BEGIN ISOLATION LEVEL REPEATABLE READ')
+      await second.query('SELECT 1 FROM executor_deployment LIMIT 1')
+      await fixture.db.pool.query(
+        'INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+        [
+          randomUUID(),
+          randomUUID(),
+          targets[0].target,
+          targets[0].context,
+          origin,
+          'other',
+          earlier.build,
+          earlier.capability,
+        ],
+      )
+      await assert.rejects(
+        second.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
+          randomUUID(),
+          randomUUID(),
+          targets[1].target,
+          targets[1].context,
+          origin,
+          'other',
+          STAGE_EFFECTS_BUILD,
+          STAGE_EFFECTS_CAPABILITY,
+        ]),
+      )
+      await second.query('ROLLBACK')
+      const owners = await fixture.db.pool.query(
+        'SELECT DISTINCT target_id FROM executor_deployment WHERE origin=$1',
+        [origin],
+      )
+      assert.deepEqual(owners.rows, [{ target_id: targets[0].target }])
+    } finally {
+      await second.query('ROLLBACK').catch(() => undefined)
+      second.release()
       await fixture.dispose()
     }
   },

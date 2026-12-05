@@ -68,23 +68,27 @@ export async function bindEarlierClaimLocation(
   })
 }
 
-/** Every create sent (or possibly sent) has a witness, written at the writer's gate before the send. */
+/**
+ * Every create that may have been sent has a witness, written at the writer's gate before the send:
+ * one with a sent result, and one with no result yet, which may still be in flight. A create whose
+ * writer stopped between its intent and its witness also has none, so its gate fails closed.
+ */
 async function requireSentWitnesses(client: PoolClient, deploymentId: string, gateRoot: string) {
   const sent = await client.query<{ id: string; request_digest: Buffer; plan_digest: Buffer }>(
     `SELECT i.id,i.request_digest,a.plan_digest FROM executor_intent i
-       JOIN executor_result x ON x.intent_id=i.id
+       LEFT JOIN executor_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create_stock' AND x.outcome<>'proven_not_sent'
+     WHERE a.deployment_id=$1 AND i.kind='create_stock' AND x.outcome IS DISTINCT FROM 'proven_not_sent'
      UNION ALL
      SELECT i.id,i.request_digest,a.plan_digest FROM executor_attachment_intent i
-       JOIN executor_attachment_result x ON x.intent_id=i.id
+       LEFT JOIN executor_attachment_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create_attachment' AND x.outcome<>'proven_not_sent'
+     WHERE a.deployment_id=$1 AND i.kind='create_attachment' AND x.outcome IS DISTINCT FROM 'proven_not_sent'
      UNION ALL
      SELECT i.id,i.request_digest,a.plan_digest FROM executor_supported_intent i
-       JOIN executor_supported_result x ON x.intent_id=i.id
+       LEFT JOIN executor_supported_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
-     WHERE a.deployment_id=$1 AND i.kind='create' AND x.outcome<>'proven_not_sent'`,
+     WHERE a.deployment_id=$1 AND i.kind='create' AND x.outcome IS DISTINCT FROM 'proven_not_sent'`,
     [deploymentId],
   )
   for (const row of sent.rows) {

@@ -6,6 +6,7 @@ import { EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { requireHandlerVersion } from '#/workers/delivery.ts'
 import { dispatchManualCommands, executeManualDispatch } from './runner.ts'
 import { readRunnerConfig } from './runner-config.ts'
+import { requireVerifyOnlySwitched } from './cutover.ts'
 
 /** Explicit process entry point. The web process never imports this module. */
 async function main() {
@@ -15,6 +16,9 @@ async function main() {
   }
   const config = await readRunnerConfig(path)
   const db = database(config.runnerDatabaseUrl)
+  if (config.verifyOnly) {
+    await requireVerifyOnlySwitched(db.pool, config)
+  }
   // A runner serves one build: its effects version's, else media or stock.
   const effectsVersion = Object.values(EFFECTS_VERSIONS).find(
     (version) => version.capability === config.profile.effectsCapability,

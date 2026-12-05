@@ -57,9 +57,8 @@ type RunFinding = CutoverBlockerReason | { retire: RetirementReason } | null
 /**
  * Classifies one earlier run from its journal: verification-only and settled runs don't block,
  * a write still offered, an unknown with several attributed records, or a verification that would
- * then offer a pending write does, and an unknown that
- * nothing can settle is retired: one with no attributed record, or a stock or media plan's stock
- * create, which has no verifier.
+ * then offer a pending write does, and an unknown that nothing can settle is retired: one with no
+ * attributed record, or a stock or media plan's stock create, which has no verifier.
  */
 async function earlierRunFinding(client: PoolClient, runId: string): Promise<RunFinding> {
   const authority = await loadRun(client, runId)
@@ -89,27 +88,30 @@ async function earlierRunFinding(client: PoolClient, runId: string): Promise<Run
   if (!recoveryRequired) {
     return null
   }
+  // Verification would offer a pending write only after the switch had fenced it out.
+  const pendingWrite = resumable || repairable
   if (!isEffectsPlan(authority.plan)) {
     const unknown = journal.operations.filter((operation) => operation.certainty === 'unknown')
-    if (!unknown.length) {
-      return null
+    if (unknown.length) {
+      return {
+        retire: unknown.every((operation) => operation.remotePk)
+          ? 'unverifiable_unknown'
+          : 'unattributable_unknown',
+      }
     }
-    return {
-      retire: unknown.every((operation) => operation.remotePk)
-        ? 'unverifiable_unknown'
-        : 'unattributable_unknown',
-    }
+    return pendingWrite ? 'recovery_required' : null
   }
   const unknownPkCounts = states
     .filter((state) => state.certainty === 'unknown')
     .map((state) => state.remotePks.length)
-  // Verification would offer the pending write only after the switch had fenced it out.
-  if (unknownPkCounts.some((count) => count > 1) || resumable || repairable) {
+  if (unknownPkCounts.some((count) => count > 1)) {
     return 'recovery_required'
   }
-  return unknownPkCounts.some((count) => count === 0)
-    ? { retire: 'unattributable_unknown' }
-    : null
+  // Nothing behind an unattributable unknown can resume, so no later write is pending.
+  if (unknownPkCounts.some((count) => count === 0)) {
+    return { retire: 'unattributable_unknown' }
+  }
+  return pendingWrite ? 'recovery_required' : null
 }
 
 async function earlierRunIds(client: PoolClient, targetId: string, build: string) {

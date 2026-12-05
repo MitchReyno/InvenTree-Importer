@@ -4,6 +4,7 @@ import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import type { BlobStore } from '#/media/blob-store.ts'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 import { checkDeployment, loadRun } from './authority.ts'
+import { cutoverWriterRefusal } from './cutover-policy.ts'
 import {
   requireRunProfile,
   selectedAttachmentRecoveries,
@@ -122,6 +123,10 @@ export async function verifyEarlierRun(
   const plan = authority.plan
   if (!isEffectsPlan(plan) && plan.version !== 'bench-media-plan/1') {
     throw new Error('verification_entry_unsupported_plan')
+  }
+  // Only after the switch: until then the earlier runner serves the run, writes included.
+  if ((await cutoverWriterRefusal(deps.pool, plan)) !== 'earlier_build_fenced') {
+    throw new Error('verification_entry_not_switched')
   }
   // Before any intent or request: reads go only to the run's own retained deployment.
   const deployment = await checkDeployment(deps.pool, plan)

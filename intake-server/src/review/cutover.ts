@@ -3,7 +3,9 @@ import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { switchEffectsDeployment } from '#/execution/cutover.ts'
 import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
+import { cutoverWriterRefusal } from '#/execution/cutover-policy.ts'
 import { readRunnerConfig } from './runner-config.ts'
+import type { ManualRunnerConfig } from './runner.ts'
 import { executorRuns } from '#/execution/schema.ts'
 import { loadRun } from '#/execution/authority.ts'
 import { verificationOnlySelection } from '#/execution/verification-entry.ts'
@@ -79,4 +81,27 @@ export async function bindManualClaimLocation(
     cutoverId: input.cutoverId,
     runner: { deploymentId: config.deploymentId, gateRoot: config.gateRoot },
   })
+}
+
+/** A verify-only runner serves its deployment only once the target has switched away from it. */
+export async function requireVerifyOnlySwitched(
+  pool: Pool,
+  config: Pick<ManualRunnerConfig, 'deploymentId'>,
+): Promise<void> {
+  const deployment = (
+    await pool.query<{ target_id: string; build: string }>(
+      'SELECT target_id,build FROM executor_deployment WHERE id=$1',
+      [config.deploymentId],
+    )
+  ).rows[0]
+  if (
+    !deployment ||
+    (await cutoverWriterRefusal(pool, {
+      targetId: deployment.target_id,
+      build: deployment.build,
+      deploymentId: config.deploymentId,
+    })) !== 'earlier_build_fenced'
+  ) {
+    throw new Error('verification_only_runner_not_switched')
+  }
 }

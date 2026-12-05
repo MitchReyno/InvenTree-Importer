@@ -154,11 +154,12 @@ export async function executeManualDispatch(
     )
     // Once the target has switched, an earlier run's verification runs read-only in this process,
     // whichever runner holds the workflow; the choice is made under the dispatch row's lock.
-    const readOnly =
-      config.verifyOnly ||
-      (row.state === 'queued' &&
-        verificationOnly &&
-        (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced')
+    const switched = (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced'
+    if (config.verifyOnly && !switched) {
+      // Before the switch the earlier runner still serves every dispatch, writes included.
+      throw new Error('verification_only_runner_not_switched')
+    }
+    const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
     if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
       await executeDatabaseQuery(
         queryDatabase(client)
