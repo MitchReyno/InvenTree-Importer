@@ -135,18 +135,23 @@ export class AgentChild {
     return oomKillsNow !== undefined && oomKillsNow > this.oomKillsAtStart
   }
 
-  /** A write that failed because the CLI had died reports why it died. */
+  /**
+   * A write that failed because the CLI had died reports why it died. A memory kill with no
+   * earlier failure stays out of `failure`, so `next()` reads the completed frames first.
+   */
   private recordExitFailure(code: number | null) {
     if (code === 0) {
       return
     }
     const inputClosedByExit =
       this.failure instanceof NativeSessionError && this.failure.code === 'agent_input_closed'
-    if (this.exitedForMemory && (!this.failure || inputClosedByExit)) {
+    if (this.exitedForMemory && inputClosedByExit) {
       this.failure = new NativeSessionError('agent_memory_exhausted')
       return
     }
-    this.failure ??= new NativeSessionError('agent_process_failed')
+    if (!this.exitedForMemory) {
+      this.failure ??= new NativeSessionError('agent_process_failed')
+    }
   }
 
   private reject(code: string) {

@@ -2,7 +2,7 @@
 
 ### Requirement: Memory exhaustion is its own failure
 
-When the kernel kills a Claude VM tool worker's CLI because its container ran out of memory, the failed turn SHALL be recorded with `agent_memory_exhausted` as its cause, in the `resources` category, with guidance about memory rather than the provider's connection. The worker SHALL recognize it as a `SIGKILL` the app did not send, during which the container's cgroup out-of-memory kill count rose. Every other exit SHALL keep its existing code.
+When the kernel kills a Claude VM tool worker's CLI for memory and the guest's final report reaches the coordinator, the failed turn SHALL keep the code `agent_turn_failed` and be recorded with `agent_memory_exhausted` as its cause, in the `resources` category, with guidance about the session's memory rather than the provider's connection. The worker SHALL recognize it as a `SIGKILL` the app did not send, during which the container's cgroup out-of-memory kill count rose. Every other exit SHALL keep its existing code.
 
 #### Scenario: The CLI is killed for memory
 
@@ -10,6 +10,12 @@ When the kernel kills a Claude VM tool worker's CLI because its container ran ou
 - **WHEN** the turn's failure is retained
 - **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, and its summary and recovery speak of memory rather than provider availability.
 - **AND** a coordinator from before this change stores it as a generic failed turn and still frees its slot.
+
+#### Scenario: The final report is lost
+
+- **GIVEN** a CLI killed for memory whose guest connection drops before its final report, so the coordinator recovers the outcome from the guest's turn journal
+- **WHEN** the turn's failure is retained
+- **THEN** it is stored as a generic failed turn without the memory cause.
 
 #### Scenario: A write to the dying CLI fails first
 

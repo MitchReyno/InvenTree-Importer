@@ -330,7 +330,11 @@ export async function runClaudeSession(
  * error, such as a failed inbox poll, keeps its code. Read only after the child has exited,
  * since the kill is known from its exit.
  */
-function memoryKillOr(error: unknown, deliveryWriteFailed: boolean, child: AgentChild) {
+export function memoryKillOr(
+  error: unknown,
+  deliveryWriteFailed: boolean,
+  child: Pick<AgentChild, 'killedForMemory'>,
+) {
   const code = error instanceof NativeSessionError ? error.code : undefined
   const refusedWrite =
     code === 'agent_input_closed' || (code === 'agent_delivery_failed' && deliveryWriteFailed)

@@ -38,7 +38,7 @@ A turn whose outcome is recovered later by the journal probe, after a lost conne
 
 ### A `resources` category
 
-The category's summary says the session ran out of a resource it needs and was stopped. The code's own description is more specific: the session's container ran out of memory and the agent was stopped. The recovery says that loading full-size photos into scripts can exceed the limit, and suggests a step instruction asking the agent to use the app's image tools if it happens again. The contracts' `failureCauseText` gets a sentence for the code.
+The category's summary says the session ran out of a resource it needs and was stopped. The code's own description is more specific: the agent was stopped because its session ran out of memory. The recovery names both the session's and the VM's memory limits, says that loading full-size photos into scripts can exceed them, and suggests a step instruction asking the agent to use the app's image tools, or checking the VM's memory and Sessions at once, if it happens again. The contracts' `failureCauseText` gets a sentence for the code.
 
 ### Steer in the file-delivery text
 
@@ -53,7 +53,8 @@ No new authority or state. The counter read is a local file read in the worker c
 ## Verification strategy
 
 - `AgentChild` unit tests: a child that kills itself with `SIGKILL` while the reader's count rises fails with `agent_memory_exhausted`; the same exit with an unchanged count, or with no reader, fails with `agent_process_failed`; a plain non-zero exit with a rising count stays `agent_process_failed`. A child the app stops with its own `SIGKILL` stays `agent_process_failed`, a cancelled child stays `agent_cancelled`, a write that fails because the CLI was killed for memory reports the memory kill once the child has exited, and a CLI killed while a descendant holds its output open is still marked after the app reaps the descendant.
-- Adapter tests with the fake CLI: a CLI killed for memory fails the turn with `agent_memory_exhausted`, with or without a pending delivery; with no count it stays `agent_process_failed`; a frame-capacity failure followed by the kill keeps `agent_frame_capacity`.
+- Adapter tests with the fake CLI: a CLI killed for memory fails the turn with `agent_memory_exhausted`; with no count it stays `agent_process_failed`; a frame-capacity failure followed by the kill keeps `agent_frame_capacity`; an inbox poll that fails while the CLI is killed for memory keeps `agent_delivery_failed`.
+- `memoryKillOr` unit test: only `agent_input_closed`, or a delivery failure from a refused write, becomes the memory kill, and only when the exit was marked. A refused operator write can't be forced through the adapter: the CLI's exit wakes the read first.
 - Failure model and worker-outcome tests: a failed turn caused by memory exhaustion is `resources` with memory guidance and keeps its code; the worker frame carries the cause, and the coordinator rebuilds it.
 - Staged-evidence, preview and tool-image tests: the file-delivery text names the image tools and warns against scripts.
 - Contracts: the failure-text table covers the new code (it is a typed `Record`).

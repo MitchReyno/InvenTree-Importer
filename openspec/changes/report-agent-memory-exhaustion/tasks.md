@@ -22,7 +22,7 @@ Two tasks: reporting an out-of-memory kill as its own failure, and steering the 
 
 - PR delivery: PR-A.
 
-- Outcome: a VM tool worker's CLI killed for memory is stored as `agent_memory_exhausted`, category `resources`.
+- Outcome: a VM tool worker's CLI killed for memory is stored as a failed turn caused by `agent_memory_exhausted`, category `resources`; after journal recovery, as a generic failed turn.
 
 - Scope and approach: the contracts' failure code, category and sentence; a cgroup counter reader; `AgentChild`'s close handling; the Claude session adapter; the failure model's category, description and promotion of this cause; the agent architecture document.
 

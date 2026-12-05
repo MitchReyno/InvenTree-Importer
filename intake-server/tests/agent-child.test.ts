@@ -180,3 +180,16 @@ test("a memory kill is read from the CLI's own exit, after the frames it complet
   await child.close()
   await assert.rejects(child.next(), /agent_memory_exhausted/)
 })
+
+test('frames a CLI completed before its memory kill are read after its output has closed', async () => {
+  const child = ending(
+    "for (const frame of [{ ready: true }, { last: true }]) process.stdout.write(JSON.stringify(frame) + '\\n'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50)",
+    [0, 1],
+  )
+  assert.deepEqual(await child.next(), { ready: true })
+  // Read nothing until the CLI has exited and its output has closed.
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  assert.deepEqual(await child.next(), { last: true })
+  await assert.rejects(child.next(), /agent_memory_exhausted/)
+  await child.close()
+})
