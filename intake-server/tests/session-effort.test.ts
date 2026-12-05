@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import {
+  deliveryLoop,
   memoryKillOr,
   runClaudeSession,
   runCodexSession,
@@ -315,4 +316,28 @@ test('only a write the dying CLI refused becomes its memory kill', () => {
     code(memoryKillOr(failure('agent_delivery_failed'), true, alive)),
     'agent_delivery_failed',
   )
+})
+
+test('the delivery loop starts no poll once the provider has finished', async () => {
+  let polls = 0
+  let finished = false
+  const stop = deliveryLoop(
+    {
+      nextDelivery: async () => {
+        polls++
+        // The CLI exits while this poll is under way.
+        finished = true
+        return undefined
+      },
+      onDelivered: () => {},
+    },
+    async () => true,
+    AbortSignal.timeout(20_000),
+    () => assert.fail('no failure expected'),
+    () => finished,
+  )
+  // Longer than the loop's poll interval.
+  await new Promise((resolve) => setTimeout(resolve, 1200))
+  await stop()
+  assert.equal(polls, 1)
 })

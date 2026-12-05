@@ -210,7 +210,11 @@ test('output that arrives just after a memory kill is still read before the kill
   try {
     assert.deepEqual(await child.next(), { ready: true })
     const reading = child.next()
+    // A broken detector fails here rather than leaving the descendant waiting for the marker.
+    reading.catch(() => undefined)
+    const deadline = Date.now() + 3000
     while (!child.killedForMemory) {
+      assert.ok(Date.now() < deadline, 'the memory exit was never marked')
       await new Promise((resolve) => setTimeout(resolve, 5))
     }
     await writeFile(marker, '')

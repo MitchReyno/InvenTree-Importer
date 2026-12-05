@@ -61,14 +61,16 @@ export class SessionCapacityUnavailable extends Error {
 }
 
 /**
- * Polls for operator items while a turn runs; stops when the turn ends or the signal aborts. A
- * failure is handed to `fail` at once, which aborts the turn so the child is reaped first.
+ * Polls for operator items while a turn runs; stops when the turn ends, the signal aborts or
+ * `finished` says the provider can take nothing more, checked before each poll. A failure is
+ * handed to `fail` at once, which aborts the turn so the child is reaped first.
  */
-function deliveryLoop(
-  turn: SessionTurn,
+export function deliveryLoop(
+  turn: Pick<SessionTurn, 'nextDelivery' | 'onDelivered'>,
   deliver: (text: string) => Promise<boolean>,
   signal: AbortSignal,
   fail: (error: unknown) => void,
+  finished: () => boolean = () => false,
 ) {
   let stopped = false
 
@@ -77,7 +79,7 @@ function deliveryLoop(
   const stopping = new Promise<false>((resolve) => (release = () => resolve(false)))
   const done = (async () => {
     try {
-      while (!stopped && !signal.aborted) {
+      while (!stopped && !signal.aborted && !finished()) {
         const item = await turn.nextDelivery()
         if (item !== undefined && !stopped) {
           // A reply that never comes (the turn ended first) counts as not delivered.
@@ -245,8 +247,8 @@ export async function runClaudeSession(
         stopDelivery = deliveryLoop(
           turn,
           async (text) => {
-            // A CLI that has exited gets nothing more; the item stays pending while the read
-            // drains the output and reports how it ended.
+            // A CLI that has exited gets nothing more; an item from a poll already under way
+            // stays pending while the read drains the output and reports how it ended.
             if (child.exited) {
               return false
             }
@@ -255,6 +257,8 @@ export async function runClaudeSession(
           },
           turnSignal,
           failDelivery,
+          // No further poll once the CLI has exited, so no item is handed out that it can't take.
+          () => child.exited,
         )
       }
       if (

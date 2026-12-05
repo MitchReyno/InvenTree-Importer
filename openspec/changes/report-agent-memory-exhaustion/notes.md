@@ -58,3 +58,9 @@ Not changed: the adapter's `deliveryFailure` flag can still replace an earlier e
 - Left as a limitation, recorded in the design: a write already in flight when the kernel kills the CLI still aborts the turn through the existing delivery-failure path, and that drops output still draining. Fixing it means reworking the delivery abort and the input-failure handling.
 - The late-frame test now writes its last frame only after the test has seen the memory exit, and closes the child in `finally`. The send test's kill now follows the app's `SIGTERM`, not a timer. The timer version had reported the memory kill before the oversized line was read once, under load.
 - The deployment README now says the memory cause needs an upgraded guest and coordinator and the final frame, and names the generic fallback.
+
+## 2026-12-05T13:05+11:00, review round 8 (GPT-6.2 Sol on 3c976271)
+
+- After the exit, the delivery loop skipped the write but kept polling. Each poll could hand the coordinator another item, released though Claude never got it, and a failed poll could interrupt the drain. `deliveryLoop` now takes a `finished` check before every poll, and the Claude adapter passes `child.exited`. A unit test shows no second poll starts after the provider finishes during a poll.
+- The late-frame test now has a 3 s deadline for the exit mark, and the pending read's rejection is handled, so a broken detector fails the test and still reaches cleanup.
+- The deployment README now also names the readable, rising cgroup count as a condition, and the process-failure fallback when it is missing.
