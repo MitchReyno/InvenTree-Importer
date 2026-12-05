@@ -29,7 +29,8 @@ $$;
 CREATE FUNCTION executor_deployment_origin_target() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
-  IF NEW.origin !~ '^http://127\.0\.0\.1:[1-9][0-9]{0,4}$' THEN
+  -- Port 80 is excluded: a URL origin spells it with no port, so a runner can't name it.
+  IF NEW.origin !~ '^http://127\.0\.0\.1:[1-9][0-9]{0,4}$' OR NEW.origin = 'http://127.0.0.1:80' THEN
     RAISE EXCEPTION 'deployment_origin_not_canonical' USING ERRCODE='23514';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('executor-deployment-origin:' || NEW.origin, 0));

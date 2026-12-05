@@ -152,15 +152,13 @@ export async function executeManualDispatch(
       authority.plan,
       recoveryIds,
     )
-    if (
-      !config.verifyOnly &&
-      row.state === 'queued' &&
-      verificationOnly &&
-      (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced'
-    ) {
-      // Switched while queued: the earlier deployment's verify-only runner serves it.
-      return { launch: false as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
-    }
+    // Once the target has switched, an earlier run's verification runs read-only in this process,
+    // whichever runner holds the workflow; the choice is made under the dispatch row's lock.
+    const readOnly =
+      config.verifyOnly ||
+      (row.state === 'queued' &&
+        verificationOnly &&
+        (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced')
     if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
       await executeDatabaseQuery(
         queryDatabase(client)
@@ -198,13 +196,13 @@ export async function executeManualDispatch(
         .where(eq(manualDispatches.id, row.id)),
     )
     await publishManualRun(client, row.run_id)
-    return { launch: true as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
+    return { launch: true as const, runId: row.run_id, dispatchId: row.id, recoveryIds, readOnly }
   })
   if (!retained.launch) {
     return snapshot(pool, retained.runId)
   }
   try {
-    const result = config.verifyOnly
+    const result = retained.readOnly
       ? await verifyInProcess(config, retained.runId, retained.recoveryIds)
       : await superviseApply(config, retained.runId, retained.recoveryIds)
     await transaction(pool, async (client) => {

@@ -56,7 +56,8 @@ type RunFinding = CutoverBlockerReason | { retire: RetirementReason } | null
 
 /**
  * Classifies one earlier run from its journal: verification-only and settled runs don't block,
- * a write still offered or an unknown with several attributed records does, and an unknown that
+ * a write still offered, an unknown with several attributed records, or a verification that would
+ * then offer a pending write does, and an unknown that
  * nothing can settle is retired: one with no attributed record, or a stock or media plan's stock
  * create, which has no verifier.
  */
@@ -102,7 +103,8 @@ async function earlierRunFinding(client: PoolClient, runId: string): Promise<Run
   const unknownPkCounts = states
     .filter((state) => state.certainty === 'unknown')
     .map((state) => state.remotePks.length)
-  if (unknownPkCounts.some((count) => count > 1)) {
+  // Verification would offer the pending write only after the switch had fenced it out.
+  if (unknownPkCounts.some((count) => count > 1) || resumable || repairable) {
     return 'recovery_required'
   }
   return unknownPkCounts.some((count) => count === 0)

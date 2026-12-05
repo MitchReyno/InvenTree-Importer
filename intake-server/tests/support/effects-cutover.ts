@@ -108,8 +108,15 @@ export function approval(preview: ManualPreviewDto) {
   }
 }
 
-export async function prepared(fixture: Fixture, batch: CaptureSnapshotDto, lotId: string) {
-  const scope = { expected_batch_revision: batch.revision, selected_lot_ids: [lotId] }
+export async function prepared(
+  fixture: Fixture,
+  batch: CaptureSnapshotDto,
+  lotIds: string | string[],
+) {
+  const scope = {
+    expected_batch_revision: batch.revision,
+    selected_lot_ids: typeof lotIds === 'string' ? [lotIds] : lotIds,
+  }
   const reviewed = await fixture.http(`/batches/${batch.id}/reviews`, scope)
   assert.equal(reviewed.status, 200, JSON.stringify(reviewed.value))
   const result = await fixture.http(`/batches/${batch.id}/preparations`, scope)

@@ -7,7 +7,12 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { canonical } from '@invimport/contracts/json'
 import { CutoverBlockedError } from '#/execution/cutover.ts'
-import { fenceEffectsCutover, requireCutoverWriter } from '#/execution/cutover-policy.ts'
+import {
+  boundClaimRoot,
+  fenceEffectsCutover,
+  requireCutoverWriter,
+  writerClaimHeld,
+} from '#/execution/cutover-policy.ts'
 import { transaction } from '#/db/database.ts'
 import { loadRun, reserveApprovedStock, snapshot } from '#/execution/authority.ts'
 import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts'
@@ -152,6 +157,46 @@ test(
       assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
     } finally {
       await single.dispose()
+    }
+  },
+)
+
+test(
+  'an unknown whose verification would unlock an untouched write blocks the switch until it is verified',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(
+        fixture,
+        await prepared(fixture, capture.batch, [capture.a.id, capture.b.id]),
+      )
+      await start(fixture, runId)
+      await fixture.fake.fault('malformed')
+      await dispatch(fixture, runId).catch(() => undefined)
+      await fixture.fake.fault('none')
+      const current = await run(fixture, runId)
+      assert.equal(current.state, 'recovery_required')
+      const stocks = current.supported_effects!.filter((effect) => effect.kind === 'create_stock')
+      assert.deepEqual(
+        stocks.map((effect) => effect.recovery_action).sort(),
+        [null, 'verify_effect'],
+        'one create is unknown with one record, the other untouched',
+      )
+      await cutover.fence()
+      assert.deepEqual(await blockers(cutover.switchDeployment()), ['recovery_required'])
+      const unknown = stocks.find((effect) => effect.recovery_action === 'verify_effect')!
+      const selected = await recover(fixture, runId, { assessment_keys: [unknown.operation_key] })
+      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      await dispatch(fixture, runId)
+      const resumed = (await run(fixture, runId)).supported_effects!.find(
+        (effect) => effect.kind === 'create_stock' && effect.recovery_action === 'resume_effect',
+      )
+      assert.ok(resumed, 'verification offers the untouched write while the earlier build may run it')
+    } finally {
+      await fixture.dispose()
     }
   },
 )
@@ -896,7 +941,7 @@ test(
 )
 
 test(
-  'a queued verification of an earlier run does not block the switch; it stays queued for the verifier',
+  'a queued verification of an earlier run does not block the switch; the earlier runner then verifies it read-only',
   { timeout: 120000 },
   async () => {
     const fixture = await manualFixture({ records: true })
@@ -914,10 +959,17 @@ test(
       assert.equal(selected.status, 200, JSON.stringify(selected.value))
       assert.equal((await run(fixture, runId)).dispatch_state, 'queued')
       assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
-      // The earlier writer's runner reaches it first after the switch and leaves it for the verifier.
+      // The earlier writer's own runner reaches it after the switch: it verifies in process,
+      // starting no writer and sending nothing but reads.
+      const claimRoot = await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id)
+      const writesBefore = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
       await dispatch(fixture, runId)
-      assert.equal((await run(fixture, runId)).dispatch_state, 'queued')
-      await dispatch(fixture, runId, { ...fixture.runnerConfig, verifyOnly: true })
+      assert.equal((await run(fixture, runId)).dispatch_state, 'finished')
+      assert.equal(
+        (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
+        writesBefore,
+      )
+      assert.equal(await writerClaimHeld(claimRoot!), false)
       assert.equal(
         (await run(fixture, runId)).supported_effects!.find((e) => e.kind === 'create_stock')!
           .verification,
@@ -1078,7 +1130,8 @@ test(
           Buffer.alloc(32),
         ])
       })
-      for (const origin of [`http://[::1]:${port}`, `http://localhost:${port}`]) {
+      // Port 80 is spelled with no port by the runner's URL origin, so it is not canonical either.
+      for (const origin of [`http://[::1]:${port}`, `http://localhost:${port}`, 'http://127.0.0.1:80']) {
         await assert.rejects(
           fixture.db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
             randomUUID(),

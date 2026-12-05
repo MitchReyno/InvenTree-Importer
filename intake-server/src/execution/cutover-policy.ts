@@ -220,4 +220,3 @@ export async function earlierDeployment(client: PoolClient, targetId: string, bu
 export async function earlierDeploymentExists(client: PoolClient, targetId: string, build: string) {
   return (await earlierDeployment(client, targetId, build)) !== null
 }
-
