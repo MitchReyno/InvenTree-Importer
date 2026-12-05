@@ -278,6 +278,42 @@ test(
 )
 
 test(
+  'a legacy stock dispatch interrupted before it journalled anything drains by cancellation and recovery, then the switch proceeds',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({})
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      // As the runner leaves a dispatch it claimed whose child may have died before its first intent.
+      await fixture.db.pool.query(
+        `UPDATE manual_dispatch SET state='interrupted',safe_code='original_run_inspection_required'
+         WHERE id=(SELECT id FROM manual_dispatch WHERE run_id=$1 ORDER BY sequence DESC LIMIT 1)`,
+        [runId],
+      )
+      assert.equal((await snapshot(fixture.db.pool, runId)).state, 'queued')
+      await cutover.fence()
+      // Its child may still be alive, so nothing is offered until the run is cancelled.
+      assert.equal((await run(fixture, runId)).operations[0].recovery_allowed, false)
+      const cancelled = await fixture.http(`/runs/${runId}/cancel`, {
+        expected_run_revision: (await run(fixture, runId)).revision,
+      })
+      assert.equal(cancelled.status, 200, JSON.stringify(cancelled.value))
+      const operation = (await run(fixture, runId)).operations[0]
+      assert.equal(operation.recovery_allowed, true, JSON.stringify(await run(fixture, runId)))
+      const selected = await recover(fixture, runId, { operation_keys: [operation.operation_key] })
+      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
   'a legacy stock run interrupted before its first create is recovered on the earlier runner, then the switch proceeds',
   { timeout: 120000 },
   async () => {
@@ -594,8 +630,12 @@ test(
           attachment_keys: [completed.attachments![0].artifact_key],
         })
         assert.equal(requested.status, 200, JSON.stringify(requested.value))
+        // Verification never reads the old upload store, so an unreachable one doesn't stop it.
+        const unreachable = join(fixture.root, 'unmounted')
+        await writeFile(unreachable, '', { mode: 0o600 })
         const settled = await dispatch(fixture, runId, {
           ...fixture.runnerConfig,
+          mediaBlobRoot: join(unreachable, 'blobs'),
           verifyOnly: true as const,
         })
         assert.equal(settled.state, 'settled_complete')
@@ -1298,7 +1338,10 @@ test(
         0,
         'no claim location was bound',
       )
-      await bindManualClaimLocation(fixture.db.pool, { runnerConfigPath: fixture.runnerConfigPath })
+      await bindManualClaimLocation(fixture.db.pool, {
+        runnerConfigPath: fixture.runnerConfigPath,
+        earlierWriterExited: true,
+      })
       assert.equal(
         await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id),
         await realpath(fixture.gateRoot),
@@ -1337,42 +1380,33 @@ test(
 )
 
 test(
-  'while an earlier create may be in flight the bind needs confirmation that the earlier writer exited, and a held claim refutes it',
+  'the first bind needs confirmation that the earlier writer exited, and a claim held in its gate refutes it',
   { timeout: 120000 },
   async () => {
     const fixture = await manualFixture({ records: true })
     try {
       const cutover = await cutoverFixture(fixture)
       await cutover.retain()
-      await bindManualClaimLocation(fixture.db.pool, { runnerConfigPath: fixture.runnerConfigPath })
-      const capture = await fixture.seedCapture()
-      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
-      await start(fixture, runId)
-      await fixture.fake.fault('hold_response')
-      const applying = dispatch(fixture, runId)
-      applying.catch(() => undefined)
-      const deadline = Date.now() + 30000
-      while (!(await fixture.fake.records()).some((record) => record.method === 'POST')) {
-        assert.ok(Date.now() < deadline, 'the held create never arrived')
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-      // A full copy, in-flight witness included, elsewhere.
-      const copied = join(fixture.root, 'copied-gate')
-      await mkdir(join(copied, 'witnesses'), { recursive: true, mode: 0o700 })
-      await writeFile(join(copied, 'activation.json'), await cutover.activation(), { mode: 0o600 })
-      for (const name of await readdir(join(fixture.gateRoot, 'witnesses'))) {
-        await copyFile(join(fixture.gateRoot, 'witnesses', name), join(copied, 'witnesses', name))
-      }
       const bind = (gateRoot: string, earlierWriterExited?: boolean) =>
         bindEarlierClaimLocation(fixture.db.pool, {
           runner: { deploymentId: cutover.earlier.id, gateRoot },
           ...(earlierWriterExited ? { earlierWriterExited } : {}),
         })
-      await assert.rejects(bind(copied), /earlier_writer_exit_unconfirmed/)
-      await assert.rejects(bind(fixture.gateRoot, true), /earlier_writer_still_claimed/)
-      await fixture.fake.fault('none')
-      assert.equal((await applying).state, 'settled_complete')
-      await assert.rejects(bind(copied), /writer_claim_location_mismatch/)
+      // Even with nothing journalled, an earlier child may be about to write from another gate.
+      await assert.rejects(bind(fixture.gateRoot), /earlier_writer_exit_unconfirmed/)
+      const claim = await new ExternalGate(fixture.gateRoot).claim()
+      try {
+        await assert.rejects(bind(fixture.gateRoot, true), /earlier_writer_still_claimed/)
+      } finally {
+        await claim.releaseAfterReap()
+      }
+      await bind(fixture.gateRoot, true)
+      // Once bound, the location is fixed: a copy elsewhere is refused, confirmed or not.
+      const copied = join(fixture.root, 'copied-gate')
+      await mkdir(join(copied, 'witnesses'), { recursive: true, mode: 0o700 })
+      await writeFile(join(copied, 'activation.json'), await cutover.activation(), { mode: 0o600 })
+      await assert.rejects(bind(copied, true), /writer_claim_location_mismatch/)
+      await bind(fixture.gateRoot)
     } finally {
       await fixture.dispose()
     }
@@ -1387,7 +1421,10 @@ test(
     try {
       const cutover = await cutoverFixture(fixture)
       await cutover.retain()
-      await bindManualClaimLocation(fixture.db.pool, { runnerConfigPath: fixture.runnerConfigPath })
+      await bindManualClaimLocation(fixture.db.pool, {
+        runnerConfigPath: fixture.runnerConfigPath,
+        earlierWriterExited: true,
+      })
       const capture = await fixture.seedCapture()
       const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
       await start(fixture, runId)
@@ -1410,6 +1447,7 @@ test(
       )
       await bindManualClaimLocation(fixture.db.pool, {
         runnerConfigPath: fixture.runnerConfigPath,
+        earlierWriterExited: true,
       })
       // A create still awaiting its response has its witness and no result yet: it counts too.
       // The copy holds every witness written before it.
@@ -1447,7 +1485,7 @@ test(
 )
 
 test(
-  'the switch refuses while the earlier claim location is unknown, until the trusted bind names the earlier gate; then it waits for the claim',
+  'the switch refuses while the earlier claim location is unknown, until the earlier writer has exited and the trusted bind names its gate',
   { timeout: 120000 },
   async () => {
     const fixture = await manualFixture({ records: true })
@@ -1490,18 +1528,21 @@ test(
           /earlier_gate_activation_mismatch/,
           "a gate without the earlier deployment's own activation is not its claim location",
         )
-        await bindManualClaimLocation(fixture.db.pool, {
-          runnerConfigPath: fixture.runnerConfigPath,
-        })
-        assert.deepEqual(
-          await blockers(
-            switchManualEffectsDeployment(fixture.db.pool, { cutoverId: cutover.cutoverId }),
-          ),
-          ['writer_claim_held'],
+        await assert.rejects(
+          bindManualClaimLocation(fixture.db.pool, {
+            runnerConfigPath: fixture.runnerConfigPath,
+            earlierWriterExited: true,
+          }),
+          /earlier_writer_still_claimed/,
+          'the held claim refutes the confirmation',
         )
       } finally {
         await claim.releaseAfterReap()
       }
+      await bindManualClaimLocation(fixture.db.pool, {
+        runnerConfigPath: fixture.runnerConfigPath,
+        earlierWriterExited: true,
+      })
       assert.deepEqual(
         (await switchManualEffectsDeployment(fixture.db.pool, { cutoverId: cutover.cutoverId }))
           .retiredRunIds,

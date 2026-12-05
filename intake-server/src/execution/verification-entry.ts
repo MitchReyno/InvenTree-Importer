@@ -1,7 +1,6 @@
 import { and, eq, inArray } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import type { BlobStore } from '#/media/blob-store.ts'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 import { checkDeployment, loadRun } from './authority.ts'
 import { cutoverWriterRefusal } from './cutover-policy.ts'
@@ -51,7 +50,6 @@ export interface VerificationDependencies {
   pool: Pool
   /** The earlier run's own owned-fake profile; only its reads are used. */
   profile: TargetProfile
-  mediaStore?: BlobStore
   stopped: () => boolean
 }
 
@@ -146,7 +144,7 @@ export async function verifyEarlierRun(
     ...NO_WRITER,
     pool: deps.pool,
     profile: deps.profile,
-    mediaStore: deps.mediaStore,
+    // Verification only reads; it never opens the upload store.
     stopped: deps.stopped,
   }
   const transport = readOnlyTransport(inventoryTransport(deps.profile))

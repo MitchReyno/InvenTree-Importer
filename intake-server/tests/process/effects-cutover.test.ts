@@ -22,7 +22,10 @@ async function drainSwitchAndVerify(options: { retainedIpv6?: boolean }) {
     const cutover = await cutoverFixture(fixture)
     if (options.retainedIpv6) {
       // A deployment from before 0065 writes only once the trusted bind has named its own gate.
-      await bindManualClaimLocation(fixture.db.pool, { runnerConfigPath: fixture.runnerConfigPath })
+      await bindManualClaimLocation(fixture.db.pool, {
+        runnerConfigPath: fixture.runnerConfigPath,
+        earlierWriterExited: true,
+      })
     }
     const capture = await fixture.seedCapture()
     const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))

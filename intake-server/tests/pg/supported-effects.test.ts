@@ -767,3 +767,46 @@ test('a Part attachment on a media-only deployment is a typed issue, never a sil
     await fixture.dispose()
   }
 })
+
+test('verifying a parameter checks it against its own create, even after its Part was found missing', async () => {
+  const fixture = await manualFixture({ effects: true })
+  try {
+    const capture = await createChoice(fixture)
+    const runId = await approve(fixture, capture.batch, capture.a.id)
+    const queued = await fixture.http(`/runs/${runId}/start`, {
+      expected_run_revision: (await run(fixture, runId)).revision,
+    })
+    assert.equal(queued.status, 200, JSON.stringify(queued.value))
+    await dispatch(fixture, runId)
+    const completed = await run(fixture, runId)
+    assert.equal(completed.state, 'settled_complete')
+    const verify = async (key: string) => {
+      const result = await fixture.http(`/runs/${runId}/recover`, {
+        expected_run_revision: (await run(fixture, runId)).revision,
+        assessment_keys: [key],
+      })
+      assert.equal(result.status, 200, JSON.stringify(result.value))
+      await dispatch(fixture, runId)
+    }
+    const byKind = (current: ManualRunDto, kind: string) =>
+      current.supported_effects!.find((effect) => effect.kind === kind)!
+    await fixture.fake.fault('part_not_found')
+    await verify(byKind(completed, 'create_part').operation_key)
+    await fixture.fake.fault('none')
+    assert.equal(
+      byKind(await run(fixture, runId), 'create_part').verification,
+      'missing_or_changed',
+    )
+    const parameter = byKind(await run(fixture, runId), 'parameter')
+    assert.equal(parameter.recovery_action, 'verify_effect')
+    await verify(parameter.operation_key)
+    const verified = await fixture.db.pool.query(
+      `SELECT count(*)::int AS n FROM executor_supported_intent WHERE run_id=$1 AND operation_key=$2 AND kind='verify'`,
+      [runId, parameter.operation_key],
+    )
+    assert.equal(verified.rows[0].n, 1, 'the selected parameter was read')
+    assert.equal(byKind(await run(fixture, runId), 'parameter').verification, 'matches')
+  } finally {
+    await fixture.dispose()
+  }
+})

@@ -18,8 +18,6 @@ import { loadRun, snapshot } from '#/execution/authority.ts'
 import { startApply } from '#/execution/supervisor.ts'
 import { verificationOnlySelection, verifyEarlierRun } from '#/execution/verification-entry.ts'
 import { cutoverWriterRefusal } from '#/execution/cutover-policy.ts'
-import { BlobStore } from '#/media/blob-store.ts'
-import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
 
@@ -260,11 +258,8 @@ async function superviseApply(config: ManualRunnerConfig, runId: string, recover
 async function verifyInProcess(config: ManualRunnerConfig, runId: string, recoveryIds: string[]) {
   const db = database(config.applyDatabaseUrl)
   try {
-    const mediaStore = config.mediaBlobRoot
-      ? await BlobStore.initialize(config.mediaBlobRoot, await readMediaStoreIdentity(db.pool))
-      : undefined
     return await verifyEarlierRun(
-      { pool: db.pool, profile: config.profile, mediaStore, stopped: () => false },
+      { pool: db.pool, profile: config.profile, stopped: () => false },
       runId,
       recoveryIds,
     )

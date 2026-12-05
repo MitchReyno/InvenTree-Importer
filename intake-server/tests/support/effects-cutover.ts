@@ -68,6 +68,7 @@ export async function cutoverFixture(fixture: Fixture) {
     ) {
       await bindManualClaimLocation(fixture.db.pool, {
         runnerConfigPath: fixture.runnerConfigPath,
+        earlierWriterExited: true,
       })
     }
     return switchManualEffectsDeployment(fixture.db.pool, { cutoverId })

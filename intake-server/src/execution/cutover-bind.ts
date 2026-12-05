@@ -51,16 +51,24 @@ export async function bindEarlierClaimLocation(
     if (!ownActivation) {
       throw new Error('earlier_gate_activation_mismatch')
     }
-    const unresolved = await requireSentWitnesses(client, deployment.id, input.runner.gateRoot)
-    // A create with no result may still be in flight from a gate this one was copied from; only
-    // the operator can say its writer has exited, and a claim held here says it hasn't.
-    if (unresolved && !input.earlierWriterExited) {
+    await requireSentWitnesses(client, deployment.id, input.runner.gateRoot)
+    const claimRoot = await realpath(input.runner.gateRoot)
+    const bound = await boundClaimRoot(client, deployment.targetId)
+    if (bound) {
+      if (bound !== claimRoot) {
+        throw new Error('writer_claim_location_mismatch')
+      }
+      return { claimRoot }
+    }
+    // Nothing in the journal tells a copied gate from the one an earlier child still writes from,
+    // even before its next intent, so the first bind needs the operator to confirm that writer has
+    // exited; a claim held in the named gate says it hasn't.
+    if (!input.earlierWriterExited) {
       throw new Error('earlier_writer_exit_unconfirmed')
     }
-    if (input.earlierWriterExited && (await writerClaimHeld(input.runner.gateRoot))) {
+    if (await writerClaimHeld(input.runner.gateRoot)) {
       throw new Error('earlier_writer_still_claimed')
     }
-    const claimRoot = await realpath(input.runner.gateRoot)
     await client.query(
       `INSERT INTO executor_target_claim(target_id,claim_root) VALUES($1,$2)
        ON CONFLICT (target_id) DO NOTHING`,
@@ -77,26 +85,20 @@ export async function bindEarlierClaimLocation(
  * Every create that may have been sent has a witness, written at the writer's gate before the send:
  * one with a sent result, and one with no result yet, which may still be in flight. A create whose
  * writer stopped between its intent and its witness also has none, so its gate fails closed.
- * Returns how many have no result.
  */
 async function requireSentWitnesses(client: PoolClient, deploymentId: string, gateRoot: string) {
-  const sent = await client.query<{
-    id: string
-    request_digest: Buffer
-    plan_digest: Buffer
-    unresolved: boolean
-  }>(
-    `SELECT i.id,i.request_digest,a.plan_digest,x.intent_id IS NULL AS unresolved FROM executor_intent i
+  const sent = await client.query<{ id: string; request_digest: Buffer; plan_digest: Buffer }>(
+    `SELECT i.id,i.request_digest,a.plan_digest FROM executor_intent i
        LEFT JOIN executor_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
      WHERE a.deployment_id=$1 AND i.kind='create_stock' AND x.outcome IS DISTINCT FROM 'proven_not_sent'
      UNION ALL
-     SELECT i.id,i.request_digest,a.plan_digest,x.intent_id IS NULL FROM executor_attachment_intent i
+     SELECT i.id,i.request_digest,a.plan_digest FROM executor_attachment_intent i
        LEFT JOIN executor_attachment_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
      WHERE a.deployment_id=$1 AND i.kind='create_attachment' AND x.outcome IS DISTINCT FROM 'proven_not_sent'
      UNION ALL
-     SELECT i.id,i.request_digest,a.plan_digest,x.intent_id IS NULL FROM executor_supported_intent i
+     SELECT i.id,i.request_digest,a.plan_digest FROM executor_supported_intent i
        LEFT JOIN executor_supported_result x ON x.intent_id=i.id
        JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
      WHERE a.deployment_id=$1 AND i.kind='create' AND x.outcome IS DISTINCT FROM 'proven_not_sent'`,
@@ -116,5 +118,4 @@ async function requireSentWitnesses(client: PoolClient, deploymentId: string, ga
       throw new Error('earlier_gate_witness_missing')
     }
   }
-  return sent.rows.filter((row) => row.unresolved).length
 }
