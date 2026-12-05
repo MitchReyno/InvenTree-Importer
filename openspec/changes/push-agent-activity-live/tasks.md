@@ -258,7 +258,7 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 
 ## Delivery evidence and lifecycle follow-up
 
-- [ ] PR-A: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-A: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged. Merged as #321; the review loop stopped by agreement after round 18, with no Critical or Important findings in rounds 14–18 and its remaining items in `notes.md`.
 - [ ] PR-B: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-C: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 
