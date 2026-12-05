@@ -17,6 +17,7 @@ import { transaction } from '#/db/database.ts'
 import { loadRun, reserveApprovedStock, snapshot } from '#/execution/authority.ts'
 import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
+import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
 import { migrate } from '#/operations/migrate.ts'
 import { bindRetainedRunner } from '#/dev/retained-grants.ts'
 import type { DevState } from '#/dev/state.ts'
@@ -1329,6 +1330,49 @@ test(
         await realpath(fixture.gateRoot),
       )
       assert.equal(await bindRetainedRunner(fixture.db.pool, state), null, 'already bound')
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'while an earlier create may be in flight the bind needs confirmation that the earlier writer exited, and a held claim refutes it',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      await cutover.retain()
+      await bindManualClaimLocation(fixture.db.pool, { runnerConfigPath: fixture.runnerConfigPath })
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      await fixture.fake.fault('hold_response')
+      const applying = dispatch(fixture, runId)
+      applying.catch(() => undefined)
+      const deadline = Date.now() + 30000
+      while (!(await fixture.fake.records()).some((record) => record.method === 'POST')) {
+        assert.ok(Date.now() < deadline, 'the held create never arrived')
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      // A full copy, in-flight witness included, elsewhere.
+      const copied = join(fixture.root, 'copied-gate')
+      await mkdir(join(copied, 'witnesses'), { recursive: true, mode: 0o700 })
+      await writeFile(join(copied, 'activation.json'), await cutover.activation(), { mode: 0o600 })
+      for (const name of await readdir(join(fixture.gateRoot, 'witnesses'))) {
+        await copyFile(join(fixture.gateRoot, 'witnesses', name), join(copied, 'witnesses', name))
+      }
+      const bind = (gateRoot: string, earlierWriterExited?: boolean) =>
+        bindEarlierClaimLocation(fixture.db.pool, {
+          runner: { deploymentId: cutover.earlier.id, gateRoot },
+          ...(earlierWriterExited ? { earlierWriterExited } : {}),
+        })
+      await assert.rejects(bind(copied), /earlier_writer_exit_unconfirmed/)
+      await assert.rejects(bind(fixture.gateRoot, true), /earlier_writer_still_claimed/)
+      await fixture.fake.fault('none')
+      assert.equal((await applying).state, 'settled_complete')
+      await assert.rejects(bind(copied), /writer_claim_location_mismatch/)
     } finally {
       await fixture.dispose()
     }

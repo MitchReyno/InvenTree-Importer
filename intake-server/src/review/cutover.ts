@@ -72,10 +72,14 @@ export function switchManualEffectsDeployment(pool: Pool, input: { cutoverId: st
  * The trusted bind for a retained manual deployment: the claim location is the gate in its runner's
  * own retained configuration, never a directory named separately.
  */
-export async function bindManualClaimLocation(pool: Pool, input: { runnerConfigPath: string }) {
+export async function bindManualClaimLocation(
+  pool: Pool,
+  input: { runnerConfigPath: string; earlierWriterExited?: boolean },
+) {
   const config = await readRunnerConfig(input.runnerConfigPath)
   return bindEarlierClaimLocation(pool, {
     runner: { deploymentId: config.deploymentId, gateRoot: config.gateRoot },
+    ...(input.earlierWriterExited ? { earlierWriterExited: true } : {}),
   })
 }
 

@@ -1,5 +1,5 @@
 import type { Pool } from 'pg'
-import { boundClaimRoot } from '#/execution/cutover-policy.ts'
+import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
 import { grantManual } from '#/review/grants.ts'
 import type { DevState } from './state.ts'
@@ -35,7 +35,12 @@ export async function bindRetainedRunner(pool: Pool, state: DevState): Promise<s
     return null
   }
   try {
-    await bindManualClaimLocation(pool, { runnerConfigPath: state.runnerConfigPath })
+    // Setup runs with this app's runner stopped, and the gate is the one it created, so no claim
+    // there means the earlier writer has exited.
+    await bindManualClaimLocation(pool, {
+      runnerConfigPath: state.runnerConfigPath,
+      earlierWriterExited: !(await writerClaimHeld(state.runnerConfig.gateRoot)),
+    })
     return null
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
