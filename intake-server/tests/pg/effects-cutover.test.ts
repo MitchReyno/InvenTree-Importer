@@ -1037,6 +1037,43 @@ test(
 )
 
 test(
+  'the bind refuses a gate without the witness of every create the earlier writer sent',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      await cutover.fence()
+      // A copy of the earlier activation elsewhere lacks the witness of the create it sent.
+      const copied = join(fixture.root, 'copied-gate')
+      await mkdir(join(copied, 'witnesses'), { recursive: true, mode: 0o700 })
+      await writeFile(join(copied, 'activation.json'), await cutover.activation(), { mode: 0o600 })
+      const config = join(fixture.root, 'copied-runner.json')
+      await writeFile(config, JSON.stringify({ ...fixture.runnerConfig, gateRoot: copied }), {
+        mode: 0o600,
+      })
+      await assert.rejects(
+        bindManualClaimLocation(fixture.db.pool, {
+          cutoverId: cutover.cutoverId,
+          runnerConfigPath: config,
+        }),
+        /earlier_gate_witness_missing/,
+      )
+      await bindManualClaimLocation(fixture.db.pool, {
+        cutoverId: cutover.cutoverId,
+        runnerConfigPath: fixture.runnerConfigPath,
+      })
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
   'the switch refuses while the earlier claim location is unknown, until the trusted bind names the earlier gate; then it waits for the claim',
   { timeout: 120000 },
   async () => {

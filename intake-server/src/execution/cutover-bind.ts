@@ -1,6 +1,8 @@
-import { realpath } from 'node:fs/promises'
+import { readFile, realpath } from 'node:fs/promises'
+import { join } from 'node:path'
+import { canonical } from '@invimport/contracts/json'
 import { eq } from 'drizzle-orm'
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { boundClaimRoot, earlierDeployment, lockTarget } from './cutover-policy.ts'
 import { ExternalGate } from './ownership.ts'
@@ -12,7 +14,8 @@ import { executorTransaction } from './transaction.ts'
  * location, as a binary older than that registration leaves it. The runner named is the earlier
  * deployment's own, from its retained configuration, and its gate must hold that deployment's
  * activation; the gate then becomes the target's claim location, where the switch checks the host
- * claim. It reads the activation and never writes it.
+ * claim. The gate must also hold the witness the earlier writer wrote before each create it sent,
+ * so a copy of the activation elsewhere is not taken for it. It reads the gate and never writes it.
  */
 export async function bindEarlierClaimLocation(
   pool: Pool,
@@ -51,6 +54,7 @@ export async function bindEarlierClaimLocation(
     if (!ownActivation) {
       throw new Error('earlier_gate_activation_mismatch')
     }
+    await requireSentWitnesses(client, deployment.id, input.runner.gateRoot)
     const claimRoot = await realpath(input.runner.gateRoot)
     await client.query(
       `INSERT INTO executor_target_claim(target_id,claim_root) VALUES($1,$2)
@@ -62,4 +66,39 @@ export async function bindEarlierClaimLocation(
     }
     return { claimRoot }
   })
+}
+
+/** Every create sent (or possibly sent) has a witness, written at the writer's gate before the send. */
+async function requireSentWitnesses(client: PoolClient, deploymentId: string, gateRoot: string) {
+  const sent = await client.query<{ id: string; request_digest: Buffer; plan_digest: Buffer }>(
+    `SELECT i.id,i.request_digest,a.plan_digest FROM executor_intent i
+       JOIN executor_result x ON x.intent_id=i.id
+       JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
+     WHERE a.deployment_id=$1 AND i.kind='create_stock' AND x.outcome<>'proven_not_sent'
+     UNION ALL
+     SELECT i.id,i.request_digest,a.plan_digest FROM executor_attachment_intent i
+       JOIN executor_attachment_result x ON x.intent_id=i.id
+       JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
+     WHERE a.deployment_id=$1 AND i.kind='create_attachment' AND x.outcome<>'proven_not_sent'
+     UNION ALL
+     SELECT i.id,i.request_digest,a.plan_digest FROM executor_supported_intent i
+       JOIN executor_supported_result x ON x.intent_id=i.id
+       JOIN executor_run r ON r.id=i.run_id JOIN executor_approval a ON a.id=r.approval_id
+     WHERE a.deployment_id=$1 AND i.kind='create' AND x.outcome<>'proven_not_sent'`,
+    [deploymentId],
+  )
+  for (const row of sent.rows) {
+    const expected = canonical({
+      intentId: row.id,
+      deploymentId,
+      requestDigest: row.request_digest.toString('hex'),
+      planDigest: row.plan_digest.toString('hex'),
+    })
+    const actual = await readFile(join(gateRoot, 'witnesses', `${row.id}.json`), 'utf8').catch(
+      () => null,
+    )
+    if (actual !== expected) {
+      throw new Error('earlier_gate_witness_missing')
+    }
+  }
 }
