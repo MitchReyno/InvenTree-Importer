@@ -245,6 +245,11 @@ export async function runClaudeSession(
         stopDelivery = deliveryLoop(
           turn,
           async (text) => {
+            // A CLI that has exited gets nothing more; the item stays pending while the read
+            // drains the output and reports how it ended.
+            if (child.exited) {
+              return false
+            }
             await child.send(userMessage(text))
             return true
           },

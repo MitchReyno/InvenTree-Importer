@@ -51,3 +51,10 @@ Not changed: the adapter's `deliveryFailure` flag can still replace an earlier e
 - `send()` reported `agent_input_closed` even when it refused the send because the turn had already failed, for example on frame capacity. `memoryKillOr` could then promote it to a memory kill. `send()` now rethrows the recorded failure, and reports `agent_input_closed` only for input that is actually closed.
 - `exit` doesn't mean stdout has drained. A frame written just before the kill could arrive after the read had already reported the memory kill. After a marked exit, a read now waits up to 200 ms, or until the output closes, and takes what arrives first. In the test, a descendant writes the last frame 60 ms after the CLI dies. Setting the drain to 0 made that test fail, and the 200 ms drain was restored from a backup copy.
 - The task text said the close handler reads the counter. It now says the counter is sampled at the CLI's exit.
+
+## 2026-12-05T12:20+11:00, review round 7 (GPT-6.2 Sol on dfd71ca0)
+
+- An inbox item polled after the CLI's memory exit was sent, refused and turned into a delivery failure. That aborted the turn, discarded the output still draining, and could lose a final provider error. The adapter no longer delivers once the CLI has exited (`AgentChild.exited`), and the item stays pending.
+- Left as a limitation, recorded in the design: a write already in flight when the kernel kills the CLI still aborts the turn through the existing delivery-failure path, and that drops output still draining. Fixing it means reworking the delivery abort and the input-failure handling.
+- The late-frame test now writes its last frame only after the test has seen the memory exit, and closes the child in `finally`. The send test's kill now follows the app's `SIGTERM`, not a timer. The timer version had reported the memory kill before the oversized line was read once, under load.
+- The deployment README now says the memory cause needs an upgraded guest and coordinator and the final frame, and names the generic fallback.

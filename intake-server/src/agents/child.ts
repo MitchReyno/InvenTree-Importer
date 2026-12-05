@@ -59,6 +59,7 @@ export class AgentChild {
   private killSent = false
   private exitedForMemory = false
   private memoryExitDrained = false
+  private exitSeen = false
   private readonly oomKillsAtStart: number | undefined
   private readonly exit: Promise<void>
 
@@ -105,6 +106,7 @@ export class AgentChild {
     // The CLI's own exit, which precedes 'close': a descendant holding its output open is reaped
     // later, and the app's kill of that descendant must not hide how the CLI itself ended.
     this.child.once('exit', (_code, exitSignal) => {
+      this.exitSeen = true
       this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
       if (this.exitedForMemory) {
         // A waiting read ends once the output drains or the drain time passes, whichever is
@@ -133,6 +135,11 @@ export class AgentChild {
    */
   get killedForMemory() {
     return this.exitedForMemory
+  }
+
+  /** Whether the CLI itself has exited, though its output may still be draining. */
+  get exited() {
+    return this.exitSeen
   }
 
   private killedByKernelForMemory(exitSignal: NodeJS.Signals | null) {
