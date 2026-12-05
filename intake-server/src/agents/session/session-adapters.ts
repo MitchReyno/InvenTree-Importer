@@ -172,9 +172,12 @@ export async function runClaudeSession(
   }
   const local = new AbortController()
   let deliveryFailure = false
+  // A write the CLI refused, as against a failed inbox poll, which never reached it.
+  let deliveryWriteFailed = false
 
-  const failDelivery = () => {
+  const failDelivery = (error: unknown) => {
     deliveryFailure = true
+    deliveryWriteFailed = error instanceof NativeSessionError && error.code === 'agent_input_closed'
     local.abort()
   }
 
@@ -317,23 +320,23 @@ export async function runClaudeSession(
     await child.close()
   }
   if (failed) {
-    throw memoryKillOr(turnError, child)
+    throw memoryKillOr(turnError, deliveryWriteFailed, child)
   }
 }
 
-/** Failures a CLI the kernel killed for memory causes in the app's own writes to it. */
-const DYING_CLI_FAILURES = new Set(['agent_input_closed', 'agent_delivery_failed'])
-
 /**
- * The turn's error, or the memory kill behind it when the error is one a dying CLI causes.
- * Read only after the child has exited, since the kill is known from its exit.
+ * The turn's error, or the memory kill behind it when the error is a write the dying CLI refused:
+ * its own input closing, or an operator item's delivery that failed writing to it. Any other
+ * error, such as a failed inbox poll, keeps its code. Read only after the child has exited,
+ * since the kill is known from its exit.
  */
-function memoryKillOr(error: unknown, child: AgentChild) {
-  const causedByDyingCli = error instanceof NativeSessionError && DYING_CLI_FAILURES.has(error.code)
-  if (causedByDyingCli && child.killedForMemory) {
-    return new NativeSessionError('agent_memory_exhausted')
-  }
-  return error
+function memoryKillOr(error: unknown, deliveryWriteFailed: boolean, child: AgentChild) {
+  const code = error instanceof NativeSessionError ? error.code : undefined
+  const refusedWrite =
+    code === 'agent_input_closed' || (code === 'agent_delivery_failed' && deliveryWriteFailed)
+  return refusedWrite && child.killedForMemory
+    ? new NativeSessionError('agent_memory_exhausted')
+    : error
 }
 
 /** Qualified `/2` settings; `/1` retains its independent compatibility policy. */

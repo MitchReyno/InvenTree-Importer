@@ -101,8 +101,8 @@ export class AgentChild {
     this.child.once('exit', (_code, exitSignal) => {
       this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
       if (this.exitedForMemory) {
-        // Fail a waiting read now; 'close' may wait on a descendant until the app reaps it.
-        this.recordExitFailure(null)
+        // Let a waiting read end once the queue is empty; 'close' may wait on a descendant
+        // until the app reaps it.
         this.wake?.()
       }
     })
@@ -239,6 +239,10 @@ export class AgentChild {
       if (this.frames.length) {
         this.queuedBytes -= this.frameSizes.shift() ?? 0
         return this.frames.shift()
+      }
+      // Frames the CLI completed before the kernel killed it are read first.
+      if (this.exitedForMemory) {
+        throw new NativeSessionError('agent_memory_exhausted')
       }
       if (this.ended) {
         if (this.buffer.length) {

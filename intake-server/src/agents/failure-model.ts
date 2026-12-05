@@ -177,9 +177,9 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery: stri
       'The agent VM may be short of memory or CPU. Lower Sessions at once or give the VM more memory, then run the step again.',
   },
   agent_memory_exhausted: {
-    summary: "The session's container ran out of memory, and the agent was stopped.",
+    summary: 'The agent was stopped because its session ran out of memory.',
     recovery:
-      "Each session has a fixed memory limit, which loading full-size photos into scripts can exceed. Run the step again. If it stops the same way, add a step instruction asking the agent to use the app's image tools instead of scripts.",
+      "Each session has a fixed memory limit, and the agent VM has its own. Loading full-size photos into scripts can exceed them. Run the step again. If it stops the same way, add a step instruction asking the agent to use the app's image tools instead of scripts, or check the VM's memory and Sessions at once.",
   },
   agent_vm_unavailable: {
     summary: 'The agent VM had no connection for this provider.',

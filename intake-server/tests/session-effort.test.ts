@@ -228,20 +228,6 @@ test('a Claude CLI the kernel kills for memory fails the turn as memory exhausti
     /agent_memory_exhausted/,
   )
   assert.equal(oomKills.reads, 2)
-  // A turn with an operator item pending reports the same kill, whichever of its read and its
-  // write meets the dead CLI first; AgentChild's own tests pin the failed-write ordering.
-  const delivering = { ...h.host, containerOomKills: risingOomKills().read }
-  await assert.rejects(
-    runClaudeSession(
-      delivering,
-      claude(),
-      sessionTurn(h, { deliver: true }).turn,
-      h.cwd,
-      h.env,
-      signal(),
-    ),
-    /agent_memory_exhausted/,
-  )
   // Without a count, as on a host, the same exit stays a process failure.
   await assert.rejects(
     runClaudeSession(h.host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
@@ -259,5 +245,48 @@ test('a failure the turn already had is kept when the kernel then kills the CLI'
     /agent_frame_capacity/,
   )
   // The second read is the kernel's kill, at the CLI's exit, not the app's escalation.
+  assert.equal(oomKills.reads, 2)
+})
+
+/** A turn whose one operator item is handed over, or whose poll fails, once the CLI closed input. */
+function afterInputClosed(h: Harness, poll: 'deliver' | 'fail') {
+  const { turn } = sessionTurn(h)
+  let handed = false
+  turn.nextDelivery = async () => {
+    while (!(await h.events()).some((event) => event.event === 'stdin-closed')) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    if (poll === 'fail') {
+      throw new Error('inbox_unavailable')
+    }
+    if (handed) {
+      return undefined
+    }
+    handed = true
+    return { text: 'Operator item, sequence 1', seq: 1n }
+  }
+  return turn
+}
+
+test('an operator item written to a CLI the kernel is killing reports the memory kill', async (t) => {
+  const h = await harness(t)
+  await h.useMode('oom-on-delivery')
+  const host = { ...h.host, containerOomKills: risingOomKills().read }
+  await assert.rejects(
+    runClaudeSession(host, claude(), afterInputClosed(h, 'deliver'), h.cwd, h.env, signal()),
+    /agent_memory_exhausted/,
+  )
+})
+
+test('an inbox poll that fails keeps its delivery failure even when the CLI is then killed for memory', async (t) => {
+  const h = await harness(t)
+  await h.useMode('oom-on-delivery')
+  const oomKills = risingOomKills()
+  const host = { ...h.host, containerOomKills: oomKills.read }
+  await assert.rejects(
+    runClaudeSession(host, claude(), afterInputClosed(h, 'fail'), h.cwd, h.env, signal()),
+    /agent_delivery_failed/,
+  )
+  // The CLI was killed for memory, so only the poll's origin kept the delivery failure.
   assert.equal(oomKills.reads, 2)
 })

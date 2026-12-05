@@ -33,3 +33,9 @@ The existing test "a reader that falls behind fails the turn before the queue ou
 The memory mark was taken at `exit`, but a waiting read was only failed at `close`. A descendant holding the CLI's output open could therefore stall the turn until its deadline. A marked exit now records the failure and wakes the reader at once, and the test checks that the read fails before `close()` is called. The adapter tests now count the reads of the out-of-memory count, which proves the oversize case reached the kernel-kill path. The oversize fixture also ignores the app's `SIGTERM`.
 
 Not changed: the adapter's `deliveryFailure` flag can still replace an earlier error, as it did before this change, and a failed inbox poll sets the same flag as a failed write. This is the existing delivery handling, and this change only narrows which delivery failures become memory kills. Recorded as an open item.
+
+## 2026-12-05T09:30+11:00, review round 4 (GPT-6.2 Sol on 50560182)
+
+- A marked exit set the failure at once, and `next()` throws a failure before reading queued frames. Frames the CLI completed before the kill, such as an authentication error, were therefore lost. The mark is now its own read result, which `next()` reaches only after the queue is drained.
+- A failed inbox poll set the same flag as a failed write, so a memory kill could replace it. The Claude adapter now records whether the delivery failure was a refused write (`agent_input_closed`), and promotes only that. A fake-CLI test fails the poll while the CLI is killed for memory, and the turn keeps `agent_delivery_failed`. A second test hands the item over after the CLI has closed its input and gets the memory kill.
+- The cgroup count also rises when a VM-wide OOM kill takes a process in the container. The operator text now says the session ran out of memory and names both limits, rather than the container's alone.

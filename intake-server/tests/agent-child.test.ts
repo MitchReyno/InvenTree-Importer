@@ -163,15 +163,18 @@ test('a write that fails because the kernel killed the CLI reports the memory ki
   await assert.rejects(child.next(), /agent_memory_exhausted/)
 })
 
-test("a memory kill is read from the CLI's own exit, not from reaping what it left running", async () => {
+test("a memory kill is read from the CLI's own exit, after the frames it completed", async () => {
   // A descendant ignores SIGTERM and holds the CLI's output open, so only the app's kill of the
   // group closes it, after the kernel has already killed the CLI.
   const child = ending(
-    "const { spawn } = require('node:child_process'); spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"], { stdio: 'inherit' }); console.log('{\\\"ready\\\":true}'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 100)",
+    "const { spawn } = require('node:child_process'); spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"], { stdio: 'inherit' }); console.log('{\\\"ready\\\":true}'); console.log('{\\\"last\\\":true}'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 100)",
     [0, 1],
   )
   assert.deepEqual(await child.next(), { ready: true })
-  // The waiting read fails before anything reaps the descendant.
+  // Read nothing until the CLI is dead; its last frame still comes first.
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  assert.deepEqual(await child.next(), { last: true })
+  // The next read fails before anything reaps the descendant.
   await assert.rejects(child.next(), /agent_memory_exhausted/)
   assert.equal(child.killedForMemory, true)
   await child.close()

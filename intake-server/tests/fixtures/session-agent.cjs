@@ -117,6 +117,14 @@ async function work(waitForDelivery, opening) {
   if (mode === 'oom-kill' || mode === 'oversize-then-oom') {
     process.kill(process.pid, 'SIGKILL')
   }
+  // Stops reading its input, then the kernel kills it before the app's own escalation.
+  if (mode === 'oom-on-delivery') {
+    process.on('SIGTERM', () => {})
+    process.stdin.destroy()
+    log({ event: 'stdin-closed' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    process.kill(process.pid, 'SIGKILL')
+  }
   if (mode === 'ignore-sigterm') {
     await new Promise(() => {})
   }
