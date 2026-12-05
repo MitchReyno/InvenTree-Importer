@@ -47,6 +47,11 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
   - **Test provenance:** the multi-note test now asserts exact note IDs and digests in both citation arrays.
   - **Test fixture:** the fixture now keeps a sealed note's ID stable while its text is unchanged, as the server does.
 
+- **2026-12-06T15:50+11:00, review round 9:**
+  - **Removed photos:** a removal refusal now keeps all of the photo's observations out of lots for the rest of the turn.
+  - **`/6` publication:** it now checks live note text, carrying a mismatch found before `propose_lot`, so the old count is not published as a separate estimate.
+  - **Notes and missing lots:** with no sealed note, a lot formed this turn that the batch lacks still fails the turn. The fixture can now seal a photo with no note.
+
 ## Open items
 
 - **`/6` stale identities:** the `/6` `propose` tool replies `ok` to an identity whose lot set moved between the lead's read and the publication. `intake-server/src/processing/stable-identity.ts` marks it stale and starts no successors, but the reply only gives the id, so a writer cannot tell and records it as published. The server should refuse such a `/6` proposal as `stale` before keeping it, as `/7` does. This affects real `/6` agents as well. Because of the same gap, removing a cited photo and then undoing the removal restores the cited observations and set version without clearing the stale marker, so a pending `/6` estimate can be published against a stale identity.

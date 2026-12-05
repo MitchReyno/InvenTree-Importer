@@ -48,13 +48,16 @@ function leadInput(photos: Photo[] = [PHOTO], version: 6 | 7 = 7): SessionInputD
         label: `Photo ${index + 1}`,
         group_id: null,
         linked_subject_ids: [],
-        note: {
-          id: noteIdOf(photo),
-          version: '1',
-          text: photo.note,
-          actor_id: randomUUID(),
-          created_at: '2026-12-04T00:00:00.000Z',
-        },
+        // An empty note is a photo the operator left unannotated.
+        note: photo.note
+          ? {
+              id: noteIdOf(photo),
+              version: '1',
+              text: photo.note,
+              actor_id: randomUUID(),
+              created_at: '2026-12-04T00:00:00.000Z',
+            }
+          : null,
         versions: [
           {
             id: photo.versionId,
@@ -1361,7 +1364,11 @@ test('a /6 identity is stated again when its note changes but its set does not',
 test('a /6 count whose note is corrected before its lot is proposed is not given', async () => {
   await withCwd(async (cwd) => {
     const notes: Record<string, string> = {}
-    const { call: scripts, lotCalls } = scripted([batchView('1')], [batchView(), batchView()], [], {
+    const {
+      call: scripts,
+      lotCalls,
+      proposals,
+    } = scripted([batchView('1')], [batchView(), batchView()], [], {
       notes,
     })
     // Review corrects the note once the observation is recorded.
@@ -1377,6 +1384,10 @@ test('a /6 count whose note is corrected before its lot is proposed is not given
 
     assert.equal(lotCalls.length, 1)
     assert.equal(lotCalls[0].estimated_quantity, undefined)
+    assert.equal(
+      proposals.some((proposal) => 'quantity' in proposal),
+      false,
+    )
   })
 })
 
@@ -1396,23 +1407,51 @@ test('a photo refused as removed when fetched is read after Undo restores it', a
   })
 })
 
-test('an item refused as removed when recorded is recorded after Undo restores its photo', async () => {
+test('a photo refused as removed mid-recording places none of its items until Undo', async () => {
   await withCwd(async (cwd) => {
-    const photo: Photo = { ...PHOTO, note: 'LED 0603 red ×5; LED 0603 red' }
-    const { call, tools } = scripted([LOT_PAGE, LOT_PAGE, LOT_PAGE, LOT_PAGE], [EMPTY_BATCH], [], {
-      recordReplies: [
-        { ok: true, id: randomUUID(), revision: '2' },
-        { ok: false, error: 'media_evidence_removed' },
-      ],
-      notes: { [photo.versionId]: photo.note },
-    })
+    const photo: Photo = { ...PHOTO, note: 'LED 0603 red ×5; Crystal 16 MHz' }
+    const crystalLot = randomUUID()
+    const both = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
+      { kind: 'lot', lot_id: crystalLot, observation_set_version: '1' },
+    ])
+    const { call, lotCalls, proposals, tools } = scripted(
+      [both],
+      [EMPTY_BATCH, EMPTY_BATCH, EMPTY_BATCH],
+      [],
+      {
+        recordReplies: [
+          { ok: true, id: randomUUID(), revision: '2' },
+          { ok: false, error: 'media_evidence_removed' },
+        ],
+        lotReplies: [
+          { ok: true, id: lotId, revision: '3' },
+          { ok: true, id: crystalLot, revision: '3' },
+        ],
+        notes: { [photo.versionId]: photo.note },
+      },
+    )
     await syntheticLeadTurn(call, leadInput([photo]), cwd, [])
+    assert.equal(lotCalls.length, 0)
 
     await syntheticLeadTurn(call, leadInput([photo]), cwd, [])
 
-    // The recorded item is not recorded again; the refused one is recorded once more.
+    // The first item is not recorded again; the refused one is recorded once more.
     assert.equal(tools.filter((tool) => tool === 'record_observation').length, 3)
-    assert.equal((await saved(cwd)).examined.includes(PHOTO.versionId), true)
+    assert.equal(lotCalls.length, 2)
+    assert.equal(proposals.length, 2)
+  })
+})
+
+test('a lot formed under no sealed note still fails the turn when the batch lacks it', async () => {
+  await withCwd(async (cwd) => {
+    // The fetched photo still reads as the default label.
+    const { call } = scripted([EMPTY_BATCH])
+
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: '' }]), cwd, []),
+      /synthetic_lot_version_unread/,
+    )
   })
 })
 

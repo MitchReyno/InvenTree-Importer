@@ -295,8 +295,12 @@ export async function syntheticLeadTurn(
   let latest = view
   const recordedSince = new Set<string>()
 
+  // Photo versions refused as removed this turn: none of their observations is placed.
+  const removedNow = new Set<string>()
+
   const listed = (observation: Observation) =>
-    recordedSince.has(observation.id) || latest.observed.has(observation.id)
+    !removedNow.has(versionOf(observation) ?? '') &&
+    (recordedSince.has(observation.id) || latest.observed.has(observation.id))
 
   const adopt = (read: BatchLots) => {
     latest = read
@@ -333,19 +337,27 @@ export async function syntheticLeadTurn(
 
   // Review can correct a note at any time, so a count is given only if its photo's note, read
   // now, is still the text the count was read from.
+  const noteChecks = new Map<string, boolean>()
+
   const noteStillHolds = async (observation: Observation) => {
     const versionId = versionOf(observation)
     if (!versionId || observation.readFrom === undefined) {
       return noteHolds(observation)
     }
-    const current = await call('fetch_evidence', {
-      evidence_id: observation.evidenceId,
-      version_id: versionId,
-    })
-    const text = current.evidence_note
-    return (
-      current.ok === true && typeof text === 'string' && text.trim() === observation.readFrom.trim()
-    )
+    if (!noteChecks.has(observation.id)) {
+      const current = await call('fetch_evidence', {
+        evidence_id: observation.evidenceId,
+        version_id: versionId,
+      })
+      const text = current.evidence_note
+      noteChecks.set(
+        observation.id,
+        current.ok === true &&
+          typeof text === 'string' &&
+          text.trim() === observation.readFrom.trim(),
+      )
+    }
+    return noteChecks.get(observation.id)!
   }
 
   const noteHolds = (observation: Observation) => {
@@ -371,7 +383,9 @@ export async function syntheticLeadTurn(
       // so it is read if Undo restores it; any other answer is final.
       if (fetched.error === 'tool_failed') {
         incomplete = true
-      } else if (fetched.error !== 'media_evidence_removed') {
+      } else if (fetched.error === 'media_evidence_removed') {
+        removedNow.add(item.versionId)
+      } else {
         examined.add(item.versionId)
       }
       continue
@@ -414,7 +428,9 @@ export async function syntheticLeadTurn(
         // unrecorded.
         if (recorded.error === 'tool_failed') {
           incomplete = true
-        } else if (recorded.error !== 'media_evidence_removed') {
+        } else if (recorded.error === 'media_evidence_removed') {
+          removedNow.add(item.versionId)
+        } else {
           observations[at] = null
           await checkpoint()
         }
@@ -577,7 +593,16 @@ export async function syntheticLeadTurn(
   const note =
     evidence.map((item) => noteOf.get(item.evidenceId)).find(Boolean) ?? [...noteOf.values()][0]
   if (!note) {
-    // With no note to cite, no identity is published, now or on a later turn.
+    // With no note to cite, no identity is published, now or on a later turn. A lot this turn
+    // formed must still be in the batch.
+    if (pending.some((lotId) => formedThisTurn.has(lotId))) {
+      const { lots } = await readBatchLots(call, manifest)
+      if (
+        pending.some((lotId) => formedThisTurn.has(lotId) && !lots.some((lot) => lot.id === lotId))
+      ) {
+        throw new Error('synthetic_lot_version_unread')
+      }
+    }
     for (const lotId of [...pending]) {
       await settle(lotId)
     }
@@ -629,10 +654,18 @@ export async function syntheticLeadTurn(
           ? observationRevisions.get(observation.id) === observation.revision
           : !operatorEdited.has(observation.id)
 
-      const cited = unpublished(lotId).filter(
+      const candidates = unpublished(lotId).filter(
         (observation) =>
           members.has(observation.id) && asRecorded(observation) && noteHolds(observation),
       )
+      // `/7` refuses a reading under a replaced note itself; `/6` does not, so its notes are
+      // checked as they are now.
+      const cited: Observation[] = []
+      for (const observation of candidates) {
+        if (observationRevisions || (await noteStillHolds(observation))) {
+          cited.push(observation)
+        }
+      }
       if (!cited.length) {
         await settle(lotId)
         continue
