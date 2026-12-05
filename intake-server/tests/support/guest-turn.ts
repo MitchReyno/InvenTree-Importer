@@ -1,6 +1,6 @@
 import type { TestContext } from 'node:test'
 import { once } from 'node:events'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
@@ -14,6 +14,7 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import type { syntheticTurn } from '#/agents/session/synthetic-turn.ts'
 
 /**
  * One API-key turn from the real coordinator to the real guest turn handler. The guest runs the
@@ -24,9 +25,12 @@ export async function guestTurn(
   t: TestContext,
   {
     runNative,
+    runSynthetic,
     stageInstructions,
   }: {
     runNative?: typeof nativeTurn
+    /** Given, the turn is a `synthetic-session/1` turn and this runs it in the guest. */
+    runSynthetic?: typeof syntheticTurn
     /** The step instructions the input seals, if any. */
     stageInstructions?: string
   } = {},
@@ -41,22 +45,27 @@ export async function guestTurn(
   // The guest's driver reads its CLI and key from its own environment.
   process.env.INTAKE_CLAUDE_EXECUTABLE = executable
   process.env.ANTHROPIC_API_KEY = 'test-key'
-  const fixture = await processingFixture({ profileId: 'shared-vm-agent/1' })
+  // The runner drains a VM turn only when its own profile matches the attempt's.
+  const fixture = await processingFixture({
+    profileId: runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1',
+  })
   t.after(() => fixture.dispose())
   const capture = await fixture.seedCapture()
   const { job, attempt } = await lotSession(fixture, capture, capture.packetA, {
     state: 'queued',
-    profile: {
-      id: 'shared-vm-agent/1',
-      agent: {
-        provider: 'claude',
-        authentication: 'api_key',
-        model: 'claude-opus-5-5',
-        effort: 'max',
-      },
-      settingsRevision: '1',
-      stageInstructions,
-    },
+    profile: runSynthetic
+      ? { id: 'synthetic-session/1' }
+      : {
+          id: 'shared-vm-agent/1',
+          agent: {
+            provider: 'claude',
+            authentication: 'api_key',
+            model: 'claude-opus-5-5',
+            effort: 'max',
+          },
+          settingsRevision: '1',
+          stageInstructions,
+        },
   })
   const sessionsRoot = join(root, 'guest-sessions')
   const log = join(root, 'events')
@@ -80,7 +89,7 @@ export async function guestTurn(
       config: fixture.config,
       host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
       toolUrl: tools.url,
-      drivers: { 'shared-vm-agent/1': bridge.driver },
+      drivers: { [runSynthetic ? 'synthetic-session/1' : 'shared-vm-agent/1']: bridge.driver },
     },
     attempt,
     AbortSignal.timeout(30_000),
@@ -103,6 +112,7 @@ export async function guestTurn(
       reapPath: join(root, 'reap'),
       policyPath: join(root, 'policy.json'),
       runNative,
+      runSynthetic,
     }),
     session,
   ])
@@ -114,5 +124,11 @@ export async function guestTurn(
     .split('\n')
     .filter(Boolean)
     .map((line) => JSON.parse(line) as Record<string, unknown>)
-  return { served, outcome, sentEffort: row.rows[0].sent_effort, events }
+  // The guest's journal for this turn: the command digest, then the outcome it recorded.
+  const turns = (await readdir(join(sessionsRoot, job))).filter((name) =>
+    name.startsWith(attempt + '-'),
+  )
+  const journal =
+    turns.length === 1 ? await readFile(join(sessionsRoot, job, turns[0]), 'utf8') : ''
+  return { served, outcome, sentEffort: row.rows[0].sent_effort, events, journal }
 }

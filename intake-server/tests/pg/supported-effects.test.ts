@@ -14,7 +14,7 @@ import { priorPartTransfer } from '#/execution/attachments/part-attachment-index
 import { executeManualDispatch } from '#/review/runner.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
-import { processMediaCommand } from '#/media/worker.ts'
+import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQImWP4ICLHdUIDAAhZAh0cg3OhAAAAAElFTkSuQmCC',
@@ -502,7 +502,7 @@ async function selectPartAttachment(
   assert.ok(fixture.store)
   const repository = mediaRepository(fixture.api.pool, fixture.config, fixture.store)
   const uploaded = await repository.upload(batchId, randomUUID(), '1', 'datasheet.png', png)
-  await processMediaCommand(fixture.db.pool, fixture.store, fixture.config, image)
+  await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image)
   const snapshot = await repository.snapshot(batchId)
   const changed = await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
     expected_revision: snapshot.revision,

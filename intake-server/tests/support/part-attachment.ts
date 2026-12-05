@@ -4,7 +4,7 @@ import { validate, type CaptureSnapshotDto, type MediaReceiptDto } from '@invimp
 import type { manualFixture } from './manual.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
-import { processMediaCommand } from '#/media/worker.ts'
+import { decodeQueuedMedia } from './media-decode.ts'
 
 export const PART_ATTACHMENT_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQImWP4ICLHdUIDAAhZAh0cg3OhAAAAAElFTkSuQmCC',
@@ -61,10 +61,7 @@ export async function seedPartAttachment(
   )
   validate('MediaReceipt', uploaded)
   const receipt = uploaded as MediaReceiptDto
-  assert.equal(
-    await processMediaCommand(fixture.db.pool, fixture.store, fixture.config, decoderImage),
-    true,
-  )
+  await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, decoderImage)
   media = await repository.snapshot(batch.id)
   await editMedia(fixture.api.pool, fixture.config, batch.id, randomUUID(), {
     expected_revision: media.revision,

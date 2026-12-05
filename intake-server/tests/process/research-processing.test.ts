@@ -6,10 +6,10 @@ import sharp from 'sharp'
 import type { MediaReceiptDto, ProcessingSnapshotDto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
-import { processMediaCommand } from '#/media/worker.ts'
 import { researchProcessingFixture } from '../support/research-processing.ts'
 import { literalResearchPdf } from '../support/research-input.ts'
 import { processingCheckpoint } from '../support/processing-process.ts'
+import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 type Fixture = Awaited<ReturnType<typeof researchProcessingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
@@ -58,10 +58,7 @@ async function retainArtifacts(fixture: Fixture, capture: Capture, image: string
       },
     })
     assert.equal(linked.status, 200)
-    assert.equal(
-      await processMediaCommand(fixture.db.pool, fixture.store, fixture.config, image!),
-      true,
-    )
+    await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image!)
   }
   const readyMedia = await fixture.http(`/batches/${capture.batch.id}/media`)
   assert.equal(readyMedia.status, 200)

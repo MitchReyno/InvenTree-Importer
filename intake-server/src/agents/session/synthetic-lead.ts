@@ -1,16 +1,51 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { SessionInputDto } from '@invimport/contracts'
 import { decodeMediaInputs } from '#/media/inputs.ts'
 import { sha256 } from '#/db/authority.ts'
 
 type Call = (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>
 
+/** An observation the lead recorded, kept until its lot's identity states it. */
+interface Observation {
+  id: string
+  /** The marking as it was read. */
+  marking: string
+  /** The normalised marking that groups observations into one lot. */
+  key: string
+  quantity?: string
+  /** The batch revision it was recorded at. */
+  revision: string
+  evidenceId: string
+  lotId?: string
+  /** Set when forming its lot was refused outright; it joins no lot. */
+  unformed?: boolean
+  /** Set once an identity of its lot cited it. */
+  published?: boolean
+}
+
 interface Memory {
   /** The batch revision the session last saw. */
   revision: string
   /** Lots by normalised marking, so later evidence of the same item extends its lot. */
   lots: Record<string, string>
+  /**
+   * Each item read, by photo version and position; `null` where recording it was refused
+   * outright. Kept as written, so a retried turn never records an item twice.
+   */
+  observations?: Record<string, Observation | null>
+  /** Photo versions examined in full: every item recorded and placed, or the photo unreadable. */
+  examined?: string[]
+  /** Lots whose identity is still to publish. */
+  pending?: string[]
+  /**
+   * `/6` identities published while their estimate is still to publish, as `lot@set version`; a
+   * lot whose set has moved on since needs its identity stated again.
+   */
+  identityPublished?: string[]
+  /** Each photo version's items as first read, so a note edited meanwhile cannot shift them. */
+  items?: Record<string, Item[]>
 }
 
 interface Item {
@@ -37,29 +72,57 @@ interface BatchLots {
   lots: { id: string; observation_set_version: string }[]
 }
 
+/** Tries of a batch read the server failed, as a model would retry, and the pause between them. */
+const BATCH_READ_TRIES = 3
+const BATCH_READ_RETRY_MS = 250
+
+/** One `read_batch` call, tried again while the server answers `tool_failed`. */
+async function readBatch(call: Call, args: Record<string, unknown>) {
+  for (let tries = 1; ; tries += 1) {
+    const read = await call('read_batch', args)
+    const transient = read.ok !== true && read.error === 'tool_failed'
+    if (!transient || tries >= BATCH_READ_TRIES) {
+      return read
+    }
+    await delay(BATCH_READ_RETRY_MS)
+  }
+}
+
 /**
  * The batch's revision and lots: from read_batch's view for `/6`, or by paging its brief for
- * `/7`, whose lot entries carry the same versions.
+ * `/7`, whose lot entries carry the same versions. A read that still fails fails the turn, since
+ * an unread batch is not an empty one; a page token for a view no longer kept starts paging over.
  */
 async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<BatchLots> {
   if (manifest.schema_version !== 'bench-intake-input/7') {
-    const view = (await call('read_batch', {})).batch as BatchLots | undefined
-    return { revision: view?.revision, lots: view?.lots ?? [] }
+    const read = await readBatch(call, {})
+    if (read.ok !== true) {
+      throw new Error('synthetic_batch_read_failed')
+    }
+    const view = read.batch as BatchLots
+    return { revision: view.revision, lots: view.lots }
   }
-  const lots: BatchLots['lots'] = []
+  let lots: BatchLots['lots'] = []
   let revision: string | undefined
   let args: Record<string, unknown> = {}
+  let restarts = 0
   for (;;) {
-    const read = await call('read_batch', args)
-    const brief = read.brief as
-      | {
-          revision: string
-          entries: { kind: string; lot_id?: string; observation_set_version?: string }[]
-          next_page_token: string | null
-        }
-      | undefined
-    if (!brief) {
-      return { revision, lots }
+    const read = await readBatch(call, args)
+    const viewGone = read.error === 'brief_revision_unavailable' && 'page_token' in args
+    if (viewGone && restarts < BATCH_READ_TRIES) {
+      restarts += 1
+      lots = []
+      revision = undefined
+      args = {}
+      continue
+    }
+    if (read.ok !== true) {
+      throw new Error('synthetic_batch_read_failed')
+    }
+    const brief = read.brief as {
+      revision: string
+      entries: { kind: string; lot_id?: string; observation_set_version?: string }[]
+      next_page_token: string | null
     }
     revision ??= brief.revision
     for (const entry of brief.entries) {
@@ -111,7 +174,9 @@ function examineIdentity(
  * each photo's operator note (or the text after its label's colon) scripts what it holds. It
  * records one observation per listed item, groups the same marking across photos into one lot,
  * states a quantity basis without adding photos of the same items together, and proposes an
- * identity for each new lot. Later turns examine only evidence sent as notices.
+ * identity for each lot it formed or extended. It examines each sealed photo, and each photo
+ * sent as a notice, once. Its checkpoint is written as each write lands, so
+ * a turn that fails part way leaves the rest to the next turn without repeating a write.
  */
 export async function syntheticLeadTurn(
   call: Call,
@@ -123,39 +188,64 @@ export async function syntheticLeadTurn(
   let firstTurn = false
   const memory: Memory = await readFile(path, 'utf8')
     .then((text) => JSON.parse(text) as Memory)
-    .catch(() => {
+    .catch((error: NodeJS.ErrnoException) => {
+      // Only a missing checkpoint starts afresh; an unreadable one fails rather than replaying.
+      if (error.code !== 'ENOENT') {
+        throw error
+      }
       firstTurn = true
       return { revision: manifest.capture_revision, lots: {} }
     })
-  // The batch as it is now: other writers may have moved it on since the last turn.
-  const view = await readBatchLots(call, manifest)
-  memory.revision = String(view.revision ?? memory.revision)
+
+  // Written beside and renamed over, so an interrupted write never leaves a partial checkpoint.
+  const checkpoint = async () => {
+    await writeFile(`${path}.tmp`, JSON.stringify(memory), { mode: 0o600 })
+    await rename(`${path}.tmp`, path)
+  }
+
   const media = decodeMediaInputs(
     Buffer.from(manifest.media.manifest, 'utf8'),
     Buffer.from(manifest.media.sha256, 'hex'),
   )
-  const notices = inbox.filter((item) => item.kind === 'evidence')
-  // The first turn examines every photo; later turns only evidence sent as notices, so a turn
-  // woken by an answer or a revision examines nothing again.
-  const evidence = !firstTurn
-    ? notices.map((item) => ({
-        evidenceId: String(item.payload?.evidence_id),
-        versionId: String(item.payload?.version_id),
-      }))
-    : media.versions
-        .filter((version) => version.kind === 'original')
-        .map((version) => ({ evidenceId: version.evidenceId, versionId: version.versionId }))
+  const originals = media.versions
+    .filter((version) => version.kind === 'original')
+    .map((version) => ({ evidenceId: version.evidenceId, versionId: version.versionId }))
+  // A checkpoint from before photos were tracked was written after its opening photos.
+  memory.examined ??= firstTurn ? [] : originals.map((version) => version.versionId)
+  memory.observations ??= {}
+  memory.pending ??= []
+  memory.identityPublished ??= []
+  memory.items ??= {}
+  const itemsRead = memory.items
+  // Set when a server failure left work for a later turn; the turn then fails once it has
+  // published what it could, so its notices are delivered again.
+  let incomplete = false
+  const observations = memory.observations
+  const pending = memory.pending
+
+  // The batch as it is now: other writers may have moved it on since the last turn.
+  const view = await readBatchLots(call, manifest)
+  memory.revision = String(view.revision ?? memory.revision)
+  // Sealed photos and photos sent as notices, each once, that are not yet examined; a turn woken
+  // by an answer or a revision finds none.
+  const examined = new Set(memory.examined)
+  const notices = inbox
+    .filter((item) => item.kind === 'evidence')
+    .map((item) => ({
+      evidenceId: String(item.payload?.evidence_id),
+      versionId: String(item.payload?.version_id),
+    }))
+  const evidence = [...originals, ...notices].filter(
+    (item, index, all) =>
+      !examined.has(item.versionId) &&
+      all.findIndex((other) => other.versionId === item.versionId) === index,
+  )
   const noteOf = new Map(
     (media.context?.evidenceNotes ?? []).map((entry) => [entry.evidenceId, entry.note]),
   )
 
-  const seen = new Map<
-    string,
-    { observationIds: string[]; evidenceIds: string[]; photos: number; quantity?: string }
-  >()
-  const observedAt = new Map<string, string>()
-  // Each observation's marking as it was read; the lowercased key only groups them.
-  const readAs = new Map<string, string>()
+  // Items read on each photo, so a photo counts as examined once each is placed in a lot.
+  const itemsOn = new Map<string, number>()
   for (const item of evidence) {
     const fetched = await call('fetch_evidence', {
       evidence_id: item.evidenceId,
@@ -165,15 +255,30 @@ export async function syntheticLeadTurn(
       fetched.pages as { page: number; width: number; height: number }[] | undefined
     )?.[0]
     if (!fetched.ok || !page) {
+      // A server failure may pass, so the photo is tried again; any other answer is final.
+      if (fetched.error === 'tool_failed') {
+        incomplete = true
+      } else {
+        examined.add(item.versionId)
+      }
       continue
     }
     const label = String(fetched.evidence_label ?? '')
     const text =
       (fetched.evidence_note as string | undefined) ??
       (label.includes(':') ? label.slice(label.indexOf(':') + 1) : label)
-    const items = scriptedItems(text)
+    if (!itemsRead[item.versionId]) {
+      itemsRead[item.versionId] = scriptedItems(text)
+      await checkpoint()
+    }
+    const items = itemsRead[item.versionId]
+    itemsOn.set(item.versionId, items.length)
     const band = Math.floor(page.height / Math.max(items.length, 1))
     for (const [index, entry] of items.entries()) {
+      const at = `${item.versionId}#${index}`
+      if (at in observations) {
+        continue
+      }
       const recorded = await call('record_observation', {
         base_revision: memory.revision,
         evidence_version_id: item.versionId,
@@ -191,68 +296,120 @@ export async function syntheticLeadTurn(
       })
       memory.revision = String(recorded.revision ?? memory.revision)
       if (!recorded.ok) {
+        // As for the photo: only a server failure is tried again.
+        if (recorded.error === 'tool_failed') {
+          incomplete = true
+        } else {
+          observations[at] = null
+          await checkpoint()
+        }
         continue
       }
-      const key = keyOf(entry.marking)
-      const group = seen.get(key) ?? { observationIds: [], evidenceIds: [], photos: 0 }
-      group.observationIds.push(String(recorded.id))
-      group.evidenceIds.push(item.evidenceId)
-      readAs.set(String(recorded.id), entry.marking)
-      observedAt.set(String(recorded.id), memory.revision)
-      group.photos += 1
-      // The same items seen again are one count, never a sum.
-      group.quantity ??= entry.quantity
-      seen.set(key, group)
+      observations[at] = {
+        id: String(recorded.id),
+        marking: entry.marking,
+        key: keyOf(entry.marking),
+        quantity: entry.quantity,
+        revision: memory.revision,
+        evidenceId: item.evidenceId,
+      }
+      await checkpoint()
     }
   }
 
+  // Observations not yet in a lot, from this turn or one that failed, grouped by marking.
+  const groups = new Map<string, Observation[]>()
+  for (const observation of Object.values(observations)) {
+    if (observation && !observation.lotId && !observation.unformed) {
+      groups.set(observation.key, [...(groups.get(observation.key) ?? []), observation])
+    }
+  }
   // Under `/7` the estimate is the identity's, so propose_lot is given none.
   const stageInput = manifest.schema_version === 'bench-intake-input/7'
-  const formedNew: {
-    lotId: string
-    marking: string
-    quantity?: string
-    basis?: string
-    observationIds: string[]
-    evidenceIds: string[]
-  }[] = []
-  for (const [key, group] of seen) {
+
+  const basisOf = (group: Observation[]) =>
+    `label · ${group.length > 1 ? `same item in ${group.length} photos` : 'one photo'}`
+
+  const formedThisTurn = new Set<string>()
+  for (const [key, group] of groups) {
     const existing = memory.lots[key]
-    const marking = key
-    const basis =
-      group.quantity &&
-      `label · ${group.photos > 1 ? `same item in ${group.photos} photos` : 'one photo'}`
+    // The same items seen again are one count, never a sum.
+    const quantity = group.find((observation) => observation.quantity)?.quantity
     const formed = await call('propose_lot', {
       base_revision: memory.revision,
-      ...(existing ? { lot_id: existing } : { label: marking }),
-      observation_ids: group.observationIds,
-      ...(group.quantity && !existing && !stageInput
-        ? { estimated_quantity: group.quantity, quantity_basis: basis }
+      ...(existing ? { lot_id: existing } : { label: key }),
+      observation_ids: group.map((observation) => observation.id),
+      ...(quantity && !existing && !stageInput
+        ? { estimated_quantity: quantity, quantity_basis: basisOf(group) }
         : {}),
     })
     memory.revision = String(formed.revision ?? memory.revision)
     if (!formed.ok) {
+      if (formed.error === 'tool_failed') {
+        incomplete = true
+      } else {
+        group.forEach((observation) => (observation.unformed = true))
+        await checkpoint()
+      }
       continue
     }
     const lotId = String(formed.id)
     memory.lots[key] = lotId
-    // A lot that gained observations needs its identity re-stated against the new set.
-    formedNew.push({
-      lotId,
-      marking,
-      quantity: group.quantity,
-      basis: basis || undefined,
-      observationIds: group.observationIds,
-      evidenceIds: group.evidenceIds,
-    })
+    group.forEach((observation) => (observation.lotId = lotId))
+    // A lot that gained observations needs its identity stated against the new set.
+    if (!pending.includes(lotId)) {
+      pending.push(lotId)
+    }
+    formedThisTurn.add(lotId)
+    await checkpoint()
+  }
+  // A photo is examined once each item on it is placed in a lot, or will never be.
+  for (const [versionId, count] of itemsOn) {
+    const placed = Array.from(
+      { length: count },
+      (_, index) => observations[`${versionId}#${index}`],
+    )
+    if (
+      placed.every(
+        (observation) =>
+          observation === null || (observation && (observation.lotId || observation.unformed)),
+      )
+    ) {
+      examined.add(versionId)
+    }
+  }
+  memory.examined = [...examined]
+  await checkpoint()
+
+  // The lot's observations an identity has not yet cited.
+  const unpublished = (lotId: string) =>
+    Object.values(observations).filter(
+      (observation): observation is Observation =>
+        observation !== null && observation.lotId === lotId && !observation.published,
+    )
+
+  // A settled lot leaves the checkpoint, so a later turn never publishes it twice.
+  const settle = async (lotId: string) => {
+    unpublished(lotId).forEach((observation) => (observation.published = true))
+    memory.pending = pending.filter((id) => id !== lotId)
+    pending.splice(0, pending.length, ...memory.pending)
+    memory.identityPublished = memory.identityPublished!.filter(
+      (published) => !published.startsWith(`${lotId}@`),
+    )
+    await checkpoint()
   }
 
-  // A new lot gets an identity proposal citing the operator's note on its first photo and the
-  // lot's current observation set, which makes the identity stable for Research and Images.
-  // Later evidence arrives after the opening manifest, so its note may not be citable yet.
+  // A lot's identity cites the operator's note on its first photo and the lot's current
+  // observation set, which makes the identity stable for Research and Images. Later evidence
+  // arrives after the opening manifest, so its note may not be citable yet.
   const note =
     evidence.map((item) => noteOf.get(item.evidenceId)).find(Boolean) ?? [...noteOf.values()][0]
-  if (note && formedNew.length) {
+  if (!note) {
+    // With no note to cite, no identity is published, now or on a later turn.
+    for (const lotId of [...pending]) {
+      await settle(lotId)
+    }
+  } else if (pending.length) {
     const { lots } = await readBatchLots(call, manifest)
 
     const sourceOf = (cited: { id: string; text: string }) => ({
@@ -261,16 +418,41 @@ export async function syntheticLeadTurn(
       text_sha256: sha256(Buffer.from(cited.text, 'utf8')).toString('hex'),
     })
 
+    // A lot carried from an earlier turn that has since gone, or whose identity the server refuses
+    // outright, is dropped: Review changed it, and it must not block the turn's other lots. A
+    // server failure (`tool_failed`) may pass, so the lot stays pending and fails the turn, as does
+    // anything wrong with a lot this turn formed.
+    const unpublishable = async (lotId: string, code: string, reply?: Record<string, unknown>) => {
+      if (formedThisTurn.has(lotId) || reply?.error === 'tool_failed') {
+        throw new Error(code)
+      }
+      await settle(lotId)
+    }
+
     const source = sourceOf(note)
-    for (const { lotId, marking, quantity, basis, observationIds, evidenceIds } of formedNew) {
+    for (const lotId of [...pending]) {
+      const cited = unpublished(lotId)
+      if (!cited.length) {
+        await settle(lotId)
+        continue
+      }
+      const marking = cited[0].key
+      const quantity = cited.find((observation) => observation.quantity)?.quantity
+      const basis = quantity ? basisOf(cited) : undefined
       const version = lots.find((lot) => lot.id === lotId)?.observation_set_version
+      // A lot formed from observations has a set. Without it, a `/7` identity is refused and a `/6`
+      // one publishes but starts no successors.
+      if (!version) {
+        await unpublishable(lotId, 'synthetic_lot_version_unread')
+        continue
+      }
       const lotSources = [
-        ...(version ? [{ kind: 'observation_set', lot_id: lotId, version }] : []),
-        // The observations this turn read on the lot; moving one out makes these stale.
-        ...observationIds.map((id) => ({
+        { kind: 'observation_set', lot_id: lotId, version },
+        // The observations the identity reads; moving one out makes these stale.
+        ...cited.map((observation) => ({
           kind: 'evidence_observation',
-          evidence_observation_id: id,
-          revision: observedAt.get(id) ?? memory.revision,
+          evidence_observation_id: observation.id,
+          revision: observation.revision,
         })),
       ]
       if (stageInput) {
@@ -279,34 +461,44 @@ export async function syntheticLeadTurn(
           proposal: examineIdentity(
             lotId,
             marking,
-            observationIds,
-            readAs,
-            sourceOf(evidenceIds.map((id) => noteOf.get(id)).find(Boolean) ?? note),
+            cited.map((observation) => observation.id),
+            new Map(cited.map((observation) => [observation.id, observation.marking])),
+            sourceOf(
+              cited.map((observation) => noteOf.get(observation.evidenceId)).find(Boolean) ?? note,
+            ),
             lotSources,
-            {
-              quantity,
-              basis,
-            },
+            { quantity, basis },
           ),
         })
         // A refused identity fails the turn rather than leaving the lot without one unseen.
         if (!published.ok) {
-          throw new Error('synthetic_identity_refused')
+          await unpublishable(lotId, 'synthetic_identity_refused', published)
+          continue
         }
+        await settle(lotId)
         continue
       }
-      await call('propose', {
-        proposal: {
-          schema_version: 'bench-intake-proposal/5',
-          subject_id: lotId,
-          summary: `Identity from the label: ${marking}.`,
-          sources: [source],
-          relies_on: { fields: ['identity'], sources: [source, ...lotSources] },
-        },
-      })
+      if (!memory.identityPublished.includes(`${lotId}@${version}`)) {
+        const identity = await call('propose', {
+          proposal: {
+            schema_version: 'bench-intake-proposal/5',
+            subject_id: lotId,
+            summary: `Identity from the label: ${marking}.`,
+            sources: [source],
+            relies_on: { fields: ['identity'], sources: [source, ...lotSources] },
+          },
+        })
+        if (!identity.ok) {
+          await unpublishable(lotId, 'synthetic_identity_refused', identity)
+          continue
+        }
+        // Kept, so retrying a failed estimate never publishes the identity again.
+        memory.identityPublished.push(`${lotId}@${version}`)
+        await checkpoint()
+      }
       // The estimate is its own proposal, so a quantity answer leaves the identity current.
       if (quantity) {
-        await call('propose', {
+        const estimate = await call('propose', {
           proposal: {
             schema_version: 'bench-intake-proposal/5',
             subject_id: lotId,
@@ -316,8 +508,15 @@ export async function syntheticLeadTurn(
             relies_on: { fields: ['quantity'], sources: [source, ...lotSources] },
           },
         })
+        if (!estimate.ok) {
+          await unpublishable(lotId, 'synthetic_estimate_refused', estimate)
+          continue
+        }
       }
+      await settle(lotId)
     }
   }
-  await writeFile(path, JSON.stringify(memory), { mode: 0o600 })
+  if (incomplete) {
+    throw new Error('synthetic_examination_incomplete')
+  }
 }
