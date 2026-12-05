@@ -67,9 +67,18 @@ export function scriptedItems(text: string): Item[] {
 
 const keyOf = (marking: string) => marking.toLowerCase().replace(/\s+/g, ' ')
 
+interface BatchLot {
+  id: string
+  /** Empty when the read gave none. */
+  observation_set_version: string
+  /** The lot's active members; an observation only suggested for it is not one. */
+  observation_ids: string[]
+  retired: boolean
+}
+
 interface BatchLots {
   revision?: string
-  lots: { id: string; observation_set_version: string }[]
+  lots: BatchLot[]
 }
 
 /** Tries of a batch read the server failed, as a model would retry, and the pause between them. */
@@ -100,7 +109,15 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
       throw new Error('synthetic_batch_read_failed')
     }
     const view = read.batch as BatchLots
-    return { revision: view.revision, lots: view.lots }
+    return {
+      revision: view.revision,
+      lots: view.lots.map((lot) => ({
+        id: lot.id,
+        observation_set_version: lot.observation_set_version ?? '',
+        observation_ids: lot.observation_ids ?? [],
+        retired: lot.retired === true,
+      })),
+    }
   }
   let lots: BatchLots['lots'] = []
   let revision: string | undefined
@@ -121,13 +138,24 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
     }
     const brief = read.brief as {
       revision: string
-      entries: { kind: string; lot_id?: string; observation_set_version?: string }[]
+      entries: {
+        kind: string
+        lot_id?: string
+        observation_set_version?: string | null
+        observation_ids?: string[]
+        retired?: boolean
+      }[]
       next_page_token: string | null
     }
     revision ??= brief.revision
     for (const entry of brief.entries) {
-      if (entry.kind === 'lot' && entry.lot_id && entry.observation_set_version) {
-        lots.push({ id: entry.lot_id, observation_set_version: entry.observation_set_version })
+      if (entry.kind === 'lot' && entry.lot_id) {
+        lots.push({
+          id: entry.lot_id,
+          observation_set_version: entry.observation_set_version ?? '',
+          observation_ids: entry.observation_ids ?? [],
+          retired: entry.retired === true,
+        })
       }
     }
     if (!brief.next_page_token) {
@@ -335,17 +363,34 @@ export async function syntheticLeadTurn(
     const existing = memory.lots[key]
     // The same items seen again are one count, never a sum.
     const quantity = group.find((observation) => observation.quantity)?.quantity
-    const formed = await call('propose_lot', {
-      base_revision: memory.revision,
-      ...(existing ? { lot_id: existing } : { label: key }),
-      observation_ids: group.map((observation) => observation.id),
-      ...(quantity && !existing && !stageInput
-        ? { estimated_quantity: quantity, quantity_basis: basisOf(group) }
-        : {}),
-    })
+
+    const proposeLot = (lotId: string | undefined) =>
+      call('propose_lot', {
+        base_revision: memory.revision,
+        ...(lotId ? { lot_id: lotId } : { label: key }),
+        observation_ids: group.map((observation) => observation.id),
+        ...(quantity && !lotId && !stageInput
+          ? { estimated_quantity: quantity, quantity_basis: basisOf(group) }
+          : {}),
+      })
+
+    let formed = await proposeLot(existing)
+    // Rows changed since the revision it planned from: read the batch again, forget a lot Review
+    // has retired, and plan again.
+    for (let tries = 1; formed.error === 'stale' && tries < BATCH_READ_TRIES; tries += 1) {
+      const fresh = await readBatchLots(call, manifest)
+      memory.revision = String(fresh.revision ?? formed.revision ?? memory.revision)
+      const cached = memory.lots[key]
+      const cachedLive = fresh.lots.some((lot) => lot.id === cached && !lot.retired)
+      if (cached && !cachedLive) {
+        delete memory.lots[key]
+      }
+      formed = await proposeLot(memory.lots[key])
+    }
     memory.revision = String(formed.revision ?? memory.revision)
     if (!formed.ok) {
-      if (formed.error === 'tool_failed') {
+      // A server failure, or rows still changing, may pass: a later turn plans the group again.
+      if (formed.error === 'tool_failed' || formed.error === 'stale') {
         incomplete = true
       } else {
         group.forEach((observation) => (observation.unformed = true))
@@ -431,7 +476,22 @@ export async function syntheticLeadTurn(
 
     const source = sourceOf(note)
     for (const lotId of [...pending]) {
-      const cited = unpublished(lotId)
+      if (!unpublished(lotId).length) {
+        await settle(lotId)
+        continue
+      }
+      const read = lots.find((lot) => lot.id === lotId)
+      const version = read?.observation_set_version
+      // A lot formed from observations has a set. Without it, a `/7` identity is refused and a `/6`
+      // one publishes but starts no successors.
+      if (!version) {
+        await unpublishable(lotId, 'synthetic_lot_version_unread')
+        continue
+      }
+      // Only active members are cited: an observation only suggested for the lot, or placed
+      // elsewhere by the operator, is theirs to decide.
+      const members = new Set(read.observation_ids)
+      const cited = unpublished(lotId).filter((observation) => members.has(observation.id))
       if (!cited.length) {
         await settle(lotId)
         continue
@@ -439,13 +499,6 @@ export async function syntheticLeadTurn(
       const marking = cited[0].key
       const quantity = cited.find((observation) => observation.quantity)?.quantity
       const basis = quantity ? basisOf(cited) : undefined
-      const version = lots.find((lot) => lot.id === lotId)?.observation_set_version
-      // A lot formed from observations has a set. Without it, a `/7` identity is refused and a `/6`
-      // one publishes but starts no successors.
-      if (!version) {
-        await unpublishable(lotId, 'synthetic_lot_version_unread')
-        continue
-      }
       const lotSources = [
         { kind: 'observation_set', lot_id: lotId, version },
         // The observations the identity reads; moving one out makes these stale.

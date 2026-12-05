@@ -86,5 +86,5 @@ The tasks are independent of one another; all of them close open items from `ded
 
 - [x] Run independent review rounds until one finds nothing new; fix each round's findings. Stopped after round 14 at Mitch's direction; its two open findings are in `notes.md` for a follow-up PR.
 - [x] Open the PR with its evidence in the description.
-- [ ] CI green.
-- [ ] Merged.
+- [x] CI green.
+- [x] Merged as PR #318.

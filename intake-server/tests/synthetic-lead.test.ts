@@ -73,6 +73,21 @@ function leadInput(photos: Photo[] = [PHOTO], version: 6 | 7 = 7): SessionInputD
 type Reply = Record<string, unknown>
 
 /** The batch once the lot has formed: one lot at observation set 1. */
+/** A scripted read whose lot entries list no members of their own reports `members` for them. */
+function withMembers(reply: Reply, members: readonly string[]): Reply {
+  const fill = (lot: Record<string, unknown>) =>
+    'observation_ids' in lot ? lot : { ...lot, observation_ids: [...members] }
+  const brief = reply.brief as { entries: Record<string, unknown>[] } | undefined
+  const batch = reply.batch as { lots: Record<string, unknown>[] } | undefined
+  if (brief) {
+    return { ...reply, brief: { ...brief, entries: brief.entries.map(fill) } }
+  }
+  if (batch) {
+    return { ...reply, batch: { ...batch, lots: batch.lots.map(fill) } }
+  }
+  return reply
+}
+
 const LOT_PAGE: Reply = {
   ok: true,
   brief: {
@@ -111,10 +126,12 @@ function scripted(
   {
     recordReplies = [],
     fetchReplies = [],
+    lotReplies = [],
     notes = {},
   }: {
     recordReplies?: (Reply | undefined)[]
     fetchReplies?: Reply[]
+    lotReplies?: Reply[]
     notes?: Record<string, string>
   } = {},
 ) {
@@ -123,6 +140,9 @@ function scripted(
   const tools: string[] = []
   const markings: string[] = []
   const versions: string[] = []
+  const lotCalls: Record<string, unknown>[] = []
+  // Observations an accepted propose_lot placed, which reads report as the lot's members.
+  const members: string[] = []
   let formed = false
   const call = async (name: string, args: Record<string, unknown>): Promise<Reply> => {
     tools.push(name)
@@ -133,7 +153,7 @@ function scripted(
         if (!reply) {
           throw new Error('unexpected read_batch')
         }
-        return reply
+        return withMembers(reply, members)
       }
       case 'fetch_evidence':
         if (fetchReplies.length) {
@@ -148,9 +168,15 @@ function scripted(
         markings.push(...((args.readings as { markings: string[] }).markings ?? []))
         versions.push(String(args.evidence_version_id))
         return recordReplies.shift() ?? { ok: true, id: randomUUID(), revision: '2' }
-      case 'propose_lot':
+      case 'propose_lot': {
         formed = true
-        return { ok: true, id: lotId, revision: '3' }
+        lotCalls.push(args)
+        const reply = lotReplies.shift() ?? { ok: true, id: lotId, revision: '3' }
+        if (reply.ok && !reply.suggested) {
+          members.push(...(args.observation_ids as string[]))
+        }
+        return reply
+      }
       case 'propose': {
         const reply = proposeReplies.shift() ?? { ok: true }
         if (reply.ok) {
@@ -162,7 +188,7 @@ function scripted(
         throw new Error(`unexpected tool ${name}`)
     }
   }
-  return { call, proposals, batchReads, tools, markings, versions }
+  return { call, proposals, batchReads, tools, markings, versions, lotCalls }
 }
 
 async function withCwd(run: (cwd: string) => Promise<void>) {
@@ -563,6 +589,124 @@ test('an unreadable checkpoint fails the turn instead of starting afresh', async
     await assert.rejects(syntheticLeadTurn(call, leadInput(), cwd, []), SyntaxError)
 
     assert.equal(tools.length, before)
+  })
+})
+
+/** A `stale` propose_lot reply, as the server gives it. */
+const STALE: Reply = { ok: false, error: 'stale', revision: '5' }
+
+/** A brief page at `revision` listing `entries`. */
+const page = (revision: string, entries: Record<string, unknown>[] = []): Reply => ({
+  ok: true,
+  brief: { revision, entries, next_page_token: null },
+})
+
+test('a stale lot proposal is planned again on a fresh read within the turn', async () => {
+  await withCwd(async (cwd) => {
+    const { call, proposals, lotCalls } = scripted([page('6'), LOT_PAGE], [EMPTY_BATCH], [], {
+      lotReplies: [STALE],
+    })
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(lotCalls.length, 2)
+    assert.equal(lotCalls[1].base_revision, '6')
+    assert.equal(proposals.length, 1)
+  })
+})
+
+test('a stale proposal to extend a lot Review retired forms a new lot instead', async () => {
+  await withCwd(async (cwd) => {
+    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const retired = page('6', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1', retired: true },
+    ])
+    const { call, lotCalls } = scripted(
+      [LOT_PAGE, LOT_PAGE, retired, LOT_PAGE],
+      [EMPTY_BATCH],
+      [],
+      {
+        lotReplies: [{ ok: true, id: lotId, revision: '3' }, STALE],
+        notes: { [later.versionId]: 'LED 0603 red' },
+      },
+    )
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [
+      {
+        id: randomUUID(),
+        seq: '1',
+        kind: 'evidence',
+        payload: { evidence_id: later.evidenceId, version_id: later.versionId },
+      },
+    ])
+
+    assert.equal(lotCalls[1].lot_id, lotId)
+    assert.equal(lotCalls[2].lot_id, undefined)
+    assert.equal(lotCalls[2].label, 'led 0603 red')
+  })
+})
+
+test('a lot proposal still stale after the budget is left for a later turn', async () => {
+  await withCwd(async (cwd) => {
+    const { call, proposals, lotCalls } = scripted(
+      [EMPTY_BATCH, EMPTY_BATCH, EMPTY_BATCH, LOT_PAGE],
+      [EMPTY_BATCH],
+      [],
+      { lotReplies: [STALE, STALE, STALE] },
+    )
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput(), cwd, []),
+      /synthetic_examination_incomplete/,
+    )
+    assert.equal(lotCalls.length, 3)
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(lotCalls.length, 4)
+    assert.equal(proposals.length, 1)
+  })
+})
+
+test('a lot proposal Review only took as a suggestion publishes no identity', async () => {
+  await withCwd(async (cwd) => {
+    const { call, proposals } = scripted([LOT_PAGE], [EMPTY_BATCH], [], {
+      lotReplies: [{ ok: true, id: lotId, revision: '3', suggested: true }],
+    })
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(proposals.length, 0)
+  })
+})
+
+test('an identity cites only the observations that joined the lot', async () => {
+  await withCwd(async (cwd) => {
+    const second: Photo = {
+      evidenceId: randomUUID(),
+      versionId: randomUUID(),
+      note: 'LED 0603 red',
+    }
+    const [joined, onlySuggested] = [randomUUID(), randomUUID()]
+    const read = page('3', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '2', observation_ids: [joined] },
+    ])
+    const { call, proposals } = scripted([read], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: joined, revision: '2' },
+        { ok: true, id: onlySuggested, revision: '2' },
+      ],
+      lotReplies: [{ ok: true, id: lotId, revision: '3', suggested: true }],
+      notes: { [second.versionId]: second.note },
+    })
+
+    await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
+
+    assert.equal(proposals.length, 1)
+    const cited = (proposals[0].markings as { observation_id: string }[]).map(
+      (marking) => marking.observation_id,
+    )
+    assert.deepEqual(cited, [joined])
   })
 })
 
