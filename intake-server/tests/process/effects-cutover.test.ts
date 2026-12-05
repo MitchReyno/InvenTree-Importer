@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ExternalGate, WriterConnection } from '#/execution/ownership.ts'
+import { bindManualClaimLocation } from '#/review/cutover.ts'
 import { manualProcess, until } from '../support/manual-process.ts'
 import {
   approved,
@@ -19,6 +20,10 @@ async function drainSwitchAndVerify(options: { retainedIpv6?: boolean }) {
     await fixture.startWeb()
     await fixture.startRunner()
     const cutover = await cutoverFixture(fixture)
+    if (options.retainedIpv6) {
+      // A deployment from before 0065 writes only once the trusted bind has named its own gate.
+      await bindManualClaimLocation(fixture.db.pool, { runnerConfigPath: fixture.runnerConfigPath })
+    }
     const capture = await fixture.seedCapture()
     const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
     await cutover.fence()

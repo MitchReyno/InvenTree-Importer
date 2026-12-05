@@ -5,7 +5,11 @@ import { join } from 'node:path'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
 import { canonical } from '@invimport/contracts/json'
 import { transaction } from '#/db/database.ts'
-import { boundClaimRoot, fenceEffectsCutover } from '#/execution/cutover-policy.ts'
+import {
+  boundClaimRoot,
+  fenceEffectsCutover,
+  retainedDeployment,
+} from '#/execution/cutover-policy.ts'
 import { bindManualClaimLocation, switchManualEffectsDeployment } from '#/review/cutover.ts'
 import { durableExclusive } from '#/execution/ownership.ts'
 import { STAGE_EFFECTS_BUILD, STAGE_EFFECTS_CAPABILITY } from '#/execution/effects/effects-plan.ts'
@@ -56,15 +60,22 @@ export async function cutoverFixture(fixture: Fixture) {
     )
   }
 
-  /** The trusted switch: bind the earlier gate as the claim location if none is, then switch. */
+  /** The trusted switch: bind a retained earlier gate as the claim location if none is, then switch. */
   async function switchDeployment() {
-    if (!(await boundClaimRoot(fixture.db.pool, earlier.target_id))) {
+    if (
+      !(await boundClaimRoot(fixture.db.pool, earlier.target_id)) &&
+      (await retainedDeployment(fixture.db.pool, earlier.id))
+    ) {
       await bindManualClaimLocation(fixture.db.pool, {
-        cutoverId,
         runnerConfigPath: fixture.runnerConfigPath,
       })
     }
     return switchManualEffectsDeployment(fixture.db.pool, { cutoverId })
+  }
+
+  /** Marks the earlier deployment as one from before 0065, as the migration records them. */
+  async function retain() {
+    await fixture.db.pool.query('INSERT INTO executor_retained_deployment VALUES($1)', [earlier.id])
   }
 
   /** The trusted provisioning step: revoke the earlier activation and enable `/3`. */
@@ -93,6 +104,7 @@ export async function cutoverFixture(fixture: Fixture) {
     cutoverId,
     fence,
     switchDeployment,
+    retain,
     provisionStage,
     activation: async () => readFile(join(fixture.gateRoot, 'activation.json'), 'utf8'),
   }

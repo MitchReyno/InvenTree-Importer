@@ -32,6 +32,23 @@ CREATE TABLE executor_origin_target (
   listener text PRIMARY KEY,
   target_id uuid NOT NULL REFERENCES target(id)
 );
+-- Retained deployments of two targets on one listener can't be given one owner: refuse, changing
+-- nothing, until the operator resolves them.
+DO $$
+DECLARE
+  shared record;
+BEGIN
+  SELECT executor_origin_listener(origin) AS listener, string_agg(id::text, ',' ORDER BY id) AS ids
+    INTO shared
+    FROM executor_deployment
+    GROUP BY executor_origin_listener(origin)
+    HAVING count(DISTINCT target_id) > 1
+    LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'retained_listener_shared_by_targets'
+      USING DETAIL = format('Listener %s is named by deployments %s of different targets.', shared.listener, shared.ids);
+  END IF;
+END $$;
 INSERT INTO executor_origin_target(listener,target_id)
   SELECT DISTINCT ON (executor_origin_listener(origin)) executor_origin_listener(origin), target_id
   FROM executor_deployment ORDER BY executor_origin_listener(origin), target_id
@@ -87,8 +104,17 @@ CREATE TABLE executor_run_retirement (
   reason text NOT NULL CHECK(reason IN ('unattributable_unknown','unverifiable_unknown')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
--- A target's host writer claim lives in one gate directory. The first writer to pass the gate
--- binds it; every later writer of the target, of either build, and the switch use that directory.
+-- Deployments from before this migration. Their writers may hold a claim in a gate never recorded,
+-- so they don't bind one by writing: the trusted bind names it from their own retained gate.
+CREATE TABLE executor_retained_deployment (
+  deployment_id uuid PRIMARY KEY REFERENCES executor_deployment(id)
+);
+INSERT INTO executor_retained_deployment(deployment_id) SELECT id FROM executor_deployment;
+CREATE TRIGGER executor_retained_deployment_immutable BEFORE UPDATE OR DELETE ON executor_retained_deployment
+  FOR EACH ROW EXECUTE FUNCTION reject_authority_change();
+-- A target's host writer claim lives in one gate directory. The first writer of a deployment made
+-- after this migration binds it by passing the gate; every later writer of the target, of either
+-- build, and the switch use that directory.
 CREATE TABLE executor_target_claim (
   target_id uuid PRIMARY KEY REFERENCES target(id),
   claim_root text NOT NULL CHECK(claim_root LIKE '/%'),

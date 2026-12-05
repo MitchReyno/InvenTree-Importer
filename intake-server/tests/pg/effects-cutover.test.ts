@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -18,6 +18,8 @@ import { loadRun, reserveApprovedStock, snapshot } from '#/execution/authority.t
 import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts'
 import { contributionBarcode } from '#/execution/plan.ts'
 import { migrate } from '#/operations/migrate.ts'
+import { bindRetainedRunner } from '#/dev/retained-grants.ts'
+import type { DevState } from '#/dev/state.ts'
 import { isolatedDatabase, migrateBefore } from '../support/database.ts'
 import { selectSupportedRecovery } from '#/execution/effects/effects-recovery.ts'
 import { durableExclusive, ExternalGate, WriterConnection } from '#/execution/ownership.ts'
@@ -198,7 +200,10 @@ test(
       const resumed = (await run(fixture, runId)).supported_effects!.find(
         (effect) => effect.kind === 'create_stock' && effect.recovery_action === 'resume_effect',
       )
-      assert.ok(resumed, 'verification offers the untouched write while the earlier build may run it')
+      assert.ok(
+        resumed,
+        'verification offers the untouched write while the earlier build may run it',
+      )
     } finally {
       await fixture.dispose()
     }
@@ -255,10 +260,10 @@ test(
       await fixture.fake.fault('none')
       const journal = await snapshot(fixture.db.pool, runId)
       assert.equal(journal.state, 'recovery_required')
-      assert.deepEqual(journal.operations.map((operation) => operation.certainty), [
-        'confirmed',
-        'confirmed',
-      ])
+      assert.deepEqual(
+        journal.operations.map((operation) => operation.certainty),
+        ['confirmed', 'confirmed'],
+      )
       assert.deepEqual(journal.attachments.map((attachment) => attachment.certainty).sort(), [
         'none',
         'unknown',
@@ -499,8 +504,13 @@ test(
       const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
       assert.equal((await loadRun(fixture.db.pool, runId)).plan.version, 'bench-media-plan/1')
       await start(fixture, runId)
-      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      // The attachment's ACK is lost: its stock is confirmed, the attachment unknown.
+      await fixture.fake.fault('attachment_drop_response')
+      await dispatch(fixture, runId).catch(() => undefined)
+      await fixture.fake.fault('none')
       const completed = await run(fixture, runId)
+      assert.equal(completed.state, 'recovery_required')
+      assert.equal(completed.attachments![0].certainty, 'unknown')
       assert.equal(completed.attachments![0].recovery_action, 'verify_attachment')
       await cutover.fence()
       await cutover.switchDeployment()
@@ -512,6 +522,13 @@ test(
       const owner = await readFile(join(fixture.gateRoot, 'writer', 'owner'), 'utf8')
       try {
         const writesBefore = (await fixture.fake.records()).filter((r) => r.method !== 'GET').length
+        const readsBefore = (await fixture.fake.records()).filter((r) => r.method === 'GET').length
+        const receiptsBefore = (
+          await fixture.db.pool.query(
+            'SELECT count(*)::int AS n FROM executor_attachment_verification WHERE run_id=$1',
+            [runId],
+          )
+        ).rows[0].n
         const requested = await recover(fixture, runId, {
           attachment_keys: [completed.attachments![0].artifact_key],
         })
@@ -523,6 +540,16 @@ test(
         assert.equal(settled.state, 'settled_complete')
         const verified = await run(fixture, runId)
         assert.equal(verified.attachments![0].verification, 'matches')
+        assert.equal(verified.attachments![0].certainty, 'confirmed')
+        assert.ok(
+          (await fixture.fake.records()).filter((r) => r.method === 'GET').length > readsBefore,
+          'verification read the attachment',
+        )
+        const receipts = await fixture.db.pool.query(
+          'SELECT count(*)::int AS n FROM executor_attachment_verification WHERE run_id=$1',
+          [runId],
+        )
+        assert.equal(receipts.rows[0].n, receiptsBefore + 1, 'one new verification receipt')
         const latest = await fixture.db.pool.query(
           'SELECT state,safe_code FROM manual_dispatch WHERE run_id=$1 ORDER BY sequence DESC LIMIT 1',
           [runId],
@@ -1066,7 +1093,10 @@ test(
         requireVerifyOnlySwitched(fixture.db.pool, verifier),
         /verification_only_runner_not_switched/,
       )
-      await assert.rejects(dispatch(fixture, runId, verifier), /verification_only_runner_not_switched/)
+      await assert.rejects(
+        dispatch(fixture, runId, verifier),
+        /verification_only_runner_not_switched/,
+      )
       assert.equal((await run(fixture, runId)).dispatch_state, 'queued')
       assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
       await cutover.fence()
@@ -1134,12 +1164,77 @@ test(
 )
 
 test(
+  'a retained deployment’s writer never binds a claim location by writing; it waits for the trusted bind',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      await cutover.retain()
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      // As a replacement writer would: its gate holds the deployment's own activation, but an
+      // older child may still hold the claim in another directory nobody recorded.
+      await assert.rejects(dispatch(fixture, runId))
+      assert.equal(
+        (await fixture.fake.records()).filter((r) => r.method !== 'GET').length,
+        0,
+        'nothing was sent',
+      )
+      assert.equal(
+        (await fixture.db.pool.query('SELECT count(*)::int AS n FROM executor_target_claim'))
+          .rows[0].n,
+        0,
+        'no claim location was bound',
+      )
+      await bindManualClaimLocation(fixture.db.pool, { runnerConfigPath: fixture.runnerConfigPath })
+      assert.equal(
+        await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id),
+        await realpath(fixture.gateRoot),
+      )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'development setup binds its retained runner’s own gate, once, and leaves a new deployment to bind by writing',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const state = {
+        version: 1,
+        runnerConfig: fixture.runnerConfig,
+        runnerConfigPath: fixture.runnerConfigPath,
+      } as unknown as DevState
+      assert.equal(await bindRetainedRunner(fixture.db.pool, state), null)
+      assert.equal(await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id), null)
+      await cutover.retain()
+      assert.equal(await bindRetainedRunner(fixture.db.pool, state), null)
+      assert.equal(
+        await boundClaimRoot(fixture.db.pool, cutover.earlier.target_id),
+        await realpath(fixture.gateRoot),
+      )
+      assert.equal(await bindRetainedRunner(fixture.db.pool, state), null, 'already bound')
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
   'the bind refuses a gate without the witness of every create the earlier writer sent',
   { timeout: 120000 },
   async () => {
     const fixture = await manualFixture({ records: true })
     try {
       const cutover = await cutoverFixture(fixture)
+      await cutover.retain()
+      await bindManualClaimLocation(fixture.db.pool, { runnerConfigPath: fixture.runnerConfigPath })
       const capture = await fixture.seedCapture()
       const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
       await start(fixture, runId)
@@ -1156,13 +1251,11 @@ test(
       })
       await assert.rejects(
         bindManualClaimLocation(fixture.db.pool, {
-          cutoverId: cutover.cutoverId,
           runnerConfigPath: config,
         }),
         /earlier_gate_witness_missing/,
       )
       await bindManualClaimLocation(fixture.db.pool, {
-        cutoverId: cutover.cutoverId,
         runnerConfigPath: fixture.runnerConfigPath,
       })
       // A create still awaiting its response has its witness and no result yet: it counts too.
@@ -1185,7 +1278,6 @@ test(
       try {
         await assert.rejects(
           bindManualClaimLocation(fixture.db.pool, {
-            cutoverId: cutover.cutoverId,
             runnerConfigPath: config,
           }),
           /earlier_gate_witness_missing/,
@@ -1208,6 +1300,7 @@ test(
     const fixture = await manualFixture({ records: true })
     try {
       const cutover = await cutoverFixture(fixture)
+      await cutover.retain()
       const stageRoot = await stageGate(fixture, cutover)
       await cutover.fence()
       // As an earlier binary leaves it: a host claim held, no claim location registered.
@@ -1229,7 +1322,6 @@ test(
         }
         await assert.rejects(
           bindManualClaimLocation(fixture.db.pool, {
-            cutoverId: cutover.cutoverId,
             runnerConfigPath: await runnerConfig('stage-runner.json', {
               deploymentId: cutover.stage.id,
               gateRoot: stageRoot,
@@ -1240,14 +1332,12 @@ test(
         )
         await assert.rejects(
           bindManualClaimLocation(fixture.db.pool, {
-            cutoverId: cutover.cutoverId,
             runnerConfigPath: await runnerConfig('moved-runner.json', { gateRoot: stageRoot }),
           }),
           /earlier_gate_activation_mismatch/,
           "a gate without the earlier deployment's own activation is not its claim location",
         )
         await bindManualClaimLocation(fixture.db.pool, {
-          cutoverId: cutover.cutoverId,
           runnerConfigPath: fixture.runnerConfigPath,
         })
         assert.deepEqual(
@@ -1319,16 +1409,19 @@ test(
         )
       }
       // Port 80's canonical spelling is the runner's own, and names the same listener as `:80`.
-      await fixture.db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
-        randomUUID(),
-        randomUUID(),
-        ids.target,
-        ids.context,
-        'http://127.0.0.1',
-        'other',
-        STAGE_EFFECTS_BUILD,
-        STAGE_EFFECTS_CAPABILITY,
-      ])
+      await fixture.db.pool.query(
+        'INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+        [
+          randomUUID(),
+          randomUUID(),
+          ids.target,
+          ids.context,
+          'http://127.0.0.1',
+          'other',
+          STAGE_EFFECTS_BUILD,
+          STAGE_EFFECTS_CAPABILITY,
+        ],
+      )
       const listeners = await fixture.db.pool.query(
         "SELECT executor_origin_listener('http://127.0.0.1') = executor_origin_listener('http://[::1]:80') AS same",
       )
@@ -1368,11 +1461,10 @@ test(
       }))
       for (const ids of targets) {
         await transaction(fixture.db.pool, async (client) => {
-          await client.query('INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)', [
-            ids.target,
-            ids.context,
-            'owned-disposable',
-          ])
+          await client.query(
+            'INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)',
+            [ids.target, ids.context, 'owned-disposable'],
+          )
           await client.query('INSERT INTO target_context VALUES ($1,$2,1,$3)', [
             ids.context,
             ids.target,
@@ -1701,6 +1793,78 @@ test(
         STAGE_EFFECTS_BUILD,
         STAGE_EFFECTS_CAPABILITY,
       )
+    } finally {
+      await db.dispose()
+    }
+  },
+)
+
+test(
+  '0065 refuses, changing nothing, a database where two targets already share one listener',
+  { timeout: 120000 },
+  async () => {
+    const db = await isolatedDatabase({ migrate: false })
+    try {
+      await migrateBefore(db.pool, '0065_effects_cutover.sql')
+      const port = 47123
+      async function target() {
+        const ids = { target: randomUUID(), context: randomUUID() }
+        await transaction(db.pool, async (client) => {
+          await client.query(
+            'INSERT INTO target(id,current_context_id,profile) VALUES ($1,$2,$3)',
+            [ids.target, ids.context, 'owned-disposable'],
+          )
+          await client.query('INSERT INTO target_context VALUES ($1,$2,1,$3)', [
+            ids.context,
+            ids.target,
+            Buffer.alloc(32),
+          ])
+        })
+        return ids
+      }
+      async function deployment(
+        ids: { target: string; context: string },
+        origin: string,
+        build: string,
+        capability: string,
+      ) {
+        return db.pool.query('INSERT INTO executor_deployment VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [
+          randomUUID(),
+          randomUUID(),
+          ids.target,
+          ids.context,
+          origin,
+          'retained',
+          build,
+          capability,
+        ])
+      }
+      // Two targets already sharing one listener under different spellings: 0065 refuses to
+      // choose between them and changes nothing.
+      const sharedIpv4 = await target()
+      const sharedIpv6 = await target()
+      await deployment(
+        sharedIpv4,
+        `http://127.0.0.1:${port + 2}`,
+        'bench-effects/2',
+        'owned-fake-effects/2',
+      )
+      const shared = await deployment(
+        sharedIpv6,
+        `http://[::1]:${port + 2}`,
+        'bench-effects/2',
+        'owned-fake-effects/2',
+      )
+      await assert.rejects(migrate(db.pool), /retained_listener_shared_by_targets/)
+      assert.equal(
+        (
+          await db.pool.query(
+            "SELECT count(*)::int AS n FROM schema_migration WHERE name='0065_effects_cutover.sql'",
+          )
+        ).rows[0].n,
+        0,
+      )
+      assert.equal(shared.rowCount, 1)
     } finally {
       await db.dispose()
     }

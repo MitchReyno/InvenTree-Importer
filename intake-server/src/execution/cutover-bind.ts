@@ -4,43 +4,35 @@ import { canonical } from '@invimport/contracts/json'
 import { eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
-import { boundClaimRoot, earlierDeployment, lockTarget } from './cutover-policy.ts'
+import { boundClaimRoot, lockTarget, retainedDeployment } from './cutover-policy.ts'
 import { ExternalGate } from './ownership.ts'
-import { effectsCutovers } from './schema.ts'
+import { executorDeployments } from './schema.ts'
 import { executorTransaction } from './transaction.ts'
 
 /**
- * The trusted step before a switch on a target whose earlier writer never registered its claim
- * location, as a binary older than that registration leaves it. The runner named is the earlier
- * deployment's own, from its retained configuration, and its gate must hold that deployment's
- * activation; the gate then becomes the target's claim location, where the switch checks the host
- * claim. The gate must also hold the witness the earlier writer wrote before each create it sent,
- * so a copy of the activation elsewhere is not taken for it. It reads the gate and never writes it.
+ * The trusted step that names a retained deployment's claim location, as a writer from before the
+ * registration never records one. The runner named is the deployment's own, from its retained
+ * configuration, and its gate must hold that deployment's activation and the witness of each
+ * create it may have sent; the gate then becomes the target's claim location, where its writers
+ * and the switch check the host claim. It reads the gate and never writes it.
  */
 export async function bindEarlierClaimLocation(
   pool: Pool,
-  input: { cutoverId: string; runner: { deploymentId: string; gateRoot: string } },
+  input: { runner: { deploymentId: string; gateRoot: string } },
 ) {
   return executorTransaction(pool, async (client) => {
-    const cutover = (
+    const deployment = (
       await executeDatabaseQuery(
         queryDatabase(client)
           .select()
-          .from(effectsCutovers)
-          .where(eq(effectsCutovers.id, input.cutoverId)),
+          .from(executorDeployments)
+          .where(eq(executorDeployments.id, input.runner.deploymentId)),
       )
     )[0]
-    if (!cutover) {
-      throw new Error('cutover_missing')
-    }
-    await lockTarget(client, cutover.targetId)
-    const deployment = await earlierDeployment(client, cutover.targetId, cutover.build)
-    if (!deployment) {
-      throw new Error('earlier_deployment_missing')
-    }
-    if (input.runner.deploymentId !== deployment.id) {
+    if (!deployment || !(await retainedDeployment(client, deployment.id))) {
       throw new Error('earlier_runner_configuration_mismatch')
     }
+    await lockTarget(client, deployment.targetId)
     const activation = await new ExternalGate(input.runner.gateRoot).activation()
     const ownActivation =
       activation.deploymentId === deployment.id &&
@@ -59,9 +51,9 @@ export async function bindEarlierClaimLocation(
     await client.query(
       `INSERT INTO executor_target_claim(target_id,claim_root) VALUES($1,$2)
        ON CONFLICT (target_id) DO NOTHING`,
-      [cutover.targetId, claimRoot],
+      [deployment.targetId, claimRoot],
     )
-    if ((await boundClaimRoot(client, cutover.targetId)) !== claimRoot) {
+    if ((await boundClaimRoot(client, deployment.targetId)) !== claimRoot) {
       throw new Error('writer_claim_location_mismatch')
     }
     return { claimRoot }

@@ -1,6 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
-import { and, eq, ne } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { Pool, PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { targets } from '#/db/schema.ts'
@@ -196,27 +196,38 @@ export async function requireWriterClaimLocation(
   gateRoot: string,
 ) {
   const claimRoot = await realpath(gateRoot)
-  await pool.query(
-    `INSERT INTO executor_target_claim(target_id,claim_root) VALUES($1,$2)
-     ON CONFLICT (target_id) DO NOTHING`,
-    [plan.targetId, claimRoot],
-  )
-  if ((await boundClaimRoot(pool, plan.targetId)) !== claimRoot) {
+  // A retained deployment's writer never binds by writing: an older child may hold its real gate.
+  if (!(await retainedDeployment(pool, plan.deploymentId))) {
+    await pool.query(
+      `INSERT INTO executor_target_claim(target_id,claim_root) VALUES($1,$2)
+       ON CONFLICT (target_id) DO NOTHING`,
+      [plan.targetId, claimRoot],
+    )
+  }
+  const bound = await boundClaimRoot(pool, plan.targetId)
+  if (!bound) {
+    throw new Error('claim_location_unbound')
+  }
+  if (bound !== claimRoot) {
     throw new Error('writer_claim_location_mismatch')
   }
 }
 
-/** The target's deployment of another build than the cutover's, if it has one. */
-export async function earlierDeployment(client: PoolClient, targetId: string, build: string) {
-  const rows = await executeDatabaseQuery(
-    queryDatabase(client)
-      .select()
-      .from(executorDeployments)
-      .where(and(eq(executorDeployments.targetId, targetId), ne(executorDeployments.build, build))),
+/** Whether the deployment predates migration 0065. */
+export async function retainedDeployment(pool: Pick<Pool, 'query'>, deploymentId: string) {
+  const result = await pool.query(
+    'SELECT 1 FROM executor_retained_deployment WHERE deployment_id=$1',
+    [deploymentId],
   )
-  return rows[0] ?? null
+  return Boolean(result.rowCount)
 }
 
-export async function earlierDeploymentExists(client: PoolClient, targetId: string, build: string) {
-  return (await earlierDeployment(client, targetId, build)) !== null
+/** Whether the target has a deployment from before migration 0065. */
+export async function retainedDeploymentExists(client: Pick<Pool, 'query'>, targetId: string) {
+  const result = await client.query(
+    `SELECT 1 FROM executor_retained_deployment r
+     JOIN executor_deployment d ON d.id=r.deployment_id WHERE d.target_id=$1`,
+    [targetId],
+  )
+  return Boolean(result.rowCount)
 }

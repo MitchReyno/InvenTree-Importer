@@ -6,8 +6,8 @@ import { supportedStates } from './effects/effects-state.ts'
 import { loadRun, snapshot } from './authority.ts'
 import {
   boundClaimRoot,
-  earlierDeploymentExists,
   lockTarget,
+  retainedDeploymentExists,
   targetCutover,
   writerClaimHeld,
 } from './cutover-policy.ts'
@@ -176,11 +176,11 @@ export async function switchEffectsDeployment(
         blockers.push({ runId, reason: finding })
       }
     }
-    // Checked last, under the lock: no new earlier dispatch can be created while it is held. An
-    // earlier writer started by a binary that predates the claim location registers none, so an
-    // unknown location fails closed until the trusted bind names the earlier deployment's gate.
+    // Checked last, under the lock: no new earlier dispatch can be created while it is held. A
+    // deployment from before the claim location registers none by writing, so an unknown location
+    // fails closed until the trusted bind names its gate.
     const claimRoot = await boundClaimRoot(client, cutover.targetId)
-    if (!claimRoot && (await earlierDeploymentExists(client, cutover.targetId, cutover.build))) {
+    if (!claimRoot && (await retainedDeploymentExists(client, cutover.targetId))) {
       blockers.push({ runId: null, reason: 'claim_location_unbound' })
     }
     if (claimRoot && (await writerClaimHeld(claimRoot))) {

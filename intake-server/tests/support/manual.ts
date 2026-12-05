@@ -128,7 +128,7 @@ export async function manualFixture(
     : undefined
   const roles: string[] = []
   const connections: ReturnType<typeof database>[] = []
-  const fakeHost = options.retainedIpv6 ? '::' : '127.0.0.1'
+  const fakeHost = options.retainedIpv6 ? 'loopbacks' : '127.0.0.1'
   let fake = await inventoryFake(
     db.pool,
     0,
