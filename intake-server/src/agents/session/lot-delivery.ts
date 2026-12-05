@@ -7,6 +7,7 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { agentSessionInbox } from '#/agents/schema.ts'
 import {
   acknowledgeSessionInbox,
+  type InboxAcknowledgement,
   ackedSeq,
   deliverableInboxItem,
   deliverablePayload,
@@ -131,7 +132,7 @@ export async function acknowledgeGroupLane(
   lane: string,
   upTo: bigint,
   holdsLot: boolean,
-) {
+): Promise<InboxAcknowledgement> {
   if (lane === CONTROLS) {
     const result = await client.query(
       `INSERT INTO public.processing_group_control_cursor(lineage_id,acked_seq) VALUES($1,$2)
@@ -139,9 +140,9 @@ export async function acknowledgeGroupLane(
        WHERE processing_group_control_cursor.acked_seq < excluded.acked_seq`,
       [groupId, upTo.toString()],
     )
-    return Boolean(result.rowCount)
+    return result.rowCount ? 'cursor' : 'unchanged'
   }
-  return (lane === groupId || holdsLot) && acknowledgeSessionInbox(client, lane, upTo)
+  return lane === groupId || holdsLot ? acknowledgeSessionInbox(client, lane, upTo) : 'unchanged'
 }
 
 export class GroupDeliveries {
@@ -299,18 +300,21 @@ export async function readGroupInbox(
   /** The session's channel key, which signs its tokens. */
   key: string,
 ) {
-  let advanced = false
+  // The widest change any lane's acknowledgement made: an applied `match` mode is Processing state.
+  let acknowledged: InboxAcknowledgement = 'unchanged'
   if (readToken !== undefined) {
     const token = decodeReadToken(readToken, group.attemptId, key)
     for (const [lineageId, seq] of Object.entries(token.given)) {
-      advanced =
-        (await acknowledgeGroupLane(
-          client,
-          group.lineageId,
-          lineageId,
-          BigInt(seq),
-          lots.has(lineageId),
-        )) || advanced
+      const lane = await acknowledgeGroupLane(
+        client,
+        group.lineageId,
+        lineageId,
+        BigInt(seq),
+        lots.has(lineageId),
+      )
+      if (lane === 'modes' || acknowledged === 'unchanged') {
+        acknowledged = lane
+      }
     }
   }
   const items: SessionInboxItemDto[] = []
@@ -344,7 +348,7 @@ export async function readGroupInbox(
   }
   return {
     items,
-    advanced,
+    acknowledged,
     readToken: encodeReadToken({ attempt_id: group.attemptId, given }, key),
   }
 }

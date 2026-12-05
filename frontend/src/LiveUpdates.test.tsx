@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useQuery } from '@tanstack/react-query'
-import { afterEach, expect, test, vi } from 'vitest'
-import { LIVE_PROTOCOL } from '@invimport/contracts'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { LIVE_PROTOCOL, type ProviderStatusDto } from '@invimport/contracts'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
 import { fixtureScope } from './test/render'
 import { LiveUpdates } from './components/operations/LiveUpdates'
-import { useRetainedPollInterval } from './context'
+import { useRetainedPollInterval, useUpdateHealth } from './context'
 import { useFreshRead } from './queries/useFreshRead'
+import { freshReads } from './queries/fresh-reads'
+import { useProviderStatus, type ProviderStatusState } from './components/agents/useProviderStatus'
 
 class Socket {
   static instances: Socket[] = []
@@ -349,4 +351,404 @@ test('reconciliation keeps a settled read verified, never adopts the cancelled r
   })
   expect(screen.getByLabelText('Settled')).toHaveTextContent('true true settled')
   expect(screen.getByLabelText('Refreshing')).toHaveTextContent('true reconciled')
+})
+
+describe('coverage loss retires the whole scope', () => {
+  const token = 'a'.repeat(64)
+  const otherBatch = '20000000-0000-4000-8000-000000000003'
+
+  /**
+   * A live page with one tracked read and a revisionless command checked at dispatch. Reads after
+   * the first two can be held, as a fallback GET that has not answered yet.
+   */
+  function liveGate() {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', Socket)
+    const client = createServerQueryClient()
+    const held: ((value: string) => void)[] = []
+    let hold = false
+    const read = vi.fn(async () => {
+      if (!hold) {
+        return 'Retained state'
+      }
+
+      return new Promise<string>((resolve) => {
+        held.push(resolve)
+      })
+    })
+    const sent = vi.fn()
+
+    function Page() {
+      const fresh = useFreshRead({
+        queryKey: serverQueryKey(fixtureScope, 'header-work', 'all'),
+        queryFn: read,
+      })
+      const health = useUpdateHealth()
+      return (
+        <>
+          <output aria-label="Live state">{health.state}</output>
+          <button
+            type="button"
+            onClick={() => {
+              if (fresh.settledAfterHintNow()) {
+                sent()
+              }
+            }}
+          >
+            Resume
+          </button>
+        </>
+      )
+    }
+
+    function page(batchId: string, csrfToken: string) {
+      return (
+        <ServerStateProvider scope={fixtureScope} client={client}>
+          <LiveUpdates csrfToken={csrfToken} batchId={batchId} refreshBootstrap={refreshBootstrap}>
+            <Page />
+          </LiveUpdates>
+        </ServerStateProvider>
+      )
+    }
+
+    const view = render(page(batch, token))
+    return {
+      read,
+      sent,
+      view,
+      page,
+      /** Whether the shown read started after live coverage was last lost. */
+      afterLoss: () =>
+        freshReads(client).adoptedAfterLoss(serverQueryKey(fixtureScope, 'header-work', 'all')),
+      holdReads() {
+        hold = true
+      },
+      async releaseReads() {
+        await act(async () => {
+          // Past reconciliation's delay, so the fallback read has started.
+          await vi.advanceTimersByTimeAsync(200)
+          for (const resolve of held.splice(0)) {
+            resolve('Fallback state')
+          }
+          await vi.advanceTimersByTimeAsync(1)
+        })
+      },
+    }
+  }
+
+  async function goLive(socket: Socket) {
+    await act(async () => {
+      socket.onopen?.()
+      socket.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: [], truncated: false })
+      await vi.advanceTimersByTimeAsync(200)
+    })
+  }
+
+  function press() {
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+  }
+
+  /** Moves the clock past the last-frame deadline without running the deadline timer. */
+  function quietFor31Seconds() {
+    vi.setSystemTime(Date.now() + 31_000)
+  }
+
+  test('a remote close holds revisionless commands until a fallback read settles, and live mode until the replacement is ready', async () => {
+    const gate = liveGate()
+    await goLive(Socket.instances[0])
+    press()
+    expect(gate.sent).toHaveBeenCalledOnce()
+
+    gate.holdReads()
+    act(() => Socket.instances[0].onclose?.({ code: 1006 }))
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('polling')
+    press()
+    expect(gate.sent).toHaveBeenCalledOnce()
+
+    // The replacement socket opens while the first fallback read is still held.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    const replacement = Socket.instances[1]
+    act(() => replacement.onopen?.())
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('connecting')
+    press()
+    expect(gate.sent).toHaveBeenCalledOnce()
+
+    await gate.releaseReads()
+    press()
+    expect(gate.sent).toHaveBeenCalledTimes(2)
+    act(() =>
+      replacement.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: [], truncated: false }),
+    )
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
+  })
+
+  test.each([
+    ['batch navigation', otherBatch, token],
+    ['token rotation', batch, 'b'.repeat(64)],
+  ])(
+    'a local replacement by %s holds revisionless commands until a read started after it',
+    async (_name, nextBatch, nextToken) => {
+      const gate = liveGate()
+      await goLive(Socket.instances[0])
+      press()
+      expect(gate.sent).toHaveBeenCalledOnce()
+
+      gate.holdReads()
+      expect(gate.afterLoss()).toBe(true)
+      gate.view.rerender(gate.page(nextBatch, nextToken))
+      expect(Socket.instances[0].closed).toBe(true)
+      expect(gate.afterLoss()).toBe(false)
+      const replacement = Socket.instances[1]
+      expect(screen.getByLabelText('Live state')).toHaveTextContent('connecting')
+      press()
+      expect(gate.sent).toHaveBeenCalledOnce()
+
+      // With ready held, a fallback read started after the replacement restores the command.
+      act(() => replacement.onopen?.())
+      await gate.releaseReads()
+      expect(screen.getByLabelText('Live state')).toHaveTextContent('connecting')
+      press()
+      expect(gate.sent).toHaveBeenCalledTimes(2)
+      expect(gate.afterLoss()).toBe(true)
+
+      // The replacement's ready fences it again until a read started after it lands.
+      gate.holdReads()
+      await act(async () => {
+        replacement.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: [], truncated: false })
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
+      press()
+      expect(gate.sent).toHaveBeenCalledTimes(2)
+      await gate.releaseReads()
+      press()
+      expect(gate.sent).toHaveBeenCalledTimes(3)
+    },
+  )
+
+  test('a 1002 close is a coverage loss too, so the shown read stops standing for now', async () => {
+    const gate = liveGate()
+    await goLive(Socket.instances[0])
+    expect(gate.afterLoss()).toBe(true)
+    act(() => Socket.instances[0].onclose?.({ code: 1002 }))
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('update_required')
+    expect(gate.afterLoss()).toBe(false)
+  })
+
+  test('returning after 31 seconds, with the deadline timer and close both held, loses coverage first', async () => {
+    const gate = liveGate()
+    const socket = Socket.instances[0]
+    await goLive(socket)
+    gate.holdReads()
+    quietFor31Seconds()
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(socket.closed).toBe(true)
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('polling')
+    press()
+    expect(gate.sent).not.toHaveBeenCalled()
+    await gate.releaseReads()
+    press()
+    expect(gate.sent).toHaveBeenCalledOnce()
+  })
+
+  test('a press after 31 seconds, before any timer, foreground or close callback, checks the deadline first', async () => {
+    const gate = liveGate()
+    const socket = Socket.instances[0]
+    await goLive(socket)
+    gate.holdReads()
+    quietFor31Seconds()
+    act(() => press())
+    expect(gate.sent).not.toHaveBeenCalled()
+    expect(socket.closed).toBe(true)
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('polling')
+  })
+
+  test('a heartbeat arriving after the deadline is ignored and loses coverage', async () => {
+    const gate = liveGate()
+    const socket = Socket.instances[0]
+    await goLive(socket)
+    gate.holdReads()
+    quietFor31Seconds()
+    act(() => socket.frame({ type: 'heartbeat', protocol: LIVE_PROTOCOL }))
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('polling')
+    expect(socket.closed).toBe(true)
+    press()
+    expect(gate.sent).not.toHaveBeenCalled()
+    // A later frame on the retired socket changes nothing.
+    act(() =>
+      socket.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: [], truncated: false }),
+    )
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('polling')
+  })
+})
+
+test('a hint refreshes each read on its own, so one held read never holds back another', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('WebSocket', Socket)
+  const client = createServerQueryClient()
+  let holdA = false
+  const heldA: ((value: string) => void)[] = []
+  const readA = vi.fn(async () => {
+    if (!holdA) {
+      return 'A'
+    }
+
+    return new Promise<string>((resolve) => {
+      heldA.push(resolve)
+    })
+  })
+  const readB = vi.fn(async () => 'B')
+  const pause = vi.fn()
+
+  function Reads() {
+    useFreshRead({ queryKey: serverQueryKey(fixtureScope, 'header-work', 'all'), queryFn: readA })
+    const sessions = useFreshRead({
+      queryKey: serverQueryKey(fixtureScope, 'agent-sessions'),
+      queryFn: readB,
+    })
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          if (sessions.settledAfterHintNow()) {
+            pause()
+          }
+        }}
+      >
+        Pause all agents
+      </button>
+    )
+  }
+
+  render(
+    <ServerStateProvider scope={fixtureScope} client={client}>
+      <LiveUpdates csrfToken={'a'.repeat(64)} batchId={batch} refreshBootstrap={refreshBootstrap}>
+        <Reads />
+      </LiveUpdates>
+    </ServerStateProvider>,
+  )
+  const socket = Socket.instances[0]
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  // From the ready on, A's reads stay open.
+  holdA = true
+  await act(async () => {
+    socket.onopen?.()
+    socket.frame({
+      type: 'ready',
+      protocol: LIVE_PROTOCOL,
+      cursors: [{ stream_id: stream, sequence: '1' }],
+      truncated: false,
+    })
+    await vi.advanceTimersByTimeAsync(200)
+  })
+  expect(heldA).toHaveLength(1)
+  const readsOfB = readB.mock.calls.length
+
+  // B settled after the ready; another hint arrives while A's read is still open.
+  await act(async () => {
+    socket.frame({
+      type: 'changed',
+      protocol: LIVE_PROTOCOL,
+      batch_id: batch,
+      stream_id: stream,
+      sequence: '2',
+      reset: false,
+    })
+    await vi.advanceTimersByTimeAsync(200)
+  })
+  expect(readB.mock.calls.length).toBe(readsOfB + 1)
+  fireEvent.click(screen.getByRole('button', { name: 'Pause all agents' }))
+  expect(pause).toHaveBeenCalledOnce()
+  expect(heldA).toHaveLength(1)
+})
+
+test('ready, reset and hints refresh the sign-in failure line without reading provider status', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('WebSocket', Socket)
+  const client = createServerQueryClient()
+  const providerStatus = vi.fn(async (): Promise<ProviderStatusDto> => ({
+    claude: {
+      state: 'not_saved',
+      checked_at: '2026-11-24T05:00:00.000Z',
+      last_sign_in_failure: null,
+    },
+    // A stale check, which a provider-status read would ask the VM to redo.
+    codex: { state: 'unknown', reason: 'checking', last_sign_in_failure: null },
+    read_at: '2026-11-24T05:00:00.000Z',
+  }))
+  const failure = {
+    attempt_id: '30000000-0000-4000-8000-000000000001',
+    failure_id: '30000000-0000-4000-8000-000000000002',
+    failed_at: '2026-11-24T05:01:00.000Z',
+  }
+  let failed = false
+  const signInFailures = vi.fn(async () => ({ claude: null, codex: failed ? failure : null }))
+  const latest: { current?: ProviderStatusState } = {}
+
+  function Card() {
+    latest.current = useProviderStatus({ providerStatus, signInFailures })
+    return null
+  }
+
+  render(
+    <ServerStateProvider scope={fixtureScope} client={client}>
+      <LiveUpdates csrfToken={'a'.repeat(64)} batchId={batch} refreshBootstrap={refreshBootstrap}>
+        <Card />
+      </LiveUpdates>
+    </ServerStateProvider>,
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  // Polling ends: the run of reads for the running check times out.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(20_000)
+  })
+  const statusReads = providerStatus.mock.calls.length
+  const summaryReads = signInFailures.mock.calls.length
+  const socket = Socket.instances[0]
+
+  failed = true
+  await act(async () => {
+    socket.onopen?.()
+    socket.frame({
+      type: 'ready',
+      protocol: LIVE_PROTOCOL,
+      cursors: [{ stream_id: stream, sequence: '1' }],
+      truncated: false,
+    })
+    await vi.advanceTimersByTimeAsync(200)
+  })
+  expect(latest.current?.codex.failedAt).toBe(failure.failed_at)
+
+  failed = false
+  await act(async () => {
+    socket.frame({
+      type: 'changed',
+      protocol: LIVE_PROTOCOL,
+      batch_id: batch,
+      stream_id: stream,
+      sequence: '1',
+      reset: true,
+    })
+    await vi.advanceTimersByTimeAsync(200)
+    socket.frame({
+      type: 'changed',
+      protocol: LIVE_PROTOCOL,
+      batch_id: batch,
+      stream_id: stream,
+      sequence: '2',
+      reset: false,
+    })
+    await vi.advanceTimersByTimeAsync(200)
+  })
+  expect(latest.current?.codex.failedAt).toBeNull()
+  expect(signInFailures.mock.calls.length).toBeGreaterThanOrEqual(summaryReads + 2)
+  expect(providerStatus).toHaveBeenCalledTimes(statusReads)
 })

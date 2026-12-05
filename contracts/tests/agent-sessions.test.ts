@@ -293,6 +293,15 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
   }
   assert.throws(() => validate('AgentSessionList', list({ allowed: false })))
   assert.throws(() => validate('AgentSessionList', list({ allowed: false, reason: 'busy' })))
+  // Later servers add each batch's pause state and each decision's settings revision.
+  const later = list({ allowed: true, settings_revision: '12' })
+  later.batches = later.batches.map((batch) => ({ ...batch, paused: true }))
+  validate('AgentSessionList', later)
+  validate(
+    'AgentSessionList',
+    list({ allowed: false, reason: 'batch_archived', settings_revision: null }),
+  )
+  assert.throws(() => validate('AgentSessionList', list({ allowed: true, settings_revision: 'x' })))
 })
 
 test('the session query takes a filter, a batch and the day bounds', () => {

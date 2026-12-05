@@ -6,6 +6,7 @@ import { ModalContainerContext } from '#/context/ModalContainerContext'
 import { dialogOpener } from './dialog-opener'
 import { hidePageBehind } from './page-behind-modal'
 import { motion } from './motion'
+import { WritesBlockedNotice } from './WritesBlockedNotice'
 
 type ModalFrameProps = {
   /** Called for Esc (unless `closeOnEscape` is false) and a backdrop click. */
@@ -147,6 +148,9 @@ export function ModalFrame({
           }}
         >
           <ModalContainerContext.Provider value={container}>
+            <PinnedNotice>
+              <WritesBlockedNotice />
+            </PinnedNotice>
             {children}
           </ModalContainerContext.Provider>
         </DialogSurface>
@@ -192,6 +196,18 @@ const Backdrop = styled(RadixDialog.Overlay)`
   inset: 0;
   z-index: ${zIndex.dialog};
   background: ${color.overlay};
+`
+
+// Stays in view while the modal scrolls, so an operator far down a form still sees why saving stopped.
+const PinnedNotice = styled.div`
+  position: sticky;
+  top: 0;
+  z-index: ${zIndex.raised};
+  background: ${color.surface};
+
+  &:empty {
+    display: none;
+  }
 `
 
 const DialogSurface = styled(RadixDialog.Content)<{ $wide: boolean; $side: boolean }>`

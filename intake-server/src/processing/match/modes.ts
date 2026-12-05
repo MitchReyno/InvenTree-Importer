@@ -213,20 +213,20 @@ export async function currentMatchItemPending(
  * acknowledges them: each item still naming the lot's current search, outcome and identity sets
  * the attempt's mode; one that no longer does is recorded as obsolete and changes nothing. Read
  * without the Match row lock, so a newer outcome committed meanwhile leaves the applied revision
- * behind it, which the claim gate then holds.
+ * behind it, which the claim gate then holds. Returns whether it recorded any item's mode.
  */
 export async function applyAcknowledgedModes(
   client: PoolClient,
   lineageId: string,
   fromSeq: bigint,
   toSeq: bigint,
-) {
+): Promise<boolean> {
   const rows = await client.query<{ id: string; seq: string; change: Record<string, unknown> }>(
     `${MATCH_ITEMS} AND i.seq > $2 AND i.seq <= $3 ORDER BY i.seq`,
     [lineageId, fromSeq.toString(), toSeq.toString()],
   )
   if (!rows.rows.length) {
-    return
+    return false
   }
   const attempt = await client.query<{ attempt_id: string }>(
     'SELECT current_attempt_id AS attempt_id FROM public.processing_job WHERE id=$1',
@@ -234,7 +234,7 @@ export async function applyAcknowledgedModes(
   )
   const attemptId = attempt.rows[0]?.attempt_id
   if (!attemptId) {
-    return
+    return false
   }
   // The binding the attempt works under now: the one its last applied mode recorded, else sealed.
   for (const item of rows.rows.map(matchItemOf)) {
@@ -265,6 +265,7 @@ export async function applyAcknowledgedModes(
         .onConflictDoNothing(),
     )
   }
+  return true
 }
 
 /** The Capture binding an attempt's input sealed. */

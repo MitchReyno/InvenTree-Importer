@@ -18,6 +18,7 @@ import { supersedeJobAttempts } from '#/processing/supersede.ts'
 import { cancelProcessing } from '#/processing/commands.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
 import { lotGroupOf, notifyGroup } from '#/processing/lot-groups.ts'
+import { claimGroupLots } from '#/agents/session/group-turn.ts'
 import { replaceSession } from '#/processing/session-replacement.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
 import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
@@ -1319,4 +1320,32 @@ test('a claim takes only the queue entry it read: a requeue since then wins', as
   const [claimed] = await stageJobs(fixture, batchId, 'research')
   assert.equal(claimed.state, 'queued')
   assert.ok(claimed.lineage_id, 'a one-lot claim is a group')
+})
+
+test('a claim that only takes a retired lot out of its group reports a Processing change', async (t) => {
+  const batch = await groupBatch(t, { research: 5, images: 8 })
+  const { fixture, batchId } = batch
+  const research = await stageJobs(fixture, batchId, 'research')
+  const attemptId = research[0].attempt_id!
+  const group = (await lotGroupOf(fixture.db.pool, attemptId))!
+  const unchanged = await transaction(fixture.runner.pool, (client) =>
+    claimGroupLots(client, group, 0n),
+  )
+  assert.equal(unchanged.changed, false)
+
+  await fixture.db.pool.query(
+    `INSERT INTO capture_lot_retirement(batch_id,lot_id,revision,actor_id)
+     SELECT id,$2,revision,actor_id FROM capture_batch WHERE id=$1`,
+    [batchId, research[0].lot_id],
+  )
+  const claim = await transaction(fixture.runner.pool, (client) =>
+    claimGroupLots(client, group, 0n),
+  )
+  assert.equal(claim.changed, true)
+  assert.notEqual(claim.state, 'cancelled')
+  const membership = await fixture.db.pool.query<{ state: string }>(
+    'SELECT state FROM processing_attempt_lot WHERE attempt_id=$1 AND job_id=$2',
+    [attemptId, research[0].job_id],
+  )
+  assert.equal(membership.rows[0].state, 'cancelled')
 })

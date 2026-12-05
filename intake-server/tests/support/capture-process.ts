@@ -123,6 +123,8 @@ export async function captureProcess(port: number, options: CaptureProcessOption
   }
   return {
     db,
+    /** The restricted role the child connects as, limited to four connections. */
+    role,
     origin,
     identity,
     requests,

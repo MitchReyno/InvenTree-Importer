@@ -1,8 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
-import { useServerScope } from '#/context'
+import { useServerScope, useWriteGate } from '#/context'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
+import { WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 type Account = {
   state: 'pending' | 'connected' | 'disconnected' | 'denied'
@@ -11,7 +12,7 @@ type Account = {
   verificationUrl?: string
 }
 
-const POLL_MS = 3000
+export const POLL_MS = 3000
 
 /**
  * The runner takes one action at a time, and `/personal-runner/codex` is one same-origin endpoint,
@@ -31,6 +32,12 @@ const GUEST_RPC_LIMIT_MS = 20_000
 const MOST_GUEST_RPCS = 4
 const RUNNER_TIMEOUT_MS = GUEST_RPC_LIMIT_MS * MOST_GUEST_RPCS + 10_000
 
+function blockedMessage(reason: WriteBlock) {
+  return reason === 'update_required'
+    ? 'This app needs an update before it can reach the Codex runner. Nothing was sent.'
+    : 'Intake is running without its database, so the Codex sign-in can’t be changed. Nothing was sent.'
+}
+
 const FAILED =
   'Could not confirm sign-in status. Check the management key and reconnect to the runner.'
 
@@ -39,7 +46,7 @@ const FAILED =
  * key when it is sent; once the generation ends the key is gone, the call is never sent and its
  * answer is ignored.
  */
-type Generation = { ended: boolean; key: string }
+type Generation = { ended: boolean; key: string; transport: typeof fetch }
 
 function endGeneration(generation: Generation) {
   generation.ended = true
@@ -57,7 +64,12 @@ class DroppedCall extends Error {
 }
 
 /** One call to the shared VM's Codex runner, outside the validated client facades. */
-async function callRunner(managementKey: string, action: string, loginId?: string) {
+async function callRunner(
+  transport: typeof fetch,
+  managementKey: string,
+  action: string,
+  loginId?: string,
+) {
   if (!window.isSecureContext) {
     throw new Error('insecure_context')
   }
@@ -69,19 +81,21 @@ async function callRunner(managementKey: string, action: string, loginId?: strin
     RUNNER_TIMEOUT_MS,
   )
   try {
-    return await sendRunnerCall(managementKey, action, loginId, deadline.signal)
+    return await sendRunnerCall(transport, managementKey, action, loginId, deadline.signal)
   } finally {
     clearTimeout(timer)
   }
 }
 
 async function sendRunnerCall(
+  transport: typeof fetch,
   managementKey: string,
   action: string,
   loginId: string | undefined,
   signal: AbortSignal,
 ) {
-  const r = await fetch('/personal-runner/codex', {
+  // The page's write gate refuses it, at send time, once the page needs an update.
+  const r = await transport('/personal-runner/codex', {
     method: 'POST',
     cache: 'no-store',
     credentials: 'omit',
@@ -115,7 +129,7 @@ function queueCall(generation: Generation, action: string, loginId?: string) {
     if (generation.ended) {
       throw new DroppedCall()
     }
-    return callRunner(generation.key, action, loginId)
+    return callRunner(generation.transport, generation.key, action, loginId)
   })
   runnerQueue = call.catch(() => undefined)
   return call
@@ -129,21 +143,22 @@ function queueCall(generation: Generation, action: string, loginId?: string) {
  * The calls take one turn of the queue, so the next generation's first read sees the outcome, and
  * the key is dropped once they are done.
  */
-function finishLogin(managementKey: string, login: Promise<LoginToFinish>) {
-  const holder = { key: managementKey }
+function finishLogin(ending: Generation, login: Promise<LoginToFinish>) {
+  const holder = { key: ending.key }
+  const transport = ending.transport
   const call = runnerQueue
     .then(async () => {
       let loginId = await login
       if (loginId === 'unknown') {
-        const found = await callRunner(holder.key, 'status')
+        const found = await callRunner(transport, holder.key, 'status')
         loginId = found.state === 'pending' ? found.loginId : undefined
       }
       if (!loginId) {
         return
       }
-      const final = await callRunner(holder.key, 'status', loginId)
+      const final = await callRunner(transport, holder.key, 'status', loginId)
       if (final.state === 'pending') {
-        await callRunner(holder.key, 'cancel', loginId)
+        await callRunner(transport, holder.key, 'cancel', loginId)
       }
     })
     .finally(() => {
@@ -178,7 +193,9 @@ type Options = {
  */
 export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   // The current generation, holding the key only while the dialog is open.
-  const generation = useRef<Generation>({ ended: false, key: '' })
+  const gate = useWriteGate()
+  const transport = gate?.fetch ?? fetch
+  const generation = useRef<Generation>({ ended: false, key: '', transport })
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
   // The login a closing dialog must finish or cancel, or a start whose answer will name it.
   const pendingLogin = useRef<string | undefined>(undefined)
@@ -209,8 +226,8 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     gcTime: 0,
     queryKey: serverQueryKey(scope, 'codex-login', mount, String(epoch), account?.loginId ?? ''),
     queryFn: () => pollStatus(`${epoch}:${account?.loginId ?? ''}`, account?.loginId),
-    // App-wide reconciliation refetches enabled queries, so a failed or finished poll disables
-    // itself rather than relying on the interval alone. No poll is queued behind a command.
+    // A failed or finished poll disables itself rather than relying on the interval alone. No
+    // poll is queued behind a command.
     enabled: (query) =>
       polling && !busy && query.state.status !== 'error' && query.state.data?.state === 'pending',
     initialData: account,
@@ -221,19 +238,21 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       query.state.status === 'error' || query.state.data?.state !== 'pending' ? false : POLL_MS,
     // The login completes on the OpenAI tab, so polling continues while this one is hidden.
     refetchIntervalInBackground: true,
+    // A status call can complete or end the login, so only this dialog's cadence sends one.
+    meta: { liveReconcile: false },
   })
 
   // The dialog is open while mounted. Closing ends its generation, drops the key, and finishes
   // or cancels a login still pending with one final poll.
   useEffect(() => {
     const generations = generation
-    generations.current = { ended: false, key: '' }
+    generations.current = { ended: false, key: '', transport }
     const waiting = pause
     return () => {
       clearTimeout(waiting.current)
       retire()
     }
-  }, [])
+  }, [transport])
 
   /**
    * Ends the current generation. A login it started is finished or cancelled with its key, ahead
@@ -257,7 +276,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     }
     if (outstanding) {
       void callbacks.current.onChanged()
-      void finishLogin(ending.key, outstanding)
+      void finishLogin(ending, outstanding)
         .catch(() => undefined)
         .finally(() => void callbacks.current.onChanged())
     }
@@ -348,6 +367,13 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         void callbacks.current.onChanged()
       }
     } catch (error) {
+      if (error instanceof WritesBlocked) {
+        // Refused before sending: nothing changed, so nothing is read again or left unconfirmed.
+        if (!mine.ended) {
+          setMessage(blockedMessage(error.reason))
+        }
+        return
+      }
       if (!mine.ended) {
         const answered = error instanceof Error && error.message === 'runner_refused'
         const sent = !(error instanceof DroppedCall)
@@ -374,7 +400,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    */
   function editKey(value: string) {
     retire()
-    const next: Generation = { ended: false, key: value }
+    const next: Generation = { ended: false, key: value, transport }
     generation.current = next
     clearTimeout(pause.current)
     setEpoch((current) => current + 1)

@@ -805,7 +805,11 @@ export const SessionEnvelope = Type.Union([
 export const SessionLatestStatus = object({
   text: SessionStatusArgs.properties.text,
   at: timestamp,
+  /** The line's outbox sequence, comparable only within its attempt; absent from older servers. */
+  seq: Type.Optional(CursorSequence),
 })
+/** The batch's event-stream position in the read's own transaction; absent from older servers. */
+const streamCursor = { stream_id: Id, sequence: CursorSequence }
 /** The most stored inbox and outbox rows one history page holds. */
 export const SESSION_HISTORY_PAGE_SIZE = 200
 /** Every source of a proposal and every question making it provisional can be linked. */
@@ -1094,6 +1098,11 @@ export const SessionHistory = object({
   briefs: Type.Optional(Type.Array(SessionHistoryBriefRef, { minItems: 1 })),
   /** Present when older rows exist. */
   before: Type.Optional(SessionHistoryCursor),
+  /** Where the page's last stored row sits, even when nothing older exists yet. */
+  bottom_cursor: Type.Optional(SessionHistoryCursor),
+  /** The page holds as many stored rows as a page can, so a newer row may push one below it. */
+  page_full: Type.Optional(Type.Boolean()),
+  stream_cursor: Type.Optional(object(streamCursor)),
 })
 
 /** The most entries one batch activity read returns. */
@@ -1117,6 +1126,7 @@ export const BatchActivityEntry = object({
 /** The newest recorded actions across every session job of a batch, newest first. */
 export const BatchActivity = object({
   entries: Type.Array(BatchActivityEntry, { maxItems: MAX_BATCH_ACTIVITY }),
+  stream_cursor: Type.Optional(object(streamCursor)),
 })
 
 export const SessionReplacement = object({

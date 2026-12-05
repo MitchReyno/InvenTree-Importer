@@ -5,7 +5,7 @@ import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { observationFresh, preferredWork } from '#/header/observations'
 import { useCachedBatchReads } from '#/header/useCachedBatchReads'
 import { useServerScope } from '#/context'
-import { useReadAfterHint, useReadNewer } from '#/queries/useReadAfterHint'
+import { useReadAfterHint, useReadAfterLoss, useReadNewer } from '#/queries/useReadAfterHint'
 import { serverQueryKey } from '#/queries/scope'
 import {
   batchPaused,
@@ -61,9 +61,12 @@ export function ActivityIndicator({
 }: Props) {
   const ids = useId()
   const cached = useCachedBatchReads(batchId)
-  const fresh = !unavailable && !!data && observationFresh(data.observed_at, now)
   const scope = useServerScope()
   const workKey = serverQueryKey(scope, 'header-work', batchId ?? 'all')
+  // Without live coverage the read that drew the pill can't stand for now until one started after
+  // the loss lands; a plain hint only stops the bars, since its reread follows at once.
+  const afterLoss = useReadAfterLoss(workKey)
+  const fresh = !unavailable && !!data && afterLoss && observationFresh(data.observed_at, now)
   const attentionKey =
     batchId && cached.revision
       ? serverQueryKey(scope, 'attention', batchId, cached.revision)

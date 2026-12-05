@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { deferred } from '#/test/deferred'
 import { PersonalClaudeCredential } from './PersonalClaudeCredential'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
+import { WriteGateContext } from '#/context'
+import { createWriteGate, type WriteBlock } from '#/lifecycle/write-gate'
 
 const TOKEN = 'sk-ant-oat01-abcdefghijklmnop'
 
@@ -321,4 +323,50 @@ it('keeps a replacement typed while the VM was storing the token', async () => {
   await act(() => vi.advanceTimersByTimeAsync(0))
   expect(onChanged).toHaveBeenCalledExactlyOnceWith(true)
   expect(screen.getByLabelText('Subscription token')).toHaveValue(replacement)
+})
+
+it.each<[WriteBlock, RegExp]>([
+  ['no_database', /Intake is running without its database, so the token can’t be changed/],
+  ['update_required', /This app needs an update before it can change the token/],
+])('with writes latched for %s, the dialog says why and sends nothing', async (reason, message) => {
+  const gate = createWriteGate(send)
+  gate.latch(reason)
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+  await enterKey()
+  const alerts = await screen.findAllByRole('alert')
+  expect(alerts.some((alert) => message.test(alert.textContent ?? ''))).toBe(true)
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('a save the page refuses after the status was read says so once and reads nothing again', async () => {
+  const gate = createWriteGate(send)
+  send.mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+  await enterKey()
+  await screen.findByText('No token is saved.')
+  typeToken(TOKEN)
+
+  act(() => gate.latch('update_required'))
+  fireEvent.click(save())
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  const refusals = screen
+    .getAllByRole('alert')
+    .filter((alert) =>
+      /needs an update before it can change the token/.test(alert.textContent ?? ''),
+    )
+  expect(refusals).toHaveLength(1)
+  expect(screen.getByText('No token is saved.')).toBeVisible()
+  expect(screen.getByLabelText('Subscription token')).toHaveValue(TOKEN)
+  expect(sent()).toEqual([{ action: 'status' }])
+  expect(onChanged).not.toHaveBeenCalled()
 })

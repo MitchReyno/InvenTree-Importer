@@ -1533,6 +1533,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/sign-in-failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description ProviderSignInFailures */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProviderSignInFailures"];
+                    };
+                };
+                /** @description ErrorDto */
+                default: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/models": {
         parameters: {
             query?: never;
@@ -5468,6 +5512,7 @@ export interface components {
             /** @constant */
             permission_gate: "deferred_T11";
             csrf_token: string | null;
+            history_id?: string;
         };
         Health: {
             /** @constant */
@@ -10195,6 +10240,8 @@ export interface components {
                 latest_status: {
                     text: string;
                     at: string;
+                    /** Format: int64 */
+                    seq?: string;
                 } | null;
                 current: boolean;
             }[];
@@ -25524,15 +25571,20 @@ export interface components {
             latest_status?: {
                 text: string;
                 at: string;
+                /** Format: int64 */
+                seq?: string;
             };
             start_fresh?: {
                 /** @constant */
                 allowed: true;
+                settings_revision?: string | null;
             } | {
                 /** @constant */
                 allowed: false;
                 reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                settings_revision?: string | null;
             };
+            chat_eligible?: boolean;
             proposals: {
                 id: string;
                 message_id: string;
@@ -27234,15 +27286,20 @@ export interface components {
                 latest_status?: {
                     text: string;
                     at: string;
+                    /** Format: int64 */
+                    seq?: string;
                 };
                 start_fresh?: {
                     /** @constant */
                     allowed: true;
+                    settings_revision?: string | null;
                 } | {
                     /** @constant */
                     allowed: false;
                     reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    settings_revision?: string | null;
                 };
+                chat_eligible?: boolean;
                 proposals: {
                     id: string;
                     message_id: string;
@@ -28928,6 +28985,7 @@ export interface components {
             };
             /** @constant */
             paused?: true;
+            archived?: boolean;
             /** @constant */
             pipeline?: "match";
         };
@@ -30242,6 +30300,8 @@ export interface components {
                 latest_status: {
                     text: string;
                     at: string;
+                    /** Format: int64 */
+                    seq?: string;
                 } | null;
                 /** @constant */
                 paused?: true;
@@ -30254,10 +30314,12 @@ export interface components {
                 start_fresh: {
                     /** @constant */
                     allowed: true;
+                    settings_revision?: string | null;
                 } | {
                     /** @constant */
                     allowed: false;
                     reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    settings_revision?: string | null;
                 };
                 earlier_attempts: {
                     attempt_id: string;
@@ -30310,6 +30372,7 @@ export interface components {
             batches: {
                 batch_id: string;
                 archived: boolean;
+                paused?: boolean;
                 sessions: number;
                 matching: number;
                 first_started_at: string | null;
@@ -30402,6 +30465,18 @@ export interface components {
         ProviderStatusQuery: {
             /** @constant */
             refresh?: "true";
+        };
+        ProviderSignInFailures: {
+            claude: {
+                attempt_id: string;
+                failure_id: string;
+                failed_at: string;
+            } | null;
+            codex: {
+                attempt_id: string;
+                failure_id: string;
+                failed_at: string;
+            } | null;
         };
         AgentCatalogModel: {
             id: string;
@@ -34154,8 +34229,15 @@ export interface components {
                 agent_note: {
                     text: string;
                     at: string;
+                    /** Format: int64 */
+                    seq?: string;
                 } | null;
             }[];
+            stream_cursor?: {
+                stream_id: string;
+                /** Format: int64 */
+                sequence: string;
+            };
         };
         BatchActivityQuery: {
             limit?: string;
@@ -34170,6 +34252,8 @@ export interface components {
         SessionLatestStatus: {
             text: string;
             at: string;
+            /** Format: int64 */
+            seq?: string;
         };
         SessionHistory: {
             session: {
@@ -34230,10 +34314,12 @@ export interface components {
                 start_fresh: {
                     /** @constant */
                     allowed: true;
+                    settings_revision?: string | null;
                 } | {
                     /** @constant */
                     allowed: false;
                     reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
+                    settings_revision?: string | null;
                 };
             };
             entries: ({
@@ -37876,6 +37962,13 @@ export interface components {
                 }[];
             }[];
             before?: string;
+            bottom_cursor?: string;
+            page_full?: boolean;
+            stream_cursor?: {
+                stream_id: string;
+                /** Format: int64 */
+                sequence: string;
+            };
         };
         SessionHistoryBrief: {
             attempt_id: string;
@@ -66097,6 +66190,7 @@ export interface components {
         ProcessingImagesProposal: {
             proposal_id: string;
             job_id: string;
+            attempt_id?: string;
             lot_id: string;
             summary: string;
             created_at: string;
@@ -66234,6 +66328,7 @@ export interface components {
             proposals: {
                 proposal_id: string;
                 job_id: string;
+                attempt_id?: string;
                 lot_id: string;
                 summary: string;
                 created_at: string;
@@ -66559,6 +66654,7 @@ export type AgentPauseAll = components['schemas']['AgentPauseAll']
 export type InstructionDelivery = components['schemas']['InstructionDelivery']
 export type ProviderStatus = components['schemas']['ProviderStatus']
 export type ProviderStatusQuery = components['schemas']['ProviderStatusQuery']
+export type ProviderSignInFailures = components['schemas']['ProviderSignInFailures']
 export type AgentCatalogModel = components['schemas']['AgentCatalogModel']
 export type AgentProviderCatalog = components['schemas']['AgentProviderCatalog']
 export type AgentModelCatalog = components['schemas']['AgentModelCatalog']

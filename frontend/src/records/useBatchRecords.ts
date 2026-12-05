@@ -13,7 +13,9 @@ import {
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import { useServerScope } from '#/context'
+import { useServerScope, useWriteGate, useWritesBlocked } from '#/context'
+import { WritesBlocked } from '#/lifecycle/write-gate'
+import { closedLookups, keptLookupKey } from './closed-lookups'
 import { parameterMatrix } from './parameter-matrix'
 
 const EXISTING_STALE_MS = 60_000
@@ -40,6 +42,11 @@ export type ExistingValuesState = {
   failedKeys: ReadonlySet<string>
   /** Keys whose chunk is pending or queued behind an earlier sequential chunk. */
   pendingKeys: ReadonlySet<string>
+  /**
+   * Set once the page needs reloading: no lookup is sent, and each record shown is as its own
+   * chunk last read it, at the time (epoch ms) kept here by record key.
+   */
+  closed?: { checkedAt: ReadonlyMap<string, number> }
   refetch: () => Promise<unknown>
 }
 
@@ -197,13 +204,15 @@ export function useExistingValues(
   const isRevisionStale = staleRevisionKey === revisionScopeKey
   const conflictCallback = useRef(onRevisionConflict)
   conflictCallback.current = onRevisionConflict
+  const gate = useWriteGate()
+  const lookupClosed = useWritesBlocked() === 'update_required'
 
   const chunks = useMemo(
     () => (useLookup ? chunkKeys(keys, MAX_EXISTING_RECORDS) : []),
     [keys, useLookup],
   )
   const baseLookupEnabled =
-    useLookup && !isRevisionStale && revision !== undefined && chunks.length > 0
+    useLookup && !lookupClosed && !isRevisionStale && revision !== undefined && chunks.length > 0
 
   let settledPrefix = 0
   if (baseLookupEnabled && revision !== undefined) {
@@ -230,12 +239,20 @@ export function useExistingValues(
     queries: chunks.map((chunk, index) => ({
       queryKey: existingChunkQueryKey(scope, batchId, revision ?? 'unknown', chunk),
       queryFn: async () => {
+        // An answer landing after update-required is refused, so the cache keeps what was read
+        // before it, with its time, and no conflict recovery reloads Records under unsaved work.
+        const closedNow = () => gate?.blocked() === 'update_required'
+
+        let found: RecordExistingValuesDto
         try {
-          return await client!.existingLookup!(batchId, {
+          found = await client!.existingLookup!(batchId, {
             revision: revision!,
             keys: chunk,
           })
         } catch (error) {
+          if (closedNow()) {
+            throw new WritesBlocked('update_required')
+          }
           if (isRevisionConflict(error) && currentScopeRef.current === revisionScopeKey) {
             setStaleRevisionKey(revisionScopeKey)
             void queryClient.invalidateQueries({
@@ -245,6 +262,11 @@ export function useExistingValues(
           }
           throw error
         }
+        if (closedNow()) {
+          throw new WritesBlocked('update_required')
+        }
+
+        return found
       },
       enabled: baseLookupEnabled && index <= settledPrefix,
       staleTime: EXISTING_STALE_MS,
@@ -281,6 +303,36 @@ export function useExistingValues(
       failedKeys: failed ? new Set(keys) : new Set(),
       pendingKeys: pending ? new Set(keys) : new Set(),
       refetch: () => legacyQuery.refetch(),
+    }
+  }
+
+  if (lookupClosed) {
+    const kept = closedLookups(queryClient)
+    const prefix = serverQueryKey(scope, 'records-existing-lookup', batchId, revision ?? 'unknown')
+    const records: RecordExistingValuesDto['records'] = []
+    const checkedAt = new Map<string, number>()
+    let targetContextId: string | undefined
+    for (const key of new Set(keys)) {
+      const entry = kept.get(keptLookupKey(prefix, key))
+      if (entry) {
+        records.push(entry.record)
+        checkedAt.set(key, entry.checkedAt)
+        targetContextId ??= entry.targetContextId
+      }
+    }
+
+    return {
+      data: targetContextId
+        ? { target_context_id: targetContextId, records, truncated: false }
+        : undefined,
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      fetchStatus: 'idle',
+      failedKeys: new Set(),
+      pendingKeys: new Set(),
+      closed: { checkedAt },
+      refetch: async () => undefined,
     }
   }
 

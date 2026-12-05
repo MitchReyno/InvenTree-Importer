@@ -12,7 +12,8 @@ import {
 import { strictJson } from '@invimport/contracts/json'
 import { authorizeLive } from '#/api/server.ts'
 import { bootstrap, type DevConfig } from '#/config.ts'
-import { liveProjection } from './projection.ts'
+import { projectHeads } from './projection.ts'
+import { PROJECTION_DEADLINE_MS, ProjectionAborted, projectionGate } from './projection-gate.ts'
 import { sendLiveFrame } from './frames.ts'
 
 const MAX_CONNECTIONS = 8
@@ -20,9 +21,13 @@ const READ_INTERVAL_MS = 1000
 const HEARTBEAT_MS = 10000
 const MAX_LIFETIME_MS = 5 * 60 * 1000
 
-/** Explicit web-only projection service. No worker, inventory transport or mutation closure. */
+/**
+ * Explicit web-only projection service. No worker, inventory transport or mutation closure.
+ * `pool` serves projections only, so a stalled pass never holds a connection an HTTP read needs.
+ */
 export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig) {
   const configured = bootstrap(config).status === 'configured'
+  const gate = projectionGate(pool)
   const sockets = new Set<WebSocket>()
   app.register(async (scope) => {
     await scope.register(websocket, { options: { maxPayload: 16384, perMessageDeflate: false } })
@@ -59,6 +64,8 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
         let truncated = false
         let heartbeat: NodeJS.Timeout | undefined
         let interval: NodeJS.Timeout | undefined
+        // Aborts the pass in flight, if any, when the socket closes.
+        let pending: AbortController | undefined
         const authDeadline = setTimeout(() => socket.close(1008, 'subscription_required'), 5000)
         const lifetime = setTimeout(() => socket.close(1012, 'refresh_connection'), MAX_LIFETIME_MS)
 
@@ -69,9 +76,18 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
             return
           }
           reading = true
+          const pass = new AbortController()
+          pending = pass
+          // The socket closes at the deadline, without waiting for the pass to clean up.
+          const deadline = setTimeout(() => {
+            pass.abort(new ProjectionAborted('deadline'))
+            socket.close(1012, 'projection_deadline')
+          }, PROJECTION_DEADLINE_MS)
           try {
-            const state = await liveProjection(pool, config, batchId, cursors)
-            if (socket.readyState !== socket.OPEN) {
+            const state = await gate.pass(pass.signal, (client, signal) =>
+              projectHeads(client, config, batchId, cursors, signal),
+            )
+            if (pass.signal.aborted || socket.readyState !== socket.OPEN) {
               return
             }
             const previous = new Map(cursors.map((cursor) => [cursor.stream_id, cursor.sequence]))
@@ -106,9 +122,15 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
                 send({ type: 'heartbeat', protocol: LIVE_PROTOCOL })
               }, HEARTBEAT_MS)
             }
-          } catch {
-            socket.close(1012, 'projection_unavailable')
+          } catch (error) {
+            const reason =
+              error instanceof ProjectionAborted && error.reason === 'deadline'
+                ? 'projection_deadline'
+                : 'projection_unavailable'
+            socket.close(1012, reason)
           } finally {
+            clearTimeout(deadline)
+            pending = undefined
             reading = false
           }
         }
@@ -160,6 +182,7 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
           clearTimeout(lifetime)
           clearInterval(heartbeat)
           clearInterval(interval)
+          pending?.abort(new ProjectionAborted('closed'))
           sockets.delete(socket)
         }
 

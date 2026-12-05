@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import {
   MAX_EARLIER_ATTEMPTS,
   validate,
@@ -18,6 +18,7 @@ import { commands } from '#/db/schema.ts'
 import { appendEvent } from '#/db/authority.ts'
 import { processingAttempts } from '#/processing/schema.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
+import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail, mediaProfileId } from '#/processing/model.ts'
 import { decodeJobInput, isSessionInput } from '#/processing/session-input.ts'
@@ -588,8 +589,8 @@ function sessionRow(
 }
 
 /**
- * Records the effort a turn passed to the CLI. Every turn of an attempt sends the effort its
- * input sealed, so a later turn writes the same value.
+ * Records the effort a turn passed to the CLI, and tells open session views. Every turn of an
+ * attempt sends the effort its input sealed, so a later turn writes the same value.
  */
 export async function recordSentEffort(
   pool: Pool,
@@ -598,28 +599,42 @@ export async function recordSentEffort(
   effort: AgentEffortDto,
 ) {
   validate('AgentEffort', effort)
-  const inScope = queryDatabase(pool)
-    .select({ id: processingAttempts.id })
-    .from(processingAttempts)
-    .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
-    .where(
-      and(
-        eq(processingAttempts.id, attemptId),
-        eq(commands.actorId, binding.actorId),
-        eq(commands.targetId, binding.targetId),
-        eq(commands.targetContextId, binding.targetContextId),
-      ),
+  await transaction(pool, async (client) => {
+    // The stream comes from the batch row, never a rebuilt snapshot: an effort write mustn't
+    // depend on Capture's size limits.
+    const attempts = await executeDatabaseQuery(
+      queryDatabase(client)
+        .select({ batchId: processingAttempts.batchId, streamId: captureBatches.streamId })
+        .from(processingAttempts)
+        .innerJoin(commands, eq(commands.id, processingAttempts.commandId))
+        .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
+        .where(
+          and(
+            eq(processingAttempts.id, attemptId),
+            eq(commands.actorId, binding.actorId),
+            eq(commands.targetId, binding.targetId),
+            eq(commands.targetContextId, binding.targetContextId),
+            // The batch is held to the same scope, as a Capture read would hold it.
+            eq(captureBatches.actorId, binding.actorId),
+            eq(captureBatches.targetId, binding.targetId),
+            eq(captureBatches.targetContextId, binding.targetContextId),
+          ),
+        ),
     )
-  const updated = await executeDatabaseQuery(
-    queryDatabase(pool)
-      .update(agentSessions)
-      .set({ sentEffort: effort })
-      .where(inArray(agentSessions.attemptId, inScope))
-      .returning({ attemptId: agentSessions.attemptId }),
-  )
-  if (!updated.length) {
-    fail('attempt_not_found', 404)
-  }
+    const attempt = attempts[0] ?? fail('attempt_not_found', 404)
+    const updated = await executeDatabaseQuery(
+      queryDatabase(client)
+        .update(agentSessions)
+        .set({ sentEffort: effort })
+        .where(eq(agentSessions.attemptId, attemptId))
+        .returning({ attemptId: agentSessions.attemptId }),
+    )
+    if (!updated.length) {
+      fail('attempt_not_found', 404)
+    }
+    // Only the session row changed; the session history shows it.
+    await appendEvent(client, attempt.streamId, 'session_changed', { batch_id: attempt.batchId })
+  })
 }
 
 export interface SessionProgress {

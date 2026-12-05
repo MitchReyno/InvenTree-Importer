@@ -318,10 +318,20 @@ export async function pendingSessionInbox(client: PoolClient, lineageId: string)
 }
 
 /**
- * Moves the cursor forward to `upTo`, never past the newest item and never backwards, and logs the
- * interval it acknowledged so each item keeps the time it was read. Returns whether it moved.
+ * What an acknowledgement changed: nothing, the cursor alone, or also an attempt's applied
+ * `match` modes, which are Processing state.
  */
-export async function acknowledgeSessionInbox(client: PoolClient, lineageId: string, upTo: bigint) {
+export type InboxAcknowledgement = 'unchanged' | 'cursor' | 'modes'
+
+/**
+ * Moves the cursor forward to `upTo`, never past the newest item and never backwards, and logs the
+ * interval it acknowledged so each item keeps the time it was read. Returns what it changed.
+ */
+export async function acknowledgeSessionInbox(
+  client: PoolClient,
+  lineageId: string,
+  upTo: bigint,
+): Promise<InboxAcknowledgement> {
   const db = queryDatabase(client)
   const newest = await executeDatabaseQuery(
     db
@@ -343,7 +353,7 @@ export async function acknowledgeSessionInbox(client: PoolClient, lineageId: str
   )
   const previous = previousRows[0]?.ackedSeq ?? 0n
   if (acknowledge <= previous) {
-    return false
+    return 'unchanged'
   }
   const ackedAt = new Date()
   await executeDatabaseQuery(
@@ -364,18 +374,19 @@ export async function acknowledgeSessionInbox(client: PoolClient, lineageId: str
     }),
   )
   // A `match` item's mode applies in the commit that acknowledges it.
-  await applyAcknowledgedModes(client, lineageId, previous, acknowledge)
-  return true
+  const modes = await applyAcknowledgedModes(client, lineageId, previous, acknowledge)
+  return modes ? 'modes' : 'cursor'
 }
 
 /**
  * Acknowledges up to `afterSeq`, then returns the next unacknowledged items with their stable
- * IDs, so a lost response redelivers, and whether the cursor moved, so open readers can be told.
+ * IDs, so a lost response redelivers, and what the acknowledgement changed, so open readers can
+ * be told.
  * The caller holds the batch's share lock (`lockInboxBatch`), as the items returned are given.
  */
 export async function readSessionInbox(client: PoolClient, lineageId: string, afterSeq: bigint) {
   const db = queryDatabase(client)
-  const advanced = await acknowledgeSessionInbox(client, lineageId, afterSeq)
+  const acknowledged = await acknowledgeSessionInbox(client, lineageId, afterSeq)
   const acked = await ackedSeq(client, lineageId)
   const rows = await executeDatabaseQuery(
     db
@@ -405,7 +416,7 @@ export async function readSessionInbox(client: PoolClient, lineageId: string, af
       created_at: row.createdAt.toISOString(),
     } as SessionInboxItemDto)
   }
-  return { items, advanced }
+  return { items, acknowledged }
 }
 
 export async function sessionInboxItem(client: PoolClient, lineageId: string, itemId: string) {

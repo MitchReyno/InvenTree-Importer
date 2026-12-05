@@ -13,6 +13,8 @@ import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
 import { deriveExistingKeys, useExistingValues, type RecordsClient } from './useBatchRecords'
+import { WriteGateContext } from '#/context'
+import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -49,15 +51,51 @@ const mappedRecord = (key: string, type: BatchRecordDto['type'], pk: string): Ba
     mapped: { model: type === 'location' ? 'location' : 'company', pk },
   }) as unknown as BatchRecordDto
 
-function makeWrapper(client = createServerQueryClient()) {
+function makeWrapper(client = createServerQueryClient(), gate?: WriteGate) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <ServerStateProvider scope={fixtureScope} client={client}>
-        {children}
-      </ServerStateProvider>
+      <WriteGateContext.Provider value={gate}>
+        <ServerStateProvider scope={fixtureScope} client={client}>
+          {children}
+        </ServerStateProvider>
+      </WriteGateContext.Provider>
     )
   }
 }
+
+test('once the page needs an update, no lookup is sent and the values read stay, marked last checked', async () => {
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: body.keys.map((key) => ({
+      key,
+      status: 'found' as const,
+      fields: [{ name: 'name', value: key }],
+    })),
+  }))
+  const client: RecordsClient = { read: vi.fn(), existingLookup }
+  const gate = createWriteGate()
+  const { result, rerender } = renderHook(
+    ({ keys, revision }: { keys: string[]; revision: string }) =>
+      useExistingValues(client, batchBase.id, revision, keys),
+    {
+      initialProps: { keys: ['location:1'], revision: '7' },
+      wrapper: makeWrapper(createServerQueryClient(), gate),
+    },
+  )
+  await waitFor(() => expect(result.current.data?.records).toHaveLength(1))
+  expect(result.current.closed).toBeUndefined()
+
+  act(() => gate.latch('update_required'))
+  expect(result.current.closed?.checkedAt.get('location:1')).toEqual(expect.any(Number))
+  expect(result.current.data?.records.map((item) => item.key)).toEqual(['location:1'])
+  // A new key or revision would read again; neither does now.
+  rerender({ keys: ['location:1', 'location:2'], revision: '8' })
+  rerender({ keys: ['location:1'], revision: '7' })
+  expect(existingLookup).toHaveBeenCalledOnce()
+  expect(result.current.failedKeys.size).toBe(0)
+  expect(result.current.data?.records.map((item) => item.key)).toEqual(['location:1'])
+})
 
 test('deriveExistingKeys puts selected detail first, includes draft parents, and deduplicates overlapping keys', () => {
   const batchWithDraftParent: CaptureSnapshotDto = {
@@ -309,4 +347,229 @@ test('changing revision mid-read prevents late responses from applying to the ne
         result.current.data.records[0].fields[0].value,
     ).toBe('New Revision Co'),
   )
+})
+
+test('once closed, a chunk’s values stand when a refresh held across the latch then fails', async () => {
+  const refresh = deferred<RecordExistingValuesDto>()
+  let calls = 0
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => {
+    calls += 1
+    if (calls > 1) {
+      return refresh.promise
+    }
+    return {
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: body.keys.map((key) => ({
+        key,
+        status: 'found' as const,
+        fields: [{ name: 'name', value: key }],
+      })),
+    }
+  })
+  const gate = createWriteGate()
+  const { result } = renderHook(
+    () => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', ['location:1']),
+    { wrapper: makeWrapper(createServerQueryClient(), gate) },
+  )
+  await waitFor(() => expect(result.current.data?.records).toHaveLength(1))
+  const first = result.current
+  act(() => void first.refetch())
+  await waitFor(() => expect(existingLookup).toHaveBeenCalledTimes(2))
+  act(() => gate.latch('update_required'))
+  await act(async () => {
+    refresh.reject(new Error('upstream_timeout'))
+    await refresh.promise.catch(() => undefined)
+  })
+
+  await waitFor(() => expect(result.current.isFetching).toBe(false))
+  expect(result.current.failedKeys.size).toBe(0)
+  expect(result.current.data?.records.map((item) => item.key)).toEqual(['location:1'])
+  expect(result.current.closed?.checkedAt.get('location:1')).toEqual(expect.any(Number))
+})
+
+test('once closed, each record is labelled with its own chunk’s read time', async () => {
+  const keys = Array.from(
+    { length: MAX_EXISTING_RECORDS + 1 },
+    (_, index) => `location:${index + 1}`,
+  )
+  const second = deferred<RecordExistingValuesDto>()
+
+  const found = (chunk: string[]): RecordExistingValuesDto => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: chunk.map((key) => ({ key, status: 'found' as const, fields: [] })),
+  })
+
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+  try {
+    const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) =>
+      body.keys.includes('location:1') ? found(body.keys) : second.promise,
+    )
+    const gate = createWriteGate()
+    const { result } = renderHook(
+      () => useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+      { wrapper: makeWrapper(createServerQueryClient(), gate) },
+    )
+    await waitFor(() => expect(existingLookup).toHaveBeenCalledTimes(2))
+    now.mockReturnValue(301_000)
+    await act(async () => {
+      second.resolve(found([`location:${MAX_EXISTING_RECORDS + 1}`]))
+      await second.promise
+    })
+    await waitFor(() => expect(result.current.data?.records).toHaveLength(keys.length))
+    act(() => gate.latch('update_required'))
+    expect(result.current.closed?.checkedAt.get('location:1')).toBe(1_000)
+    expect(result.current.closed?.checkedAt.get(`location:${MAX_EXISTING_RECORDS + 1}`)).toBe(
+      301_000,
+    )
+  } finally {
+    now.mockRestore()
+  }
+})
+
+test.each([
+  ['a revision conflict', () => Promise.reject(new IntakeRequestError(409, 'revision_conflict'))],
+  [
+    'an unavailable answer',
+    () =>
+      Promise.resolve<RecordExistingValuesDto>({
+        target_context_id: fixtureScope.targetContextId,
+        truncated: false,
+        records: [{ key: 'location:1', status: 'unavailable' }],
+      }),
+  ],
+])('once closed, %s answering a held refresh replaces nothing', async (_name, answer) => {
+  const refresh = deferred<void>()
+  let calls = 0
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => {
+    calls += 1
+    if (calls > 1) {
+      await refresh.promise
+      return answer()
+    }
+    return {
+      target_context_id: fixtureScope.targetContextId,
+      truncated: false,
+      records: body.keys.map((key) => ({
+        key,
+        status: 'found' as const,
+        fields: [{ name: 'name', value: key }],
+      })),
+    }
+  })
+  const gate = createWriteGate()
+  const queryClient = createServerQueryClient()
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+  const onConflict = vi.fn()
+
+  const { result, rerender } = renderHook(
+    ({ shown }: { shown: boolean }) =>
+      useExistingValues(
+        { read: vi.fn(), existingLookup },
+        batchBase.id,
+        '7',
+        shown ? ['location:1'] : [],
+        onConflict,
+      ),
+    { initialProps: { shown: true }, wrapper: makeWrapper(queryClient, gate) },
+  )
+  await waitFor(() => expect(result.current.data?.records).toHaveLength(1))
+  const first = result.current
+  act(() => void first.refetch())
+  await waitFor(() => expect(existingLookup).toHaveBeenCalledTimes(2))
+  act(() => gate.latch('update_required'))
+  const checked = result.current.closed?.checkedAt.get('location:1')
+  expect(checked).toEqual(expect.any(Number))
+  await act(async () => {
+    refresh.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  })
+
+  expect(result.current.isPending).toBe(false)
+  expect(result.current.failedKeys.size).toBe(0)
+  expect(result.current.data?.records).toEqual([
+    { key: 'location:1', status: 'found', fields: [{ name: 'name', value: 'location:1' }] },
+  ])
+  expect(result.current.closed?.checkedAt.get('location:1')).toBe(checked)
+  // No conflict recovery reloads Records under unsaved work.
+  expect(onConflict).not.toHaveBeenCalled()
+  expect(invalidate).not.toHaveBeenCalled()
+
+  // Leaving the record and coming back keeps the value read before the latch.
+  rerender({ shown: false })
+  expect(result.current.data).toBeUndefined()
+  rerender({ shown: true })
+  expect(result.current.data?.records.map((record) => record.status)).toEqual(['found'])
+  expect(result.current.closed?.checkedAt.get('location:1')).toBe(checked)
+  expect(existingLookup).toHaveBeenCalledTimes(2)
+})
+
+test('once closed, a reordered view finds values read in another chunk, after the cache lets them go', async () => {
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: body.keys.map((key) => ({
+      key,
+      status: 'found' as const,
+      fields: [{ name: 'name', value: key }],
+    })),
+  }))
+  const gate = createWriteGate()
+  const queryClient = createServerQueryClient()
+  const { result, rerender } = renderHook(
+    ({ keys }: { keys: string[] }) =>
+      useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+    {
+      initialProps: { keys: ['location:a', 'location:b'] },
+      wrapper: makeWrapper(queryClient, gate),
+    },
+  )
+  await waitFor(() => expect(result.current.data?.records).toHaveLength(2))
+  const checked = queryClient
+    .getQueryCache()
+    .getAll()
+    .find((query) => query.queryKey.includes('records-existing-lookup'))?.state.dataUpdatedAt
+
+  act(() => gate.latch('update_required'))
+  // Selecting B puts it first; its chunk key changes, and unused reads leave the cache in time.
+  queryClient.removeQueries()
+  rerender({ keys: ['location:b', 'location:a'] })
+  expect(result.current.data?.records.map((record) => record.key)).toEqual([
+    'location:b',
+    'location:a',
+  ])
+  expect(result.current.closed?.checkedAt.get('location:b')).toBe(checked)
+  rerender({ keys: ['location:b'] })
+  expect(result.current.data?.records.map((record) => record.key)).toEqual(['location:b'])
+  expect(existingLookup).toHaveBeenCalledOnce()
+})
+
+test('values read before a latch that fires while Records is closed are there when it reopens', async () => {
+  const existingLookup = vi.fn<NonNullable<RecordsClient['existingLookup']>>(async (_id, body) => ({
+    target_context_id: fixtureScope.targetContextId,
+    truncated: false,
+    records: body.keys.map((key) => ({
+      key,
+      status: 'found' as const,
+      fields: [{ name: 'name', value: key }],
+    })),
+  }))
+  const gate = createWriteGate()
+  const queryClient = createServerQueryClient()
+  const { result, rerender } = renderHook(
+    ({ keys }: { keys: string[] }) =>
+      useExistingValues({ read: vi.fn(), existingLookup }, batchBase.id, '7', keys),
+    { initialProps: { keys: ['location:a'] }, wrapper: makeWrapper(queryClient, gate) },
+  )
+  await waitFor(() => expect(result.current.data?.records).toHaveLength(1))
+
+  // Records shows nothing at the latch, and its unused read leaves the cache before it reopens.
+  rerender({ keys: [] })
+  act(() => gate.latch('update_required'))
+  queryClient.removeQueries()
+  rerender({ keys: ['location:a'] })
+  expect(result.current.data?.records.map((record) => record.key)).toEqual(['location:a'])
+  expect(result.current.closed?.checkedAt.get('location:a')).toEqual(expect.any(Number))
+  expect(existingLookup).toHaveBeenCalledOnce()
 })

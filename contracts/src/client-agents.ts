@@ -43,6 +43,8 @@ export function agentsClient(baseUrl: string, csrfToken: string, transport: type
           params: { query: options.refresh ? { refresh: 'true' } : {} },
         }),
       ),
+    /** Each provider's latest session sign-in failure, from stored state; it probes nothing. */
+    signInFailures: () => successfulData(client.GET('/api/v1/agents/sign-in-failures')),
     /** Each provider's model list for its current authentication, or the built-in list. */
     modelCatalog: () => successfulData(client.GET('/api/v1/agents/models')),
     /** Asks for a read; `invalidate` also marks the list as from an earlier sign-in. */

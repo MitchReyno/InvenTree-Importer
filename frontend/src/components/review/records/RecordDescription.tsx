@@ -66,6 +66,13 @@ function existingDescription(
   if (query.isError || keyFailed) {
     return { kind: 'missing', reason: NOT_READ }
   }
+  if ('closed' in query && query.closed) {
+    return {
+      kind: 'missing',
+      reason:
+        'InvenTree can’t be read until this page is reloaded, so its description isn’t shown.',
+    }
+  }
   if (query.isPending || keyPending) {
     return { kind: 'pending' }
   }

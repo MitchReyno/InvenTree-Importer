@@ -7,6 +7,7 @@ import { useApiClients, useServerScope } from '#/context'
 import { observationFresh } from '#/header/observations'
 import { batchPaused } from '#/header/workSegments'
 import { useAsyncAction } from '#/lifecycle/useAsyncAction'
+import { freshReads } from '#/queries/fresh-reads'
 import { readAfterHint, useReadAfterHint } from '#/queries/useReadAfterHint'
 import { serverQueryKey } from '#/queries/scope'
 
@@ -46,8 +47,9 @@ export function ResumeBatch({ batchId, readKey, unavailable }: Props) {
   }
 
   function handleResume() {
-    // Checked again at the press: a hint, or the read growing stale, since this render means
-    // nothing is sent until a current read still shows the batch paused.
+    // Checked again at the press: a hint, a lost live channel, or the read growing stale, since
+    // this render means nothing is sent until a current read still shows the batch paused.
+    freshReads(queryClient).checkCoverage()
     const shown = queryClient.getQueryData<HeaderWorkDto>(readKey)
     const current =
       shown !== undefined &&

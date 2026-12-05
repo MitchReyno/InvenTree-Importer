@@ -1,10 +1,19 @@
 import { Banner } from './components/ui/Banner'
+import { WritesBlockedNotice } from './components/ui/WritesBlockedNotice'
 import { PageTitle, Panel, Paragraph } from './components/ui/primitives'
 import { Button } from './components/ui/Button'
 import { ReadState } from './components/ui/ReadState'
 import { AppSkeleton } from './components/AppSkeleton'
 import { RouteChunkBoundary } from './components/RouteChunkBoundary'
-import { lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   agentsClient,
@@ -22,7 +31,8 @@ import {
   processingClient,
 } from '@invimport/contracts/client'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
-import { IntakeConnectionProvider } from '#/context'
+import { IntakeConnectionProvider, WriteGateContext } from '#/context'
+import { createWriteGate, NO_DATABASE_HEADER } from './lifecycle/write-gate'
 import { IntakeConnectionLabel } from './components/masthead/IntakeConnectionLabel'
 import { LiveUpdates } from './components/operations/LiveUpdates'
 import { PageDebugPanel } from './components/operations/PageDebugPanel'
@@ -80,9 +90,19 @@ export default function App() {
     reopenSubsection,
   } = useNavigationGuard()
   const { enabled: debug } = useDebugMode()
+  // One latch for the page's lifetime, above every scope, so batch navigation never resets it.
+  const [writeGate] = useState(() => createWriteGate())
+  const writesBlocked = useSyncExternalStore(writeGate.subscribe, writeGate.blocked)
   const bootstrapQuery = useQuery({
     queryKey: ['bootstrap', location.origin],
-    queryFn: () => intakeClient(location.origin).bootstrap(),
+    queryFn: () =>
+      intakeClient(location.origin, async (input, init) => {
+        const response = await fetch(input, init)
+        if (response.headers.get(NO_DATABASE_HEADER) === 'none') {
+          writeGate.latch('no_database')
+        }
+        return response
+      }).bootstrap(),
     staleTime: Infinity,
     refetchOnMount: false,
   })
@@ -113,64 +133,81 @@ export default function App() {
     () =>
       bootstrap?.csrf_token
         ? {
-            ...captureClient(location.origin, bootstrap.csrf_token),
-            ...inboxClient(location.origin, bootstrap.csrf_token),
+            ...captureClient(location.origin, bootstrap.csrf_token, writeGate.fetch),
+            ...inboxClient(location.origin, bootstrap.csrf_token, writeGate.fetch),
           }
         : null,
-    [bootstrap],
+    [bootstrap, writeGate],
   )
   const agents = useMemo(
-    () => (bootstrap?.csrf_token ? agentsClient(location.origin, bootstrap.csrf_token) : null),
-    [bootstrap],
+    () =>
+      bootstrap?.csrf_token
+        ? agentsClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        : null,
+    [bootstrap, writeGate],
   )
   const manual = useMemo(
-    () => (bootstrap?.csrf_token ? manualClient(location.origin, bootstrap.csrf_token) : null),
-    [bootstrap],
+    () =>
+      bootstrap?.csrf_token
+        ? manualClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        : null,
+    [bootstrap, writeGate],
   )
   const processing = useMemo(
     () =>
-      bootstrap?.csrf_token ? processingClient(location.origin, bootstrap.csrf_token) : undefined,
-    [bootstrap],
+      bootstrap?.csrf_token
+        ? processingClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        : undefined,
+    [bootstrap, writeGate],
   )
   const operator = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? operatorReviewClient(location.origin, bootstrap.csrf_token)
+        ? operatorReviewClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
         : undefined,
-    [bootstrap],
+    [bootstrap, writeGate],
   )
   const catalogue = useMemo(
     () =>
-      bootstrap?.csrf_token ? catalogueClient(location.origin, bootstrap.csrf_token) : undefined,
-    [bootstrap],
+      bootstrap?.csrf_token
+        ? catalogueClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        : undefined,
+    [bootstrap, writeGate],
   )
   const batchDefaults = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? batchDefaultsClient(location.origin, bootstrap.csrf_token)
+        ? batchDefaultsClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
         : undefined,
-    [bootstrap],
+    [bootstrap, writeGate],
   )
   const media = useMemo(
     () =>
       bootstrap?.csrf_token && bootstrap.media_enabled === true
-        ? mediaClient(location.origin, bootstrap.csrf_token)
+        ? mediaClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
         : undefined,
-    [bootstrap],
+    [bootstrap, writeGate],
   )
   const attention = useMemo(
     () =>
-      bootstrap?.csrf_token ? attentionClient(location.origin, bootstrap.csrf_token) : undefined,
-    [bootstrap?.csrf_token],
+      bootstrap?.csrf_token
+        ? attentionClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        : undefined,
+    [bootstrap?.csrf_token, writeGate],
   )
   const records = useMemo(
     () =>
-      bootstrap?.csrf_token ? recordsClient(location.origin, bootstrap.csrf_token) : undefined,
-    [bootstrap?.csrf_token],
+      bootstrap?.csrf_token
+        ? recordsClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        : undefined,
+    [bootstrap?.csrf_token, writeGate],
   )
   const header = useMemo(
-    () => (bootstrap?.csrf_token ? headerClient(location.origin, bootstrap.csrf_token) : null),
-    [bootstrap?.csrf_token],
+    () =>
+      bootstrap?.csrf_token
+        ? headerClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        : null,
+    [bootstrap?.csrf_token, writeGate],
   )
   const apiClients = useMemo<ApiClients>(
     () => ({
@@ -292,90 +329,99 @@ export default function App() {
     <>
       <GlobalStyle />
       <MastheadBackdrop width={width} />
-      <ServerStateProvider key={scope ? serverScopeIdentity(scope) : 'setup'} scope={scope}>
-        <ConfirmationProvider>
-          <ApiClientsProvider value={apiClients}>
-            <LiveUpdates
-              csrfToken={bootstrap?.csrf_token ?? null}
-              batchId={currentBatch ?? null}
-              showStatus={false}
-              refreshBootstrap={refreshBootstrap}
-            >
-              <IntakeConnectionProvider
-                bootstrapFailed={bootstrapUnavailable}
+      <WriteGateContext.Provider value={writeGate}>
+        <ServerStateProvider key={scope ? serverScopeIdentity(scope) : 'setup'} scope={scope}>
+          <ConfirmationProvider>
+            <ApiClientsProvider value={apiClients}>
+              <LiveUpdates
+                csrfToken={bootstrap?.csrf_token ?? null}
+                batchId={currentBatch ?? null}
+                showStatus={false}
                 refreshBootstrap={refreshBootstrap}
               >
-                <HeaderObservationsProvider
-                  client={header && scope ? header : null}
-                  batchId={currentBatch}
+                <IntakeConnectionProvider
+                  bootstrapFailed={bootstrapUnavailable}
+                  refreshBootstrap={refreshBootstrap}
                 >
-                  <AppMasthead
-                    route={route}
-                    status={
-                      header && scope ? (
-                        <HeaderStatus
-                          client={header}
-                          batchId={currentBatch}
-                          bootstrapUnavailable={bootstrapUnavailable}
-                        />
-                      ) : (
-                        <SetupStatus>
-                          {bootstrap ? 'Local setup required' : <IntakeConnectionLabel />}
-                        </SetupStatus>
-                      )
-                    }
-                  />
-                  <CompactStatusContext.Provider
-                    value={
-                      header && scope ? (
-                        <HeaderStatus
-                          client={header}
-                          batchId={currentBatch}
-                          bootstrapUnavailable={bootstrapUnavailable}
-                          variant="condensed"
-                        />
-                      ) : null
-                    }
+                  <HeaderObservationsProvider
+                    client={header && scope ? header : null}
+                    batchId={currentBatch}
                   >
-                    <Main>
-                      <RefreshSignal>
-                        {((bootstrapUnavailable && bootstrap) || navigationBlocked) && (
-                          <PageContent $width={width}>
-                            {bootstrapUnavailable && bootstrap && (
-                              <div role="alert">
-                                <Banner tone="warn">
-                                  Application connection unavailable. Showing the last development
-                                  context; retained views report their own freshness. Unsaved input
-                                  is preserved.
-                                </Banner>
-                              </div>
-                            )}
-                            {navigationBlocked && (
-                              <div role="alert">
-                                <Banner tone="warn">
-                                  Your unsaved input is preserved. Save this form or discard its
-                                  unsaved input before navigating, then choose the destination
-                                  again.
-                                </Banner>
-                              </div>
-                            )}
-                          </PageContent>
-                        )}
-                        {batchPage ? content : <PageContent $width={width}>{content}</PageContent>}
-                        {manual && debug && (
-                          <PageContent $width={width}>
-                            <PageDebugPanel route={route ?? ''} batchId={currentBatch} />
-                          </PageContent>
-                        )}
-                      </RefreshSignal>
-                    </Main>
-                  </CompactStatusContext.Provider>
-                </HeaderObservationsProvider>
-              </IntakeConnectionProvider>
-            </LiveUpdates>
-          </ApiClientsProvider>
-        </ConfirmationProvider>
-      </ServerStateProvider>
+                    <AppMasthead
+                      route={route}
+                      status={
+                        header && scope ? (
+                          <HeaderStatus
+                            client={header}
+                            batchId={currentBatch}
+                            bootstrapUnavailable={bootstrapUnavailable}
+                          />
+                        ) : (
+                          <SetupStatus>
+                            {bootstrap ? 'Local setup required' : <IntakeConnectionLabel />}
+                          </SetupStatus>
+                        )
+                      }
+                    />
+                    <CompactStatusContext.Provider
+                      value={
+                        header && scope ? (
+                          <HeaderStatus
+                            client={header}
+                            batchId={currentBatch}
+                            bootstrapUnavailable={bootstrapUnavailable}
+                            variant="condensed"
+                          />
+                        ) : null
+                      }
+                    >
+                      <Main>
+                        <RefreshSignal>
+                          {((bootstrapUnavailable && bootstrap) ||
+                            navigationBlocked ||
+                            writesBlocked) && (
+                            <PageContent $width={width}>
+                              <WritesBlockedNotice />
+                              {bootstrapUnavailable && bootstrap && (
+                                <div role="alert">
+                                  <Banner tone="warn">
+                                    Application connection unavailable. Showing the last development
+                                    context; retained views report their own freshness. Unsaved
+                                    input is preserved.
+                                  </Banner>
+                                </div>
+                              )}
+                              {navigationBlocked && (
+                                <div role="alert">
+                                  <Banner tone="warn">
+                                    Your unsaved input is preserved. Save this form or discard its
+                                    unsaved input before navigating, then choose the destination
+                                    again.
+                                  </Banner>
+                                </div>
+                              )}
+                            </PageContent>
+                          )}
+                          {batchPage ? (
+                            content
+                          ) : (
+                            <PageContent $width={width}>{content}</PageContent>
+                          )}
+                          {manual && debug && (
+                            <PageContent $width={width}>
+                              <PageDebugPanel route={route ?? ''} batchId={currentBatch} />
+                            </PageContent>
+                          )}
+                        </RefreshSignal>
+                      </Main>
+                    </CompactStatusContext.Provider>
+                  </HeaderObservationsProvider>
+                </IntakeConnectionProvider>
+              </LiveUpdates>
+            </ApiClientsProvider>
+          </ConfirmationProvider>
+        </ServerStateProvider>
+      </WriteGateContext.Provider>
     </>
   )
 }
