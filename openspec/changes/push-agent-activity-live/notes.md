@@ -53,5 +53,5 @@ In progress. PR-A (tasks 1–2) is implemented on `feat/push-agent-activity-live
 ## Merging interactive-app (lot groups, Attention)
 
 - Lot-group sessions arrived with their own `read_inbox` path. `acknowledgeGroupLane` now returns the `InboxAcknowledgement` its lane made, and the group read publishes `processing_changed` when any lane applied a `match` mode, as the single-session read does. Open item: no PG test covers that group path's hint kind yet.
-- The new group checks at session start (a group whose lots all left, pin repairs) publish `processing_changed`: they change Processing attempt rows.
+- The new group checks at session start publish `processing_changed` whenever they change Processing: a pin repaired or a lot gone from the group (`claimGroupLots` reports `changed`). Upstream published only on pin repairs, so a lot leaving with nothing repaired, while the group then waited or found no slot, published nothing.
 - The Records reader now reads Processing inside its own snapshot. Records alone reads it without session tables; Attention, which reads through `withProcessing`, keeps session questions.

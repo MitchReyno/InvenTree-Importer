@@ -1062,7 +1062,7 @@ export async function runSessionTurn(
         return 'cancelled' as const
       }
       if (groupLots?.state === 'waiting') {
-        if (groupLots.repaired) {
+        if (groupLots.changed) {
           await publish(client, row.batchId, 'processing_changed')
         }
         return 'waiting' as const
@@ -1163,7 +1163,7 @@ export async function runSessionTurn(
       }
       // Without a free slot the session stays queued; the caller waits and tries again.
       if (!(await claimSessionSlot(client, config, attemptId, deps.turnCapacity))) {
-        if (groupLots?.repaired) {
+        if (groupLots?.changed) {
           await publish(client, row.batchId, 'processing_changed')
         }
         return undefined
