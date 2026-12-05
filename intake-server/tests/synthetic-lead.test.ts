@@ -82,7 +82,8 @@ interface ServerState {
 /**
  * A scripted read, completed as the server would: a lot entry that lists no members of its own
  * gets the members accepted propose_lot calls placed, and a brief page that lists no observations
- * gets every recorded one at its revision. An `exact` page is answered as scripted.
+ * gets every recorded one at its revision, as does a batch view that lists none. An `exact`
+ * page is answered as scripted.
  */
 function asServer(reply: Reply, state: ServerState): Reply {
   if (reply.exact) {
@@ -111,7 +112,10 @@ function asServer(reply: Reply, state: ServerState): Reply {
     return { ...reply, brief: { ...brief, entries: [...brief.entries.map(fill), ...observations] } }
   }
   if (batch) {
-    return { ...reply, batch: { ...batch, lots: batch.lots.map(fill) } }
+    const observations =
+      (batch as { observations?: unknown[] }).observations ??
+      [...state.observations.keys()].map((id) => ({ id, operator_edited: false }))
+    return { ...reply, batch: { ...batch, lots: batch.lots.map(fill), observations } }
   }
   return reply
 }
@@ -1002,10 +1006,14 @@ test('a /6 count corrected between two recordings is not given to the new lot', 
 
 test('a stale publication keeps a carried lot pending for a replacement attempt', async () => {
   await withCwd(async (cwd) => {
+    const observed = randomUUID()
+    // Review regrouped the lot before the replacement attempt read it.
+    const regrouped = page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: '2' }])
     const { call, proposals } = scripted(
-      [LOT_PAGE, LOT_PAGE, LOT_PAGE, LOT_PAGE, LOT_PAGE],
+      [LOT_PAGE, LOT_PAGE, LOT_PAGE, LOT_PAGE, regrouped],
       [EMPTY_BATCH],
       [TOOL_FAILED, STALE],
+      { recordReplies: [{ ok: true, id: observed, revision: '2' }] },
     )
     await assert.rejects(
       syntheticLeadTurn(call, leadInput(), cwd, []),
@@ -1021,6 +1029,104 @@ test('a stale publication keeps a carried lot pending for a replacement attempt'
     await syntheticLeadTurn(call, leadInput(), cwd, [])
 
     assert.equal(proposals.length, 1)
+    const sources = (proposals[0].relies_on as { sources: Record<string, unknown>[] }).sources
+    assert.deepEqual(
+      sources.filter((source) => source.kind !== 'note'),
+      [
+        { kind: 'observation_set', lot_id: lotId, version: '2' },
+        { kind: 'evidence_observation', evidence_observation_id: observed, revision: '2' },
+      ],
+    )
+  })
+})
+
+test('observations on a photo Review removed are not sent to form a lot', async () => {
+  await withCwd(async (cwd) => {
+    // The photo was removed after its item was recorded, so the read lists no observations.
+    const removed: Reply = { ok: true, batch: { revision: '4', lots: [], observations: [] } }
+    const { call, lotCalls } = scripted([batchView('1')], [batchView(), removed])
+
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+
+    assert.equal(lotCalls.length, 0)
+  })
+})
+
+test('a lot is formed from the observations whose photos Review kept', async () => {
+  await withCwd(async (cwd) => {
+    const second: Photo = {
+      evidenceId: randomUUID(),
+      versionId: randomUUID(),
+      note: 'LED 0603 red',
+    }
+    const [kept, removed] = [randomUUID(), randomUUID()]
+    // The lot proposal is stale; the re-read no longer lists the removed photo's observation.
+    const reread: Reply = {
+      exact: true,
+      ok: true,
+      brief: {
+        revision: '6',
+        entries: [{ kind: 'observation', observation: { id: kept, revision: '2' } }],
+        next_page_token: null,
+      },
+    }
+    const { call, lotCalls } = scripted([reread, LOT_PAGE], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: kept, revision: '2' },
+        { ok: true, id: removed, revision: '2' },
+      ],
+      lotReplies: [STALE],
+      notes: { [second.versionId]: second.note },
+    })
+
+    await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
+
+    assert.deepEqual(lotCalls[0].observation_ids, [kept, removed])
+    assert.deepEqual(lotCalls[1].observation_ids, [kept])
+  })
+})
+
+test('a carried identity refused for a removed photo is published from the photo kept', async () => {
+  await withCwd(async (cwd) => {
+    const second: Photo = {
+      evidenceId: randomUUID(),
+      versionId: randomUUID(),
+      note: 'LED 0603 red',
+    }
+    const [kept, removed] = [randomUUID(), randomUUID()]
+    // After the removal the lot keeps only the surviving photo's observation.
+    const survived = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '2', observation_ids: [kept] },
+    ])
+    const { call, proposals } = scripted(
+      [LOT_PAGE, LOT_PAGE, LOT_PAGE, LOT_PAGE, survived],
+      [EMPTY_BATCH],
+      [TOOL_FAILED, { ok: false, error: 'media_evidence_removed' }],
+      {
+        recordReplies: [
+          { ok: true, id: kept, revision: '2' },
+          { ok: true, id: removed, revision: '2' },
+        ],
+        notes: { [second.versionId]: second.note },
+      },
+    )
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, []),
+      /synthetic_identity_refused/,
+    )
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, []),
+      /synthetic_identity_refused/,
+    )
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+
+    await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
+
+    assert.equal(proposals.length, 1)
+    const cited = (proposals[0].markings as { observation_id: string }[]).map(
+      (marking) => marking.observation_id,
+    )
+    assert.deepEqual(cited, [kept])
   })
 })
 

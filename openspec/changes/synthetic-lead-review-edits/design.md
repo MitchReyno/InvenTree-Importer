@@ -12,7 +12,7 @@ See the [proposal](proposal.md). The lead must not give up observations because 
 
 ### Re-plan a stale `propose_lot` with a fresh read
 
-On `stale`, the lead takes the reply's `revision` and re-reads the batch. If the lot cached for that marking is gone or retired, it drops the lot from `memory.lots`, so the group forms a new lot. A new `/6` lot proposed with a count is planned from a read just before the call: its `base_revision` comes from that read, so any later edit makes the call stale. It leaves out the estimate when that read, or a retry's fresh read, shows the counted observation edited by the operator, who then owns its count. Then it calls `propose_lot` again on the fresh revision, up to `BATCH_READ_TRIES` attempts in all. A group still stale after that stays unplaced, and the turn fails with `synthetic_examination_incomplete`, leaving its notices unacknowledged. A failed session is not woken by its inbox, so the group is planned again when a replacement attempt is started on the same job.
+On `stale`, the lead takes the reply's `revision` and re-reads the batch. If the lot cached for that marking is gone or retired, it drops the lot from `memory.lots`, so the group forms a new lot. A new `/6` lot proposed with a count is planned from a read just before the call: its `base_revision` comes from that read, so a newer revision of a row the call checks (its observations and target lot) makes it stale. A photo removed after the read is not caught that way; it is a server-side open item in `notes.md`. It leaves out the estimate unless that read, or a retry's fresh read, still lists the counted observation unedited: an operator edit gives the operator the count, and a removed photo leaves nothing to count from. Then it calls `propose_lot` again on the fresh revision, up to `BATCH_READ_TRIES` attempts in all. A group still stale after that stays unplaced, and the turn fails with `synthetic_examination_incomplete`, leaving its notices unacknowledged. A failed session is not woken by its inbox, so the group is planned again when a replacement attempt is started on the same job.
 
 Rejected alternatives:
 
@@ -32,8 +32,9 @@ Rejected alternative: **trust the reply's `suggested` flag alone.** A partial su
 - **Failure behaviour:**
   - A re-read that fails throws `synthetic_batch_read_failed`, as now.
   - A refused (not stale) `propose_lot` still marks the group unformed.
+  - Before each `propose_lot`, the lead sends only observations the latest read lists or that it recorded since. An observation on a photo Review removed is set aside as unformed, and no call is made if none remain.
   - `tool_failed` keeps its existing retry-on-a-later-turn behaviour.
-  - Publishing a carried lot's identity or estimate that is refused as `stale` keeps the lot pending and fails the turn, as `tool_failed` does. A replacement attempt reads the batch again and recomputes the citations. Any other refusal of a carried lot is final and drops it.
+  - Publishing a carried lot's identity or estimate that is refused as `stale` or `media_evidence_removed` keeps the lot pending and fails the turn, as `tool_failed` does. A replacement attempt reads the batch again and recomputes the citations. Any other refusal of a carried lot is final and drops it.
 
 ## Verification strategy
 

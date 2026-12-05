@@ -21,7 +21,7 @@ interface Observation {
   lotId?: string
   /** Set when forming its lot was refused outright; it joins no lot. */
   unformed?: boolean
-  /** Set once an identity of its lot cited it. */
+  /** Set once its lot is settled: an identity cited it, or it is left for the operator. */
   published?: boolean
 }
 
@@ -81,6 +81,8 @@ interface BatchLots {
   lots: BatchLot[]
   /** `/7` only: each observation's current revision, which an identity must cite. */
   observationRevisions?: Map<string, string>
+  /** Observations the read lists; one on a removed photo is not listed. */
+  observed: Set<string>
   /** Observations the operator has edited, whose count the lead no longer owns. */
   operatorEdited: Set<string>
 }
@@ -120,6 +122,7 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
     const edited = (view.observations ?? []).filter((observation) => observation.operator_edited)
     return {
       revision: view.revision,
+      observed: new Set((view.observations ?? []).map((observation) => observation.id)),
       operatorEdited: new Set(edited.map((observation) => observation.id)),
       lots: view.lots.map((lot) => ({
         id: String(lot.id),
@@ -133,6 +136,7 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
   let revision: string | undefined
   let observationRevisions = new Map<string, string>()
   let operatorEdited = new Set<string>()
+  let observed = new Set<string>()
   let args: Record<string, unknown> = {}
   let restarts = 0
   for (;;) {
@@ -144,6 +148,7 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
       revision = undefined
       observationRevisions = new Map()
       operatorEdited = new Set()
+      observed = new Set()
       args = {}
       continue
     }
@@ -174,16 +179,23 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
       }
       if (entry.kind === 'observation' && entry.observation) {
         observationRevisions.set(entry.observation.id, entry.observation.revision)
+        observed.add(entry.observation.id)
         if (entry.observation.operator_edited) {
           operatorEdited.add(entry.observation.id)
         }
       }
     }
     if (!brief.next_page_token) {
-      return { revision, lots, observationRevisions, operatorEdited }
+      return { revision, lots, observationRevisions, observed, operatorEdited }
     }
     args = { page_token: brief.next_page_token }
   }
+}
+
+/** Whether a read leaves the lead the count it took from an observation: still listed, so its
+ * photo was not removed, and not edited by the operator. */
+function ownsCount(read: BatchLots, counted: { id: string }) {
+  return read.observed.has(counted.id) && !read.operatorEdited.has(counted.id)
 }
 
 /**
@@ -266,14 +278,26 @@ export async function syntheticLeadTurn(
   memory.identityPublished ??= []
   memory.items ??= {}
   const itemsRead = memory.items
-  // Set when a server failure left work for a later turn; the turn then fails once it has
-  // published what it could, so its notices are delivered again.
+  // Set when a server failure left work undone; the turn then fails once it has published what it
+  // could, leaving its notices unacknowledged for a replacement attempt.
   let incomplete = false
   const observations = memory.observations
   const pending = memory.pending
 
   // The batch as it is now: other writers may have moved it on since the last turn.
   const view = await readBatchLots(call, manifest)
+  // The latest read, and observations recorded since it: together, what the lead knows is live.
+  let latest = view
+  const recordedSince = new Set<string>()
+
+  const listed = (observation: Observation) =>
+    recordedSince.has(observation.id) || latest.observed.has(observation.id)
+
+  const adopt = (read: BatchLots) => {
+    latest = read
+    recordedSince.clear()
+  }
+
   memory.revision = String(view.revision ?? memory.revision)
   // Sealed photos and photos sent as notices, each once, that are not yet examined; a turn woken
   // by an answer or a revision finds none.
@@ -354,6 +378,7 @@ export async function syntheticLeadTurn(
         }
         continue
       }
+      recordedSince.add(String(recorded.id))
       observations[at] = {
         id: String(recorded.id),
         marking: entry.marking,
@@ -380,24 +405,43 @@ export async function syntheticLeadTurn(
     `label · ${group.length > 1 ? `same item in ${group.length} photos` : 'one photo'}`
 
   const formedThisTurn = new Set<string>()
-  for (const [key, group] of groups) {
+  for (const [key, recordedGroup] of groups) {
     const existing = memory.lots[key]
-    // The same items seen again are one count, never a sum.
-    const quantity = group.find((observation) => observation.quantity)?.quantity
+    let group = recordedGroup
 
-    const counted = group.find((observation) => observation.quantity)
-    // The operator owns the count of an observation they have edited, so the lot is given none. A
-    // `/6` lot proposed with a count is planned from a read just before it, so an edit after that
-    // read makes the call stale; each re-read after a stale reply is checked again.
-    let countOwned = true
-    if (counted && !existing && !stageInput) {
-      const before = await readBatchLots(call, manifest)
-      memory.revision = String(before.revision ?? memory.revision)
-      countOwned = !before.operatorEdited.has(counted.id)
+    // An observation the latest read no longer lists is on a photo Review removed: it joins no lot.
+    const keepListed = async () => {
+      const removed = group.filter((observation) => !listed(observation))
+      if (removed.length) {
+        removed.forEach((observation) => (observation.unformed = true))
+        await checkpoint()
+      }
+      group = group.filter(listed)
     }
 
-    const proposeLot = (lotId: string | undefined) =>
-      call('propose_lot', {
+    // The same items seen again are one count, never a sum.
+    const countedOf = () => group.find((observation) => observation.quantity)
+
+    await keepListed()
+    // The operator owns the count of an observation they have edited, so the lot is given none. A
+    // `/6` lot proposed with a count is planned from a read just before it, so a newer revision of
+    // a row the call checks makes it stale; each re-read after a stale reply is checked again.
+    let countOwned = true
+    if (countedOf() && !existing && !stageInput) {
+      const before = await readBatchLots(call, manifest)
+      adopt(before)
+      memory.revision = String(before.revision ?? memory.revision)
+      await keepListed()
+      const counted = countedOf()
+      countOwned = !counted || ownsCount(before, counted)
+    }
+    if (!group.length) {
+      continue
+    }
+
+    const proposeLot = (lotId: string | undefined) => {
+      const quantity = countedOf()?.quantity
+      return call('propose_lot', {
         base_revision: memory.revision,
         ...(lotId ? { lot_id: lotId } : { label: key }),
         observation_ids: group.map((observation) => observation.id),
@@ -405,20 +449,30 @@ export async function syntheticLeadTurn(
           ? { estimated_quantity: quantity, quantity_basis: basisOf(group) }
           : {}),
       })
+    }
 
     let formed = await proposeLot(existing)
     // Rows changed since the revision it planned from: read the batch again, forget a lot Review
-    // has retired, and plan again.
+    // has retired, leave out observations it removed, and plan again.
     for (let tries = 1; formed.error === 'stale' && tries < BATCH_READ_TRIES; tries += 1) {
       const fresh = await readBatchLots(call, manifest)
+      adopt(fresh)
       memory.revision = String(fresh.revision ?? formed.revision ?? memory.revision)
       const cached = memory.lots[key]
       const cachedLive = fresh.lots.some((lot) => lot.id === cached && !lot.retired)
       if (cached && !cachedLive) {
         delete memory.lots[key]
       }
-      countOwned = !counted || !fresh.operatorEdited.has(counted.id)
+      await keepListed()
+      if (!group.length) {
+        break
+      }
+      const counted = countedOf()
+      countOwned = !counted || ownsCount(fresh, counted)
       formed = await proposeLot(memory.lots[key])
+    }
+    if (!group.length) {
+      continue
     }
     memory.revision = String(formed.revision ?? memory.revision)
     if (!formed.ok) {
@@ -502,7 +556,9 @@ export async function syntheticLeadTurn(
     // citations, which a replacement attempt reads again; either keeps the lot pending and fails
     // the turn, as does anything wrong with a lot this turn formed.
     const retryable = (reply?: Record<string, unknown>) =>
-      reply?.error === 'tool_failed' || reply?.error === 'stale'
+      reply?.error === 'tool_failed' ||
+      reply?.error === 'stale' ||
+      reply?.error === 'media_evidence_removed'
 
     const unpublishable = async (lotId: string, code: string, reply?: Record<string, unknown>) => {
       if (formedThisTurn.has(lotId) || retryable(reply)) {

@@ -24,6 +24,12 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
 
 - **2026-12-06T11:40+11:00, review round 3:** Checking the count against the opening read still missed a correction made before a later recording moved `base_revision` past it, so a `/6` lot proposed with a count is now planned from a read just before the call. A `stale` reply to a carried lot's publication was treated as final and dropped the lot; it now keeps the lot pending, as `tool_failed` does. The paging test now orders observations before lots, as the server does.
 
+- **2026-12-06T12:20+11:00, review round 4:** A counted observation missing from the read, because its photo was removed, was treated as unedited; a `/6` count now needs the observation listed and unedited. The checkpoint comments now say that `published` means settled and that a failed turn's notices wait for a replacement attempt. The carried-stale test now moves the lot's set before the replacement attempt and checks the citations it publishes. Two server-side gaps found in this round are open items, outside this change's lead-only scope.
+
+- **2026-12-06T12:55+11:00, review round 5:** The lead sent `propose_lot` observations that its own read showed removed. Each call now sends only observations the latest read lists or that the lead recorded since, and skips the call when none remain. A carried lot whose publication is refused with `media_evidence_removed` is kept pending like a `stale` one, so a replacement attempt cites the surviving members. The design now says which rows `base_revision` protects.
+
 ## Open items
 
+- **`/6` stale identities:** the `/6` `propose` tool replies `ok` to an identity whose lot set moved between the lead's read and the publication. `intake-server/src/processing/stable-identity.ts` marks it stale and starts no successors, but the reply only gives the id, so a writer cannot tell and records it as published. The server should refuse such a `/6` proposal as `stale` before keeping it, as `/7` does. This affects real `/6` agents as well.
+- **Estimates from removed photos:** `proposeLot` writes a new lot's estimate before deciding membership, and still locks observations on a removed photo. A photo removed after the lead's read can therefore supply a count. The server should refuse removed observations at its write boundary.
 - Operation IDs for agent write tools remain open in `openspec/changes/harden-validation-follow-ups/notes.md`. They are outside this change's scope.
