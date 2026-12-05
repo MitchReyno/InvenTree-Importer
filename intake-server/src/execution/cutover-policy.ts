@@ -165,6 +165,21 @@ export async function cutoverWriterRefusal(
 }
 
 /** The host claim directory exists from claim to the supervisor's confirmed reap of its child. */
+/** The bound gate as this process sees it: the same real directory, holding an activation. */
+export async function claimLocationVisible(claimRoot: string) {
+  try {
+    if ((await realpath(claimRoot)) !== claimRoot) {
+      return false
+    }
+    return (await lstat(join(claimRoot, 'activation.json'))).isFile()
+  } catch (error) {
+    if ((error as { code?: string }).code === 'ENOENT') {
+      return false
+    }
+    throw error
+  }
+}
+
 export async function writerClaimHeld(claimRoot: string) {
   try {
     await lstat(join(claimRoot, 'writer'))

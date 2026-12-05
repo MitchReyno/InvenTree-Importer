@@ -810,3 +810,58 @@ test('verifying a parameter checks it against its own create, even after its Par
     await fixture.dispose()
   }
 })
+
+test('verification refuses a create intent whose bytes fail their digest or lack the approved values', async () => {
+  for (const damage of ['digest', 'empty body'] as const) {
+    const fixture = await manualFixture({ effects: true })
+    try {
+      const capture = await createChoice(fixture)
+      const runId = await approve(fixture, capture.batch, capture.a.id)
+      const queued = await fixture.http(`/runs/${runId}/start`, {
+        expected_run_revision: (await run(fixture, runId)).revision,
+      })
+      assert.equal(queued.status, 200, JSON.stringify(queued.value))
+      await dispatch(fixture, runId)
+      const parameter = (await run(fixture, runId)).supported_effects!.find(
+        (effect) => effect.kind === 'parameter',
+      )!
+      const intent = (
+        await fixture.db.pool.query(
+          `SELECT id,request_bytes FROM executor_supported_intent WHERE run_id=$1 AND operation_key=$2 AND kind='create'`,
+          [runId, parameter.operation_key],
+        )
+      ).rows[0]
+      const spec = JSON.parse(intent.request_bytes.toString('utf8'))
+      const bytes = Buffer.from(
+        damage === 'digest'
+          ? JSON.stringify({ ...spec, body: { ...spec.body, extra: 'x' } })
+          : JSON.stringify({ ...spec, body: {} }),
+      )
+      // As a damaged journal would hold it; the journal itself never rewrites an intent.
+      const client = await fixture.db.pool.connect()
+      try {
+        await client.query("SET session_replication_role='replica'")
+        await client.query(
+          `UPDATE executor_supported_intent SET request_bytes=$2${damage === 'digest' ? '' : ',request_digest=sha256($2)'} WHERE id=$1`,
+          [intent.id, bytes],
+        )
+      } finally {
+        await client.query("SET session_replication_role='origin'")
+        client.release()
+      }
+      const selected = await fixture.http(`/runs/${runId}/recover`, {
+        expected_run_revision: (await run(fixture, runId)).revision,
+        assessment_keys: [parameter.operation_key],
+      })
+      assert.equal(selected.status, 200, JSON.stringify(selected.value))
+      await assert.rejects(dispatch(fixture, runId), /./, damage)
+      const verified = await fixture.db.pool.query(
+        `SELECT count(*)::int AS n FROM executor_supported_assessment WHERE run_id=$1 AND operation_key=$2`,
+        [runId, parameter.operation_key],
+      )
+      assert.equal(verified.rows[0].n, 0, `${damage}: nothing was assessed`)
+    } finally {
+      await fixture.dispose()
+    }
+  }
+})

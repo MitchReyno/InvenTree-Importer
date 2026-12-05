@@ -6,6 +6,7 @@ import { supportedStates } from './effects/effects-state.ts'
 import { loadRun, snapshot } from './authority.ts'
 import {
   boundClaimRoot,
+  claimLocationVisible,
   lockTarget,
   retainedDeploymentExists,
   targetCutover,
@@ -33,6 +34,7 @@ export type CutoverBlockerReason =
   | 'write_recovery_offered'
   | 'recovery_required'
   | 'writer_claim_held'
+  | 'claim_location_unavailable'
   | 'claim_location_unbound'
 
 export interface CutoverBlocker {
@@ -88,8 +90,20 @@ async function earlierRunFinding(client: PoolClient, runId: string): Promise<Run
   if (!recoveryRequired) {
     return null
   }
+  // An untouched attachment whose stock create one verification can confirm is offered for repair
+  // only after that verification.
+  const unlockableAttachment = journal.attachments.some(
+    (attachment) =>
+      attachment.certainty === 'none' &&
+      states.some(
+        (state) =>
+          state.operationKey === attachment.stockOperationKey &&
+          state.certainty === 'unknown' &&
+          state.remotePks.length === 1,
+      ),
+  )
   // Verification would offer a pending write only after the switch had fenced it out.
-  const pendingWrite = resumable || repairable
+  const pendingWrite = resumable || repairable || unlockableAttachment
   if (!isEffectsPlan(authority.plan)) {
     const unknown = journal.operations.filter((operation) => operation.certainty === 'unknown')
     if (unknown.length) {
@@ -183,7 +197,10 @@ export async function switchEffectsDeployment(
     if (!claimRoot && (await retainedDeploymentExists(client, cutover.targetId))) {
       blockers.push({ runId: null, reason: 'claim_location_unbound' })
     }
-    if (claimRoot && (await writerClaimHeld(claimRoot))) {
+    // A gate this process can't see is not an empty one.
+    if (claimRoot && !(await claimLocationVisible(claimRoot))) {
+      blockers.push({ runId: null, reason: 'claim_location_unavailable' })
+    } else if (claimRoot && (await writerClaimHeld(claimRoot))) {
       blockers.push({ runId: null, reason: 'writer_claim_held' })
     }
     if (blockers.length) {

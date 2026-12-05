@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFile, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, readdir, realpath, rename, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -19,6 +19,7 @@ import { buildStageEffectsPlan } from '#/execution/effects/stage-effects-plan.ts
 import { contributionBarcode } from '#/execution/plan.ts'
 import { bindEarlierClaimLocation } from '#/execution/cutover-bind.ts'
 import { migrate } from '#/operations/migrate.ts'
+import { upgradeRetainedApply } from '#/operations/retained-apply.ts'
 import { bindRetainedRunner } from '#/dev/retained-grants.ts'
 import type { DevState } from '#/dev/state.ts'
 import { isolatedDatabase, migrateBefore } from '../support/database.ts'
@@ -205,6 +206,44 @@ test(
         resumed,
         'verification offers the untouched write while the earlier build may run it',
       )
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'an attachment behind a verifiable unknown stock create blocks the switch until its verification and repair run',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true, media: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      const capture = await fixture.seedCapture()
+      await stockAttachment(fixture, capture.batch, capture.a.id)
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      await fixture.fake.fault('malformed')
+      await dispatch(fixture, runId).catch(() => undefined)
+      await fixture.fake.fault('none')
+      const current = await run(fixture, runId)
+      const stock = current.supported_effects!.find((effect) => effect.kind === 'create_stock')!
+      assert.equal(stock.recovery_action, 'verify_effect')
+      assert.equal(current.attachments![0].certainty, 'none')
+      await cutover.fence()
+      assert.deepEqual(await blockers(cutover.switchDeployment()), ['recovery_required'])
+      const verify = await recover(fixture, runId, { assessment_keys: [stock.operation_key] })
+      assert.equal(verify.status, 200, JSON.stringify(verify.value))
+      await dispatch(fixture, runId)
+      const verified = await run(fixture, runId)
+      assert.equal(verified.attachments![0].recovery_action, 'repair_attachment')
+      assert.deepEqual(await blockers(cutover.switchDeployment()), ['write_recovery_offered'])
+      const repair = await recover(fixture, runId, {
+        attachment_keys: [verified.attachments![0].artifact_key],
+      })
+      assert.equal(repair.status, 200, JSON.stringify(repair.value))
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+      assert.deepEqual((await cutover.switchDeployment()).retiredRunIds, [])
     } finally {
       await fixture.dispose()
     }
@@ -1478,6 +1517,71 @@ test(
         await fixture.fake.fault('none')
         await applying.catch(() => undefined)
       }
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'the packaged upgrade step lets a deployment retained from before 0065 write again once its exit is confirmed',
+  { timeout: 180000 },
+  async () => {
+    const fixture = await manualFixture({ records: true, retainedIpv6: true })
+    try {
+      const upgrade = (earlierWriterExited: boolean) =>
+        upgradeRetainedApply(fixture.db.pool, {
+          runnerConfigPath: fixture.runnerConfigPath,
+          earlierWriterExited,
+        })
+      await assert.rejects(upgrade(false), /earlier_writer_exit_unconfirmed/)
+      assert.equal(await upgrade(true), 'bound')
+      assert.equal(
+        await upgrade(false),
+        'bound',
+        'repeating it on the bound gate needs no confirmation',
+      )
+      const capture = await fixture.seedCapture()
+      const runId = await approved(fixture, await prepared(fixture, capture.batch, capture.a.id))
+      await start(fixture, runId)
+      assert.equal((await dispatch(fixture, runId)).state, 'settled_complete')
+    } finally {
+      await fixture.dispose()
+    }
+  },
+)
+
+test(
+  'the switch refuses while it can’t see the bound claim location, rather than taking it for an empty one',
+  { timeout: 120000 },
+  async () => {
+    const fixture = await manualFixture({ records: true })
+    try {
+      const cutover = await cutoverFixture(fixture)
+      await cutover.retain()
+      await bindManualClaimLocation(fixture.db.pool, {
+        runnerConfigPath: fixture.runnerConfigPath,
+        earlierWriterExited: true,
+      })
+      await cutover.fence()
+      // As a switch process without the gate mount sees it.
+      const hidden = `${fixture.gateRoot}-unmounted`
+      await rename(fixture.gateRoot, hidden)
+      try {
+        assert.deepEqual(
+          await blockers(
+            switchManualEffectsDeployment(fixture.db.pool, { cutoverId: cutover.cutoverId }),
+          ),
+          ['claim_location_unavailable'],
+        )
+      } finally {
+        await rename(hidden, fixture.gateRoot)
+      }
+      assert.deepEqual(
+        (await switchManualEffectsDeployment(fixture.db.pool, { cutoverId: cutover.cutoverId }))
+          .retiredRunIds,
+        [],
+      )
     } finally {
       await fixture.dispose()
     }

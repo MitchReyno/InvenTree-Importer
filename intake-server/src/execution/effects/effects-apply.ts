@@ -8,7 +8,8 @@ import type { ApplyDependencies } from '#/execution/apply.ts'
 import { applyAttachments } from '#/execution/attachments/attachment-apply.ts'
 import { attachmentRecoveryColumns } from '#/execution/attachments/attachment-recovery.ts'
 import { lockRun, snapshot } from '#/execution/authority.ts'
-import { supportedCreateBody, type SupportedCreateBody } from './effects-body.ts'
+import { supportedCreateBody } from './effects-body.ts'
+import { sentCreateBody } from './effects-sent-body.ts'
 import { reusedRecordsUsable } from './effects-index.ts'
 import { companyMultipart } from '#/execution/company-wire.ts'
 import { fieldsMatch } from './effects-evidence.ts'
@@ -77,7 +78,7 @@ export async function applySupportedEffects(
     // A verification checks the record against the create that made it, whatever has changed since.
     const body =
       recovery?.kind === 'verify_effect'
-        ? await sentCreateBody(deps.pool, current)
+        ? await sentCreateBody(deps.pool, runId, plan, step, current)
         : await supportedCreateBody(deps.pool, runId, plan, step)
     if (!body) {
       continue
@@ -269,26 +270,4 @@ async function stockWritable(
     return false
   }
   return reusedRecordsUsable(pool, plan)
-}
-
-/** The body of the create a verified record came from, as journalled before it was sent. */
-async function sentCreateBody(pool: Pool, current: SupportedState): Promise<SupportedCreateBody> {
-  if (!current.createIntentId) {
-    throw new Error('unattributed_effect_not_verifiable')
-  }
-  const intent = await pool.query<{ request_bytes: Buffer }>(
-    `SELECT request_bytes FROM executor_supported_intent WHERE id=$1 AND kind='create'`,
-    [current.createIntentId],
-  )
-  const sent = intent.rows[0]
-    ? (JSON.parse(intent.rows[0].request_bytes.toString('utf8')) as {
-        body?: SupportedCreateBody
-        partPk?: string
-      })
-    : undefined
-  if (!sent?.body) {
-    throw new Error('verification_binding_unavailable')
-  }
-  // A Part attachment's create names its Part beside an empty body.
-  return sent.partPk ? { ...sent.body, model_id: sent.partPk } : sent.body
 }

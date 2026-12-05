@@ -1,19 +1,15 @@
 import type { Pool } from 'pg'
 import { boundClaimRoot, writerClaimHeld } from '#/execution/cutover-policy.ts'
 import { bindManualClaimLocation } from '#/review/cutover.ts'
-import { grantManual } from '#/review/grants.ts'
+import { refreshApplyGrants } from '#/operations/retained-apply.ts'
 import type { DevState } from './state.ts'
 
-/**
- * Reapplies the retained manual runner's grants, as creation gave them, so tables a later migration
- * adds (such as the cutover's) are readable by an already provisioned runner and apply role.
- */
+/** Reapplies the retained manual runner's grants, as the packaged upgrade step does. */
 export async function grantRetainedRunner(pool: Pool, state: DevState): Promise<void> {
   if (state.version !== 1) {
     return
   }
-  await grantManual(pool, new URL(state.runnerConfig.runnerDatabaseUrl).username, 'runner')
-  await grantManual(pool, new URL(state.runnerConfig.applyDatabaseUrl).username, 'apply')
+  await refreshApplyGrants(pool, state.runnerConfig)
 }
 
 /**
