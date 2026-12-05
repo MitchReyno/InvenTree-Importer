@@ -7,7 +7,10 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AgentSelectionDto } from '@invimport/contracts'
+import { NativeSessionError } from '#/agents/failure-model.ts'
 import {
+  deliveryLoop,
+  memoryKillOr,
   runClaudeSession,
   runCodexSession,
   type SessionTurn,
@@ -210,4 +213,131 @@ test("an effort the model refuses is still sent as saved, and the provider's ref
     ['ultra'],
   )
   assert.deepEqual(reported.efforts, ['ultra'])
+})
+
+/** An out-of-memory kill count that rises after its first read, as a killed CLI's container. */
+function risingOomKills() {
+  const counter = { reads: 0, read: () => (counter.reads++ === 0 ? 0 : 1) }
+  return counter
+}
+
+test('a Claude CLI the kernel kills for memory fails the turn as memory exhaustion', async (t) => {
+  const h = await harness(t)
+  await h.useMode('oom-kill')
+  const oomKills = risingOomKills()
+  const host = { ...h.host, containerOomKills: oomKills.read }
+  await assert.rejects(
+    runClaudeSession(host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
+    /agent_memory_exhausted/,
+  )
+  assert.equal(oomKills.reads, 2)
+  // Without a count, as on a host, the same exit stays a process failure.
+  await assert.rejects(
+    runClaudeSession(h.host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
+    /agent_process_failed/,
+  )
+})
+
+test('a failure the turn already had is kept when the kernel then kills the CLI', async (t) => {
+  const h = await harness(t)
+  await h.useMode('oversize-then-oom')
+  const oomKills = risingOomKills()
+  const host = { ...h.host, containerOomKills: oomKills.read }
+  await assert.rejects(
+    runClaudeSession(host, claude(), sessionTurn(h).turn, h.cwd, h.env, signal()),
+    /agent_frame_capacity/,
+  )
+  // The second read is the kernel's kill, at the CLI's exit, not the app's escalation.
+  assert.equal(oomKills.reads, 2)
+})
+
+/** A turn whose inbox poll fails once the CLI has closed its input. */
+function pollFailsAfterInputClosed(h: Harness) {
+  const { turn } = sessionTurn(h)
+  turn.nextDelivery = async () => {
+    const deadline = Date.now() + 5000
+    while (!(await h.events()).some((event) => event.event === 'stdin-closed')) {
+      if (Date.now() > deadline) {
+        throw new Error('fixture_never_closed_input')
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    throw new Error('inbox_unavailable')
+  }
+  return turn
+}
+
+test('an inbox poll that fails keeps its delivery failure even when the CLI is then killed for memory', async (t) => {
+  const h = await harness(t)
+  await h.useMode('oom-on-delivery')
+  const oomKills = risingOomKills()
+  const host = { ...h.host, containerOomKills: oomKills.read }
+  await assert.rejects(
+    runClaudeSession(host, claude(), pollFailsAfterInputClosed(h), h.cwd, h.env, signal()),
+    /agent_delivery_failed/,
+  )
+  // The CLI was killed for memory, so only the poll's origin kept the delivery failure.
+  assert.equal(oomKills.reads, 2)
+  assert.ok((await h.events()).some((event) => event.event === 'sigterm'))
+})
+
+test('only a write the dying CLI refused becomes its memory kill', () => {
+  const killed = { killedForMemory: true }
+  const alive = { killedForMemory: false }
+  const code = (error: unknown) => (error as NativeSessionError).code
+  const failure = (name: string) => new NativeSessionError(name)
+  // The CLI's input closing, or an operator item's write it refused.
+  assert.equal(
+    code(memoryKillOr(failure('agent_input_closed'), false, killed)),
+    'agent_memory_exhausted',
+  )
+  assert.equal(
+    code(memoryKillOr(failure('agent_delivery_failed'), true, killed)),
+    'agent_memory_exhausted',
+  )
+  // A failed inbox poll, an earlier independent failure, or no memory kill keep their codes.
+  assert.equal(
+    code(memoryKillOr(failure('agent_delivery_failed'), false, killed)),
+    'agent_delivery_failed',
+  )
+  assert.equal(
+    code(memoryKillOr(failure('agent_frame_capacity'), true, killed)),
+    'agent_frame_capacity',
+  )
+  assert.equal(
+    code(memoryKillOr(failure('agent_login_required'), false, killed)),
+    'agent_login_required',
+  )
+  assert.equal(
+    code(memoryKillOr(failure('agent_input_closed'), false, alive)),
+    'agent_input_closed',
+  )
+  assert.equal(
+    code(memoryKillOr(failure('agent_delivery_failed'), true, alive)),
+    'agent_delivery_failed',
+  )
+})
+
+test('the delivery loop starts no poll once the provider has finished', async () => {
+  let polls = 0
+  let finished = false
+  const stop = deliveryLoop(
+    {
+      nextDelivery: async () => {
+        polls++
+        // The CLI exits while this poll is under way.
+        finished = true
+        return undefined
+      },
+      onDelivered: () => {},
+    },
+    async () => true,
+    AbortSignal.timeout(20_000),
+    () => assert.fail('no failure expected'),
+    () => finished,
+  )
+  // Longer than the loop's poll interval.
+  await new Promise((resolve) => setTimeout(resolve, 1200))
+  await stop()
+  assert.equal(polls, 1)
 })

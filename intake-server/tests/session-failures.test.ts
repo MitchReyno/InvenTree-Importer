@@ -160,3 +160,26 @@ test('a failure cause is the innermost informative code and the provider error, 
   const unlisted = { ...untyped, code: 'agent_retired_code', causes: [] }
   assert.equal(failureCause(unlisted), undefined)
 })
+
+test('a turn that failed because it ran out of memory is a resources failure about memory', () => {
+  const turn = new NativeSessionError('agent_turn_failed', {
+    cause: new NativeSessionError('agent_memory_exhausted'),
+  })
+  for (const error of [turn, new NativeSessionError('agent_memory_exhausted')]) {
+    const diagnostic = sessionFailure(error, context)
+    validate('SessionFailure', diagnostic)
+    assert.equal(diagnostic.code, error.code)
+    assert.equal(diagnostic.category, 'resources')
+    assert.match(diagnostic.summary, /memory/)
+    assert.match(diagnostic.recovery, /memory/)
+    assert.doesNotMatch(diagnostic.recovery, /provider availability/)
+  }
+  assert.deepEqual(sessionFailure(turn, context).causes, [
+    { code: 'agent_memory_exhausted', summary: sessionFailure(turn, context).summary },
+  ])
+  // Any other cause leaves a failed turn as it was.
+  const other = new NativeSessionError('agent_turn_failed', {
+    cause: new NativeSessionError('agent_process_failed'),
+  })
+  assert.equal(sessionFailure(other, context).category, 'provider_network')
+})

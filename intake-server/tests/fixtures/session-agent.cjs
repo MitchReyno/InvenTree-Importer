@@ -156,6 +156,29 @@ async function work(waitForDelivery, opening) {
   if (mode === 'crash') {
     process.exit(3)
   }
+  // The kernel's out-of-memory kill, optionally after a line longer than any frame limit.
+  if (mode === 'oversize-then-oom') {
+    // The app's SIGTERM on the oversize line must not end it before the kernel's kill.
+    process.on('SIGTERM', () => {})
+    process.stdout.write(JSON.stringify({ type: 'user', data: 'x'.repeat(300 * 1024) }) + '\n')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  if (mode === 'oom-kill' || mode === 'oversize-then-oom') {
+    process.kill(process.pid, 'SIGKILL')
+  }
+  // Stops reading its input, then the kernel kills it before the app's own escalation.
+  // The app's SIGTERM, sent once the turn aborts, is when the kernel kills it, still before the
+  // app's own escalation. Without one it exits with another code, failing the test.
+  if (mode === 'oom-on-delivery') {
+    process.on('SIGTERM', () => {
+      log({ event: 'sigterm' })
+      process.kill(process.pid, 'SIGKILL')
+    })
+    process.stdin.destroy()
+    log({ event: 'stdin-closed' })
+    await new Promise((resolve) => setTimeout(resolve, 5000))
+    process.exit(9)
+  }
   if (mode === 'ignore-sigterm') {
     await new Promise(() => {})
   }

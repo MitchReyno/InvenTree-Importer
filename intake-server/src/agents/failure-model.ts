@@ -35,6 +35,7 @@ export const categories: Record<Exclude<SessionFailureCode, 'agent_unknown'>, Ca
   agent_truncated_frame: 'provider_network',
   agent_output_capacity: 'provider_network',
   agent_frame_capacity: 'provider_network',
+  agent_memory_exhausted: 'resources',
   agent_timeout: 'timeout',
   agent_cancelled: 'interrupted',
   agent_worker_interrupted: 'interrupted',
@@ -79,6 +80,10 @@ const descriptions: Record<Category, { summary: string; recovery: string }> = {
     summary: 'The provider turn was interrupted.',
     recovery:
       'Wait until the process is confirmed stopped before explicitly resuming or starting fresh.',
+  },
+  resources: {
+    summary: 'The session ran out of a resource it needs and was stopped.',
+    recovery: 'Run the step again. If it stops the same way, review what the session was doing.',
   },
   internal: {
     summary: 'The session failed for an unclassified reason.',
@@ -171,6 +176,11 @@ const codeDescriptions: Partial<Record<string, { summary: string; recovery: stri
     recovery:
       'The agent VM may be short of memory or CPU. Lower Sessions at once or give the VM more memory, then run the step again.',
   },
+  agent_memory_exhausted: {
+    summary: 'The agent was stopped because its session ran out of memory.',
+    recovery:
+      "Each session has a fixed memory limit, and the agent VM has its own. Loading full-size photos into scripts can exceed them. Run the step again. If it stops the same way, add a step instruction asking the agent to use the app's image tools instead of scripts, or check the VM's memory and Sessions at once.",
+  },
   agent_vm_unavailable: {
     summary: 'The agent VM had no connection for this provider.',
     recovery:
@@ -187,9 +197,26 @@ function known(error: unknown) {
   return { code, category, ...descriptions[category], ...codeDescriptions[code] }
 }
 
+/**
+ * Causes that say more about a failed turn than the turn's own code. The guest reports them under
+ * `agent_turn_failed`, which a host without the cause still reads as a failed turn.
+ */
+const DESCRIBING_CAUSES = new Set<string>(['agent_memory_exhausted'])
+
+/** A failure's code, with the category and guidance of a cause that describes it better. */
+function described(error: unknown) {
+  const failure = known(error)
+  const causeCode = failureCauseCode(error)
+  if (failure.code !== 'agent_turn_failed' || !DESCRIBING_CAUSES.has(causeCode)) {
+    return failure
+  }
+  const { category, summary, recovery } = known(new NativeSessionError(causeCode))
+  return { ...failure, category, summary, recovery }
+}
+
 /** Construct an allowlisted record; never serialize an Error, stack or provider payload. */
 export function sessionFailure(error: unknown, context: Context): SessionFailureDto {
-  const failure = known(error)
+  const failure = described(error)
   const causes: SessionFailureDto['causes'] = []
   const seen = new Set<unknown>([error])
   let cause = error instanceof Error ? error.cause : undefined

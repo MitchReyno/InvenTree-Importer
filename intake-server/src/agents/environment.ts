@@ -11,6 +11,8 @@ export interface NativeAgentHost {
   guestTools?: boolean
   guestCodexSubscription?: boolean
   guestClaudeToken?: string
+  /** A guest tool worker's container out-of-memory kill count; a host session has none. */
+  containerOomKills?: () => number | undefined
 }
 
 /** Explicit host config only. No dotenv discovery, auth-store copying, or inventory credential inheritance. */
