@@ -28,13 +28,12 @@ import { canonicalMedia } from '#/media/encoding.ts'
 import { sha256 } from '#/db/authority.ts'
 import { mediaSnapshot } from '#/media/read.ts'
 import { mediaRepository } from '#/media/repository.ts'
-import { processMediaCommand } from '#/media/worker.ts'
 import { editMedia } from '#/media/edit.ts'
 import sharp from 'sharp'
 import { grantCapture } from '#/capture/grants.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
-import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { decodeQueuedMedia, expectNoQueuedMedia } from '../support/media-decode.ts'
 
 function captureValue(value: unknown): CaptureSnapshotDto {
   validate('CaptureSnapshot', value)
@@ -276,7 +275,7 @@ test(
       const version = snapshot.evidence[0].versions[0]
       assert.equal(version.state, 'ready')
       assert.deepEqual([version.pages[0].width, version.pages[0].height], [3, 2])
-      assert.equal(await processMediaCommand(runtime.pool, store, binding, image), false)
+      await expectNoQueuedMedia(runtime.pool, store, binding, image)
       await editMedia(db.pool, binding, batch.id, randomUUID(), {
         expected_revision: snapshot.revision,
         change: {
@@ -324,7 +323,7 @@ test(
         .find((item) => item.id === interruptedReceipt.version.id)!
       assert.equal(interrupted.state, 'interrupted')
       assert.deepEqual(interrupted.pages, [])
-      assert.equal(await processMediaCommand(runtime.pool, store, binding, image), false)
+      await expectNoQueuedMedia(runtime.pool, store, binding, image)
       assert.deepEqual(await store.read(interrupted.digest), original)
       await assert.rejects(runtime.pool.query('UPDATE capture_batch SET revision=revision+1'))
       await assert.rejects(runtime.pool.query('INSERT INTO command SELECT * FROM command LIMIT 1'))

@@ -33,6 +33,8 @@ export interface GuestTurnOptions {
   policyPath: string
   /** Replaces the provider runner; the default follows `isolated`. */
   runNative?: typeof nativeTurn
+  /** Replaces the synthetic runner. */
+  runSynthetic?: typeof syntheticTurn
   /** Told once the coordinator has claimed this connection with its first packet. */
   onClaimed?: () => void
   /** The VM's total memory, which the coordinator sizes concurrent turns by; absent if unread. */
@@ -241,14 +243,18 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           causeCode = code
         },
         run: () =>
-          syntheticTurn({ resume }, { cwd, manifest }, async (tool, args) => {
-            await frames.send({ tool, args })
-            const reply = await frames.read()
-            if (!reply.result || typeof reply.result !== 'object') {
-              throw new Error('invalid_tool_reply')
-            }
-            return reply.result as SyntheticResult
-          }),
+          (options.runSynthetic ?? syntheticTurn)(
+            { resume },
+            { cwd, manifest },
+            async (tool, args) => {
+              await frames.send({ tool, args })
+              const reply = await frames.read()
+              if (!reply.result || typeof reply.result !== 'object') {
+                throw new Error('invalid_tool_reply')
+              }
+              return reply.result as SyntheticResult
+            },
+          ),
       })
     }
     return 'done'

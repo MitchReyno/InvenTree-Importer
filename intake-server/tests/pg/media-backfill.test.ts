@@ -1,9 +1,10 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
 import sharp from 'sharp'
 import type { CaptureSnapshotDto } from '@invimport/contracts'
@@ -19,6 +20,7 @@ import { backfillRenditions, mediaWorkerStep } from '#/media/backfill.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
 import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { installPrivateDispatcher } from '../support/stand-in-dispatcher.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 const skip = image ? false : 'Explicit decoder image needed for PG/decoder boundary'
@@ -30,6 +32,14 @@ function jpeg(width: number, height: number) {
     .jpeg()
     .toBuffer()
 }
+
+// No test here is about admission, so the file admits through a private dispatcher, which its own
+// hooks remove whatever happens to a fixture.
+let restoreDispatcher: (() => Promise<void>) | undefined
+before(async () => {
+  restoreDispatcher = await installPrivateDispatcher()
+})
+after(() => restoreDispatcher?.())
 
 /** Decoded media with its renditions removed, as if it were decoded before renditions existed. */
 async function retainedFixture() {
@@ -217,6 +227,11 @@ test('a waiting decode always runs before a backfill', { skip }, async () => {
       await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!),
       'decoded',
     )
+    // The decode finished before any backfill ran.
+    const decoded = (await fixture.repository.snapshot(fixture.batch.id)).evidence.find(
+      (item) => item.label === 'New upload',
+    )!
+    assert.equal(decoded.versions[0].state, 'ready')
     assert.equal(
       await mediaWorkerStep(fixture.decoder, fixture.store, fixture.binding, image!),
       'completed',
@@ -454,10 +469,11 @@ test('the restricted worker can claim and settle but not rewrite attempts', { sk
 
 test('a worker whose claim was recovered meanwhile publishes nothing', { skip }, async () => {
   const fixture = await retainedFixture()
+  let release = () => {}
+  let first: Promise<unknown> | undefined
   try {
     await fixture.upload('Photo', await jpeg(2400, 1600))
     await fixture.forgetRenditions()
-    let release!: () => void
     let reading!: () => void
     const held = new Promise<void>((done) => (release = done))
     const started = new Promise<void>((done) => (reading = done))
@@ -475,8 +491,22 @@ test('a worker whose claim was recovered meanwhile publishes nothing', { skip },
         return typeof value === 'function' ? value.bind(target) : value
       },
     })
-    const first = backfillRenditions(fixture.decoder, paused, fixture.binding, image!)
-    await started
+    first = backfillRenditions(fixture.decoder, paused, fixture.binding, image!)
+    const waiting = new AbortController()
+    try {
+      // The first worker settling before it reads, or failing, ends the wait at once.
+      await Promise.race([
+        started,
+        first.then(() => {
+          throw new Error('the first worker finished before reading the page')
+        }),
+        delay(30_000, undefined, { signal: waiting.signal }).then(() => {
+          throw new Error('the first worker never read the page')
+        }),
+      ])
+    } finally {
+      waiting.abort()
+    }
     // A second worker, past the claim's expiry, recovers it as abandoned.
     assert.equal(
       await backfillRenditions(fixture.decoder, fixture.store, fixture.binding, image!, {
@@ -489,6 +519,9 @@ test('a worker whose claim was recovered meanwhile publishes nothing', { skip },
     assert.equal((await fixture.counts()).renditions, 0)
     assert.deepEqual(await fixture.attempts(), [{ outcome: 'interrupted', attempt: 1 }])
   } finally {
+    // A failed assertion must not leave the first worker paused on its claim.
+    release()
+    await first?.catch(() => undefined)
     await fixture.dispose()
   }
 })

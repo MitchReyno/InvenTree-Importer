@@ -84,7 +84,7 @@ The tasks are independent of one another; all of them close open items from `ded
 
 ## Delivery evidence and lifecycle follow-up
 
-- [x] Run independent review rounds: three rounds; the round 3 findings left are listed in `notes.md` for a decision.
-- [ ] Open the PR with its evidence in the description.
+- [x] Run independent review rounds until one finds nothing new; fix each round's findings. Stopped after round 14 at Mitch's direction; its two open findings are in `notes.md` for a follow-up PR.
+- [x] Open the PR with its evidence in the description.
 - [ ] CI green.
 - [ ] Merged.

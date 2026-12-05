@@ -37,3 +37,29 @@ export async function decodeQueuedMedia(
     }
   }
 }
+
+/**
+ * Checks that no media command is queued: the worker reports `idle`. A busy decoder says nothing
+ * either way, so it is tried again within the same window; any other outcome fails.
+ */
+export async function expectNoQueuedMedia(
+  pool: Pool,
+  store: BlobStore,
+  binding: CaptureBinding,
+  image: string,
+) {
+  const deadline = performance.now() + DECODE_WAIT_MS
+  for (;;) {
+    const outcome = await runMediaCommand(pool, store, binding, image)
+    if (outcome === 'idle') {
+      return
+    }
+    if (outcome !== 'busy') {
+      throw new Error(`expected no queued media command, but the worker reported ${outcome}`)
+    }
+    await delay(BUSY_PAUSE_MS)
+    if (performance.now() > deadline) {
+      throw new Error(`media decoder still busy after ${DECODE_WAIT_MS} ms`)
+    }
+  }
+}
