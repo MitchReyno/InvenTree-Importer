@@ -24,13 +24,13 @@ Two tasks: reporting an out-of-memory kill as its own failure, and steering the 
 
 - Outcome: a VM tool worker's CLI killed for memory is stored as a failed turn caused by `agent_memory_exhausted`, category `resources`; after journal recovery, as a generic failed turn.
 
-- Scope and approach: the contracts' failure code, category and sentence; a cgroup counter reader; `AgentChild`'s close handling; the Claude session adapter; the failure model's category, description and promotion of this cause; the agent architecture document.
+- Scope and approach: the contracts' failure code, category and sentence; a cgroup counter reader; `AgentChild` sampling the counter at the CLI's own `exit` (not at `close`, which can wait on a descendant), reading drained output before the memory failure, and keeping earlier failures; the Claude session adapter's single teardown and `memoryKillOr`; the failure model's category, description and promotion of this cause; the agent architecture document.
 
 - Prerequisites: None.
 
 - Acceptance: the "Memory exhaustion is its own failure" requirement in this change's delta.
 
-- TDD approach: `AgentChild` tests with a child that kills itself and a fixture counter, failing until the close handler reads the counter; failure-model tests failing until a failed turn caused by memory exhaustion takes the cause's category.
+- TDD approach: `AgentChild` tests with a child that kills itself and a fixture counter, failing until the counter is sampled at the CLI's exit; failure-model tests failing until a failed turn caused by memory exhaustion takes the cause's category.
 
 - Verification: the changed intake unit tests, contracts tests, intake typecheck, readability lint and format.
 
@@ -40,7 +40,7 @@ Two tasks: reporting an out-of-memory kill as its own failure, and steering the 
 
 - [x] 1.2 RED: add the `AgentChild`, failure-model and outcome tests and run them.
 
-- [x] 1.3 GREEN: add the code, category, reader, close handling and the cause's category for a failed turn.
+- [x] 1.3 GREEN: add the code, category, reader, exit-time sampling, the adapter's promotion and the cause's category for a failed turn.
 
 - [x] 1.4 Update the agent architecture to match the code.
 

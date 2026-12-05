@@ -35,6 +35,11 @@ export const TOOL_SESSION_LIMITS: ChildLimits = {
   queuedBytes: 8 * 1024 * 1024,
 }
 const MAX_STDERR_BYTES = 128 * 1024
+/**
+ * How long output the CLI wrote before a memory kill may still arrive after its exit. Bounded,
+ * because a descendant holding the output open keeps it from closing until the app reaps it.
+ */
+const MEMORY_EXIT_DRAIN_MS = 200
 const REAP_DEADLINE_MS = 2000
 
 /** Bounded JSON-lines transport. Raw stdout/stderr never reaches application logs or public errors. */
@@ -53,6 +58,7 @@ export class AgentChild {
   /** Set before the app itself kills the child, so that kill is never read as the kernel's. */
   private killSent = false
   private exitedForMemory = false
+  private memoryExitDrained = false
   private readonly oomKillsAtStart: number | undefined
   private readonly exit: Promise<void>
 
@@ -101,9 +107,12 @@ export class AgentChild {
     this.child.once('exit', (_code, exitSignal) => {
       this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
       if (this.exitedForMemory) {
-        // Let a waiting read end once the queue is empty; 'close' may wait on a descendant
-        // until the app reaps it.
-        this.wake?.()
+        // A waiting read ends once the output drains or the drain time passes, whichever is
+        // first; 'close' may wait on a descendant until the app reaps it.
+        setTimeout(() => {
+          this.memoryExitDrained = true
+          this.wake?.()
+        }, MEMORY_EXIT_DRAIN_MS).unref()
       }
     })
     this.child.once('error', () => this.reject('agent_process_unavailable'))
@@ -222,7 +231,11 @@ export class AgentChild {
   }
 
   async send(frame: unknown) {
-    if (this.ended || this.failure) {
+    // A send refused because the turn already failed reports that failure, not a closed input.
+    if (this.failure) {
+      throw this.failure
+    }
+    if (this.ended || this.exitedForMemory) {
       throw new NativeSessionError('agent_input_closed')
     }
     await new Promise<void>((resolve, reject) => {
@@ -246,7 +259,8 @@ export class AgentChild {
         return this.frames.shift()
       }
       // Frames the CLI completed before the kernel killed it are read first.
-      if (this.exitedForMemory) {
+      const outputDrained = this.ended || this.memoryExitDrained
+      if (this.exitedForMemory && outputDrained) {
         throw new NativeSessionError('agent_memory_exhausted')
       }
       if (this.ended) {

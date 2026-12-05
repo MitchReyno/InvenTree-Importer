@@ -193,3 +193,29 @@ test('frames a CLI completed before its memory kill are read after its output ha
   await assert.rejects(child.next(), /agent_memory_exhausted/)
   await child.close()
 })
+
+test('output that arrives just after a memory kill is still read before the kill is reported', async () => {
+  // A descendant holding the CLI's output writes the last frame after the kernel killed the CLI,
+  // as bytes still in flight would arrive.
+  const child = ending(
+    "const { spawn } = require('node:child_process'); spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setTimeout(() => process.stdout.write(JSON.stringify({ last: true }) + '\\\\n'), 60); setInterval(() => {}, 1000)\"], { stdio: 'inherit' }); process.stdout.write(JSON.stringify({ ready: true }) + '\\n'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50)",
+    [0, 1],
+  )
+  assert.deepEqual(await child.next(), { ready: true })
+  assert.deepEqual(await child.next(), { last: true })
+  await assert.rejects(child.next(), /agent_memory_exhausted/)
+  await child.close()
+})
+
+test('a send refused after an earlier failure reports that failure', async () => {
+  const child = ending(
+    "process.on('SIGTERM', () => {}); process.stdout.write('x'.repeat(" +
+      (TOOL_SESSION_LIMITS.frameBytes + 1) +
+      ")); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 100)",
+    [0, 1],
+  )
+  await assert.rejects(child.next(), /agent_frame_capacity/)
+  await assert.rejects(child.send({ type: 'user' }), /agent_frame_capacity/)
+  await child.close()
+  await assert.rejects(child.send({ type: 'user' }), /agent_frame_capacity/)
+})
