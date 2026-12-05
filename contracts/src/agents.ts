@@ -25,6 +25,9 @@ export {
 } from './agent-selection.ts'
 /** How many sessions may run provider turns at once; waiting sessions hold no slot. */
 export const SessionConcurrency = Type.Integer({ minimum: 1, maximum: 8 })
+const lotsPerSession = Type.Integer({ minimum: 1, maximum: 20 })
+/** How many lots of the same mode a new Research or Images session takes at most. */
+export const LotsPerSession = object({ research: lotsPerSession, images: lotsPerSession })
 export type AgentProviderId = AgentSelectionDto['provider']
 /**
  * Each provider's default model before any settings are saved, and the first save's fallback.
@@ -81,6 +84,8 @@ const agentSettingsFields = {
   default_provider: Type.Union([AgentSelection.properties.provider, Type.Null()]),
   stage_selections: AgentStageSelections,
   session_concurrency: SessionConcurrency,
+  /** Sealed into each new lot group; running sessions keep theirs. */
+  lots_per_session: LotsPerSession,
   /** Copied into each new batch's instructions at creation. */
   new_batch_instructions: Type.String({ maxLength: 8192 }),
   /** Operator guidance sealed into each new session of its step, after the app's own rules. */
@@ -392,6 +397,7 @@ export type AgentSettingsSaveResultDto = Static<typeof AgentSettingsSaveResult>
 export type AgentProviderSettingsDto = Static<typeof AgentProviderSettings>
 export type AgentStageSelectionDto = Static<typeof AgentStageSelection>
 export type AgentStageInstructionsDto = Static<typeof AgentStageInstructions>
+export type LotsPerSessionDto = Static<typeof LotsPerSession>
 export type AgentSessionListDto = Static<typeof AgentSessionList>
 export type AgentSessionQueryDto = Static<typeof AgentSessionQuery>
 export type AgentSessionDto = AgentSessionListDto['sessions'][number]

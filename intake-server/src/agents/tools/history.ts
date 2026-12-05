@@ -99,7 +99,12 @@ async function scopedSessionJob(
     subject_id: string | null
     current_attempt_id: string
   }>(
-    `SELECT j.id, j.batch_id, j.stage, j.subject_id, j.current_attempt_id
+    // A lot job waiting unclaimed has no current attempt; its history is its latest one's.
+    `SELECT j.id, j.batch_id, j.stage, j.subject_id,
+       COALESCE(j.current_attempt_id, (
+         SELECT m.attempt_id FROM public.processing_attempt_lot m JOIN public.processing_attempt a ON a.id=m.attempt_id
+         JOIN public.agent_session s ON s.attempt_id=a.id WHERE m.job_id=j.id AND s.session_state IS NOT NULL
+          ORDER BY m.joined_at DESC,a.number DESC,m.attempt_id DESC LIMIT 1)) AS current_attempt_id
        FROM public.processing_job j
        JOIN public.capture_batch b ON b.id=j.batch_id
       WHERE j.id=$1 AND j.batch_id=$2
@@ -150,7 +155,8 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
     settled_state: ProcessingStateDto | null
     last_activity_at: Date | null
   }>(
-    `SELECT a.id, a.number::text, a.state, a.profile_id, s.session_state, s.queued_at,
+    `SELECT a.id, a.number::text,
+            a.state, a.profile_id, s.session_state, s.queued_at,
             s.actual_model, s.sent_effort, i.id AS input_id, i.manifest_bytes, i.manifest_digest,
             latest.state AS last_state, latest.created_at AS last_state_at,
             (SELECT t.state FROM public.processing_transition t
@@ -159,15 +165,17 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
             GREATEST(s.finished_at,
               (SELECT max(o.created_at) FROM public.agent_session_outbox o
                 WHERE o.session_id=a.id)) AS last_activity_at
-       FROM public.processing_attempt a
+       -- Every attempt that held the job: its own, or a lot group's, with the lot's own input.
+       FROM public.processing_attempt_lot m
+       JOIN public.processing_attempt a ON a.id=m.attempt_id
        JOIN public.agent_session s ON s.attempt_id=a.id
-       JOIN public.processing_input i ON i.id=a.input_id
+       JOIN public.processing_input i ON i.id=m.input_id
        LEFT JOIN LATERAL (
          SELECT t.state, t.created_at FROM public.processing_transition t
           WHERE t.attempt_id=a.id ORDER BY t.sequence DESC LIMIT 1
        ) latest ON true
-      WHERE a.job_id=$1 AND s.session_lineage_id=$1
-      ORDER BY a.number DESC`,
+      WHERE m.job_id=$1 AND s.session_state IS NOT NULL
+      ORDER BY m.joined_at DESC, a.number DESC, a.id DESC`,
     [job.id],
   )
   const failures = await latestSessionFailures(
@@ -175,9 +183,8 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
     rows.rows.map((row) => row.id),
   )
   // Start fresh supersedes a failed or interrupted attempt, so its state before that counts.
-  const settledOfNumber = new Map(rows.rows.map((row) => [row.number, row.settled_state]))
   const briefs: AttemptBrief[] = []
-  const headers = rows.rows.map((row): SessionHistoryAttemptDto => {
+  const headers = rows.rows.map((row, index): SessionHistoryAttemptDto => {
     const manifest = decodeJobInput(row.manifest_bytes, row.manifest_digest)
     if (!isSessionInput(manifest)) {
       return fail('agent_session_binding_invalid', 503)
@@ -191,7 +198,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
       })
     }
     const number = Number(row.number)
-    const previous = settledOfNumber.get((BigInt(row.number) - 1n).toString()) ?? undefined
+    const previous = rows.rows[index + 1]
     const failure = failures.get(row.id)
     return {
       id: row.id,
@@ -200,7 +207,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
       session_state: row.session_state,
       queued_at: row.queued_at.toISOString(),
       ...attemptEnd(row),
-      started_because: startedBecause(number, previous),
+      started_because: startedBecause(previous === undefined, previous?.settled_state ?? undefined),
       profile_id: row.profile_id,
       runs_on: runsOn(row.profile_id),
       selection: manifest.agent,
@@ -241,10 +248,10 @@ function attemptEnd(row: {
 
 /** Attempts record no reason for starting; only the first and a retry after a failure show. */
 function startedBecause(
-  number: number,
+  first: boolean,
   previous: ProcessingStateDto | undefined,
 ): SessionHistoryAttemptDto['started_because'] {
-  if (number === 1) {
+  if (first) {
     return 'first'
   }
   return previous && FAILED_STATES.includes(previous) ? 'after_failure' : null
@@ -319,11 +326,12 @@ async function historyRows(client: PoolClient, jobId: string, before?: HistoryPo
                 o.payload, o.created_at, NULL::uuid AS item_id, NULL::uuid AS actor_id,
                 NULL::text AS idempotency_key
            FROM public.agent_session_outbox o
-           JOIN public.agent_session s ON s.attempt_id=o.session_id
            JOIN public.processing_attempt a ON a.id=o.session_id
-          WHERE s.session_lineage_id=$1 AND a.job_id=$1
+           -- The sessions that held the job, a lot group's included.
+           JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=$1
             -- A release is the record behind a photo view's citation, not a step of its own.
             AND o.kind<>'photo_release'
+            AND (o.kind<>'proposal' OR public.processing_proposal_job((o.payload->>'proposal_id')::uuid)=m.job_id)
          UNION ALL
          SELECT ${INBOX_STREAM}, NULL, '${INBOX_ORDER_ATTEMPT}'::uuid, NULL, i.seq, i.kind,
                 i.payload, i.created_at, i.id, i.actor_id, i.idempotency_key
@@ -445,10 +453,10 @@ export async function readSessionBrief(
       manifest_digest: Buffer
     }>(
       `SELECT i.id AS input_id, s.queued_at, i.manifest_bytes, i.manifest_digest
-         FROM public.processing_attempt a
-         JOIN public.agent_session s ON s.attempt_id=a.id
-         JOIN public.processing_input i ON i.id=a.input_id
-        WHERE a.id=$1 AND a.job_id=$2 AND s.session_lineage_id=$2`,
+         FROM public.processing_attempt_lot m
+         JOIN public.agent_session s ON s.attempt_id=m.attempt_id
+         JOIN public.processing_input i ON i.id=m.input_id
+        WHERE m.attempt_id=$1 AND m.job_id=$2`,
       [attemptId, job.id],
     )
     const row = rows.rows[0] ?? fail('session_brief_not_found', 404)

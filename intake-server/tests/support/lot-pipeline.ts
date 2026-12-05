@@ -1,3 +1,4 @@
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { requestDriftedSearches } from '#/processing/match/commands.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -38,6 +39,8 @@ export async function settleMatch(fixture: Fixture, reader?: MatchReader) {
       matchSearch(fixture.api.pool, fixture.config, reader),
     )
     if (!settled.length) {
+      // Lots Match queued wait unclaimed; the session worker's claim groups them.
+      await claimLotGroups(fixture.writer.pool, fixture.config)
       return outcomes
     }
     outcomes.push(...settled)
@@ -68,6 +71,7 @@ export async function settleClear(fixture: Fixture) {
       }),
     )
     if (!settled.length) {
+      await claimLotGroups(fixture.writer.pool, fixture.config)
       return
     }
   }
@@ -127,6 +131,10 @@ export async function formedBatch(
     note = '16 MHz crystal; LED 0603 red ×500',
     profileId = 'synthetic-session/1',
     beforeExamine,
+    beforeMatch,
+    lotsPerSession = { research: 1, images: 1 },
+    fixture: given,
+    store: givenStore,
   }: {
     stageInputs?: boolean
     images?: boolean
@@ -141,19 +149,29 @@ export async function formedBatch(
     profileId?: 'synthetic-session/1' | 'shared-vm-agent/4'
     /** Runs after the batch is created and before its lead seals, such as to observe records. */
     beforeExamine?: (fixture: Fixture, batchId: string) => Promise<void>
+    /** Runs after the lead seals its identities and before Match queues successors. */
+    beforeMatch?: (fixture: Fixture, batchId: string) => Promise<void>
+    /** Each stage's lots per session; one by default. */
+    lotsPerSession?: { research: number; images: number }
+    /** A fixture to form the batch on instead of a new Processing one; it is disposed after. */
+    fixture?: Fixture
+    /** The blob store the photo's bytes go to, instead of a new one under `images`. */
+    store?: BlobStore
   } = {},
 ) {
-  const fixture = await processingFixture({ profileId })
+  const fixture = given ?? (await processingFixture({ profileId }))
   if (stageInputs) {
     fixture.config.stageInputs = 'local'
   }
   const stateRoot = await realpath(await mkdtemp(join(tmpdir(), 'stable-identity-')))
-  const store = images
-    ? await BlobStore.initialize(
-        join(stateRoot, 'blobs'),
-        await readMediaStoreIdentity(fixture.db.pool),
-      )
-    : undefined
+  const store = givenStore
+    ? givenStore
+    : images
+      ? await BlobStore.initialize(
+          join(stateRoot, 'blobs'),
+          await readMediaStoreIdentity(fixture.db.pool),
+        )
+      : undefined
   const serverOptions = {
     pool: fixture.runner.pool,
     writerPool: fixture.writer.pool,
@@ -183,6 +201,8 @@ export async function formedBatch(
       expected_revision: (settings.value as { revision: string }).revision,
       selection: { provider: 'claude', authentication: 'api_key', model: 'claude-sonnet-5-5' },
       session_concurrency: 8,
+      // One lot per session, as these tests were written for; lot groups have tests of their own.
+      lots_per_session: lotsPerSession,
     }),
   )
   const capture = await fixture.seedCapture()
@@ -205,6 +225,7 @@ export async function formedBatch(
   }
   // Under `/7` the lead's identities request Match searches, which the API settles.
   if (stageInputs) {
+    await beforeMatch?.(fixture, batchId)
     if (identify) {
       await settleMatch(fixture)
     } else {
@@ -213,17 +234,21 @@ export async function formedBatch(
   }
   const read = async () => (await fixture.http(`/batches/${batchId}`)).value as CaptureSnapshotDto
   const lot = async (label: string) => (await read()).lots.find((item) => item.label === label)!
-  const successors = async (lotId: string) =>
-    (
+  const successors = async (lotId: string) => {
+    // Lots queued since wait unclaimed until the session worker's claim groups them.
+    await claimLotGroups(fixture.writer.pool, fixture.config)
+    return (
       await fixture.db.pool.query<Successor>(
         `SELECT j.id AS job_id,j.stage,j.state AS job_state,a.id AS attempt_id,a.state AS attempt_state,
            i.manifest_bytes AS input_bytes,i.manifest_digest AS input_digest
          FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
-         JOIN processing_input i ON i.id=a.input_id
+         JOIN processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=j.id
+         JOIN processing_input i ON i.id=m.input_id
          WHERE j.subject_id=$1 AND j.stage IN ('research','images') ORDER BY j.stage`,
         [lotId],
       )
     ).rows
+  }
   const identities = async (lotId: string) =>
     (
       await fixture.db.pool.query<{ id: string; stale: string | null }>(

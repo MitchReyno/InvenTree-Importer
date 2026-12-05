@@ -52,13 +52,18 @@ async function lineageFacts(client: PoolClient, lineageId: string): Promise<Line
     target_context_id: string
     input_version: string | null
   }>(
+    // A lineage is a job's own or a lot group's; an unclaimed lot job, queued only for `/7`
+    // groups, has no attempt yet.
     `SELECT b.actor_id,b.target_id,b.target_context_id,
-       convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version' AS input_version
-     FROM public.processing_job j
-     JOIN public.capture_batch b ON b.id=j.batch_id
-     LEFT JOIN public.processing_attempt a ON a.id=j.current_attempt_id
+       CASE WHEN j.current_attempt_id IS NULL AND j.queue_generation>0 THEN 'bench-intake-input/7'
+         ELSE convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version' END AS input_version
+     FROM public.agent_session_lineage l
+     JOIN public.capture_batch b ON b.id=l.batch_id
+     LEFT JOIN public.processing_job j ON j.id=l.id
+     LEFT JOIN public.processing_lot_group g ON g.lineage_id=l.id
+     LEFT JOIN public.processing_attempt a ON a.id=COALESCE(g.attempt_id,j.current_attempt_id)
      LEFT JOIN public.processing_input i ON i.id=a.input_id
-     WHERE j.id=$1`,
+     WHERE l.id=$1`,
     [lineageId],
   )
   const row = rows.rows[0]
@@ -300,10 +305,11 @@ async function processingVisible(client: PoolClient) {
 async function lotSessions(client: PoolClient, lotId: string) {
   const rows = await client.query<{ id: string }>(
     `SELECT j.id FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-     JOIN public.agent_session s ON s.attempt_id=a.id
+     JOIN public.processing_lot_work w ON w.job_id=j.id
+     JOIN public.agent_session s ON s.attempt_id=w.attempt_id
      WHERE j.subject_id=$1 AND j.stage IN ('research','images')
-       AND a.state NOT IN ('cancelled','superseded') AND s.session_state IS NOT NULL
+       AND w.attempt_state NOT IN ('cancelled','superseded')
+       AND (w.group_lineage_id IS NULL OR w.membership_state='active') AND s.session_state IS NOT NULL
      ORDER BY j.id`,
     [lotId],
   )
@@ -328,9 +334,10 @@ async function addPinned(
        SELECT jsonb_array_elements_text(convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')
      ) AS pinned
      FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-     JOIN public.processing_input i ON i.id=a.input_id
-     WHERE j.batch_id=$1 AND a.state NOT IN ('cancelled','superseded')
+     JOIN public.processing_lot_work w ON w.job_id=j.id
+     JOIN public.processing_input i ON i.id=w.input_id
+     WHERE j.batch_id=$1 AND w.attempt_state NOT IN ('cancelled','superseded')
+       AND (w.group_lineage_id IS NULL OR w.membership_state='active')
        AND (convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids') ?| $2::text[]`,
     [batchId, [...ids]],
   )
@@ -378,7 +385,7 @@ export async function fieldsSuperseded(
     `WITH direct AS (
        SELECT p.id, j.id AS lineage FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id
-       JOIN public.processing_job j ON j.id=a.job_id
+       JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
        WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
          AND COALESCE(j.subject_id,
                (convert_from(p.value_bytes,'UTF8')::jsonb->>'subject_id')::uuid)=$2::uuid
@@ -387,7 +394,7 @@ export async function fieldsSuperseded(
      ), downstream AS (
        SELECT p.id, j.id AS lineage FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id
-       JOIN public.processing_job j ON j.id=a.job_id
+       JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
        JOIN direct d ON p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object('kind','proposal','proposal_id',d.id::text))
        WHERE NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
      )
@@ -479,7 +486,7 @@ export async function observationRemoved(
   const citing = await client.query<{ id: string; lineage: string; fields: string[] }>(
     `SELECT p.id, j.id AS lineage, ARRAY(SELECT jsonb_array_elements_text(p.relies_on->'fields')) AS fields
      FROM public.processing_proposal p
-     JOIN public.processing_attempt a ON a.id=p.attempt_id JOIN public.processing_job j ON j.id=a.job_id
+     JOIN public.processing_attempt a ON a.id=p.attempt_id JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=(SELECT l.batch_id FROM public.capture_lot l WHERE l.id=$2)
        AND p.relies_on->'sources' @> jsonb_build_array(jsonb_build_object('kind','evidence_observation','evidence_observation_id',$1::text))
        AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)`,
@@ -561,7 +568,7 @@ async function cascadeStale(
     `SELECT p.id, j.id AS lineage,
        ARRAY(SELECT jsonb_array_elements_text(p.relies_on->'fields')) AS fields
      FROM public.processing_proposal p
-     JOIN public.processing_attempt a ON a.id=p.attempt_id JOIN public.processing_job j ON j.id=a.job_id
+     JOIN public.processing_attempt a ON a.id=p.attempt_id JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=(SELECT j2.batch_id FROM public.processing_proposal p2
                        JOIN public.processing_attempt a2 ON a2.id=p2.attempt_id
                        JOIN public.processing_job j2 ON j2.id=a2.job_id WHERE p2.id=$1::uuid)
@@ -634,7 +641,7 @@ export async function lotRegroupedNotices(
   }
   const owners = await client.query<{ id: string; lineage: string; lead: boolean }>(
     `SELECT p.id, j.id AS lineage, (j.subject_id IS NULL) AS lead FROM public.processing_proposal p
-     JOIN public.processing_attempt a ON a.id=p.attempt_id JOIN public.processing_job j ON j.id=a.job_id
+     JOIN public.processing_attempt a ON a.id=p.attempt_id JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE p.id = ANY($1::uuid[])`,
     [[...staleIds]],
   )
@@ -729,7 +736,7 @@ export async function evidenceRemoved(
     `SELECT p.id, j.id AS lineage FROM public.processing_proposal p
      JOIN public.processing_attempt a ON a.id=p.attempt_id
      JOIN public.processing_input i ON i.id=a.input_id
-     JOIN public.processing_job j ON j.id=a.job_id
+     JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=p.id)
        AND (EXISTS (
@@ -849,7 +856,7 @@ export async function observationCorrected(
     `SELECT p.id, j.id AS lineage FROM public.processing_proposal p
      JOIN public.processing_attempt a ON a.id=p.attempt_id
      JOIN public.processing_input i ON i.id=a.input_id
-     JOIN public.processing_job j ON j.id=a.job_id
+     JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      WHERE j.batch_id=$1
        AND convert_from(i.manifest_bytes,'UTF8')::jsonb->>'schema_version'='bench-intake-input/7'
        AND EXISTS (SELECT 1 FROM unnest($2::text[]) AS altered(id)

@@ -20,6 +20,7 @@ import {
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { applyPendingIdentityWork } from '#/processing/match/identity-work.ts'
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { lockAgentSupervisor } from '#/agents/worker.ts'
 import {
   heldCapacityChecked,
@@ -361,6 +362,10 @@ async function main() {
         // here; a piece that fails stays pending for the next pass.
         await applyPendingIdentityWork(writer.pool, config).catch(() => {
           process.stderr.write(`${JSON.stringify({ event: 'identity_work_retrying' })}\n`)
+        })
+        // Unclaimed `/7` lots are grouped into sessions here, after Match has had its say.
+        await claimLotGroups(writer.pool, config).catch(() => {
+          process.stderr.write(`${JSON.stringify({ event: 'lot_claim_retrying' })}\n`)
         })
       }
       await dispatchProcessingCommands(db.pool, scheduler, config)

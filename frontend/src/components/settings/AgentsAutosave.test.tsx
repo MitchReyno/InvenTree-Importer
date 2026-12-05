@@ -53,6 +53,10 @@ function moreSessions() {
   fireEvent.click(stepper().getByRole('button', { name: 'One more' }))
 }
 
+function lotsStepper(label: 'Lots per Research session' | 'Lots per Images session') {
+  return within(screen.getAllByRole('group', { name: label }).at(-1)!)
+}
+
 function toggleTags() {
   fireEvent.click(screen.getByRole('switch', { name: 'Suggest tags for new batches' }))
 }
@@ -150,6 +154,62 @@ describe('non-text settings save as they change', () => {
     expect(server.saved.web).toEqual({ public_pages: false, prefer_datasheets: true })
     expect(screen.getByText('Web research: Saved')).toBeVisible()
     expect(dirty()).toBe(false)
+  })
+})
+
+describe('lots per session', () => {
+  test('each stepper shows its saved value, and a change saves only its own stage after the pause', async () => {
+    const initial = agentSettings('7', claude, { lots_per_session: { research: 3, images: 12 } })
+    const { server } = await renderAgents(initial)
+    expect(lotsStepper('Lots per Research session').getByRole('status')).toHaveTextContent('3')
+    expect(lotsStepper('Lots per Images session').getByRole('status')).toHaveTextContent('12')
+
+    fireEvent.click(
+      lotsStepper('Lots per Images session').getByRole('button', { name: 'One fewer' }),
+    )
+    expect(screen.getByText('Sessions: Unsaved changes · saving shortly')).toBeVisible()
+    await wait(599)
+    expect(server.sent()).toHaveLength(0)
+    await wait(1)
+    expect(server.sent()).toHaveLength(1)
+    expect(server.sent()[0]).toMatchObject({
+      expected_revision: '7',
+      session_concurrency: 3,
+      lots_per_session: { research: 3, images: 11 },
+    })
+    await wait()
+    expect(screen.getByText('Sessions: Saved')).toBeVisible()
+
+    fireEvent.click(
+      lotsStepper('Lots per Research session').getByRole('button', { name: 'One more' }),
+    )
+    await wait(600)
+    expect(server.sent()[1]).toMatchObject({
+      expected_revision: '8',
+      lots_per_session: { research: 4, images: 11 },
+    })
+  })
+
+  test('each stepper stops at 1 and 20 and sends nothing past them', async () => {
+    const initial = agentSettings('7', claude, { lots_per_session: { research: 1, images: 20 } })
+    const { server } = await renderAgents(initial)
+    const research = lotsStepper('Lots per Research session')
+    const images = lotsStepper('Lots per Images session')
+    expect(research.getByRole('button', { name: 'One fewer' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(images.getByRole('button', { name: 'One more' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+
+    fireEvent.click(research.getByRole('button', { name: 'One fewer' }))
+    fireEvent.click(images.getByRole('button', { name: 'One more' }))
+    await wait(600)
+    expect(server.sent()).toHaveLength(0)
+    expect(research.getByRole('status')).toHaveTextContent('1')
+    expect(images.getByRole('status')).toHaveTextContent('20')
   })
 })
 

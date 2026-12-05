@@ -131,6 +131,22 @@ export const supportedAssessments = pgTable('executor_supported_assessment', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// Migration 0053: one recorded conflict per `/3` existing-Part write, bound to its re-read.
+export type SupportedConflictReason =
+  | 'image_present'
+  | 'datasheet_present'
+  | 'parameter_present'
+  | 'parameter_filled'
+  | 'parameter_missing'
+
+export const supportedConflicts = pgTable('executor_supported_conflict', {
+  intentId: uuid('intent_id').primaryKey(),
+  runId: uuid('run_id').notNull(),
+  operationKey: uuid('operation_key').notNull(),
+  reason: text().$type<SupportedConflictReason>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const transferReadIntents = pgTable('manual_transfer_read_intent', {
   id: uuid().primaryKey(),
   batchId: uuid('batch_id').notNull(),

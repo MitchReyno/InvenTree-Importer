@@ -14,6 +14,9 @@ const labels: Record<EffectKind, string> = {
   part_attachment: 'Attach selected file to Part',
   create_location: 'Create new stock location',
   create_company: 'Create new supplier company',
+  part_image: 'Set the Part image',
+  datasheet_fill: 'Add the datasheet to the Part',
+  parameter_fill: 'Fill a missing key parameter',
 }
 
 export function supportedEffectsPreview(plan: EffectsPlan): SupportedEffectPreviewDto[] {

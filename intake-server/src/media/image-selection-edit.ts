@@ -80,6 +80,17 @@ function requireLot(capture: CaptureSnapshotDto, lotId: string) {
   requireActiveLot(capture, lotId)
 }
 
+/**
+ * Whether a photo is one of the lot's own: linked to it, or holding one of its observations. A lot's
+ * images must come from one, when confirmed and when prepared.
+ */
+export function imageSourceInLot(
+  evidence: Pick<MediaSnapshotDto['evidence'][number], 'linked_subject_ids'>,
+  lotId: string,
+) {
+  return evidence.linked_subject_ids.includes(lotId)
+}
+
 /** The recipe must name a ready original's decoded page at its size, with a region on the page. */
 function requireRecipeSource(snapshot: MediaSnapshotDto, recipe: MediaLitViewRecipeDto) {
   const evidence = snapshot.evidence.find((item) =>
@@ -253,9 +264,8 @@ export async function selectImages(
     image,
     evidence: requireRecipeSource(snapshot, image.recipe),
   }))
-  // A lot's images come from its own photos now: linked to it, or holding one of its observations.
   for (const { evidence } of sources) {
-    if (!evidence.linked_subject_ids.includes(change.subject_id)) {
+    if (!imageSourceInLot(evidence, change.subject_id)) {
       fail('image_source_outside_lot', 409)
     }
   }

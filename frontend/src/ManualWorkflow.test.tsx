@@ -13,10 +13,13 @@ import {
   validate,
   type CaptureSnapshotDto,
   type ManualWorkspaceDto,
+  type PreparationIssuePageDto,
   type ManualPreviewDto,
   type ManualRunDto,
 } from '@invimport/contracts'
 import type { ManualClient } from './manual/types'
+import { previewNodes } from './changes/model'
+import { PreparationIssues } from './components/review/PreparationIssues'
 import { ManualWorkspace } from './components/review/ManualWorkspace'
 import { Added } from './components/changes/Added'
 import { batchCommands } from './test/batch-commands'
@@ -275,7 +278,18 @@ function checked<T>(schema: Parameters<typeof validate>[0], value: unknown): T {
   return value as T
 }
 
-function fakeClient(revision = batch.revision) {
+/** The tree of a preparation the fake knows: its stock, Parts and locations, all of its writes. */
+function treeOf(previews: readonly ManualPreviewDto[], preparationId: string) {
+  const known = previews.find((value) => value.id === preparationId)
+  return {
+    preparation_id: preparationId,
+    plan_version: 'bench-stock-plan/1',
+    nodes: known ? previewNodes(known) : null,
+    complete: known !== undefined,
+  }
+}
+
+function fakeClient(revision = batch.revision, previews: readonly ManualPreviewDto[] = [preview]) {
   let workspace: ManualWorkspaceDto = {
     batch_id: batchId,
     revision,
@@ -340,6 +354,7 @@ function fakeClient(revision = batch.revision) {
       return accepted
     }),
     run: vi.fn(async () => run),
+    tree: vi.fn(async (id: string) => treeOf(previews, id)),
     start: vi.fn(async () => accepted),
     cancel: vi.fn(async () => accepted),
     recover: vi.fn(async () => accepted),
@@ -471,7 +486,6 @@ test('unknown results retain uncertainty without create retry', async () => {
 })
 
 test('Approve pins the requested preparation through poll ordering/removal and requires explicit replacement choice', async () => {
-  const client = fakeClient()
   const laterId = 'a0000000-0000-4000-8000-000000000002'
   const later: ManualPreviewDto = {
     ...preview,
@@ -491,6 +505,7 @@ test('Approve pins the requested preparation through poll ordering/removal and r
       },
     ],
   }
+  const client = fakeClient(batch.revision, [preview, later])
   let preparations = [preview]
   vi.mocked(client.workspace).mockImplementation(async () =>
     checked<Awaited<ReturnType<ManualClient['workspace']>>>('ManualWorkspace', {
@@ -1067,4 +1082,36 @@ test('Review reopened from cache says “Updating…” quietly, then its comman
   await waitFor(() => expect(client.workspace).toHaveBeenCalledTimes(3))
   expect(mark).toBeEnabled()
   expect(mark).not.toHaveAttribute('aria-disabled')
+})
+
+test('blocked preparation loads each lot’s reason and additional issues on demand', async () => {
+  const pages: Record<string, PreparationIssuePageDto> = {
+    summary: {
+      kind: 'groups',
+      groups: [{ lot_id: a, code: 'stale_fill', count: 2, details: 'first' }],
+      next: null,
+    },
+    first: {
+      kind: 'details',
+      issues: [{ lot_id: a, run_id: null, code: 'stale_fill', message: 'First fill changed' }],
+      next: 'second',
+    },
+    second: {
+      kind: 'details',
+      issues: [{ lot_id: a, run_id: null, code: 'stale_fill', message: 'Second fill changed' }],
+      next: null,
+    },
+  }
+  const read = vi.fn(async (id: string) => pages[id])
+  const user = userEvent.setup()
+  render(<PreparationIssues pageId="summary" batch={batch} read={read} />)
+  const reason = await screen.findByRole('button', { name: 'Packet A · stale fill (2)' })
+  expect(read.mock.calls.flat()).toEqual(['summary'])
+  await user.click(reason)
+  expect(await screen.findByText('First fill changed')).toBeVisible()
+  expect(read.mock.calls.flat()).toEqual(['summary', 'first'])
+  await user.click(screen.getByRole('button', { name: 'Show more issues' }))
+  expect(await screen.findByText('Second fill changed')).toBeVisible()
+  await user.click(reason)
+  expect(screen.queryByText('Second fill changed')).toBeNull()
 })

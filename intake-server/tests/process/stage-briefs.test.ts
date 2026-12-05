@@ -248,11 +248,14 @@ test(
     )
     assert.equal(asked[0].kind, 'unresolved')
     // Research has run its turn; Match now holds it, queued without a slot, for the answer.
-    const rows = await successors(fixture, batchId, '16 mhz crystal')
-    assert.equal(rows.length, 1)
-    const research = rows[0]
-    assert.equal(research.stage, 'research')
-    assert.ok(['waiting_input', 'queued'].includes(research.sessionState), research.sessionState)
+    const [research] = await worker.until(
+      () => successors(fixture, batchId, '16 mhz crystal'),
+      (rows) =>
+        rows.length === 1 &&
+        rows[0].stage === 'research' &&
+        ['waiting_input', 'queued'].includes(rows[0].sessionState),
+      'Research settles its turn after Match publishes the question',
+    )
     assert.equal(await leadVersion(fixture, batchId), 'bench-intake-input/7')
     assert.equal(research.version, 'bench-intake-input/7')
 

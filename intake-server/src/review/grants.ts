@@ -32,6 +32,35 @@ export async function grantManual(pool: Pool, role: string, purpose: 'api' | 'ru
       )
     }
   }
+  const validations = await pool.query(
+    "SELECT to_regclass('public.manual_match_validation') AS relation",
+  )
+  if (validations.rows[0].relation) {
+    await pool.query(
+      `GRANT SELECT ON manual_list_read_intent,manual_list_read_result,manual_match_validation TO ${role}`,
+    )
+    if (purpose === 'api') {
+      await pool.query(
+        `GRANT INSERT ON manual_list_read_intent,manual_list_read_result,manual_match_validation TO ${role}`,
+      )
+    }
+  }
+  if (
+    purpose === 'api' &&
+    (await pool.query("SELECT to_regclass('public.manual_preparation_issue_page') AS relation"))
+      .rows[0].relation
+  ) {
+    await pool.query(`GRANT SELECT, INSERT ON manual_preparation_issue_page TO ${role}`)
+  }
+  const pages = await pool.query(
+    "SELECT to_regclass('public.manual_match_finding_page') AS relation",
+  )
+  if (pages.rows[0].relation) {
+    await pool.query(`GRANT SELECT ON manual_match_finding_page TO ${role}`)
+    if (purpose === 'api') {
+      await pool.query(`GRANT INSERT ON manual_match_finding_page TO ${role}`)
+    }
+  }
   if (purpose === 'api') {
     const media = await pool.query("SELECT to_regclass('public.media_batch') AS relation")
     if (media.rows[0].relation) {

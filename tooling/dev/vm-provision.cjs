@@ -3,20 +3,30 @@
  * keep the runner image current. Each step checks before it acts, so a rerun changes nothing that
  * is already in place. Commands are passed in, so tests can substitute them.
  */
-const { createHash } = require('node:crypto')
+const { createHash, randomBytes } = require('node:crypto')
 const { lstat: fsLstat, mkdir, readFile } = require('node:fs/promises')
 const { setTimeout: delay } = require('node:timers/promises')
 const { dirname, join } = require('node:path')
-const { DIGEST_LABEL, sourceDigest } = require('./runner-digest.cjs')
+const { APP_TARGET, DIGEST_LABEL, sourceDigest } = require('./runner-digest.cjs')
 const { runCommand } = require('./vm.cjs')
 
-/** Local tags for the two images the runner is built from. */
-const APP_IMAGE = 'bench-intake-app:dev'
-const GUEST_IMAGE = 'bench-intake-personal-guest:dev'
+/**
+ * Repositories for the two images the runner is built from, and for the tag that carries one
+ * runner image into the guest. Each build or load uses a tag of its own in them, so builds from
+ * two checkouts on one engine never read each other's images.
+ */
+const APP_REPOSITORY = 'bench-intake-app'
+const GUEST_REPOSITORY = 'bench-intake-personal-guest'
+const TRANSFER_REPOSITORY = 'bench-intake-runner-transfer'
+const RESERVED_REPOSITORIES = [APP_REPOSITORY, GUEST_REPOSITORY, TRANSFER_REPOSITORY]
 const PLATFORM = 'linux/arm64'
+
+/** A tag no other build or load uses. */
+const uniqueTag = (repository, kind) => `${repository}:${kind}-${randomBytes(8).toString('hex')}`
 
 const IMAGE_BUILD_TIMEOUT_MS = 30 * 60_000
 const IMAGE_LOAD_TIMEOUT_MS = 10 * 60_000
+const IMAGE_PRUNE_TIMEOUT_MS = 5 * 60_000
 /** Creating a VM downloads its base image, so it gets longer than a boot. */
 const VM_CREATE_TIMEOUT_MS = 20 * 60_000
 const VM_BOOT_TIMEOUT_MS = 180_000
@@ -122,44 +132,69 @@ function runnerDigest(output, expected = 'runner') {
   return role === expected && digest && digest !== '<no value>' ? digest : null
 }
 
-/** Whether every local image the runner is built from carries the current digest. */
-async function localImagesCurrent(context) {
-  const images = [
-    [APP_IMAGE, 'app'],
-    [GUEST_IMAGE, 'guest'],
-    [context.plan.image, 'runner'],
-  ]
-  for (const [image, role] of images) {
-    if ((await localImageDigest(context, image, role)) !== context.digest) {
-      return false
-    }
-  }
-  return true
+/**
+ * The ID of the local runner image if it carries the current digest, or null. The ID and its
+ * labels come from one inspection, so a tag another build moves later can't change what it names.
+ */
+async function currentLocalRunner(context) {
+  const runner = await localRunner(context, context.plan.image)
+  return runner?.digest === context.digest ? runner.id : null
 }
 
-/** A local image's digest label, or null when it is missing or wasn't built for `role`. */
-async function localImageDigest(context, image, role = 'runner') {
-  const { exec = runCommand, env } = context
-  let output
+/**
+ * Pins the local runner image under a tag of this run's own if it carries the current digest,
+ * and resolves with that tag, or null. Its labels are read through the pin, so they describe the
+ * image the pin holds, and another build moving the runner tag can't delete it before the load.
+ * The caller passes the tag to `releaseRunner` once it is done with the image.
+ */
+async function pinCurrentRunner(context) {
+  const { exec = runCommand, env, plan } = context
+  const pin = uniqueTag(TRANSFER_REPOSITORY, 'pin')
   try {
-    output = await exec('docker', ['image', 'inspect', '--format', LABELS_FORMAT, image], {
+    await exec('docker', ['image', 'tag', plan.image, pin], {
       timeout: GUEST_COMMAND_TIMEOUT_MS,
       env,
     })
   } catch {
+    // The tag may have been made even though the command failed.
+    await removeTags(context, [pin])
     return null
   }
-  return runnerDigest(output, role)
+  const runner = await localRunner(context, pin)
+  if (runner?.digest === context.digest) {
+    return pin
+  }
+  await removeTags(context, [pin])
+  return null
 }
 
-/** Refuses a runner tag that names one of the images it is built from. */
+/** The ID and digest label of the runner `reference` names, or null when missing or not a runner. */
+async function localRunner(context, reference) {
+  const { exec = runCommand, env } = context
+  let output
+  try {
+    output = await exec(
+      'docker',
+      ['image', 'inspect', '--format', `{{.Id}}|${LABELS_FORMAT}`, reference],
+      { timeout: GUEST_COMMAND_TIMEOUT_MS, env },
+    )
+  } catch {
+    return null
+  }
+  const [id, ...labels] = output.trim().split('|')
+  const digest = runnerDigest(labels.join('|'))
+  return id && digest ? { id, digest } : null
+}
+
+/** Refuses a runner tag in a repository the builds and loads tag their own images in. */
 function checkRunnerTag(plan) {
   const reference = canonicalImage(plan.image)
   // Without a tag, `docker save` would export every tag of the repository.
   if (reference === null) {
     throw new VmSetupError('vm_runner_image_tag_required', plan.image)
   }
-  if (reference === canonicalImage(APP_IMAGE) || reference === canonicalImage(GUEST_IMAGE)) {
+  const repository = reference.slice(0, reference.lastIndexOf(':'))
+  if (RESERVED_REPOSITORIES.includes(repository)) {
     throw new VmSetupError('vm_runner_image_name_reserved', plan.image)
   }
 }
@@ -201,8 +236,64 @@ async function guestImageDigest(context) {
   return runnerDigest(output)
 }
 
-/** Builds the app, guest and runner images, each labelled with the source digest. */
+/**
+ * Builds the app, guest and runner images, each labelled with the source digest, and resolves
+ * with a tag naming exactly the runner this build made. The app and guest images get tags of this
+ * build's own, which the runner is built from and which are removed afterwards. The runner's own
+ * tag is kept, so the image stays even if another build moves the runner tag: the caller loads
+ * from it and then passes it to `releaseRunner`.
+ */
 async function buildImages(context) {
+  const own = {
+    appImage: uniqueTag(APP_REPOSITORY, 'build'),
+    guestImage: uniqueTag(GUEST_REPOSITORY, 'build'),
+    runnerImage: uniqueTag(TRANSFER_REPOSITORY, 'build'),
+  }
+  let built = false
+  try {
+    await runBuilds(context, own)
+    built = true
+    return own.runnerImage
+  } finally {
+    await removeTags(context, built ? [own.appImage, own.guestImage] : Object.values(own))
+  }
+}
+
+/** Removes a tag `buildImages` or `pinCurrentRunner` made; any other reference is left alone. */
+async function releaseRunner(context, reference) {
+  if (/^bench-intake-runner-transfer:(build|pin)-/.test(reference ?? '')) {
+    await removeTags(context, [reference])
+  }
+}
+
+/**
+ * Removes tags this run made, leaving the images to any other tag. A tag that is confirmed gone
+ * is skipped; one that can't be removed, or whose state can't be read, is reported with the
+ * command that removes it.
+ */
+async function removeTags(context, tags) {
+  const { exec = runCommand, env, write } = context
+  const options = { timeout: GUEST_COMMAND_TIMEOUT_MS, env }
+  for (const tag of tags) {
+    try {
+      await exec('docker', ['image', 'rm', tag], options)
+      continue
+    } catch {
+      // Gone already, or the engine didn't answer: the listing tells which.
+    }
+    try {
+      const listed = await exec('docker', ['image', 'ls', '--quiet', tag], options)
+      if (listed.trim() === '') {
+        continue
+      }
+    } catch {
+      // Unknown, so reported below.
+    }
+    write?.err(`Could not remove the temporary tag ${tag}; run docker image rm ${tag}.\n`)
+  }
+}
+
+async function runBuilds(context, { appImage, guestImage, runnerImage }) {
   const { exec = runCommand, env, repository, plan, digest, write } = context
   const label = (role) => [
     '--label',
@@ -210,7 +301,13 @@ async function buildImages(context) {
     '--label',
     `${ROLE_LABEL}=${role}`,
   ]
-  const options = { timeout: IMAGE_BUILD_TIMEOUT_MS, env, stderr: buildMessages(write) }
+  const options = {
+    timeout: IMAGE_BUILD_TIMEOUT_MS,
+    env,
+    stderr: buildMessages(write),
+    // Only a build started beside the VM boot is stopped mid-build; setup finishes its step.
+    signal: context.buildSignal,
+  }
   const images = 'tooling/deployment/images'
   await exec(
     'docker',
@@ -222,8 +319,11 @@ async function buildImages(context) {
       PLATFORM,
       '-f',
       join(repository, images, 'app.Dockerfile'),
+      // The runner serves no UI, so the UI build is left out.
+      '--target',
+      APP_TARGET,
       '-t',
-      APP_IMAGE,
+      appImage,
       ...label('app'),
       repository,
     ],
@@ -238,7 +338,7 @@ async function buildImages(context) {
       '--platform',
       PLATFORM,
       '-t',
-      GUEST_IMAGE,
+      guestImage,
       ...label('guest'),
       join(repository, 'tooling/deployment/guest'),
     ],
@@ -251,15 +351,18 @@ async function buildImages(context) {
       '--platform',
       PLATFORM,
       '--build-arg',
-      `APP_IMAGE=${APP_IMAGE}`,
+      `APP_IMAGE=${appImage}`,
       '--build-arg',
-      `PERSONAL_TOOLS_IMAGE=${GUEST_IMAGE}`,
+      `PERSONAL_TOOLS_IMAGE=${guestImage}`,
       '-f',
       join(repository, images, 'runner.Dockerfile'),
       '--target',
       'personal',
       '-t',
       plan.image,
+      // The runner tag may move to another build; this one names only this build's image.
+      '-t',
+      runnerImage,
       ...label('runner'),
       repository,
     ],
@@ -272,22 +375,171 @@ function buildMessages(write) {
   return (line) => write.err(`[docker] ${line}\n`)
 }
 
-/** Copies the local runner image into the guest's Docker engine. */
-async function loadRunner(context) {
+const GUEST_LOAD_PREFIX = 'guest: '
+
+/**
+ * In the guest, with the transfer tag and the runner tag as arguments: loads the archive and,
+ * only if the load reported no error, moves the runner tag to the image it carried. The image
+ * store can report a failed unpack and still exit 0, so the output is checked too. The transfer
+ * tag is dropped however it ends. Load messages are prefixed, so the host can tell them from its
+ * own. It is passed inside single quotes, so it holds none.
+ */
+const GUEST_LOAD = [
+  'transfer="$1"',
+  'runner="$2"',
+  // Only a listing that answers and shows nothing confirms the tag is gone.
+  `drop() { sudo docker image rm "$transfer" >/dev/null 2>&1 || [ -z "$(sudo docker image ls -q "$transfer" 2>/dev/null || echo unknown)" ] || echo "${GUEST_LOAD_PREFIX}could not remove $transfer; run sudo docker image rm $transfer" >&2; }`,
+  'trap drop EXIT',
+  'out=$(sudo docker load 2>&1)',
+  'status=$?',
+  `printf "%s\\n" "$out" | sed "s/^/${GUEST_LOAD_PREFIX}/" >&2`,
+  '[ "$status" -eq 0 ] || exit 1',
+  'case "$out" in *"Error unpacking"*|*"no space left on device"*) exit 1;; esac',
+  'sudo docker tag "$transfer" "$runner"',
+].join('; ')
+
+/**
+ * Copies the runner image `reference` names (an image ID, or a build's own tag) into the guest's
+ * Docker engine under the runner tag. It goes under a transfer tag of its own, so the load
+ * carries that exact image even if another build moves the runner tag meanwhile. The guest writes
+ * only the layers it lacks, so the space a load needs is not known before it starts; a guest that
+ * runs out is reported as `vm_disk_full`.
+ */
+async function loadRunner(context, reference) {
   const { exec = runCommand, env, plan } = context
-  await exec(
-    'bash',
-    [
-      '-o',
-      'pipefail',
-      '-c',
-      'docker save "$1" | limactl shell --workdir=/ "$2" sudo docker load',
+  const show = messages(context.write, 'load')
+  let outOfSpace = false
+  const watch = (line) => {
+    outOfSpace ||= line.startsWith(GUEST_LOAD_PREFIX) && line.includes('no space left on device')
+    show?.(line)
+  }
+  const transfer = uniqueTag(TRANSFER_REPOSITORY, 'load')
+  try {
+    await exec('docker', ['image', 'tag', reference, transfer], {
+      timeout: GUEST_COMMAND_TIMEOUT_MS,
+      env,
+    })
+    await exec(
       'bash',
-      plan.image,
-      plan.name,
-    ],
-    { timeout: IMAGE_LOAD_TIMEOUT_MS, env, stderr: messages(context.write, 'load') },
+      [
+        '-o',
+        'pipefail',
+        '-c',
+        `docker save "$1" | limactl shell --workdir=/ "$2" sh -c '${GUEST_LOAD}' sh "$1" "$3"`,
+        'bash',
+        transfer,
+        plan.name,
+        plan.image,
+      ],
+      { timeout: IMAGE_LOAD_TIMEOUT_MS, env, stderr: watch },
+    )
+  } catch (error) {
+    if (outOfSpace) {
+      throw new VmSetupError(
+        'vm_disk_full',
+        `VM ${plan.name} ran out of disk space loading ${plan.image}; free space in it, or stop pnpm dev, then run limactl stop ${plan.name} and limactl edit --disk=<GiB> ${plan.name}`,
+        { cause: error },
+      )
+    }
+    throw error
+  } finally {
+    await removeTags(context, [transfer])
+  }
+}
+
+/** The names the relays give a turn's containers. */
+const TURN_CONTAINER_NAMES = ['^bench-tool-', '^bench-turn-']
+
+/** A relay's exact turn container name: its prefix, the run's UUID, and a role suffix. */
+const TURN_CONTAINER =
+  /^bench-(tool|turn)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-peer|-egress)?$/
+
+/**
+ * The IDs of turn containers that are not running. A turn removes its own containers as it ends,
+ * so these are left from a VM stopped mid-turn, and nothing starts them again. Only a name of the
+ * exact shape a relay gives is taken as one: a lookalike such as `bench-tool-debug` is kept.
+ */
+async function leftoverTurnContainers(context) {
+  const filters = ['status=exited', 'status=created', 'status=dead']
+    .concat(TURN_CONTAINER_NAMES.map((pattern) => `name=${pattern}`))
+    .flatMap((filter) => ['--filter', filter])
+  const output = await guestCommand(context, [
+    'sudo',
+    'docker',
+    'ps',
+    '--all',
+    ...filters,
+    '--format',
+    '{{.ID}} {{.Names}}',
+  ])
+  const candidates = output
+    .split('\n')
+    .map((line) => line.trim().split(/\s+/))
+    .filter(([id, name]) => /^[0-9a-f]{12,64}$/.test(id ?? '') && TURN_CONTAINER.test(name ?? ''))
+    .map(([id]) => id)
+  if (candidates.length === 0) {
+    return []
+  }
+  return createdBeforeBoot(context, candidates)
+}
+
+/**
+ * The containers Docker created before the guest's current boot. A relay that outlived the VM
+ * may start a turn as soon as it is reachable, so a stopped container is only taken as left over
+ * when it predates the boot; one whose times can't be read is kept.
+ */
+async function createdBeforeBoot(context, ids) {
+  const stat = await guestCommand(context, ['cat', '/proc/stat'])
+  const bootSeconds = Number(/^btime (\d+)$/m.exec(stat)?.[1])
+  if (!Number.isFinite(bootSeconds)) {
+    return []
+  }
+  const inspected = await guestCommand(context, [
+    'sudo',
+    'docker',
+    'inspect',
+    '--format',
+    '{{.Id}} {{.Created}}',
+    ...ids,
+  ])
+  const before = new Set()
+  for (const line of inspected.split('\n')) {
+    const [fullId, created] = line.trim().split(/\s+/)
+    const createdMs = Date.parse(created ?? '')
+    if (fullId && Number.isFinite(createdMs) && createdMs < bootSeconds * 1000) {
+      before.add(fullId)
+    }
+  }
+  return ids.filter((id) => [...before].some((fullId) => fullId.startsWith(id)))
+}
+
+/**
+ * Removes runner images a newer load has replaced, once no container uses them. Only images
+ * labelled as runners are touched, and Docker keeps any image a container still uses. With
+ * `leftoverTurns`, turn containers left by a stopped VM go first, so the images they hold can go
+ * too. Only ask for it on a VM just booted with no relay started: a turn ending while its worker
+ * is removed loses its reap receipt.
+ * Resolves with the space Docker reports reclaimed, or null when nothing was. A `signal` aborted
+ * between its commands stops it before the next one.
+ */
+async function reclaimRunnerImages(context, { leftoverTurns = false, signal } = {}) {
+  if (leftoverTurns) {
+    const ids = await leftoverTurnContainers(context)
+    signal?.throwIfAborted()
+    if (ids.length > 0) {
+      // By ID, so a replacement of the same name is never taken. Without --force, a container
+      // that has started since the listing is refused, not killed.
+      await guestCommand(context, ['sudo', 'docker', 'rm', ...ids])
+    }
+  }
+  signal?.throwIfAborted()
+  const output = await guestCommand(
+    context,
+    ['sudo', 'docker', 'image', 'prune', '--force', '--filter', `label=${ROLE_LABEL}=runner`],
+    IMAGE_PRUNE_TIMEOUT_MS,
   )
+  const reclaimed = /Total reclaimed space:\s*(\S+)/.exec(output)?.[1]
+  return reclaimed && reclaimed !== '0B' ? reclaimed : null
 }
 
 /**
@@ -315,59 +567,82 @@ function messages(write, prefix) {
 
 const GIB = 1024 ** 3
 
-/** The CPUs and memory the repository's Lima template gives the VM. */
+/** The CPUs, memory and disk the repository's Lima template gives the VM. */
 async function templateSize(repository, { read = readFile } = {}) {
   const template = await read(join(repository, 'tooling/deployment/lima/agent.yaml'), 'utf8')
   const cpus = /^cpus: (\d+)$/m.exec(template)
   const memory = /^memory: (\d+)GiB$/m.exec(template)
-  if (!cpus || !memory) {
+  const disk = /^disk: (\d+)GiB$/m.exec(template)
+  if (!cpus || !memory || !disk) {
     throw new VmSetupError('vm_template_size_unreadable', 'tooling/deployment/lima/agent.yaml')
   }
-  return { cpus: Number(cpus[1]), memoryGib: Number(memory[1]) }
+  return { cpus: Number(cpus[1]), memoryGib: Number(memory[1]), diskGib: Number(disk[1]) }
 }
 
-/** The existing instance's CPUs and memory in GiB, as Lima lists them. */
+/** The existing instance's CPUs, and its memory and disk in GiB, as Lima lists them. */
 async function vmSize(context) {
   const { exec = runCommand, env, plan } = context
-  const output = await exec('limactl', ['list', '--format', '{{.Name}} {{.CPUs}} {{.Memory}}'], {
-    timeout: GUEST_COMMAND_TIMEOUT_MS,
-    env,
-    stderr: messages(context.write, 'limactl'),
-  })
+  const output = await exec(
+    'limactl',
+    ['list', '--format', '{{.Name}} {{.CPUs}} {{.Memory}} {{.Disk}}'],
+    { timeout: GUEST_COMMAND_TIMEOUT_MS, env, stderr: messages(context.write, 'limactl') },
+  )
   const entry = output
     .split('\n')
     .map((line) => line.trim().split(/\s+/))
     .find(([name]) => name === plan.name)
-  if (!entry || !/^\d+$/.test(entry[1] ?? '') || !/^\d+$/.test(entry[2] ?? '')) {
+  const sizes = entry?.slice(1, 4) ?? []
+  if (sizes.length !== 3 || !sizes.every((value) => /^\d+$/.test(value))) {
     throw new VmSetupError('vm_size_unreadable', plan.name)
   }
-  return { cpus: Number(entry[1]), memoryGib: Number(entry[2]) / GIB }
+  const [cpus, memoryBytes, diskBytes] = sizes.map(Number)
+  return { cpus, memoryGib: memoryBytes / GIB, diskGib: diskBytes / GIB }
+}
+
+/** The `limactl edit` flags that bring a VM to the template's size; none when it already is. */
+function resizeFlags(current, wanted) {
+  const flags = []
+  if (current.cpus !== wanted.cpus || current.memoryGib !== wanted.memoryGib) {
+    flags.push(`--cpus=${wanted.cpus}`, `--memory=${wanted.memoryGib}`)
+  }
+  // Lima can only grow a disk, so a larger one is kept.
+  if (current.diskGib < wanted.diskGib) {
+    flags.push(`--disk=${wanted.diskGib}`)
+  }
+  return flags
+}
+
+function describeSize({ cpus, memoryGib, diskGib }) {
+  return `${cpus} CPUs, ${memoryGib} GiB memory and a ${diskGib} GiB disk`
 }
 
 /**
- * Gives an existing VM the template's CPUs and memory. Lima changes them only while the VM is
- * stopped, so a running VM is left as it is (`deferred`), never stopped from here.
+ * Gives an existing VM the template's CPUs and memory, and at least its disk. Lima changes them
+ * only while the VM is stopped, so a running VM is left as it is (`deferred`), never stopped here.
  */
 async function ensureVmSize(context, status) {
   const { exec = runCommand, env, plan, repository } = context
   const wanted = await templateSize(repository)
   const current = await vmSize(context)
-  if (current.cpus === wanted.cpus && current.memoryGib === wanted.memoryGib) {
+  const flags = resizeFlags(current, wanted)
+  if (flags.length === 0) {
     return 'done'
   }
-  const sizes = `${current.cpus} CPUs and ${current.memoryGib} GiB to ${wanted.cpus} CPUs and ${wanted.memoryGib} GiB`
+  const target = { ...wanted, diskGib: Math.max(current.diskGib, wanted.diskGib) }
   if (status === 'Running') {
     context.write?.out(
-      `VM ${plan.name} runs with ${sizes.replace(' to ', ' instead of ')}. To resize it, stop pnpm dev, run limactl stop ${plan.name}, then run pnpm vm:setup again.\n`,
+      `VM ${plan.name} runs with ${describeSize(current)} instead of ${describeSize(target)}. To resize it, stop pnpm dev, run limactl stop ${plan.name}, then run pnpm vm:setup again.\n`,
     )
     return 'deferred'
   }
-  context.write?.out(`Resizing VM ${plan.name} from ${sizes}.\n`)
-  await exec(
-    'limactl',
-    ['edit', '--tty=false', `--cpus=${wanted.cpus}`, `--memory=${wanted.memoryGib}`, plan.name],
-    { timeout: GUEST_COMMAND_TIMEOUT_MS, env, stderr: messages(context.write, 'limactl') },
+  context.write?.out(
+    `Resizing VM ${plan.name} from ${describeSize(current)} to ${describeSize(target)}.\n`,
   )
+  await exec('limactl', ['edit', '--tty=false', ...flags, plan.name], {
+    timeout: GUEST_COMMAND_TIMEOUT_MS,
+    env,
+    stderr: messages(context.write, 'limactl'),
+  })
   return 'changed'
 }
 
@@ -847,6 +1122,7 @@ async function ensureGuestServices(context, { lstat = fsLstat, read = readFile }
 }
 
 module.exports = {
+  GUEST_LOAD,
   VmSetupError,
   browserPolicyCurrent,
   buildImages,
@@ -865,8 +1141,10 @@ module.exports = {
   guestImageDigest,
   hostPairingValid,
   loadRunner,
-  localImageDigest,
-  localImagesCurrent,
+  releaseRunner,
+  currentLocalRunner,
+  pinCurrentRunner,
+  reclaimRunnerImages,
   vmStatus,
   servicesState,
   sourceDigest,

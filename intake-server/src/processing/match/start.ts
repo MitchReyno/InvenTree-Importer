@@ -76,7 +76,10 @@ export async function startMatchedStages(
       { inputVersion: 'bench-intake-input/7', match: item.match },
     )
     jobIds.push(attempt.jobId)
-    attemptIds.push(attempt.attemptId)
+    // A `/7` lot waits unclaimed for its group, so it has no attempt yet.
+    if (attempt.attemptId) {
+      attemptIds.push(attempt.attemptId)
+    }
   }
   return { job_ids: jobIds, attempt_ids: attemptIds }
 }

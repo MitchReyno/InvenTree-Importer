@@ -1,68 +1,136 @@
-import type { Pool } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import {
   lotLocationGroups,
   projectRecords,
   type BatchRecordsDto,
-  type ProcessingSnapshotDto,
+  type CaptureSnapshotDto,
 } from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
-import { captureRepository } from '#/capture/repository.ts'
+import { captureInTransaction } from '#/capture/repository.ts'
 import { type CaptureBinding } from '#/capture/model.ts'
+import { croppedVersion } from '#/media/selected-crop.ts'
+import { currentImageSelections } from '#/media/image-selections.ts'
 import { mediaSnapshot } from '#/media/read.ts'
+import { prepareMediaTransaction } from '#/media/transaction.ts'
+import { batchMatchIn } from '#/processing/match/read.ts'
+import { datasheetVersions, fillConfirmations } from './fills.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
-import type { LockCapture } from '#/processing/capture.ts'
 import { ProcessingError } from '#/processing/model.ts'
-import { processingRepository } from '#/processing/repository.ts'
+import { processingSnapshot } from '#/processing/read.ts'
 
-export type RecordsReadOptions = {
-  /** Request-local Processing snapshot already started for the same batch and scope. */
-  processingSnapshot?: Promise<ProcessingSnapshotDto>
+export interface RecordsReadOptions {
+  /**
+   * Whether the deployment can apply Part images and gaps fills, read in the snapshot; absent
+   * means it can't, so Review never promises an effect preparation would refuse.
+   */
+  stageEffects?: (client: PoolClient) => Promise<boolean>
+  /** Test seam: runs between the Capture read and the rest, inside the read's snapshot. */
+  afterCapture?: () => Promise<void>
 }
 
-export type RecordsRead = (
-  batchId: string,
-  options?: RecordsReadOptions,
-) => Promise<BatchRecordsDto>
-
 /**
- * Reads capture state, Processing (for each field's proposing step) and media (for group
- * locations). Processing that cannot be read leaves origins as the operator's, not a failure.
+ * Reads capture state, Processing (for each field's proposing step), Match, fill confirmations
+ * and media (for group locations) in one repeatable-read snapshot, so an edit committing during
+ * the read can't attach one Part's Match decision to another's record. Processing that cannot be
+ * read leaves origins as the operator's, not a failure.
  */
 export function recordsReader(
   pool: Pool,
   binding: CaptureBinding,
   processingConfig: ProcessingConfig | undefined,
-  lockCapture: LockCapture,
   mediaEnabled: boolean,
-): RecordsRead {
-  const capture = captureRepository(pool, binding)
-  const processing = processingConfig
-    ? processingRepository(pool, processingConfig, lockCapture)
-    : undefined
-
-  return async (batchId: string, options?: RecordsReadOptions): Promise<BatchRecordsDto> => {
-    const snapshot = await capture.read(batchId)
-    // Records needs proposals, never session rows, so a `sessions` hint needn't refresh it.
-    const processingPromise =
-      options?.processingSnapshot ?? processing?.read(batchId, { sessions: false })
-    const [processingSnapshot, media] = await Promise.all([
-      processingPromise?.catch((error: unknown) => {
-        if (error instanceof ProcessingError) {
-          return undefined
-        }
-        throw error
-      }),
-      mediaEnabled
-        ? transaction(pool, (client) => mediaSnapshot(client, binding, batchId))
-        : undefined,
-    ])
-    if (processingSnapshot && processingSnapshot.batch_id !== batchId) {
-      throw new Error('processing_snapshot_batch_mismatch')
-    }
-    return projectRecords({
-      capture: snapshot,
-      processing: processingSnapshot,
-      lotGroups: media ? lotLocationGroups(media.evidence) : null,
+  options: RecordsReadOptions = {},
+) {
+  // Attention (`withProcessing`) needs each job's questions; Records alone reads no session table,
+  // so a `sessions` hint needn't refresh it.
+  const read = (batchId: string, requireProcessing: boolean) =>
+    transaction(pool, async (client) => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+      await prepareMediaTransaction(client)
+      const capture = await captureInTransaction(client, binding, batchId)
+      const snapshot = capture.snapshot
+      await options.afterCapture?.()
+      const readProcessing = processingConfig
+        ? () =>
+            processingSnapshot(client, processingConfig, snapshot, {
+              startFresh: true,
+              sessions: requireProcessing,
+            })
+        : undefined
+      const processing = readProcessing
+        ? requireProcessing
+          ? await readProcessing()
+          : await optional(client, 'records_processing', readProcessing)
+        : undefined
+      // Match only exists for `/7` batches; an earlier one keeps the Inventory step.
+      const match =
+        processingConfig && processing?.pipeline === 'match'
+          ? await optional(client, 'records_match', () =>
+              batchMatchIn(client, processingConfig, snapshot),
+            )
+          : undefined
+      const fills = match
+        ? await fillConfirmations(
+            client,
+            batchId,
+            snapshot.lots.map((lot) => lot.id),
+          )
+        : []
+      const media = mediaEnabled ? await mediaOf(client, binding, snapshot) : undefined
+      const stageEffects = (await options.stageEffects?.(client)) ?? false
+      const records = projectRecords({
+        capture: snapshot,
+        processing,
+        lotGroups: media ? lotLocationGroups(media.snapshot.evidence) : null,
+        ...(match ? { match } : {}),
+        partImages: media
+          ? media.images.flatMap((selection) =>
+              selection.images.flatMap((image) => {
+                if (image.role !== 'part_image') {
+                  return []
+                }
+                const crop = croppedVersion(media.snapshot, image, selection.lotId)
+                return 'versions' in crop
+                  ? [{ lotId: selection.lotId, versionId: crop.versions[0].versionId }]
+                  : []
+              }),
+            )
+          : [],
+        datasheetSubjects: media ? [...datasheetVersions(media.snapshot).keys()] : [],
+        fillConfirmations: fills,
+        stageEffects,
+      })
+      return { records, processing, match }
     })
+
+  const standalone = async (batchId: string): Promise<BatchRecordsDto> =>
+    (await read(batchId, false)).records
+
+  return Object.assign(standalone, { withProcessing: (batchId: string) => read(batchId, true) })
+}
+
+async function mediaOf(client: PoolClient, binding: CaptureBinding, snapshot: CaptureSnapshotDto) {
+  return {
+    snapshot: await mediaSnapshot(client, binding, snapshot.id),
+    images: await currentImageSelections(client, snapshot.id),
+  }
+}
+
+/**
+ * A read that may fail as Processing that cannot be read, in a savepoint so the snapshot's
+ * other reads go on; any other failure fails the whole read.
+ */
+async function optional<T>(client: PoolClient, name: string, read: () => Promise<T>) {
+  await client.query(`SAVEPOINT ${name}`)
+  try {
+    const value = await read()
+    await client.query(`RELEASE SAVEPOINT ${name}`)
+    return value
+  } catch (error) {
+    if (error instanceof ProcessingError) {
+      await client.query(`ROLLBACK TO SAVEPOINT ${name}`)
+      return undefined
+    }
+    throw error
   }
 }

@@ -1,14 +1,10 @@
 import type { Pool } from 'pg'
 import type { BatchAttentionDto } from '@invimport/contracts'
 import { operatorRepository } from '#/operator-review/repository.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
-import type { LockCapture } from '#/processing/capture.ts'
-import { processingRepository } from '#/processing/repository.ts'
-import type { RecordsRead } from '#/records/reader.ts'
+import type { recordsReader } from '#/records/reader.ts'
 import { manualRepository } from '#/review/repository.ts'
 import type { ManualConfig } from '#/review/authority.ts'
 import { projectAttention } from './projection.ts'
-import { readBatchMatch } from '#/processing/match/read.ts'
 
 /**
  * Reads the same processing, review, manual and records projections the batch screens use. Each is its
@@ -17,27 +13,21 @@ import { readBatchMatch } from '#/processing/match/read.ts'
 export function attentionReader(
   pool: Pool,
   manualConfig: ManualConfig,
-  processingConfig: ProcessingConfig,
-  lockCapture: LockCapture,
-  readRecords: RecordsRead,
+  readRecords: ReturnType<typeof recordsReader>['withProcessing'],
 ) {
-  const processing = processingRepository(pool, processingConfig, lockCapture)
   const review = operatorRepository(pool, manualConfig)
   const manual = manualRepository(pool, manualConfig)
 
   return async (batchId: string): Promise<BatchAttentionDto> => {
-    const processingPromise = processing.read(batchId)
-    const [processingSnapshot, operatorReview, workspace, records, match] = await Promise.all([
-      processingPromise,
+    const [operatorReview, workspace, { records, processing, match }] = await Promise.all([
       review.read(batchId),
       manual.workspace(batchId),
-      readRecords(batchId, { processingSnapshot: processingPromise }),
-      readBatchMatch(pool, processingConfig, batchId),
+      readRecords(batchId),
     ])
 
     return projectAttention({
       batchId,
-      processing: processingSnapshot,
+      processing,
       review: operatorReview,
       manual: workspace,
       records,

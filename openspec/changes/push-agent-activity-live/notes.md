@@ -49,3 +49,9 @@ In progress. PR-A (tasks 1–2) is implemented on `feat/push-agent-activity-live
 - Task 2.4b is tested in two halves: `tooling/tests/dev-ui-no-database.test.cjs` boots the no-database web API behind the dev UI with the runner proxy on and checks `X-Intake-History: none` reaches the browser origin and that `/personal-runner` calls reach a stand-in runner (it skips when a development VM holds the credential port); the frontend tests check that the header latches the gate and that the latched gate refuses `/personal-runner` mutations. No test drives a real browser through both.
 - The pre-PR-A decoder checks use the current schemas, which are the pre-PR-A ones for these responses: `ProviderStatus` is unchanged since the base, and the only `Bootstrap` change is the optional `history_id`, which PR-A never sends (the startup test asserts it is absent).
 - The event-kind audit is static and can't prove what a transaction wrote; each writer's kind is covered at runtime in `tests/pg/agent-hints.test.ts` and the answered-questions and session tests.
+
+## Merging interactive-app (lot groups, Attention)
+
+- Lot-group sessions arrived with their own `read_inbox` path. `acknowledgeGroupLane` now returns the `InboxAcknowledgement` its lane made, and the group read publishes `processing_changed` when any lane applied a `match` mode, as the single-session read does. Open item: no PG test covers that group path's hint kind yet.
+- The new group checks at session start (a group whose lots all left, pin repairs) publish `processing_changed`: they change Processing attempt rows.
+- The Records reader now reads Processing inside its own snapshot. Records alone reads it without session tables; Attention, which reads through `withProcessing`, keeps session questions.

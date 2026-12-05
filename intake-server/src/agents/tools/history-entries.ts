@@ -187,6 +187,7 @@ async function proposalsOfAttempts(
     attempt_id: string
     job_id: string
     command_id: string
+    input_id: string
     seq: string
     manifest_bytes: Buffer
     manifest_digest: Buffer
@@ -196,16 +197,17 @@ async function proposalsOfAttempts(
     envelope_digest: Buffer
     disposition: string
   }>(
-    `SELECT p.id, p.message_id, p.attempt_id, a.job_id, a.command_id, o.seq::text,
+    `SELECT p.id, p.message_id, p.attempt_id, member.job_id, a.command_id, i.id AS input_id, o.seq::text,
             i.manifest_bytes, i.manifest_digest, p.value_bytes, p.value_digest,
             m.envelope_bytes, m.envelope_digest, m.disposition
        FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id
-       JOIN public.processing_input i ON i.id=a.input_id
+       JOIN public.processing_attempt_lot member ON member.attempt_id=a.id AND member.job_id=public.processing_proposal_job(p.id)
+       JOIN public.processing_input i ON i.id=member.input_id
        JOIN public.processing_message m ON m.id=p.message_id
        JOIN public.agent_session_outbox o
          ON o.session_id=p.attempt_id AND o.kind='proposal' AND o.payload->>'proposal_id'=p.id::text
-      WHERE a.job_id = ANY($1::uuid[]) AND p.attempt_id = ANY($2::uuid[])
+      WHERE member.job_id = ANY($1::uuid[]) AND p.attempt_id = ANY($2::uuid[])
       ORDER BY o.session_id, o.seq`,
     [[...context.jobs.keys()], [...attemptIds]],
   )
@@ -214,8 +216,8 @@ async function proposalsOfAttempts(
   const manifests = new Map<string, SessionInputDto>()
   for (const row of rows.rows) {
     const manifest =
-      manifests.get(row.attempt_id) ?? decodeSessionInput(row.manifest_bytes, row.manifest_digest)
-    manifests.set(row.attempt_id, manifest)
+      manifests.get(row.input_id) ?? decodeSessionInput(row.manifest_bytes, row.manifest_digest)
+    manifests.set(row.input_id, manifest)
     const value = retainedSessionProposal(
       {
         attemptId: row.attempt_id,

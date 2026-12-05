@@ -1,4 +1,13 @@
-import { bigint, customType, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import {
+  bigint,
+  customType,
+  jsonb,
+  pgTable,
+  pgView,
+  text,
+  timestamp,
+  uuid,
+} from 'drizzle-orm/pg-core'
 import type {
   ProcessingInputV1Dto,
   ProcessingQuestionDto,
@@ -36,8 +45,10 @@ export const processingJobs = pgTable('processing_job', {
   subjectId: uuid('subject_id'),
   stage: text().$type<ProcessingInputV1Dto['stage'] | 'examine'>().notNull(),
   revision: bigint({ mode: 'bigint' }).notNull().default(1n),
-  currentAttemptId: uuid('current_attempt_id').notNull(),
+  /** Null only for a `/7` lot job waiting unclaimed, and the ends reached from there. */
+  currentAttemptId: uuid('current_attempt_id'),
   state: text().$type<ProcessingStateDto>().notNull(),
+  unclaimedSince: timestamp('unclaimed_since', { withTimezone: true }),
 })
 
 export const processingAttempts = pgTable('processing_attempt', {
@@ -52,6 +63,30 @@ export const processingAttempts = pgTable('processing_attempt', {
   state: text().$type<ProcessingStateDto>().notNull(),
   lastSequence: bigint('last_sequence', { mode: 'bigint' }).notNull().default(0n),
 })
+
+/** Which lot jobs an attempt holds (migration 0062): one for every attempt, N for a lot group. */
+export const processingAttemptLots = pgTable('processing_attempt_lot', {
+  attemptId: uuid('attempt_id').notNull(),
+  jobId: uuid('job_id').notNull(),
+  inputId: uuid('input_id').notNull(),
+  state: text().$type<'active' | 'released' | 'finished' | 'cancelled' | 'failed'>().notNull(),
+  joinedAt: timestamp('joined_at', { withTimezone: true }).notNull(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+})
+
+/** One row per lot job's work (migration 0062's view): every per-lot reader takes its input here. */
+export const processingLotWork = pgView('processing_lot_work', {
+  jobId: uuid('job_id').notNull(),
+  batchId: uuid('batch_id').notNull(),
+  lotId: uuid('lot_id'),
+  stage: text().notNull(),
+  attemptId: uuid('attempt_id'),
+  attemptState: text('attempt_state').$type<ProcessingStateDto>(),
+  membershipState: text('membership_state'),
+  inputId: uuid('input_id'),
+  groupLineageId: uuid('group_lineage_id'),
+  sessionLineageId: uuid('session_lineage_id').notNull(),
+}).existing()
 
 export const processingDependencies = pgTable('processing_dependency', {
   batchId: uuid('batch_id').notNull(),

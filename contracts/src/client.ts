@@ -116,6 +116,14 @@ export function manualClient(baseUrl: string, csrfToken: string, transport: type
   return {
     activity: () => successfulData(client.GET('/api/v1/activity')),
 
+    issuePage: async (id: string) => {
+      const page = await successfulData(
+        client.GET('/api/v1/preparation-issue-pages/{id}', { params: { path: { id } } }),
+      )
+      validate('PreparationIssuePage', page)
+      return page
+    },
+
     tree: (id: string) =>
       preparationTreeResponse(
         client.GET('/api/v1/preparations/{id}/tree', { params: { path: { id } } }),

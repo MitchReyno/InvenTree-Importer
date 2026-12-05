@@ -9,9 +9,17 @@ import type {
   MatchQuestionNoteDto,
   MatchReasonDto,
 } from '@invimport/contracts'
-import { MAX_MATCH_CANDIDATES, MAX_MATCH_CANDIDATE_STOCK, validate } from '@invimport/contracts'
+import {
+  MAX_MATCH_CANDIDATES,
+  MAX_MATCH_CANDIDATE_STOCK,
+  MAX_MATCH_STOCK_LOCATIONS,
+  validate,
+} from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
+import { isDatasheetAttachment } from '#/inventory/datasheet.ts'
+import { proveCompleteList, type ListScope } from '#/inventory/complete-list.ts'
 import { captureInTransaction } from '#/capture/repository.ts'
+import { PART_ATTACHMENT_MODEL, PART_PARAMETER_MODEL } from '#/inventory/match-reads.ts'
 import type {
   MatchCategory,
   MatchManufacturerPart,
@@ -22,17 +30,15 @@ import type {
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { identityProposals } from './identity.ts'
 import { companiesAgree, mpnKey, searchable, searchedKeys } from './keys.ts'
-import { competingLots, contributionApprovals } from './local-reads.ts'
+import { competingLots, contributionApprovals, type ContributionApproval } from './local-reads.ts'
 import { verdictOf, type MatchResult } from './outcome.ts'
 import type { MatchRequest } from './state.ts'
 
-/** Rows one read returns, the transport's largest page. */
-const SEARCH_PAGE = 100
 /**
- * Rows a search reads under one key, in pages; a key matching more is too vague to decide on,
- * so the search settles as unavailable rather than as no match.
+ * Rows one read returns, the transport's largest page. A key matching more can't be proved
+ * complete in one response, so the search settles as unavailable rather than as no match.
  */
-const SEARCH_MAX_ROWS = 500
+const SEARCH_PAGE = 100
 /** The transport's bound on a text filter, in code points. */
 const MATCH_FILTER_MAX_CHARACTERS = 100
 /** The contract quotes at most 16 reasons per candidate. */
@@ -41,6 +47,34 @@ const MAX_MATCHED_BY = 16
 const MAX_CATEGORY_DEPTH = 16
 /** One search's reads must finish within this budget, or it settles as unavailable. */
 export const MATCH_SEARCH_BUDGET_MS = 30_000
+
+/**
+ * How much of a search's result is kept, and read. A question shows the operator at most five
+ * Parts, each with at most five stock items and what it lacks. Pass 3 keeps every Part and stock
+ * item the bounded reads return, so nothing past what a question showed can escape its
+ * comparison; it reads what a Part lacks only for the lot's target, the one its plan writes to.
+ */
+export type CandidateScope =
+  | { kind: 'question' }
+  | {
+      kind: 'validation'
+      /** The lot's add-stock or fill target, or null. */ target: string | null
+    }
+
+export const QUESTION_SCOPE: CandidateScope = { kind: 'question' }
+
+function partCap(scope: CandidateScope) {
+  return scope.kind === 'question' ? MAX_MATCH_CANDIDATES : Number.POSITIVE_INFINITY
+}
+
+function stockCap(scope: CandidateScope) {
+  return scope.kind === 'question' ? MAX_MATCH_CANDIDATE_STOCK : Number.POSITIVE_INFINITY
+}
+
+/** Whether a candidate Part's gaps and stock locations are read: always for a question. */
+function detailed(scope: CandidateScope, partPk: string) {
+  return scope.kind === 'question' || scope.target === partPk
+}
 
 /** A read that failed: the whole search settles as couldn't search. */
 class Unavailable extends Error {}
@@ -72,29 +106,22 @@ async function rows<T>(
 type Page = { limit: number; offset: number }
 
 /**
- * Every row a list read matches, page by page. Partial results never stand for the whole: a read
- * matching more than `SEARCH_MAX_ROWS`, or one that fails, makes the search unavailable.
+ * Every row a list read matches, from one response proved complete (`proveCompleteList`, scoped to
+ * the Part for a Part's attachments or parameters). A read that fails, or a list that can't be
+ * proved complete, makes the search unavailable: a row it may lack is never read as absent.
  */
-async function everyRow<T>(
+async function everyRow<T extends { pk: string; model_type?: string; model_id?: string }>(
   read: (
     page: Page,
   ) => Promise<{ kind: 'found'; rows: T[]; count: number } | { kind: 'unavailable' }>,
+  scope: ListScope | null = null,
 ) {
-  const found: T[] = []
-  for (;;) {
-    const page = await rows(read({ limit: SEARCH_PAGE, offset: found.length }))
-    if (page.count > SEARCH_MAX_ROWS) {
-      throw new Unavailable()
-    }
-    found.push(...page.rows)
-    if (found.length >= page.count) {
-      return { rows: found, count: page.count }
-    }
-    // A page that brings nothing while rows remain is a read that changed or failed part-way.
-    if (!page.rows.length) {
-      throw new Unavailable()
-    }
+  const page = await rows(read({ limit: SEARCH_PAGE, offset: 0 }))
+  const proof = proveCompleteList([page], scope)
+  if (proof.kind !== 'complete') {
+    throw new Unavailable()
   }
+  return { rows: proof.rows, count: page.count }
 }
 
 function add(
@@ -263,6 +290,23 @@ function requireCandidate(candidate: MatchCandidateDto) {
   }
 }
 
+/**
+ * Pass 3's candidate, whose stock may run past the question's five: each item is still checked
+ * against the contract, in question-sized chunks.
+ */
+function requireValidatedCandidate(candidate: MatchCandidateDto) {
+  if (candidate.kind !== 'part' || candidate.stock.length <= MAX_MATCH_CANDIDATE_STOCK) {
+    requireCandidate(candidate)
+    return
+  }
+  for (let start = 0; start < candidate.stock.length; start += MAX_MATCH_CANDIDATE_STOCK) {
+    requireCandidate({
+      ...candidate,
+      stock: candidate.stock.slice(start, start + MAX_MATCH_CANDIDATE_STOCK),
+    })
+  }
+}
+
 /** A single read within the search's remaining budget; past it, the search is unavailable. */
 async function withinBudget<T>(read: Promise<T>, deadline: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined
@@ -284,17 +328,6 @@ async function single<T>(
     throw new Unavailable()
   }
   return result.kind === 'found' ? result.value : undefined
-}
-
-/** Whether an attachment is a datasheet: its comment, file or link says so. */
-function datasheet(attachment: {
-  attachment: string | null
-  link: string | null
-  comment: string | null
-}) {
-  return [attachment.comment, attachment.attachment, attachment.link].some(
-    (text) => text !== null && /datasheet/i.test(text),
-  )
 }
 
 /**
@@ -331,8 +364,10 @@ async function missingParameters(reader: MatchReader, part: MatchPart, deadline:
   if (mappings.kind !== 'found') {
     return { known: false, missing: [] }
   }
-  const values = await everyRow((page) =>
-    reader.list({ kind: 'list_part_parameters', part: part.pk, ...page }, budgeted(deadline)),
+  const values = await everyRow(
+    (page) =>
+      reader.list({ kind: 'list_part_parameters', part: part.pk, ...page }, budgeted(deadline)),
+    { model: PART_PARAMETER_MODEL, id: part.pk },
   )
   const filled = new Set(
     values.rows.filter((row) => row.data.trim() !== '').map((row) => row.template),
@@ -362,17 +397,51 @@ async function candidate(
   keys: readonly MatchKeyDto[],
   supplierPk: string | undefined,
   deadline: number,
+  scope: CandidateScope,
 ): Promise<MatchPartCandidateDto | undefined> {
   // A Part the list named but its own read can't find is gone: never offered to add stock to.
   const part = await single(withinBudget(reader.part(hit.part.pk), deadline))
   if (!part) {
     return undefined
   }
+  const gaps = detailed(scope, part.pk)
+    ? await partGaps(reader, part, supplierPk, deadline)
+    : { missing: [], parameters_known: false }
+  const stock = await batchStock(reader, part.pk, keys, stockCap(scope), deadline)
+  const locations = detailed(scope, part.pk)
+    ? { stock_locations: await stockLocations(reader, part.pk, deadline) }
+    : {}
+  return {
+    kind: 'part',
+    part: {
+      pk: part.pk,
+      name: part.name,
+      ...(part.IPN ? { ipn: part.IPN } : {}),
+      has_image: part.has_image,
+    },
+    verdict: stock.length ? 'duplicate' : hit.exact ? 'exact' : 'possible',
+    matched_by: hit.matched,
+    missing: gaps.missing,
+    parameters_known: gaps.parameters_known,
+    stock,
+    ...locations,
+  }
+}
+
+/** What InvenTree lacks for a Part: a datasheet, its image, maker and supplier Parts, key parameters. */
+async function partGaps(
+  reader: MatchReader,
+  part: MatchPart,
+  supplierPk: string | undefined,
+  deadline: number,
+) {
   const missing: MatchMissingDto[] = []
-  const attachments = await everyRow((page) =>
-    reader.list({ kind: 'list_part_attachments', part: part.pk, ...page }, budgeted(deadline)),
+  const attachments = await everyRow(
+    (page) =>
+      reader.list({ kind: 'list_part_attachments', part: part.pk, ...page }, budgeted(deadline)),
+    { model: PART_ATTACHMENT_MODEL, id: part.pk },
   )
-  if (!attachments.rows.some(datasheet)) {
+  if (!attachments.rows.some(isDatasheetAttachment)) {
     missing.push({ kind: 'datasheet' })
   }
   if (!part.has_image) {
@@ -400,24 +469,31 @@ async function candidate(
   }
   const parameters = await missingParameters(reader, part, deadline)
   missing.push(...parameters.missing)
+  return { missing, parameters_known: parameters.known }
+}
+
+/** The Part's stock with the lot's batch codes, read in full, up to `stockLimit` items. */
+async function batchStock(
+  reader: MatchReader,
+  partPk: string,
+  keys: readonly MatchKeyDto[],
+  stockLimit: number,
+  deadline: number,
+) {
   const stock: MatchPartCandidateDto['stock'] = []
   for (const key of keys) {
-    if (key.kind !== 'batch_code' || stock.length >= MAX_MATCH_CANDIDATE_STOCK) {
+    if (key.kind !== 'batch_code' || stock.length >= stockLimit) {
       continue
     }
     // Read in full, so a short page can't hide stock with the batch code.
     const found = await everyRow((page) =>
       reader.list(
-        { kind: 'list_stock', part: part.pk, batch: sendable(key.batch_code), ...page },
+        { kind: 'list_stock', part: partPk, batch: sendable(key.batch_code), ...page },
         budgeted(deadline),
       ),
     )
     for (const row of found.rows) {
-      if (
-        row.batch &&
-        stock.length < MAX_MATCH_CANDIDATE_STOCK &&
-        !stock.some((item) => item.pk === row.pk)
-      ) {
+      if (row.batch && stock.length < stockLimit && !stock.some((item) => item.pk === row.pk)) {
         stock.push({
           pk: row.pk,
           batch: row.batch,
@@ -426,20 +502,30 @@ async function candidate(
       }
     }
   }
-  return {
-    kind: 'part',
-    part: {
-      pk: part.pk,
-      name: part.name,
-      ...(part.IPN ? { ipn: part.IPN } : {}),
-      has_image: part.has_image,
-    },
-    verdict: stock.length ? 'duplicate' : hit.exact ? 'exact' : 'possible',
-    matched_by: hit.matched,
-    missing,
-    parameters_known: parameters.known,
-    stock,
+  return stock
+}
+
+/**
+ * The distinct locations of the Part's stock, from its first page: where Review proposes a lot
+ * adding stock to it goes. One page is enough to propose from; it never decides a verdict.
+ */
+async function stockLocations(reader: MatchReader, partPk: string, deadline: number) {
+  const page = await rows(
+    reader.list(
+      { kind: 'list_stock', part: partPk, limit: SEARCH_PAGE, offset: 0 },
+      budgeted(deadline),
+    ),
+  )
+  const locations: { pk: string }[] = []
+  for (const row of page.rows) {
+    if (row.location && !locations.some((item) => item.pk === row.location)) {
+      locations.push({ pk: row.location })
+    }
+    if (locations.length === MAX_MATCH_STOCK_LOCATIONS) {
+      break
+    }
   }
+  return locations
 }
 
 /** The supplier the batch names, which a candidate should have a supplier Part for. */
@@ -468,15 +554,10 @@ async function identityNotes(pool: Pool, request: MatchRequest): Promise<MatchQu
 }
 
 /** The hit's status as the operator may see it: the run and its stock only when readable. */
-async function contributionHit(
-  pool: Pool,
-  config: ProcessingConfig,
+export async function contributionHitOf(
+  approvals: readonly ContributionApproval[],
   reader: MatchReader | undefined,
-  lotId: string,
 ): Promise<MatchContributionHitDto | undefined> {
-  const approvals = await transaction(pool, (client) =>
-    contributionApprovals(client, config, lotId),
-  )
   if (!approvals.length) {
     return undefined
   }
@@ -506,6 +587,90 @@ async function contributionHit(
   }
 }
 
+async function contributionHit(
+  pool: Pool,
+  config: ProcessingConfig,
+  reader: MatchReader | undefined,
+  lotId: string,
+): Promise<MatchContributionHitDto | undefined> {
+  const approvals = await transaction(pool, (client) =>
+    contributionApprovals(client, config, lotId),
+  )
+  return contributionHitOf(approvals, reader)
+}
+
+/**
+ * The InvenTree Parts a request's strong keys find, each with what it lacks and its stock with
+ * the lot's batch codes, then the other batches' competing lots. A question keeps five Parts with
+ * five stock items each; pass 3 keeps them all. Any failed read, or the budget running out,
+ * makes the whole search unavailable rather than partial.
+ */
+export async function remoteCandidates(
+  pool: Pool,
+  config: ProcessingConfig,
+  reader: MatchReader,
+  request: MatchRequest,
+  deadline: number,
+  scope: CandidateScope = QUESTION_SCOPE,
+): Promise<MatchCandidateDto[] | 'unavailable'> {
+  try {
+    const hits = new Map<string, Hit>()
+    for (const key of searchedKeys(request.keys)) {
+      await searchKey(reader, key, hits, deadline)
+    }
+    const snapshot = await transaction(
+      pool,
+      async (client) => (await captureInTransaction(client, config, request.batch_id)).snapshot,
+    )
+    const supplierPk = batchSupplierPk(snapshot)
+    const ranked = [...hits.values()].sort((a, b) => Number(b.exact) - Number(a.exact))
+    // The cap applies to Parts that still exist: one gone since it was listed makes room for
+    // the next, so a live match is never dropped behind gone ones.
+    const candidates: MatchCandidateDto[] = []
+    const limit = partCap(scope)
+    for (const hit of ranked) {
+      if (candidates.length >= limit) {
+        break
+      }
+      const found = await candidate(reader, hit, request.keys, supplierPk, deadline, scope)
+      if (found) {
+        candidates.push(found)
+      }
+    }
+    const lots = await transaction(pool, (client) => competingLots(client, config, request))
+    if (lots === 'incomplete') {
+      throw new Unavailable()
+    }
+    for (const lot of lots) {
+      if (candidates.length >= limit) {
+        break
+      }
+      candidates.push({
+        kind: 'lot',
+        batch_id: lot.batchId,
+        batch_title: lot.batchTitle,
+        lot_id: lot.lotId,
+        lot_label: lot.lotLabel,
+        matched_by: lot.matched,
+      })
+    }
+    // Whatever InvenTree sent must fit the contract before it is stored in a question.
+    for (const found of candidates) {
+      if (scope.kind === 'question') {
+        requireCandidate(found)
+      } else {
+        requireValidatedCandidate(found)
+      }
+    }
+    return candidates
+  } catch (error) {
+    if (error instanceof Unavailable) {
+      return 'unavailable'
+    }
+    throw error
+  }
+}
+
 /**
  * Runs one request's reads, outside any transaction: the import reference in this app's retained
  * approvals first, then, for a searchable identity, InvenTree by each strong key and the other
@@ -518,7 +683,7 @@ export function matchSearch(
   budgetMs = MATCH_SEARCH_BUDGET_MS,
 ) {
   return async (request: MatchRequest): Promise<MatchResult> => {
-    const base = {
+    const base: Omit<MatchResult, 'searched' | 'candidates' | 'verdict'> = {
       schema_version: 'bench-intake-match-result/1' as const,
       lot_id: request.lot_id,
       generation: request.generation,
@@ -528,65 +693,62 @@ export function matchSearch(
     }
     const contribution = await contributionHit(pool, config, reader, request.lot_id)
     if (contribution) {
-      return { ...base, searched: 'local_only', candidates: [], contribution, verdict: 'duplicate' }
+      return {
+        ...base,
+        searched: 'local_only',
+        candidates: [],
+        contribution,
+        verdict: 'duplicate',
+      }
     }
-    if (!searchable(request.keys)) {
-      return { ...base, searched: 'local_only', candidates: [], verdict: 'none' }
-    }
-    if (!reader) {
-      return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
-    }
-    const deadline = Date.now() + budgetMs
-    try {
-      const hits = new Map<string, Hit>()
-      for (const key of searchedKeys(request.keys)) {
-        await searchKey(reader, key, hits, deadline)
-      }
-      const snapshot = await transaction(
-        pool,
-        async (client) => (await captureInTransaction(client, config, request.batch_id)).snapshot,
-      )
-      const supplierPk = batchSupplierPk(snapshot)
-      const ranked = [...hits.values()].sort((a, b) => Number(b.exact) - Number(a.exact))
-      // The cap applies to Parts that still exist: one gone since it was listed makes room for
-      // the next, so a live match is never dropped behind gone ones.
-      const candidates: MatchCandidateDto[] = []
-      for (const hit of ranked) {
-        if (candidates.length >= MAX_MATCH_CANDIDATES) {
-          break
-        }
-        const found = await candidate(reader, hit, request.keys, supplierPk, deadline)
-        if (found) {
-          candidates.push(found)
-        }
-      }
-      const lots = await transaction(pool, (client) => competingLots(client, config, request))
-      if (lots === 'incomplete') {
-        throw new Unavailable()
-      }
-      for (const lot of lots) {
-        if (candidates.length >= MAX_MATCH_CANDIDATES) {
-          break
-        }
-        candidates.push({
-          kind: 'lot',
-          batch_id: lot.batchId,
-          batch_title: lot.batchTitle,
-          lot_id: lot.lotId,
-          lot_label: lot.lotLabel,
-          matched_by: lot.matched,
-        })
-      }
-      // Whatever InvenTree sent must fit the contract before it is stored in a question.
-      for (const found of candidates) {
-        requireCandidate(found)
-      }
-      return { ...base, searched: 'remote', candidates, verdict: verdictOf(candidates, undefined) }
-    } catch (error) {
-      if (error instanceof Unavailable) {
+    if (request.chosen_part_pk) {
+      const part =
+        reader?.targetContextId === config.targetContextId
+          ? await reader.part(request.chosen_part_pk)
+          : undefined
+      if (part?.kind !== 'found' || part.value.pk !== request.chosen_part_pk) {
         return { ...base, searched: 'unavailable', candidates: [], verdict: 'none' }
       }
-      throw error
+      base.chosenPartImage = { pk: part.value.pk, present: part.value.has_image }
+      if (request.reason === 'operator_choice') {
+        return {
+          ...base,
+          searched: 'remote',
+          candidates: [],
+          verdict: 'none',
+        }
+      }
+    }
+    if (!searchable(request.keys)) {
+      return {
+        ...base,
+        searched: 'local_only',
+        candidates: [],
+        verdict: 'none',
+      }
+    }
+    if (!reader) {
+      return {
+        ...base,
+        searched: 'unavailable',
+        candidates: [],
+        verdict: 'none',
+      }
+    }
+    const candidates = await remoteCandidates(pool, config, reader, request, Date.now() + budgetMs)
+    if (candidates === 'unavailable') {
+      return {
+        ...base,
+        searched: 'unavailable',
+        candidates: [],
+        verdict: 'none',
+      }
+    }
+    return {
+      ...base,
+      searched: 'remote',
+      candidates,
+      verdict: verdictOf(candidates, undefined),
     }
   }
 }

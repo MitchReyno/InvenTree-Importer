@@ -35,6 +35,9 @@ import { TemplateEditor } from './TemplateEditor'
 import { FieldSourceChip } from './FieldSourceChip'
 import { RecordDescription } from './RecordDescription'
 import { LocationDetail } from './LocationDetail'
+import { LocationProposal } from './LocationProposal'
+import { ProposedValues } from './ProposedValues'
+import { ExistingPartFills } from './ExistingPartFills'
 import type { Save } from './draft'
 
 const FIELD_LABELS: Record<string, string> = {
@@ -76,6 +79,8 @@ type Props = {
   ask?: (step: string) => ((text: string, key: string) => Promise<void>) | undefined
   /** The target's current values, for a record it already holds. */
   existing?: ExistingValuesState | UseQueryResult<RecordExistingValuesDto>
+  /** Present for a `/7` batch: Match replaces the Inventory step, so there is no Inventory ask. */
+  pipeline?: 'match'
 }
 
 const EXISTING_COLUMNS: DataColumn[] = [
@@ -196,6 +201,7 @@ export function RecordDetail({
   dirty = false,
   ask,
   existing,
+  pipeline,
 }: Props) {
   // A value not supported yet shows at its field when the record lists that field. A proposed
   // description shows in Not supported yet, as a description field with its count.
@@ -255,10 +261,27 @@ export function RecordDetail({
           record={record}
           records={records}
           existing={existing}
-          ask={ask?.('inventory')}
+          ask={pipeline === 'match' ? undefined : ask?.('inventory')}
           report={reportFor('ask:location')}
         />
       )}
+      {record.location_proposal && (
+        <LocationProposal
+          batch={batch}
+          record={record}
+          proposal={record.location_proposal}
+          save={save}
+          disabled={disabled}
+        />
+      )}
+      <ExistingPartFills
+        batch={batch}
+        record={record}
+        save={save}
+        disabled={disabled}
+        reportFor={reportFor}
+      />
+      <ProposedValues batch={batch} record={record} save={save} disabled={disabled} />
       {record.fields.length > 0 && (
         <DataTable
           caption={`${record.label}: saved values and who set them`}
@@ -297,6 +320,7 @@ export function RecordDetail({
                         .map((item, index) => (
                           <Small key={index}>
                             Proposed {item.value}: {item.why}
+                            {item.nearest && ` Instead: ${item.nearest}`}
                             {item.reason && ` Proposed because: ${item.reason}`}
                           </Small>
                         ))}
@@ -325,6 +349,7 @@ export function RecordDetail({
                 </span>
               )}
               <Small>{item.why}</Small>
+              {item.nearest && <Small>Instead: {item.nearest}</Small>}
               {item.reason && <Small>Proposed because: {item.reason}</Small>}
             </div>
           ))}

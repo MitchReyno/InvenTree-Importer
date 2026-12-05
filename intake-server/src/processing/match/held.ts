@@ -1,6 +1,7 @@
 import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 import { queryDatabase } from '#/db/database.ts'
-import { processingJobs } from '#/processing/schema.ts'
+import { processingAttempts, processingJobs } from '#/processing/schema.ts'
+import { groupMemberPinFailuresSql } from '../identity-basis.ts'
 import { processingMatches } from './schema.ts'
 
 /**
@@ -46,14 +47,14 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
           // The stage's current attempt works under another outcome (the mode it last acknowledged,
           // else the one it was sealed with) with no current `match` item to deliver, or was sealed
           // under another binding.
-          sql`EXISTS (SELECT 1 FROM public.processing_attempt a
-                      JOIN public.processing_input i ON i.id=a.input_id
+          sql`EXISTS (SELECT 1 FROM public.processing_lot_work w
+                      JOIN public.processing_input i ON i.id=w.input_id
                       CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb->'match' AS sealed) m
                       LEFT JOIN LATERAL (
                         SELECT pm.outcome_revision, pm.binding FROM public.processing_attempt_mode pm
-                        WHERE pm.attempt_id=a.id AND pm.applied
+                        WHERE pm.attempt_id=w.attempt_id AND pm.applied AND pm.lot_id=w.lot_id
                         ORDER BY pm.acknowledged_at DESC, pm.inbox_item_id DESC LIMIT 1) ap ON true
-                      WHERE a.id=${processingJobs.currentAttemptId} AND m.sealed IS NOT NULL
+                      WHERE w.job_id=${processingJobs.id} AND m.sealed IS NOT NULL
                         AND ((COALESCE(ap.outcome_revision::text, m.sealed #>> '{outcome,revision}')
                                 IS DISTINCT FROM ${processingMatches.outcomeRevision}::text
                               OR COALESCE(ap.binding, m.sealed->'binding')
@@ -70,10 +71,10 @@ export function matchHolds(db: ReturnType<typeof queryDatabase>): SQL {
  */
 function unseenSealed(): SQL {
   return sql`(${processingJobs.stage} IN ('research','images') AND EXISTS (
-    SELECT 1 FROM public.processing_attempt a
-    JOIN public.processing_input i ON i.id=a.input_id
+    SELECT 1 FROM public.processing_lot_work w
+    JOIN public.processing_input i ON i.id=w.input_id
     CROSS JOIN LATERAL (SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb AS manifest) m
-    WHERE a.id=${processingJobs.currentAttemptId}
+    WHERE w.job_id=${processingJobs.id}
       AND (m.manifest->>'schema_version' = 'bench-intake-input/7' OR m.manifest ? 'match')
       AND (m.manifest #>> '{match,outcome,revision}') IS NULL))`
 }
@@ -97,4 +98,30 @@ function currentMatchItem(): SQL {
       AND c.change->>'to'=${processingMatches.outcomeRevision}::text
       AND c.change->>'generation'=${processingMatches.settledGeneration}::text
       AND c.change->>'identity_revision'=${processingMatches.identityRevision}::text)`
+}
+
+/**
+ * Whether the `processing_attempt` row in the outer query has work Match lets run: for a lot
+ * group, any active lot that Match doesn't hold; otherwise its job's stage, as `matchHolds`.
+ * The outer query joins `processing_job` for the attempt's own job.
+ */
+export function attemptNotHeld(
+  db: ReturnType<typeof queryDatabase>,
+  { slotOrder = false }: { slotOrder?: boolean } = {},
+): SQL {
+  // The worker can still claim a broken pin to repair it. Only work that can take a slot
+  // has priority over a newer session when that newer session asks for a slot.
+  const failures = sql.raw(groupMemberPinFailuresSql())
+  const eligible = slotOrder
+    ? sql`NOT ${matchHolds(db)} AND NOT EXISTS (${failures})`
+    : sql`(WITH failures AS (${failures})
+           SELECT (NOT ${matchHolds(db)} AND (agent_session.turn_count=0 OR NOT EXISTS (SELECT 1 FROM failures)))
+              OR EXISTS (SELECT 1 FROM failures f WHERE NOT EXISTS (
+                SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=f.id)))`
+  return sql`CASE WHEN EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id = ${processingAttempts.id})
+    THEN EXISTS (SELECT 1 FROM public.processing_attempt_lot gm
+                 JOIN ${processingJobs} ON ${processingJobs.id} = gm.job_id
+                 WHERE gm.attempt_id = ${processingAttempts.id} AND gm.state = 'active'
+                   AND (${eligible}))
+    ELSE NOT ${matchHolds(db)} END`
 }

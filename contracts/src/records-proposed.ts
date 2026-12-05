@@ -1,0 +1,792 @@
+import { partImageChoice } from './records.ts'
+import type { CaptureSnapshotDto } from './capture.ts'
+import type { InventoryPartSpecDto } from './effects.ts'
+import type { BatchMatchDto, MatchLotDto } from './match.ts'
+import type { CatalogueProposalDto, ProcessingSnapshotDto, ResearchV1Dto } from './processing.ts'
+import { assessCatalogue } from './catalogue-assessment.ts'
+import type {
+  BatchRecordDto,
+  FillSourceDto,
+  RecordConfirmChangeDto,
+  RecordProposedValueDto,
+} from './records.ts'
+
+type Proposal = ProcessingSnapshotDto['jobs'][number]['proposals'][number]
+type Part = CaptureSnapshotDto['parts'][number]
+type Lot = CaptureSnapshotDto['lots'][number]
+type Observation = CaptureSnapshotDto['observations'][number]
+type Reference = InventoryPartSpecDto['category']
+type CompanyReference = NonNullable<InventoryPartSpecDto['manufacturer']>['company']
+type Fill = NonNullable<BatchRecordDto['fills']>[number]
+type Unsupported = NonNullable<BatchRecordDto['unsupported']>[number]
+
+/** A key parameter fill the operator confirmed on a lot, as the records read takes it. */
+export interface FillConfirmation {
+  lot_id: string
+  part_pk: string
+  template_pk: string
+  value: string
+  source: FillSourceDto
+}
+
+/** A retained proposal with the step that made it and whether it still holds. */
+export interface StepProposal {
+  proposal: Proposal
+  step: string
+  current: boolean
+}
+
+/**
+ * Research's Part values in the catalogue shape BI-006's rule assesses, so a `/7` value is
+ * attributed, and found unsupported, exactly as a `/5` catalogue value is.
+ */
+export function researchCatalogue(value: ResearchV1Dto): CatalogueProposalDto {
+  const parameters = (value.parameters ?? []).map(({ pages: _pages, ...parameter }) => parameter)
+  return {
+    category: value.category ?? null,
+    parameters,
+    manufacturer: value.manufacturer ?? null,
+    supplier: null,
+    ...(value.description ? { description: value.description } : {}),
+  } as CatalogueProposalDto
+}
+
+/** Part numbers compare as Match compares them: NFKC, upper case, whitespace removed. */
+function partNumber(value: string) {
+  return value.normalize('NFKC').toUpperCase().replace(/\s+/gu, '')
+}
+
+const LEGAL_SUFFIXES = new Set([
+  'inc',
+  'incorporated',
+  'corp',
+  'corporation',
+  'co',
+  'company',
+  'ltd',
+  'limited',
+  'llc',
+  'gmbh',
+  'ag',
+  'sa',
+  'bv',
+  'plc',
+  'semiconductor',
+  'semiconductors',
+  'electronics',
+])
+
+function companyWords(name: string) {
+  const words = name
+    .normalize('NFKC')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+  while (words.length > 1 && LEGAL_SUFFIXES.has(words[words.length - 1])) {
+    words.pop()
+  }
+  return words.join(' ')
+}
+
+/** Match's company rule: equal, or one starting the other from three characters. */
+function companiesAgree(left: string, right: string) {
+  const a = companyWords(left)
+  const b = companyWords(right)
+  if (!a || !b) {
+    return false
+  }
+  if (a === b) {
+    return true
+  }
+  const [shorter, longer] = a.length < b.length ? [a, b] : [b, a]
+  return shorter.length >= 3 && longer.startsWith(shorter)
+}
+
+const clip = (text: string) => (text.length > 256 ? `${text.slice(0, 255)}…` : text)
+
+function said(value: { source_kind?: unknown; agreement?: unknown } | undefined) {
+  return {
+    ...(value?.source_kind ? { source_kind: value.source_kind } : {}),
+    ...(value?.agreement ? { agreement: value.agreement } : {}),
+  } as Pick<RecordProposedValueDto, 'source_kind' | 'agreement'>
+}
+
+/** The lot's merged identity MPN and maker, as Match has them now. */
+function mergedOf(lot: MatchLotDto | undefined) {
+  const fields = lot?.merged ?? []
+  return {
+    mpn: fields.find((field) => field.field === 'mpn'),
+    manufacturer: fields.find((field) => field.field === 'manufacturer'),
+  }
+}
+
+/** The observed manufacturer a merged maker names, by Match's company rule. */
+function observedManufacturer(
+  observations: readonly Observation[],
+  name: string,
+): CompanyReference | null {
+  const found = observations.find(
+    (item) =>
+      item.model === 'company' &&
+      (item.mapping as { manufacturer?: boolean } | undefined)?.manufacturer === true &&
+      companiesAgree(item.label, name),
+  )
+  return found
+    ? {
+        observation_id: found.id,
+        target_context_id: found.target_context_id,
+        model: 'company',
+        pk: found.pk,
+      }
+    : null
+}
+
+interface PartInput {
+  part: Part
+  /** Lots with no Part yet, which Confirm all links to the Part it starts. */
+  startFor?: readonly string[]
+  /** The Part, then its lots: the subjects whose proposals count, in that order. */
+  subjects: readonly string[]
+  proposals: ReadonlyMap<string, StepProposal[]>
+  matchLots: readonly MatchLotDto[]
+  capture: CaptureSnapshotDto
+  label: (observationId: string, fallback: string) => string
+}
+
+/** The first current typed output of a kind about the subjects, the Part before its lots. */
+function currentOutput<T>(input: PartInput, schema: string) {
+  for (const subject of input.subjects) {
+    const found = (input.proposals.get(subject) ?? []).find(
+      (entry) =>
+        entry.current &&
+        (entry.proposal.value as { schema_version: string }).schema_version === schema,
+    )
+    if (found) {
+      return { id: found.proposal.id, value: found.proposal.value as T }
+    }
+  }
+  return undefined
+}
+
+interface Candidate {
+  field: RecordProposedValueDto['field']
+  label: string
+  value: string
+  template_pk?: string
+  step: RecordProposedValueDto['step']
+  via?: 'match'
+  proposal_id: string
+  evidence: Pick<RecordProposedValueDto, 'source_kind' | 'agreement'>
+  /** Applies the value to a spec, for a Part's first spec or Confirm all. */
+  apply: (spec: InventoryPartSpecDto) => InventoryPartSpecDto
+  /** The operator's value now, or undefined when the spec has none for the field. */
+  current: (spec: InventoryPartSpecDto) => string | undefined
+  /** The record edit confirming it alone on a Part with a spec; null with why when none. */
+  edit: (partId: string) => RecordConfirmChangeDto | { blocked: string }
+  identityCorrection?: true
+}
+
+/** Every value a current `/7` output proposes for the Part, each from the stage owning it. */
+function candidatesOf(input: PartInput): Candidate[] {
+  const research = currentOutput<ResearchV1Dto>(input, 'research/1')
+  const catalogue = research ? researchCatalogue(research.value) : undefined
+  const assessed = new Map(
+    catalogue
+      ? assessCatalogue(catalogue, input.capture.target_context_id, input.capture.observations).map(
+          (item) => [item.path, item.status],
+        )
+      : [],
+  )
+
+  const applicable = (path: string) => assessed.get(path) === 'applicable'
+
+  const partTarget = { kind: 'part' as const, part_subject_id: input.part.id }
+  const out: Candidate[] = []
+
+  if (research?.value.name) {
+    const name = research.value.name
+    out.push({
+      field: 'name',
+      label: 'Name',
+      value: name.text,
+      step: 'research',
+      proposal_id: research.id,
+      evidence: said(name),
+      apply: (spec) => ({ ...spec, name: name.text }),
+      current: (spec) => spec.name,
+      edit: () => ({
+        kind: 'record',
+        target: partTarget,
+        operation: { op: 'set_name', value: name.text },
+      }),
+    })
+  }
+  const category = research?.value.category
+  if (research && category?.choice === 'existing' && applicable('category')) {
+    out.push({
+      field: 'category',
+      label: 'Category',
+      value: input.label(category.reference.observation_id, `Category ${category.reference.pk}`),
+      step: 'research',
+      proposal_id: research.id,
+      evidence: said(category),
+      apply: (spec) => ({ ...spec, category: category.reference as Reference }),
+      current: (spec) => input.label(spec.category.observation_id, spec.category.pk),
+      edit: () => ({
+        blocked: 'Change the category in the Part’s Category field, which maps its parameters.',
+      }),
+    })
+  }
+  const description = research?.value.description
+  if (research && description && applicable('description')) {
+    out.push({
+      field: 'description',
+      label: 'Description',
+      value: description.text,
+      step: 'research',
+      proposal_id: research.id,
+      evidence: said(description),
+      apply: (spec) => ({ ...spec, description: description.text }),
+      current: (spec) => spec.description,
+      edit: () => ({
+        kind: 'record',
+        target: partTarget,
+        operation: { op: 'set_description', value: description.text },
+      }),
+    })
+  }
+  for (const [index, parameter] of (catalogue?.parameters ?? []).entries()) {
+    const template = parameter.template
+    const mapping = parameter.category_mapping
+    if (!research || !template || !mapping || !applicable(`parameters.${index}`)) {
+      continue
+    }
+    const item = { template, category_mapping: mapping, value: parameter.value }
+    out.push({
+      field: 'parameter',
+      label: clip(input.label(template.observation_id, parameter.name)),
+      value: parameter.value,
+      template_pk: template.pk,
+      step: 'research',
+      proposal_id: research.id,
+      evidence: said(parameter),
+      apply: (spec) => ({
+        ...spec,
+        parameters: [...spec.parameters.filter((own) => own.template.pk !== template.pk), item],
+      }),
+      current: (spec) => spec.parameters.find((own) => own.template.pk === template.pk)?.value,
+      edit: (partId) => ({
+        kind: 'record',
+        target: { kind: 'parameter', part_subject_id: partId, template_pk: template.pk },
+        operation: { op: 'set_parameter', ...item },
+      }),
+    })
+  }
+  const mpn = mpnCandidate(input, research, applicable)
+  if (mpn) {
+    out.push(mpn)
+  }
+  return out
+}
+
+/**
+ * The Part's MPN: Research's, with the company it chose, or else the lot's merged identity as
+ * Match merged it, with the observed company its maker names. Flagged when confirming it would
+ * differ from the merged identity, which then records an operator correction.
+ */
+function mpnCandidate(
+  input: PartInput,
+  research: { id: string; value: ResearchV1Dto } | undefined,
+  applicable: (path: string) => boolean,
+): Candidate | undefined {
+  const lot = input.matchLots.find((item) => item.merged?.length)
+  const merged = mergedOf(lot)
+  const own = research?.value.manufacturer
+  const fromResearch =
+    own && own.company.choice === 'existing' && applicable('manufacturer')
+      ? {
+          value: own.mpn,
+          company: own.company.reference as CompanyReference,
+          step: 'research' as const,
+          proposal_id: research.id,
+          evidence: said(own),
+        }
+      : undefined
+  const fromMatch =
+    merged.mpn?.proposal_id && merged.mpn.stage !== 'operator'
+      ? {
+          value: merged.mpn.value,
+          company: merged.manufacturer
+            ? observedManufacturer(input.capture.observations, merged.manufacturer.value)
+            : null,
+          step: merged.mpn.stage,
+          proposal_id: merged.mpn.proposal_id,
+          via: 'match' as const,
+          evidence: {},
+        }
+      : undefined
+  const chosen = fromResearch ?? fromMatch
+  if (!chosen) {
+    return undefined
+  }
+  const differs =
+    merged.mpn !== undefined && partNumber(merged.mpn.value) !== partNumber(chosen.value)
+  const company = chosen.company
+  return {
+    field: 'mpn',
+    label: 'MPN',
+    value: chosen.value,
+    step: chosen.step,
+    ...('via' in chosen ? { via: chosen.via } : {}),
+    proposal_id: chosen.proposal_id,
+    evidence: chosen.evidence,
+    apply: (spec) => (company ? { ...spec, manufacturer: { company, mpn: chosen.value } } : spec),
+    current: (spec) =>
+      spec.manufacturer
+        ? company && spec.manufacturer.company.pk !== company.pk
+          ? `${spec.manufacturer.mpn} (another manufacturer)`
+          : spec.manufacturer.mpn
+        : undefined,
+    edit: (partId) =>
+      company
+        ? {
+            kind: 'record',
+            target: { kind: 'manufacturer_part', part_subject_id: partId },
+            operation: { op: 'set_mpn', company, mpn: chosen.value },
+          }
+        : { blocked: 'Choose the manufacturer company in Capture before confirming its MPN.' },
+    ...(differs ? { identityCorrection: true as const } : {}),
+  }
+}
+
+function proposedValue(
+  candidate: Candidate,
+  state: RecordProposedValueDto['state'],
+  confirm: RecordConfirmChangeDto | { blocked: string },
+): RecordProposedValueDto {
+  const blocked = 'blocked' in confirm
+  return {
+    field: candidate.field,
+    ...(candidate.template_pk ? { template_pk: candidate.template_pk } : {}),
+    label: clip(candidate.label),
+    value: clip(candidate.value),
+    step: candidate.step,
+    ...(candidate.via ? { via: candidate.via } : {}),
+    proposal_id: candidate.proposal_id,
+    ...candidate.evidence,
+    state,
+    confirm: blocked ? null : confirm,
+    ...(blocked ? { blocked: confirm.blocked } : {}),
+    ...(candidate.identityCorrection ? { identity_correction: true } : {}),
+  }
+}
+
+/**
+ * The proposed values of a Part being created, or of an agent-made Part with no spec yet, and
+ * the edit that confirms every proposed one. They never overwrite the operator's values: a
+ * value that differs from the spec's is a suggestion, which Confirm all leaves out.
+ */
+export function partProposedValues(input: PartInput): {
+  values: RecordProposedValueDto[]
+  confirmAll?: RecordConfirmChangeDto
+} {
+  const candidates = candidatesOf(input)
+  if (!candidates.length) {
+    return { values: [] }
+  }
+  const choice = input.part.choice
+  if (choice.mode === 'create') {
+    const spec = choice.spec
+    const values: RecordProposedValueDto[] = []
+    let next = spec
+    for (const candidate of candidates) {
+      const own = candidate.current(spec)
+      if (own === candidate.value) {
+        continue
+      }
+      const state = own === undefined ? 'proposed' : 'suggestion'
+      values.push(proposedValue(candidate, state, candidate.edit(input.part.id)))
+      if (state === 'proposed' && candidate.apply(next) !== next) {
+        next = candidate.apply(next)
+      }
+    }
+    return {
+      values,
+      ...(next !== spec
+        ? {
+            confirmAll: { kind: 'part', id: input.part.id, choice: { mode: 'create', spec: next } },
+          }
+        : {}),
+    }
+  }
+  if (choice.mode === 'set') {
+    return { values: [] }
+  }
+  // No spec yet: Confirm all starts one, which needs an existing category.
+  const first = startingSpec(input, candidates)
+  const blocked = first
+    ? 'Confirm all to start this Part from these values, then confirm each change.'
+    : 'Research hasn’t proposed an existing category yet; choose the Part in Review.'
+  const confirmAll: RecordConfirmChangeDto | undefined = !first
+    ? undefined
+    : input.startFor?.length
+      ? { kind: 'start_part', label: clip(first.name), spec: first, lot_ids: [...input.startFor] }
+      : { kind: 'part', id: input.part.id, choice: { mode: 'create', spec: first } }
+  return {
+    values: candidates.map((candidate) => proposedValue(candidate, 'proposed', { blocked })),
+    ...(confirmAll ? { confirmAll } : {}),
+  }
+}
+
+function startingSpec(input: PartInput, candidates: readonly Candidate[]) {
+  const category = candidates.find((candidate) => candidate.field === 'category')
+  if (!category) {
+    return null
+  }
+  const base = category.apply({
+    name: input.part.label,
+    category: undefined as unknown as Reference,
+    parameters: [],
+    manufacturer: null,
+    supplier: null,
+    tags: [],
+  })
+  return candidates.reduce((spec, candidate) => candidate.apply(spec), base)
+}
+
+/** Under `/7` an estimate is Examine's identity's, so it stands only while that does. */
+export function lotEstimate(lot: Lot, proposals: ReadonlyMap<string, StepProposal[]>) {
+  const identities = (proposals.get(lot.id) ?? []).filter(
+    (entry) =>
+      (entry.proposal.value as { schema_version: string }).schema_version === 'examine-identity/1',
+  )
+  if (!identities.length || lot.estimated_quantity === undefined) {
+    return { kind: 'untyped' as const }
+  }
+  const giving = identities.find(
+    (entry) =>
+      entry.current &&
+      (entry.proposal.value as { quantity?: { value: string } }).quantity?.value ===
+        lot.estimated_quantity,
+  )
+  return giving
+    ? { kind: 'current' as const, proposalId: giving.proposal.id, value: lot.estimated_quantity }
+    : { kind: 'withdrawn' as const }
+}
+
+/** The stock item's proposed quantity and label, each with its confirming lot edit. */
+export function lotProposedValues(
+  lot: Lot,
+  estimate: ReturnType<typeof lotEstimate>,
+  matchLot: MatchLotDto | undefined,
+): RecordProposedValueDto[] {
+  const values: RecordProposedValueDto[] = []
+  if (estimate.kind === 'current') {
+    values.push({
+      field: 'quantity',
+      label: 'Quantity',
+      value: estimate.value,
+      step: 'examine',
+      proposal_id: estimate.proposalId,
+      state: 'proposed',
+      confirm: { kind: 'lot', id: lot.id, quantity: { mode: 'set', value: estimate.value } },
+    })
+  }
+  const suggestion = matchLot?.label_suggestion
+  if (suggestion && suggestion.label !== lot.label) {
+    values.push({
+      field: 'label',
+      label: 'Label',
+      value: clip(suggestion.label),
+      step: 'research',
+      proposal_id: suggestion.proposal_id,
+      state: 'suggestion',
+      confirm: { kind: 'lot', id: lot.id, label: clip(suggestion.label) },
+    })
+  }
+  return values
+}
+
+/** A Part candidate as the lot's decision targets it, from the latest settled search. */
+function targetCandidate(lot: MatchLotDto) {
+  const target = lot.target
+  if (!target) {
+    return undefined
+  }
+  return lot.candidates.find(
+    (candidate) => candidate.kind === 'part' && candidate.part.pk === target.part_pk,
+  ) as Extract<MatchLotDto['candidates'][number], { kind: 'part' }> | undefined
+}
+
+/** A lot's add stock or fill what's missing decision on an existing Part. */
+export type ExistingTarget = {
+  lot: MatchLotDto
+  decision: 'add_stock' | 'fill_gaps'
+  target: NonNullable<MatchLotDto['target']>
+  candidate: ReturnType<typeof targetCandidate>
+}
+
+/** Each lot's add stock or fill what's missing decision on an existing Part, in lot order. */
+export function existingTargets(lots: readonly MatchLotDto[]): ExistingTarget[] {
+  const found: ExistingTarget[] = []
+  for (const lot of lots) {
+    const basis = lot.outcome?.basis
+    if (basis?.kind !== 'decision' || !lot.target) {
+      continue
+    }
+    if (basis.decision === 'add_stock' || basis.decision === 'fill_gaps') {
+      found.push({
+        lot,
+        decision: basis.decision,
+        target: lot.target,
+        candidate: targetCandidate(lot),
+      })
+    }
+  }
+  return found
+}
+
+/** The add stock or fill what's missing decision of an existing Part's lots, if any. */
+export function existingTarget(lots: readonly MatchLotDto[]) {
+  return existingTargets(lots)[0]
+}
+
+const UNAVAILABLE =
+  'Confirmed; this deployment can’t apply it yet: it needs the third effects version.'
+
+/** Research's current research/1 for a lot: about the lot itself, else about its Part. */
+type ResearchOf = (lotId: string) => { id: string; value: ResearchV1Dto } | undefined
+
+/**
+ * What one approval can add to an existing Part, from every lot deciding for it: its image under
+ * either add stock decision, and under fill what's missing a datasheet or key parameter Match
+ * found missing. The image and datasheet are the Part's, so each shows once; a key parameter is
+ * confirmed per lot, so each fill lot lists its own, with its own Research. Each is ready once
+ * confirmed; until then it says what the operator still has to do.
+ */
+export function existingPartFills(
+  found: readonly ExistingTarget[],
+  partId: string,
+  researchOf: ResearchOf,
+  confirmed: {
+    imageVersions: readonly string[]
+    datasheetSubjects: ReadonlySet<string>
+    fills: readonly FillConfirmation[]
+    /** Whether this deployment can apply them; a confirmed one waits for a deployment that can. */
+    stageEffects: boolean
+  },
+): Fill[] {
+  const fills: Fill[] = []
+  if (!found.length) {
+    return fills
+  }
+
+  const applies = (fill: Fill): Fill =>
+    fill.state === 'ready' && !confirmed.stageEffects
+      ? { ...fill, state: 'confirmed_unavailable', detail: UNAVAILABLE }
+      : fill
+
+  const name = found[0].target.name
+  const filling = found.filter((item) => item.decision === 'fill_gaps')
+
+  const lacks = (item: ExistingTarget, kind: string) =>
+    (item.candidate?.missing ?? []).some((missing) => missing.kind === kind)
+
+  if (found.some((item) => item.candidate && !item.candidate.part.has_image)) {
+    const choice = partImageChoice(confirmed.imageVersions)
+    const ready = choice === 'ready'
+    fills.push({
+      kind: 'part_image',
+      label: 'Part image',
+      state: ready ? 'ready' : 'needs_confirmation',
+      detail: ready
+        ? clip(`One approval sets the confirmed image on ${name}.`)
+        : choice === 'conflict'
+          ? 'Lots for this Part confirm different photos. Choose one in Processing › Images.'
+          : 'Confirm a Part image in Processing › Images.',
+    })
+  }
+  const lacking = filling.filter((item) => lacks(item, 'datasheet'))
+  if (lacking.length) {
+    const subjects = [partId, ...filling.map((item) => item.lot.lot_id)]
+    const ready = subjects.some((subject) => confirmed.datasheetSubjects.has(subject))
+    const urlOnly = lacking.some((item) => {
+      const datasheet = researchOf(item.lot.lot_id)?.value.datasheet
+      return datasheet?.url !== undefined && datasheet.version === undefined
+    })
+    fills.push({
+      kind: 'datasheet',
+      label: 'Datasheet',
+      state: ready ? 'ready' : urlOnly ? 'needs_file' : 'needs_confirmation',
+      detail: ready
+        ? clip(`One approval adds the confirmed datasheet to ${name}.`)
+        : urlOnly
+          ? 'Research found only a web address; add the datasheet PDF in Capture and select it.'
+          : 'Select the datasheet PDF as the Part’s attachment to confirm it.',
+    })
+  }
+  for (const item of filling) {
+    fills.push(...parameterFills(item, researchOf(item.lot.lot_id), confirmed.fills))
+  }
+
+  // Retained confirmations remain reachable even when a failed recheck lists no gaps.
+  const priority = (fill: Fill) =>
+    fill.state === 'needs_recheck' ? 0 : fills.length > 40 && fill.confirmed ? 1 : 2
+
+  return fills
+    .sort((a, b) => priority(a) - priority(b))
+    .slice(0, 40)
+    .map(applies)
+}
+
+/** One fill lot's key parameters Match found missing, each with Research's value and its own. */
+function parameterFills(
+  found: ExistingTarget,
+  current: ReturnType<ResearchOf>,
+  confirmations: readonly FillConfirmation[],
+): Fill[] {
+  const research = current?.value
+  const name = found.target.name
+  const fills: Fill[] = []
+  const missing = new Set(
+    found.candidate?.missing.flatMap((item) =>
+      item.kind === 'parameter' ? [item.template] : [],
+    ) ?? [],
+  )
+  for (const row of confirmations) {
+    if (
+      row.lot_id === found.lot.lot_id &&
+      row.part_pk === found.target.part_pk &&
+      !missing.has(row.template_pk)
+    ) {
+      fills.push({
+        kind: 'parameter',
+        label: `Parameter ${row.template_pk}`,
+        state: 'needs_recheck',
+        detail:
+          'Match could not confirm that this parameter is missing. Check again or clear the confirmation.',
+        lot_id: row.lot_id,
+        part_pk: row.part_pk,
+        template_pk: row.template_pk,
+        confirmed: { value: row.value, source: row.source },
+      })
+    }
+  }
+  for (const item of found.candidate?.missing ?? []) {
+    if (item.kind !== 'parameter') {
+      continue
+    }
+    const value = research?.parameters?.find(
+      (parameter) => parameter.template?.pk === item.template,
+    )
+    const confirmation = confirmations.find(
+      (entry) =>
+        entry.lot_id === found.lot.lot_id &&
+        entry.part_pk === found.target.part_pk &&
+        entry.template_pk === item.template,
+    )
+    const label = clip(item.name ?? value?.name ?? `Parameter ${item.template}`)
+    fills.push({
+      kind: 'parameter',
+      label,
+      state: confirmation ? 'ready' : 'needs_confirmation',
+      detail: confirmation
+        ? clip(`One approval sets ${label} to ${confirmation.value} on ${name}.`)
+        : value
+          ? clip(`Research proposes ${value.value}; confirm it, or enter the value.`)
+          : 'Enter the value to fill, or leave it empty.',
+      lot_id: found.lot.lot_id,
+      part_pk: found.target.part_pk,
+      template_pk: item.template,
+      ...(value && current
+        ? { proposed: { value: clip(value.value), proposal_id: current.id } }
+        : {}),
+      ...(confirmation
+        ? { confirmed: { value: confirmation.value, source: confirmation.source } }
+        : {}),
+    })
+  }
+  return fills
+}
+
+/** Research's values for an existing Part beyond what a fill applies: not supported yet. */
+export function existingPartUnsupported(
+  research: ResearchV1Dto | undefined,
+  name: string,
+): Unsupported[] {
+  if (!research) {
+    return []
+  }
+  const why = 'Changing fields of an existing Part is not supported yet.'
+  const nearest = clip(`Edit ${name} in InvenTree.`)
+  const out: Unsupported[] = []
+
+  const add = (field: string, value: string) =>
+    out.push({ field, value: clip(value), why, reason: null, nearest })
+
+  if (research.name) {
+    add('name', research.name.text)
+  }
+  if (research.description) {
+    add('description', research.description.text)
+  }
+  if (research.category?.choice === 'existing') {
+    add('category', 'Another category')
+  }
+  if (research.manufacturer) {
+    add('manufacturer', research.manufacturer.mpn)
+  }
+  return out
+}
+
+/** The stock locations Review proposes for `/7` lots adding stock to an existing Part. */
+export function proposedLocations(
+  capture: CaptureSnapshotDto,
+  lots: readonly Lot[],
+  match: BatchMatchDto,
+) {
+  const proposals = new Map<
+    string,
+    { reasons: { lot_id: string; reason: string; part_pk: string }[] }
+  >()
+  for (const lot of lots) {
+    // A location Capture holds for the lot itself is the operator's.
+    if (lot.location.mode !== 'inherit' && lot.location.mode !== 'unset') {
+      continue
+    }
+    const matchLot = match.lots.find((item) => item.lot_id === lot.id)
+    const found = matchLot ? existingTarget([matchLot]) : undefined
+    // Only a decision for the Part Capture binds the lot to proposes its stock's locations.
+    const choice = capture.parts.find((part) => part.id === lot.part_subject_id)?.choice
+    if (found && (choice?.mode !== 'set' || choice.value.pk !== found.target.part_pk)) {
+      continue
+    }
+    for (const location of found?.candidate?.stock_locations ?? []) {
+      const entry = proposals.get(location.pk) ?? { reasons: [] }
+      entry.reasons.push({
+        lot_id: lot.id,
+        reason: clip(`from ${found!.target.name}’s existing stock`),
+        part_pk: found!.target.part_pk,
+      })
+      proposals.set(location.pk, entry)
+    }
+  }
+  return [...proposals].map(([pk, entry]) => {
+    const observed = capture.observations.find(
+      (item) =>
+        item.model === 'location' &&
+        item.pk === pk &&
+        item.target_context_id === capture.target_context_id,
+    )
+    return {
+      pk,
+      label: observed?.label ?? `InvenTree location ${pk}`,
+      proposal: {
+        pk,
+        target_context_id: capture.target_context_id,
+        reasons: entry.reasons.slice(0, 100),
+        observation_id: observed?.id ?? null,
+      },
+    }
+  })
+}

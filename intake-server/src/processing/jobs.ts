@@ -13,6 +13,8 @@ import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import { isSessionProfile } from './session-policy.ts'
 import type { SessionInputVersion } from './stage-policy.ts'
 import { instructNewSession } from '#/agents/instructions.ts'
+import { queueLotWork } from './lot-work.ts'
+import { LOT_GROUP_STAGES, type LotGroupStage } from './lot-groups.ts'
 
 export { supersedeJobAttempts } from './supersede.ts'
 
@@ -31,6 +33,7 @@ export async function queueJob(
     settings,
     inputVersion,
     match,
+    ungrouped = false,
   }: {
     lockSettings?: boolean
     /** Settings already read in this transaction, so several attempts seal the same read. */
@@ -39,6 +42,11 @@ export async function queueJob(
     inputVersion?: SessionInputVersion
     /** A `/7` lot's Match outcome and stage mode; the stage's full mode when omitted. */
     match?: SealedMatchDto
+    /**
+     * Seals a `/7` lot attempt at once, outside any lot group, as retained `/7` lot inputs from
+     * before groups were; only tests ask for it, to seal a given outcome and mode.
+     */
+    ungrouped?: boolean
   } = {},
 ) {
   const jobs = await executeDatabaseQuery(
@@ -56,6 +64,16 @@ export async function queueJob(
   )
   const priorJob = jobs[0] ? requireLotJob(jobs[0]) : undefined
   const job = priorJob ?? { id: randomUUID(), subject_id: subjectId, stage }
+  // A `/7` Research or Images lot waits unclaimed for a lot group; its input is sealed at claim.
+  if (
+    !ungrouped &&
+    inputVersion === 'bench-intake-input/7' &&
+    isLotGroupStage(stage) &&
+    isSessionProfile(config.profileId ?? mediaProfileId)
+  ) {
+    await queueLotWork(client, config, snapshot.id, job, { requeue: priorJob !== undefined })
+    return { jobId: job.id, attemptId: null }
+  }
   let parentInputId: string | null = null
   let attemptNumber = '1'
 
@@ -68,7 +86,9 @@ export async function queueJob(
           inputId: processingAttempts.inputId,
         })
         .from(processingAttempts)
-        .where(eq(processingAttempts.id, priorJob.current_attempt_id)),
+        .where(
+          eq(processingAttempts.id, priorJob.current_attempt_id ?? fail('job_unclaimed', 409)),
+        ),
     )
     const priorAttempt = attempts[0]
     parentInputId = priorAttempt.inputId
@@ -122,7 +142,11 @@ export async function queueJob(
     )
   }
 
-  return { jobId: job.id, attemptId: attempt.attemptId }
+  return { jobId: job.id, attemptId: attempt.attemptId as string | null }
+}
+
+function isLotGroupStage(stage: Stage): stage is LotGroupStage {
+  return (LOT_GROUP_STAGES as readonly string[]).includes(stage)
 }
 
 export async function checkJobCapacity(

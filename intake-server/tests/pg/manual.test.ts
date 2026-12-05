@@ -51,6 +51,41 @@ async function applyRequested(fixture: Awaited<ReturnType<typeof manualFixture>>
   )
 }
 
+test('replaying a preparation command refuses another command’s valid prepared response', async () => {
+  const fixture = await manualFixture()
+  try {
+    const { batch, a, b } = await fixture.seedCapture()
+    const firstScope = { expected_batch_revision: batch.revision, selected_lot_ids: [a.id] }
+    const path = `/batches/${batch.id}/preparations`
+    const key = randomUUID()
+    await fixture.http(`/batches/${batch.id}/reviews`, firstScope)
+    const first = await fixture.http(path, firstScope, key)
+    assert.equal(first.value.status, 'prepared')
+    const second = await reviewedPreparation(fixture, batch.id, batch.revision, b.id)
+    const client = await fixture.db.pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query('SET LOCAL session_replication_role = replica')
+      await client.query(
+        `UPDATE manual_prepare_outcome target
+        SET response_bytes=source.response_bytes,response_digest=source.response_digest
+        FROM manual_prepare_outcome source
+        WHERE target.command_id=(SELECT prepare_command_id FROM manual_preparation WHERE id=$1)
+          AND source.command_id=(SELECT prepare_command_id FROM manual_preparation WHERE id=$2)`,
+        [first.value.preparation.id, second.id],
+      )
+      await client.query('COMMIT')
+    } finally {
+      client.release()
+    }
+    const replay = await fixture.http(path, firstScope, key)
+    assert.equal(replay.status, 409, JSON.stringify(replay.value))
+    assert.equal(replay.value.code, 'retained_preparation_corrupt')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('manual HTTP/PG approval selects only A, retains original authority through restart and later B, never replenishes deleted stock', async () => {
   const fixture = await manualFixture()
   try {

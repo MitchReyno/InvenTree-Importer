@@ -154,6 +154,7 @@ export function fixtureSettings(state: FixtureListState): AgentSettingsDto {
       images: 'Keep the anti-static bag in the stock photo when its label shows the date code.',
     },
     session_concurrency: 3,
+    lots_per_session: { research: 5, images: 8 },
     new_batch_instructions: '',
     part_description_style: '',
     auto_tags_default: false,

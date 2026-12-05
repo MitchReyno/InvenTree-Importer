@@ -23,6 +23,8 @@ const lotStages = ['research', 'images', 'inventory'] as const
 export const ProcessingState = Type.Union(
   (
     [
+      // A `/7` lot job queued for a lot group: no attempt until a claim takes it.
+      'unclaimed',
       'queued',
       'running',
       'waiting_for_user',
@@ -269,7 +271,8 @@ export const ProcessingCommand = Type.Union([
 
 export const ProcessingCancellation = object({
   expected_revision: Revision,
-  attempt_id: Id,
+  /** Absent only for an unclaimed lot job, which has no attempt yet. */
+  attempt_id: Type.Optional(Id),
 })
 export const ProcessingQuestionValue = Type.Union([
   object({
@@ -1235,6 +1238,18 @@ export const ProcessingReceipt = object({
   job_ids: Type.Array(Id, { minItems: 1, maxItems: 100 }),
   attempt_ids: Type.Array(Id, { minItems: 1, maxItems: 100 }),
 })
+/**
+ * A Start or cancel receipt that may name no attempt: `/7` lot jobs wait unclaimed until a
+ * claim groups them, so the jobs it accepted are listed and the attempts that exist, maybe none.
+ */
+export const ProcessingReceiptV2 = object({
+  schema_version: Type.Literal('bench-intake-processing-receipt/2'),
+  batch_id: Id,
+  job_ids: Type.Array(Id, { minItems: 1, maxItems: 100 }),
+  attempt_ids: Type.Array(Id, { maxItems: 100 }),
+})
+/** What Start, cancel and Start fresh answer: the earlier receipt, or `/2` naming maybe no attempt. */
+export const ProcessingCommandReceipt = Type.Union([ProcessingReceipt, ProcessingReceiptV2])
 export const ProcessingAnswerReceipt = object({
   answer_id: Id,
   question_id: Id,
@@ -1320,6 +1335,8 @@ export const processingSchemas = {
   ProcessingJob,
   ProcessingSnapshot,
   ProcessingReceipt,
+  ProcessingReceiptV2,
+  ProcessingCommandReceipt,
   ProcessingAnswerReceipt,
 }
 export type ProcessingStartDto = Static<typeof ProcessingStart>
@@ -1336,6 +1353,8 @@ export type ProcessingQuestionSpecDto = Static<typeof ProcessingQuestionSpec>
 export type ProcessingEnvelopeDto = Static<typeof ProcessingEnvelope>
 export type ProcessingSnapshotDto = Static<typeof ProcessingSnapshot>
 export type ProcessingReceiptDto = Static<typeof ProcessingReceipt>
+export type ProcessingReceiptV2Dto = Static<typeof ProcessingReceiptV2>
+export type ProcessingCommandReceiptDto = Static<typeof ProcessingCommandReceipt>
 export type ProcessingAnswerReceiptDto = Static<typeof ProcessingAnswerReceipt>
 
 export type ProcessingActivityDto = Static<typeof ProcessingActivity>

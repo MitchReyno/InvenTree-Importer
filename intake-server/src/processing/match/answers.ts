@@ -30,7 +30,7 @@ import { processingMatchAnswers, processingMatchQuestions } from './schema.ts'
 import {
   closeQuestion,
   lotsMedia,
-  queueWithinSavepoint,
+  settleOutcomeStages,
   recordOutcome,
   skippedStages,
   tellOutcome,
@@ -442,7 +442,7 @@ async function settleAnswer(
   )
   // Queued first: a session already working on the lot is sent its mode as a `match` item,
   // which the plain notice below then leaves out.
-  await queueWithinSavepoint(
+  await settleOutcomeStages(
     client,
     config,
     snapshot,

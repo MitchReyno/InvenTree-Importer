@@ -25,6 +25,8 @@ export type MatchRequestReason =
   | 'note'
   /** An amendment's question, opened at a generation that searched nothing. */
   | 'amendment_question'
+  /** The operator set their lot's Part to an existing one: decided at once, searching nothing. */
+  | 'operator_choice'
 
 const REQUEST_REASONS: readonly string[] = [
   'examine',
@@ -34,6 +36,7 @@ const REQUEST_REASONS: readonly string[] = [
   'amendment',
   'note',
   'amendment_question',
+  'operator_choice',
 ]
 
 /** A committed search request: the identity and keys searched, sealed with the request. */
@@ -45,6 +48,7 @@ export interface MatchRequest {
   identity: MatchIdentityDto
   keys: MatchKeyDto[]
   reason: MatchRequestReason
+  chosen_part_pk?: string
 }
 
 export type MatchRow = typeof processingMatches.$inferSelect
@@ -78,6 +82,7 @@ export async function requestSearch(
      */
     coreKeys?: readonly MatchKeyDto[]
     reason: MatchRequestReason
+    chosenPartPk?: string
   },
 ) {
   if (input.identity.notes?.length && !input.coreKeys) {
@@ -114,6 +119,26 @@ export async function requestSearch(
     [input.lotId, input.batchId, identity, identityRevision.toString()],
   )
   const generation = rows.rows[0].generation
+  // Rechecks retain a chosen Part only while Capture still binds the lot to that decision.
+  let chosenPartPk = input.chosenPartPk
+  if (!chosenPartPk && existing?.binding.operator && existing.binding.part_pk) {
+    const outcome = await currentOutcome(client, existing)
+    if (
+      outcome?.targetPartPk === existing.binding.part_pk &&
+      sameBinding(existing.binding, await currentBinding(client, input.lotId))
+    ) {
+      const origin = await client.query<{ request_bytes: Buffer }>(
+        'SELECT request_bytes FROM public.processing_match_search WHERE lot_id=$1 AND generation=$2',
+        [input.lotId, outcome.generation.toString()],
+      )
+      if (
+        origin.rows[0] &&
+        decodeRequest(origin.rows[0].request_bytes).reason === 'operator_choice'
+      ) {
+        chosenPartPk = outcome.targetPartPk
+      }
+    }
+  }
   const request: MatchRequest = {
     schema_version: 'bench-intake-match-request/1',
     batch_id: input.batchId,
@@ -122,6 +147,7 @@ export async function requestSearch(
     identity: input.identity,
     keys: [...input.keys],
     reason: input.reason,
+    ...(chosenPartPk ? { chosen_part_pk: chosenPartPk } : {}),
   }
   const bytes = Buffer.from(canonicalRecord(request))
   await executeDatabaseQuery(
@@ -297,7 +323,7 @@ export async function latestOutcome(client: PoolClient, lotId: string) {
   }
   const value: unknown = strictJson(latest.outcomeBytes.toString('utf8'))
   validate('MatchOutcome', value)
-  return value as MatchOutcomeDto
+  return { outcome: value as MatchOutcomeDto, generation: latest.generation }
 }
 
 /** The lot's Capture binding now, as Match and stage attempts record it. */
@@ -311,7 +337,11 @@ export async function currentBinding(client: PoolClient, lotId: string): Promise
   )
 }
 
-/** Whether two bindings name the same Part subject, InvenTree Part, origin and identifiers. */
+/**
+ * Whether two bindings name the same Part subject, InvenTree Part, origin and identifiers. An
+ * Examine lot on its own confirmed draft, while the draft keeps the identifiers it confirmed, is
+ * bound as one with no Part (`processing_match_binding`), so confirming it compares equal here.
+ */
 export function sameBinding(a: MatchBindingDto | undefined, b: MatchBindingDto | undefined) {
   return (
     a !== undefined &&

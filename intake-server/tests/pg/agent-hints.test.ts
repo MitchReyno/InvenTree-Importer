@@ -306,7 +306,6 @@ test('the Records read, which a sessions hint leaves alone, reads no session tab
     fixture.api.pool,
     fixture.config as never,
     fixture.config,
-    lockCaptureForEdit,
     Boolean(store),
   )
   const before = await readRecords(batchId)
