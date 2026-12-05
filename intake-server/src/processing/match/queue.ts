@@ -11,7 +11,8 @@ import { resolveSelection } from '#/agents/resolve-selection.ts'
 import { readAgentSettings } from '#/agents/settings.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
-import { checkJobCapacity, queueJob, supersedeJobAttempts } from '#/processing/jobs.ts'
+import { checkJobCapacity, queueJob } from '#/processing/jobs.ts'
+import { endUnclaimedStages, finishedIn, finishLotWork } from '#/processing/lot-work.ts'
 import { sealedMatchFor, type MatchStage } from '#/processing/match-outcome.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
@@ -42,6 +43,7 @@ export async function stageSettings(client: PoolClient, config: ProcessingConfig
 }
 
 interface StageJob {
+  grouped: boolean
   jobId: string
   attemptId: string
   attemptState: string
@@ -52,19 +54,25 @@ interface StageJob {
 
 async function stageJob(client: PoolClient, batchId: string, lotId: string, stage: MatchStage) {
   const rows = await client.query<{
+    grouped: boolean
     job_id: string
-    attempt_id: string
+    attempt_id: string | null
+    job_state: string
     attempt_state: string
-    manifest_bytes: Buffer
-    manifest_digest: Buffer
+    manifest_bytes: Buffer | null
+    manifest_digest: Buffer | null
     turn_count: string | null
   }>(
-    `SELECT j.id AS job_id, a.id AS attempt_id, a.state AS attempt_state, i.manifest_bytes, i.manifest_digest,
+    // A lot that left its group has no live work there: an attempt holds it only while its
+    // membership is active, so a lot that left is queued afresh rather than sent a mode.
+    `SELECT j.id AS job_id, w.job_state, w.attempt_id, w.group_lineage_id IS NOT NULL AS grouped,
+       CASE WHEN w.membership_state='active' THEN w.attempt_state ELSE 'superseded' END AS attempt_state,
+       i.manifest_bytes, i.manifest_digest,
        s.turn_count::text AS turn_count
      FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-     JOIN public.processing_input i ON i.id=a.input_id
-     LEFT JOIN public.agent_session s ON s.attempt_id=a.id
+     JOIN public.processing_lot_work w ON w.job_id=j.id
+     LEFT JOIN public.processing_input i ON i.id=w.input_id
+     LEFT JOIN public.agent_session s ON s.attempt_id=w.attempt_id
      WHERE j.batch_id=$1 AND j.subject_id=$2 AND j.stage=$3
      FOR UPDATE OF j`,
     [batchId, lotId, stage],
@@ -73,7 +81,11 @@ async function stageJob(client: PoolClient, batchId: string, lotId: string, stag
   if (!row) {
     return undefined
   }
-  return {
+  if (!row.attempt_id || !row.manifest_bytes || !row.manifest_digest) {
+    return { state: row.job_state }
+  }
+  const work = {
+    grouped: row.grouped,
     jobId: row.job_id,
     attemptId: row.attempt_id,
     attemptState: row.attempt_state,
@@ -81,6 +93,7 @@ async function stageJob(client: PoolClient, batchId: string, lotId: string, stag
     inputDigest: row.manifest_digest,
     turnCount: row.turn_count,
   } satisfies StageJob
+  return { state: row.job_state, work }
 }
 
 /** What the stage's current work was sealed with, and the mode it has applied since. */
@@ -93,7 +106,12 @@ async function workOf(client: PoolClient, job: StageJob) {
   return {
     pins: manifest.pinned_proposal_ids,
     sealed,
-    effective: await effectiveMatch(client, job.attemptId, sealed),
+    effective: await effectiveMatch(
+      client,
+      job.attemptId,
+      sealed,
+      'subject_id' in manifest ? (manifest.subject_id ?? undefined) : undefined,
+    ),
   }
 }
 
@@ -145,35 +163,32 @@ async function continuable(
   }
   const own = await client.query<{ own: number }>(
     `SELECT count(*)::int AS own FROM public.processing_proposal p
-     JOIN public.processing_attempt a ON a.id=p.attempt_id
-     WHERE p.id = ANY($1::uuid[]) AND a.job_id=$2`,
+     WHERE p.id = ANY($1::uuid[]) AND public.processing_proposal_job(p.id)=$2`,
     [added, job.jobId],
   )
   return own.rows[0]?.own === added.length
 }
 
 /**
- * Queues the lot's Research and Images in the modes the outcome sets, pinned to its identity and
- * sealed with the lot's Capture binding. A stage whose current work was sealed for this outcome,
- * identity and binding is left as it is; a stage
- * the outcome skips has work that hasn't started superseded. Caller holds the capture, media and
- * Match locks. Returns the stages queued.
+ * Settle the outcome for stages the lot already has. Skip finished or unchanged work,
+ * deliver new modes to continuing sessions and identify stages that need fresh jobs.
+ * Caller holds the Capture and Match locks.
  */
-export async function queueOutcomeStages(
+export async function reconcileOutcomeStages(
   client: PoolClient,
-  config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
   lotId: string,
   outcome: MatchOutcomeDto,
   identity: MatchIdentityDto,
-  media: LockedMediaInputs,
-  settings?: AgentSettingsDto,
+  keptOutcome: boolean,
 ) {
   const pins = pinsOf(identity)
   const binding = await currentBinding(client, lotId)
-  const toQueue: MatchStage[] = []
+  const existing: MatchStage[] = []
+  const fresh: MatchStage[] = []
   for (const stage of STAGES) {
-    const job = await stageJob(client, snapshot.id, lotId, stage)
+    const entry = await stageJob(client, snapshot.id, lotId, stage)
+    const job = entry?.work
     const live = job !== undefined && !ENDED.has(job.attemptState)
     const mode = stageModeOf(outcome, stage)
     if (outcome[stage].mode === 'skipped') {
@@ -181,17 +196,38 @@ export async function queueOutcomeStages(
       // session that has run (an identify session whose decision skips Research), its
       // amendments kept; a turn still running settles as superseded and keeps its slot till then.
       if (live) {
-        await supersedeJobAttempts(client, job.jobId)
+        // A lot a group holds leaves it finished, and the group goes on with its other lots.
+        await finishLotWork(client, job.jobId)
       }
+      await endUnclaimedStages(client, lotId, [stage], 'superseded')
       continue
     }
     // A stage the outcome holds, as Images while Research identifies the lot, waits unqueued.
     if (!mode) {
       continue
     }
+    // Keeping the decision preserves a terminal operator action and any existing queue
+    // generation. A new identity or decision can queue the stage afresh.
+    if (keptOutcome && entry && ['cancelled', 'failed', 'unclaimed'].includes(entry.state)) {
+      continue
+    }
+    if (
+      keptOutcome &&
+      entry?.state === 'ready' &&
+      job &&
+      (await finishedIn(client, job.attemptId, lotId))
+    ) {
+      continue
+    }
     const work = live ? await workOf(client, job) : undefined
     if (work && workingUnder(work, outcome, pins, binding)) {
-      continue
+      // A search can hold a member mid-turn. Give its unfinished work a continuation when
+      // the hold clears, including when the decision kept the very same outcome revision.
+      const interrupted =
+        keptOutcome && job?.grouped && (job.attemptState !== 'queued' || job.turnCount !== '0')
+      if (!interrupted || (await finishedIn(client, job.attemptId, lotId))) {
+        continue
+      }
     }
     // A session already working on the lot gets its new mode as a `match` item, once per
     // search, outcome and identity, and carries on in the same conversation.
@@ -202,11 +238,29 @@ export async function queueOutcomeStages(
         continue
       }
     }
-    toQueue.push(stage)
+    if (entry) {
+      existing.push(stage)
+    } else {
+      fresh.push(stage)
+    }
   }
-  const queueable = settings
-    ? toQueue.filter((stage) => resolveSelection(settings, stage))
-    : toQueue
+  return { existing, fresh, pins, binding }
+}
+
+/** Queue the selected existing or fresh jobs for the decision. */
+export async function queuePlannedStages(
+  client: PoolClient,
+  config: ProcessingConfig,
+  snapshot: CaptureSnapshotDto,
+  lotId: string,
+  outcome: MatchOutcomeDto,
+  media: LockedMediaInputs,
+  plan: Awaited<ReturnType<typeof reconcileOutcomeStages>>,
+  stages: MatchStage[],
+  settings?: AgentSettingsDto,
+) {
+  const { pins, binding } = plan
+  const queueable = settings ? stages.filter((stage) => resolveSelection(settings, stage)) : stages
   if (!queueable.length) {
     return []
   }

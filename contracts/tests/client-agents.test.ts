@@ -14,6 +14,7 @@ const fields: Omit<AgentSettingsDto, 'revision'> = {
   stage_selections: {},
   stage_instructions: {},
   session_concurrency: 3,
+  lots_per_session: { research: 5, images: 8 },
   new_batch_instructions: '',
   part_description_style: '',
   auto_tags_default: false,
@@ -46,6 +47,24 @@ test('a settings update carries its save ID, and one without it is refused befor
   const { sent, client } = clientAnswering(() => json({ ...fields, revision: '5' }))
   assert.deepEqual(await client.saveSettings(update), { ...fields, revision: '5' })
   assert.deepEqual(sent, [update])
+})
+
+test('lots per session take 1 to 20 for each stage, in settings and in a save', () => {
+  for (const lots of [1, 20]) {
+    const lots_per_session = { research: lots, images: lots }
+    validate('AgentSettings', { ...fields, lots_per_session, revision: '4' })
+    validate('AgentSettingsUpdate', { ...update, lots_per_session })
+  }
+  for (const lots_per_session of [
+    { research: 0, images: 8 },
+    { research: 5, images: 21 },
+    { research: 2.5, images: 8 },
+    { research: 5 },
+  ]) {
+    assert.throws(() => validate('AgentSettingsUpdate', { ...update, lots_per_session }), {
+      message: 'invalid_contract',
+    })
+  }
 })
 
 test('a save answers with the saved settings or, for a resend that already applied, its receipt', async () => {

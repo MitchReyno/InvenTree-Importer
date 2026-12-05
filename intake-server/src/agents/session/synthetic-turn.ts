@@ -11,7 +11,16 @@ export interface SyntheticResult {
   pages?: { page: number; width: number; height: number }[]
   /** Present only when the fetch gave the session an image of that page. */
   delivered?: { page: number }
-  items?: { id: string; seq: string; kind: string; payload?: Record<string, unknown> }[]
+  items?: {
+    id: string
+    seq: string
+    kind: string
+    payload?: Record<string, unknown>
+    /** In a lot group's read, the lot the item is about. */
+    lot_id?: string
+  }[]
+  /** read_inbox in a lot group: acknowledges this read's items when passed back. */
+  read_token?: string
   /** read_lot: one page of the session's brief. */
   brief?: { revision: string; entries: unknown[]; next_page_token: string | null }
   /** fetch_evidence: the exact source to cite once the image was delivered. */
@@ -240,7 +249,7 @@ async function publishStageOutput(
       proposal: { schema_version: 'research-identity/1', ...base, ...resolved },
     })
     if (!amended.ok) {
-      throw new Error('synthetic_research_refused')
+      throw new SyntheticRefusal('synthetic_research_refused', amended.error)
     }
     return
   }
@@ -270,7 +279,7 @@ async function publishStageOutput(
   })
   // A refused output fails the turn rather than ending it as if Research had published.
   if (!published.ok) {
-    throw new Error('synthetic_research_refused')
+    throw new SyntheticRefusal('synthetic_research_refused', published.error)
   }
 }
 
@@ -326,7 +335,7 @@ async function publishImages(
     return
   }
   if (!previewed.ok || previewed.crops?.[0]?.state !== 'rendered') {
-    throw new Error('synthetic_images_preview_refused')
+    throw new SyntheticRefusal('synthetic_images_preview_refused', previewed.error)
   }
   const published = await call('propose_images', {
     proposal: {
@@ -346,7 +355,17 @@ async function publishImages(
     },
   })
   if (!published.ok) {
-    throw new Error('synthetic_images_refused')
+    throw new SyntheticRefusal('synthetic_images_refused', published.error)
+  }
+}
+
+/** A preview or publication the tools refused, with the tool's error code. */
+class SyntheticRefusal extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+  ) {
+    super(message)
   }
 }
 
@@ -357,7 +376,7 @@ function firstCodePoints(text: string, count: number) {
 
 export async function syntheticTurn(
   turn: Pick<SessionTurn, 'resume'>,
-  context: Pick<SessionDriverContext, 'manifest' | 'cwd'>,
+  context: Pick<SessionDriverContext, 'manifest' | 'cwd' | 'lots'>,
   call: (name: string, args: Record<string, unknown>) => Promise<SyntheticResult>,
 ) {
   if (context.manifest.stage === 'examine') {
@@ -382,6 +401,131 @@ export async function syntheticTurn(
     return
   }
 
+  if (context.lots) {
+    await syntheticGroupTurn(turn, context.lots, call)
+    return
+  }
+  await syntheticLotTurn(turn, context.manifest, call)
+}
+
+/**
+ * A lot group's turn: each lot's brief read, one inbox read for the group, then each lot's work
+ * as a one-lot session would do it, with only its own items and the group's; then every item
+ * acknowledged with the read's token.
+ */
+async function syntheticGroupTurn(
+  turn: Pick<SessionTurn, 'resume'>,
+  lots: NonNullable<SessionDriverContext['lots']>,
+  call: Call,
+) {
+  const briefs: string[] = []
+  for (const lot of lots) {
+    briefs.push((await syntheticBriefRead(lot.manifest, call)) ?? 'Could not read the brief')
+  }
+  await call('status', {
+    text: turn.resume
+      ? 'Reading new inbox items'
+      : briefs.length === 1
+        ? briefs[0]
+        : `${briefs.length} lots: ${briefs[0]}`,
+  })
+  // Every page the group has pending, each read acknowledging the one before, all handled below.
+  const items: NonNullable<SyntheticResult['items']> = []
+  let read = await call('read_inbox', { after_seq: '0' })
+  items.push(...(read.items ?? []))
+  while ((read.items?.length ?? 0) >= 20 && read.read_token) {
+    read = await call('read_inbox', { after_seq: '0', read_token: read.read_token })
+    items.push(...(read.items ?? []))
+  }
+  let token = read.read_token
+  // A `match` item's mode applies once acknowledged, so the session reads past it first.
+  const modes = new Map<string, string>()
+  for (const lot of lots) {
+    const delivered = deliveredMode(items.filter((item) => item.lot_id === lot.lotId))
+    if (delivered) {
+      modes.set(lot.lotId, delivered.mode)
+    }
+  }
+  if (modes.size && token) {
+    const again = await call('read_inbox', { after_seq: '0', read_token: token })
+    items.push(...(again.items ?? []))
+    token = again.read_token
+  }
+  // Lots a lot_left change says the group no longer holds get no more work.
+  const left = new Set(
+    items.flatMap((item) =>
+      ((item.payload?.changes ?? []) as { kind?: string; lot_id?: string }[]).flatMap((change) =>
+        change.kind === 'lot_left' && change.lot_id ? [change.lot_id] : [],
+      ),
+    ),
+  )
+  for (const lot of lots.filter((member) => !left.has(member.lotId))) {
+    // A lot relies only on its own items; the group's (a lot leaving, a hold) are no lot's.
+    const own = items.filter((item) => item.lot_id === lot.lotId)
+    // A lot Match holds refuses its publication as stale; the session goes on with its other
+    // lots. Any other failure fails the turn, so the group's failure requeues its lots.
+    try {
+      const callForLot: Call = (name, args) =>
+        name === 'fetch_evidence' || name === 'preview_images'
+          ? call(name, { ...args, lot_id: lot.lotId })
+          : call(name, args)
+
+      await lotWork(turn, lot.manifest, own, callForLot, modes.get(lot.lotId))
+    } catch (error) {
+      if (error instanceof SyntheticRefusal) {
+        if (error.code === 'stale') {
+          continue
+        }
+        // A lot may leave after read_inbox. Only an independently confirmed departure
+        // excuses refused work; invalid content or a revoked session still fails.
+        if (error.code === 'validation_failed' || error.code === 'capability_refused') {
+          const scope = await call('read_lot', { lot_id: lot.lotId })
+          if (!scope.ok && scope.error === 'tool_not_allowed') {
+            continue
+          }
+        }
+      }
+      throw error
+    }
+  }
+  for (const item of items.filter((entry) => entry.kind === 'chat')) {
+    await call('reply', { inbox_item_id: item.id, text: 'Synthetic reply: noted.' })
+  }
+  if (items.length && token) {
+    await call('read_inbox', { after_seq: '0', read_token: token })
+  }
+}
+
+/** One lot's publication and first-turn question, as a one-lot session does them. */
+async function lotWork(
+  turn: Pick<SessionTurn, 'resume'>,
+  manifest: SessionDriverContext['manifest'],
+  items: NonNullable<SyntheticResult['items']>,
+  call: Call,
+  delivered?: string,
+) {
+  const note = evidenceNotes(manifest.notes, manifest.batch_id)[0]
+  if (manifest.stage === 'images') {
+    await publishImages(manifest, items, call)
+  } else if (note) {
+    await publishStageOutput(manifest, note, items, call, delivered)
+  }
+  const answered = items.some((item) => item.kind === 'answer')
+  if (!answered && !turn.resume && manifest.subject_id) {
+    const figures = await syntheticFigures(manifest, call)
+    await call('ask', {
+      ...syntheticQuestion(manifest.subject_id),
+      ...(figures ? { figures } : {}),
+    })
+  }
+}
+
+async function syntheticLotTurn(
+  turn: Pick<SessionTurn, 'resume'>,
+  manifest: SessionDriverContext['manifest'],
+  call: Call,
+) {
+  const context = { manifest }
   const brief = await syntheticBriefRead(context.manifest, call)
   await call('status', {
     text: brief ?? (turn.resume ? 'Reading new inbox items' : 'Reading the evidence'),

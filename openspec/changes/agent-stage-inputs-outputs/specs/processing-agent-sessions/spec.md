@@ -66,6 +66,18 @@ While an actor's cutover drain fence is set, and after it has switched to `/4`, 
 - **WHEN** the operator sends it a chat message, and later answers the match question
 - **THEN** the chat alone doesn't resume the session, and the decision's `match` item resumes it with the chat delivered first.
 
+#### Scenario: Session drawer chat while every group member is held
+
+- **GIVEN** a parked group whose lots all wait on Match
+- **WHEN** the operator sends a message from the session drawer
+- **THEN** the message stays queued without taking a slot. When a Match decision lets a member run, the session resumes and receives the message.
+
+#### Scenario: The last runnable lot is held during a turn
+
+- **GIVEN** a running group with unread drawer chat when Match holds its last runnable lot
+- **WHEN** the turn receives a later hold or departure notice through live steering or `read_inbox`
+- **THEN** accepting the notice acknowledges the control independently. The drawer chat stays queued until a member can run. A lost read response redelivers the notice, and a control alone leaves a parked group asleep.
+
 ### Requirement: Authoritative citations for fetched evidence
 
 A successful fetch_evidence delivery SHALL include the complete source reference accepted by proposal validation, including exact evidence/version identity and authoritative SHA-256. Preview and crop bytes MUST NOT be mistaken for the cited original version's digest. Merely receiving a notice or knowing a digest SHALL NOT establish delivery authority.
@@ -204,6 +216,24 @@ Each lot section of the brief SHALL hold the lot's identity, observations, human
 - **WHEN** a match note from lot A's Research adds an alias, and the new search finds a candidate without changing A's identity revision
 - **THEN** only lot A's membership is held: a `match_hold` item reaches the running turn on its own control path, ahead of any pending chat for A and without advancing A's cursor or applying a mode, the session stops work on A at the end of its turn, publishes B's proposal while the question is open, and resumes A when its mode arrives.
 
+### Requirement: Media scope in a lot group
+
+Grouped media tools SHALL infer the lot when exactly one active member holds all the requested media. When several members qualify, the caller SHALL supply an active `lot_id` whose scope holds every requested version. Media delivery SHALL remain bound to that member through completion.
+
+#### Scenario: Two lots share a photo
+
+- **GIVEN** lots A and B share a photo in an Images session
+- **WHEN** the session previews it without naming a lot
+- **THEN** the tool asks for the lot ID before rendering
+- **AND** a subsequent preview naming B can complete if A leaves while it renders.
+
+#### Scenario: A peer cites a shared page after delivery
+
+- **GIVEN** the session received a page for lot A and recorded its release
+- **WHEN** lot B cites the page on the same attempt after A leaves
+- **THEN** the citation is accepted if the page is in B's own evidence scope, with no second fetch required
+- **AND** a citation outside B's scope is refused.
+
 ### Requirement: Lots leave a group individually
 
 A lot whose identity is changed after the claim by anyone but the group's own session SHALL be released and requeued, with the session told. A failed session's incomplete lots SHALL be requeued one by one, and Start fresh on a lot SHALL move it to a new session.
@@ -219,6 +249,17 @@ A lot whose identity is changed after the claim by anyone but the group's own se
 - **GIVEN** an Images session that finished one of its three lots
 - **WHEN** it fails
 - **THEN** the two unfinished lots are requeued individually, and the finished lot keeps its proposal.
+
+#### Scenario: A failed worker still occupies its slot
+
+- **WHEN** a failed group still holds its worker slot
+- **THEN** completed lot outputs remain available and every unfinished lot from the group waits for confirmed worker exit before another group can claim it, regardless of what requeued it
+- **AND** unrelated groups can continue
+
+#### Scenario: Start fresh on the last active lot
+
+- **WHEN** the operator restarts the last active lot of a group whose provider process still holds its slot
+- **THEN** the command accepts the restart, the lot waits for a replacement, and the worker can claim the replacement once the old slot is released after confirmed process exit.
 
 ### Requirement: Skipped lots leave their group
 

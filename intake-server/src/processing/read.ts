@@ -99,17 +99,17 @@ type RetainedQuestionRow = {
   disposition: string
 }
 
-async function proposalsByAttempt(
+async function proposalsByJob(
   client: PoolClient,
-  attemptIds: readonly string[],
+  jobIds: readonly string[],
 ): Promise<Map<string, RetainedProposalRow[]>> {
   const grouped = new Map<string, RetainedProposalRow[]>()
-  if (!attemptIds.length) {
+  if (!jobIds.length) {
     return grouped
   }
-  const perAttemptCap = MAX_JOB_RESULTS + 1
-  for (let start = 0; start < attemptIds.length; start += JOB_BATCH_CHUNK_SIZE) {
-    const chunk = attemptIds.slice(start, start + JOB_BATCH_CHUNK_SIZE)
+  const perJobCap = MAX_JOB_RESULTS + 1
+  for (let start = 0; start < jobIds.length; start += JOB_BATCH_CHUNK_SIZE) {
+    const chunk = jobIds.slice(start, start + JOB_BATCH_CHUNK_SIZE)
     const rows = await client.query<{
       id: string
       attempt_id: string
@@ -126,25 +126,28 @@ async function proposalsByAttempt(
       `WITH ranked AS (
          SELECT
            p.id, p.attempt_id, p.message_id, p.value_bytes, p.value_digest,
-           a.job_id, a.command_id,
+           member.job_id, a.command_id,
            i.manifest_digest,
            m.envelope_bytes, m.envelope_digest, m.disposition,
-           ROW_NUMBER() OVER (PARTITION BY p.attempt_id ORDER BY p.id) AS rn
+           ROW_NUMBER() OVER (PARTITION BY member.job_id ORDER BY p.id) AS rn
          FROM public.processing_proposal p
          INNER JOIN public.processing_attempt a ON a.id = p.attempt_id
-         INNER JOIN public.processing_input i ON i.id = a.input_id
+         INNER JOIN public.processing_attempt_lot member
+           ON member.attempt_id = a.id AND member.job_id = public.processing_proposal_job(p.id)
+         INNER JOIN public.processing_job j ON j.id = member.job_id AND j.current_attempt_id = a.id
+         INNER JOIN public.processing_input i ON i.id = member.input_id
          INNER JOIN public.processing_message m ON m.id = p.message_id
-         WHERE p.attempt_id = ANY($1::uuid[])
+         WHERE member.job_id = ANY($1::uuid[])
        )
        SELECT id, attempt_id, message_id, value_bytes, value_digest,
               job_id, command_id, manifest_digest, envelope_bytes, envelope_digest, disposition
        FROM ranked
        WHERE rn <= $2
-       ORDER BY attempt_id, id`,
-      [chunk, perAttemptCap],
+       ORDER BY job_id, id`,
+      [chunk, perJobCap],
     )
     for (const row of rows.rows) {
-      const list = grouped.get(row.attempt_id) ?? []
+      const list = grouped.get(row.job_id) ?? []
       list.push({
         id: row.id,
         attemptId: row.attempt_id,
@@ -158,7 +161,7 @@ async function proposalsByAttempt(
         envelopeDigest: row.envelope_digest,
         disposition: row.disposition,
       })
-      grouped.set(row.attempt_id, list)
+      grouped.set(row.job_id, list)
     }
   }
   return grouped
@@ -361,9 +364,9 @@ export async function processingSnapshot(
       })
     : new Map<string, StartFreshEligibilityDto>()
 
-  const groupedProposals = await proposalsByAttempt(
+  const groupedProposals = await proposalsByJob(
     client,
-    retainedJobs.map((job) => job.attemptId),
+    retainedJobs.map((job) => job.id),
   )
   const groupedQuestions = await questionsByJob(
     client,
@@ -419,7 +422,7 @@ export async function processingSnapshot(
         client,
         config,
         job,
-        groupedProposals.get(job.attemptId) ?? [],
+        groupedProposals.get(job.id) ?? [],
         batchLots,
         loadBatchVersions,
       )
@@ -444,8 +447,9 @@ export async function processingSnapshot(
       input_sha256: job.inputDigest.toString('hex'),
       attempt_number: job.attemptNumber.toString(),
       qualification: jobManifestQualification(job.inputBytes, job.inputDigest),
-      can_cancel: canCancelProcessingAttempt(
-        { current_attempt_id: job.currentAttemptId, state: job.state },
+      can_cancel: await canCancelProcessingAttempt(
+        client,
+        { id: job.id, current_attempt_id: job.currentAttemptId, state: job.state },
         { id: job.attemptId, state: job.attemptState },
         capture.archived,
       ),
@@ -855,7 +859,7 @@ export async function proposalCurrentnessFacts(
        ) AS provisional_question_ids
      FROM public.processing_proposal p
      JOIN public.processing_attempt a ON a.id=p.attempt_id
-     JOIN public.processing_job j ON j.id=a.job_id
+     JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
      LEFT JOIN public.processing_proposal_stale s ON s.proposal_id=p.id
      WHERE j.batch_id=$1 AND p.relies_on IS NOT NULL
        AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))`,

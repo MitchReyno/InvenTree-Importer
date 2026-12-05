@@ -1,3 +1,4 @@
+import { receiptAttempts } from '../support/stage-sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -415,7 +416,7 @@ test('a brief whose pages are in the page store comes whole', async (t) => {
     stages: ['research'],
   })
   assert.equal(started.status, 202, JSON.stringify(started.value))
-  const attemptId = (started.value as { attempt_ids: string[] }).attempt_ids[0]
+  const attemptId = (await receiptAttempts(fixture, started.value))[0]
 
   const rows = await fixture.db.pool.query<{
     input_id: string
@@ -497,7 +498,7 @@ test('a brief read is scoped to its job, and a broken brief fails only its own r
     stages: ['research'],
   })
   assert.equal(started.status, 202, JSON.stringify(started.value))
-  const attemptId = (started.value as { attempt_ids: string[] }).attempt_ids[0]
+  const attemptId = (await receiptAttempts(fixture, started.value))[0]
   const client = await fixture.db.pool.connect()
   try {
     await client.query('ALTER TABLE processing_input_page DISABLE TRIGGER USER')

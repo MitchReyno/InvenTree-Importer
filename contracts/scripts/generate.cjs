@@ -356,13 +356,13 @@ async function main() {
       '/api/v1/processing-activity': { get: get('ProcessingActivity', CAPTURE_TIMEOUT_MS) },
       '/api/v1/batches/{id}/processing': {
         get: get('ProcessingSnapshot', CAPTURE_TIMEOUT_MS),
-        post: post('ProcessingStart', 'ProcessingReceipt', '202'),
+        post: post('ProcessingStart', 'ProcessingCommandReceipt', '202'),
       },
       '/api/v1/batches/{id}/processing/images': {
         get: get('ProcessingImagesReview', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/processing/{jobId}/cancellation': {
-        post: post('ProcessingCancellation', 'ProcessingReceipt', '200', CAPTURE_TIMEOUT_MS),
+        post: post('ProcessingCancellation', 'ProcessingCommandReceipt', '200', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/processing/activity': {
         get: {
@@ -394,7 +394,7 @@ async function main() {
         },
       },
       '/api/v1/batches/{id}/processing/{jobId}/replacement': {
-        post: post('SessionReplacement', 'ProcessingReceipt', '202', CAPTURE_TIMEOUT_MS),
+        post: post('SessionReplacement', 'ProcessingCommandReceipt', '202', CAPTURE_TIMEOUT_MS),
       },
       '/api/v1/batches/{id}/processing/{jobId}/inbox': {
         post: post('SessionInboxSubmission', 'SessionInboxReceipt', '200', CAPTURE_TIMEOUT_MS),

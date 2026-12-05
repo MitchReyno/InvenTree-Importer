@@ -10,6 +10,7 @@ import { color, space, typeVar } from '#/theme/generated/tokens'
 
 /** How an attempt stands or ended, in words that say what happened to that attempt. */
 const OUTCOME: Record<SessionHistoryAttemptDto['state'], string> = {
+  unclaimed: 'Waiting for a session',
   queued: 'Queued',
   running: 'Running',
   waiting_for_user: 'Waiting for you',

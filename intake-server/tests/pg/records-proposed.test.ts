@@ -360,22 +360,21 @@ test('an Examine identity made stale by the operator’s correction of its obser
 })
 
 /** Publish a weak identifier through the lot's active Research session and its normal note writer. */
-async function publishBatchCode(fixture: Fixture, lotId: string) {
-  const result = await fixture.db.pool.query(
-    `SELECT a.id, i.manifest_bytes, i.manifest_digest FROM processing_job j
-     JOIN processing_attempt a ON a.id=j.current_attempt_id JOIN processing_input i ON i.id=a.input_id
-     WHERE j.subject_id=$1 AND j.stage='research'`,
-    [lotId],
-  )
-  const row = result.rows[0]
-  const input = decodeSessionInput(row.manifest_bytes, row.manifest_digest) as ProcessingInputV7Dto
+async function publishBatchCode(batch: Awaited<ReturnType<typeof formedBatch>>, lotId: string) {
+  const { fixture } = batch
+  const research = (await batch.successors(lotId)).find((job) => job.stage === 'research')
+  assert.ok(research, 'expected the worker to claim the lot for Research')
+  const input = decodeSessionInput(
+    research.input_bytes,
+    research.input_digest,
+  ) as ProcessingInputV7Dto
   const note = evidenceNotes(input.notes, input.batch_id)[0]
   const source = {
     kind: 'note',
     note_id: note.id,
     text_sha256: sha256(Buffer.from(note.text)).toString('hex'),
   }
-  const token = await running(fixture, row.id)
+  const token = await running(fixture, research.attempt_id)
   const tools = sessionTools({
     pool: fixture.runner.pool,
     writerPool: fixture.writer.pool,
@@ -386,9 +385,10 @@ async function publishBatchCode(fixture: Fixture, lotId: string) {
     figurePreviewWaitMs: 0,
   })
   const inbox = (await tools.read_inbox(token, { after_seq: '0' })) as {
-    result: { items: { seq: string }[] }
+    result: { read_token: string }
   }
-  await tools.read_inbox(token, { after_seq: inbox.result.items.at(-1)?.seq ?? '0' })
+  assert.ok(inbox.result.read_token)
+  await tools.read_inbox(token, { after_seq: '0', read_token: inbox.result.read_token })
   const proposed = (await tools.propose(token, {
     proposal: {
       schema_version: 'research/1',
@@ -489,7 +489,7 @@ test('removing the last identifier an operator correction rests on lapses it and
   )
   assert.equal(answered.status, 200, JSON.stringify(answered.value))
   const choice = revisionOf(await matchOf(fixture, batchId), reel.id)
-  await publishBatchCode(fixture, reel.id)
+  await publishBatchCode(batch, reel.id)
   assert.deepEqual(await applyPendingIdentityWork(fixture.writer.pool, fixture.config), ['merged'])
   await settleMatch(fixture, manual.matchReader)
   const noted = revisionOf(await matchOf(fixture, batchId), reel.id)

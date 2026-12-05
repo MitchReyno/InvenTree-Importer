@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { and, eq, notExists } from 'drizzle-orm'
+import { and, eq, notExists, sql } from 'drizzle-orm'
 import type {
   CaptureSnapshotDto,
   RetainedSessionProposalDto,
@@ -332,10 +332,9 @@ async function releaseSuccessor(
     queryDatabase(client)
       .select({ id: processingProposals.id })
       .from(processingProposals)
-      .innerJoin(processingAttempts, eq(processingAttempts.id, processingProposals.attemptId))
       .where(
         and(
-          eq(processingAttempts.jobId, jobId),
+          sql`public.processing_proposal_job(${processingProposals.id}) = ${jobId}::uuid`,
           notExists(
             queryDatabase(client)
               .select({ id: processingProposalStale.proposalId })
@@ -555,12 +554,13 @@ export async function claimPinnedIdentity(
     revision: string
     retired: boolean
   }>(
-    `SELECT p.id, a.job_id AS lineage, b.revision::text AS revision,
+    `SELECT p.id, j.id AS lineage, b.revision::text AS revision,
        EXISTS (SELECT 1 FROM public.processing_identity_basis ib
                JOIN public.capture_lot_retirement r ON r.lot_id=ib.lot_id
                WHERE ib.proposal_id=p.id) AS retired
-     FROM public.processing_proposal p JOIN public.processing_attempt a ON a.id=p.attempt_id
-     JOIN public.processing_job j ON j.id=a.job_id JOIN public.capture_batch b ON b.id=j.batch_id
+     FROM public.processing_proposal p
+     JOIN public.processing_job j ON j.id=public.processing_proposal_job(p.id)
+     JOIN public.capture_batch b ON b.id=j.batch_id
      WHERE p.id = ANY($1::uuid[]) ORDER BY p.id`,
     [fresh],
   )

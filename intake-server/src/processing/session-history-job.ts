@@ -7,10 +7,11 @@ import type { ProcessingConfig } from './attempts.ts'
  * writes one without a session state.
  */
 export const HAS_SESSION_HISTORY = `EXISTS (
-          SELECT 1 FROM public.processing_attempt a
+          SELECT 1 FROM public.processing_attempt_lot m
+            JOIN public.processing_attempt a ON a.id=m.attempt_id
             JOIN public.command c ON c.id=a.command_id
             JOIN public.agent_session s ON s.attempt_id=a.id
-           WHERE a.job_id=j.id AND s.session_lineage_id=j.id AND s.session_state IS NOT NULL
+           WHERE m.job_id=j.id AND s.session_state IS NOT NULL
              AND c.actor_id=$3 AND c.target_id=$4 AND c.target_context_id=$5)`
 
 /** The jobs of this batch whose session history the history route would serve now. */

@@ -13,6 +13,7 @@ import {
   type AgentSettingsDto,
   type AgentSettingsSaveReplayDto,
   type AgentSettingsUpdateDto,
+  type LotsPerSessionDto,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -22,6 +23,8 @@ import { storableText } from '#/db/storable-text.ts'
 import { agentProviderSettings, agentSettings, agentSettingsSaveReceipts } from './schema.ts'
 
 export const DEFAULT_SESSION_CONCURRENCY = 3
+/** Lots a new session takes at most before any settings are saved; the columns' defaults. */
+export const DEFAULT_LOTS_PER_SESSION: LotsPerSessionDto = { research: 5, images: 8 }
 
 const PROVIDERS = ['claude', 'codex'] as const satisfies readonly AgentProviderId[]
 // The model ID pattern of `AgentSelection`; free text otherwise.
@@ -52,6 +55,7 @@ export function unsavedAgentSettings(): AgentSettingsDto {
     stage_selections: {},
     stage_instructions: {},
     session_concurrency: DEFAULT_SESSION_CONCURRENCY,
+    lots_per_session: { ...DEFAULT_LOTS_PER_SESSION },
     new_batch_instructions: '',
     part_description_style: '',
     auto_tags_default: false,
@@ -123,11 +127,17 @@ export async function readAgentSettings(
     stage_selections: row.stageSelections,
     stage_instructions: row.stageInstructions,
     session_concurrency: row.sessionConcurrency,
+    lots_per_session: { research: row.researchLotsPerSession, images: row.imagesLotsPerSession },
     new_batch_instructions: row.newBatchInstructions,
     part_description_style: row.partDescriptionStyle,
     auto_tags_default: row.autoTagsDefault,
     web: { public_pages: row.webPublicPages, prefer_datasheets: row.webPreferDatasheets },
   }
+}
+
+/** How many lots a new session of a lot-group stage takes at most, sealed into its group. */
+export function lotsPerSession(settings: AgentSettingsDto, stage: keyof LotsPerSessionDto): number {
+  return settings.lots_per_session[stage]
 }
 
 function stepInstructions(input: AgentSettingsUpdateDto) {
@@ -364,6 +374,8 @@ async function writeSettings(
     stageSelections: input.stage_selections,
     stageInstructions: input.stage_instructions,
     sessionConcurrency: input.session_concurrency,
+    researchLotsPerSession: input.lots_per_session.research,
+    imagesLotsPerSession: input.lots_per_session.images,
     newBatchInstructions: input.new_batch_instructions,
     partDescriptionStyle: input.part_description_style,
     autoTagsDefault: input.auto_tags_default,

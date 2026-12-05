@@ -28,6 +28,16 @@ const lotScope = {
    * since typed outputs has it; one sealed before reads as full mode with no outcome.
    */
   match: Type.Optional(SealedMatch),
+  /**
+   * The lot group this input was sealed for at claim: every lot of it, in claim order, and the
+   * stage's lots-per-session cap. Absent for a lot input sealed before groups.
+   */
+  group: Type.Optional(
+    object({
+      lot_ids: Type.Array(Id, { minItems: 1, maxItems: 20, uniqueItems: true }),
+      lots_per_session: Type.Integer({ minimum: 1, maximum: 20 }),
+    }),
+  ),
 }
 /**
  * The profiles that seal `/7`: the synthetic fixture, and the stage profile `shared-vm-agent/4`

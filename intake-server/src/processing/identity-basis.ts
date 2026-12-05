@@ -56,21 +56,12 @@ export async function recordIdentityBasis(
 type Scope =
   { batchId: string; proposalIds?: readonly string[] } | { proposalIds: readonly string[] }
 
-/**
- * For each proposal in scope, which of the proposals it rests on, itself included and at any
- * depth through `proposal` sources, fail: their kept lot no longer matches Capture, or an
- * observation or observation set they cite moved on, or, with `withStale`, the proposal itself
- * has a stale row.
- * A read only; nothing is written.
- */
-async function failing(client: PoolClient, scope: Scope, withStale: boolean) {
-  const batchId = 'batchId' in scope ? scope.batchId : null
-  const proposalIds = scope.proposalIds ? [...scope.proposalIds] : null
-  const rows = await client.query<{ root: string; id: string }>(
-    `WITH RECURSIVE scoped(id) AS (
+// Arguments are SQL expressions supplied by this module. Query data remains parameterized.
+function failingSql(batch: string, pins: string, includeStale: string) {
+  return `WITH RECURSIVE scoped(id) AS (
        SELECT p.id FROM public.processing_proposal p
        JOIN public.processing_attempt a ON a.id=p.attempt_id
-       WHERE ($1::uuid IS NULL OR a.batch_id=$1) AND ($2::uuid[] IS NULL OR p.id = ANY($2::uuid[]))
+       WHERE (${batch} IS NULL OR a.batch_id=${batch}) AND (${pins} IS NULL OR p.id = ANY(${pins}))
      ), rests(root, id) AS (
        SELECT id, id FROM scoped
        UNION
@@ -87,7 +78,7 @@ async function failing(client: PoolClient, scope: Scope, withStale: boolean) {
      LEFT JOIN public.processing_input pi ON pi.id=pa.input_id
      -- A stale row counts on the named proposal itself: further down, the stale write's own
      -- cascade decides, as for earlier inputs. A broken basis counts at any depth.
-     WHERE ($3::boolean AND r.id=r.root
+     WHERE (${includeStale} AND r.id=r.root
             AND EXISTS (SELECT 1 FROM public.processing_proposal_stale s WHERE s.proposal_id=r.id))
         -- Any /7 output resting on a note, relied on or cited anywhere in its value, that a
         -- later one replaced.
@@ -117,7 +108,29 @@ async function failing(client: PoolClient, scope: Scope, withStale: boolean) {
             LEFT JOIN public.capture_lot l
               ON src->>'kind'='observation_set' AND l.id=(src->>'lot_id')::uuid
             WHERE src->>'kind'='observation_set'
-              AND (l.id IS NULL OR l.observation_set_version::text<>src->>'version'))))`,
+              AND (l.id IS NULL OR l.observation_set_version::text<>src->>'version'))))`
+}
+
+/** Queue eligibility of the outer group member, for slot priority or for a worker claim. */
+export function groupMemberPinFailuresSql() {
+  const pins = `ARRAY(SELECT jsonb_array_elements_text(
+    convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids')::uuid
+    FROM public.processing_input i WHERE i.id=gm.input_id)`
+  return failingSql('NULL::uuid', pins, 'true')
+}
+
+/**
+ * For each proposal in scope, which of the proposals it rests on, itself included and at any
+ * depth through `proposal` sources, fail: their kept lot no longer matches Capture, or an
+ * observation or observation set they cite moved on, or, with `withStale`, the proposal itself
+ * has a stale row.
+ * A read only; nothing is written.
+ */
+async function failing(client: PoolClient, scope: Scope, withStale: boolean) {
+  const batchId = 'batchId' in scope ? scope.batchId : null
+  const proposalIds = scope.proposalIds ? [...scope.proposalIds] : null
+  const rows = await client.query<{ root: string; id: string }>(
+    failingSql('$1::uuid', '$2::uuid[]', '$3::boolean'),
     [batchId, proposalIds, withStale],
   )
   return rows.rows

@@ -1,3 +1,4 @@
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
 import { access } from 'node:fs/promises'
@@ -221,7 +222,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     }
 
     async function http(path: string, body?: unknown, key = randomUUID()) {
-      return requestProcessingFixtureJson(config.origin, path, {
+      const response = await requestProcessingFixtureJson(config.origin, path, {
         method: body === undefined ? 'GET' : 'POST',
         headers: {
           origin: config.origin,
@@ -231,6 +232,12 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       })
+      // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which
+      // runs every pass, groups them before the test looks.
+      if (body !== undefined) {
+        await claimLotGroups(writer.pool, config)
+      }
+      return response
     }
 
     async function seedCapture() {

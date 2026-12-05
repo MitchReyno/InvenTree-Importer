@@ -51,6 +51,7 @@ function withEfforts(
     stage_selections: { research: { provider: 'codex', model: 'gpt-6-luna', effort: 'max' } },
     stage_instructions: {},
     session_concurrency: 2,
+    lots_per_session: { research: 5, images: 8 },
     new_batch_instructions: '',
     part_description_style: '',
     auto_tags_default: false,

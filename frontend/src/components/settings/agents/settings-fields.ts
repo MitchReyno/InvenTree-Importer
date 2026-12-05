@@ -9,6 +9,9 @@ import {
 /** The settings a save sends, without the revision it is sent under. */
 export type SettingsFields = Omit<AgentSettingsDto, 'revision'>
 
+/** A stage whose sessions take a group of lots. */
+type LotGroupStage = keyof AgentSettingsDto['lots_per_session']
+
 /**
  * One setting a subsection can own. A save sends the newest confirmed settings with only its
  * owned fields replaced, so it never carries another field's draft.
@@ -22,6 +25,7 @@ export type FieldKey =
   | `stage_selections.${AgentSettingsStage}`
   | `stage_instructions.${AgentInstructionStage}`
   | 'session_concurrency'
+  | `lots_per_session.${LotGroupStage}`
   | 'new_batch_instructions'
   | 'part_description_style'
   | 'auto_tags_default'
@@ -50,6 +54,11 @@ function instructionKey(key: FieldKey): AgentInstructionStage | undefined {
   return group === 'stage_instructions' ? (stage as AgentInstructionStage) : undefined
 }
 
+function lotsKey(key: FieldKey): LotGroupStage | undefined {
+  const [group, stage] = key.split('.')
+  return group === 'lots_per_session' ? (stage as LotGroupStage) : undefined
+}
+
 /** One field's value; a step on Default, or without instructions, reads as `undefined`. */
 export function fieldValue(settings: SettingsFields, key: FieldKey): unknown {
   const provider = providerKey(key)
@@ -63,6 +72,10 @@ export function fieldValue(settings: SettingsFields, key: FieldKey): unknown {
   const instructed = instructionKey(key)
   if (instructed) {
     return settings.stage_instructions[instructed]
+  }
+  const lots = lotsKey(key)
+  if (lots) {
+    return settings.lots_per_session[lots]
   }
   if (key === 'web.public_pages') {
     return settings.web.public_pages
@@ -88,12 +101,14 @@ export function withFields(
     providers: { claude: { ...target.providers.claude }, codex: { ...target.providers.codex } },
     stage_selections: { ...target.stage_selections },
     stage_instructions: { ...target.stage_instructions },
+    lots_per_session: { ...target.lots_per_session },
     web: { ...target.web },
   }
   for (const key of keys) {
     const provider = providerKey(key)
     const stage = stageKey(key)
     const instructed = instructionKey(key)
+    const lots = lotsKey(key)
     if (provider) {
       const [id, field] = provider
       const copied = { ...next.providers[id], [field]: source.providers[id][field] }
@@ -117,6 +132,8 @@ export function withFields(
       } else {
         next.stage_instructions[instructed] = text
       }
+    } else if (lots) {
+      next.lots_per_session[lots] = source.lots_per_session[lots]
     } else if (key === 'web.public_pages') {
       next.web.public_pages = source.web.public_pages
     } else if (key === 'web.prefer_datasheets') {

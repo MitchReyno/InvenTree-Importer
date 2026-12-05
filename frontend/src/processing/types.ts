@@ -12,7 +12,7 @@ import type {
   ProcessingAnswerReceiptDto,
   ProcessingCancellationDto,
   ProcessingImagesReviewDto,
-  ProcessingReceiptDto,
+  ProcessingCommandReceiptDto,
   ProcessingSnapshotDto,
   ProcessingStartDto,
   SessionInboxReceiptDto,
@@ -31,13 +31,17 @@ import type {
 export interface ProcessingClient {
   failure?(attemptId: string, failureId: string): Promise<SessionFailureDto>
   read(batchId: string): Promise<ProcessingSnapshotDto>
-  start(batchId: string, input: ProcessingStartDto, key: string): Promise<ProcessingReceiptDto>
+  start(
+    batchId: string,
+    input: ProcessingStartDto,
+    key: string,
+  ): Promise<ProcessingCommandReceiptDto>
   cancel(
     batchId: string,
     jobId: string,
     input: ProcessingCancellationDto,
     key: string,
-  ): Promise<ProcessingReceiptDto>
+  ): Promise<ProcessingCommandReceiptDto>
   answer(
     batchId: string,
     questionId: string,
@@ -49,7 +53,7 @@ export interface ProcessingClient {
     jobId: string,
     input: SessionReplacementDto,
     key: string,
-  ): Promise<ProcessingReceiptDto>
+  ): Promise<ProcessingCommandReceiptDto>
   /** Session profiles only: the newest recorded actions across the batch's sessions. */
   batchActivity?(batchId: string, limit?: number): Promise<BatchActivityDto>
   /** Session profiles only: the newest page of a session's history, or the page before `before`. */

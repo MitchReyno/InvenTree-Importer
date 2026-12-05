@@ -2053,13 +2053,13 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description ProcessingReceipt */
+                /** @description ProcessingCommandReceipt */
                 202: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ProcessingReceipt"];
+                        "application/json": components["schemas"]["ProcessingCommandReceipt"];
                     };
                 };
                 /** @description ErrorDto */
@@ -2200,13 +2200,13 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description ProcessingReceipt */
+                /** @description ProcessingCommandReceipt */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ProcessingReceipt"];
+                        "application/json": components["schemas"]["ProcessingCommandReceipt"];
                     };
                 };
                 /** @description ErrorDto */
@@ -2455,13 +2455,13 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description ProcessingReceipt */
+                /** @description ProcessingCommandReceipt */
                 202: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["ProcessingReceipt"];
+                        "application/json": components["schemas"]["ProcessingCommandReceipt"];
                     };
                 };
                 /** @description ErrorDto */
@@ -10153,13 +10153,13 @@ export interface components {
                 batch_id: string;
                 attempt_id: string;
                 stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
-                state: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                 input_current: boolean | null;
                 occupies_lane: boolean;
                 blocked_code: ("media_not_ready" | "media_input_capacity" | "worker_version_conflict") | null;
                 steps: {
                     stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
-                    state: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                    state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                 }[];
                 steps_complete: boolean;
             } | {
@@ -10181,7 +10181,7 @@ export interface components {
                 batch_id: string;
                 job_id: string;
                 stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
-                state: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                 selection: {
                     provider: "codex" | "claude";
                     authentication: "api_key" | "subscription";
@@ -23117,7 +23117,7 @@ export interface components {
                 batch_id: string;
                 job_id: string;
                 attempt_id: string;
-                state: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                 input_current: boolean;
                 occupies_lane: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
@@ -23126,7 +23126,7 @@ export interface components {
             truncated: boolean;
         };
         ProcessingStage: "reading" | "identifying" | "research" | "images" | "inventory";
-        ProcessingState: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+        ProcessingState: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
         ProcessingStart: {
             /** @constant */
             schema_version: "bench-intake-processing/1";
@@ -23138,7 +23138,7 @@ export interface components {
         ProcessingCancellation: {
             /** Format: int64 */
             expected_revision: string;
-            attempt_id: string;
+            attempt_id?: string;
         };
         ProcessingQuestionValue: {
             /** @constant */
@@ -25512,7 +25512,7 @@ export interface components {
             stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
             /** Format: int64 */
             revision: string;
-            state: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+            state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
             attempt_id: string;
             input_sha256: string;
             /** Format: int64 */
@@ -27222,7 +27222,7 @@ export interface components {
                 stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
                 /** Format: int64 */
                 revision: string;
-                state: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                 attempt_id: string;
                 input_sha256: string;
                 /** Format: int64 */
@@ -28936,6 +28936,24 @@ export interface components {
             job_ids: string[];
             attempt_ids: string[];
         };
+        ProcessingReceiptV2: {
+            /** @constant */
+            schema_version: "bench-intake-processing-receipt/2";
+            batch_id: string;
+            job_ids: string[];
+            attempt_ids: string[];
+        };
+        ProcessingCommandReceipt: {
+            batch_id: string;
+            job_ids: string[];
+            attempt_ids: string[];
+        } | {
+            /** @constant */
+            schema_version: "bench-intake-processing-receipt/2";
+            batch_id: string;
+            job_ids: string[];
+            attempt_ids: string[];
+        };
         ProcessingAnswerReceipt: {
             answer_id: string;
             question_id: string;
@@ -30016,6 +30034,10 @@ export interface components {
                 };
             };
             session_concurrency: number;
+            lots_per_session: {
+                research: number;
+                images: number;
+            };
             new_batch_instructions: string;
             stage_instructions: {
                 examine?: string;
@@ -30071,6 +30093,10 @@ export interface components {
                 };
             };
             session_concurrency: number;
+            lots_per_session: {
+                research: number;
+                images: number;
+            };
             new_batch_instructions: string;
             stage_instructions: {
                 examine?: string;
@@ -30132,6 +30158,10 @@ export interface components {
                 };
             };
             session_concurrency: number;
+            lots_per_session: {
+                research: number;
+                images: number;
+            };
             new_batch_instructions: string;
             stage_instructions: {
                 examine?: string;
@@ -30169,7 +30199,7 @@ export interface components {
                 job_id: string;
                 subject_id: string | null;
                 stage: "examine" | "reading" | "identifying" | "research" | "images" | "inventory";
-                state: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                 latest_on_job: boolean;
                 attempt_number: number;
                 selection: {
@@ -30232,7 +30262,7 @@ export interface components {
                 earlier_attempts: {
                     attempt_id: string;
                     number: number;
-                    state: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                    state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                     session_state: ("queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable") | null;
                     queued_at: string;
                     ended_at?: string;
@@ -34135,7 +34165,7 @@ export interface components {
             expected_capture_revision: string;
             /** Format: int64 */
             expected_revision: string;
-            attempt_id: string;
+            attempt_id: string | null;
         };
         SessionLatestStatus: {
             text: string;
@@ -34151,7 +34181,7 @@ export interface components {
                 attempts: {
                     id: string;
                     number: number;
-                    state: "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                    state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                     session_state: ("queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable") | null;
                     queued_at: string;
                     ended?: {
@@ -41632,8 +41662,11 @@ export interface components {
         SessionReadInboxArgs: {
             /** Format: int64 */
             after_seq: string;
+            read_token?: string;
         };
         SessionFetchEvidenceArgs: {
+            /** @description Required when more than one active lot in this session can use the requested media. */
+            lot_id?: string;
             evidence_id: string;
             version_id?: string;
             page?: number;
@@ -42985,6 +43018,8 @@ export interface components {
             };
         };
         SessionInspectRegionArgs: {
+            /** @description Required when more than one active lot in this session can use the requested media. */
+            lot_id?: string;
             evidence_id: string;
             version_id?: string;
             page?: number;
@@ -43013,6 +43048,8 @@ export interface components {
             }[];
         };
         SessionMatchLogoArgs: {
+            /** @description Required when more than one active lot in this session can use the requested media. */
+            lot_id?: string;
             evidence_id: string;
             version_id?: string;
             page?: number;
@@ -43029,6 +43066,8 @@ export interface components {
             top?: number;
         };
         SessionPreviewImagesArgs: {
+            /** @description Required when more than one active lot in this session can use the requested media. */
+            lot_id?: string;
             crops: {
                 label: string;
                 recipe: {
@@ -43423,6 +43462,15 @@ export interface components {
                 };
             } | {
                 /** @constant */
+                kind: "match_hold";
+                lot_id: string;
+            } | {
+                /** @constant */
+                kind: "lot_left";
+                lot_id: string;
+                why: "released" | "finished" | "cancelled";
+            } | {
+                /** @constant */
                 kind: "identity";
                 lot_id: string;
                 /** Format: int64 */
@@ -43635,6 +43683,15 @@ export interface components {
             };
         } | {
             /** @constant */
+            kind: "match_hold";
+            lot_id: string;
+        } | {
+            /** @constant */
+            kind: "lot_left";
+            lot_id: string;
+            why: "released" | "finished" | "cancelled";
+        } | {
+            /** @constant */
             kind: "identity";
             lot_id: string;
             /** Format: int64 */
@@ -43663,6 +43720,7 @@ export interface components {
                 /** Format: int64 */
                 seq: string;
                 created_at: string;
+                lot_id?: string;
                 /** @constant */
                 kind: "answer";
                 payload: {
@@ -43709,6 +43767,7 @@ export interface components {
                 /** Format: int64 */
                 seq: string;
                 created_at: string;
+                lot_id?: string;
                 /** @constant */
                 kind: "chat";
                 payload: {
@@ -43719,6 +43778,7 @@ export interface components {
                 /** Format: int64 */
                 seq: string;
                 created_at: string;
+                lot_id?: string;
                 /** @constant */
                 kind: "evidence";
                 payload: {
@@ -43730,6 +43790,7 @@ export interface components {
                 /** Format: int64 */
                 seq: string;
                 created_at: string;
+                lot_id?: string;
                 /** @constant */
                 kind: "instruction";
                 payload: {
@@ -43742,6 +43803,7 @@ export interface components {
                 /** Format: int64 */
                 seq: string;
                 created_at: string;
+                lot_id?: string;
                 /** @constant */
                 kind: "revision";
                 payload: {
@@ -43931,6 +43993,15 @@ export interface components {
                         };
                     } | {
                         /** @constant */
+                        kind: "match_hold";
+                        lot_id: string;
+                    } | {
+                        /** @constant */
+                        kind: "lot_left";
+                        lot_id: string;
+                        why: "released" | "finished" | "cancelled";
+                    } | {
+                        /** @constant */
                         kind: "identity";
                         lot_id: string;
                         /** Format: int64 */
@@ -43965,6 +44036,7 @@ export interface components {
                     };
                 };
             })[];
+            read_token?: string;
             pages?: {
                 page: number;
                 width: number;
@@ -46414,6 +46486,7 @@ export interface components {
             /** Format: int64 */
             seq: string;
             created_at: string;
+            lot_id?: string;
             /** @constant */
             kind: "answer";
             payload: {
@@ -46460,6 +46533,7 @@ export interface components {
             /** Format: int64 */
             seq: string;
             created_at: string;
+            lot_id?: string;
             /** @constant */
             kind: "chat";
             payload: {
@@ -46470,6 +46544,7 @@ export interface components {
             /** Format: int64 */
             seq: string;
             created_at: string;
+            lot_id?: string;
             /** @constant */
             kind: "evidence";
             payload: {
@@ -46481,6 +46556,7 @@ export interface components {
             /** Format: int64 */
             seq: string;
             created_at: string;
+            lot_id?: string;
             /** @constant */
             kind: "instruction";
             payload: {
@@ -46493,6 +46569,7 @@ export interface components {
             /** Format: int64 */
             seq: string;
             created_at: string;
+            lot_id?: string;
             /** @constant */
             kind: "revision";
             payload: {
@@ -46680,6 +46757,15 @@ export interface components {
                         mode: "stock";
                         part_image: boolean;
                     };
+                } | {
+                    /** @constant */
+                    kind: "match_hold";
+                    lot_id: string;
+                } | {
+                    /** @constant */
+                    kind: "lot_left";
+                    lot_id: string;
+                    why: "released" | "finished" | "cancelled";
                 } | {
                     /** @constant */
                     kind: "identity";
@@ -59894,6 +59980,10 @@ export interface components {
                 /** Format: int64 */
                 identity_revision?: string;
             };
+            group?: {
+                lot_ids: string[];
+                lots_per_session: number;
+            };
         } | {
             /** @constant */
             schema_version: "bench-intake-input/7";
@@ -64572,6 +64662,10 @@ export interface components {
                 /** Format: int64 */
                 identity_revision?: string;
             };
+            group?: {
+                lot_ids: string[];
+                lots_per_session: number;
+            };
         };
         StageMode: {
             /** @constant */
@@ -66407,6 +66501,8 @@ export type AnswerDelivery = components['schemas']['AnswerDelivery']
 export type ProcessingJob = components['schemas']['ProcessingJob']
 export type ProcessingSnapshot = components['schemas']['ProcessingSnapshot']
 export type ProcessingReceipt = components['schemas']['ProcessingReceipt']
+export type ProcessingReceiptV2 = components['schemas']['ProcessingReceiptV2']
+export type ProcessingCommandReceipt = components['schemas']['ProcessingCommandReceipt']
 export type ProcessingAnswerReceipt = components['schemas']['ProcessingAnswerReceipt']
 export type OperatorIssueSeverity = components['schemas']['OperatorIssueSeverity']
 export type OperatorIssueDisposition = components['schemas']['OperatorIssueDisposition']

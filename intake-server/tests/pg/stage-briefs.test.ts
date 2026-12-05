@@ -1,3 +1,4 @@
+import { receiptAttempts } from '../support/stage-sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -548,7 +549,7 @@ async function requeueResearch(fixture: Fixture, batchId: string, lotId: string)
     stages: ['research'],
   })
   assert.equal(started.status, 202, JSON.stringify(started.value))
-  return (started.value as { attempt_ids: string[] }).attempt_ids[0]
+  return (await receiptAttempts(fixture, started.value))[0]
 }
 
 /** Every page of a `/7` lead's current brief, through read_batch. */
@@ -864,7 +865,7 @@ test('replacement follows the lead’s sealed version, not the configuration', a
     expected_revision: job.rows[0].revision,
     attempt_id: row.attempt_id,
   })
-  const replaced = await sealedInput(fixture, (receipt as { attempt_ids: string[] }).attempt_ids[0])
+  const replaced = await sealedInput(fixture, (await receiptAttempts(fixture, receipt))[0])
   assert.equal(replaced.manifest.schema_version, 'bench-intake-input/6')
 })
 
@@ -943,7 +944,7 @@ test('Start before a lead follows the configuration on both synthetic routes', a
         stages: ['research', 'images'],
       })
       assert.equal(research.status, 202, JSON.stringify(research.value))
-      const ids = (research.value as { attempt_ids: string[] }).attempt_ids
+      const ids = await receiptAttempts(fixture, research.value)
       assert.deepEqual(await stageInputsOf(fixture, ids), [
         ['images', 'bench-intake-input/6'],
         ['research', 'bench-intake-input/6'],
@@ -1207,18 +1208,23 @@ test('a current brief past the page bound is refused while earlier views still p
     const republished = await call(lead, 'propose', { proposal: value.rows[0].value })
     assert.equal(republished.ok, true, JSON.stringify(republished))
     await settleMatch(fixture)
-    const after = await batch.successors(crystal.id)
-    assert.deepEqual(
-      after.map((item) => [item.attempt_id, item.attempt_state]),
-      before.map((item) => [item.attempt_id, 'superseded']),
+    // The earlier attempts are superseded; the requeued lots wait for a claim, which can't seal
+    // an input past capacity, so each fails alone.
+    const attempts = await fixture.db.pool.query<{ id: string; state: string }>(
+      'SELECT id, state FROM processing_attempt WHERE id = ANY($1::uuid[]) ORDER BY id',
+      [before.map((item) => item.attempt_id)],
     )
-    const started = await fixture.http(`/batches/${batchId}/processing`, {
-      schema_version: 'bench-intake-processing/1',
-      expected_capture_revision: (await snapshotOf(fixture, batchId)).revision,
-      subject_ids: [crystal.id],
-      stages: ['research'],
-    })
-    assert.equal((started.value as { code?: string }).code, 'processing_input_capacity')
+    assert.deepEqual(
+      attempts.rows.map((item) => item.state),
+      before.map(() => 'superseded'),
+    )
+    // Research's brief carries the long notes; its sealing fails, and only that lot's job fails.
+    const research = before.find((item) => item.stage === 'research')!
+    const jobs = await fixture.db.pool.query<{ state: string }>(
+      'SELECT state FROM processing_job WHERE id=$1',
+      [research.job_id],
+    )
+    assert.equal(jobs.rows[0].state, 'failed')
   })
 })
 
@@ -1597,7 +1603,8 @@ test('a replacement seals its brief with the questions it supersedes as supersed
       expected_revision: job.rows[0].revision,
       attempt_id: row.attempt_id,
     },
-  )) as { attempt_ids: string[] }
+  )) as { attempt_ids: string[]; job_ids: string[] }
+  receipt.attempt_ids = await receiptAttempts(fixture, receipt)
   const replaced = stageInput((await sealedInput(fixture, receipt.attempt_ids[0])).manifest)
   const [question] = ofKind(
     replaced.brief.pages.flatMap((page) => page.entries ?? []),
@@ -1755,16 +1762,10 @@ test('ungrouping withdraws a group’s unread instruction from /7 sessions and r
       expected_revision: job.rows[0].revision,
       attempt_id: row.attempt_id,
     },
-  )) as { attempt_ids: string[] }
-  const copies = await fixture.db.pool.query<{ text: string }>(
-    `SELECT payload->>'text' AS text FROM agent_session_inbox
-     WHERE session_lineage_id=$1 AND kind='instruction' AND idempotency_key LIKE $2`,
-    [row.job_id, `%:${receipt.attempt_ids[0]}`],
-  )
-  assert.deepEqual(
-    copies.rows.map((item) => item.text),
-    ['Count every reel'],
-  )
+  )) as { attempt_ids: string[]; job_ids: string[] }
+  receipt.attempt_ids = await receiptAttempts(fixture, receipt)
+  // The new group inherits exactly one unread copy on the lot's lineage.
+  assert.deepEqual(await pendingInstructions(fixture, row.job_id), ['Count every reel'])
   const replaced = stageInput((await sealedInput(fixture, receipt.attempt_ids[0])).manifest)
   assert.deepEqual(
     ofKind(inlineEntries(replaced), 'instruction').map((entry) => entry.text),
@@ -1826,14 +1827,10 @@ test('a replacement isn’t given a retired group’s instruction its predecesso
     expected_revision: job.rows[0].revision,
     attempt_id: row.attempt_id,
   })
-  // The new conversation gets only the batch's instruction (the old copy and the relayed one).
-  assert.deepEqual(await pendingInstructions(fixture, row.job_id), [
-    'Count every reel',
-    'Count every reel',
-  ])
-  // The earlier attempt was given the group's instruction, so the history keeps it.
+  // The new group inherits the pending batch instruction once. The history also retains
+  // the retired group instruction already given to the previous session.
+  assert.deepEqual(await pendingInstructions(fixture, row.job_id), ['Count every reel'])
   assert.deepEqual(await historyInstructions(fixture, batchId, row.job_id), [
-    'Count every reel',
     'Count every reel',
     'Keep the shelf together',
   ])
@@ -2099,7 +2096,8 @@ test('a sealed brief keeps a group’s instruction after the ungroup; its curren
       expected_revision: job.rows[0].revision,
       attempt_id: row.attempt_id,
     },
-  )) as { attempt_ids: string[] }
+  )) as { attempt_ids: string[]; job_ids: string[] }
+  receipt.attempt_ids = await receiptAttempts(fixture, receipt)
   const sealed = (await sealedInput(fixture, receipt.attempt_ids[0])).manifest
   const texts = (entries: readonly BriefEntryDto[]) =>
     ofKind(entries, 'instruction')
@@ -2169,10 +2167,7 @@ test('a lineage’s first /7 attempt doesn’t inherit a /6 attempt’s pending 
     (await sealedInput(fixture, second.rows[0].attempt_id)).manifest.schema_version,
     'bench-intake-input/7',
   )
-  assert.deepEqual(await pendingInstructions(fixture, jobId), [
-    'Count every reel',
-    'Count every reel',
-  ])
+  assert.deepEqual(await pendingInstructions(fixture, jobId), ['Count every reel'])
 })
 
 test('evidence removed after sealing reaches neither the opening, a sealed page nor a kept view', async (t) => {
