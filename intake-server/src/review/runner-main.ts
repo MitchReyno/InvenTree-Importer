@@ -45,7 +45,12 @@ async function readConfig(): Promise<ManualRunnerConfig> {
     'deploymentId',
     'profile',
   ]
-  const actualKeys = Object.keys(value).filter((key) => key !== 'mediaBlobRoot')
+  const actualKeys = Object.keys(value).filter(
+    (key) => key !== 'mediaBlobRoot' && key !== 'verifyOnly',
+  )
+  if (value.verifyOnly !== undefined && value.verifyOnly !== true) {
+    throw new Error('invalid_manual_runner_configuration')
+  }
   if (actualKeys.sort().join(',') !== keys.sort().join(',')) {
     throw new Error('invalid_manual_runner_configuration')
   }
@@ -85,6 +90,7 @@ async function readConfig(): Promise<ManualRunnerConfig> {
     profile.kind !== 'owned-disposable' ||
     origin.origin !== profile.origin ||
     origin.protocol !== 'http:' ||
+    // [::1] only for a deployment retained from before 0056; apply checks the row's exact origin.
     !['127.0.0.1', '[::1]'].includes(origin.hostname)
   ) {
     throw new Error('owned_fake_manual_runner_required')
@@ -116,6 +122,7 @@ async function readConfig(): Promise<ManualRunnerConfig> {
     deploymentId: String(value.deploymentId),
     gateRoot: value.gateRoot,
     ...(media ? { mediaBlobRoot: String(value.mediaBlobRoot) } : {}),
+    ...(value.verifyOnly === true ? { verifyOnly: true as const } : {}),
     profile: {
       kind: 'owned-disposable',
       targetId: String(profile.targetId),

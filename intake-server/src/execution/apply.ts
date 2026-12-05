@@ -24,19 +24,37 @@ import { sha256 } from '#/db/authority.ts'
 import { inventoryTransport, type TargetProfile } from '#/inventory/transport.ts'
 import { loadRun, lockRun, snapshot, type RunAuthority } from './authority.ts'
 import { stockBytes, type StockOperation } from './plan.ts'
+import type { ExecutablePlan } from './media-plan.ts'
 import { ExternalGate, WriterConnection } from './ownership.ts'
 import { inventoryBody, responseObject, responsePk, stockMatches } from './response.ts'
 
 export type Checkpoint = 'before_authorize' | 'intent_committed' | 'result_committed'
 export interface ApplyDependencies {
   pool: Pool
-  writer: WriterConnection
-  gate: ExternalGate
+  /** Only the checks and witness the apply loop calls; the read-only verifier refuses them. */
+  writer: Pick<WriterConnection, 'check'>
+  gate: Pick<ExternalGate, 'requireClaim' | 'check' | 'witness'>
   claimToken: string
   profile: TargetProfile
   stopped: () => boolean
   mediaStore?: BlobStore
   checkpoint?: (phase: Checkpoint, kind: string, intentId?: string) => Promise<void>
+}
+
+/** The runner's profile must name the run's retained deployment: its origin, target and context. */
+export function requireRunProfile(
+  profile: TargetProfile,
+  plan: Pick<ExecutablePlan, 'targetId' | 'contextId'>,
+  deploymentOrigin: string,
+) {
+  if (
+    profile.origin !== deploymentOrigin ||
+    profile.targetId !== plan.targetId ||
+    profile.contextId !== plan.contextId ||
+    profile.kind !== 'owned-disposable'
+  ) {
+    throw new Error('apply_profile_mismatch')
+  }
 }
 
 /** One serial physical child only. Callers cannot supply a URL, raw request or new approval.
@@ -57,14 +75,7 @@ export async function executeRun(
         .where(eq(executorDeployments.id, authority.plan.deploymentId)),
     )
   )[0]
-  if (
-    profile.origin !== deployment.origin ||
-    profile.targetId !== authority.plan.targetId ||
-    profile.contextId !== authority.plan.contextId ||
-    profile.kind !== 'owned-disposable'
-  ) {
-    throw new Error('apply_profile_mismatch')
-  }
+  requireRunProfile(profile, authority.plan, deployment.origin)
   if (
     authority.plan.version === 'bench-media-plan/1' ||
     (isEffectsPlan(authority.plan) && authority.plan.mediaConfigured)
@@ -305,23 +316,9 @@ export async function executeRun(
       .from(executorRecoveries)
       .where(inArray(executorRecoveries.id, [...recoveryIds])),
   )
-  const attachmentRecoveries: AttachmentRecovery[] =
+  const attachmentRecoveries =
     authority.plan.version === 'bench-media-plan/1'
-      ? (
-          await executeDatabaseQuery(
-            queryDatabase(pool)
-              .select({
-                id: executorAttachmentRecoveries.id,
-                run_id: executorAttachmentRecoveries.runId,
-                artifact_key: executorAttachmentRecoveries.artifactKey,
-                kind: executorAttachmentRecoveries.kind,
-                create_intent_id: executorAttachmentRecoveries.createIntentId,
-                cancel_version: executorAttachmentRecoveries.cancelVersion,
-              })
-              .from(executorAttachmentRecoveries)
-              .where(inArray(executorAttachmentRecoveries.id, [...recoveryIds])),
-          )
-        ).map((row) => ({ ...row, cancel_version: row.cancel_version.toString() }))
+      ? await selectedAttachmentRecoveries(pool, recoveryIds)
       : []
   const allSelected = [...selected, ...attachmentRecoveries]
   if (
@@ -393,10 +390,32 @@ export async function executeRun(
       health,
     )
   }
-  return settle(pool, authority)
+  return settleRun(pool, authority)
 }
 
-async function settle(pool: Pool, authority: RunAuthority) {
+/** A media plan's selected attachment recoveries, by id; the caller checks their run and count. */
+export async function selectedAttachmentRecoveries(
+  pool: Pool,
+  recoveryIds: readonly string[],
+): Promise<AttachmentRecovery[]> {
+  const rows = await executeDatabaseQuery(
+    queryDatabase(pool)
+      .select({
+        id: executorAttachmentRecoveries.id,
+        run_id: executorAttachmentRecoveries.runId,
+        artifact_key: executorAttachmentRecoveries.artifactKey,
+        kind: executorAttachmentRecoveries.kind,
+        create_intent_id: executorAttachmentRecoveries.createIntentId,
+        cancel_version: executorAttachmentRecoveries.cancelVersion,
+      })
+      .from(executorAttachmentRecoveries)
+      .where(inArray(executorAttachmentRecoveries.id, [...recoveryIds])),
+  )
+  return rows.map((row) => ({ ...row, cancel_version: row.cancel_version.toString() }))
+}
+
+/** Releases the original's guard once the run has settled. */
+export async function settleRun(pool: Pool, authority: RunAuthority) {
   return transaction(pool, async (client) => {
     await lockRun(client, authority.runId)
     const result = await snapshot(client, authority.runId)

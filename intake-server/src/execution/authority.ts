@@ -33,6 +33,7 @@ import {
   requireApprovedMediaPins,
 } from '#/media/execution-pins.ts'
 import { retainAttachmentIndex, requireAttachmentIndex } from './attachments/attachment-index.ts'
+import { requireApprovalBuild, requireEarlierWriteOpen } from './cutover.ts'
 
 const approvalColumns = {
   id: executorApprovals.id,
@@ -204,6 +205,8 @@ export async function reserveApprovedStock(
     await loadRun(client, row.run_id)
     return { runId: row.run_id, commandId: row.command_id, approvalId: row.id }
   }
+  // An approval that already committed replays above; a new earlier-build one meets the fence.
+  await requireApprovalBuild(client, plan)
   if (guard.active_run) {
     throw new Error('source_reserved')
   }
@@ -491,6 +494,7 @@ export async function selectRecovery(
   ) {
     throw new Error('recovery_scope_mismatch')
   }
+  await requireEarlierWriteOpen(client, authority.plan)
   // Unknown sibling creates retain the SAME guard too; selecting another untouched
   // operation cannot be used to sneak additional creates past unresolved history.
   if ((await snapshot(client, runId)).state === 'recovery_required') {

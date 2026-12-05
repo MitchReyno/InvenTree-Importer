@@ -6,6 +6,7 @@ import { canonical, strictJson } from '@invimport/contracts/json'
 import { id } from './plan.ts'
 import type { ExecutablePlan } from './media-plan.ts'
 import { checkDeployment } from './authority.ts'
+import { requireCutoverWriter, requireWriterClaimLocation } from './cutover.ts'
 
 async function privatePath(path: string, directory: boolean) {
   const stat = await lstat(path)
@@ -85,6 +86,8 @@ export class ExternalGate {
     if (canonical(active) !== canonical(expected)) {
       throw new Error('external_epoch_mismatch')
     }
+    await requireCutoverWriter(pool, plan)
+    await requireWriterClaimLocation(pool, plan, this.root)
     await privatePath(join(this.root, 'witnesses'), true)
     for (const name of await readdir(join(this.root, 'witnesses'))) {
       if (!name.endsWith('.json')) {
