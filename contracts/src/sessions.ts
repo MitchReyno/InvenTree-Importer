@@ -121,11 +121,31 @@ export const SessionStageAskArgs = object({
   ),
 })
 export const SessionReplyArgs = object({ inbox_item_id: Id, text: message })
-/** Passing a cursor acknowledges every inbox item up to it. */
-export const SessionReadInboxArgs = object({ after_seq: CursorSequence })
+/** An opaque position in a lot group's inboxes, which `read_inbox` returns with its items. */
+export const InboxReadToken = Type.String({
+  minLength: 1,
+  maxLength: 4096,
+  pattern: '^[A-Za-z0-9_-]+$',
+})
+/**
+ * Passing a cursor acknowledges every inbox item up to it. A session serving a lot group passes
+ * the `read_token` its last read returned instead, which acknowledges what that read gave.
+ */
+export const SessionReadInboxArgs = object({
+  after_seq: CursorSequence,
+  read_token: Type.Optional(InboxReadToken),
+})
 const pixel = Type.Integer({ minimum: 0, maximum: 24000000 })
 const dimension = Type.Integer({ minimum: 1, maximum: 24000000 })
+const mediaLot = Type.Optional(
+  Type.String({
+    ...Id,
+    description:
+      'Required when more than one active lot in this session can use the requested media.',
+  }),
+)
 export const SessionFetchEvidenceArgs = object({
+  lot_id: mediaLot,
   evidence_id: Id,
   version_id: Type.Optional(Id),
   page: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
@@ -152,6 +172,7 @@ const decoderLabel = Type.String({
 })
 /** One page of a delivered evidence version, as `fetch_evidence` names it. */
 const evidencePage = {
+  lot_id: mediaLot,
   evidence_id: Id,
   version_id: Type.Optional(Id),
   page: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
@@ -183,6 +204,7 @@ export const SessionMatchLogoArgs = object({
 })
 /** `preview_images`: recipe `/2` crops rendered as their derivations would be, on one montage. */
 export const SessionPreviewImagesArgs = object({
+  lot_id: mediaLot,
   crops: Type.Array(object({ label: decoderLabel, recipe: MediaLitViewRecipe }), {
     minItems: 1,
     maxItems: PREVIEW_MAX_CROPS,
@@ -347,7 +369,13 @@ export const SessionAnswerPayload = Type.Union([
     }),
   }),
 ])
-const inboxBase = { id: Id, seq: Revision, created_at: timestamp }
+const inboxBase = {
+  id: Id,
+  seq: Revision,
+  created_at: timestamp,
+  /** In a lot group's read, the lot an item is about; the group's own items name none. */
+  lot_id: Type.Optional(Id),
+}
 /** A field's value as a revision names it, such as a lot's quantity. */
 const revisionText = Type.String({ minLength: 1, maxLength: 512 })
 /** One change a `/7` revision names, with its previous and new value. */
@@ -455,6 +483,24 @@ export const RevisionChange = Type.Union([
     identity_revision: Type.Optional(Revision),
     mode: Type.Optional(StageMode),
   }),
+  /**
+   * Match holds one lot of a running group on a late candidate: stop work on it at the end of
+   * the turn and keep working on the others; its mode arrives as a later `match` change.
+   */
+  object({ kind: Type.Literal('match_hold'), lot_id: Id }),
+  /**
+   * A lot left the group: released (its identity changed, or Start fresh moved it to another
+   * session), finished (Match skips its stage) or cancelled. Publish nothing more for it.
+   */
+  object({
+    kind: Type.Literal('lot_left'),
+    lot_id: Id,
+    why: Type.Union([
+      Type.Literal('released'),
+      Type.Literal('finished'),
+      Type.Literal('cancelled'),
+    ]),
+  }),
   /** The lot's identity, by revision, before and after, and which of its fields changed. */
   object({
     kind: Type.Literal('identity'),
@@ -545,6 +591,8 @@ export const SessionToolResult = Type.Union([
     /** The proposal, question or outbox item a write created. */
     id: Type.Optional(Id),
     items: Type.Optional(Type.Array(SessionInboxItem, { maxItems: 20 })),
+    /** read_inbox in a lot group: pass it to the next read_inbox to acknowledge these items. */
+    read_token: Type.Optional(InboxReadToken),
     /** fetch_evidence for the lead session: each page's preview size, which regions refer to. */
     pages: Type.Optional(
       Type.Array(
@@ -1074,7 +1122,8 @@ export const BatchActivity = object({
 export const SessionReplacement = object({
   expected_capture_revision: Revision,
   expected_revision: Revision,
-  attempt_id: Id,
+  /** A failed queue entry may never have acquired an attempt. */
+  attempt_id: Type.Union([Id, Type.Null()]),
 })
 export type SessionReplacementDto = Static<typeof SessionReplacement>
 

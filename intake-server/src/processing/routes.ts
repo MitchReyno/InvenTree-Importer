@@ -73,7 +73,12 @@ export function registerProcessing(
     )
     scope.post<{ Body: ProcessingStartDto }>(
       '/api/v1/batches/:id/processing',
-      { schema: { body: schemas.ProcessingStart, response: { 202: schemas.ProcessingReceipt } } },
+      {
+        schema: {
+          body: schemas.ProcessingStart,
+          response: { 202: schemas.ProcessingCommandReceipt },
+        },
+      },
       async (request, reply) =>
         reply
           .code(202)
@@ -84,7 +89,7 @@ export function registerProcessing(
       {
         schema: {
           body: schemas.ProcessingCancellation,
-          response: { 200: schemas.ProcessingReceipt },
+          response: { 200: schemas.ProcessingCommandReceipt },
         },
       },
       (request) =>
@@ -149,7 +154,10 @@ export function registerProcessing(
     scope.post<{ Body: SessionReplacementDto }>(
       '/api/v1/batches/:id/processing/:jobId/replacement',
       {
-        schema: { body: schemas.SessionReplacement, response: { 202: schemas.ProcessingReceipt } },
+        schema: {
+          body: schemas.SessionReplacement,
+          response: { 202: schemas.ProcessingCommandReceipt },
+        },
       },
       async (request, reply) =>
         reply

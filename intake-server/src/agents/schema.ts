@@ -38,6 +38,8 @@ export const agentSettings = pgTable(
     authentication: text().$type<AgentSelectionDto['authentication']>().notNull(),
     model: text().notNull(),
     sessionConcurrency: smallint('session_concurrency').notNull().default(3),
+    researchLotsPerSession: smallint('research_lots_per_session').notNull().default(5),
+    imagesLotsPerSession: smallint('images_lots_per_session').notNull().default(8),
     defaultProvider: text('default_provider').$type<AgentSelectionDto['provider']>(),
     stageSelections: jsonb('stage_selections')
       .$type<AgentStageSelectionsDto>()

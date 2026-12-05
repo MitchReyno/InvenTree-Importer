@@ -1,3 +1,5 @@
+import { cancelProcessing } from '#/processing/commands.ts'
+import { claimLotGroups } from '#/processing/lot-claim.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
@@ -147,6 +149,8 @@ async function readMatch(fixture: Fixture, batchId: string) {
 }
 
 async function stageJobs(fixture: Fixture, lotId: string) {
+  // Lots queued since wait unclaimed until the session worker's claim groups them.
+  await claimLotGroups(fixture.writer.pool, fixture.config)
   const rows = await fixture.db.pool.query<{
     stage: string
     attempt_id: string
@@ -156,7 +160,8 @@ async function stageJobs(fixture: Fixture, lotId: string) {
   }>(
     `SELECT j.stage,a.id AS attempt_id,a.state AS attempt_state,i.manifest_bytes,i.manifest_digest
      FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
-     JOIN processing_input i ON i.id=a.input_id
+     JOIN processing_attempt_lot ml ON ml.attempt_id=a.id AND ml.job_id=j.id
+     JOIN processing_input i ON i.id=ml.input_id
      WHERE j.subject_id=$1 AND j.stage IN ('research','images') ORDER BY j.stage`,
     [lotId],
   )
@@ -1298,6 +1303,43 @@ async function existingPart(fixture: Fixture, batchId: string, pk: string) {
   return { part, edit }
 }
 
+test('a chosen Part losing its photo changes queued Images work and preserves a peer cancellation', async (t) => {
+  const { fixture, reader } = await matchFixture(t, RES_0144)
+  const { capture, a, b } = await operatorLots(fixture, null)
+  const batchId = capture.batch.id
+  const { part, edit } = await existingPart(fixture, batchId, '144')
+  for (const lot of [a, b]) {
+    await edit({ kind: 'lot', id: lot.id, part_subject_id: part.id })
+  }
+  await settleMatch(fixture, reader)
+  const [first] = await stageJobs(fixture, a.id)
+  assert.deepEqual(first.match?.mode, { stage: 'images', mode: 'stock', part_image: false })
+  const peer = await fixture.db.pool.query<{
+    job_id: string
+    revision: string
+    attempt_id: string
+  }>(
+    "SELECT job_id,revision::text,attempt_id FROM processing_lot_work WHERE lot_id=$1 AND stage='images'",
+    [b.id],
+  )
+  const { job_id, revision, attempt_id } = peer.rows[0]
+  await cancelProcessing(fixture.api.pool, fixture.config, batchId, job_id, randomUUID(), {
+    expected_revision: revision,
+    attempt_id,
+  })
+
+  await fixture.db.pool.query('UPDATE fake_match_part SET image=NULL WHERE pk=144')
+  const check = await fixture.http(`/batches/${batchId}/match/checks`, { lot_ids: [a.id, b.id] })
+  assert.equal(check.status, 202)
+  await settleMatch(fixture, reader)
+  const [replacement] = await stageJobs(fixture, a.id)
+  assert.deepEqual(replacement.match?.mode, { stage: 'images', mode: 'stock', part_image: true })
+  const cancelled = await fixture.db.pool.query('SELECT state FROM processing_job WHERE id=$1', [
+    job_id,
+  ])
+  assert.equal(cancelled.rows[0].state, 'cancelled')
+})
+
 test('binding an operator lot to a previously observed Part records add stock and holds its stages if the Part is gone', async (t) => {
   const { fixture, fake, reader } = await matchFixture(t)
   const { capture, a } = await operatorLots(fixture, MPN)
@@ -1516,7 +1558,8 @@ test('a stage sealed under an earlier outcome, as when New Part could not queue,
     await fixture.db.pool.query<{ pin: string }>(
       `SELECT unnest(ARRAY(SELECT jsonb_array_elements_text(convert_from(i.manifest_bytes,'UTF8')::jsonb->'pinned_proposal_ids'))) AS pin
        FROM processing_job j JOIN processing_attempt a ON a.id=j.current_attempt_id
-       JOIN processing_input i ON i.id=a.input_id WHERE j.subject_id=$1 AND j.stage='images'`,
+       JOIN processing_attempt_lot ml ON ml.attempt_id=a.id AND ml.job_id=j.id
+       JOIN processing_input i ON i.id=ml.input_id WHERE j.subject_id=$1 AND j.stage='images'`,
       [crystal.id],
     )
   ).rows.map((row) => row.pin)

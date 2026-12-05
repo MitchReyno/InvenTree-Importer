@@ -13,10 +13,16 @@ test('a failure registering shared schemas falls back to the original schema', (
     'addSchema',
     function (this: Ajv2020, ...args: Parameters<Ajv2020['addSchema']>) {
       // ajv registers its meta-schemas through this too; count only the generated ids.
-      if (String((args[0] as { $id?: unknown })?.$id).startsWith('urn:bench-intake:schema:')) {
+      const schema = args[0] as { $id?: string; properties?: Record<string, unknown> }
+      if (schema.$id?.startsWith('urn:bench-intake:schema:')) {
         generated += 1
-        if (generated === 2) {
-          failedId = String((args[0] as { $id: string }).$id)
+        // Both contracts embed the Match binding. Its registration order may change.
+        if (
+          schema.properties?.part_subject_id &&
+          schema.properties?.operator &&
+          schema.properties?.draft
+        ) {
+          failedId = schema.$id
           throw new Error('injected_registration_failure')
         }
       }
@@ -29,7 +35,7 @@ test('a failure registering shared schemas falls back to the original schema', (
   } finally {
     addSchema.mock.restore()
   }
-  assert.equal(generated, 2, 'the failure came after one shared schema was registered')
+  assert.ok(generated > 1 && failedId, 'the injected failure followed a successful registration')
 
   // A later contract reaching the failed schema registers it this time and compiles from it.
   const retried: string[] = []

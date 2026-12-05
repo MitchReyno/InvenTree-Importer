@@ -15,6 +15,8 @@ import { prepareMediaTransaction } from '#/media/transaction.ts'
 import { reserveProcessingMedia, reservedMediaFor } from './media.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { checkJobCapacity, queueJob, supersedeJobAttempts } from './jobs.ts'
+import { lotGroupOf } from './lot-groups.ts'
+import { endUnclaimedLot, leaveGroup } from './lot-work.ts'
 import { successorsCurrent } from './stable-identity.ts'
 import { startMatchedStages } from './match/start.ts'
 import { fail, stageOrder } from './model.ts'
@@ -115,7 +117,12 @@ export async function startProcessing(
             media,
           )
           await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
-          return { batch_id: batchId, ...started }
+          // `/7` lots wait unclaimed for their groups, so the receipt names the jobs it accepted.
+          return {
+            schema_version: 'bench-intake-processing-receipt/2' as const,
+            batch_id: batchId,
+            ...started,
+          }
         }
         await checkJobCapacity(client, batchId, input.subject_ids, stages)
         for (const subjectId of [...input.subject_ids].sort()) {
@@ -133,8 +140,10 @@ export async function startProcessing(
               { inputVersion: sessions ? inputVersion : undefined },
             )
             jobIds.push(attempt.jobId)
-            attemptIds.push(attempt.attemptId)
-            dependencies = sessions ? [] : [attempt.attemptId]
+            // Only `/7` lots wait unclaimed, and they are queued above.
+            const attemptId = attempt.attemptId ?? fail('job_unclaimed', 500)
+            attemptIds.push(attemptId)
+            dependencies = sessions ? [] : [attemptId]
           }
         }
         await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
@@ -172,21 +181,49 @@ export async function cancelProcessing(
         const job = result[0] ?? fail('not_found', 404)
         if (
           job.revision !== input.expected_revision ||
-          job.current_attempt_id !== input.attempt_id
+          job.current_attempt_id !== (input.attempt_id ?? null)
         ) {
           fail('stale_attempt', 412)
         }
+        // An unclaimed lot has no attempt: under the batch lock the claim also takes, either this
+        // cancel wins and no claim takes the job, or the claim won and the job names its attempt.
+        if (input.attempt_id === undefined) {
+          if (capture.snapshot.archived || !(await endUnclaimedLot(client, jobId, 'cancelled'))) {
+            fail('attempt_terminal')
+          }
+          await appendEvent(client, capture.streamId, 'processing_changed', { batch_id: batchId })
+          return {
+            schema_version: 'bench-intake-processing-receipt/2' as const,
+            batch_id: batchId,
+            job_ids: [jobId],
+            attempt_ids: [],
+          }
+        }
         const locked = await lockProcessingAttempt(client, jobId, input.attempt_id)
-        if (!canCancelProcessingAttempt(locked.job, locked.attempt, capture.snapshot.archived)) {
+        if (
+          !(await canCancelProcessingAttempt(
+            client,
+            locked.job,
+            locked.attempt,
+            capture.snapshot.archived,
+          ))
+        ) {
           fail('attempt_terminal')
         }
-        await supersedeJobAttempts(client, jobId)
-        await executeDatabaseQuery(
-          queryDatabase(client)
-            .update(processingAttempts)
-            .set({ state: 'cancelled' })
-            .where(eq(processingAttempts.id, input.attempt_id)),
-        )
+        // A lot of a group with other active lots leaves it, cancelled; the group goes on.
+        const group = await lotGroupOf(client, input.attempt_id)
+        const peers = group
+          ? await leaveGroup(client, group, jobId, 'cancelled', 'cancelled')
+          : false
+        if (!peers) {
+          await supersedeJobAttempts(client, jobId, 'cancelled')
+          await executeDatabaseQuery(
+            queryDatabase(client)
+              .update(processingAttempts)
+              .set({ state: 'cancelled' })
+              .where(eq(processingAttempts.id, input.attempt_id)),
+          )
+        }
         await executeDatabaseQuery(
           queryDatabase(client)
             .update(processingJobs)

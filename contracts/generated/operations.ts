@@ -279,7 +279,7 @@ export const clientOperations = new Map<string, ClientOperation>([
     {
       "timeoutMs": 45000,
       "errorMode": "typed",
-      "responseSchema": "ProcessingReceipt",
+      "responseSchema": "ProcessingCommandReceipt",
       "requestSchema": "ProcessingStart"
     }
   ],
@@ -296,7 +296,7 @@ export const clientOperations = new Map<string, ClientOperation>([
     {
       "timeoutMs": 10000,
       "errorMode": "typed",
-      "responseSchema": "ProcessingReceipt",
+      "responseSchema": "ProcessingCommandReceipt",
       "requestSchema": "ProcessingCancellation"
     }
   ],
@@ -329,7 +329,7 @@ export const clientOperations = new Map<string, ClientOperation>([
     {
       "timeoutMs": 10000,
       "errorMode": "typed",
-      "responseSchema": "ProcessingReceipt",
+      "responseSchema": "ProcessingCommandReceipt",
       "requestSchema": "SessionReplacement"
     }
   ],

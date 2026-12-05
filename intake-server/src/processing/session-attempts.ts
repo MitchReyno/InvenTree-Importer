@@ -12,6 +12,7 @@ import { MAX_PROCESSING_SNAPSHOT_BYTES } from './limits.ts'
 import { fail, sealed, type Stage } from './model.ts'
 import { processingAttempts, processingInputs } from './schema.ts'
 import { assembleBrief } from './brief.ts'
+import { claimLotWork } from './lot-work.ts'
 import { withdrawRetiredInstructions } from '#/agents/instructions.ts'
 import { briefPages, sealBrief, storeInputPages, type SealedBriefPage } from './brief-pages.ts'
 import {
@@ -29,6 +30,7 @@ import {
   type SessionInputFields,
   type SessionInputProfile,
   type SessionLotStage,
+  type SealedLotGroup,
 } from './session-input.ts'
 import {
   sessionCommandQueue,
@@ -55,6 +57,8 @@ interface SessionAttemptOptions {
   superseding?: boolean
   /** A `/7` lot's Match outcome and stage mode; the stage's full mode with no outcome if omitted. */
   match?: SealedMatchDto
+  /** The lot group a `/7` lot's input is sealed for at claim. */
+  group?: SealedLotGroup
 }
 
 /**
@@ -89,6 +93,7 @@ export async function prepareSessionAttempt(
     inputVersion = 'bench-intake-input/6',
     superseding = false,
     match,
+    group,
   }: SessionAttemptOptions = {},
 ): Promise<SealedSessionInput> {
   // `shared-vm-agent/2` is retired: no new attempt is sealed for it.
@@ -140,6 +145,7 @@ export async function prepareSessionAttempt(
       ? await sealStageInput(client, config, snapshot, base, profileId, {
           supersedingJobId: superseding ? job.id : undefined,
           match: lead ? undefined : (match ?? sealedMatchFor(null, lotStageOf(job.stage))),
+          group: lead ? undefined : group,
         })
       : { ...sealed(base), pages: [], version: 'bench-intake-input/6' as const }
   if (manifest.bytes.length > MAX_PROCESSING_SNAPSHOT_BYTES) {
@@ -186,7 +192,12 @@ async function sealStageInput(
   {
     supersedingJobId,
     match,
-  }: { supersedingJobId: string | undefined; match: SealedMatchDto | undefined },
+    group,
+  }: {
+    supersedingJobId: string | undefined
+    match: SealedMatchDto | undefined
+    group?: SealedLotGroup
+  },
 ): Promise<SealedSessionInput> {
   const packs = requireStageInputs(config, profileId)
   const scope = { ...briefScope(base), supersedingJobId }
@@ -194,7 +205,7 @@ async function sealStageInput(
   const pages = briefPages(brief)
   for (let inline = pages.length; inline >= 0; inline -= 1) {
     const manifest = sealed(
-      stageInputManifest(base, packs[scope.stage], sealBrief(brief, pages, inline), match),
+      stageInputManifest(base, packs[scope.stage], sealBrief(brief, pages, inline), match, group),
     )
     if (manifest.bytes.length <= MAX_PROCESSING_SNAPSHOT_BYTES) {
       return { ...manifest, pages: pages.slice(inline), version: 'bench-intake-input/7' }
@@ -286,4 +297,128 @@ export async function createSessionAttempt(
     await withdrawRetiredInstructions(client, job.id)
   }
   return { attemptId, inputId, commandId }
+}
+
+/** One lot a group claim takes: its job, the media it locked and the input sealed for it. */
+export interface GroupMemberInput {
+  job: { id: string; subject_id: string; stage: 'research' | 'images' }
+  media: LockedMediaInputs
+  prepared: SealedSessionInput
+  /** The lot's input before this one, for the input chain. */
+  parentInputId: string | null
+}
+
+/**
+ * A lot group's attempt, in the claim's transaction on the `agent_writer` connection: each lot's
+ * own sealed input (named by its membership), one attempt on the first lot's job (the anchor,
+ * which only satisfies the earlier one-job constraints), its command and outbox entry, the
+ * group's own session lineage and its session, and every lot job pointing at the attempt.
+ */
+export async function createLotGroupAttempt(
+  client: PoolClient,
+  config: ProcessingConfig,
+  profileId: SessionProfileId,
+  snapshot: CaptureSnapshotDto,
+  stage: 'research' | 'images',
+  lotsPerSession: number,
+  members: readonly GroupMemberInput[],
+  /** The group's whole media scope, pinned to its command. */
+  groupMedia: LockedMediaInputs,
+  /** The queue entries the claim read, which the attempt takes by their generations. */
+  entries: readonly { jobId: string; generation: string }[],
+) {
+  const db = queryDatabase(client)
+  const anchor = members[0]
+  const attemptId = randomUUID()
+  const commandId = randomUUID()
+  const lineageId = randomUUID()
+  const inputIds: string[] = []
+  for (const member of members) {
+    const inputId = randomUUID()
+    inputIds.push(inputId)
+    await executeDatabaseQuery(
+      db.insert(processingInputs).values({
+        id: inputId,
+        batchId: snapshot.id,
+        parentId: member.parentInputId,
+        captureRevision: BigInt(snapshot.revision),
+        manifestBytes: member.prepared.bytes,
+        manifestDigest: member.prepared.digest,
+      }),
+    )
+    await storeInputPages(client, inputId, member.prepared.pages)
+  }
+  const numbers = await client.query<{ next: string }>(
+    'SELECT (coalesce(max(number),0)+1)::text AS next FROM public.processing_attempt WHERE job_id=$1',
+    [anchor.job.id],
+  )
+  const payload = sealed({
+    schema_version: 'bench-intake-processing-command/5',
+    job_id: anchor.job.id,
+    attempt_id: attemptId,
+    input_id: inputIds[0],
+    input_sha256: anchor.prepared.digest.toString('hex'),
+    profile_id: profileId,
+    handler_version: sessionHandlerVersion,
+    command_id: commandId,
+  })
+  await executeDatabaseQuery(
+    db.insert(commands).values({
+      id: commandId,
+      actorId: config.actorId,
+      targetId: config.targetId,
+      targetContextId: config.targetContextId,
+      kind: 'process',
+      handlerVersion: sessionHandlerVersion,
+      workflowId: `processing:${attemptId}`,
+      queueName: sessionCommandQueue,
+      payloadBytes: payload.bytes,
+      payloadDigest: payload.digest,
+    }),
+  )
+  await groupMedia.pinCommand(commandId)
+  const channel = sealed(channelToken(config, attemptId))
+  await executeDatabaseQuery(
+    db.insert(processingAttempts).values({
+      id: attemptId,
+      batchId: snapshot.id,
+      jobId: anchor.job.id,
+      number: BigInt(numbers.rows[0].next),
+      inputId: inputIds[0],
+      profileId,
+      commandId,
+      channelDigest: channel.digest,
+      state: 'queued',
+    }),
+  )
+  // The anchor's membership comes from the attempt's insert; every other lot's names its input.
+  for (const [index, member] of members.entries()) {
+    if (index > 0) {
+      await client.query(
+        `INSERT INTO public.processing_attempt_lot(attempt_id,job_id,input_id) VALUES($1,$2,$3)`,
+        [attemptId, member.job.id, inputIds[index]],
+      )
+    }
+  }
+  await client.query(
+    `INSERT INTO public.agent_session_lineage(id,batch_id,kind,stage) VALUES($1,$2,'group',$3)`,
+    [lineageId, snapshot.id, stage],
+  )
+  await client.query(
+    `INSERT INTO public.processing_lot_group(attempt_id,lineage_id,stage,lots_per_session)
+     VALUES($1,$2,$3,$4)`,
+    [attemptId, lineageId, stage, lotsPerSession],
+  )
+  await executeDatabaseQuery(
+    db
+      .insert(agentSessions)
+      .values({ attemptId, sessionState: 'queued', sessionLineageId: lineageId }),
+  )
+  await executeDatabaseQuery(db.insert(outbox).values({ commandId }))
+  await claimLotWork(client, attemptId, entries)
+  // Each lot's new conversation isn't given what an earlier one left pending for a retired group.
+  for (const member of members) {
+    await withdrawRetiredInstructions(client, member.job.id)
+  }
+  return { attemptId, lineageId, commandId, inputIds }
 }

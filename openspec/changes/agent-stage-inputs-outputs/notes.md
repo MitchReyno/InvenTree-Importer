@@ -223,6 +223,15 @@ A sealed brief keeps its bytes, but nothing of evidence removed since reaches th
 - **Competing lots across MPN and type:** another batch's lot whose identity names the same code and maker as a type, where this lot names it as an MPN (or the reverse), isn't quoted as a competing lot (should-fix from review round 11).
 - **Competing lots' bindings:** another batch's lot is quoted from its latest request, so one moved to another draft is quoted under its old identifiers until its own drift search runs (should-fix from review round 8; it can ask a needless question, never start stale work).
 - **Competing lots' identities** are skipped when stale-marked, but not by the identity-basis backstop (should-fix from review round 4).
+- **Cancel after a claim** (should-fix from review round 1): a cancel sent for an unclaimed job after a claim took it is refused as `stale_attempt`; the client reads again and cancels the lot's membership with its attempt.
+- **A declined delivery** (should-fix from review round 1): a turn's live steering acknowledges each lineage only through the prefix the provider accepted, but still offers that lineage's later items in the same turn; they are delivered again on the next turn. The VM relay reports only the last accepted item, which matters once `/7` runs on the VM (PR-G2).
+- **The VM relay's accepted prefix is PR-G2's** (blocker 4 of review round 2, deferred as round 12's send-point check was): `/7` doesn't run on the VM before PR-G2, and the relay reports only the last accepted delivery, so a group turn on the VM would acknowledge too little, never too much. Task 11 makes the relay report each accepted item.
+- **Brief page tokens** (should-fix from review round 2): a current-view token of a lot that has left the group still pages that view, since tokens are bound to the attempt; it reads a brief the session already had.
+- **Membership batch** (should-fix from review round 2): the memberships' foreign keys don't themselves prove the attempt's and the job's batches agree; only the claim writes memberships, from one batch's jobs.
+- **Should-fix from review round 3:** evidence routing picks a lot by sealed versions, so a photo noticed after the claim is fetched as the first lot that may (the lot's own notices still decide what it may cite); a claim reserves its candidates' media one lot at a time, so two claims in different batches sharing blobs can deadlock, which PostgreSQL breaks and the next pass retries.
+- **Round 4 fixes:** the first turn selects an active member, identity invalidation follows proposal ownership, a skip waits for media reservation, and running group members can start fresh.
+- **The synthetic driver's mode after a crash** (from review round 6): a resumed synthetic turn works in the mode of a `match` item it reads in that turn, else its sealed one, as the one-lot driver has since PR-D; a mode it acknowledged before a crash isn't read back. The fixture has no tool that returns the applied mode; a provider session reads it from its conversation. Requeueing a lot whose earlier copy of an instruction is still pending can give its next conversation a second copy (should-fix from review round 6).
+- **Claimed one-lot sessions follow the group failure rule:** every claim is a group (Mitch's decision, 2026-12-01), so a claim's one-lot session is requeued once through `settleFailedGroup` like any group. Only a lot sealed outside a group (`ungrouped`, the tests' `requeueLot` fixture) keeps today's rule and stays Failed.
 - **Not covered by tests here:** the wake sweep's 50-row limit with 50 held sessions ahead (its Match filter is tested with held sessions ahead of runnable ones); New Part rolled back at the job limit is tested by sealing an attempt under an outcome no longer in force rather than by filling a batch to 100 jobs, and the Start limit by filling a batch with placeholder jobs; and more than 200 questions; the pinned API's over-bound category (only the fake's), a stock read status for an effects-plan (`executor_supported_effect`) hit, cross-actor and rotated-context hits beyond the generic line, and the Review view of two lots sharing an existing Part (the PG test checks the shared subject only).
 
 ## Task 4 (PR-D): identify mode and identity amendments
@@ -552,6 +561,50 @@ The guide table's rows can't be changed or deleted, but a row could still be add
 - A crop whose view render failed after its retries (for example while the decoder was down) stays failed; a redo that proposes the same recipe reuses that failed render. Requeuing a transiently failed render for a new proposal needs the runner to update render rows, which it can't today.
 - `header-work.test.ts`'s "rotated target context fences cached connection observations" fails on the trunk too, unrelated to this change.
 
+## Task 9 (PR-I1): multi-lot Research and Images sessions
+
+### Mitch's decisions (2026-11-30)
+
+1. **Failure requeue.** When a group's session fails, each lot it hadn't finished is requeued automatically once, as an unclaimed lot. If its next group also fails, the lot stays Failed until Start fresh. This bounds billable retries.
+2. **Inbox, a departure from the design.** Each lot's inbox items stay on its own job lineage, so the existing per-job cursor is the per-lot cursor; a released lot's pending items move with it because they were never on the group's lineage. A group's session reads its own group lineage plus each active member lot's lineage. The group lineage carries only group items: lot releases (`lot_left`), `match_hold`, and chat sent from the session drawer. Batch instructions reach a group's conversation once per lot, deduplicated by instruction id. The design's "Multi-lot sessions" section is updated to match.
+3. **PR-I is split in two.** PR-I1 (task 9) is the server core: the migration (group lineages `agent_session_lineage`, memberships `processing_attempt_lot`, `processing_lot_group`, the nullable current attempt and the `unclaimed` job state), the grouped claim, capability and handler projection to the lot, routing, release and requeue, failure requeue, recovery, unclaimed jobs and `/2` receipts, the two caps in agent settings with the Settings › Agents › Sessions steppers, and PG and process tests, on `feat/agent-stage-inputs-outputs-lot-groups`. PR-I2 (task 13) is the Processing read showing unclaimed lots and groups, the session rows and pages naming their lots, and the demo video, on `feat/agent-stage-inputs-outputs-lot-group-ui`, after PR-I1. BI-023 PR-F waits for PR-I1, and PR-G2 for both.
+
+### Mitch's decisions (2026-12-01): the structural rework
+
+On 2026-12-01 Mitch confirmed that session drawer chat stays queued while every lot waits on Match. It takes no slot until a member can run.
+
+Review round 7 kept finding blockers in the group model's lifecycle edges, so Mitch decided on these structural changes to PR-I1.
+
+1. **Lot-work state machine.** One module, `intake-server/src/processing/lot-work.ts`, owns every lot-job transition. `queueLotWork` queues the job as `unclaimed` under the next `processing_job.queue_generation`. `claimLotWork` takes the entry the claim read, by its generation, or the claim fails whole. `endUnclaimedLot` and `endUnclaimedStages` end an unclaimed entry as superseded, cancelled or failed, and only the entry with the generation they name. `leaveGroup` ends a lot's membership as released, finished, cancelled or failed while the group goes on. `finishLotWork` finishes a lot because Match skips the stage. `settleFailedGroup` applies the failure requeue-once. A Start fresh records `processing_lot_restart`, which earns the lot a failure retry again.
+2. **One membership-aware view.** `processing_lot_work` (migration 0062) gives the lot job, its current attempt, its own membership state and input in it, and its group's lineage. Per-lot readers (the Match queue scans, the Processing read's selected jobs, Start fresh and the group lookup) read the lot's input from it instead of their own joins.
+3. **A one-lot claim is always a group.** There is one code path, and `read_token` applies to every claimed session. Only the tests' `requeueLot` fixture still seals a `/7` lot attempt outside a group (`ungrouped`), standing for retained `/7` inputs sealed before groups.
+4. **One delivery module.** `intake-server/src/agents/session/lot-delivery.ts` owns a group's delivery lineages, pending counts, live-steering deliveries acknowledged per lineage through the accepted prefix, `read_inbox` with its signed `read_token`, and whether a group is owed a turn for an acknowledged mode. Interleaving tests cover a lost `read_inbox` response, a lot released between a read and its acknowledgement, a forged token, and a claim whose queue entry changed.
+5. **The review bar from round 8.** A claim, slot, recovery or cancellation race finding blocks only with a concrete interleaving that gets past the generation check or the state machine and leaves a lot stuck, double-claimed, lost or wrongly Done; anything else in those areas is should-fix. Identity and Match currentness keep the narrowed bar. Review stops at round 12 if blockers keep appearing in one area.
+
+### Decisions the plan left open
+
+- **Each lot keeps its own sealed input.** A group's attempt keeps its anchor lot's input; every other member's `/7` lot input, sealed at claim with the group's lot ids and cap (`group`), is named by its membership, so per-lot checks (scope, citations, the Match gate, pins) read the lot's own input.
+- **Every claim is a group, including a one-lot claim** (Mitch's decision, 2026-12-01). A claim seals what the lot is allowed under at that moment (its Match outcome and mode, identity revision, pins and binding), not what the caller queued it with; a lot Match doesn't allow stays unclaimed, and one whose outcome skips the stage ends superseded. Claimed sessions share one code path, and `read_token` applies to each. Only the tests' `requeueLot` fixture seals a `/7` lot attempt outside a group, through the `ungrouped` option, standing for retained `/7` inputs sealed before groups; such a lot runs on its job's lineage.
+- **Lineages.** `agent_session_lineage` holds every job's lineage (backfilled, then added by a trigger on `processing_job`) and each group's; `agent_session`, the inbox and the cursor reference it. Every attempt keeps a membership for its own job (backfilled and added by a trigger on `processing_attempt`), so the job's current pointer, questions and answers reference memberships uniformly.
+- **The principal acts as the lot.** A group's capability lists its active lots; a lot-scoped tool call (`read_lot`, `propose`, `ask`, `propose_images`, and evidence and image tools by the versions their arguments name) runs as that lot, with its job, lineage and input (`principalForLot`), so the existing per-lot checks apply unchanged and a lot the group doesn't hold now is refused (`validation_failed`, or `tool_not_allowed` for `read_lot`).
+- **`read_inbox` in a group** returns `read_token` naming, per lineage, the last item it gave; the next call passes it to acknowledge exactly those. `after_seq` is still required by the contract and ignored for a group. Items name their `lot_id`. A turn's live steering numbers its deliveries and acknowledges each lineage only through the prefix the provider accepted.
+- **`match_hold` and `lot_left` are revision changes** on the group's lineage, not new inbox kinds, so history, activity and delivery read them unchanged; the group lineage is delivered ahead of the lots', which is the hold's own path.
+- **Media.** A group's command pins the union of its lots' media scopes; each lot's input still seals its own scope. The claim adds a lot only while the union stays within one input's 64 versions. Jobs are locked after media, in the global lock order; the batch's capture lock already orders the claim against Start, cancel and regroup.
+- **Proposals' lots.** `processing_proposal_job` maps a group's proposal to its lot's job, for the readers that tell a proposal's session about it and for the Processing read, which lists each lot job's own proposals.
+- **Answered-question delivery (9.1.1).** A lot's answer item stays on its own lineage, so a released lot carries it with its answer identity and first read time, and each lot's cursor advance is logged in `agent_session_ack` as before. An `ask` runs as the lot it names, so its figures must cite evidence in that lot's scope, as proposals must. Tests of a moved lot's Answered card and of a cross-lot figure aren't added here.
+- **Failure settlement** runs in the claim pass on `agent_writer`, which may repoint jobs; the runner settles the session as failed as before.
+
+### Departures
+
+- 2026-11-30, task 9: the worktree was installed with `pnpm install --frozen-lockfile --offline` because contracts changed; the lockfile is unchanged.
+- 2026-12-01, task 9: the PG tests were written alongside the implementation rather than failing first, as in tasks 2–4.
+
+### Open items
+
+- **The Processing read lists a lot job only once a claim gives it an attempt**; an unclaimed lot, and a session naming its lots, are PR-I2's (task 13).
+- **Group opening (implemented 2026-12-01).** The 48 KiB brief budget is divided equally between the shared batch section and each active lot. Matching batch facts are shown once. Each lot receives its own redacted, sealed entries and a continuation for its own pages.
+- **Not covered by tests here:** the per-lot ordering cases around a declined delivery and a crash after an acknowledgement through an actual supervisor restart, a group whose combined evidence passes 64 versions, a held lot's chat at sequence 10 beside a runnable lot's answer at 11, an all-held group woken by one lot's decision, and the anchor lot released while a peer settles and resumes.
+
 ## Task 5 (PR-E1) status
 
 Merged in #274. Task 5 (PR-E1) adds recipe `/2` and the decoder operations behind `inspect_region`, `preview_images` and `match_logo`; nothing outside tests calls them yet. Task 1 (PR-A) is recorded above.
@@ -615,3 +668,29 @@ PR-F round 15 follow-up: each published preparation seals the selected lots' fin
 PR-F round 16 follow-up: two selected lots can reuse the same earlier PDF in one approval. The plan keeps both selections, and each stock operation verifies the original attachment once. Retrying a successful preparation also checks that the stored preview belongs to the retried command and batch.
 
 PR-F round 17 follow-up: a lot's approved contribution takes precedence when Capture changes its chosen Part. Match holds the lot for the contribution decision before Images can restart. Other lots sharing the edited Part still settle independently.
+
+On 2026-12-01 Mitch confirmed that an active lot group receives hold and departure notices while Match holds every lot. Drawer chat remains unread until a member becomes runnable, even when it predates an acknowledged notice. A parked group stays asleep. Control delivery and drawer chat have independent acknowledgement positions. Start fresh on a failed preclaim entry sends its exact job revision and a null attempt ID, and requeues the lot for sealing at claim.
+
+PR-I1 round 9 follow-up: an unchanged Match recheck preserves a lot's cancellation and its unclaimed queue generation. A group member whose search held up its output receives a continuation when its decision clears, whichever settles first. Saved batch instructions and supervisor recovery deliver each instruction to each active lot's own inbox, including lots held by Match.
+
+PR-I1 round 10 follow-up: an allocation refusal for a new stage preserves the decision and continuations for existing members. An unfinished member parked by Match can be cancelled even after its group's turn finishes. A requeued member inherits unread batch instructions in place and receives fresh copies of previously acknowledged instructions.
+
+PR-I1 round 11 follow-up: replacing a claimed lot's input before its first turn uses its existing job slot even when the batch cannot add a sibling stage. If the synthetic driver receives a validation or capability refusal while publishing for a member, it rereads the lot's scope. A confirmed departure lets the peer continue. A genuine invalid publication or revoked session still fails the turn.
+
+Mitch chose explicit lot IDs for ambiguous grouped media calls. A unique scope can still be inferred. Evidence fetches and image tools bind the operation to its chosen member and recheck that scope before delivering its result. The synthetic driver identifies the lot on each grouped media call.
+
+Mitch confirmed that a peer on the same attempt may cite an already released shared photo without fetching it again, provided the photo is in the citing lot's scope. A fetch in progress remains bound to the member that requested it.
+
+Start fresh and automatic retry carry the lot’s effective Match scope on its queue generation. A delayed group claim under the same Match decision, identity and binding preserves a narrowed Research mode. The regression covers a gaps-only replacement followed by a failed group and an automatic retry.
+
+Mitch confirmed that a running Research or Images lot must have a current sealed identity when it publishes, even when its only cited photo is unchanged. Peers in the same group use their own sealed identities.
+
+The PR-I1 integration with #316 preserves the operator’s selected Part when a fresh read changes its photo requirement. Queued Images work gets the new requirement and a cancelled lot stays cancelled. The Records regression that publishes a weak identifier claims the lot through the normal worker path and reads its member input. The lot-group migrations follow the merged preparation migrations at 0062–0064.
+
+Mitch confirmed that Start fresh on the last active lot is accepted immediately. Its replacement waits unclaimed until the previous worker releases its slot. Other active lots can continue in their existing group.
+
+Mitch confirmed that Start fresh must refuse a replacement when its provider or runner channel is unavailable. The existing lot membership and session remain intact until the configuration is repaired.
+
+Start fresh follows the lot’s current membership even after it was cancelled out of a group. Its peers may continue in the old session. If the group has emptied, the new claim waits for that attempt’s retained slot. Grouped identity notices use each active member’s own input. Attempt history sorts by membership chronology while retaining each recorded attempt number.
+
+Mitch chose one check at group claim for every queue path. Every unfinished lot from a failed worker waits while that worker still holds its slot, including after automatic recovery or a Match requeue. Completed output stays available.

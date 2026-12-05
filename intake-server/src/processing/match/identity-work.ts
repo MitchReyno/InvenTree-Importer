@@ -95,7 +95,7 @@ async function knownRevisions(client: PoolClient, publisher: Publisher, lotId: s
   if (sealed?.identity_revision) {
     known.add(BigInt(sealed.identity_revision))
   }
-  const applied = await appliedMode(client, publisher.attemptId)
+  const applied = await appliedMode(client, publisher.attemptId, lotId)
   if (applied) {
     known.add(applied.identityRevision)
   }
@@ -208,6 +208,7 @@ export async function recordIdentityWork(
     client,
     publisher.attemptId,
     'match' in publisher.manifest ? publisher.manifest.match : undefined,
+    lotId,
   )
   if (!sameBinding(working?.binding, await currentBinding(client, lotId))) {
     throw new ToolRefusal(

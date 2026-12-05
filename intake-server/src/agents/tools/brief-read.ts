@@ -237,6 +237,9 @@ async function viewPage(
   const kept =
     (await keptCurrentView(client, principal.attemptId, cursor.digest)) ??
     refuse('brief_revision_unavailable', UNAVAILABLE)
+  if (kept.lot_id !== principal.manifest.subject_id) {
+    refuse('brief_revision_unavailable', UNAVAILABLE)
+  }
   return pageOf(kept, cursor)
 }
 

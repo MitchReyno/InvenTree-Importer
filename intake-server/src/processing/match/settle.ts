@@ -1,3 +1,4 @@
+import { holdInGroups } from '#/processing/lot-groups.ts'
 import { randomUUID } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
 import { and, eq, isNull } from 'drizzle-orm'
@@ -25,7 +26,7 @@ import {
 } from './outcome.ts'
 import { matchQuestion } from './questions.ts'
 import { questionAmendmentCurrent } from './modes.ts'
-import { queueOutcomeStages, stageSettings } from './queue.ts'
+import { queuePlannedStages, reconcileOutcomeStages, stageSettings } from './queue.ts'
 import {
   processingMatches,
   processingMatchOutcomes,
@@ -225,6 +226,8 @@ export async function openMatchQuestion(
         state: 'open',
       }),
   )
+  // A lot group working on the lot is told on its own path: the lot is held, its peers go on.
+  await holdInGroups(client, row.lotId, id)
   return { id, revision }
 }
 
@@ -294,9 +297,10 @@ export async function tellOutcome(
   // the outcome's mode as a `match` item reads it there.
   const lineages = await client.query<{ id: string }>(
     `SELECT j.id FROM public.processing_job j
-     JOIN public.processing_attempt a ON a.id=j.current_attempt_id
-     JOIN public.processing_input i ON i.id=a.input_id
+     JOIN public.processing_lot_work w ON w.job_id=j.id
+     JOIN public.processing_input i ON i.id=w.input_id
      WHERE j.batch_id=$1 AND j.subject_id=$2 AND j.stage IN ('research','images')
+       AND (w.group_lineage_id IS NULL OR w.membership_state='active')
        AND NOT (j.stage = ANY($3::text[]))
        AND (convert_from(i.manifest_bytes,'UTF8')::jsonb #>> '{match,outcome,revision}')
            IS DISTINCT FROM $4
@@ -334,11 +338,10 @@ export async function tellOutcome(
 }
 
 /**
- * Queues the outcome's stages when the configuration can seal `/7` and the lot is live, inside a
- * savepoint: media not ready, capacity or settings refusals leave the outcome recorded and the
- * stages unqueued, for Start to queue later.
+ * Apply the outcome to existing work first. Fresh jobs are optional: a media, capacity or
+ * settings refusal leaves the verdict and existing members' continuations committed.
  */
-export async function queueWithinSavepoint(
+export async function settleOutcomeStages(
   client: PoolClient,
   config: ProcessingConfig,
   snapshot: CaptureSnapshotDto,
@@ -346,10 +349,10 @@ export async function queueWithinSavepoint(
   outcome: MatchOutcomeDto,
   row: MatchRow,
   media: LockedMediaInputs | undefined,
+  keptOutcome = false,
 ) {
   const lot = snapshot.lots.find((candidate) => candidate.id === lotId)
   if (
-    !media ||
     !lot ||
     lot.retired === true ||
     snapshot.archived ||
@@ -357,28 +360,48 @@ export async function queueWithinSavepoint(
   ) {
     return []
   }
-  await client.query('SAVEPOINT match_queue')
-  try {
-    const settings = await stageSettings(client, config)
-    const queued = await queueOutcomeStages(
-      client,
-      config,
-      snapshot,
-      lotId,
-      outcome,
-      decodeIdentity(row),
-      media,
-      settings,
-    )
-    await client.query('RELEASE SAVEPOINT match_queue')
-    return queued
-  } catch (error) {
-    if (!refused(error)) {
-      throw error
-    }
-    await client.query('ROLLBACK TO SAVEPOINT match_queue')
+  const plan = await reconcileOutcomeStages(
+    client,
+    snapshot,
+    lotId,
+    outcome,
+    decodeIdentity(row),
+    keptOutcome,
+  )
+  if (!media) {
     return []
   }
+  // Replacing a lot job's obsolete attempt uses its existing row. A fresh sibling that
+  // cannot fit the batch limit must not undo that replacement.
+  const queued = []
+  for (const stages of [plan.existing, plan.fresh]) {
+    if (!stages.length) {
+      continue
+    }
+    await client.query('SAVEPOINT match_queue')
+    try {
+      const settings = await stageSettings(client, config)
+      const accepted = await queuePlannedStages(
+        client,
+        config,
+        snapshot,
+        lotId,
+        outcome,
+        media,
+        plan,
+        stages,
+        settings,
+      )
+      queued.push(...accepted)
+    } catch (error) {
+      if (!refused(error)) {
+        throw error
+      }
+      await client.query('ROLLBACK TO SAVEPOINT match_queue')
+    }
+    await client.query('RELEASE SAVEPOINT match_queue')
+  }
+  return queued
 }
 
 /** The Match state an outcome in force leaves the lot in. */
@@ -598,7 +621,7 @@ export async function settleInTransaction(
         waits: outcomeWaits(outcome),
       })
       await recordSettlement(client, request, 'settled', result)
-      await queueWithinSavepoint(
+      await settleOutcomeStages(
         client,
         config,
         snapshot,
@@ -606,6 +629,7 @@ export async function settleInTransaction(
         outcome,
         { ...row, settledGeneration: generation, outcomeRevision },
         media,
+        true,
       )
       break
     }
@@ -626,7 +650,7 @@ export async function settleInTransaction(
         questionId: null,
       })
       await recordSettlement(client, request, 'settled', result)
-      await queueWithinSavepoint(
+      await settleOutcomeStages(
         client,
         config,
         snapshot,
@@ -658,7 +682,7 @@ export async function settleInTransaction(
         questionId: null,
       })
       await recordSettlement(client, request, 'settled', result)
-      await queueWithinSavepoint(
+      await settleOutcomeStages(
         client,
         config,
         snapshot,

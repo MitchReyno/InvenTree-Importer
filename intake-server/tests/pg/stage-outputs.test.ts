@@ -1,3 +1,4 @@
+import { receiptAttempts } from '../support/stage-sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -31,6 +32,7 @@ import {
 import { notifyRevision } from '#/processing/currentness.ts'
 import { pinnedIdentityCurrent, stableIdentityOf } from '#/processing/stable-identity.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
+import { wakePendingSessions } from '#/agents/session/session-execution.ts'
 import { queueSessionResume, runSessionTurn } from '#/agents/session/session-runner.ts'
 import { lockBlob } from '#/media/blob-store.ts'
 import { replaceSession } from '#/processing/session-replacement.ts'
@@ -542,7 +544,7 @@ test('an operator’s reading correction tells the /7 lead and the lot’s sessi
   assert.equal(stale.rows[0].reason, 'operator_correction')
 
   // Published after the correction, a proposal relying on the stale identity, or on the reading
-  // at its earlier revision, is refused as stale; one citing the current facts is accepted.
+  // at its earlier revision, is refused. Even a fresh reading cannot repair the session’s stale identity.
   const onIdentity = await result(
     session.propose(researcher, {
       proposal: researchOutput(research.lot.id, manifest, {
@@ -571,7 +573,7 @@ test('an operator’s reading correction tells the /7 lead and the lot’s sessi
       }),
     )
   assert.equal((await onReading(observation.revision)).error, 'stale')
-  assert.equal((await onReading(corrected.revision)).ok, true)
+  assert.equal((await onReading(corrected.revision)).error, 'stale')
 
   // The finished lead has an unread item, which the wake sweep resumes it for; resumed, its
   // turn reads and acknowledges it.
@@ -1683,8 +1685,10 @@ test('typed outputs read back, refuse unstorable text, and keep removed readings
     expected_revision: media.rows[0].revision,
     change: { kind: 'remove', evidence_ids: [media.rows[0].evidence_id] },
   })
+  const held = await result(session.read_inbox(researcher, { after_seq: '0' }))
+  assert.deepEqual(held.items, [])
   const read = await result(
-    session.read_inbox(await running(fixture, research.attemptId), { after_seq: '0' }),
+    session.read_inbox(await running(fixture, leadAttempt), { after_seq: '0' }),
   )
   const given = JSON.stringify(read.items)
   assert.ok(!given.includes('16.000 MHz ECS'), given)
@@ -2005,12 +2009,25 @@ test('a count-only correction stales what relied on the observation; Start fresh
       expected_revision: job.rows[0].revision,
       attempt_id: gapsAttempt,
     },
-  )) as { attempt_ids: string[] }
+  )) as { attempt_ids: string[]; job_ids: string[] }
+  receipt.attempt_ids = await receiptAttempts(fixture, receipt)
   // Start fresh keeps the sealed mode, with the lot's identity revision the restart starts from.
   assert.deepEqual((await inputOf(fixture, receipt.attempt_ids[0])).manifest.match, {
     ...gapsMatch,
     identity_revision: '1',
   })
+  // A failed replacement gets one automatic retry under the same Match decision.
+  const replacement = receipt.attempt_ids[0]
+  await fixture.db.pool.query("UPDATE processing_attempt SET state='failed' WHERE id=$1", [
+    replacement,
+  ])
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET session_state='failed' WHERE attempt_id=$1",
+    [replacement],
+  )
+  const [retry] = await receiptAttempts(fixture, { job_ids: [ledResearch.jobId], attempt_ids: [] })
+  assert.notEqual(retry, replacement)
+  assert.deepEqual((await inputOf(fixture, retry)).manifest.match?.mode, gapsMatch.mode)
 })
 
 test('marking observations as the same item stales what relied on them', async (t) => {
@@ -2599,6 +2616,11 @@ test('a /7 successor that has run waits, rather than resumes, once its identity 
     `UPDATE capture_evidence_observation SET visible_count=7, revision=revision+1 WHERE id=$1`,
     [crystal.evidence_observation_ids![0]],
   )
+  // Match also holds this member. The wake sweep must still dispatch its one repair,
+  // without granting a provider turn or giving that repair a place ahead of runnable work.
+  await fixture.db.pool.query("UPDATE processing_match SET state='held' WHERE lot_id=$1", [
+    crystal.id,
+  ])
   // Operator chat wakes it.
   await submitSessionInbox(fixture.api.pool, {
     binding: fixture.config,
@@ -2608,7 +2630,17 @@ test('a /7 successor that has run waits, rather than resumes, once its identity 
     kind: 'chat',
     payload: { text: 'Count them again.' },
   })
-  await transaction(fixture.runner.pool, (client) => queueSessionResume(client, research.jobId))
+  const dispatched: string[] = []
+  const sweep = () =>
+    wakePendingSessions(fixture.runner.pool, fixture.config, {
+      getWorkflow: async () => null,
+      enqueue: async (_options: unknown, attemptId: string) => {
+        dispatched.push(attemptId)
+      },
+    } as never)
+  await sweep()
+  assert.ok(dispatched.includes(research.attemptId))
+
   const turns = async () =>
     (
       await fixture.db.pool.query<{ turns: string }>(
@@ -2625,21 +2657,28 @@ test('a /7 successor that has run waits, rather than resumes, once its identity 
         [batch.batchId],
       )
     ).rows[0].count
+  const repairDeps = {
+    ...batch.deps,
+    turnCapacity: () => assert.fail('a parked repair requested a slot'),
+  }
   const eventsBefore = Number(await events())
   // It stays queued, without a turn, until the lead's next identity releases it; the repair is
   // published once, and refusing again publishes nothing.
   assert.equal(
-    await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
+    await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),
     'queued',
   )
   assert.equal(await turns(), before)
   const eventsAfter = Number(await events())
   assert.ok(eventsAfter > eventsBefore)
   assert.equal(
-    await runSessionTurn(batch.deps, research.attemptId, new AbortController().signal),
+    await runSessionTurn(repairDeps, research.attemptId, new AbortController().signal),
     'queued',
   )
   assert.equal(Number(await events()), eventsAfter)
+  dispatched.length = 0
+  await sweep()
+  assert.equal(dispatched.includes(research.attemptId), false)
   const [identityId] = (await inputOf(fixture, research.attemptId)).manifest.pinned_proposal_ids
   const stale = await fixture.db.pool.query(
     'SELECT 1 FROM processing_proposal_stale WHERE proposal_id=$1',

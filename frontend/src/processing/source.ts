@@ -87,7 +87,7 @@ export type ProcessingSource = {
 }
 
 const WAITING = new Set(['waiting_for_user', 'waiting_for_login'])
-const QUEUED = new Set(['queued', 'waiting_for_capacity'])
+const QUEUED = new Set(['unclaimed', 'queued', 'waiting_for_capacity'])
 const FAILED = new Set(['failed', 'interrupted'])
 
 function workStep(job: Job): WorkStep {

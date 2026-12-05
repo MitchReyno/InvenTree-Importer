@@ -6,6 +6,7 @@ import { agentSessions } from '#/agents/schema.ts'
 import { processingAttempts, processingInputs, processingJobs } from '#/processing/schema.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
+import { lotGroupOf } from '#/processing/lot-groups.ts'
 
 export const capabilityDigest = (token: string) => createHash('sha256').update(token).digest()
 
@@ -37,7 +38,10 @@ export async function revokeSessionCapability(client: PoolClient, attemptId: str
   )
 }
 
-export type SessionPrincipal = NonNullable<Awaited<ReturnType<typeof resolveSessionCapability>>>
+export type SessionPrincipal = NonNullable<Awaited<ReturnType<typeof resolveSessionCapability>>> & {
+  /** Set when a lot group's principal acts as one of its lots. */
+  lotScoped?: true
+}
 
 /** A capability names exactly one running session; anything else resolves to nothing. */
 export async function resolveSessionCapability(pool: Pool | PoolClient, token: string) {
@@ -71,13 +75,75 @@ export async function resolveSessionCapability(pool: Pool | PoolClient, token: s
       ),
   )
   const row = rows[0]
-  if (
-    !row ||
-    rows.length !== 1 ||
-    !isSessionProfile(row.profileId) ||
-    row.lineageId !== row.jobId
-  ) {
+  if (!row || rows.length !== 1 || !isSessionProfile(row.profileId)) {
     return undefined
   }
-  return { ...row, manifest: decodeSessionInput(row.inputBytes, row.inputDigest) }
+  // A lot group's session runs on its own lineage; every other session's lineage is its job.
+  const group = await lotGroupOf(pool, row.attemptId)
+  if (row.lineageId !== (group ? group.lineageId : row.jobId)) {
+    return undefined
+  }
+  const lots = group ? await memberInputs(pool, row.attemptId) : undefined
+  return {
+    ...row,
+    manifest: decodeSessionInput(row.inputBytes, row.inputDigest),
+    ...(group ? { group, lots } : {}),
+  }
+}
+
+/** A lot group's active lots, each with its own sealed input. */
+async function memberInputs(pool: Pool | PoolClient, attemptId: string) {
+  const rows = await pool.query<{
+    job_id: string
+    lot_id: string
+    input_id: string
+    manifest_bytes: Buffer
+    manifest_digest: Buffer
+  }>(
+    `SELECT m.job_id, j.subject_id AS lot_id, m.input_id, i.manifest_bytes, i.manifest_digest
+     FROM public.processing_attempt_lot m
+     JOIN public.processing_job j ON j.id=m.job_id
+     JOIN public.processing_input i ON i.id=m.input_id
+     WHERE m.attempt_id=$1 AND m.state='active'
+     ORDER BY m.joined_at, m.job_id`,
+    [attemptId],
+  )
+  return rows.rows.map((member) => ({
+    jobId: member.job_id,
+    lotId: member.lot_id,
+    inputId: member.input_id,
+    inputBytes: member.manifest_bytes,
+    inputDigest: member.manifest_digest,
+    manifest: decodeSessionInput(member.manifest_bytes, member.manifest_digest),
+  }))
+}
+
+/**
+ * A lot group's principal as one of its lots: that lot's job, subject and sealed input, so every
+ * per-lot check (scope, citations, Match, pins) reads the lot's own. Undefined for a lot the group
+ * doesn't hold now; any other principal is returned as it is.
+ */
+export function principalForLot(
+  principal: SessionPrincipal,
+  lotId: string | null | undefined,
+): SessionPrincipal | undefined {
+  if (!principal.group) {
+    return principal
+  }
+  const lot = principal.lots?.find((member) => member.lotId === lotId)
+  if (!lot) {
+    return undefined
+  }
+  return {
+    ...principal,
+    // The lot's own lineage carries its items: evidence notices, identity work and citations.
+    lineageId: lot.jobId,
+    jobId: lot.jobId,
+    subjectId: lot.lotId,
+    inputId: lot.inputId,
+    inputBytes: lot.inputBytes,
+    inputDigest: lot.inputDigest,
+    manifest: lot.manifest,
+    lotScoped: true as const,
+  }
 }

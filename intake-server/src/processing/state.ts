@@ -3,7 +3,12 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { ProcessingStateDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { fail, type Stage } from './model.ts'
-import { processingAttempts, processingJobs, processingLanes } from './schema.ts'
+import {
+  processingAttemptLots,
+  processingAttempts,
+  processingJobs,
+  processingLanes,
+} from './schema.ts'
 
 type State = ProcessingStateDto
 
@@ -17,17 +22,28 @@ const cancellableStates = new Set<State>([
 ])
 
 /** Shared action projection and mutation policy; expected revision remains a separate authority check. */
-export function canCancelProcessingAttempt(
-  job: { current_attempt_id: string; state: State },
+export async function canCancelProcessingAttempt(
+  client: PoolClient,
+  job: { id: string; current_attempt_id: string | null; state: State },
   attempt: { id: string; state: State },
   archived: boolean,
-): boolean {
-  return (
-    !archived &&
-    job.current_attempt_id === attempt.id &&
-    cancellableStates.has(job.state) &&
-    cancellableStates.has(attempt.state)
+): Promise<boolean> {
+  if (archived || job.current_attempt_id !== attempt.id || !cancellableStates.has(job.state)) {
+    return false
+  }
+  if (cancellableStates.has(attempt.state)) {
+    return true
+  }
+  // A group can finish a turn while its unfinished member is parked behind a Match hold.
+  if (attempt.state !== 'ready' || job.state !== 'waiting_for_user') {
+    return false
+  }
+  const active = await client.query(
+    `SELECT 1 FROM public.processing_lot_work WHERE job_id=$1 AND attempt_id=$2
+     AND group_lineage_id IS NOT NULL AND membership_state='active'`,
+    [job.id, attempt.id],
   )
+  return active.rowCount === 1
 }
 
 export interface ProcessingJobRow {
@@ -37,7 +53,8 @@ export interface ProcessingJobRow {
   subject_id: string | null
   stage: Stage | 'examine'
   revision: string
-  current_attempt_id: string
+  /** Null only while a `/7` lot job waits unclaimed, and in the ends reached from there. */
+  current_attempt_id: string | null
   state: State
 }
 
@@ -95,12 +112,21 @@ export async function lockProcessingAttempt(client: PoolClient, jobId: string, a
   )
   const job = jobs[0] ?? fail('job_not_found', 404)
 
+  // The job's own attempt, or a lot group's attempt it is a member of: then the attempt's input
+  // is the lot's own, sealed with its membership.
   const attempts = await executeDatabaseQuery(
     queryDatabase(client)
-      .select(processingAttemptColumns)
+      .select({ ...processingAttemptColumns, input_id: processingAttemptLots.inputId })
       .from(processingAttempts)
-      .where(and(eq(processingAttempts.jobId, jobId), eq(processingAttempts.id, attemptId)))
-      .for('update'),
+      .innerJoin(
+        processingAttemptLots,
+        and(
+          eq(processingAttemptLots.attemptId, processingAttempts.id),
+          eq(processingAttemptLots.jobId, jobId),
+        ),
+      )
+      .where(eq(processingAttempts.id, attemptId))
+      .for('update', { of: processingAttempts }),
   )
   const attempt = attempts[0] ?? fail('attempt_not_found', 404)
 
@@ -121,7 +147,15 @@ export async function transitionAttempt(
       .where(eq(processingAttempts.id, attempt.id)),
   )
 
-  if (job.current_attempt_id === attempt.id) {
+  // A lot that left a group (cancelled, say) keeps its pointer to the group's attempt, but no
+  // longer follows it.
+  const left = await client.query(
+    `SELECT 1 FROM public.processing_attempt_lot m
+     JOIN public.processing_lot_group g ON g.attempt_id=m.attempt_id
+     WHERE m.attempt_id=$1 AND m.job_id=$2 AND m.state<>'active'`,
+    [attempt.id, job.id],
+  )
+  if (job.current_attempt_id === attempt.id && !left.rowCount) {
     await executeDatabaseQuery(
       queryDatabase(client)
         .update(processingJobs)
@@ -129,6 +163,14 @@ export async function transitionAttempt(
         .where(eq(processingJobs.id, job.id)),
     )
   }
+  // A lot group's other active lots follow its attempt too.
+  await client.query(
+    `UPDATE public.processing_job j SET state=$2, revision=j.revision+1
+     FROM public.processing_attempt_lot m
+     WHERE m.attempt_id=$1 AND m.job_id=j.id AND m.state='active'
+       AND j.current_attempt_id=$1 AND j.id<>$3`,
+    [attempt.id, state, job.id],
+  )
 
   if (state !== 'running') {
     await releaseProcessingLane(client, attempt.id)

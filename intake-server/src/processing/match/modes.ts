@@ -31,7 +31,7 @@ export function stageModeOf(outcome: MatchOutcomeDto, stage: MatchStage): StageM
 }
 
 /** The latest mode an attempt applied from an acknowledged `match` item, if any. */
-export async function appliedMode(client: PoolClient, attemptId: string) {
+export async function appliedMode(client: PoolClient, attemptId: string, lotId?: string) {
   const rows = await executeDatabaseQuery(
     queryDatabase(client)
       .select()
@@ -40,6 +40,8 @@ export async function appliedMode(client: PoolClient, attemptId: string) {
         and(
           eq(processingAttemptModes.attemptId, attemptId),
           eq(processingAttemptModes.applied, true),
+          // A lot group's modes are each lot's own.
+          lotId === undefined ? undefined : eq(processingAttemptModes.lotId, lotId),
         ),
       )
       .orderBy(
@@ -86,8 +88,10 @@ export async function effectiveMatch(
   client: PoolClient,
   attemptId: string,
   sealed: SealedMatchDto | undefined,
+  /** The lot, for a lot group's attempt, whose lots each have their own mode. */
+  lotId?: string,
 ): Promise<SealedMatchDto | undefined> {
-  const applied = await appliedMode(client, attemptId)
+  const applied = await appliedMode(client, attemptId, lotId)
   if (!applied) {
     return sealed
   }
@@ -233,9 +237,10 @@ export async function applyAcknowledgedModes(
     return
   }
   // The binding the attempt works under now: the one its last applied mode recorded, else sealed.
-  const sealed =
-    (await appliedMode(client, attemptId))?.binding ?? (await sealedBinding(client, attemptId))
   for (const item of rows.rows.map(matchItemOf)) {
+    const sealed =
+      (await appliedMode(client, attemptId, item.lotId))?.binding ??
+      (await sealedBinding(client, attemptId, lineageId))
     const row = await readMatch(client, item.lotId)
     const binding = await currentBinding(client, item.lotId)
     const outcome = row ? await currentOutcome(client, row) : undefined
@@ -263,12 +268,13 @@ export async function applyAcknowledgedModes(
 }
 
 /** The Capture binding an attempt's input sealed. */
-async function sealedBinding(client: PoolClient, attemptId: string) {
+async function sealedBinding(client: PoolClient, attemptId: string, jobId: string) {
+  // The lot's own sealed input: a lot group's lots each have theirs.
   const rows = await client.query<{ binding: MatchBindingDto | null }>(
     `SELECT convert_from(i.manifest_bytes,'UTF8')::jsonb #> '{match,binding}' AS binding
-     FROM public.processing_attempt a JOIN public.processing_input i ON i.id=a.input_id
-     WHERE a.id=$1`,
-    [attemptId],
+     FROM public.processing_attempt_lot m JOIN public.processing_input i ON i.id=m.input_id
+     WHERE m.attempt_id=$1 AND m.job_id=$2`,
+    [attemptId, jobId],
   )
   return rows.rows[0]?.binding ?? undefined
 }
@@ -279,19 +285,31 @@ async function sealedBinding(client: PoolClient, attemptId: string) {
  */
 export async function continuationOwed(client: PoolClient, attemptId: string) {
   const rows = await client.query<{ owed: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM public.processing_attempt_mode
-       WHERE attempt_id=$1 AND applied AND NOT continued) AS owed`,
+    // A lot that has left a lot group took its debt with it: only lots the attempt still holds
+    // are owed a turn here.
+    `SELECT EXISTS (SELECT 1 FROM public.processing_attempt_mode pm
+       WHERE pm.attempt_id=$1 AND pm.applied AND NOT pm.continued
+         AND (NOT EXISTS (SELECT 1 FROM public.processing_lot_group g WHERE g.attempt_id=$1)
+           OR EXISTS (SELECT 1 FROM public.processing_attempt_lot m
+                      JOIN public.processing_job j ON j.id=m.job_id
+                      WHERE m.attempt_id=$1 AND m.state='active' AND j.subject_id=pm.lot_id))) AS owed`,
     [attemptId],
   )
   return rows.rows[0]?.owed === true
 }
 
 /** The `match` items of the modes an attempt applied and still owes a turn in. */
-export async function owedModes(client: PoolClient, attemptId: string) {
+export async function owedModes(
+  client: PoolClient,
+  attemptId: string,
+  /** For a lot group, only the lots this turn can work on; a held lot keeps its debt. */
+  lotIds?: readonly string[],
+) {
   const rows = await client.query<{ inbox_item_id: string }>(
     `SELECT inbox_item_id FROM public.processing_attempt_mode
-     WHERE attempt_id=$1 AND applied AND NOT continued`,
-    [attemptId],
+     WHERE attempt_id=$1 AND applied AND NOT continued
+       AND ($2::uuid[] IS NULL OR lot_id = ANY($2::uuid[]))`,
+    [attemptId, lotIds ? [...lotIds] : null],
   )
   return rows.rows.map((row) => row.inbox_item_id)
 }
@@ -304,6 +322,8 @@ export async function markModesContinued(
   client: PoolClient,
   attemptId: string,
   inboxItemIds?: readonly string[],
+  /** Only this lot's modes, as when one lot of a group publishes. */
+  lotId?: string,
 ) {
   if (inboxItemIds?.length === 0) {
     return
@@ -311,8 +331,9 @@ export async function markModesContinued(
   await client.query(
     `UPDATE public.processing_attempt_mode SET continued=true
      WHERE attempt_id=$1 AND applied AND NOT continued
-       AND ($2::uuid[] IS NULL OR inbox_item_id = ANY($2::uuid[]))`,
-    [attemptId, inboxItemIds ? [...inboxItemIds] : null],
+       AND ($2::uuid[] IS NULL OR inbox_item_id = ANY($2::uuid[]))
+       AND ($3::uuid IS NULL OR lot_id=$3)`,
+    [attemptId, inboxItemIds ? [...inboxItemIds] : null, lotId ?? null],
   )
 }
 
