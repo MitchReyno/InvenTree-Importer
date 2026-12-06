@@ -21,6 +21,23 @@ function sha(bytes: Buffer) {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
+/** What `decodeSummary` keeps of one sample's decode, renditions and view. */
+export interface DecodeSummary {
+  state: string
+  pages: unknown[]
+  renditions: { state: string } | null
+  view: { state: string } | null
+}
+
+/**
+ * Whether a summary shows a ready decode with at least one page, ready renditions and a ready
+ * view. A page may legitimately have no renditions, as the Research PDF's does.
+ */
+export function completeSummary(summary: DecodeSummary) {
+  const decoded = summary.state === 'ready' && summary.pages.length > 0
+  return decoded && summary.renditions?.state === 'ready' && summary.view?.state === 'ready'
+}
+
 /** Runs one decoder request; a test wraps each in an admission to send it under a reservation. */
 export type DecoderRequest = <T>(send: () => Promise<T>) => Promise<T>
 

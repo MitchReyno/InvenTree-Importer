@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import type { DecoderGroups } from '../../support/decoder-child.ts'
 
 const PARENT = fileURLToPath(new URL('../../fixtures/host-decoder-parent.ts', import.meta.url))
 const PACKAGE = fileURLToPath(new URL('../../../', import.meta.url))
@@ -29,7 +33,11 @@ function processGroupAlive(group: number) {
   }
 }
 
-/** Reads the first line the stand-in prints: its decoder's process group ID. */
+function anyAlive(groups: DecoderGroups) {
+  return processGroupAlive(groups.supervisor) || processGroupAlive(groups.decoder)
+}
+
+/** Reads the first line the stand-in prints: its supervisor's and decoder's process groups. */
 async function firstLine(stream: NodeJS.ReadableStream) {
   let text = ''
   for await (const chunk of stream) {
@@ -39,19 +47,32 @@ async function firstLine(stream: NodeJS.ReadableStream) {
       return text.slice(0, end)
     }
   }
-  throw new Error('stand_in_ended_without_a_group')
+  throw new Error('stand_in_ended_without_groups')
+}
+
+/** Waits for the decoder to record that it is running; the outer bound ends a decoder that never does. */
+async function decoderRunning(marker: string) {
+  for (;;) {
+    const written = await readFile(marker, 'utf8').catch(() => '')
+    if (written !== '') {
+      return Number(written)
+    }
+    await delay(50)
+  }
 }
 
 test(
-  'a host decoder ends soon after its test process is killed',
+  'a host decoder ends soon after its test process is killed while the decoder runs',
   { timeout: CASE_TIMEOUT_MS },
   async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'host-decoder-parent-'))
+    const marker = join(directory, 'running.pid')
     const parent = spawn(
       process.execPath,
-      ['--import', 'tsx', PARENT, String(DECODE_DEADLINE_MS)],
+      ['--import', 'tsx', PARENT, String(DECODE_DEADLINE_MS), marker],
       { cwd: PACKAGE, stdio: ['ignore', 'pipe', 'inherit'] },
     )
-    let group: number | undefined
+    let groups: DecoderGroups | undefined
     const outerBound = new AbortController()
     const expired = delay(OUTER_BOUND_MS, undefined, { signal: outerBound.signal }).then(() => {
       throw new Error('outer_bound_expired')
@@ -59,18 +80,31 @@ test(
     expired.catch(() => undefined)
 
     const killAndWatch = async () => {
-      group = Number(await firstLine(parent.stdout))
-      assert.ok(Number.isSafeInteger(group) && group > 1, 'the stand-in printed a process group')
-      assert.ok(processGroupAlive(group), 'the decoder runs before its test process is killed')
+      groups = JSON.parse(await firstLine(parent.stdout)) as DecoderGroups
+      const decoder = await decoderRunning(marker)
+      assert.equal(decoder, groups.decoder, 'the decoder leads its own process group')
+      assert.ok(
+        processGroupAlive(groups.decoder),
+        'the decoder runs before its test process is killed',
+      )
 
       const exited = once(parent, 'exit')
       parent.kill('SIGKILL')
       await exited
       const killedAt = performance.now()
-      while (processGroupAlive(group) && performance.now() - killedAt < PARENT_LOSS_WINDOW_MS) {
+      while (anyAlive(groups) && performance.now() - killedAt < PARENT_LOSS_WINDOW_MS) {
         await delay(50)
       }
-      assert.equal(processGroupAlive(group), false, 'the decoder outlived its test process')
+      assert.equal(
+        processGroupAlive(groups.decoder),
+        false,
+        'the decoder outlived its test process',
+      )
+      assert.equal(
+        processGroupAlive(groups.supervisor),
+        false,
+        'the supervisor outlived its test process',
+      )
     }
 
     try {
@@ -80,9 +114,12 @@ test(
       if (parent.exitCode === null && parent.signalCode === null) {
         parent.kill('SIGKILL')
       }
-      if (group !== undefined && processGroupAlive(group)) {
-        process.kill(-group, 'SIGKILL')
+      for (const group of groups ? [groups.decoder, groups.supervisor] : []) {
+        if (processGroupAlive(group)) {
+          process.kill(-group, 'SIGKILL')
+        }
       }
+      await rm(directory, { recursive: true, force: true })
     }
   },
 )

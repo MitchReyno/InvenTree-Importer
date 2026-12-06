@@ -1,14 +1,16 @@
 /**
- * Runs one host decoder child and ends it at its deadline or soon after this supervisor's parent
- * is gone, whichever comes first, so a killed test process leaves no decoder running.
+ * Runs one host decoder child in a process group of its own and ends that group at the deadline,
+ * soon after this supervisor's parent is gone, or on SIGTERM, whichever comes first. A killed test
+ * process therefore leaves no decoder running.
  *
- * Usage: `node host-decoder-supervisor.ts DEADLINE_MS PARENT_PID COMMAND...`. The caller starts
- * it as the leader of its own process group; the child inherits that group and this process's
- * stdin and stdout, and the supervisor ends the whole group. Run by plain Node, so it imports
- * only Node built-ins.
+ * Usage: `node host-decoder-supervisor.ts DEADLINE_MS PARENT_PID COMMAND...`. The decoder inherits
+ * this process's stdin and stdout; the supervisor writes the decoder's process ID as its only
+ * stderr line. It stays alive until it has ended the decoder's group and reaped the decoder, and
+ * exits non-zero if it had to end the decoder or found a descendant still running after the decoder
+ * exited. Run by plain Node, so it imports only Node built-ins.
  */
 import { spawn } from 'node:child_process'
-import { closeSync } from 'node:fs'
+import { closeSync, writeSync } from 'node:fs'
 
 /** How often the supervisor checks that its parent is still running. */
 const PARENT_CHECK_MS = 250
@@ -23,27 +25,64 @@ if (!Number.isSafeInteger(parentPid) || parentPid < 2 || !command) {
   throw new Error('supervisor_command_required')
 }
 
-/** Ends the decoder and this supervisor together; the group is this process's own. */
-function endGroup() {
-  process.kill(-process.pid, 'SIGKILL')
-}
-
-const child = spawn(command, commandArguments, { stdio: 'inherit' })
-// Only the child keeps the request's pipes open, so the caller sees them close when it ends.
+// Registered before the decoder starts, so a SIGTERM cannot end this process while the decoder runs.
+process.on('SIGTERM', stop)
+const decoder = spawn(command, commandArguments, {
+  detached: true,
+  stdio: ['inherit', 'inherit', 'ignore'],
+})
+// Only the decoder's group keeps the request's pipes open, so the caller sees them close when it ends.
 closeSync(0)
 closeSync(1)
 
-const deadline = setTimeout(endGroup, deadlineMs)
+let stopped = false
+
+/** Kills the decoder's process group; reports whether any member was still running. */
+function endDecoderGroup() {
+  if (decoder.pid === undefined) {
+    return false
+  }
+  try {
+    process.kill(-decoder.pid, 'SIGKILL')
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
+      return false
+    }
+    throw error
+  }
+}
+
+function stop() {
+  stopped = true
+  endDecoderGroup()
+}
+
+function stopWatching() {
+  clearTimeout(deadline)
+  clearInterval(parentCheck)
+  process.off('SIGTERM', stop)
+}
+
+if (decoder.pid !== undefined) {
+  // Written directly: with stderr a pipe, writing through `process.stderr` aborted this process.
+  writeSync(2, `${decoder.pid}\n`)
+}
+const deadline = setTimeout(stop, deadlineMs)
 const parentCheck = setInterval(() => {
   // A process whose parent exits is adopted by another, so a changed parent means it is gone.
   if (process.ppid !== parentPid) {
-    endGroup()
+    stop()
   }
 }, PARENT_CHECK_MS)
 
-child.once('error', endGroup)
-child.once('exit', (code) => {
-  clearTimeout(deadline)
-  clearInterval(parentCheck)
-  process.exitCode = code ?? 1
+decoder.once('error', () => {
+  stopWatching()
+  process.exitCode = 1
+})
+decoder.once('exit', (code) => {
+  stopWatching()
+  // The decoder has been reaped; anything left in its group outlived it and is ended here.
+  const descendantLeft = endDecoderGroup()
+  process.exitCode = stopped || descendantLeft || code !== 0 ? 1 : 0
 })

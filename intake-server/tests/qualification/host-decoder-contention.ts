@@ -6,10 +6,13 @@ import { once } from 'node:events'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 /** Bounds the whole check, including both runs' PostgreSQL setup on a loaded host. */
 const OUTER_BOUND_MS = 10 * 60_000
+/** How long killed runs may take to close their pipes before the check reports them left behind. */
+const CLOSE_BOUND_MS = 10_000
 
 const otherCheckout = process.argv[2]
 assert.ok(otherCheckout, 'usage: host-decoder-contention.ts OTHER_CHECKOUT')
@@ -56,7 +59,8 @@ function startCase(run: (typeof runs)[number], rendezvous: string) {
   child.stderr.on('data', (chunk: Buffer) => {
     output += String(chunk)
   })
-  const exited = once(child, 'exit').then(([code]) => ({ code: code as number | null, output }))
+  // 'close' follows the exit and the end of both pipes, so the run and its output are complete.
+  const exited = once(child, 'close').then(([code]) => ({ code: code as number | null, output }))
   return { child, exited }
 }
 
@@ -103,5 +107,12 @@ try {
   for (const run of started) {
     endGroup(run.child)
   }
+  const closed = Promise.allSettled(started.map((run) => run.exited)).then(() => true)
+  const allClosed = await Promise.race([closed, delay(CLOSE_BOUND_MS, false)])
   await rm(rendezvous, { recursive: true, force: true })
+  if (!allClosed) {
+    // Reported without throwing, so a failure from the check itself is not replaced.
+    process.stderr.write('a killed run did not close\n')
+    process.exitCode = 1
+  }
 }

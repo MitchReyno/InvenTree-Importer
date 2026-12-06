@@ -1,16 +1,26 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { access, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { decodeIsolated } from '#/media/decoder-runner.ts'
 import { withDecoderAdmission } from '#/media/decoder-admission.ts'
-import type { DecoderWork } from '#/media/dispatcher-client.ts'
+import { requestDecode, reserveDispatcher, type DecoderWork } from '#/media/dispatcher-client.ts'
 import {
   HOST_DECODER_LIMITS,
   runDecoderChild,
   type DecoderChildLimits,
+  type DecoderGroups,
 } from './support/decoder-child.ts'
-import { decodeSummary, decoderSamples, type DecoderRequest } from './support/decoder-samples.ts'
+import {
+  completeSummary,
+  decodeSummary,
+  decoderSamples,
+  type DecoderRequest,
+} from './support/decoder-samples.ts'
 import {
   HOST_TEST_DECODER_IMAGE,
   hostLaunch,
@@ -39,13 +49,116 @@ const REQUESTS_PER_SAMPLE = 3
 
 /** Bounds a failure case's child that would not end by itself, well past its test deadline. */
 const CHILD_WATCHDOG_MS = 10_000
+/** How long a killed group's members may take to be reaped before the group counts as left behind. */
+const REAP_WINDOW_MS = 2_000
+/**
+ * How soon a supervisor that ends its decoder itself is done: well inside the runner's own bounds,
+ * two seconds after the supervisor exits and five past the deadline, which would otherwise end it.
+ */
+const SUPERVISOR_PROMPT_MS = 1_500
 
-/** Sends each request under its own reservation of `kind`, as the media worker does. */
+/** A decoder that starts a descendant sharing its output, then exits cleanly. */
+const SHARED_OUTPUT_DESCENDANT = [
+  "const { spawn } = require('node:child_process')",
+  "spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' })",
+  'process.exit(0)',
+].join('\n')
+
+/**
+ * A decoder that starts a descendant in a process group of its own, which keeps its output open,
+ * records that descendant's ID in the file named by its argument, then exits cleanly.
+ */
+const ESCAPED_DESCENDANT = [
+  "const { spawn } = require('node:child_process')",
+  "const { writeFileSync } = require('node:fs')",
+  "const escaped = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {",
+  "  detached: true, stdio: ['ignore', 'inherit', 'ignore'],",
+  '})',
+  'writeFileSync(process.argv[1], String(escaped.pid))',
+  'process.exit(0)',
+].join('\n')
+
+/** A decoder that records its process ID in the file named by its argument, then never ends. */
+const RUNNING_DECODER = [
+  "require('node:fs').writeFileSync(process.argv[1], String(process.pid))",
+  'setInterval(() => {}, 1000)',
+].join('\n')
+
+/** Waits, within the child watchdog, for a decoder to record that it is running. */
+async function runningPid(marker: string) {
+  const started = performance.now()
+  for (;;) {
+    const written = await readFile(marker, 'utf8').catch(() => '')
+    if (written !== '') {
+      return Number(written)
+    }
+    assert.ok(performance.now() - started < CHILD_WATCHDOG_MS, 'the decoder started')
+    await delay(50)
+  }
+}
+
+/** Whether a process is gone within the reap window. */
+async function processGone(pid: number) {
+  const started = performance.now()
+  for (;;) {
+    try {
+      process.kill(pid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
+        return true
+      }
+    }
+    if (performance.now() - started > REAP_WINDOW_MS) {
+      return false
+    }
+    await delay(50)
+  }
+}
+
+/** Sends a raw decode request to a dispatcher socket and returns its status. */
+function postDecode(socket: string, image: string, packet: Buffer) {
+  return new Promise<number | undefined>((resolve, reject) => {
+    const sent = request(
+      {
+        socketPath: socket,
+        path: '/decode',
+        method: 'POST',
+        agent: false,
+        headers: { 'content-length': packet.length, 'x-decoder-image': image },
+      },
+      (res) => {
+        res.resume()
+        res.once('end', () => resolve(res.statusCode))
+      },
+    )
+    sent.once('error', reject)
+    sent.end(packet)
+  })
+}
+
+async function pathExists(path: string) {
+  try {
+    await access(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Sends each request under its own reservation of `kind`, as the media worker does. The caller
+ * holds the dispatcher's other slot, so inside the reservation an unreserved request is refused at
+ * once, and the request can only succeed through the reservation.
+ */
 function reserved(kind: DecoderWork): DecoderRequest {
   return async (send) => {
-    const outcome = await withDecoderAdmission(HOST_TEST_DECODER_IMAGE, kind, null, async () => ({
-      result: await send(),
-    }))
+    const outcome = await withDecoderAdmission(HOST_TEST_DECODER_IMAGE, kind, null, async () => {
+      const socket = process.env.INTAKE_MEDIA_DISPATCH_SOCKET ?? ''
+      await assert.rejects(requestDecode(socket, HOST_TEST_DECODER_IMAGE, Buffer.from('{}\n'), 0), {
+        message: 'decoder_dispatch_busy',
+      })
+      return { result: await send() }
+    })
     assert.ok(outcome, `the ${kind} reservation was admitted`)
     return outcome.result
   }
@@ -60,17 +173,43 @@ function processGroupGone(group: number) {
   }
 }
 
-/** Runs `packet` in a controlled child and returns how it ended, reaping its group either way. */
+/** Whether both groups are gone within the reap window. */
+async function groupsGone(groups: DecoderGroups) {
+  const started = performance.now()
+  for (;;) {
+    const gone = processGroupGone(groups.supervisor) && processGroupGone(groups.decoder)
+    if (gone || performance.now() - started > REAP_WINDOW_MS) {
+      return gone
+    }
+    await delay(50)
+  }
+}
+
+function killGroup(group: number) {
+  try {
+    process.kill(-group, 'SIGKILL')
+  } catch {
+    // Already gone.
+  }
+}
+
+/** Runs `packet` in a controlled child and returns how it ended, reaping its groups either way. */
 async function runControlled(packet: Buffer, limits: Partial<DecoderChildLimits>) {
-  let group: number | undefined
+  let groups: DecoderGroups | undefined
   let watchdog: NodeJS.Timeout | undefined
   const overrun = new Promise<never>((_resolve, reject) => {
     watchdog = setTimeout(() => reject(new Error('child_watchdog_expired')), CHILD_WATCHDOG_MS)
   })
   try {
-    const run = runDecoderChild(packet, { ...HOST_DECODER_LIMITS, ...limits }, (started) => {
-      group = started
-    })
+    const run = runDecoderChild(
+      packet,
+      { ...HOST_DECODER_LIMITS, ...limits },
+      {
+        onStart: (started) => {
+          groups = started
+        },
+      },
+    )
     const outcome = await Promise.race([
       run.then(
         (output) => ({ output }),
@@ -78,12 +217,13 @@ async function runControlled(packet: Buffer, limits: Partial<DecoderChildLimits>
       ),
       overrun,
     ])
-    assert.ok(group !== undefined, 'the child started')
-    return { ...outcome, gone: processGroupGone(group) }
+    assert.ok(groups !== undefined, 'the child started')
+    return { ...outcome, gone: await groupsGone(groups) }
   } finally {
     clearTimeout(watchdog)
-    if (group !== undefined && !processGroupGone(group)) {
-      process.kill(-group, 'SIGKILL')
+    if (groups !== undefined) {
+      killGroup(groups.decoder)
+      killGroup(groups.supervisor)
     }
   }
 }
@@ -93,9 +233,9 @@ describe('the host decoder behind a test file dispatcher', () => {
   let installed: Awaited<ReturnType<typeof installHostDecoder>>
 
   before(async () => {
-    installed = await installHostDecoder(async (image, packet) => {
+    installed = await installHostDecoder(async (image, packet, signal) => {
       served.push(image)
-      return hostLaunch(image, packet)
+      return hostLaunch(image, packet, signal)
     })
   })
 
@@ -110,15 +250,21 @@ describe('the host decoder behind a test file dispatcher', () => {
     ['a figure reservation', reserved('figure')],
   ]
   for (const [name, send] of requests) {
-    test(`decodes, renders renditions and a view with ${name}`, { timeout: 120_000 }, async () => {
+    test(`decodes, renders renditions and a view with ${name}`, { timeout: 60_000 }, async () => {
       const samples = await decoderSamples()
-      const before = served.length
-      assert.deepEqual(await decodeSummary(installed.image, samples.photo, send), EXPECTED.photo)
-      assert.deepEqual(await decodeSummary(installed.image, samples.pdf, send), EXPECTED.pdf)
-      assert.deepEqual(
-        served.slice(before),
-        Array(2 * REQUESTS_PER_SAMPLE).fill(HOST_TEST_DECODER_IMAGE),
-      )
+      // A reserved request runs while another reservation holds the dispatcher's other slot.
+      const holder = send ? await reserveDispatcher(installed.socket, installed.image) : null
+      try {
+        const before = served.length
+        assert.deepEqual(await decodeSummary(installed.image, samples.photo, send), EXPECTED.photo)
+        assert.deepEqual(await decodeSummary(installed.image, samples.pdf, send), EXPECTED.pdf)
+        assert.deepEqual(
+          served.slice(before),
+          Array(2 * REQUESTS_PER_SAMPLE).fill(HOST_TEST_DECODER_IMAGE),
+        )
+      } finally {
+        holder?.release()
+      }
     })
   }
 })
@@ -126,7 +272,8 @@ describe('the host decoder behind a test file dispatcher', () => {
 describe('the host launcher', () => {
   test('refuses an image other than the host test image', async () => {
     const samples = await decoderSamples()
-    await assert.rejects(hostLaunch(`sha256:${'a'.repeat(64)}`, samples.photo), {
+    const unused = new AbortController().signal
+    await assert.rejects(hostLaunch(`sha256:${'a'.repeat(64)}`, samples.photo, unused), {
       message: 'host_decoder_image_refused',
     })
   })
@@ -158,15 +305,157 @@ describe('the host launcher', () => {
     assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
   })
 
-  test('ends a child at its deadline and leaves no child', async () => {
+  test('fails a decoder that leaves a descendant holding its output, and leaves no child', async () => {
     const started = performance.now()
     const outcome = await runControlled(Buffer.from('{}\n'), {
-      deadlineMs: 500,
+      program: ['-e', SHARED_OUTPUT_DESCENDANT],
+    })
+    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
+    assert.ok(performance.now() - started < SUPERVISOR_PROMPT_MS, 'the supervisor ended the group')
+  })
+
+  test('stops waiting for output a descendant outside its group holds open', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'escaped-descendant-'))
+    const marker = join(directory, 'escaped.pid')
+    try {
+      const started = performance.now()
+      const outcome = await runControlled(Buffer.from('{}\n'), {
+        program: ['-e', ESCAPED_DESCENDANT, marker],
+      })
+      assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
+      assert.ok(performance.now() - started < HOST_DECODER_LIMITS.deadlineMs)
+    } finally {
+      const escaped = Number(await readFile(marker, 'utf8').catch(() => ''))
+      if (escaped > 1) {
+        process.kill(escaped, 'SIGKILL')
+      }
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  test('ends a child at its deadline and leaves no child', async () => {
+    const deadlineMs = 500
+    const started = performance.now()
+    const outcome = await runControlled(Buffer.from('{}\n'), {
+      deadlineMs,
       program: ['-e', 'setInterval(() => {}, 1000)'],
     })
     assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
-    assert.ok(performance.now() - started < CHILD_WATCHDOG_MS)
+    const elapsed = performance.now() - started
+    assert.ok(
+      elapsed < deadlineMs + SUPERVISOR_PROMPT_MS,
+      'the supervisor ended it at the deadline',
+    )
   })
+})
+
+describe('installing and restoring a host decoder', () => {
+  test('removes its directory when its socket cannot listen', async () => {
+    const owned = await mkdtemp(join(tmpdir(), 'host-decoder-install-'))
+    // A socket path this long is refused by the platform, so listening fails.
+    const longTmp = join(owned, 'x'.repeat(120))
+    await mkdir(longTmp)
+    const savedTmp = process.env.TMPDIR
+    process.env.TMPDIR = longTmp
+    try {
+      await assert.rejects(installHostDecoder())
+      assert.deepEqual(await readdir(longTmp), [])
+    } finally {
+      process.env.TMPDIR = savedTmp
+      await rm(owned, { recursive: true, force: true })
+    }
+  })
+
+  test('ends an in-flight launch before restoring the previous socket', async () => {
+    const saved = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
+    const previous = join(tmpdir(), 'previous-dispatcher.sock')
+    const directory = await mkdtemp(join(tmpdir(), 'in-flight-launch-'))
+    const marker = join(directory, 'running.pid')
+    process.env.INTAKE_MEDIA_DISPATCH_SOCKET = previous
+    let launchSettled = false
+    const running = hostLauncher({ program: ['-e', RUNNING_DECODER, marker] })
+    try {
+      const installed = await installHostDecoder(async (image, packet, signal) => {
+        try {
+          return await running(image, packet, signal)
+        } finally {
+          launchSettled = true
+        }
+      })
+      const answered = postDecode(installed.socket, installed.image, Buffer.from('{}\n')).catch(
+        () => undefined,
+      )
+      const decoder = await runningPid(marker)
+      const restoring = performance.now()
+      await installed.restore()
+      assert.equal(launchSettled, true, 'restore waited for the launch')
+      const restoreMs = performance.now() - restoring
+      assert.ok(restoreMs < SUPERVISOR_PROMPT_MS, 'restore ended the launch, not its deadline')
+      assert.equal(await processGone(decoder), true, 'restore ended the decoder')
+      assert.equal(process.env.INTAKE_MEDIA_DISPATCH_SOCKET, previous)
+      assert.equal(await pathExists(installed.socket), false)
+      await answered
+    } finally {
+      process.env.INTAKE_MEDIA_DISPATCH_SOCKET = saved
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('a decode summary', () => {
+  test('is complete for a ready decode, renditions and view, including no renditions', () => {
+    assert.equal(completeSummary(EXPECTED.photo), true)
+    assert.equal(completeSummary(EXPECTED.pdf), true)
+  })
+
+  test('is incomplete when the decode, its renditions or its view did not succeed', () => {
+    assert.equal(
+      completeSummary({ state: 'failed', pages: [], renditions: null, view: null }),
+      false,
+    )
+    assert.equal(completeSummary({ ...EXPECTED.photo, pages: [] }), false)
+    assert.equal(completeSummary({ ...EXPECTED.photo, renditions: { state: 'failed' } }), false)
+    assert.equal(completeSummary({ ...EXPECTED.photo, view: { state: 'failed' } }), false)
+  })
+})
+
+describe('a host decoder waiting at a rendezvous', () => {
+  test(
+    'refuses a request whose peer never arrives, inside the client budget',
+    { timeout: 30_000 },
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'decoder-rendezvous-'))
+      const saved = process.env.INTAKE_TEST_DECODER_RENDEZVOUS
+      process.env.INTAKE_TEST_DECODER_RENDEZVOUS = directory
+      let launched = false
+      const installed = await installHostDecoder(async (image, packet, signal) => {
+        launched = true
+        return hostLaunch(image, packet, signal)
+      })
+      try {
+        const samples = await decoderSamples()
+        const digest = createHash('sha256').update(samples.photo).digest('hex')
+        await assert.rejects(
+          decodeIsolated(installed.image, {
+            version: 'media-decode/1',
+            digest,
+            bytes: samples.photo,
+          }),
+          { message: 'decoder_dispatch_refused' },
+        )
+        assert.equal(launched, false, 'a request alone at the rendezvous is not decoded')
+        assert.deepEqual(await readdir(directory), [`${process.pid}.arrived`])
+      } finally {
+        await installed.restore()
+        if (saved === undefined) {
+          delete process.env.INTAKE_TEST_DECODER_RENDEZVOUS
+        } else {
+          process.env.INTAKE_TEST_DECODER_RENDEZVOUS = saved
+        }
+        await rm(directory, { recursive: true, force: true })
+      }
+    },
+  )
 })
 
 describe('a failing host launch at the dispatcher socket', () => {
@@ -181,25 +470,7 @@ describe('a failing host launch at the dispatcher socket', () => {
   })
 
   test('is a 502 at the socket', async () => {
-    const packet = Buffer.from('{}\n')
-    const status = await new Promise<number | undefined>((resolve, reject) => {
-      const sent = request(
-        {
-          socketPath: installed.socket,
-          path: '/decode',
-          method: 'POST',
-          agent: false,
-          headers: { 'content-length': packet.length, 'x-decoder-image': installed.image },
-        },
-        (res) => {
-          res.resume()
-          res.once('end', () => resolve(res.statusCode))
-        },
-      )
-      sent.once('error', reject)
-      sent.end(packet)
-    })
-    assert.equal(status, 502)
+    assert.equal(await postDecode(installed.socket, installed.image, Buffer.from('{}\n')), 502)
   })
 
   test('is decoder_dispatch_refused at the client', async () => {

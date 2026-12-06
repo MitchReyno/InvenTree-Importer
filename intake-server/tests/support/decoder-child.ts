@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process'
+import type { Readable, Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { MEDIA_DECODER_HEADER_MAX_BYTES } from '@invimport/contracts/media'
 import {
@@ -43,14 +44,77 @@ export const HOST_DECODER_LIMITS: DecoderChildLimits = Object.freeze({
   program: Object.freeze([DECODER_MAIN]),
 })
 
-/** Ends a child's process group, which has already ended when the child closed normally. */
-function endProcessGroup(group: number) {
+/** How long past its deadline a supervisor may take to end its decoder and exit. */
+const SUPERVISOR_GRACE_MS = 5_000
+/** How long the pipes may stay open after the supervisor exits, before the caller stops waiting. */
+const PIPE_CLOSE_GRACE_MS = 2_000
+
+/** The two process groups a host decode runs in: its supervisor's and its decoder's. */
+export interface DecoderGroups {
+  supervisor: number
+  decoder: number
+}
+
+export interface DecoderChildOptions {
+  /** Receives both process groups once the supervisor reports the decoder's. */
+  onStart?: (groups: DecoderGroups) => void
+  /** Ends the decode early; it then fails as interrupted. */
+  signal?: AbortSignal
+}
+
+/**
+ * Kills a process group that may already have ended. macOS can answer EPERM while a killed group's
+ * last members wait to be reaped, so that also counts as ended.
+ */
+function endProcessGroup(group: number | undefined) {
+  if (group === undefined) {
+    return
+  }
   try {
     process.kill(-group, 'SIGKILL')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'ESRCH' && code !== 'EPERM') {
       throw error
     }
+  }
+}
+
+/** Reads the decoder's process ID, which the supervisor writes as its only stderr line. */
+function decoderPid(supervisor: ChildProcessByStdio<Writable, Readable, Readable>) {
+  return new Promise<number | undefined>((resolve) => {
+    let text = ''
+    supervisor.stderr.on('data', (chunk: Buffer) => {
+      text += String(chunk)
+      const end = text.indexOf('\n')
+      if (end >= 0) {
+        const pid = Number(text.slice(0, end))
+        resolve(Number.isSafeInteger(pid) && pid > 1 ? pid : undefined)
+      }
+    })
+    supervisor.stderr.once('close', () => resolve(undefined))
+  })
+}
+
+/**
+ * Waits for the supervisor's pipes to close, bounded by its deadline plus a grace period and by a
+ * short wait once the supervisor has exited. Returns its exit code, or `undefined` if a bound ran out.
+ */
+async function closed(supervisor: ChildProcess, deadlineMs: number) {
+  let overall: NodeJS.Timeout | undefined
+  let afterExit: NodeJS.Timeout | undefined
+  try {
+    return await new Promise<{ code: number | null } | undefined>((resolve, reject) => {
+      overall = setTimeout(() => resolve(undefined), deadlineMs + SUPERVISOR_GRACE_MS)
+      supervisor.once('exit', () => {
+        afterExit = setTimeout(() => resolve(undefined), PIPE_CLOSE_GRACE_MS)
+      })
+      supervisor.once('close', (code: number | null) => resolve({ code }))
+      supervisor.once('error', reject)
+    })
+  } finally {
+    clearTimeout(overall)
+    clearTimeout(afterExit)
   }
 }
 
@@ -58,57 +122,69 @@ function endProcessGroup(group: number) {
  * Runs one framed packet through the decoder program as a plain host child under its supervisor
  * and returns its stdout. Follows `launchDecoder`: the container's Node flags, its output bound
  * and a 25-second deadline, and `decoder_interrupted` for a non-zero exit, output past the bound
- * or the deadline. It also fails on a stdin write error, which `launchDecoder` leaves to the exit.
- * The child gets only `PATH`, and the runner waits for its process group to close before it
- * returns or throws, so no decoder outlives its request. `onStart` receives that group's ID.
+ * or the deadline. It also fails on a stdin write error, which `launchDecoder` leaves to the exit,
+ * on a decoder that leaves a descendant running, and when `signal` aborts. The decoder gets only
+ * `PATH`. The runner waits, within a bound, for the pipes to close, and kills both process groups
+ * before it returns or throws, so no decoder outlives its request.
  */
 export async function runDecoderChild(
   packet: Buffer,
   limits: DecoderChildLimits = HOST_DECODER_LIMITS,
-  onStart: (group: number) => void = () => undefined,
+  options: DecoderChildOptions = {},
 ): Promise<Buffer> {
+  if (options.signal?.aborted) {
+    throw new Error('decoder_interrupted')
+  }
   const command = [process.execPath, ...DECODER_NODE_FLAGS, ...limits.program]
-  const child = spawn(
+  const supervisor = spawn(
     process.execPath,
     [SUPERVISOR, String(limits.deadlineMs), String(process.pid), ...command],
-    { detached: true, env: { PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'ignore'] },
+    { detached: true, env: { PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'pipe'] },
   )
-  const group = child.pid
-  if (group !== undefined) {
-    onStart(group)
-  }
+  let decoderGroup: number | undefined
+  const reported = decoderPid(supervisor).then((decoder) => {
+    decoderGroup = decoder
+    if (supervisor.pid !== undefined && decoder !== undefined) {
+      options.onStart?.({ supervisor: supervisor.pid, decoder })
+    }
+  })
+
   const chunks: Buffer[] = []
   let length = 0
-  let exceeded = false
+  let stopped = false
   let stdinFailed = false
-  child.stdout.on('data', (chunk: Buffer) => {
+  // SIGTERM asks the supervisor to end the decoder's group, reap the decoder and exit.
+  const stop = () => {
+    stopped = true
+    supervisor.kill('SIGTERM')
+  }
+  supervisor.stdout.on('data', (chunk: Buffer) => {
     length += chunk.length
     if (length > limits.outputLimitBytes) {
-      exceeded = true
-      if (group !== undefined) {
-        endProcessGroup(group)
-      }
+      stop()
     } else {
       chunks.push(chunk)
     }
   })
-  child.stdin.on('error', () => {
+  supervisor.stdin.on('error', () => {
     stdinFailed = true
   })
-  child.stdin.end(packet)
+  options.signal?.addEventListener('abort', stop, { once: true })
+  supervisor.stdin.end(packet)
+
   try {
-    const code = await new Promise<number | null>((resolve, reject) => {
-      child.once('error', reject)
-      child.once('close', resolve)
-    })
-    if (code !== 0 || exceeded || stdinFailed) {
+    const outcome = await closed(supervisor, limits.deadlineMs)
+    if (outcome === undefined || outcome.code !== 0 || stopped || stdinFailed) {
       throw new Error('decoder_interrupted')
     }
     return Buffer.concat(chunks)
   } finally {
-    if (group !== undefined) {
-      endProcessGroup(group)
-    }
+    options.signal?.removeEventListener('abort', stop)
+    supervisor.stdout.destroy()
+    supervisor.stderr.destroy()
+    await reported
+    endProcessGroup(decoderGroup)
+    endProcessGroup(supervisor.pid)
   }
 }
 
