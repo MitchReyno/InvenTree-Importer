@@ -24,7 +24,7 @@ WORKSPACE_INPUTS = {
     ".node-version",
 }
 CONTRACT_INPUT_ROOTS = ("contracts/", "tooling/openapi-generator/")
-# The extensions .prettierignore opts into Prettier, and the files that configure it.
+# The extensions .prettierignore opts into Prettier.
 PRETTIER_SUFFIXES = {
     ".js",
     ".jsx",
@@ -38,7 +38,17 @@ PRETTIER_SUFFIXES = {
     ".jsonc",
     ".css",
 }
-PRETTIER_CONFIG = {".prettierrc.json", ".prettierignore"}
+
+
+def configures_prettier(path: str) -> bool:
+    """Prettier config at any depth, its ignore file, and the .gitignore it also honours."""
+    name = PurePosixPath(path).name
+    return name.startswith((".prettierrc", "prettier.config.")) or name in (
+        ".prettierignore",
+        ".gitignore",
+    )
+
+
 SHARED_WORKFLOWS = (
     ".agents/skills/",
     ".claude/skills/",
@@ -129,7 +139,7 @@ def select_checks(paths: list[str] | None) -> dict[str, bool]:
                     selected["backend"] = True
         if (
             suffix in PRETTIER_SUFFIXES
-            or path in PRETTIER_CONFIG
+            or configures_prettier(path)
             or path in WORKSPACE_INPUTS
         ):
             selected["formatting"] = True

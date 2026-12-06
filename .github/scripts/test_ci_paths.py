@@ -23,6 +23,8 @@ class SelectionTests(unittest.TestCase):
             },
             set(expected) - {"formatting"},
         )
+        if "formatting" in expected:
+            self.assert_formatting(paths, True)
 
     def assert_formatting(self, paths, expected):
         self.assertEqual(select_checks(paths)["formatting"], expected)
@@ -37,6 +39,10 @@ class SelectionTests(unittest.TestCase):
             "frontend/src/styles/tokens.css",
             ".prettierrc.json",
             ".prettierignore",
+            ".gitignore",
+            "frontend/.prettierrc",
+            "frontend/.prettierrc.yaml",
+            "contracts/prettier.config.mjs",
             "package.json",
             "pnpm-lock.yaml",
         ):
@@ -282,6 +288,8 @@ class SelectionTests(unittest.TestCase):
 
     def test_empty_unrelated_mixed_and_unavailable(self):
         self.assert_checks([])
+        self.assert_formatting([], False)
+        self.assert_formatting(["LICENSE", ".github/ISSUE_TEMPLATE/bug.yml"], False)
         self.assert_checks(
             ["LICENSE", ".github/ISSUE_TEMPLATE/bug.yml", "frontend-other/file.ts"]
         )
