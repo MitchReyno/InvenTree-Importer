@@ -10,6 +10,9 @@ import { randomUUID } from 'node:crypto'
 import { manualFixture } from '../support/manual.ts'
 import { loadRun } from '#/execution/authority.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { sentCreateBody } from '#/execution/effects/effects-sent-body.ts'
+import { supportedStates } from '#/execution/effects/effects-state.ts'
+import { effectStepKey } from '#/execution/effects/effects-step.ts'
 import { priorPartTransfer } from '#/execution/attachments/part-attachment-index.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import { mediaRepository } from '#/media/repository.ts'
@@ -765,5 +768,111 @@ test('a Part attachment on a media-only deployment is a typed issue, never a sil
     assert.equal(await posts(fixture, '/api/attachment/'), 0)
   } finally {
     await fixture.dispose()
+  }
+})
+
+test('verifying a parameter checks it against its own create, even after its Part was found missing', async () => {
+  const fixture = await manualFixture({ effects: true })
+  try {
+    const capture = await createChoice(fixture)
+    const runId = await approve(fixture, capture.batch, capture.a.id)
+    const queued = await fixture.http(`/runs/${runId}/start`, {
+      expected_run_revision: (await run(fixture, runId)).revision,
+    })
+    assert.equal(queued.status, 200, JSON.stringify(queued.value))
+    await dispatch(fixture, runId)
+    const completed = await run(fixture, runId)
+    assert.equal(completed.state, 'settled_complete')
+    const verify = async (key: string) => {
+      const result = await fixture.http(`/runs/${runId}/recover`, {
+        expected_run_revision: (await run(fixture, runId)).revision,
+        assessment_keys: [key],
+      })
+      assert.equal(result.status, 200, JSON.stringify(result.value))
+      await dispatch(fixture, runId)
+    }
+    const byKind = (current: ManualRunDto, kind: string) =>
+      current.supported_effects!.find((effect) => effect.kind === kind)!
+    await fixture.fake.fault('part_not_found')
+    await verify(byKind(completed, 'create_part').operation_key)
+    await fixture.fake.fault('none')
+    assert.equal(
+      byKind(await run(fixture, runId), 'create_part').verification,
+      'missing_or_changed',
+    )
+    const parameter = byKind(await run(fixture, runId), 'parameter')
+    assert.equal(parameter.recovery_action, 'verify_effect')
+    await verify(parameter.operation_key)
+    const verified = await fixture.db.pool.query(
+      `SELECT count(*)::int AS n FROM executor_supported_intent WHERE run_id=$1 AND operation_key=$2 AND kind='verify'`,
+      [runId, parameter.operation_key],
+    )
+    assert.equal(verified.rows[0].n, 1, 'the selected parameter was read')
+    assert.equal(byKind(await run(fixture, runId), 'parameter').verification, 'matches')
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('verification refuses a create intent whose bytes fail their digest, lack the approved values or name another record', async () => {
+  for (const damage of ['digest', 'empty body', 'another Part'] as const) {
+    const fixture = await manualFixture({ effects: true })
+    try {
+      const capture = await createChoice(fixture)
+      const runId = await approve(fixture, capture.batch, capture.a.id)
+      const queued = await fixture.http(`/runs/${runId}/start`, {
+        expected_run_revision: (await run(fixture, runId)).revision,
+      })
+      assert.equal(queued.status, 200, JSON.stringify(queued.value))
+      await dispatch(fixture, runId)
+      const parameter = (await run(fixture, runId)).supported_effects!.find(
+        (effect) => effect.kind === 'parameter',
+      )!
+      const plan = (await loadRun(fixture.db.pool, runId)).plan
+      assert.ok(isEffectsPlan(plan))
+      const step = [...plan.effects, ...plan.operations].find(
+        (item) => effectStepKey(item) === parameter.operation_key,
+      )!
+      const sentBody = async () =>
+        sentCreateBody(
+          fixture.db.pool,
+          runId,
+          plan,
+          step,
+          (await supportedStates(fixture.db.pool, runId, plan)).find(
+            (state) => state.operationKey === parameter.operation_key,
+          )!,
+        )
+      assert.ok(await sentBody(), 'the intact create is accepted')
+      const intent = (
+        await fixture.db.pool.query(
+          `SELECT id,request_bytes FROM executor_supported_intent WHERE run_id=$1 AND operation_key=$2 AND kind='create'`,
+          [runId, parameter.operation_key],
+        )
+      ).rows[0]
+      const spec = JSON.parse(intent.request_bytes.toString('utf8'))
+      const body =
+        damage === 'digest'
+          ? { ...spec.body, extra: 'x' }
+          : damage === 'empty body'
+            ? {}
+            : { ...spec.body, model_id: '999999' }
+      const bytes = Buffer.from(JSON.stringify({ ...spec, body }))
+      // As a restored journal could hold it; the journal itself never rewrites an intent.
+      const client = await fixture.db.pool.connect()
+      try {
+        await client.query("SET session_replication_role='replica'")
+        await client.query(
+          `UPDATE executor_supported_intent SET request_bytes=$2${damage === 'digest' ? '' : ',request_digest=sha256($2)'} WHERE id=$1`,
+          [intent.id, bytes],
+        )
+      } finally {
+        await client.query("SET session_replication_role='origin'")
+        client.release()
+      }
+      await assert.rejects(sentBody(), /verification_binding_unavailable/, damage)
+    } finally {
+      await fixture.dispose()
+    }
   }
 })

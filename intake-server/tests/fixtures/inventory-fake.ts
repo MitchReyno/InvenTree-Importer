@@ -14,6 +14,8 @@ export async function inventoryFake(
   media = false,
   effects = false,
   initialize = true,
+  /** `loopbacks` also answers on `[::1]`, the listener a retained `[::1]` origin names; only loopback. */
+  host: '127.0.0.1' | 'loopbacks' = '127.0.0.1',
 ) {
   if (initialize) {
     await pool.query(`CREATE TABLE IF NOT EXISTS fake_request (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,method text NOT NULL,path text NOT NULL,body bytea NOT NULL);
@@ -28,7 +30,7 @@ export async function inventoryFake(
       await initializeAttachmentFake(pool)
     }
   }
-  const server = createServer((request, response) => {
+  const handle = (request: IncomingMessage, response: ServerResponse) => {
     void (async () => {
       const chunks: Buffer[] = []
       for await (const chunk of request) chunks.push(Buffer.from(chunk))
@@ -156,18 +158,28 @@ export async function inventoryFake(
     })().catch(() => {
       if (!response.destroyed) response.writeHead(500).end('{}')
     })
-  })
+  }
+  const server = createServer(handle)
   await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('fake_listener_missing')
+  // The same fake on the IPv6 loopback, never a wildcard address another host could reach.
+  const servers = [server]
+  if (host === 'loopbacks') {
+    const ipv6 = createServer(handle)
+    await new Promise<void>((resolve) => ipv6.listen(address.port, '::1', resolve))
+    servers.push(ipv6)
+  }
   return {
     origin: `http://127.0.0.1:${address.port}`,
     port: address.port,
     async close() {
-      server.closeAllConnections()
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      )
+      for (const each of servers) {
+        each.closeAllConnections()
+        await new Promise<void>((resolve, reject) =>
+          each.close((error) => (error ? reject(error) : resolve())),
+        )
+      }
     },
     async fault(value: string) {
       await pool.query('UPDATE fake_control SET fault=$1 WHERE id=1', [value])

@@ -561,9 +561,13 @@ export async function manualRunSnapshot(
       quantity: effect.quantity,
       certainty: operation.certainty,
       remote_pk: operation.remotePk,
+      // From the journal, not the projection: an interrupted dispatch whose create was never sent
+      // is recovered by an explicit original-run selection, like an effect's.
       recovery_allowed:
         !isEffectsPlan(preparation.plan) &&
-        state === 'settled_incomplete' &&
+        journal.state === 'settled_incomplete' &&
+        dispatchState !== 'running' &&
+        dispatchState !== 'queued' &&
         operation.certainty === 'none',
     }
   })

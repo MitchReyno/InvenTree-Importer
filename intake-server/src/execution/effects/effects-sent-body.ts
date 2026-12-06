@@ -1,0 +1,145 @@
+import type { Pool } from 'pg'
+import { canonical, strictJson } from '@invimport/contracts/json'
+import { sha256 } from '#/db/authority.ts'
+import { supportedCreateBody, type SupportedCreateBody } from './effects-body.ts'
+import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
+import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
+import { supportedStates, type SupportedState } from './effects-state.ts'
+import { effectStepKind, type EffectStep } from './effects-step.ts'
+
+/**
+ * The body of the create a verified record came from, as journalled before it was sent: its digest
+ * must hold, and it must carry the approved plan's values for the step plus the record it was made
+ * against, so a damaged intent can't confirm a record by comparing nothing.
+ */
+export async function sentCreateBody(
+  pool: Pool,
+  runId: string,
+  plan: EffectsPlan,
+  step: EffectStep,
+  current: SupportedState,
+): Promise<SupportedCreateBody> {
+  if (!current.createIntentId) {
+    throw new Error('unattributed_effect_not_verifiable')
+  }
+  const intent = (
+    await pool.query<{ request_bytes: Buffer; request_digest: Buffer }>(
+      `SELECT request_bytes,request_digest FROM executor_supported_intent
+       WHERE id=$1 AND run_id=$2 AND kind='create'`,
+      [current.createIntentId, runId],
+    )
+  ).rows[0]
+  if (!intent || !sha256(intent.request_bytes).equals(intent.request_digest)) {
+    throw new Error('verification_binding_unavailable')
+  }
+  let sent: { kind?: unknown; body?: unknown; partPk?: unknown }
+  try {
+    sent = strictJson(intent.request_bytes.toString('utf8')) as typeof sent
+  } catch {
+    throw new Error('verification_binding_unavailable')
+  }
+  const kind = effectStepKind(step)
+  if (!sent || sent.kind !== kind || !isBody(sent.body)) {
+    throw new Error('verification_binding_unavailable')
+  }
+  const body: SupportedCreateBody =
+    kind === 'part_attachment' && typeof sent.partPk === 'string'
+      ? { ...sent.body, model_id: sent.partPk }
+      : sent.body
+  if (!(await matchesPlan(pool, runId, plan, step, body))) {
+    throw new Error('verification_binding_unavailable')
+  }
+  return body
+}
+
+function isBody(value: unknown): value is SupportedCreateBody {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every(
+      (item) =>
+        item === null ||
+        typeof item === 'string' ||
+        typeof item === 'boolean' ||
+        (Array.isArray(item) && item.every((entry) => typeof entry === 'string')),
+    )
+  )
+}
+
+/**
+ * The records a create was made against: the plan's prior record, or the one this run's own create
+ * of it was attributed to, whatever that record's state now.
+ */
+async function attributedPks(pool: Pool, runId: string, plan: EffectsPlan) {
+  const states = await supportedStates(pool, runId, plan)
+
+  const attributed = (operationKey: string | null | undefined) => {
+    const state = states.find((item) => item.operationKey === operationKey)
+    return state?.remotePks.length === 1 ? state.remotePks[0] : null
+  }
+
+  const part = (subjectId: string) =>
+    plan.parts.find((binding) => binding.subjectId === subjectId)?.prior?.pk ??
+    attributed(logicalEffectKey(subjectId, 'create_part'))
+
+  return { attributed, part }
+}
+
+async function matchesPlan(
+  pool: Pool,
+  runId: string,
+  plan: EffectsPlan,
+  step: EffectStep,
+  body: SupportedCreateBody,
+) {
+  const has = (expected: Record<string, unknown>) =>
+    Object.entries(expected).every(
+      ([key, value]) => key in body && canonical(body[key]) === canonical(value),
+    )
+
+  const { attributed, part } = await attributedPks(pool, runId, plan)
+  if (!('kind' in step)) {
+    const location = step.locationOperationKey
+      ? attributed(step.locationOperationKey)
+      : step.location
+    return (
+      has({ quantity: step.quantity, barcode: step.barcode }) &&
+      body.part !== null &&
+      body.part === (step.part ?? attributed(step.partOperationKey)) &&
+      'location' in body &&
+      body.location === location
+    )
+  }
+  // A catalogue create's body depends on the plan alone.
+  if (
+    step.kind === 'create_location' ||
+    step.kind === 'create_company' ||
+    step.kind === 'create_part'
+  ) {
+    const expected = await supportedCreateBody(pool, runId, plan, step)
+    return expected !== null && canonical(body) === canonical(expected)
+  }
+  // A Part attachment's create is a file upload: its journal names the Part beside an empty body.
+  if (step.kind === 'part_attachment') {
+    const transfer = plan.partAttachments.find(
+      (item) => partTransferKey(item) === step.operationKey,
+    )
+    const destination = transfer?.part ?? part(step.partSubjectId)
+    return Object.keys(body).length === 1 && destination !== null && body.model_id === destination
+  }
+  const destination = part(step.partSubjectId)
+  if (!has(step.input) || destination === null) {
+    return false
+  }
+  if (step.kind === 'parameter') {
+    return body.model_type === 'part.part' && body.model_id === destination
+  }
+  if (step.kind === 'supplier' && step.dependencies.length > 1) {
+    const manufacturer = attributed(logicalEffectKey(step.partSubjectId, 'manufacturer'))
+    return (
+      body.part === destination && manufacturer !== null && body.manufacturer_part === manufacturer
+    )
+  }
+  return body.part === destination
+}
