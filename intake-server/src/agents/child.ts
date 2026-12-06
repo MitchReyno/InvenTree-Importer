@@ -145,6 +145,9 @@ export class AgentChild {
    */
   private wakeAfterMemoryDrain() {
     const remaining = (this.memoryDrainDeadline ?? 0) - performance.now()
+    if (this.failure) {
+      return
+    }
     if (remaining <= 0 || this.ended) {
       this.wake?.()
       return

@@ -309,7 +309,7 @@ test('output is cut off once the drain time has passed, even before its timer ru
 
 test('a drain timer that fires before its deadline still ends the read', async (t) => {
   // Timers run on a coarser clock than performance.now(), so the drain timer can fire just
-  // before the deadline; a clock running at three-quarters speed makes that certain. A
+  // before the deadline. Holding the clock still for the first second makes that certain. A
   // descendant holds the output open, so nothing else would wake the read.
   const child = ending(
     "require('node:child_process').spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"], { stdio: 'inherit' }); process.stdout.write(JSON.stringify({ ready: true }) + '\\n'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50)",
@@ -317,7 +317,7 @@ test('a drain timer that fires before its deadline still ends the read', async (
   )
   const realNow = performance.now.bind(performance)
   const start = realNow()
-  t.mock.method(performance, 'now', () => start + (realNow() - start) * 0.75)
+  t.mock.method(performance, 'now', () => (realNow() - start < 1000 ? start : realNow()))
   try {
     assert.deepEqual(await within(child.next()), { ready: true })
     await assert.rejects(within(child.next()), /agent_memory_exhausted/)
