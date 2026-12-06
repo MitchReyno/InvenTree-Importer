@@ -20,3 +20,22 @@
 
 - **The spawned children decode nothing.** In `research-processing`, `manual`, `agents` and `processing` the web, runner, executor and worker children get explicit environments with no decoder image or dispatcher socket, and the direct runs had a failing `docker` first on `PATH`; all four files passed.
 - **The contention check is kept in the repository.** `tests/qualification/host-decoder-contention.ts` runs `inbox`'s preview case from one checkout and `media-executor`'s repair case from another. The hold is a rendezvous directory named by `INTAKE_TEST_DECODER_RENDEZVOUS`, which `installHostDecoder` reads only to wrap its launcher; the plan did not say how the launcher would be made to wait, and a moved case installs the default decoder itself. The rendezvous refuses a request still alone after two minutes.
+
+## 2026-12-07T01:55+11:00 — Concurrency budget and slower files
+
+- **Capacity stays at 2.** The design lowers the per-file capacity to 1 if the full tiers regress or a deadline is hit. No deadline was hit and no moved file failed in the full PG and process tiers with the host decoder. The before and after tier totals ran under different machine load, so they cannot show whether the tiers got slower or faster. The per-file comparison below, run back to back under the same load, is the evidence instead. The measurements are in the PR description.
+- **Files that ran slightly slower stay on the host decoder.** The design keeps a moved file's decodes on Docker if host decoding makes it slower. In the first paired run, `record-effects`, `batch-settings-journey` and `supported-effects` were 1 to 5 seconds slower on the branch. Three more paired rounds, alternating which side ran first, did not confirm it:
+  - `record-effects` was slower on whichever side ran second, and the averages were within a second of each other.
+  - `batch-settings-journey` took the same time on both sides.
+  - `supported-effects` stayed 0 to 2 seconds slower, about 2% of 82 seconds.
+
+  The remaining difference is small next to the Docker route's failures and hangs under contention, which this change removes. Moving `supported-effects` back would make 15 cases depend on the decoder image again, so it stays on the host decoder.
+
+## 2026-12-07T02:11+11:00 — Review round 1
+
+- **The supervisor owns the decoder's process group.** The decoder now runs in a process group of its own, which the supervisor ends at the deadline, on SIGTERM, when its parent is gone, or when the decoder exits. The supervisor does not kill itself. It stays alive until it has reaped the decoder, and it exits non-zero if it had to end the decoder or a descendant was still running after the decoder exited. It reports the decoder's process ID on stderr, so the runner can kill both groups in `finally`.
+- **The runner has bounds of its own.** This supersedes Task 1's single deadline. `runDecoderChild` stops waiting for the pipes 5 seconds after the deadline, or 2 seconds after the supervisor exits, so a descendant that escaped the decoder's group cannot hold a decode open. Ending a decode early (the output bound or an abort) sends the supervisor SIGTERM rather than killing it.
+- **Launchers take an abort signal.** `DecoderLaunch` receives the dispatcher's teardown signal. `restore()` aborts it, closes the dispatcher and waits for every launch to settle before it removes the socket directory. `installHostDecoder` removes its directory when the dispatcher cannot listen.
+- **The rendezvous waits 10 seconds,** not the two minutes of Task 4. With the 25-second decode deadline, a refused request stays inside the dispatcher client's 40-second request budget. The contention check now waits for both killed runs to close before it removes the rendezvous directory.
+- **Parity requires complete results.** Both routes must give a ready decode with at least one page, ready renditions and a ready view (`completeSummary`) before their summaries are compared.
+- **The reservation cases hold the dispatcher's other slot,** so a request that skipped its reservation would be refused.

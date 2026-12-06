@@ -47,7 +47,7 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - Risks and decisions: host and container output could differ for unusual inputs; the fixtures are the decoder package's own.
 
-- [ ] 1.1 From a separate checkout at the base commit, before any change, record the baseline: every moved PG and process file's pass and skip counts and durations, and the full PG and process tier durations at default concurrency. Then confirm the fixtures the decoder package's tests decode on the host, including an image and the Research PDF, and which exercise decode, renditions and a view.
+- [x] 1.1 From a separate checkout at the base commit, before any change, record the baseline: every moved PG and process file's pass and skip counts and durations, and the full PG and process tier durations at default concurrency. Then confirm the fixtures the decoder package's tests decode on the host, including an image and the Research PDF, and which exercise decode, renditions and a view.
 
 - [x] 1.2 RED: add `tests/host-decoder.test.ts` and run it; it fails for the missing helper.
   - [x] 1.2.1 Decode, rendition and view, once unreserved and once under each of the `decode`, `backfill` and `figure` reservations, with the launcher recording every request it serves.
@@ -86,7 +86,7 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - Risks and decisions: none beyond the design's.
 
-- [ ] 2.1 Confirm the baseline from 1.1 covers every moved PG file and both full tiers.
+- [x] 2.1 Confirm the baseline from 1.1 covers every moved PG file and both full tiers.
 
 - [x] 2.2 Make `processing-media.ts` `decodeNext` take the image from its caller and update every caller in the same step: the PG files, `tests/fixtures/processing-browser.ts` (its real digest), and `process/agents` and `process/processing` (the Docker image until task 3 moves them); run typecheck.
 
@@ -96,7 +96,7 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [x] 2.5 Run the moved files directly against an explicitly allocated PostgreSQL with `INTAKE_MEDIA_DECODER_IMAGE` unset and the decoder launch unavailable; compare counts and durations with the baseline.
 
-- [ ] 2.6 Run the full PG tier with the real decoder and probe images configured, report any skips, and compare its duration with the baseline on the same host and PostgreSQL allocation; lower the per-file capacity to 1 if it regressed or a deadline was hit.
+- [x] 2.6 Run the full PG tier with the real decoder and probe images configured, report any skips, and compare its duration with the baseline on the same host and PostgreSQL allocation; lower the per-file capacity to 1 if it regressed or a deadline was hit.
 
 ## 3. Move the process setup-only tests
 
@@ -116,13 +116,13 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - Risks and decisions: a case in `process/processing` that asserts Docker behaviour stays on Docker.
 
-- [ ] 3.1 Confirm the baseline from 1.1 covers each process file.
+- [x] 3.1 Confirm the baseline from 1.1 covers each process file.
 
 - [x] 3.2 Confirm the spawned children in each file decode nothing, then move the file onto the host decoder.
 
 - [x] 3.3 Run the moved files directly against an explicitly allocated PostgreSQL with the image unset; compare with the baseline.
 
-- [ ] 3.4 Run the full process tier with the real decoder and probe images configured, report any skips, and compare its duration with the baseline as in 2.6.
+- [x] 3.4 Run the full process tier with the real decoder and probe images configured, report any skips, and compare its duration with the baseline as in 2.6.
 
 ## 4. Documentation and the register
 
@@ -148,12 +148,22 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [x] 4.3 Contention check: from two worktrees, run one moved case each at the same time with the launcher made to hold each request open until both have arrived, and confirm each completes through its own socket. The rendezvous has its own timeout that rejects the launch when the other run does not arrive, and the whole check runs under an outer bound whose `finally` stops both runs and reaps their process groups. Record it for the PR description; full-tier runs stay separate regression evidence.
 
-- [ ] 4.4 Write `notes.md` entries for any departure from this plan.
+- [x] 4.4 Write `notes.md` entries for any departure from this plan.
 
 ## Delivery evidence and lifecycle follow-up
 
-- [ ] Plan: independent review of the exact plan commit, published, CI green, merged.
+- [x] Plan: independent review of the exact plan commit (five rounds, recorded on #330).
 
-- [ ] PR-A: independent exact-head review clean; local PG and process results on the PR; CI green; merged.
+- [x] Plan: published as #330 with CI green (path detection and Markdown lint; the other jobs skipped for a docs-only change).
+
+- [x] Plan: merged (#330, `8febbce3`).
+
+- [ ] PR-A: independent review of the exact head commit is clean.
+
+- [ ] PR-A: local PG and process results, contention and parity checks recorded in the PR description.
+
+- [ ] PR-A: CI green.
+
+- [ ] PR-A: merged.
 
 - [ ] Done bundle: after PR-A merges, set BI-030 to Done, update the register, and archive the change if authorized.
