@@ -356,9 +356,9 @@ Processing and session history SHALL display a failure category, an actionable s
 
 #### Scenario: Provider message text in raw output
 
-- **GIVEN** a Claude turn that fails with an assistant error message, and debug mode on
+- **GIVEN** a Claude VM subscription turn that fails with an assistant error message, and debug mode on
 - **WHEN** the operator opens Show details and then Raw output
-- **THEN** the diagnostic panel shows only the error kind, result type and status, and the Raw output dialog shows the error frame with its message after redaction.
+- **THEN** the diagnostic panel is unchanged from today and contains no provider message text, and the Raw output dialog shows the error frame with its message after redaction.
 
 #### Scenario: Unrecognized provider error kind
 
