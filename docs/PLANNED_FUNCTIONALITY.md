@@ -362,7 +362,7 @@ Agent failures are often reported under the wrong reason or none: a VM turn that
 - Change: `name-agent-failure-causes`
 - Status: Planned
 - Size: M — a failure-model table, a precedence function, a frame codec and a journal detail record, in five PRs.
-- Prerequisites: None. The codec PR should merge before BI-029 (`capture-agent-raw-output`, plan in open PR #329) PR-C, and the precedence PR before BI-031 (`explicit-agent-turn-state`, plan in open PR #337) PR-D; neither is required.
+- Prerequisites: None. Either order with BI-029 (`capture-agent-raw-output`, plan in open PR #329), whose task 4 already supports the codec landing before or after its PR-C (codec first preferred), and with BI-031 (`explicit-agent-turn-state`, plan in open PR #337) PR-D.
 - OpenSpec: [name-agent-failure-causes](../openspec/changes/name-agent-failure-causes/)
 
 ### Normal

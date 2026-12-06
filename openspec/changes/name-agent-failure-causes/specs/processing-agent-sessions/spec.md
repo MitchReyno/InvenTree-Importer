@@ -62,9 +62,9 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 - **WHEN** a build from before this change reads it
 - **THEN** the read succeeds, because the category and code are both ones the older build lists
 
-### Requirement: A delivery failure doesn't replace an earlier failure
+### Requirement: A delivery failure doesn't replace an earlier result
 
-A session turn's error SHALL be its first failure, for both providers. A failed operator-message delivery SHALL end the turn as `agent_delivery_failed` only when the turn had not already failed on its own; otherwise the turn SHALL keep its own error, with its provider error and cause. The memory promotion of a refused write SHALL be unchanged.
+For both providers, a session turn's result SHALL follow whichever terminal decision was recorded first, by the provider's output, the CLI process or the operator-message delivery, as recorded when it happened rather than inferred from the error caught later. A failed delivery SHALL end the turn as `agent_delivery_failed` only when it was recorded first. Cancellation, deadlines and worker stops SHALL be settled as before.
 
 #### Scenario: The provider's error comes first
 
@@ -72,21 +72,33 @@ A session turn's error SHALL be its first failure, for both providers. A failed 
 - **WHEN** the turn settles
 - **THEN** its failure is `agent_turn_failed` with that provider error kind, not `agent_delivery_failed`, and the session settles as that failure does without a delivery failure: on a host, `failed` rather than `interrupted`
 
-#### Scenario: The delivery fails first
+#### Scenario: The provider's success comes first
 
-- **GIVEN** a running session whose CLI is working normally when reading the inbox fails
+- **GIVEN** a running session whose CLI reports a successful result, and whose delivery then fails before the turn ends
+- **WHEN** the turn settles
+- **THEN** it settles as a successful turn, and the operator message the delivery didn't acknowledge stays pending
+
+#### Scenario: The delivery fails first while a result is buffered
+
+- **GIVEN** a running session whose inbox read fails while a successful result the CLI has already written is still unread
 - **WHEN** the turn is stopped and settles
 - **THEN** its failure is `agent_delivery_failed`, and a host session is `interrupted` as before
 
 #### Scenario: A refused write to a CLI killed for memory
 
-- **GIVEN** a Claude VM tool session whose delivery write is refused because the kernel killed the CLI for memory
+- **GIVEN** a Claude VM tool session whose delivery write is refused because the kernel killed the CLI for memory, with no earlier result from the CLI
 - **WHEN** the turn settles
 - **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, as before
 
+#### Scenario: An authentication result before a refused write and a memory kill
+
+- **GIVEN** a Claude VM subscription session whose CLI reports an authentication error, after which a delivery write is refused and the kernel kills the CLI for memory
+- **WHEN** the turn settles
+- **THEN** it waits for login, as it would without the write
+
 #### Scenario: Reading the inbox fails while the CLI is killed for memory
 
-- **GIVEN** a Claude VM tool session whose inbox read fails while the kernel kills the CLI for memory
+- **GIVEN** a Claude VM tool session whose inbox read fails, with no earlier result, while the kernel kills the CLI for memory
 - **WHEN** the turn settles
 - **THEN** its failure stays `agent_delivery_failed`, as before
 
@@ -95,6 +107,12 @@ A session turn's error SHALL be its first failure, for both providers. A failed 
 - **GIVEN** a running session whose CLI has already exceeded the frame limit when its delivery fails
 - **WHEN** the turn settles
 - **THEN** its failure is `agent_frame_capacity`, and the session settles as that failure does: on a host, `failed` rather than `interrupted`
+
+#### Scenario: Cancelled while a delivery fails
+
+- **GIVEN** a running session that is cancelled while its delivery fails
+- **WHEN** the turn settles
+- **THEN** it settles as a cancelled turn, as before
 
 ### Requirement: A turn recovered from the guest's journal keeps its cause
 
@@ -141,6 +159,12 @@ When a VM turn settled from the guest's turn journal failed, it SHALL keep the c
 - **GIVEN** a complete journal entry whose recorded cause is missing, malformed, for a different command or not a registered code
 - **WHEN** the journal probe answers
 - **THEN** the turn settles from its outcome alone, the dropped detail is logged with a fixed event and reason, and no detail text is logged
+
+#### Scenario: The cause can't be recorded
+
+- **GIVEN** a guest that can't write or sync a failed turn's recorded cause
+- **WHEN** the turn's outcome is recorded and later read by the journal probe
+- **THEN** the outcome is still recorded, the turn settles from its outcome alone as before, and the guest logs a fixed event with a reason and no detail text
 
 #### Scenario: Interrupted while recording
 

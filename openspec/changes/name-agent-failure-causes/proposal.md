@@ -8,7 +8,7 @@ The intended outcome, from ranked item 3 of the [technical debt register](../../
 
 - One codec owns the fields a VM turn's outcome carries (outcome, provider error, cause) at every hop, so a field one hop misses can't be dropped silently, and raw output from BI-029 joins it as one more field.
 - The guest journals a failed turn's cause and provider error beside its outcome, so a turn recovered by the journal probe keeps its cause.
-- A session adapter decides its turn's error in one place, where a delivery failure no longer replaces an earlier, more specific error.
+- A session adapter decides its turn's error in one place, where a delivery failure no longer replaces a result the provider or the CLI process reached first.
 - A failed VM turn takes its category and guidance from its cause, as a host turn does; a handful of causes move to the category that matches where they come from; and the two untyped "no VM connection" errors get the existing `agent_vm_unavailable` code.
 - The development decoder's summary line names the cause it already logs.
 
@@ -41,7 +41,7 @@ The gating rules ("provider error only on `agent_turn_failed` or `agent_login_re
 
 **Categories.** Every code maps to a category (`failure-model.ts:12–46`), which picks the summary and the recovery advice, unless the code has its own description (`failure-model.ts:169–189`). The operator always sees the recovery advice, as the "What to do" help (`frontend/src/components/agents/FailureSummary.tsx:24–26`), and the category in debug mode (`SessionFailureDetails.tsx:30–43`). Three problems, detailed with evidence in the [design](design.md#category-mapping):
 
-- A VM turn's guest reports `agent_turn_failed` with the specific code as its cause (`native-outcome.ts:40–44`), and only `agent_memory_exhausted` may describe the turn (`DESCRIBING_CAUSES`, `failure-model.ts:204–215`). Every other VM failure is `provider_network`, "The provider connection or protocol failed", whatever its cause: an unsupported CLI version (`configuration` on a host), an output limit, a crash.
+- A VM turn's guest reports `agent_turn_failed` with the specific code as its cause (`native-outcome.ts:40–44`), and only `agent_memory_exhausted` may describe the turn (`DESCRIBING_CAUSES`, `failure-model.ts:204–215`). Every other failure the guest wraps as `agent_turn_failed` is `provider_network`, "The provider connection or protocol failed", whatever its cause: an unsupported CLI version (`configuration` on a host), an output limit, a crash. Logins and tool-policy refusals travel as their own outcomes and keep their categories.
 - The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`, `child.ts:128,229,241,250,262`) and a local CLI that stopped (`agent_process_failed`, `agent_input_closed`, `agent_delivery_failed`) are `provider_network` too.
 - Two "no VM connection" paths throw an untyped `paired_guest_unavailable` (`coordinator.ts:885,1138`), which becomes `agent_unknown` in the `internal` category.
 
@@ -55,7 +55,7 @@ Included:
 
 - A turn-end codec for the VM frames and the journal record, replacing the per-hop encoders and decoders, with a fixed log event for a dropped field. Behaviour-preserving apart from that event.
 - A journal detail record beside the turn journal, and the probe answer carrying it, so a recovered turn keeps its cause and provider error.
-- One turn-error function shared by both session adapters, deciding between the turn's own error, a delivery failure, an unavailable resume and the memory promotion.
+- One record of which terminal decision came first (the provider's output, the CLI process or the delivery), kept when it happens, and one turn-error function shared by both session adapters that maps it, with the unavailable resume and the memory promotion.
 - The category review: a VM failed turn described by its cause, five remaps to existing categories with one new code description, and `agent_vm_unavailable` for the two untyped no-connection errors.
 - The decoder summary naming the stopped error's code and message.
 - Regression tests that pin the relay capacity miss and the admission timeout as they are.
@@ -94,7 +94,7 @@ None.
 ### Modified capabilities
 
 - `processing-agent-sessions`:
-  - added: a failed VM turn is described by its cause; categories follow where a failure came from; a delivery failure doesn't replace an earlier failure; a turn recovered from the guest's journal keeps its cause;
+  - added: a failed VM turn is described by its cause; categories follow where a failure came from; a delivery failure doesn't replace an earlier result; a turn recovered from the guest's journal keeps its cause;
   - modified: "Memory exhaustion is its own failure" (a lost final report keeps the memory cause) and "A turn without a free VM connection goes back to the queue" (`agent_vm_unavailable` for every route without a relay, and for a connection lost before sending).
 
 The codec and the decoder summary change no requirement: the codec is behaviour-preserving, and the decoder summary is development tooling output.
@@ -104,12 +104,11 @@ The codec and the decoder summary change no requirement: the codec is behaviour-
 - **Intake server:** `agents/failure-model.ts`; `agents/session/session-adapters.ts` and a new `session/turn-error.ts`; `agents/shared-vm/` `worker-outcome.ts`, `native-outcome.ts`, `guest-turn.ts`, `journal.ts`, `tool-worker.ts`, `tool-client.ts`, `coordinator.ts` and a new `turn-end.ts`; `dev/media-main.ts` and `media/stop-report.ts`. Tests beside each.
 - **Contracts and frontend:** no schema change. The frontend shows the new categories and guidance through the existing fields; its tests are unaffected unless a fixture asserts one of the remapped categories.
 - **Runner image:** the adapters, guest and tool worker run in the guest, so the precedence, codec and journal PRs each need the runner image rebuilt (`pnpm dev` does this when its stages change). Mixed versions keep working.
-- **BI-029 order:** the codec PR should merge before BI-029 PR-C, so `raw_output` is added in one place; if PR-C merges first, the codec PR absorbs its field. The precedence PR and BI-029 PR-A both edit the adapters, textually only. See the [design](design.md#order-against-bi-029-and-bi-031).
-- **BI-031 order:** none of this change's PRs waits for BI-031, and none blocks it. The precedence PR should merge before BI-031 PR-D, which then adds its refused-write rule as a row of the turn-error table. BI-031 PR-D and this change's journal PR both modify "Memory exhaustion is its own failure"; whichever syncs second merges the two blocks.
+- **BI-029 order:** either order; BI-029's task 4 already supports both. Codec first is preferred, so `raw_output` is added in one place; if BI-029 PR-C merges first, the codec PR moves its field and checks into the codec. The precedence PR and BI-029 PR-A both edit the adapters, textually only. See the [design](design.md#order-against-bi-029-and-bi-031).
+- **BI-031 order:** none of this change's PRs waits for BI-031, and none blocks it. The precedence PR and BI-031 PR-D can merge in either order: PR-D's non-aborting refusal is a separate fact in the turn-error mapping, and its expired wait is one row; whichever merges second runs the refused-write cases. BI-031 PR-D and this change's journal PR both modify "Memory exhaustion is its own failure"; whichever syncs second merges the two blocks.
 
 ## Open decisions and assumptions
 
-- **Order against BI-029 PR-C.** Recommendation: the codec first, with a small update to BI-029's task 4 to add its field to the codec. Needs the user, since it changes another plan's order.
 - **The settled state of a VM crash.** A host crash is resumable (`interrupted`) and a VM crash is not (`failed`). Recommendation: leave it out of this change and record it as a separate item, because it changes what resumes. Needs the user if wanted here.
 - **Priority.** BI-032 is filed under Maintenance, High, beside BI-030 and BI-031. Assumption.
 - **Code description wording.** The plan fixes which codes get their own summary and recovery; the exact sentences are written and reviewed in the PR. Assumption.

@@ -19,7 +19,7 @@ Record departures from this plan, unexpected challenges and open items in `notes
 | --- | --- | --- | --- |
 | 1. Describe failures by where they came from | Behaviour | None | "A failed VM turn is described by its cause"; "Failure categories follow where the failure came from" |
 | 2. Type the no-connection failures | Behaviour | None | "A turn without a free VM connection goes back to the queue" (modified) |
-| 3. Decide a session turn's error in one place | Behaviour | None | "A delivery failure doesn't replace an earlier failure" |
+| 3. Decide a session turn's error in one place | Behaviour | None | "A delivery failure doesn't replace an earlier result" |
 | 4. Characterize the VM turn-end frames | Test only | None | Design, "One turn-end codec for every hop" |
 | 5. One turn-end codec | Refactor | Task 4 | Design, "One turn-end codec for every hop" |
 | 6. Journal the turn's detail | Behaviour | Task 5 | "A turn recovered from the guest's journal keeps its cause"; "Memory exhaustion is its own failure" (modified) |
@@ -32,8 +32,8 @@ Tasks 1, 2, 3, 4 and 7 are independent of each other. Only 5 and 6 are ordered.
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-A | Failures carry the category and guidance of where they came from, on host and VM, and no "no VM connection" failure is unclassified | Tasks 1 and 2 | Host-only failure-model and coordinator changes with one reviewable table; no runner image | None. Independent of BI-029 and BI-031 | `interactive-app` ← `fix/name-agent-failure-causes-categories`; `fix(name-agent-failure-causes): describe failures by where they came from` | Fast suite, typecheck, readability lint, format check, `pnpm contracts:check` unchanged, frontend tests; PG tier (`pg/startup-timeouts`, `pg/turn-capacity`, `pg/session-failures`); independent exact-head review; green CI |
-| PR-B | A session turn keeps its first failure over a delivery failure, decided in one function for both adapters | Task 3 | One decision and its table; reviewed apart from the wire work | None. Should merge before BI-031 PR-D; either order with BI-029 PR-A (textual conflict only) | `interactive-app` ← `fix/name-agent-failure-causes-precedence`; `fix(name-agent-failure-causes): keep a turn's first failure over a delivery failure` | RED then GREEN table tests; adapter tests; fast suite, typecheck, lint, format; process tier; rebuilt runner image and the smoke default mode on a paired guest; review; green CI |
-| PR-C | Every VM hop reads and writes a turn's end through one codec, with the same frames as today and an event for a dropped field | Tasks 4 and 5 | A behaviour-preserving refactor with the characterization that guards it, so review compares old and new frames | None. Should merge before BI-029 PR-C; if PR-C merges first, absorb its field (task 5) | `interactive-app` ← `refactor/name-agent-failure-causes-codec`; `refactor(name-agent-failure-causes): one codec for a VM turn's end` | Task 4's tests pass on the characterization commit and after; fast suite, typecheck, lint, format; process tier; rebuilt runner image and the smoke default mode; review; green CI |
+| PR-B | A session turn follows whichever of the provider, the CLI process or the delivery decided first, recorded when it happens and mapped in one function for both adapters | Task 3 | One decision and its table; reviewed apart from the wire work | None. Either order with BI-031 PR-D (whichever merges second runs the four refused-write cases) and with BI-029 PR-A (textual conflict only) | `interactive-app` ← `fix/name-agent-failure-causes-precedence`; `fix(name-agent-failure-causes): settle a turn by its first recorded result` | RED then GREEN table tests; adapter tests; fast suite, typecheck, lint, format; process tier; rebuilt runner image and the smoke default mode on a paired guest; review; green CI |
+| PR-C | Every VM hop reads and writes a turn's end through one codec, with the same frames as today and an event for a dropped field | Tasks 4 and 5 | A behaviour-preserving refactor with the characterization that guards it, so review compares old and new frames | None. Either order with BI-029 PR-C, whose task 4 allows both; codec first preferred. If BI-029 PR-C merges first, absorb its field and checks (task 5) | `interactive-app` ← `refactor/name-agent-failure-causes-codec`; `refactor(name-agent-failure-causes): one codec for a VM turn's end` | Task 4's tests pass on the characterization commit and after; fast suite, typecheck, lint, format; process tier; rebuilt runner image and the smoke default mode; review; green CI |
 | PR-D | A turn recovered from the journal keeps its cause and provider error, across guest and coordinator versions | Task 6 | A journal and probe format change with its own compatibility review | PR-C merged (internal order) | `interactive-app` ← `fix/name-agent-failure-causes-journal`; `fix(name-agent-failure-causes): keep a recovered turn's cause` | RED then GREEN journal, probe and PG tests; all tiers; rebuilt runner image and the smoke default mode; review; green CI |
 | PR-E | The development decoder's summary names the error that stopped it | Task 7 | Tooling output, unrelated to the agent path | None | `interactive-app` ← `fix/name-agent-failure-causes-decoder-summary`; `fix(name-agent-failure-causes): name the cause in the decoder's summary` | `decoder-stop-report` tests, fast suite, typecheck, lint, format; review; green CI |
 
@@ -78,24 +78,25 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 ## 3. Decide a session turn's error in one place
 
 - PR delivery: PR-B.
-- Outcome: `agents/session/turn-error.ts` exports `turnError`, which both adapters call once after teardown; a delivery failure stands only when it caused the body's error; the resume mapping and the memory promotion move into it; the Codex body reads a completion or terminal error it already holds before honouring its abort.
-- Scope and approach: as the design's "One function decides a session turn's error" describes. In `session/session-adapters.ts`, the Claude and Codex `catch` blocks pass their facts (body error, first delivery failure with its error and whether it was a refused write, the local abort's reason, whether an early exit is a resume, `killedForMemory`). `memoryKillOr` becomes a row of the function, and its existing unit test moves with it. `AgentChild` is not changed. Update the precedence text in `agents/ARCHITECTURE.md` (line 195 and the session adapter section).
-- Prerequisites: None. If BI-031 PR-D has merged, its refused-write rule becomes rows 1 and 4 here; if not, PR-D sets the refused-write fact.
-- Acceptance: "A delivery failure doesn't replace an earlier failure", all scenarios; "Memory exhaustion is its own failure", "A write to the dying CLI fails first" unchanged.
-- TDD approach: table tests of `turnError` first, against the new module, failing until it exists: one case per row, for each provider, including a child failure rethrown by the delivery write and a Codex abort reason. Adapter tests check the wiring with deterministic orderings. The interleaving of a Claude result read just before a delivery abort can't be forced through the fake CLI, so the table is its proof; the PR says so.
+- Outcome: `agents/session/turn-error.ts` holds `TurnEnding`, a first-wins record of the turn's terminal decision and its source (provider, child or delivery), and `turnError`, which both adapters call once after teardown to map that record to the turn's result; the resume mapping and the memory promotion move into it; a non-aborting write refusal is a separate fact; external aborts stay with the runner.
+- Scope and approach: as the design's "One function decides a session turn's error" describes. In `session/session-adapters.ts`, each adapter records the provider's decision where the body reads it (Claude's frame loop; Codex's pump on `turn/completed` or a terminal `error`), the child's failure where it is observed, and a delivery failure where the delivery loop catches it, after reading the child's recorded failure through a new read-only accessor on `AgentChild`. The Codex loop checks the external signal and the latch separately instead of one `turnSignal.throwIfAborted()`. `memoryKillOr` becomes a row of the function, and its existing unit test moves with it. Update the precedence text in `agents/ARCHITECTURE.md` (line 195 and the session adapter section).
+- Prerequisites: None. If BI-031 PR-D has merged, record its refusal as the `refusal` fact and move its after-teardown rule into row 4; if not, PR-D does that when it lands.
+- Acceptance: "A delivery failure doesn't replace an earlier result", all scenarios; "Memory exhaustion is its own failure", "A write to the dying CLI fails first" unchanged.
+- TDD approach: table tests of `TurnEnding` and `turnError` first, against the new module, failing until it exists: one case per row, for each provider. Adapter tests force each order deterministically with the fake CLI and a controllable inbox: provider failure first, then a failing inbox read; a failing inbox read first while a success result is already buffered in the CLI's output; a success first, then a delivery failure; a child failure before the delivery's poll; an external cancellation during a delivery failure.
 - Verification: `pnpm test:intake` (`session-effort`, the new `turn-error` test), typecheck, lint, format; `pnpm db:intake test:process`; rebuild the runner image and run `tooling/deployment/tests/dispatch/smoke.sh` in its default mode on a paired guest, output on the PR.
-- Risks and decisions: a host session that failed on its own while a delivery also failed now settles `failed` rather than `interrupted`; the spec delta states it.
+- Risks and decisions: a host session whose provider decided first settles as the provider decided (`failed`, or a successful turn with its undelivered item still pending) rather than `interrupted`; the spec delta states it.
 
 - [ ] 3.1 Baseline: run `session-effort`, including the memory, inbox-read and delivery-loop tests.
-- [ ] 3.2 RED: add the `turnError` table tests and the Codex test where a failed completion arrives before the delivery failure.
-- [ ] 3.3 GREEN: implement `turnError`, call it from both adapters, and reorder the Codex loop's abort check.
+- [ ] 3.2 RED: add the `TurnEnding` and `turnError` table tests and the adapter ordering tests above.
+- [ ] 3.3 GREEN: implement the record and `turnError`, add the child's failure accessor, record from both adapters, and split the Codex loop's abort check.
 - [ ] 3.4 Re-run the existing adapter tests unchanged, the fast suite and the process tier.
-- [ ] 3.5 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
+- [ ] 3.5 Whichever of this PR and BI-031 PR-D merges second: on the Claude adapter, test a refused write followed by a success, by an earlier authentication failure, by a memory kill with no earlier result, and by the wait expiring.
+- [ ] 3.6 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
 
 ## 4. Characterize the VM turn-end frames
 
 - PR delivery: PR-C.
-- Outcome: tests that pin, for every outcome and field combination, the worker frame `workerFailure` writes and `workerOutcomeError` reads, the final frame `finalFrame` writes and the coordinator reads, and the probe answer and its decoding, passing on today's code.
+- Outcome: tests that pin, for every outcome and field combination, the worker frame `workerFailure` writes and `workerOutcomeError` reads, the final frame `finalFrame` writes and the coordinator reads, and the probe answer and its decoding, passing on today's code. They include the asymmetric cases: a cause on a tool-policy refusal (sent by both, dropped by `workerOutcomeError`, kept by the coordinator), a provider error on a refusal (dropped by the supervisor, kept by the coordinator) and a cause on `resume_unavailable` (dropped by both).
 - Scope and approach: a new test file, `intake-server/tests/shared-vm-turn-end.test.ts`, driving the current functions and, for the coordinator, `startSessionBridge` with the fake guest (`tests/support/fake-vm-guest.ts`). It records each frame as a parsed object and each rebuilt error's code, provider error and cause.
 - Prerequisites: None.
 - Acceptance: design, "One turn-end codec for every hop".
@@ -104,21 +105,21 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Risks and decisions: none.
 
 - [ ] 4.1 Enumerate today's outcomes, provider error shapes and causes from `journal.ts`, `worker-outcome.ts`, `native-outcome.ts`, `guest-turn.ts` and `coordinator.ts`.
-- [ ] 4.2 Write the characterization tests for the worker, final and probe hops.
+- [ ] 4.2 Write the characterization tests for the worker, final and probe hops, including the asymmetric cases.
 - [ ] 4.3 Show one test discriminates by temporarily dropping the cause in `finalFrame`, restoring the file from a backup copy, not from git.
 
 ## 5. One turn-end codec
 
 - PR delivery: PR-C.
-- Outcome: `agents/shared-vm/turn-end.ts` holds `TurnEnd`, `turnEndOf`, the field encoder and reader, `turnEndError` and one encoder and reader per envelope; the tool worker, guest supervisor and coordinator use only it; a dropped field logs `turn_end_field_dropped`.
-- Scope and approach: as the design describes. `nativeTurnOutcome` returns a `TurnEnd` and loses its two callbacks; `settledFailure` and the coordinator's inline decoding go; `worker-outcome.ts` is folded in or kept as the worker envelope. If BI-029 PR-C has merged, move its `raw_output` handling at each hop into the codec as an optional field of the worker and final envelopes, keeping its checks, its pre-send size rule and its event. Update the agents architecture where it describes the hops.
+- Outcome: `agents/shared-vm/turn-end.ts` holds `TurnEnd`, `turnEndOf`, the shared field normalization, and one encoder and reader per envelope with that envelope's own emission and acceptance rules (the design's table); the tool worker, guest supervisor and coordinator use only it; a dropped field logs `turn_end_field_dropped`.
+- Scope and approach: as the design describes. `nativeTurnOutcome` returns a `TurnEnd` and loses its two callbacks; `settledFailure` and the coordinator's inline decoding go; `worker-outcome.ts` is folded in or kept as the worker envelope. If BI-029 PR-C has merged, move its `raw_output` handling into the codec as an optional field of the worker and final envelopes, keeping each check where the design's BI-029 table puts it: the schema and size check in the worker and final encoders; the invalid-record drop and the withheld-route drop in the worker and final readers, which take the receiver's sealed route; the probe and journal readers refusing the field; and its `raw_output_dropped` event and reason codes. Update the agents architecture where it describes the hops.
 - Prerequisites: task 4.
 - Acceptance: task 4's tests pass unchanged; design, "One turn-end codec for every hop".
 - TDD approach: refactor under characterization; table tests of the codec's functions are written first against its interface, including each dropped-field reason and its event, with no value logged.
 - Verification: fast suite with task 4's tests and the existing `shared-vm-worker-outcome`, `shared-vm-native-outcome`, `shared-vm-tool-client` and `shared-vm-journal` tests; typecheck, lint, format; `pnpm db:intake test:process` (`process/shared-vm-terminal`); rebuild the runner image and run the smoke default mode.
-- Risks and decisions: the order against BI-029 PR-C is an open decision for the user (design, "Order against BI-029 and BI-031").
+- Risks and decisions: none. BI-029's task 4 supports either order (design, "Order against BI-029 and BI-031").
 
-- [ ] 5.1 Write the codec's table tests against its interface.
+- [ ] 5.1 Write the codec's table tests against its interface, per envelope; if BI-029 PR-C has merged, test each of its checks at the encoder or reader that runs it, through a real `Frames` pair.
 - [ ] 5.2 Implement `turn-end.ts` and move each hop onto it.
 - [ ] 5.3 Run task 4's tests and the existing tests unchanged.
 - [ ] 5.4 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md`.
@@ -126,35 +127,35 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 ## 6. Journal the turn's detail
 
 - PR delivery: PR-D.
-- Outcome: a failed turn's fields are written to `<attemptId>-<turn>.detail` before its outcome line; the probe answer and a replayed command carry them; the coordinator rebuilds the same error as from the final frame; older guests and coordinators behave as today.
-- Scope and approach: `agents/shared-vm/journal.ts` (`journalTurn` takes and returns a `TurnEnd`; `recordedEnd` replaces `recordedOutcome`; `MAX_JOURNAL_DETAIL_BYTES`), `guest-turn.ts` (probe answer, replay), the codec's probe and journal envelopes, and the coordinator's probe branch. The journal file's bytes don't change. Update the memory paragraph in `agents/ARCHITECTURE.md` and the journal paragraph of `tooling/deployment/README.md` (lines 233–235).
+- Outcome: a failed turn's fields are written to `<attemptId>-<turn>.detail` before its outcome line; a failed detail write falls back to the legacy entry; the probe answer and a replayed command carry them; the coordinator rebuilds the same error as from the final frame; older guests and coordinators behave as today.
+- Scope and approach: `agents/shared-vm/journal.ts` (`journalTurn` takes and returns a `TurnEnd`; `recordedEnd` replaces `recordedOutcome`; `MAX_JOURNAL_DETAIL_BYTES`; an injectable file-operations parameter; the `journal_detail_unavailable` event), `guest-turn.ts` (probe answer, replay), the codec's probe and journal envelopes, and the coordinator's probe branch. The journal file's bytes don't change. Update the memory paragraph in `agents/ARCHITECTURE.md` and the journal paragraph of `tooling/deployment/README.md` (lines 233–235).
 - Prerequisites: task 5.
 - Acceptance: "A turn recovered from the guest's journal keeps its cause", all scenarios; "Memory exhaustion is its own failure", "The final report is lost".
 - TDD approach: the process-tier probe test with a cause, and the journal unit tests, written first; they fail on today's code because a recovered failure has no cause and no detail record is written.
-- Verification: `pnpm test:intake` (`shared-vm-journal`, the codec tests), `pnpm db:intake test` (a recovered admission timeout requeued as a startup timeout), `pnpm db:intake test:process` (`process/shared-vm-terminal`); typecheck, lint, format; rebuild the runner image and run the smoke default mode. The lost-report path on a real VM is covered only by the fake guest; the PR says so.
+- Verification: `pnpm test:intake` (`shared-vm-journal`, the codec tests), `pnpm db:intake test` (a recovered admission timeout driven from a probe answer through the coordinator's probe decoding and requeued as a startup timeout), `pnpm db:intake test:process` (`process/shared-vm-terminal`); typecheck, lint, format; rebuild the runner image and run the smoke default mode. The lost-report path on a real VM is covered only by the fake guest; the PR says so.
 - Risks and decisions: BI-031 PR-D modifies the same requirement; whichever syncs second merges the two blocks as the design describes.
 
 - [ ] 6.1 Baseline: run `shared-vm-journal`, `shared-vm-guest-claim` and `process/shared-vm-terminal`.
 - [ ] 6.2 RED: add the tests.
-  - [ ] 6.2.1 Journal: the detail record precedes the outcome; the journal file is exactly `digest\noutcome\n`; a probe and a replay return the detail; missing, oversized, malformed, other-digest and unregistered details give the outcome alone, with the event except when missing; a stop after the detail and before the outcome needs reconciliation.
-  - [ ] 6.2.2 Probe, process tier: a fake guest answering with a cause stores the cause and its category; one answering without stores a generic failed turn.
-  - [ ] 6.2.3 PG: a recovered admission timeout is requeued as a startup timeout.
+  - [ ] 6.2.1 Journal: the detail record precedes the outcome; the journal file is exactly `digest\noutcome\n`; a probe and a replay return the detail; missing, oversized, malformed, other-digest and unregistered details give the outcome alone, with the event except when missing; a stop after the detail and before the outcome needs reconciliation. Fault injection: a failing detail create, write or sync still appends the outcome line and logs `journal_detail_unavailable`, and the probe answers with the outcome alone; an abort fired while the detail write is pending still leaves a complete entry; a failing outcome-line write leaves the entry incomplete, as today, with or without a detail record.
+  - [ ] 6.2.2 Probe, process tier: a fake guest answering with a cause and a provider error stores the cause, its category and the provider error as decoded from the probe answer; one answering with neither stores a generic failed turn.
+  - [ ] 6.2.3 PG: a probe answer carrying `terminalOutcome: agent_turn_failed` and `cause: agent_admission_timeout`, not an already-built error, passes through the coordinator's probe decoding and is requeued as a startup timeout.
 - [ ] 6.3 GREEN: write and read the detail record and carry it in the probe answer.
 - [ ] 6.4 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md` and the deployment README.
 
 ## 7. Name the cause in the decoder's summary
 
 - PR delivery: PR-E.
-- Outcome: `media-main.ts` prints a summary naming the stopped error's code, errcode or name and its message, or an unknown reason, after the unchanged JSON line.
+- Outcome: `media-main.ts` prints a one-line summary naming the stopped error's code, errcode or name and its message, or an unknown reason, after the unchanged JSON line; control characters in it are escaped.
 - Scope and approach: `stopSummary(report)` in `media/stop-report.ts`; `dev/media-main.ts:48`; the sentence in `intake-server/ARCHITECTURE.md` (line 17).
 - Prerequisites: None.
 - Acceptance: design, "The decoder summary names the cause".
-- TDD approach: tests in `decoder-stop-report.test.ts` for each report shape, and the existing child-process test's expected line, failing on today's fixed text.
+- TDD approach: tests in `decoder-stop-report.test.ts` for each report shape and for a message with newlines, a carriage return, an escape sequence and a C1 control, and the existing child-process test's expected output: one JSON event line followed by exactly one summary line, also for a multiline error message; all failing on today's fixed text.
 - Verification: `pnpm test:intake` (`decoder-stop-report`), typecheck, lint, format.
 - Risks and decisions: none.
 
 - [ ] 7.1 RED: add the summary tests and update the child-process test's expected line.
-- [ ] 7.2 GREEN: add `stopSummary` and use it in `media-main.ts`.
+- [ ] 7.2 GREEN: add `stopSummary`, escaping control characters, and use it in `media-main.ts`.
 - [ ] 7.3 Update `intake-server/ARCHITECTURE.md` and run the verification commands.
 
 ## Delivery evidence and lifecycle follow-up
@@ -170,4 +171,4 @@ For each PR, before publication: update `notes.md` with departures and surprises
 Two steps after the five PRs, owned outside them:
 
 - [ ] Status closeout, a docs-only change raised once all five merges are evidenced (each PR's merge commit recorded here): set item 3's status in `docs/tech-debt.md` and BI-032's in `docs/PLANNED_FUNCTIONALITY.md` to Done.
-- [ ] Sync the delta into the main specs and archive the change, when authorized, after reconciling "Memory exhaustion is its own failure" with BI-031's delta if that has synced first; then update the index's OpenSpec link.
+- [ ] Sync the delta into the main specs and archive the change, when authorized: run `pnpm openspec:overlap --change name-agent-failure-causes` first and resolve what it reports, reconciling "Memory exhaustion is its own failure" with BI-031's delta if that has synced first; then update the index's OpenSpec link.

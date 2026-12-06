@@ -35,7 +35,7 @@ The category picks the summary and recovery (`failure-model.ts:47–93`) unless 
 
 | Code | Produced by | Category now | Proposed | Reason |
 | --- | --- | --- | --- | --- |
-| `agent_login_required` | Claude auth error on the subscription route (`session-adapters.ts:264–272`); no subscription relay (`coordinator.ts:1135–1136`) | authentication | keep | |
+| `agent_login_required` | Claude auth error on the subscription route (`session-adapters.ts:264–272`); Codex `account/read` reporting no account (`session-adapters.ts:505–507`); no subscription relay (`coordinator.ts:1135–1136`) | authentication | keep | |
 | `agent_credentials_unavailable` | no producer in `src` today | authentication | keep | |
 | `agent_process_unavailable` | spawn error (`child.ts:119`) | configuration | keep | a missing or unrunnable executable |
 | `agent_vm_unavailable` | no relay for a tool route (`coordinator.ts:1133`) | provider_network, own text (#298) | keep; also produced at `coordinator.ts:885,1138` | the untyped errors there are the same condition |
@@ -45,7 +45,7 @@ The category picks the summary and recovery (`failure-model.ts:47–93`) unless 
 | `agent_home_unavailable`, `agent_home_customizations_refused` | `codex.ts:35,37` | configuration | keep | |
 | `agent_input_invalid`, `agent_profile_retired`, `agent_host_customization_refused` | the runner's input checks (`session-runner.ts:840,1039,1043,1717`); the claim; no producer | configuration | keep | |
 | `agent_policy_refused`, `agent_tool_refused` | admission and the adapters' tool checks | tool_policy | keep | |
-| `agent_request_refused` | a Codex JSON-RPC error reply (`session-adapters.ts:480–482`) | provider_network | keep | the provider refused |
+| `agent_request_refused` | an error reply to any Codex app-server JSON-RPC request (`session-adapters.ts:480–482`): local requests such as `initialize`, `account/read`, `config/read` and `mcpServerStatus/list` (`:491–543`) as well as thread and turn requests | provider_network | keep | not reviewed here: one code covers local and provider-backed requests, and splitting it is out of scope |
 | `agent_protocol_invalid`, `agent_truncated_frame`, `agent_result_missing` | unparseable or cut output and a missing result (`child.ts:98,257,302,363`; `session-adapters.ts:314,612`) | provider_network | keep | the provider's own protocol |
 | `agent_turn_failed` | a provider error result or notification (`session-adapters.ts:296–303, 594–609`) | provider_network | keep; a VM turn's cause describes it (below) | |
 | `agent_output_capacity` | stderr over 128 KiB, output over the turn limit, queue over its limit (`child.ts:128,229,250`) | provider_network | **resources** | the app's own budget; the cause text already says "larger than the session allows" (`session-failure-text.ts:80`) |
@@ -58,7 +58,7 @@ The category picks the summary and recovery (`failure-model.ts:47–93`) unless 
 | `resume_unavailable`, `invalid_contract`, `evidence_unavailable` | resume checks; contract validation; evidence | configuration, validation, evidence | keep | |
 | untyped (`agent_unknown`) | any error without a code | internal | keep | |
 
-Separately, a VM turn reports almost every failure as `agent_turn_failed` with the specific code as its cause (`worker-outcome.ts:15–33`, `native-outcome.ts:40–44`). `sessionFailure` takes the category from the outer code unless the cause is `agent_memory_exhausted` (`failure-model.ts:204–215`), so every row above becomes `provider_network` on the VM.
+Separately, a VM turn reports most failures as `agent_turn_failed` with the specific code as its cause (`worker-outcome.ts:15–33`, `native-outcome.ts:40–44`). Logins, unavailable resumes and the two tool-policy refusals travel as their own outcomes and keep their codes and categories (`worker-outcome.ts:16–23`, `coordinator.ts:166–171`). For the wrapped failures, `sessionFailure` takes the category from the outer code unless the cause is `agent_memory_exhausted` (`failure-model.ts:204–215`), so each of them is `provider_network` on the VM whatever its row above says.
 
 ### Complexity
 
@@ -79,104 +79,144 @@ The goals are the [proposal's](proposal.md#problem-and-intended-outcome) and the
 
 ### One turn-end codec for every hop
 
-A new module, `agents/shared-vm/turn-end.ts`, owns what a turn's end carries:
+A new module, `agents/shared-vm/turn-end.ts`, owns what a turn's end carries. It has two parts: shared field normalization, and a rule set per envelope that says which fields each envelope emits and accepts. Today the hops don't agree, and this change keeps every difference rather than unifying them, so the refactor changes no settled result.
 
 ```ts
-type TurnEnd =
-  | { outcome: 'done' }
-  | { outcome: 'resume_unavailable' }
-  | { outcome: RefusalOutcome }
-  | {
-      outcome: 'agent_turn_failed' | 'agent_login_required'
-      providerError?: ProviderErrorDto
-      cause?: SessionFailureCode
-    }
+interface TurnEnd {
+  outcome: 'done' | 'resume_unavailable' | 'agent_turn_failed' | 'agent_login_required' | RefusalOutcome
+  providerError?: ProviderErrorDto
+  cause?: SessionFailureCode
+}
 ```
 
-- `turnEndOf(error)` maps a thrown error to a `TurnEnd`, once. It replaces the three outcome mappings (`worker-outcome.ts:15–23`, `native-outcome.ts:31–55`) and the two callbacks `nativeTurnOutcome` uses to smuggle the provider error and cause out (`native-outcome.ts:16–18`), so `nativeTurnOutcome` returns a `TurnEnd`. `ResearchReapPendingError` still escapes, as today (`native-outcome.ts:31–33`, `tool-worker.ts:66`).
-- `turnEndFields(end)` writes the optional fields with today's gating: a provider error only on `agent_turn_failed` or `agent_login_required`, a cause only when it differs from the outcome (today `worker-outcome.ts:25–32`, `guest-turn.ts:276–281`).
-- `readTurnEnd(envelope, provider, hop)` reads them back with the existing normalizers, `retainedProviderError` and `retainedCause` (`failure-model.ts:130–143, 281–286`), and rebuilds the error with `turnEndError(end)`. A field that is present but can't be kept (a cause that isn't registered, a provider error that isn't an object, a field not allowed for the outcome) is dropped, and the codec logs a fixed event, `turn_end_field_dropped`, with the hop, the field name and a reason code, never the value. An unlisted provider error kind is still normalized to `unknown`, not dropped, as the spec's "Unrecognized provider error kind" requires.
-- Each hop keeps its own envelope key, because changing it would break mixed versions: the worker frame `{ outcome, … }`, the final frame `{ done: true }` or `{ failure, … }`, the probe answer `{ terminalOutcome, … }` and the journal detail record (below). The codec has one encoder and one reader per envelope, all over the same field functions.
+- `turnEndOf(error)` maps a thrown error to a `TurnEnd`, once. It replaces the outcome mappings in `worker-outcome.ts:15–33` and `native-outcome.ts:31–55` and the two callbacks `nativeTurnOutcome` uses to pass the provider error and cause out (`native-outcome.ts:16–18`), so `nativeTurnOutcome` returns a `TurnEnd`. `ResearchReapPendingError` still escapes, as today (`native-outcome.ts:31–33`, `tool-worker.ts:66`).
+- Shared normalization: `retainedProviderError` and `retainedCause` (`failure-model.ts:130–143, 281–286`), unchanged. An unlisted provider error kind is still normalized to `unknown`, not dropped, as the spec's "Unrecognized provider error kind" requires.
+- Per-envelope rules, each with its own encoder and reader, matching today's code exactly:
 
-The coordinator, the guest supervisor and the tool worker call only the codec: `settledFailure` (`coordinator.ts:166–171`) and the inline decoding (`coordinator.ts:892–906, 1061–1070`) go, and `worker-outcome.ts` becomes the worker envelope or is folded into `turn-end.ts`.
+| Envelope | Emits (sender) | Accepts (receiver) |
+| --- | --- | --- |
+| Worker frame `{ outcome, … }`, tool worker → supervisor | `provider_error` on `agent_turn_failed` and `agent_login_required`; `cause` on any failure outcome when it differs from the outcome (`worker-outcome.ts:25–33`) | on `agent_turn_failed` and `agent_login_required`, `provider_error` and `cause`; on a refusal, neither (dropped, `worker-outcome.ts:53–54`); on `resume_unavailable`, neither |
+| Final frame `{ done: true }` or `{ failure, … }`, guest → coordinator | `provider_error` on `agent_turn_failed` and `agent_login_required`; `cause` on any failure outcome when set and different (`guest-turn.ts:276–281`) | on `agent_turn_failed`, `agent_login_required` and the two refusals, `provider_error` and `cause` (`coordinator.ts:896–906`); on `resume_unavailable`, neither |
+| Probe answer `{ terminalOutcome, … }` (PR-D) | the journal detail's fields | as the final frame |
+| Journal detail record (PR-D) | as the final frame | as the final frame |
 
-**Where BI-029's field joins.** BI-029 adds `raw_output` to the worker frame and the final frame, with a check at each receiver, a size check before sending and a `raw_output_dropped` event ("One record shape, handed off at every boundary" in its design). In the codec that is one optional field of the worker and final envelopes:
+  So a cause on a tool-policy refusal survives the final frame but not the worker frame, and a provider error on a refusal is accepted by the coordinator but not by the supervisor. Task 4 pins these asymmetric cases before the swap; making the hops agree would be a behaviour change and is not part of this one.
+- A present field that its envelope's rules refuse, or that normalization can't keep (an unregistered cause, a provider error that isn't an object), is dropped, and the receiver logs a fixed event, `turn_end_field_dropped`, with the hop, the field name and a reason code, never the value. Today these drops are silent.
+- Each hop keeps its envelope key (`outcome`, `failure`/`done`, `terminalOutcome`), because changing it would break mixed versions.
 
-- its checker runs inside `readTurnEnd`, like the other fields;
-- its pre-send rule (drop the field if the record fails its schema or the serialized frame would exceed 4 MiB) runs in the worker and final encoders;
-- the probe and journal envelopes don't allow it, so a raw output record on a journal-recovered turn is dropped by construction, which is BI-029's rule;
-- its drop event can be `turn_end_field_dropped` with field `raw_output`, or keep BI-029's name; that is BI-029's choice and changes nothing here.
+The coordinator, the guest supervisor and the tool worker call only the codec: `settledFailure` (`coordinator.ts:166–171`) and the inline decoding (`coordinator.ts:892–906, 1061–1070`) go, and `worker-outcome.ts` is folded into `turn-end.ts`.
 
-The codec carries the field and never classifies the error by it, so BI-029's rule that no error is retyped holds.
+**Where BI-029's checks live.** BI-029's plan (at `656239c2`, task 4) adds `raw_output` either as one optional field of this codec, if the codec has landed, or at each hop, which this change then moves into the codec. Either way its checks stay checks performed by the sender or the receiver, now inside the codec's envelope rules, not only properties of the type:
+
+| BI-029 check (its design, "One record shape, handed off at every boundary") | Where it lives in the codec |
+| --- | --- |
+| Before sending, check the record against its schema and serialize the whole frame; send it without `raw_output` if either fails or the frame would pass 4 MiB | the worker and final envelope encoders, run by the tool worker and the guest |
+| A receiver drops an invalid record inside a valid frame | the worker and final envelope readers, run by the guest supervisor and the coordinator |
+| A receiver drops a text-bearing record on a route whose records are withheld | the same readers, which take the receiver's own sealed route (provider, authentication, tool worker) as an input alongside the frame |
+| A journal-recovered turn has no record | the probe and journal envelopes don't accept `raw_output`; their readers drop one if present, with the drop event |
+
+`raw_output` drops keep BI-029's event, `raw_output_dropped`, and its reason codes; the other fields use `turn_end_field_dropped`. The codec carries the record and never classifies the error by it, so BI-029's rule that no error is retyped holds.
 
 Rejected:
 
-- **One wire envelope for all hops.** Smaller code, but every older coordinator and guest would stop understanding the frames.
+- **One rule set for all envelopes.** Simpler, but it changes which causes and provider errors survive each hop, so it isn't a refactor.
+- **One wire envelope for all hops.** Every older coordinator and guest would stop understanding the frames.
 - **A TypeBox schema for the fields.** Considered in the [proposal](proposal.md#reuse-and-dependency-assessment); `validate()` refuses a whole value where these fields are normalized one at a time.
 
-Accepted: a module of mostly mapping code, in exchange for one place to add a field.
+Accepted: a module of mostly mapping code, in exchange for one place to add a field and one table of what each hop keeps.
 
 ### Journal the detail beside the outcome
 
 The guest writes a failed turn's fields to a detail record next to the journal entry, `<attemptId>-<turn>.detail`, and the probe answer carries them.
 
-- **What.** `digest\n` followed by one JSON line of `turnEndFields(end)`, written only when the end has a field. Its size is bounded by a named constant (`MAX_JOURNAL_DETAIL_BYTES`, 4 KiB; the fields are a code and three short values).
-- **When.** `journalTurn` takes `execute(): Promise<TurnEnd>`. After `execute` returns and the abort check passes (`journal.ts:68–69`), it writes the detail record with `wx` and mode `0o600`, syncs it and the directory, then appends the outcome line and syncs, as today (`journal.ts:70–71`). The journal file's bytes are unchanged.
-- **Read.** `recordedEnd(path, command)` reads the journal exactly as `recordedOutcome` does today; only a complete entry is read further. For a failed outcome it then reads the detail record and keeps it only when its first line is this entry's digest, it is within the bound, and `readTurnEnd` accepts its fields for that outcome. A missing record gives the outcome alone, silently, since older entries have none. Any other problem gives the outcome alone and logs `turn_end_field_dropped` with hop `journal`.
-- **Crash points.** Stopped before the detail record: the entry has only the digest and needs reconciliation, as today. Stopped after the detail but before the outcome: the same, and the detail is never read. Stopped after the outcome: the entry is complete with its detail.
-- **Where it's used.** The probe answer is `{ terminalOutcome, …turnEndFields }` (`guest-turn.ts:155–156`), and the coordinator's probe branch reads it with the codec and throws `turnEndError(end)`. A re-sent command that finds its journal (`journalTurn`'s `EEXIST` path, `journal.ts:56–58`) now returns the recorded detail too, so its final frame carries it; today it carries none (`guest-turn.ts:164`).
+- **What.** `digest\n` followed by one JSON line of the final-frame fields, written only when the end has a field. Its size is bounded by a named constant (`MAX_JOURNAL_DETAIL_BYTES`, 4 KiB; the fields are a code and three short values).
+- **When.** `journalTurn` takes `execute(): Promise<TurnEnd>`. After `execute` returns, the abort check runs once, as today (`journal.ts:68–69`). Then the detail record is written with `wx` and mode `0o600` and synced with its directory. Then the outcome line is appended to the journal and synced, as today (`journal.ts:70–71`). The journal file's bytes are unchanged.
+- **A failed detail write falls back to the legacy entry.** Any error while creating, writing or syncing the detail record is caught; the guest logs `journal_detail_unavailable` with a reason code and still appends the outcome line. The entry is then complete without detail and recovers as it does today. The detail I/O takes no abort signal and nothing checks the signal between it and the outcome line, so a cancellation that arrives during it doesn't leave a digest-only entry that today's order would have completed.
+- **A failed primary write stays distinct.** An error writing or syncing the outcome line propagates as today: the entry stays incomplete and needs reconciliation. A detail record already written beside it is never read.
+- **Read.** `recordedEnd(path, command)` reads the journal exactly as `recordedOutcome` does today; only a complete entry is read further. For a failed outcome it then reads the detail record and keeps it only when its first line is this entry's digest, it is within the bound, the JSON line is complete, and the journal envelope's rules accept its fields for that outcome. A missing record gives the outcome alone, silently, since older entries and failed detail writes have none. Any other problem gives the outcome alone and logs `turn_end_field_dropped` with hop `journal`.
+- **Crash points.** Stopped before or during the detail record: the entry has only the digest and needs reconciliation, as a stop before the outcome line does today; a partial detail record is never read. Stopped after the detail but before the outcome: the same. Stopped after the outcome: the entry is complete, with its detail when that was written.
+- **Where it's used.** The probe answer is `{ terminalOutcome, … }` with the detail's fields (`guest-turn.ts:155–156`), and the coordinator's probe branch reads it with the probe envelope and throws the rebuilt error. A re-sent command that finds its journal (`journalTurn`'s `EEXIST` path, `journal.ts:56–58`) now returns the recorded detail too, so its final frame carries it; today it carries none (`guest-turn.ts:164`).
 
 Because the recovered error is the same as the final frame's, the runner settles it the same way: a recovered admission timeout is requeued as a startup timeout (`session-runner.ts:1470–1474` reads the cause), and a recovered memory kill is `resources`. Both are in the spec delta.
+
+`journalTurn` takes its file operations through an injectable parameter defaulting to `node:fs/promises`, so tests can fail the detail write or sync, or abort during it.
 
 Rejected:
 
 - **A third line in the journal file.** An older guest compares the whole file with exactly two lines (`journal.ts:31`). After a runner image rollback every entry with a cause would need reconciliation, which keeps its slot as a pending reap.
 - **A versioned JSON journal.** The same rollback problem, plus reading two formats forever.
+- **Failing the turn's journal when the detail can't be written.** The detail is optional; losing it must not lose the outcome.
 - **Recording the cause on the host when the final frame arrives.** The probe exists because that frame never arrived.
-- **Journalling raw output.** BI-029 decided recovered turns have none; the detail record holds only the codec's small fields.
+- **Journalling raw output.** BI-029 decided recovered turns have none; the detail record holds only the small fields.
 
 Accepted: a second small file per failed turn in the session directory, with the same lifetime as the journal (nothing deletes either today).
 
 ### One function decides a session turn's error
 
-A new module, `agents/session/turn-error.ts`, exports `turnError(facts)`, a pure function both adapters call once, after their teardown (stop delivery, then close the child), in place of their inline rules. Its facts:
+Today the adapter infers what happened first from which error it caught. Instead, each adapter records the first terminal decision and its source when it happens, and one pure function maps that record to the turn's result after teardown.
 
-- `error`: what the turn's body threw;
-- `delivery`: the first delivery failure, if any, with its error and whether it was a write the CLI refused;
-- `deliveryAbort`: the reason the adapter's local abort carried;
-- `earlyExitIsResume`: whether a resumed turn that ended before its init is an unavailable resume (Claude passes `!initialized && turn.resume`; Codex maps its resume refusal inside its body, `session-adapters.ts:522–524`, and passes `false`);
-- `killedForMemory`: the child's memory mark.
+**The record.** A new module, `agents/session/turn-error.ts`, holds `TurnEnding`, a first-wins latch per turn. The first call to `record(source, result)` is kept and later calls are ignored. Sources:
 
-Rules, in order:
-
-| # | When | The turn's error |
+| Source | Recorded when | Result |
 | --- | --- | --- |
-| 1 | a delivery failure was recorded, and the body's error is what that failure caused: `agent_cancelled` from the local abort, the abort's own reason (Codex), or `agent_input_closed` after a refused write | `agent_delivery_failed` |
-| 2 | a delivery failure was recorded, but the body's error came first: any other error, including the child's earlier failure that the delivery write rethrew (`child.ts:267–271`) | the body's error, with its provider error and cause |
-| 3 | no delivery failure stands, the body's error is `agent_process_failed`, and the turn was a resume that exited before its init | `SessionResumeUnavailable` (today `session-adapters.ts:322–326`) |
-| 4 | the result is `agent_input_closed`, or `agent_delivery_failed` from a refused write, and the CLI was killed for memory | `agent_memory_exhausted` (today `memoryKillOr`) |
-| 5 | otherwise | the result of 1 to 3 |
+| `provider` | the body decides the turn's end from the CLI's output: a success result, a failed result or terminal notification, an authentication error, or a protocol or tool-policy refusal raised from a frame. Claude records when the body reads the frame; Codex records when its pump receives `turn/completed` or a terminal `error` notification (`session-adapters.ts:592–609` move their decision there) | success, or the error the body raises |
+| `child` | the child's own failure is observed: by the body through `next()` or `send()`, or by the delivery loop when the child had already recorded a failure before the delivery's poll or write began | the child's failure |
+| `delivery` | the delivery's inbox read fails, or its write to the CLI is refused, while the child had recorded no failure before the attempt began; with whether it was a refused write | the delivery error |
 
-The Codex body checks a completion or terminal error it has already received before it honours its abort (today the abort check comes first, `session-adapters.ts:591`), so a provider's failed completion read before a delivery failure reaches rule 2 rather than being turned into the abort.
+"The child had already recorded a failure" is read from the child, through a read-only accessor for its recorded failure, before each poll and write; it is not inferred from the error the delivery caught. BI-031 PR-C's state keeps that failure as `state.failure`, so the accessor survives its refactor.
+
+Two facts sit beside the latch and never compete in it:
+
+- **External abort.** The runner's signal (cancellation, deadline, worker stop) isn't arbitrated here. The adapter passes the body's error through, and the runner's override (`session-runner.ts:1476–1484`, BI-031's `classifyTurnEnd`) decides, as today. The Codex loop checks the external signal at the top of its loop as today and checks the latch separately, instead of one combined `turnSignal.throwIfAborted()` (`session-adapters.ts:591`).
+- **A non-aborting write refusal** (BI-031 PR-D). A refused write with `onRefusal: 'awaitExit'` is recorded as a fact, `refusal`, not as a delivery failure, and doesn't end the turn. It matters only if the refusal's wait expires, below.
+
+**The mapping.** `turnError(ending, facts)` runs once after teardown (stop delivery, then close the child):
+
+| # | Recorded first, and facts | The turn's result |
+| --- | --- | --- |
+| 1 | `provider` success | no failure, even if a delivery failed later; an undelivered item stays pending, as BI-031's refused-write table already has for its case |
+| 2 | `provider` failure | that error, with its provider error and cause |
+| 3 | `delivery` | `agent_delivery_failed`, whatever the body threw after the abort it caused |
+| 4 | `child` `agent_input_closed`, with a `refusal` fact recorded before it (BI-031: the refusal's wait expired with the CLI still running) | `agent_delivery_failed`, as BI-031 PR-D specifies |
+| 5 | `child`, any other failure | the child's failure |
+| 6 | nothing recorded (the body threw before any terminal decision, for example during admission) | the body's error |
+| 7 | the result is `agent_process_failed`, the turn was a resume, and it ended before its init (Claude only; Codex maps its resume refusal inside its body, `session-adapters.ts:522–524`) | `SessionResumeUnavailable` (today `session-adapters.ts:322–326`) |
+| 8 | the result is `agent_input_closed`, or `agent_delivery_failed` from a refused write (row 3 with a refused write, or row 4), and the CLI was killed for memory | `agent_memory_exhausted` (today `memoryKillOr`) |
+
+Rows 7 and 8 apply to the result of rows 1 to 6. Row 8's input under row 4 can't occur in practice, since a CLI killed for memory has exited before the wait expires, but the rule is the same as BI-031's ("which `memoryKillOr` promotes as today").
+
+What this gives for a refused write, before and after BI-031 PR-D:
+
+| The CLI, around a refused operator write | Before PR-D (the refusal is a `delivery` failure) | After PR-D (the refusal is a fact) |
+| --- | --- | --- |
+| wrote a successful result first | `provider` success: no failure | the same |
+| wrote an authentication error first, then was killed for memory | `provider` login: waiting for login | the same, BI-031's "earlier authentication result wins" |
+| was killed for memory with no earlier result | `delivery`, refused write, memory: `agent_memory_exhausted` | `child` memory exit: `agent_memory_exhausted` |
+| exits non-zero, not for memory, with no earlier result | `delivery`: `agent_delivery_failed` | `child`: `agent_process_failed`, as BI-031 specifies |
+| keeps running past the wait | not applicable (no wait) | row 4: `agent_delivery_failed` |
 
 **Where this sits next to BI-031.** Three layers, each taking the one below as input and never deciding it again:
 
 | Layer | Owner after both changes | Decides |
 | --- | --- | --- |
-| Child | BI-031's `AgentChild` transition function | first failure wins; a memory exit replaces only `agent_input_closed`; `send()` rethrows the failure |
-| Turn | this change's `turnError` | the body's error against a delivery failure, the resume mapping, the memory promotion of a refused write |
+| Child | BI-031's `AgentChild` transition function | first failure wins; a memory exit replaces only `agent_input_closed`; `send()` rethrows the failure; the refusal's wait |
+| Turn | this change's `TurnEnding` and `turnError` | which of provider, child and delivery decided first; the resume mapping; the memory promotion of a refused write |
 | Settlement | BI-031's `classifyTurnEnd` and retention table | timeout, worker restart and cancellation overrides, the next state, what is retained |
 
-The turn layer reads the child only through `killedForMemory` and the error it threw, so BI-031 PR-C can replace the child's internals without touching it. BI-031 PR-D's refused-write rule ("After teardown, an `agent_input_closed` error with a refused delivery write becomes `agent_delivery_failed`, which `memoryKillOr` promotes as today") is rows 1 and 4: PR-D records a refused write as a delivery fact without aborting, and the table already gives the same result. If PR-D merges first, this PR moves its adapter rule into the table; if this PR merges first, PR-D sets the fact.
+If BI-031 PR-D merges first, this PR moves its adapter rule into row 4 and records its refusal as a fact; if this PR merges first, PR-D records the fact and passes `awaitExit`. Whichever merges second runs the four cases of the table above after PR-D, on the Claude adapter: success, earlier authentication failure, memory kill without an earlier result, and the wait expiring.
 
 Rejected:
 
+- **Infer the order from the caught error's code** (this plan's first version). A body error that isn't the abort's own code doesn't prove it came first, and a buffered success could bypass a delivery failure.
 - **Fix each adapter's `catch` in place.** Two copies of the same rule, which is how it went wrong.
 - **Decide it in `AgentChild`.** The child doesn't know about the inbox, the delivery loop or resumes, and BI-031 keeps it to process events.
 - **Decide it in the runner.** On a VM the adapter runs in the guest, and only the guest knows the delivery facts; the runner sees the error after the codec.
 - **Keep the delivery error as the cause of `agent_delivery_failed`.** `failureCauseCode` reads one level (`failure-model.ts:273–278`), so on a VM the reported cause would become `agent_input_closed` and lose that a delivery failed, and an inbox read's error is untyped anyway.
 
-Accepted: a session that failed on its own while a delivery also failed now settles as its own failure, which can mean `failed` where it was `interrupted` on a host; the spec delta says so.
+Accepted:
+
+- A turn whose provider decided first settles as the provider decided: a host session that failed on its own while a delivery also failed settles `failed` rather than `interrupted`, and one that finished settles as a successful turn with its undelivered item still pending, where today both are `agent_delivery_failed`. The spec delta says so.
+- One read-only accessor on `AgentChild`.
 
 ### Categories: let a VM cause describe its turn, and five remaps
 
@@ -194,7 +234,9 @@ Rejected:
 
 ### The decoder summary names the cause
 
-`stop-report.ts` gains `stopSummary(report)`, and `media-main.ts:48` prints it in place of the fixed line: `Development decoder stopped: <code, errcode or name>: <message>. Inspect retained commands.`, or `Development decoder stopped for an unknown reason. Inspect retained commands.` for a thrown non-error. It uses the same bounded fields as the JSON line before it (`stop-report.ts:29–49`) and never the stack, so it shows nothing new. The JSON line is unchanged.
+`stop-report.ts` gains `stopSummary(report)`, and `media-main.ts:48` prints it in place of the fixed line: `Development decoder stopped: <code, errcode or name>: <message>. Inspect retained commands.`, or `Development decoder stopped for an unknown reason. Inspect retained commands.` for a thrown non-error. It uses the same bounded fields as the JSON line before it (`stop-report.ts:29–49`) and never the stack, so it shows nothing new.
+
+`stopReport` bounds field lengths but keeps newlines and terminal control characters, which the JSON line escapes and a plain interpolation would not. So `stopSummary` escapes every C0 and C1 control character, newlines included, as `\uXXXX`, and the summary is always one line. The JSON line is unchanged.
 
 Rejected: advice per known cause. The cause of the crash under load is not known; naming it comes first.
 
@@ -203,14 +245,14 @@ Rejected: advice per known cause. The cause of the crash under load is not known
 | This change's PR | BI-029 (`capture-agent-raw-output`) | BI-031 (`explicit-agent-turn-state`) |
 | --- | --- | --- |
 | PR-A categories | Independent: BI-029 doesn't change the failure model | Independent: BI-031's settlement table retains diagnostics, it doesn't categorize them |
-| PR-B turn error | Edits the same adapter functions as BI-029 PR-A (its recorder); either order, the second rebases | Should precede BI-031 PR-D, whose rule becomes a row; independent of PR-C, which keeps the child's API |
-| PR-C codec | Should precede BI-029 PR-C, so `raw_output` is added to the codec once; if PR-C merges first, this PR moves its three per-hop copies into the codec | Independent: BI-031 leaves the coordinator's turn lifecycle alone |
+| PR-B turn error | Edits the same adapter functions as BI-029 PR-A (its recorder); either order, the second rebases | Either order with BI-031 PR-D: its refusal becomes a fact and its rule becomes row 4, and whichever merges second runs the four refused-write cases; needs the child's read-only failure accessor, which BI-031 PR-C keeps |
+| PR-C codec | Either order; BI-029's task 4 already allows both. Codec first is preferred, so `raw_output` is added once; if BI-029 PR-C merges first, this PR moves its per-hop field and checks into the codec's envelope rules | Independent: BI-031 leaves the coordinator's turn lifecycle alone |
 | PR-D journal | After this change's PR-C. Keeps BI-029's rule that a recovered turn has no raw output | Both modify "Memory exhaustion is its own failure"; whichever syncs its spec second merges the two blocks |
 | PR-E decoder | Independent | Independent |
 
-Why the codec should go first: BI-029's plan adds the same field and check to three hops; with the codec it is one field. Its plan is reviewed but not started, so the cost to it is a one-line change to its task 4 scope. If BI-029 PR-C is already under way, the reverse order costs this change a move of already-written code, which the codec's field tests then cover.
+Why codec first is preferred: BI-029 then adds its field once rather than at each hop. BI-029's task 4 (at `656239c2`) already names this codec and supports either order, so no change to its plan is needed. If BI-029 PR-C lands first, this change moves its already-written field and checks into the codec, and the codec's characterization and field tests cover them.
 
-**Merging the two spec blocks.** BI-031 changes the requirement text ("unless output the CLI completed before the kill names another failure first") and the scenario "A write to the dying CLI fails first"; this change changes "The final report is lost". The edits don't overlap, so the merged block takes BI-031's text and that scenario, and this change's version of "The final report is lost".
+**Merging the two spec blocks.** BI-031 changes the requirement text ("unless output the CLI completed before the kill names another failure first") and the scenario "A write to the dying CLI fails first"; this change changes "The final report is lost". The edits don't overlap, so the merged block takes BI-031's text and that scenario, and this change's version of "The final report is lost". This change's own refused-write scenario, in "A delivery failure doesn't replace an earlier result", carries the same exception as BI-031's text: an authentication result the CLI completed before the kill wins, so the two specs agree.
 
 ## State, authority and failure behavior
 
@@ -235,16 +277,16 @@ One new event, `turn_end_field_dropped { hop, field, reason }`, on whichever sid
 
 ## Verification strategy
 
-- **Codec (PR-C):** first, characterization tests that pin today's frames for every outcome against `workerFailure`, `finalFrame` and the coordinator's decoding, committed before the swap and passing on today's code. Then table-driven tests of `turnEndOf`, the encoders and `readTurnEnd`: every outcome, each provider error shape (listed, unlisted kind, not an object, absent), each cause (registered, `agent_unknown`, unregistered, equal to the outcome, absent), at every envelope. Each dropped field logs the event with no value. An older-version frame (no optional fields) decodes as today. The existing `shared-vm-worker-outcome`, `shared-vm-native-outcome`, `shared-vm-tool-client` and `shared-vm-journal` tests pass unchanged apart from imports.
-- **Journal (PR-D):** unit tests with a temporary directory: a failed turn writes the detail record before the outcome line, and the journal file's bytes are exactly `digest\noutcome\n`, which is what an older guest reads; a probe returns the detail; a replayed command returns it; a missing, oversized, malformed, other-digest or unregistered detail gives the outcome alone, with the event except when missing; a crash injected after the detail but before the outcome leaves the entry needing reconciliation. A process-tier test extends `tests/process/shared-vm-terminal.test.ts`: a fake guest answers the probe with a cause and with none, and the stored failure has the cause and its category, or is generic. A PG test settles a recovered admission timeout as a startup timeout. RED: the probe test fails on today's code because the stored failure has no cause.
-- **Turn error (PR-B):** table tests of `turnError`, one per row and per provider, written first against the new module and failing until it exists. Adapter tests in `session-effort.test.ts` check the wiring with deterministic orderings: a delivery failing while the CLI works, no delivery failure, and the existing memory and inbox-read tests unchanged; a Codex test where the failed completion arrives before the delivery failure. The interleaving of a Claude result read just before a delivery abort can't be forced through the fake CLI (the archived memory notes record the same limit), so the table is its proof.
+- **Codec (PR-C):** first, characterization tests that pin today's frames and decoded errors for every outcome against `workerFailure`, `workerOutcomeError`, `finalFrame` and the coordinator's decoding, committed before the swap and passing on today's code. They include the asymmetric cases: a cause on a tool-policy refusal, emitted by both senders, dropped by `workerOutcomeError` and kept by the coordinator; a provider error on a refusal, dropped by the supervisor and kept by the coordinator; a cause on `resume_unavailable`, dropped by both. Then table-driven tests of `turnEndOf` and each envelope's encoder and reader: every outcome, each provider error shape (listed, unlisted kind, not an object, absent), each cause (registered, `agent_unknown`, unregistered, equal to the outcome, absent). Each dropped field logs the event with no value. An older-version frame (no optional fields) decodes as today. The existing `shared-vm-worker-outcome`, `shared-vm-native-outcome`, `shared-vm-tool-client` and `shared-vm-journal` tests pass unchanged apart from imports. If BI-029 PR-C has landed, each of its four checks is tested at the encoder or reader the table above names, through a real `Frames` pair rather than the type alone.
+- **Journal (PR-D):** unit tests with a temporary directory: a failed turn writes the detail record before the outcome line, and the journal file's bytes are exactly `digest\noutcome\n`, which is what an older guest reads; a probe returns the detail; a replayed command returns it; a missing, oversized, malformed, truncated, other-digest or unregistered detail gives the outcome alone, with the event except when missing; a crash injected after the detail but before the outcome leaves the entry needing reconciliation. Fault injection through the file-operations parameter: a detail create, write or sync that fails still completes the journal with the outcome line and logs `journal_detail_unavailable`, and the probe answers with the outcome alone; an abort fired while the detail write is pending still leaves a complete entry; a failing outcome-line write leaves the entry incomplete, as today, even with a detail record written. A process-tier test extends `tests/process/shared-vm-terminal.test.ts`: a fake guest answers the probe with a cause and a provider error, and with neither, and the stored failure has the cause, its category and the provider error decoded from the probe answer, or is generic. A PG test drives a recovered admission timeout from a probe answer carrying only `terminalOutcome` and `cause`, through the coordinator's probe decoding, to a requeue as a startup timeout; the existing startup-timeout fixture injects an already-built error, so it alone doesn't prove this. RED: the probe tests fail on today's code because the stored failure has no cause or provider error.
+- **Turn error (PR-B):** table tests of `TurnEnding` (first record wins, later ones ignored) and `turnError`, one per row and per provider, written first against the new module and failing until it exists. Adapter tests in `session-effort.test.ts` force each order deterministically with the fake CLI and a controllable inbox: the provider's failed result recorded before a failing inbox read (the provider's error wins); a delivery failure recorded first while a success result is already buffered in the CLI's output (`agent_delivery_failed`, not success); a provider success buffered before a delivery failure (success); a child failure recorded before the delivery's poll (the child's failure); an external cancellation during a delivery failure (the runner's override still gives `agent_cancelled`); the existing memory and inbox-read tests unchanged. After BI-031 PR-D, the four refused-write cases in the table above on the Claude adapter.
 - **Categories (PR-A):** a table test in `session-failures.test.ts` over every code's category and text, so any later remap is deliberate; a test that each registered cause describes a failed turn, a provider error keeps `provider_network` and `agent_unknown` gives `internal`; the existing memory test unchanged. Regression guards: `agent_vm_unavailable` keeps its category and text; the busy-route requeue (`pg/turn-capacity`, `process/concurrent-relay-turns`) and the admission-timeout requeue on both routes (`pg/startup-timeouts`) still pass. Coordinator tests for a synthetic route with no relay and a connection closed before sending. `pnpm contracts:check` shows no change. Frontend tests run unchanged.
-- **Decoder (PR-E):** `decoder-stop-report.test.ts` checks the summary for an error with a code, one with an errcode, one with neither and a non-error, and that it carries no stack.
+- **Decoder (PR-E):** `decoder-stop-report.test.ts` checks the summary for an error with a code, one with an errcode, one with neither and a non-error, and that it carries no stack. A message with newlines, a carriage return, an escape sequence and a C1 control gives one summary line with each escaped. A process test of the decoder's stop path checks the actual standard error: one JSON event line followed by exactly one summary line.
 - **Runner image:** PR-B, PR-C and PR-D each rebuild the runner image and run the smoke suite's default mode on a real paired guest, with output on the PR. That shows the turn still runs end to end; the lost-report path on a real VM is covered only by the process tier's fake guest, and the PR says so.
 
 ## Migration, rollout and recovery
 
-No database migration. The failure table stores a validated JSON diagnostic (`failures.ts:18–31`), and the categories and codes this change uses already exist. For the record, trunk's last migration is `0066_queued_step_instructions.sql`; BI-029's plan names `0065_agent_session_raw_output.sql`, a number trunk has already used for `0065_effects_cutover.sql`, so BI-029 needs a new number before its PR-B; BI-031 has none.
+No database migration. The failure table stores a validated JSON diagnostic (`failures.ts:18–31`), and the categories and codes this change uses already exist.
 
 Rollout:
 
