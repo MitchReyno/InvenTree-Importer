@@ -21,19 +21,19 @@ These are small, self-contained fixes that remove a recurring cost, prioritized 
 
 `pnpm format:check` failed on `contracts/src/match-target.ts`, `frontend/src/components/review/ManualWorkspace.tsx` and `tooling/deployment/guest/browser-seccomp.json`, and no CI job ran the check.
 
-\#325 formatted the two source files and added a Formatting CI job that runs `pnpm format:check`. It excludes the seccomp profile, which is vendored from Playwright and whose SHA-256 development VM setup compares with the guest's installed copy (`tooling/dev/vm-provision.cjs`).
+PR #325 formatted the two source files and added a Formatting CI job that runs `pnpm format:check`. It excludes the seccomp profile, which is vendored from Playwright and whose SHA-256 development VM setup compares with the guest's installed copy (`tooling/dev/vm-provision.cjs`).
 
 ### Migration name checks
 
 `intake-server/migrations/` holds two `0020` files, and feature branches had renumbered migrations by hand after trunk took their number (for example `a2c99ac6`). The runner applies files in name order and skips, without an error, any file its name pattern does not match.
 
-\#323 added a fast test refusing a new shared number or an entry the runner would skip. The existing `0020` pair stays: the runner records migrations by name, so a renamed one would be retried on every database that already applied it, and its `CREATE TABLE` would fail. CI checks a PR against its base as it was when the check ran, so two open PRs can still each pass with the same number; the later one fails once rerun on the updated base.
+PR #323 added a fast test refusing a new shared number or an entry the runner would skip. The existing `0020` pair stays: the runner records migrations by name, so a renamed one would be retried on every database that already applied it, and its `CREATE TABLE` would fail. CI checks a PR against its base as it was when the run started, so two open PRs can still each pass with the same number. The later one fails only in a fresh run against the updated base, for example after rebasing; rerunning its old workflow reuses the old merge commit and still passes.
 
 ### Default test timeout
 
 `intake-server`'s `test` script configured no default per-test timeout, so a test stalled on asynchronous work held the run until something outside stopped it.
 
-\#324 gives each fast test a 60-second default (`--test-timeout=60000`), so an asynchronous stall fails with the test's name. A test that blocks its event loop is not caught by a per-test timeout and still needs a process-level deadline.
+PR #324 gives each fast test a 60-second default (`--test-timeout=60000`), so an asynchronous stall fails with the test's name. A test that blocks its event loop is not caught by a per-test timeout and still needs a process-level deadline.
 
 ### Shared test request headers
 
