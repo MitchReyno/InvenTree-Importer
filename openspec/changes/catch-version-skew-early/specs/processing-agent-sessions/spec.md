@@ -52,13 +52,19 @@ A write tool SHALL answer `tool_failed` only when its transaction is known to ha
 
 ### Requirement: The synthetic lead reconciles uncertain writes
 
-The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refused, and SHALL NOT send the write again. It SHALL adopt a result only from durable evidence tied to the attempted write, such as an observation stored by its own attempt for that region, and otherwise keep the item pending.
+The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refused, and SHALL NOT send the write again in any attempt. It SHALL adopt a result only from durable evidence tied to the attempted write, such as an observation stored by its own attempt for that region, and otherwise keep the item pending.
 
 #### Scenario: The synthetic lead reconciles an uncertain write
 
 - **GIVEN** a synthetic Examine lead whose `record_observation` answers `outcome_uncertain`, once where the write committed and once where it did not
 - **WHEN** the lead continues
 - **THEN** it adopts the observation its own attempt stored for that region in the first case, keeps the item pending in the second, and sends neither again
+
+#### Scenario: A replacement attempt finds an unresolved write
+
+- **GIVEN** a lead whose `propose_lot` committed only suggested memberships for a new lot and whose acknowledgement was lost, and a replacement attempt that starts from the same checkpoint
+- **WHEN** the replacement runs
+- **THEN** it finds the unresolved-write marker, sends no `propose_lot`, and no second lot exists
 
 #### Scenario: Lot membership is not a receipt
 

@@ -40,7 +40,7 @@ The coordinator SHALL read every turn greeting through one parser. It SHALL igno
 
 ### Requirement: Guests advertise a cumulative manifest revision
 
-A guest SHALL advertise in its capability map the highest manifest revision it accepts, and SHALL accept every manifest that any lower revision accepts. Every sealed manifest SHALL need a revision fixed by its schema version and the fields it carries: revision 1 for a `/6` manifest with no agent effort and no step instructions, and revision 2 when it carries either. A guest SHALL still refuse a manifest it cannot validate before any effect.
+A guest SHALL advertise in its capability map the highest manifest revision it accepts, and SHALL accept every manifest that any lower revision accepts. A manifest SHALL need the lowest revision whose frozen validator schema accepts it: revision 1 for a `/6` manifest with no agent effort and no step instructions, and revision 2 when it carries either. A guest SHALL still refuse a manifest it cannot validate before any effect.
 
 #### Scenario: Required revisions
 

@@ -57,7 +57,7 @@ Linked item: BI-034 (Catch version skew between components early), added to `doc
 
 Included:
 
-- A named capability map in the turn greeting, a single parser, the cumulative manifest revision, its ledger and the retained-manifest corpus, the claim-time peer selection and refusal with its failure code, and the deployment guide and architecture updates.
+- A named capability map in the turn greeting, a single parser, the cumulative manifest revision, its frozen per-revision schemas and the retained-manifest corpus, the claim-time peer selection and refusal with its failure code, and the deployment guide and architecture updates.
 - A contracts test and ledger that tie `CLIENT_LEVEL` to the effective write contracts, and a CI check that the ledgers only grow.
 - Outcome classification in the write tools' wrappers, and the synthetic lead reconciling uncertain writes, in one PR.
 - Characterization tests of today's behaviour, first.
@@ -104,7 +104,7 @@ The browser-write test changes no runtime behaviour, so it has no delta; BI-028'
 
 - **Contracts:** a guest manifest revision module, its ledger and retained-manifest corpus; the client-level ledger test; the new failure code and its text; the tool result fields for a known commit; regenerated `openapi.json` and `api.d.ts`.
 - **Intake server:** `agents/shared-vm/` (greeting, parser, coordinator claim, guest acceptance extracted into a testable function), `agents/failure-model.ts`, `agents/tools/handlers.ts` and `server.ts`, `agents/session/synthetic-lead.ts`, `tests/fixtures/commit-ack-proxy.ts`, `agents/ARCHITECTURE.md`. No migration.
-- **CI:** a step in the existing contracts job that compares both ledgers with the PR's base.
+- **CI:** a step in the existing contracts job that compares the client-level ledger, the frozen manifest schemas and the manifest corpus with the PR's base.
 - **Frontend:** the new failure code's text through the shared contracts; no new UI.
 - **Deployment:** the runner image must be refreshed with the server (already required); the deployment guide's per-field paragraphs are replaced by the revision rule.
 - **BI-029** (`capture-agent-raw-output`, #329): `raw_output` goes in the map under the same name, meaning "absent sends the legacy packet". Whichever lands second adapts, as the design describes.
