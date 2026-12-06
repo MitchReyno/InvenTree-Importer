@@ -317,6 +317,14 @@ test('a chat body an outdated tab shaped differently is update-required, not a v
       assert.equal(refused.headers[UPDATE_REQUIRED_HEADER], '1')
       assert.equal(refused.json().code, 'update_required')
     }
+    // A failed read, from any level, keeps its own refusal.
+    const head = await app.inject({
+      method: 'HEAD',
+      url: '/api/v1/batches/not-an-id/processing',
+      headers: host,
+    })
+    assert.equal(head.statusCode, 400)
+    assert.equal(head.headers[UPDATE_REQUIRED_HEADER], undefined)
     // A current tab's malformed body is still an ordinary validation error.
     const invalid = await app.inject({
       method: 'POST',

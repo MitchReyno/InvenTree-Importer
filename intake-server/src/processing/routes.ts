@@ -22,6 +22,7 @@ import { registerMatchRoutes } from './match/routes.ts'
 import {
   clientLevelSupported,
   markUpdateRequired,
+  replaysReceipts,
   UPDATE_REQUIRED_MESSAGE,
 } from '#/api/client-level.ts'
 import { fail, ProcessingError } from './model.ts'
@@ -60,7 +61,10 @@ export function registerProcessing(
       const conflict = error instanceof CommandPayloadConflict
       // Only operator chat lets an outdated write through, to replay an exact receipt. Any
       // failure, a body of another build's shape included, is not one, so the tab must reload.
-      const outdated = request.method !== 'GET' && !clientLevelSupported(request.headers)
+      const outdated =
+        request.method === 'POST' &&
+        replaysReceipts(request.url) &&
+        !clientLevelSupported(request.headers)
       if (
         !outdated &&
         !(error instanceof ProcessingError) &&
