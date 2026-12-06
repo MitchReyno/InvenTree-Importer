@@ -370,7 +370,9 @@ export async function syntheticLeadTurn(
         removedNow.add(versionId)
         return 'removed'
       }
-      return current.error === 'tool_failed' ? 'unread' : 'changed'
+      return current.error === 'tool_failed' || current.error === 'outcome_uncertain'
+        ? 'unread'
+        : 'changed'
     }
     if (textOf(current).trim() === observation.readFrom.trim()) {
       return 'holds'
@@ -667,15 +669,49 @@ export async function syntheticLeadTurn(
       await settle(lotId)
     }
 
-    for (const lotId of [...pending]) {
+    // The note a lot cites when none of its photos has a sealed one: the first sealed note whose
+    // photo is still there.
+    let fallbackChoice: NonNullable<typeof note> | null | 'unread' | undefined
+
+    const liveFallback = async () => {
+      if (fallbackChoice !== undefined) {
+        return fallbackChoice
+      }
+      for (const candidate of new Set([note, ...noteOf.values()])) {
+        const evidenceId = [...noteOf].find(([, sealed]) => sealed === candidate)?.[0]
+        const version = originals.find((original) => original.evidenceId === evidenceId)
+        if (!version) {
+          continue
+        }
+        const fetched = await call('fetch_evidence', {
+          evidence_id: version.evidenceId,
+          version_id: version.versionId,
+        })
+        if (fetched.ok) {
+          fallbackChoice = candidate
+          return candidate
+        }
+        if (fetched.error !== 'media_evidence_removed') {
+          fallbackChoice = 'unread'
+          return fallbackChoice
+        }
+      }
+      fallbackChoice = null
+      return null
+    }
+
+    const publishLot = async (lotId: string, attempt = 0): Promise<void> => {
+      if (attempt > unpublished(lotId).length) {
+        throw new Error('synthetic_note_unsettled')
+      }
       if (!unpublished(lotId).length) {
         await settle(lotId)
-        continue
+        return
       }
       const read = lots.find((lot) => lot.id === lotId)
       if (!read) {
         await unpublishable(lotId, 'synthetic_lot_version_unread')
-        continue
+        return
       }
       // Only active members, as the lead recorded them, are cited. An observation only suggested
       // for the lot, placed elsewhere or changed since by the operator is theirs to decide, and a
@@ -693,12 +729,15 @@ export async function syntheticLeadTurn(
         (observation) =>
           members.has(observation.id) && asRecorded(observation) && noteHolds(observation),
       )
-      // `/7` refuses a reading under a replaced note itself; `/6` does not, so its notes are
-      // checked as they are now.
+      // `/7` refuses a reading under a replaced note it cites; `/6` does not, and a photo with no
+      // sealed note cites none of its own, so those notes are checked as they are now.
       const cited: Observation[] = []
       let unread = false
       for (const observation of candidates) {
-        const state = observationRevisions ? 'holds' : await noteState(observation)
+        const state =
+          observationRevisions && noteOf.has(observation.evidenceId)
+            ? 'holds'
+            : await noteState(observation)
         if (state === 'holds') {
           cited.push(observation)
         }
@@ -707,18 +746,18 @@ export async function syntheticLeadTurn(
       // A note that could not be read may pass: the lot stays pending for a replacement attempt.
       if (unread) {
         await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
-        continue
+        return
       }
       if (!cited.length) {
         await settle(lotId)
-        continue
+        return
       }
       const version = read.observation_set_version
       // A lot with members has a set. Without it, a `/7` identity is refused and a `/6` one
       // publishes but starts no successors.
       if (!version) {
         await unpublishable(lotId, 'synthetic_lot_version_unread')
-        continue
+        return
       }
       // The sealed notes of the photos cited, each once; a lot whose photos arrived after the
       // input was sealed has none yet, and cites the batch's first note as before.
@@ -730,7 +769,17 @@ export async function syntheticLeadTurn(
           }),
         ).values(),
       ]
-      const noteSources = (citedNotes.length ? citedNotes : [note]).map(sourceOf)
+      const fallback = citedNotes.length ? undefined : await liveFallback()
+      if (fallback === 'unread') {
+        await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
+        return
+      }
+      if (!citedNotes.length && !fallback) {
+        // No note is left to cite: as for a batch with none.
+        await settle(lotId)
+        return
+      }
+      const noteSources = (citedNotes.length ? citedNotes : [fallback!]).map(sourceOf)
       const marking = cited[0].key
       const quantity = cited.find((observation) => observation.quantity)?.quantity
       const basis = quantity ? basisOf(cited) : undefined
@@ -759,10 +808,10 @@ export async function syntheticLeadTurn(
         // A refused identity fails the turn rather than leaving the lot without one unseen.
         if (!published.ok) {
           await unpublishable(lotId, 'synthetic_identity_refused', published)
-          continue
+          return
         }
         await settle(lotId)
-        continue
+        return
       }
       // Keyed by the set version and the observations cited, since a removed photo can hide one
       // without moving the version.
@@ -777,7 +826,7 @@ export async function syntheticLeadTurn(
           .sort()
           .join(','),
       ].join('@')
-      if (!memory.identityPublished.includes(published)) {
+      if (!memory.identityPublished!.includes(published)) {
         const identity = await call('propose', {
           proposal: {
             schema_version: 'bench-intake-proposal/5',
@@ -789,13 +838,26 @@ export async function syntheticLeadTurn(
         })
         if (!identity.ok) {
           await unpublishable(lotId, 'synthetic_identity_refused', identity)
-          continue
+          return
         }
         // Kept, so retrying a failed estimate never publishes the identity again.
-        memory.identityPublished.push(published)
+        memory.identityPublished!.push(published)
         await checkpoint()
       }
-      // The estimate is its own proposal, so a quantity answer leaves the identity current.
+      // The estimate is its own proposal, so a quantity answer leaves the identity current. Review
+      // may have changed a note since the identity; then the lot is published again from the
+      // readings that still hold, each pass leaving out at least one more.
+      if (quantity) {
+        const states = await Promise.all(cited.map((observation) => noteState(observation)))
+        if (states.includes('unread')) {
+          await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
+          return
+        }
+        if (states.some((state) => state !== 'holds')) {
+          await publishLot(lotId, attempt + 1)
+          return
+        }
+      }
       if (quantity) {
         const estimate = await call('propose', {
           proposal: {
@@ -809,10 +871,14 @@ export async function syntheticLeadTurn(
         })
         if (!estimate.ok) {
           await unpublishable(lotId, 'synthetic_estimate_refused', estimate)
-          continue
+          return
         }
       }
       await settle(lotId)
+    }
+
+    for (const lotId of [...pending]) {
+      await publishLot(lotId)
     }
   }
   if (incomplete) {

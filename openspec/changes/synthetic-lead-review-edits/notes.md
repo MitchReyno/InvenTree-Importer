@@ -58,6 +58,13 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
   - **Re-checking:** only a confirmed change is remembered, so a passing check runs again before each write.
   - **Unannotated photos:** label-only photos are checked against their label.
   - **Checkpoint comment:** it now describes the full `/6` identity key.
+- **2026-12-06T17:35+11:00, review round 11:**
+  - **`/6` estimate:** it is sent only after the cited notes are checked again, and a change republishes the lot from the readings that still hold.
+  - **`/7` without a sealed note:** a reading from a photo with no sealed note gets the live note check.
+  - **Fallback note:** it is the first sealed note whose photo is still there.
+  - **`outcome_uncertain`:** this counts as a note that could not be read.
+  - **Tests:** the two live-note tests now also assert that no identity is sent and nothing stays pending.
+  - **Fixture:** the fallback test pins its photo ids, because the manifest orders photos by id.
 
 ## Open items
 
