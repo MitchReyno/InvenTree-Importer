@@ -1,0 +1,107 @@
+# Technical debt register
+
+This register lists technical debt and improvement opportunities in the interactive app, ranked by current impact, with each item's location, effect, relative size and status. Larger items are planned as OpenSpec changes and linked from here once captured; the [planned functionality index](PLANNED_FUNCTIONALITY.md) stays the owner of BI items.
+
+The items were collected in December 2026 from agents working on `interactive-app`, each describing code it had already worked on. Each entry separates what the code shows from what was observed during test runs and reviews. Code claims were first checked at `e922f90c`; the version skew, scripting guidance, model catalogue and effects cutover entries were rechecked at `39d329ad`, after the cutover merged; the observations are reports, not evidence kept in this repository.
+
+Sizes use the index's scale: S is a small change within one area, M several related changes and L substantial cross-area work.
+
+## Quick wins
+
+These are small, self-contained fixes that remove a recurring cost, prioritized ahead of the ranked items.
+
+| Quick win                                                   | Status    |
+| ----------------------------------------------------------- | --------- |
+| [Formatting drift on trunk](#formatting-drift-on-trunk)     | In review |
+| [Migration name checks](#migration-name-checks)             | In review |
+| [Default test timeout](#default-test-timeout)               | In review |
+| [Shared test request headers](#shared-test-request-headers) | Planned   |
+
+### Formatting drift on trunk
+
+`pnpm format:check` fails on `contracts/src/match-target.ts`, `frontend/src/components/review/ManualWorkspace.tsx` and `tooling/deployment/guest/browser-seccomp.json`, and no CI job runs the check.
+
+The fix formats the two source files and runs `pnpm format:check` in CI. It excludes the seccomp profile, which is vendored from Playwright and whose SHA-256 development VM setup compares with the guest's installed copy (`tooling/dev/vm-provision.cjs`).
+
+### Migration name checks
+
+`intake-server/migrations/` holds two `0020` files, and feature branches have renumbered migrations by hand after trunk took their number (for example `a2c99ac6`). The runner applies files in name order and skips, without an error, any file its name pattern does not match.
+
+The fix is a fast test refusing a new shared number or an entry the runner would skip. The existing `0020` pair stays: the runner records migrations by name, so a renamed one would be retried on every database that already applied it, and its `CREATE TABLE` would fail. CI checks a PR against its base as it was when the check ran, so two open PRs can still each pass with the same number; the later one fails once rerun on the updated base.
+
+### Default test timeout
+
+`intake-server`'s `test` script configures no default per-test timeout; only some tests set their own. A test stalled on asynchronous work holds the run until something outside stops it.
+
+The fix gives each fast test a default timeout, so an asynchronous stall fails with the test's name. A test that blocks its event loop is not caught by a per-test timeout and still needs a process-level deadline.
+
+### Shared test request headers
+
+15 intake-server test files and three support or qualification modules write the `x-intake-csrf` header by hand. Three contracts test files (`client.test.ts`, `client-media.test.ts` and `client-processing.test.ts`) compare the full request header set. A new cross-cutting header has to be added to each.
+
+The fix is a shared authorized-headers helper in `intake-server/tests/support`, and contracts tests that assert only the headers they are about. BI-028 (`push-agent-activity-live`) has open work on the same client requests, so this follows it.
+
+## Ranked items
+
+### 1. Test tiers need manual triage, and CI does not run the slow ones
+
+- **Where:** `intake-server/tests/pg`, `intake-server/tests/process`, `intake-server/tests/support/media-decode.ts`; `.github/workflows/test.yml` (`Intake PostgreSQL and process`).
+- **In the code:** Several PG and process tests that are not about media decode real images to set up their data: `supported-effects`, `record-effects`, `inbox`, `batch-settings-journey`, `manual` and `research-processing` call `decodeQueuedMedia` or select media with the decoder image. Unless a test sets `INTAKE_MEDIA_DISPATCH_SOCKET`, these decodes go through the host's shared dispatcher. When it is busy, `decodeQueuedMedia` keeps starting new attempts for 60 seconds, and the last attempt may run past that window. CI skips the PG and process tiers to stay within the free Actions minutes ([testing tiers](../intake-server/TESTING.md)).
+- **Observed:** Decoder-bound tests failed or hung under load and passed when run alone. Some tests failed on trunk across several sessions, including `header-work`'s rotated target context test, `capture-process`, `media-startup-authority`, `executor`, `dev-stack` and `dev-environment`. `stage-briefs` failures were traced to a Research settlement race and PostgreSQL idle-transaction timeouts rather than to the decoder. Timing-dependent fast tests flaked under parallel load.
+- **Why it matters:** Each PR's validation needs a judgement about which failures are real, which hides regressions and costs time on every change.
+- **Direction:**
+  - Tests that only need decoded media get a dispatcher of their own per test file that runs the real decoder program on the host, so they need no decoder container, image or shared dispatcher (planned as BI-030, `run-test-decodes-on-host`, in [#330](https://github.com/MitchReyno/InvenTree-Importer/pull/330)). Canned decoder output was considered and rejected there, because it can drift from the decoder.
+  - Tests about media keep the Docker decoder. They reach it by several routes: private dispatchers with their own capacity, always-admitting stand-ins, the host-wide dispatcher, and direct container launches when no socket is set (some files mix routes by case, and `pg/image-tools` already runs the decoder on the host). No single budget covers all of these; an engine-wide decode budget would be separate work.
+  - Separate the standing trunk failures from the intermittent ones, then fix or quarantine them; add a controlled-clock helper for timing tests.
+  - Whether CI runs the slow tiers nightly, on a label or on a self-hosted runner is a cost decision.
+- **Size:** L.
+- **Status:** Proposed.
+
+### 2. Agent turn lifecycle state is implicit
+
+- **Where:** `intake-server/src/agents/child.ts`; `intake-server/src/agents/session/session-runner.ts`; `intake-server/src/agents/session/synthetic-lead.ts`; `intake-server/src/agents/shared-vm/` (`coordinator.ts`, `lane-offers.ts`, `startup-gate.ts`, `turn-capacity.ts`); `intake-server/src/agents/session/slots.ts`; `tooling/deployment/bridge/relay.mjs`.
+- **In the code:** `AgentChild` tracks its lifecycle in interdependent flags (`failure`, `ended`, `exitSeen`, `killSent`, `exitedForMemory`, `memoryDrainDeadline`) plus timers, so the order of exit, close, output and timer events is implicit. `session-runner.ts` retains failures at four call sites for different situations: a retired-profile refusal before start, a pending reap and two settlement points, each of which must be kept in step when settlement gains new data. `synthetic-lead.ts` interleaves its read, record, form and publish phases in one turn function with a hand-written checkpoint. The checked-in slot, relay and capacity tests use a fake guest; the opt-in smoke suite in `tooling/deployment/tests/dispatch/smoke.sh` runs shared-VM dispatch, a synthetic session and concurrent cancellation against a real guest.
+- **Observed:** Recent fixes in these files took many review rounds, mostly over event ordering; one out-of-memory fix took ten. Relay, admission and capacity failures were found by running real batches rather than by the smoke suite, and the memory figures used for VM capacity have not been measured.
+- **Why it matters:** Each new edge case is a potential race, and the real-VM failures seen in batches were not caught by any automated test.
+- **Direction:** Explicit state machines with one transition function for `AgentChild` and the synthetic lead; one place in the runner that decides what a settled turn retains; extend the real-VM smoke suite to the scenarios that failed in batches.
+- **Size:** L.
+- **Status:** Proposed.
+
+### 3. Failure causes are lost or reported generically
+
+- **Where:** `intake-server/src/agents/shared-vm/` (`worker-outcome.ts`, `guest-turn.ts`, `coordinator.ts`, `journal.ts`, `native-outcome.ts`); `intake-server/src/agents/session/session-adapters.ts`; `intake-server/src/agents/failure-model.ts`; `intake-server/src/dev/media-main.ts`.
+- **In the code:** Failure fields are copied and re-checked at three VM hops (`worker-outcome.ts`, `guest-turn.ts` and `coordinator.ts`), so a field one hop misses is dropped without an error. The journal keeps a recovered turn's outcome but not its detailed cause. The Claude adapter's `deliveryFailure` flag can replace an earlier, more specific error with `agent_delivery_failed`. `failure-model.ts` maps some unrelated causes to the same category. `media-main.ts` writes the structured exception to the terminal, followed by the same plain summary for every decoder crash, so the operator has to read the raw diagnostic to act.
+- **Observed:** A relay capacity miss and an admission timeout were reported under unrelated categories until two codes were fixed; a development decoder crash under load was hard to diagnose.
+- **Why it matters:** Operators see the wrong reason, or none, and failures have to be reproduced by hand.
+- **Direction:** One shared codec for the outcome frame; journal the cause with the outcome; decide error precedence in one place; review the category mapping; make the decoder's summary name the cause it already logs. Keeping each turn's raw output is a separate candidate change.
+- **Size:** M.
+- **Status:** Proposed.
+
+### 4. Grant provisioning is spread out
+
+- **Where:** `intake-server/src/processing/grants.ts`; `intake-server/src/operations/deployment-provision.ts`; `intake-server/src/dev/setup.ts`; `tooling/deployment/README.md`.
+- **In the code:** Development setup (`intake-server/src/dev/setup.ts`), deployment provisioning (`intake-server/src/operations/deployment-provision.ts`) and test fixtures each apply grants from code, by calling the per-area grant functions in their own order. Each role's access is deliberately different, so a new table is granted only to the roles whose list someone updates. Upgrading a retained deployment after a migration that adds tables relies on documented steps to refresh each role's grants.
+- **Why it matters:** A missed refresh shows up only at runtime in that deployment, as a refused query or an interrupted dispatch.
+- **Direction:** One provisioning function that knows every role and is safe to rerun after each upgrade, used by development setup, deployment provisioning and test fixtures. Then a PG test can check it against an explicit role-to-privilege matrix, including intentional denials, so a table a role needs cannot be missed. Without the single function, such a test would need its own copy of the provisioning sequence.
+- **Size:** M.
+- **Status:** Proposed.
+
+### 5. Version skew between components fails late
+
+- **Where:** shared-VM guest manifest validation; `intake-server/src/api/server.ts`; `contracts/src/client-policy.ts`; `frontend/src/lifecycle/write-gate.ts`; `intake-server/src/agents/tools/handlers.ts`.
+- **In the code:** The coordinator checks the guest's protocol and capabilities at admission, but the handshake does not advertise which manifest fields the guest accepts; the guest validates each sealed manifest against the schema built into its image (`intake-server/src/agents/shared-vm/guest-turn.ts`), so a manifest from a newer server fails only at the turn. A schema identifier alone would not catch this: `stage_instructions` was added under the existing `bench-intake-input/6` identifier (`contracts/src/processing.ts`), and the [deployment guide](../tooling/deployment/README.md) says older guests refuse manifests carrying it. The server reports an `api_version` and the frontend reacts to live-protocol incompatibility, but nothing ties a change in the client's write operations to either. Proposals from both `/6` and `/7` sessions are refused when a source was deleted; only `/7` sessions' proposals, which at this point run only under a test-only switch (`processing/stage-policy.ts`) while deployed sessions use `/6`, are also refused for replaced notes, changed observation revisions and stale dependencies. Agent write tools carry no operation ID.
+- **Observed:** Each new manifest field made older guests refuse whole turns until their runner image was refreshed.
+- **Why it matters:** Skew is found at runtime rather than at deploy time, and a retry after an uncertain write cannot tell whether the first attempt landed.
+- **Direction:** Advertise in the guest handshake which manifest fields the guest accepts, either as a schema revision bumped for every field an older guest refuses or as explicit field capabilities, and test admission against an older guest that reports the same `/6` identifier; a version for client write operations, with a test that fails when their schemas change without it; the `/7` sessions' extra source checks for proposals from `/6` sessions; operation IDs where retries are possible.
+- **Size:** L.
+- **Status:** Proposed.
+
+## Other findings
+
+- **General scripting guidance in stage instructions.** The shared instructions of the `/4` stage profile (migration `0044`) allow guest scripts for workspace tasks and direct image measurement to the Intake image tools; the deployed `/3` profile has its own wording (migration `0033`). The evidence tool warns against loading a delivered image into a script only in file delivery; inline delivery still stages a local file and returns its path, without the warning (`intake-server/src/agents/shared-vm/stage-evidence.ts`). Bringing the sealed wording in line, for both delivery modes, needs a new profile with its migration and digests. Size M.
+- **Fenced model catalogue readers notice sign-in changes slowly.** The catalogue tracks a sign-in generation and reports a stale sign-in to the browser, but when no catalogue read is in flight, an out-of-band sign-in change is noticed only by the background worker, which attempts a generation check about once a minute and marks the list stale once a check succeeds and sees the change; while the guest is unreachable, the list is not marked. Size S–M.
+- **Large single closures.** The socket handler in `intake-server/src/live/routes.ts` and the effect in `frontend/src/components/operations/LiveUpdates.tsx` each hold parsing, state and lifetime in one closure. Pure frame-selection and frame-validation functions would make them testable without sockets. Size M each.
+- **Synthetic lead test fixture.** `intake-server/tests/synthetic-lead.test.ts` scripts exact read counts that change with every behaviour change. A small stateful fake server would replace the positional scripts. Size S–M.
+- **Repeated block type list.** The allowed text and thinking block types are listed in both `intake-server/src/agents/claude.ts` and `intake-server/src/agents/session/session-adapters.ts`. Size S.
+- **Worktree dependencies.** Symlinking `node_modules` into a worktree makes `@invimport/contracts` resolve to the main checkout's copy; run `pnpm install --frozen-lockfile --offline` in the worktree instead. Size S.
+- **Effects cutover writer identity.** The merged cutover (#328) binds each target's writer claim to a canonical gate path, which the switch checks resolves to itself and holds an activation (`intake-server/src/execution/cutover-policy.ts`). It does not check that the same volume is mounted there, so the runner, the upgrade step and the switch must mount the same gate volume at that path. A retained deployment's first bind needs the operator to confirm that the earlier writer exited, and an earlier binary restarted against another gate cannot be stopped. Migration `0065` refuses (`retained_listener_shared_by_targets`) when retained deployments of different targets normalise to the same listener key, for example `[::1]:PORT` and `127.0.0.1:PORT`, even if separate listeners are bound; resolving that needs a trusted repair outside the application ([notes](../openspec/changes/agent-stage-inputs-outputs/notes.md), review rounds 4 and 6 of the integrated branch). Size M.

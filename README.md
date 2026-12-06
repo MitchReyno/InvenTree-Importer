@@ -10,6 +10,7 @@ This repository contains the `invimport` Python importer and Bench Intake, the l
 | [Shared architecture](ARCHITECTURE.md)          | Cross-application map, ownership and implemented boundaries                                              |
 | [Shared code guidelines](CODE_GUIDELINES.md)    | Cross-language engineering, effects, validation and review                                               |
 | [Repository layout](docs/repository-layout.md)  | Runtime paths, local data and source/installed-wheel behavior                                            |
+| [Technical debt register](docs/tech-debt.md)    | Ranked technical debt and improvement opportunities, with their status                                   |
 | [AGENTS.md](AGENTS.md)                          | Project workflow, mirrored skills/agents and required checks                                             |
 
 ## Layout and toolchains
