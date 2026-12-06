@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
-import { migrate } from '#/operations/migrate.ts'
+import { migrate, MIGRATION_FILE_NAME } from '#/operations/migrate.ts'
 
 export const TEMPLATE_PREFIX = 'intake_template_'
 /** Held to build, repair or drop a template, so those steps never interleave across processes. */
@@ -147,7 +147,7 @@ async function templateManifest(): Promise<TemplateManifest> {
     const bytes = await readFile(new URL(name, MIGRATIONS))
     digest.update(name)
     digest.update(bytes)
-    if (/^\d{4}_[a-z_]+\.sql$/.test(name)) {
+    if (MIGRATION_FILE_NAME.test(name)) {
       ledger.push({ name, sha256: createHash('sha256').update(bytes).digest('hex') })
     }
   }

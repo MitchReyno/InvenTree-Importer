@@ -1,6 +1,7 @@
 import { Id, Digest } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { MAX_BLOB_BYTES } from '#/media/blob-store.ts'
+import { MIGRATION_FILE_NAME } from '#/operations/migrate.ts'
 
 export const MAX_ARCHIVE_BYTES = 8 * 1024 * 1024 * 1024
 export const MAX_ARCHIVE_BLOBS = 10000
@@ -83,7 +84,7 @@ export function archiveManifest(value: unknown): ArchiveManifest {
       typeof migration !== 'object' ||
       Object.keys(migration).sort().join(',') !== 'name,sha256' ||
       typeof migration.name !== 'string' ||
-      !/^\d{4}_[a-z_]+\.sql$/.test(migration.name) ||
+      !MIGRATION_FILE_NAME.test(migration.name) ||
       typeof migration.sha256 !== 'string' ||
       !new RegExp(Digest.pattern!).test(migration.sha256)
     ) {

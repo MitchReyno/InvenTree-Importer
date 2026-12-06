@@ -1,12 +1,13 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
+import { MIGRATION_FILE_NAME } from '#/operations/migrate.ts'
 
 export async function expectedMigrations() {
   const directory = new URL('../../migrations/', import.meta.url)
   return Promise.all(
     (await readdir(directory))
-      .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name))
+      .filter((name) => MIGRATION_FILE_NAME.test(name))
       .sort()
       .map(async (name) => ({
         name,
