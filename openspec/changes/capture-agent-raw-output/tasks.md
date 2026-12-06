@@ -72,7 +72,6 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - `agents/child.ts`: the recorder taps from the design: each accepted line with its parsed frame, each refusal branch with the rest of its chunk, unterminated lines at close, and output after a failure. All guarded;
   - a per-turn `RawOutputSink` that the caller creates and reads after the turn, whatever was thrown;
   - `session/session-adapters.ts`: build the recorder from the turn's capability, environment and route, giving the Claude VM route a reader for `claude-store` (withheld routes collect no text and read no files); write the snapshot to the sink once the provider has started;
-  - `failure-model.ts`: the error option;
   - the host runner's `builtInDriver` path, which hands the snapshot to the runner, though it isn't stored until Task 3.
 - Prerequisites: Task 1.
 - Acceptance: the refusal scenario; capture leaves outcomes unchanged; the adapter-level half of "Raw output stays out of logs" (no line in the server log, diagnostic or error response). Its stored-record half belongs to Task 3.
@@ -91,7 +90,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 2.2.4 a recorder that throws, while the outcome stays the same;
   - [ ] 2.2.5 a probe `AgentChild` built without a recorder;
   - [ ] 2.2.6 a missing executable: Codex gives `agent_process_unavailable` and Claude gives `agent_version_unavailable` from its version probe; neither returns a snapshot;
-  - [ ] 2.2.6.1 a Claude tool turn sending 512 MiB in valid frames, some with multi-megabyte strings, with capture on: the turn drains within its existing deadline, answers cancellation, and frames past the capture budget are size markers, and a small error frame at the end is still kept with its text; a 1.7 MB image echo near the end is kept with its base64 replaced; a dense-frame stress turn (4 MiB frames of small objects) whose heap stays bounded by the ring's bytes;
+  - [ ] 2.2.6.1 a Claude tool turn sending 512 MiB in valid frames, some with multi-megabyte strings, with capture on: the turn drains within its existing deadline, answers cancellation, and frames past the capture budget are size markers, and a small error frame at the end is still kept with its text; a 1.7 MB image echo near the end is kept with its base64 replaced; a dense-frame stress turn (4 MiB frames of small objects) measuring peak extra heap during capture and close, which stays within a fixed bound because over-budget lines are never parsed and ring entries are owned copies;
   - [ ] 2.2.7 an unrecognized frame layout kept only as a fixed size marker, with a canary in its `type` or `method` absent from the snapshot;
   - [ ] 2.2.8 Claude `control_response` replies to `initialize` and `mcp_status` kept with their reviewed fields;
   - [ ] 2.2.9 the Codex VM `flock` wrapper: a held account lock, a missing Codex executable, and a Codex that exits after writing only stderr each keep their existing outcome and return no snapshot;
@@ -106,7 +105,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Scope and approach:
   - migration `0065_agent_session_raw_output.sql` with the `captured_at` index, and the drizzle schema;
   - grants in `processing/grants.ts`: runner INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE; API SELECT;
-  - `retainRawOutput`: size and parameter-logging limits checked first, then a savepoint with a 1-second lock and 2-second statement budget, and an insert guarded by the 5,000-row cap with `ON CONFLICT DO NOTHING`;
+  - `retainRawOutput`: size checked in the app, then one savepoint holding the 1-second lock and 2-second statement budget, the parameter-logging `current_setting` check, and the insert guarded by the 5,000-row cap with `ON CONFLICT DO NOTHING`;
   - retention is switched on by one constant, `RAW_OUTPUT_RETENTION`, which is `false` in PR-B and PR-C (tests switch it on). PR-D sets it to `true` in the same delivery that syncs the main specs, so no deployed build keeps output while the main spec still forbids it;
   - the runner takes the snapshot before any error is replaced, and stores it on the normal settlement path and on the startup-timeout requeue;
   - `startRawOutputSweep` in the agent worker process: no overlapping runs, 20 batches of 500 per run, and an early stop at shutdown;
@@ -127,7 +126,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 3.2.2 a stored row on a startup-timeout requeue with a snapshot;
   - [ ] 3.2.3 no row for a missing executable, a requeue without starting, a retired profile, a pending reap, `interruptSessionState`, or a stale settlement whose turn count moved on or whose slot was released;
   - [ ] 3.2.4 one row after a settlement replayed following a fence refusal;
-  - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit; a forced foreign-key refusal, under the runner role, of a row holding an inert canary, after which the PostgreSQL server log and the app log hold no part of the canary; a successful insert with `log_statement = all` and `log_min_duration_statement = 0`, logging no canary; capture skipped when either parameter limit is not `0`; the migration has no `CHECK` constraint on the table; a capture table locked by another session, with settlement committing after the 2-second capture budget and no row;
+  - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit; a forced foreign-key refusal, under the runner role, of a row holding an inert canary, after which the PostgreSQL server log and the app log hold no part of the canary; a successful insert with `log_statement = all` and `log_min_duration_statement = 0`, logging no canary; capture skipped when either parameter limit is not `0`; the migration has no `CHECK` constraint on the table; a capture table locked by another session, with settlement committing after the 2-second capture budget and no row; the parameter-logging check cancelled, with the outcome, capability revocation and slot release still committing;
   - [ ] 3.2.6 grants, including the runner role unable to read `capture`;
   - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age within its budget, clearing a seeded backlog over several runs with a reduced test batch budget, and stopping at shutdown (tested separately from the cap); the 5,000-row cap skipping a row while settlement commits, and a row stored again once the sweep has freed the budget;
   - [ ] 3.2.8 a dump and restore leaving the table empty.
@@ -140,12 +139,13 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - PR delivery: PR-C.
 - Outcome: VM turns on the tool-worker and direct routes store their record. Each hop re-checks it and drops an invalid one. Mixed versions settle as before. Journal-recovered and disconnected-cancelled turns have no record. The canary credential test proves nothing leaks on the subscription routes.
 - Scope and approach: each row of the design's boundary table:
-  - `native-turn.ts` returns the snapshot, attaching it to an error raised after the CLI;
+  - `native-turn.ts` reads its sink in `finally`, after `proxy.close()`, whichever error wins;
   - `tool-worker.ts` and `worker-outcome.ts`;
   - `tool-client.ts` (`isolatedToolTurnAt`);
   - `native-outcome.ts`, with the new `onRawOutput` step;
   - `guest-turn.ts` (`finalFrame`);
-  - `coordinator.ts`, which checks the record, emits `raw_output_dropped`, and attaches the record to the result or error;
+  - `coordinator.ts`, which checks the record, emits `raw_output_dropped`, and writes it to the runner's sink before returning or throwing;
+  - an end-to-end test where `proxy.close()` rejects after the CLI has written output: the turn keeps its existing outcome and its snapshot reaches settlement;
   - a check before sending at the tool worker and the guest: the record and the serialized terminal frame are checked, and the frame is sent without the record when either fails or would pass 4 MiB.
 - Prerequisites: Tasks 2 and 3.
 - Acceptance: every scenario of "VM turns carry their raw output"; "Supported routes, checked with canaries" for the Claude VM subscription route (worker frame and stored row) and the host API-key routes (stored row); "Claude token saved during a turn"; "Routes without fixed credentials" for Codex VM subscription.
