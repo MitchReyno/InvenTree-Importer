@@ -4,7 +4,9 @@ Read the shared [testing rules](../CODE_GUIDELINES.md#testing-and-tools) and [im
 
 ## Distinct test tiers
 
-The fast intake-server suite runs with a default test-runner timeout of 60 seconds: a test with no `timeout` option gets it, a finite `timeout` replaces it, and `timeout: Infinity` inherits its parent's timeout: a top-level test still gets the default, a test inside a `describe()` without a timeout gets no timer of its own, and a `t.test()` subtest gets its parent test's. An enclosing test or suite can still cancel its descendants when its own deadline passes. A test stalled on asynchronous work under the default fails with its name. It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
+The fast intake-server suite runs with a default test-runner timeout of 60 seconds. A test with no `timeout` option gets it and a finite `timeout` replaces it, so a test stalled on asynchronous work fails with its name. It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
+
+A `timeout: Infinity` inherits its parent's timeout: a top-level test still gets the default, a test inside a `describe()` without a timeout gets no timer of its own, and a `t.test()` subtest gets its parent test's. An enclosing test or suite can still cancel its descendants when its own deadline passes.
 
 | Tier                          | Command                                            | Required environment and assertion boundary                                                                                                                                                                                                                                              |
 | ----------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
