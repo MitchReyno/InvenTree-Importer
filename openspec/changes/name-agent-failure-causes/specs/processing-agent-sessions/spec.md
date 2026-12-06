@@ -64,7 +64,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 
-For both providers, a turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed inbox read SHALL NOT count after a success, and a success SHALL NOT end the checks on later output and exit. A write refused after a success SHALL stay `agent_delivery_failed`, except a Claude operator write that waits for the CLI's exit. Cancellation, deadlines and worker stops SHALL settle as before.
+A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL stay `agent_delivery_failed` unless it waits for the CLI's exit. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
 
 #### Scenario: The provider's error comes first
 
@@ -80,7 +80,7 @@ For both providers, a turn's failure SHALL be the first recorded by the provider
 
 #### Scenario: A failure after the provider's success
 
-- **GIVEN** a running session whose CLI reports a successful result and then, in a later frame, uses a tool it isn't allowed, with no delivery failure
+- **GIVEN** a running Claude session whose CLI reports a successful result and then, in a later frame, uses a tool it isn't allowed, with no delivery failure
 - **WHEN** the turn settles
 - **THEN** its failure is `agent_tool_refused`, as before
 
@@ -92,9 +92,15 @@ For both providers, a turn's failure SHALL be the first recorded by the provider
 
 #### Scenario: A Codex write refused after a success
 
-- **GIVEN** a Codex session whose CLI reports a successful result and then refuses an operator-message write
+- **GIVEN** a Codex session whose CLI reports a successful result, and whose operator-message write in flight is refused while the turn is being torn down
 - **WHEN** the turn settles
-- **THEN** its failure is `agent_delivery_failed`, as before
+- **THEN** it settles as a successful turn, as before
+
+#### Scenario: A Claude write refused after delivery stopped
+
+- **GIVEN** a Claude session whose write doesn't wait for the CLI's exit, whose CLI reports a successful result, and whose in-flight operator-message write is refused only after delivery has stopped
+- **WHEN** the CLI's input closes and the turn settles
+- **THEN** its failure is `agent_delivery_failed`, as before, not `agent_input_closed`
 
 #### Scenario: The delivery fails first while a result is buffered
 
@@ -180,9 +186,15 @@ When a VM turn settled from the guest's turn journal failed, it SHALL keep the c
 
 #### Scenario: The cause can't be recorded
 
-- **GIVEN** a guest that can't write, sync or publish a failed turn's recorded cause, including when every byte was written but syncing it failed
-- **WHEN** the turn's outcome is recorded and later read by the journal probe
-- **THEN** the outcome is still recorded, neither the journal probe nor a re-sent command uses the unconfirmed cause, the turn settles from its outcome alone as before, and the guest logs a fixed event with a reason and no detail text
+- **GIVEN** a guest that can't confirm a failed turn's recorded cause on disk (writing, syncing or renaming it fails, including when every byte was written but syncing the file failed), or that confirmed it but couldn't confirm its directory entry and then removed it
+- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
+- **THEN** the outcome is still recorded, neither uses the cause, the turn settles from its outcome alone as before, and the guest logs a fixed event with a reason and no detail text
+
+#### Scenario: A confirmed cause whose directory entry can't be confirmed or removed
+
+- **GIVEN** a guest that synced a failed turn's recorded cause and gave it its final name, but whose directory sync and removal of that name both failed
+- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
+- **THEN** both return the outcome with that cause, since its contents were confirmed, and the guest logs a fixed event with a reason and no detail text
 
 #### Scenario: Interrupted while recording
 
