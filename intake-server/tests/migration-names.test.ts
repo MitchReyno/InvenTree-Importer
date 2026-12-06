@@ -6,8 +6,8 @@ import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
 const MIGRATIONS = new URL('../migrations/', import.meta.url)
 
 /**
- * Numbers that two applied migrations already share. Renaming either would make every existing
- * database apply it again, because the runner records migrations by file name.
+ * Numbers that two applied migrations already share. The runner records migrations by file name,
+ * so a renamed one would be retried on every database that applied it, where its CREATE TABLE fails.
  */
 const SHARED_NUMBERS = new Map([
   ['0020', ['0020_agent_session_failure.sql', '0020_media_preview_renditions.sql']],
