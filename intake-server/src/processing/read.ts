@@ -60,6 +60,7 @@ import {
   lotSubjects,
   selectedJobs,
   staleOpenQuestion,
+  unclaimedJobs,
   type InputCurrency,
   type SelectedJob,
 } from './job-state.ts'
@@ -465,6 +466,19 @@ export async function processingSnapshot(
       ...(eligibility.has(job.id) ? { start_fresh: eligibility.get(job.id)! } : {}),
       proposals,
       questions,
+    })
+  }
+  for (const job of await unclaimedJobs(client, capture.id)) {
+    jobs.push({
+      id: job.id,
+      subject_id: job.subjectId,
+      stage: job.stage,
+      revision: job.revision.toString(),
+      state: 'unclaimed',
+      // Cancel takes an unclaimed lot by its job and revision.
+      can_cancel: !capture.archived,
+      proposals: [],
+      questions: [],
     })
   }
   const configured = Buffer.byteLength(config.channelSecret) >= MIN_CHANNEL_SECRET_BYTES

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import type { ProcessingJobDto } from '@invimport/contracts'
+import type { ProcessingJobDto, SessionHistoryAttemptDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
@@ -11,6 +11,7 @@ import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
 import { space } from '#/theme/generated/tokens'
 import { startFreshReason } from '#/processing/start-fresh'
+import { lotStatus, sessionSubject, type SessionLot } from '#/processing/source'
 import { SessionChatPanel } from './SessionChatPanel'
 import {
   newestInboxSeq,
@@ -20,6 +21,7 @@ import {
 } from '#/processing/pending-sends'
 import { SessionConversation } from './SessionConversation'
 import { SessionPageHeader } from './SessionPageHeader'
+import { SessionLots } from './SessionLots'
 import { SessionPagePanels } from './SessionPagePanels'
 import { SessionSkeleton } from './SessionSkeleton'
 import { STEP_LABEL } from './ProcessingParts'
@@ -43,6 +45,8 @@ type Props = {
   subjectLabel: (id: string | null) => string
   /** Whether the subject is a live lot, so the header can link it in Review. */
   isLot: (id: string | null) => boolean
+  /** The batch's agents are paused, so a lot's queued work reads Paused. */
+  paused?: boolean
   answerForm: (questionId: string) => ReactNode
   /** The session's answered questions, folded below its open ones. */
   answered?: ReactNode
@@ -59,6 +63,18 @@ type Props = {
 const isNotFound = (error: unknown) =>
   error instanceof IntakeRequestError &&
   (error.code === 'session_not_found' || error.status === 404)
+
+/** The current attempt's lots when it serves a lot group, labelled from the batch. */
+function groupLots(
+  attempt: SessionHistoryAttemptDto | undefined,
+  subjectLabel: (id: string | null) => string,
+): SessionLot[] | undefined {
+  return attempt?.lots?.map((lot) => ({
+    lotId: lot.lot_id,
+    label: subjectLabel(lot.lot_id),
+    status: lotStatus(lot),
+  }))
+}
 
 /**
  * A session's page inside its batch's Processing: its whole history as one conversation, oldest
@@ -114,8 +130,9 @@ export function SessionPage(props: Props) {
     },
   }
   const stepLabel = STEP_LABEL[step] ?? 'Processing'
-  const title = `${stepLabel} · ${props.subjectLabel(session.subject_id)}`
   const current = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
+  const lots = groupLots(current, props.subjectLabel)
+  const title = `${stepLabel} · ${sessionSubject(lots, props.subjectLabel(session.subject_id))}`
   const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
   const shownPending = unreadPendingSends(pending, held)
   const freshReason = props.freshReason ?? startFreshReason(session.start_fresh)
@@ -130,6 +147,9 @@ export function SessionPage(props: Props) {
             : undefined
         }
       />
+      {lots && lots.length > 1 && (
+        <SessionLots lots={lots} paused={props.paused === true} label={`Lots in ${title}`} />
+      )}
       {(query.isRefetchError || query.fetchStatus === 'paused') && (
         <Small role="status">Session history could not be refreshed; showing the last copy.</Small>
       )}

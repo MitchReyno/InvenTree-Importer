@@ -1,7 +1,7 @@
 import styled from 'styled-components'
-import { DataTable, linkTouchArea, StatePill, WORK_STATE, type DataRow } from '#/components/ui'
+import { DataTable, linkTouchArea, StatePill, type DataRow } from '#/components/ui'
 import { lotFocusHref } from '#/navigation/batch-route'
-import { LOT_STAGES, type LotSteps } from '#/processing/lot-steps'
+import { LOT_STAGES, lotStepWord, type LotSteps } from '#/processing/lot-steps'
 import { radius } from '#/theme/generated/tokens'
 
 /**
@@ -29,17 +29,18 @@ export function LotTable({
       lot: { value: lot.label, content: <LotName>{lot.label}</LotName> },
       ...Object.fromEntries(
         stages.map(({ step, label }) => {
-          const { state } = lot.steps[step]
+          const lotStep = lot.steps[step]
+          const word = lotStepWord(lotStep)
           return [
             step,
             {
-              value: WORK_STATE[state].word,
+              value: word,
               content: (
                 <PillLink
                   href={lotFocusHref(batchId, step, lot.lotId)}
-                  aria-label={`${label}: ${WORK_STATE[state].word}`}
+                  aria-label={`${label}: ${word}`}
                 >
-                  <StatePill state={state} />
+                  <StatePill state={lotStep.state} label={word} />
                 </PillLink>
               ),
             },

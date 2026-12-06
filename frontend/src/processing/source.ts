@@ -4,6 +4,7 @@ import {
   type AgentSessionDto,
   type ProcessingSnapshotDto,
   type SessionFailureSummaryDto,
+  type SessionGroupLotDto,
 } from '@invimport/contracts'
 import { earlierFromList, type EarlierAttempt } from '#/agents/session-list'
 import { assumptionLine, questionKindLabel, stepKinds } from './question-summary'
@@ -70,6 +71,29 @@ export type SourceSession = {
   attemptId?: string
   /** A row from the Processing read alone, which doesn't carry the failure's cause. */
   failureUnread?: boolean
+  /** A lot group's lots, in the order they joined; absent for a session of one job. */
+  lots?: SessionLot[]
+}
+
+/** A lot a session serves, with its status from the lot's own job. */
+export type SessionLot = {
+  lotId: string
+  label: string
+  status: SessionLotStatus
+}
+
+/**
+ * Where a lot stands in its session: working as its job says, held by Match while the session
+ * works on its other lots, or gone from the session.
+ */
+export type SessionLotStatus =
+  | { kind: 'job'; state: Job['state'] }
+  | { kind: 'held' }
+  | { kind: 'left'; how: 'released' | 'finished' | 'cancelled' | 'failed' }
+
+/** A session row's subject: its one lot, or how many lots its group serves. */
+export function sessionSubject(lots: readonly SessionLot[] | undefined, own: string) {
+  return lots && lots.length > 1 ? `${lots.length} lots` : own
 }
 
 export type LotStatus = { step: WorkStep; text: string; state: SourceSession['state'] }
@@ -174,24 +198,36 @@ export function retainedJobsSource(
       }
     })
 
-  const sessions: SourceSession[] = snapshot.jobs.flatMap((job) =>
-    job.session_state
-      ? [
-          {
-            jobId: job.id,
-            attemptId: job.attempt_id,
-            // The Processing read carries no failure summary; the session list does.
-            failureUnread: true,
-            step: workStep(job),
-            subject: subject(job),
-            lotId:
-              job.subject_id !== null && activeLotIds.has(job.subject_id) ? job.subject_id : null,
-            state: job.session_state,
-            status: job.latest_status?.text ?? null,
-          },
-        ]
-      : [],
-  )
+  const sessions: SourceSession[] = sessionJobs(snapshot.jobs).map((members) => {
+    const [job] = members
+    // A group's lots share its attempt; the Processing read can't say whether Match holds one.
+    const lots =
+      members.length > 1
+        ? members.flatMap((member) =>
+            member.subject_id === null
+              ? []
+              : [
+                  {
+                    lotId: member.subject_id,
+                    label: subject(member),
+                    status: { kind: 'job' as const, state: member.state },
+                  },
+                ],
+          )
+        : undefined
+    return {
+      jobId: job.id,
+      attemptId: job.attempt_id,
+      // The Processing read carries no failure summary; the session list does.
+      failureUnread: true,
+      step: workStep(job),
+      subject: sessionSubject(lots, subject(job)),
+      lotId: job.subject_id !== null && activeLotIds.has(job.subject_id) ? job.subject_id : null,
+      state: job.session_state,
+      status: job.latest_status?.text ?? null,
+      ...(lots ? { lots } : {}),
+    }
+  })
 
   return {
     steps: WORK_STEPS.map(({ step, label }) => {
@@ -230,6 +266,57 @@ export function retainedJobsSource(
   }
 }
 
+/**
+ * The session jobs, a lot group's together: its lots' jobs share their current attempt, which
+ * only a Research or Images group gives more than one job.
+ */
+type SessionJob = Job & { session_state: NonNullable<Job['session_state']> }
+
+function hasSession(job: Job): job is SessionJob {
+  return job.session_state !== undefined
+}
+
+function sessionJobs(jobs: readonly Job[]) {
+  const byAttempt = new Map<string, SessionJob[]>()
+  const sessions: SessionJob[][] = []
+  for (const job of jobs) {
+    if (!hasSession(job)) {
+      continue
+    }
+    const grouped = job.attempt_id === undefined ? undefined : byAttempt.get(job.attempt_id)
+    if (grouped) {
+      grouped.push(job)
+      continue
+    }
+    const members = [job]
+    sessions.push(members)
+    if (job.attempt_id !== undefined) {
+      byAttempt.set(job.attempt_id, members)
+    }
+  }
+  return sessions
+}
+
+/** A listed group's lots, labelled from the row's display data or the batch's subjects. */
+export function listedLots(
+  row: AgentSessionDto,
+  subjects: ReadonlyMap<string, string>,
+): SessionLot[] | undefined {
+  return row.lots?.map((lot) => ({
+    lotId: lot.lot_id,
+    label: lot.label ?? subjects.get(lot.lot_id) ?? 'Unknown subject',
+    status: lotStatus(lot),
+  }))
+}
+
+/** Where a listed lot stands in its session, from its membership, Match and its own job. */
+export function lotStatus(lot: SessionGroupLotDto): SessionLotStatus {
+  if (lot.membership !== 'active') {
+    return { kind: 'left', how: lot.membership }
+  }
+  return lot.held ? { kind: 'held' } : { kind: 'job', state: lot.state }
+}
+
 /** The batch's session list as Processing's session rows, each with its earlier attempts. */
 export function listedSessions(
   rows: readonly AgentSessionDto[],
@@ -242,14 +329,15 @@ export function listedSessions(
       return []
     }
     const step = processingStepFor(row.stage)
+    const lots = listedLots(row, subjects)
+    const own =
+      row.subject_id === null ? 'Whole batch' : (subjects.get(row.subject_id) ?? 'Unknown subject')
     return {
       jobId: row.job_id,
       attemptId: row.attempt_id,
       step: step === 'overview' ? 'examine' : step,
-      subject:
-        row.subject_id === null
-          ? 'Whole batch'
-          : (subjects.get(row.subject_id) ?? 'Unknown subject'),
+      subject: sessionSubject(lots, own),
+      ...(lots && lots.length > 1 ? { lots } : {}),
       lotId: row.subject_id !== null && activeLotIds.has(row.subject_id) ? row.subject_id : null,
       state: row.session_state,
       status: row.latest_status?.text ?? null,

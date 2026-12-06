@@ -25560,11 +25560,11 @@ export interface components {
             /** Format: int64 */
             revision: string;
             state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
-            attempt_id: string;
-            input_sha256: string;
+            attempt_id?: string;
+            input_sha256?: string;
             /** Format: int64 */
-            attempt_number: string;
-            qualification: "fixture_only" | "native_unverified";
+            attempt_number?: string;
+            qualification?: "fixture_only" | "native_unverified";
             can_cancel?: boolean;
             blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
             session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
@@ -27275,11 +27275,11 @@ export interface components {
                 /** Format: int64 */
                 revision: string;
                 state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
-                attempt_id: string;
-                input_sha256: string;
+                attempt_id?: string;
+                input_sha256?: string;
                 /** Format: int64 */
-                attempt_number: string;
-                qualification: "fixture_only" | "native_unverified";
+                attempt_number?: string;
+                qualification?: "fixture_only" | "native_unverified";
                 can_cancel?: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
                 session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
@@ -30354,6 +30354,14 @@ export interface components {
                 batch_title?: string;
                 subject_label?: string | null;
                 subject_live_lot?: boolean;
+                lots?: {
+                    job_id: string;
+                    lot_id: string;
+                    state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                    membership: "active" | "released" | "finished" | "cancelled" | "failed";
+                    held: boolean;
+                    label?: string | null;
+                }[];
             }[];
             filter: "needs_attention" | "working" | "waiting" | "queued" | "done_today" | "all";
             counts: {
@@ -34308,6 +34316,14 @@ export interface components {
                             at: string;
                         };
                     };
+                    lots?: {
+                        job_id: string;
+                        lot_id: string;
+                        state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                        membership: "active" | "released" | "finished" | "cancelled" | "failed";
+                        held: boolean;
+                        label?: string | null;
+                    }[];
                 }[];
                 /** Format: int64 */
                 inbox_acked_seq: string;

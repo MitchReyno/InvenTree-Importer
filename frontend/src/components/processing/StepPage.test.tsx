@@ -123,6 +123,46 @@ describe('StepPage', () => {
     )
   })
 
+  it('gives a lot group one row and one session, naming its lots and where each stands', () => {
+    const grouped: ProcessingSource = {
+      ...source,
+      sessions: [
+        {
+          jobId: 'j3',
+          step: 'research',
+          subject: '3 lots',
+          lotId: null,
+          state: 'running',
+          status: null,
+          lots: [
+            { lotId: 'l1', label: 'Crystal', status: { kind: 'job', state: 'running' } },
+            { lotId: 'l2', label: 'LED reel', status: { kind: 'held' } },
+            { lotId: 'l3', label: 'Diode reel', status: { kind: 'left', how: 'released' } },
+          ],
+        },
+      ],
+    }
+    render(
+      <StepPage
+        batchId={b}
+        step="research"
+        source={grouped}
+        summary={{ text: '3 lots', state: 'working' }}
+        onOpenSession={vi.fn()}
+      />,
+    )
+
+    const head = screen.getByRole('heading', { name: 'Research' }).parentElement!
+    expect(head).toHaveTextContent('3 lots · 1 session')
+    expect(screen.getByRole('button', { name: 'Open session: Research · 3 lots' })).toBeVisible()
+    const lots = within(screen.getByRole('list', { name: 'Lots in Research · 3 lots' }))
+    expect(lots.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Crystal⟳Working',
+      'LED reel…Waiting on Match',
+      'Diode reel–Moved to another session',
+    ])
+  })
+
   it('says a step has no retained work instead of inventing progress or sessions', () => {
     render(
       <StepPage

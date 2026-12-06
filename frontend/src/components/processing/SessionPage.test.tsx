@@ -241,6 +241,36 @@ test('a session from an earlier input, which had no brief, opens as before', asy
   ])
 })
 
+test('a lot group’s page names the lots its session serves and where each stands', async () => {
+  const other = 'f6000000-0000-4000-8000-00000000000f'
+  const lots = [
+    {
+      job_id: H.job,
+      lot_id: H.lot,
+      state: 'running' as const,
+      membership: 'active' as const,
+      held: false,
+    },
+    {
+      job_id: other,
+      lot_id: other,
+      state: 'running' as const,
+      membership: 'active' as const,
+      held: true,
+    },
+  ]
+  mount(
+    client(history([status(1, 5, 'Reading both lots')], { attempts: [attemptHeader({ lots })] })),
+  )
+
+  const list = await screen.findByRole('list', { name: /^Lots in Research · 2 lots/ })
+  expect(
+    within(list)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['ATmega328P⟳Working', expect.stringMatching(/…Waiting on Match$/)])
+})
+
 test('one conversation in time order, with a divider for each attempt', async () => {
   const first = attemptHeader({
     state: 'failed',

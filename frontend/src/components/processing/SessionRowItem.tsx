@@ -20,6 +20,7 @@ import { NEEDS_RECOVERY } from '#/agents/session-list'
 import { workState } from '#/header/workSegments'
 import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 import { STEP_LABEL } from './ProcessingParts'
+import { SessionLots } from './SessionLots'
 
 /** What a failed session's row offers to recover it. */
 export type RowRecovery = {
@@ -72,6 +73,11 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
         </span>
         {line && <SessionStatus id={`session-${session.jobId}-status`}>{line}</SessionStatus>}
       </SessionRow>
+      {session.lots && (
+        <Below>
+          <SessionLots lots={session.lots} paused={paused} label={`Lots in ${title}`} />
+        </Below>
+      )}
       {pageHref && (
         <PageLink href={pageHref} aria-label={`Open full session: ${title}`}>
           Full session

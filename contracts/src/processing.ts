@@ -1171,10 +1171,13 @@ export const ProcessingJob = object({
   stage: ProcessingStageV2,
   revision: Revision,
   state: ProcessingState,
-  attempt_id: Id,
-  input_sha256: Digest,
-  attempt_number: Revision,
-  qualification: Type.Union([Type.Literal('fixture_only'), Type.Literal('native_unverified')]),
+  /** The attempt fields are absent only while a lot waits for a session (`unclaimed`). */
+  attempt_id: Type.Optional(Id),
+  input_sha256: Type.Optional(Digest),
+  attempt_number: Type.Optional(Revision),
+  qualification: Type.Optional(
+    Type.Union([Type.Literal('fixture_only'), Type.Literal('native_unverified')]),
+  ),
   can_cancel: Type.Optional(Type.Boolean()),
   blocked_code: Type.Optional(ProcessingBlocker),
   /** Present for session profiles: the state of the job's latest session. */

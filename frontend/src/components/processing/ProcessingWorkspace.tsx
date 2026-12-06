@@ -559,7 +559,8 @@ export function ProcessingWorkspace({
             // From the same read as the job's revision and eligibility.
             expected_capture_revision: snapshot?.capture_revision ?? batch.revision,
             expected_revision: job.revision,
-            attempt_id: job.attempt_id,
+            // A lot waiting for a session has no attempt yet.
+            attempt_id: job.attempt_id ?? null,
           },
           crypto.randomUUID(),
         ),
@@ -965,6 +966,7 @@ export function ProcessingWorkspace({
       job={pageJob}
       subjectLabel={subjectLabel}
       isLot={(id) => id !== null && activeLotIds.has(id)}
+      paused={snapshot?.paused === true}
       answerForm={pageAnswerForm}
       answered={pageJob && answeredGroup([pageJob])}
       isAnswerDirty={(questionId) => drafts.isDirty(`answer:${questionId}`)}

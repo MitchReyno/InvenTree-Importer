@@ -10,6 +10,8 @@ import { EarlierAttempts } from './EarlierAttempts'
 import { FailureSummary } from './FailureSummary'
 import { SessionFailureDetails, type FailureLoader } from './SessionFailureDetails'
 import type { BatchNames } from './AgentSessions'
+import type { SessionLot } from '#/processing/source'
+import { SessionLots } from '#/components/processing/SessionLots'
 
 /** Attempt states that have ended; a worker may still hold the slot of one. */
 export const ENDED = new Set(['ready', 'failed', 'cancelled', 'superseded', 'interrupted'])
@@ -18,6 +20,8 @@ type RowProps = {
   session: AgentSessionDto
   title: string
   subject: string
+  /** A lot group's lots; absent for a session of one job. */
+  lots?: readonly SessionLot[]
   names: BatchNames | undefined
   loadFailure?: FailureLoader
 }
@@ -26,7 +30,7 @@ type RowProps = {
  * One session: its title opens the session page, then its latest status or failure, its earlier
  * attempts folded, and recovery when its current attempt failed.
  */
-export function AgentSessionCell({ session, title, subject, names, loadFailure }: RowProps) {
+export function AgentSessionCell({ session, title, subject, lots, names, loadFailure }: RowProps) {
   const [details, setDetails] = useState(false)
   const step = processingStepFor(session.stage)
   const href = sessionPageHref(session.batch_id, step, session.job_id)
@@ -52,6 +56,9 @@ export function AgentSessionCell({ session, title, subject, names, loadFailure }
         </Link>
       ) : (
         <strong>{title}</strong>
+      )}
+      {lots && (
+        <SessionLots lots={lots} paused={session.paused === true} label={`Lots in ${title}`} />
       )}
       {showFailure && details && (
         <SessionFailureDetails

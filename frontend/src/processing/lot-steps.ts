@@ -29,6 +29,13 @@ export type LotStep = {
 
 export type LotSteps = { lotId: string; label: string; steps: Record<LotStage, LotStep> }
 
+/** A lot step's word: a lot queued without a session yet says it waits for one. */
+export function lotStepWord(step: LotStep) {
+  return step.state === 'queued' && step.job?.state === 'unclaimed'
+    ? 'Waiting for a session'
+    : WORK_STATE[step.state].word
+}
+
 /** A replaced or stopped attempt yields to another job for the same subject and step. */
 const REPLACED: ReadonlySet<string> = new Set(['superseded', 'cancelled'])
 

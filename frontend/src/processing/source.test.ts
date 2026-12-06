@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ProcessingSnapshotDto } from '@invimport/contracts'
-import { retainedJobsSource, subjectStatuses } from './source'
+import { listedSessions, retainedJobsSource, subjectStatuses } from './source'
+import { sessionRow, S } from '#/test/agent-sessions'
 
 const digest = 'a'.repeat(64)
 
@@ -349,5 +350,111 @@ describe('retainedJobsSource step counts', () => {
     })
     // Its history stays on the step page.
     expect(source.jobsOn('research').map((item) => item.id)).toEqual([id(1), id(2), id(3)])
+  })
+})
+
+describe('lot group sessions', () => {
+  const lotB = id(91)
+  const lotC = id(92)
+  const names = new Map([
+    [lot, 'Packet A'],
+    [lotB, 'Packet B'],
+    [lotC, 'Packet C'],
+  ])
+
+  it('gives a group one session row naming its lots, each with its own job’s state', () => {
+    const group = id(80)
+    const source = retainedJobsSource(
+      snapshot([
+        job(1, 'research', 'running', { attempt_id: group, session_state: 'running' }),
+        job(2, 'research', 'queued', {
+          subject_id: lotB,
+          attempt_id: group,
+          session_state: 'running',
+        }),
+        job(3, 'research', 'unclaimed', {
+          subject_id: lotC,
+          attempt_id: undefined,
+          input_sha256: undefined,
+          attempt_number: undefined,
+          qualification: undefined,
+        }),
+      ]),
+      names,
+      new Set([lot, lotB, lotC]),
+    )
+    expect(source.sessions).toHaveLength(1)
+    expect(source.sessions[0].subject).toBe('2 lots')
+    expect(source.sessions[0].lots).toEqual([
+      { lotId: lot, label: 'Packet A', status: { kind: 'job', state: 'running' } },
+      { lotId: lotB, label: 'Packet B', status: { kind: 'job', state: 'queued' } },
+    ])
+    // The unclaimed lot is queued work on its step, with no session of its own.
+    expect(source.steps.find((step) => step.step === 'research')?.queued).toBe(2)
+  })
+
+  it('names a listed group’s lots, with a held lot waiting and a released one gone', () => {
+    const [row] = listedSessions(
+      [
+        sessionRow({
+          subject_id: S.lot(1),
+          lots: [
+            {
+              job_id: S.job(1),
+              lot_id: S.lot(1),
+              state: 'running',
+              membership: 'active',
+              held: false,
+              label: 'Crystal',
+            },
+            {
+              job_id: S.job(2),
+              lot_id: S.lot(2),
+              state: 'running',
+              membership: 'active',
+              held: true,
+              label: null,
+            },
+            {
+              job_id: S.job(3),
+              lot_id: S.lot(3),
+              state: 'unclaimed',
+              membership: 'released',
+              held: false,
+            },
+          ],
+        }),
+      ],
+      new Map([[S.lot(2), 'LED reel']]),
+      new Set([S.lot(1)]),
+    )
+    expect(row.subject).toBe('3 lots')
+    expect(row.lots?.map((item) => [item.label, item.status])).toEqual([
+      ['Crystal', { kind: 'job', state: 'running' }],
+      ['LED reel', { kind: 'held' }],
+      ['Unknown subject', { kind: 'left', how: 'released' }],
+    ])
+  })
+
+  it('keeps a one-lot group’s row as the lot’s own', () => {
+    const [row] = listedSessions(
+      [
+        sessionRow({
+          lots: [
+            {
+              job_id: S.job(1),
+              lot_id: S.lot(1),
+              state: 'queued',
+              membership: 'active',
+              held: false,
+            },
+          ],
+        }),
+      ],
+      new Map([[S.lot(1), 'Crystal']]),
+      new Set([S.lot(1)]),
+    )
+    expect(row.subject).toBe('Crystal')
+    expect(row.lots).toBeUndefined()
   })
 })

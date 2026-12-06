@@ -21,6 +21,7 @@ import { latestSessionFailures } from '#/agents/failures.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
 import { resolveHistoryEntries, type HistoryRow, type HistoryJob } from './history-entries.ts'
 import { attemptBrief, historyBriefRefs, type AttemptBrief } from './history-briefs.ts'
+import { readSessionLots } from '#/agents/session/session-lots.ts'
 
 /** Inbox rows sort as if their attempt were this, below every real attempt ID. */
 export const INBOX_ORDER_ATTEMPT = '00000000-0000-0000-0000-000000000000'
@@ -183,6 +184,10 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
     rows.rows.map((row) => row.id),
   )
   // Start fresh supersedes a failed or interrupted attempt, so its state before that counts.
+  const groupLots = await readSessionLots(
+    client,
+    rows.rows.map((row) => row.id),
+  )
   const briefs: AttemptBrief[] = []
   const headers = rows.rows.map((row, index): SessionHistoryAttemptDto => {
     const manifest = decodeJobInput(row.manifest_bytes, row.manifest_digest)
@@ -200,6 +205,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
     const number = Number(row.number)
     const previous = rows.rows[index + 1]
     const failure = failures.get(row.id)
+    const lots = groupLots.get(row.id)
     return {
       id: row.id,
       number,
@@ -215,6 +221,7 @@ async function historyAttempts(client: PoolClient, job: HistoryJob) {
       ...(row.sent_effort === null ? {} : { sent_effort: row.sent_effort }),
       web: sealedWeb(row.profile_id, manifest),
       ...(failure ? { failure } : {}),
+      ...(lots ? { lots } : {}),
     }
   })
   return { headers, briefs }

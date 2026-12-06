@@ -1020,6 +1020,28 @@ export const SessionHistoryEntry = Type.Union([
 ])
 
 /** Each attempt as its header shows it, read whole on every page so a failure or resume shows. */
+/** The most lots one session serves: the lots-per-session cap's maximum. */
+export const MAX_SESSION_LOTS = 20
+/** A lot a Research or Images session serves, with its status from the lot's own job. */
+export const SessionGroupLot = object({
+  job_id: Id,
+  lot_id: Id,
+  /** The lot job's state now, which a later session may have set after this one let it go. */
+  state: ProcessingState,
+  /** Whether the lot is still in this session, or how it left. */
+  membership: Type.Union([
+    Type.Literal('active'),
+    Type.Literal('released'),
+    Type.Literal('finished'),
+    Type.Literal('cancelled'),
+    Type.Literal('failed'),
+  ]),
+  /** Match holds the active lot, so the session works on its other lots meanwhile. */
+  held: Type.Boolean(),
+  /** Opt-in display data on the Agents list: the lot's label, or null when it has none. */
+  label: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 256 }), Type.Null()])),
+})
+export type SessionGroupLotDto = Static<typeof SessionGroupLot>
 export const SessionHistoryAttempt = object({
   id: Id,
   number: Type.Integer({ minimum: 1 }),
@@ -1051,6 +1073,8 @@ export const SessionHistoryAttempt = object({
     Type.Null(),
   ]),
   failure: Type.Optional(SessionFailureSummary),
+  /** A lot group's lots, in the order they joined; absent for a session of one job's lineage. */
+  lots: Type.Optional(Type.Array(SessionGroupLot, { minItems: 1, maxItems: MAX_SESSION_LOTS })),
 })
 export const SessionHistoryMetadata = object({
   job_id: Id,

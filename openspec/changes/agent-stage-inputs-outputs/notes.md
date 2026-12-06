@@ -617,9 +617,29 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 
 ### Open items
 
-- **The Processing read lists a lot job only once a claim gives it an attempt**; an unclaimed lot, and a session naming its lots, are PR-I2's (task 13).
+- **The Processing read lists a lot job only once a claim gives it an attempt**; an unclaimed lot, and a session naming its lots, are PR-I2's (task 13). Done in task 13.
 - **Group opening (implemented 2026-12-01).** The 48 KiB brief budget is divided equally between the shared batch section and each active lot. Matching batch facts are shown once. Each lot receives its own redacted, sealed entries and a continuation for its own pages.
 - **Not covered by tests here:** the per-lot ordering cases around a declined delivery and a crash after an acknowledgement through an actual supervisor restart, a group whose combined evidence passes 64 versions, a held lot's chat at sequence 10 beside a runnable lot's answer at 11, an all-held group woken by one lot's decision, and the anchor lot released while a peer settles and resumes.
+
+## Task 13 (PR-I2): lot groups in the Processing read and session views
+
+### Departures
+
+- 2026-12-06: the Processing read lists unclaimed lot jobs through a read of their own, `unclaimedJobs`, appended to the snapshot, instead of left-joining `selectedJobs` through the nullable attempt as the task's scope says. `selectedJobs` also feeds the activity, summary and brief readers, which decode each job's input. A left join would have put a null attempt and input into every one of them.
+- 2026-12-06: only `unclaimed` jobs are listed. A queue entry that ended before any claim (`cancelled`, `superseded` or `failed` with no attempt) stays out, as before. Such a lot's step reads Not started rather than its ended state, and the 100-job snapshot isn't spent on entries that never ran.
+- 2026-12-06: `ProcessingJob`'s attempt fields became optional, absent only for an unclaimed lot. No new contract version was added, because the frontend and server ship together.
+- 2026-12-06: the PG test was written first and failed on the missing unclaimed lot. The frontend tests were written after the implementation; negative controls (one session per job again, and titles without the lot count) made them fail.
+
+### Decisions the plan left open
+
+- **Which lots a row names.** A group's row lists every membership of its attempt, in the order they joined. Each lot shows its own job's state while active, "Waiting on Match" while Match holds it, and how it left otherwise ("Moved to another session", Done, Cancelled, Failed). A one-lot group keeps the lot's own title.
+- **Agents-list keying.** BI-019 keyed rows by each anchor job's newest attempt. Once a group's anchor lot moved on and anchored a new group, the first group dropped out of the list while it still ran and held a slot. A row is now a session that is still some lot job's newest, keyed by its anchor while it is the anchor's newest, else by the first lot whose newest it is. Each job still keys at most one row, so the client's per-job keys and the page cursor hold. A session that no lot has as its newest folds as an earlier attempt under the session its anchor lot joined next; for one-lot sessions this is BI-019's folding. A group is one row and one slot. A lot that left a group shows in that group's row as moved, and in its new session's row as active.
+- **Unclaimed wording.** An unclaimed lot's step pill says "Waiting for a session" (`lotStepWord`), keeping the Queued tone and glyph. Paused batches still read Paused.
+
+### Open items
+
+- `App.test.tsx`'s "Settings opened from a batch Review route names it, and reload and Back keep the link" fails on the trunk base (39d329ad) too, unrelated to this change.
+- The header summary and the activity popover count only claimed work. An unclaimed lot counts in its step's Queued figure but not in the header's queued total.
 
 ## Task 5 (PR-E1) status
 
