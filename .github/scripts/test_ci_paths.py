@@ -59,12 +59,28 @@ class SelectionTests(unittest.TestCase):
 
     def test_formatting_suffixes_match_the_prettierignore_opt_ins(self) -> None:
         ignore = Path(__file__).resolve().parents[2] / ".prettierignore"
-        negations = [line for line in ignore.read_text().splitlines() if line.startswith("!")]
+        rules = [
+            line
+            for line in ignore.read_text().splitlines()
+            if line and not line.startswith("#")
+        ]
+        # Everything is ignored first and directories reopened, so only the opt-ins below apply.
+        self.assertEqual(rules[:2], ["*", "!*/"])
+        negations = [line for line in rules if line.startswith("!")]
         # The selector only knows suffix opt-ins; any other negation would admit files it misses.
         self.assertEqual(
-            [line for line in negations if line != "!*/" and not line.startswith("!**/*.")], []
+            [
+                line
+                for line in negations
+                if line != "!*/" and not line.startswith("!**/*.")
+            ],
+            [],
         )
-        opted_in = {line.removeprefix("!**/*") for line in negations if line.startswith("!**/*.")}
+        opted_in = {
+            line.removeprefix("!**/*")
+            for line in negations
+            if line.startswith("!**/*.")
+        }
         self.assertEqual(opted_in, PRETTIER_SUFFIXES)
 
     def test_formatting_skips_files_prettier_does_not_own(self):
