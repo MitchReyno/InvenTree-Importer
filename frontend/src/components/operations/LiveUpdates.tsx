@@ -184,11 +184,14 @@ export function LiveUpdates({
     }
 
     /**
-     * The cursor a frame advances: its stream must be in the latest `ready`, bound to the same
-     * batch, and the frame must be ahead of it. Anything else is an invalid frame.
+     * The cursor a frame advances: its stream must be in this socket's latest `ready`, bound to
+     * the same batch, and the frame must be ahead of it. Anything else is an invalid frame.
      */
-    const boundCursor = (frame: { batch_id: string; stream_id: string; sequence: string }) => {
-      const cursor = cursors.current.find((candidate) => candidate.stream_id === frame.stream_id)
+    const boundCursor = (
+      bindings: LiveReadyCursorDto[] | undefined,
+      frame: { batch_id: string; stream_id: string; sequence: string },
+    ) => {
+      const cursor = bindings?.find((candidate) => candidate.stream_id === frame.stream_id)
       if (!cursor) {
         throw new Error('unknown_stream')
       }
@@ -216,6 +219,8 @@ export function LiveUpdates({
         return
       }
       const current = socket
+      // Bindings this socket's own `ready` accepted; the resume cursors don't check its frames.
+      let bindings: LiveReadyCursorDto[] | undefined
       lastFrame = Date.now()
       current.onopen = () => {
         if (stopped) {
@@ -254,18 +259,24 @@ export function LiveUpdates({
             ) {
               throw new Error('duplicate_cursor')
             }
+            const kept = new Set(frame.cursors.map((cursor) => cursor.stream_id))
+            // A stream left the subscription: nothing read under its old binding stays proven.
+            if (bindings?.some((cursor) => !kept.has(cursor.stream_id))) {
+              registry.noteCoverageLost()
+            }
+            bindings = frame.cursors
             cursors.current = frame.cursors
             setTruncated(frame.truncated)
             setHealth({ state: 'live', observedAt: Date.now() })
             attempt = 0
             hinted()
           } else if (frame.type === 'changed') {
-            const previous = boundCursor(frame)
+            const previous = boundCursor(bindings, frame)
             previous.sequence = frame.sequence
             hinted()
           } else if (frame.type === 'progress') {
             // Display-only, and nothing shows it yet: checked like its window's hint, then dropped.
-            boundCursor(frame)
+            boundCursor(bindings, frame)
           }
         } catch {
           requireUpdate()

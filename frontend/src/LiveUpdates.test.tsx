@@ -305,6 +305,31 @@ describe('protocol /2 frames are checked against the ready binding', () => {
     view.unmount()
   })
 
+  test("a new socket checks frames against its own ready, not the last socket's", async () => {
+    const { socket, view } = setup()
+    act(() => {
+      socket.onopen?.()
+      socket.frame({
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [{ stream_id: stream, sequence: '12', batch_id: batch }],
+        truncated: false,
+      })
+      socket.onclose?.({ code: 1012 })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    const replacement = Socket.instances[1]
+    act(() => {
+      replacement.onopen?.()
+      replacement.frame(changedFrame('13'))
+    })
+    expect(screen.getByText(/Application update required/)).toBeInTheDocument()
+    expect(replacement.closed).toBe(true)
+    view.unmount()
+  })
+
   test('a reconnect subscribes with the ready cursors, without their batch binding', async () => {
     const { socket, view } = setup()
     act(() => {
@@ -681,6 +706,49 @@ describe('coverage loss retires the whole scope', () => {
       expect(gate.sent).toHaveBeenCalledTimes(3)
     },
   )
+
+  test('a replacement ready that drops a stream holds revisionless commands until a read after it settles', async () => {
+    const gate = liveGate()
+    const socket = Socket.instances[0]
+    const both = [
+      { stream_id: stream, sequence: '12', batch_id: batch },
+      { stream_id: otherBatch, sequence: '3', batch_id: otherBatch },
+    ]
+    await act(async () => {
+      socket.onopen?.()
+      socket.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: both, truncated: false })
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(gate.afterLoss()).toBe(true)
+
+    // The same streams again lose nothing.
+    act(() =>
+      socket.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: both, truncated: false }),
+    )
+    expect(gate.afterLoss()).toBe(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+
+    gate.holdReads()
+    act(() =>
+      socket.frame({
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [both[0]],
+        truncated: false,
+      }),
+    )
+    expect(gate.afterLoss()).toBe(false)
+    press()
+    expect(gate.sent).not.toHaveBeenCalled()
+
+    await gate.releaseReads()
+    expect(gate.afterLoss()).toBe(true)
+    press()
+    expect(gate.sent).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
+  })
 
   test('a 1002 close is a coverage loss too, so the shown read stops standing for now', async () => {
     const gate = liveGate()

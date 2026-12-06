@@ -8,6 +8,9 @@ const SUPPORTED_CLIENT_LEVELS: ReadonlySet<string> = new Set([String(CLIENT_LEVE
 /** Operator chat, whose exact committed receipt is still replayed to a browser of any level. */
 const RECEIPT_REPLAY_ROUTE = /^\/api\/v1\/batches\/[^/?]+\/processing\/[^/?]+\/inbox(?:\?|$)/
 
+/** The audited POST that only reads, so a browser of any level may send it. */
+const READ_ONLY_POST = /^\/api\/v1\/batches\/[^/?]+\/records\/existing\/lookup(?:\?|$)/
+
 export const UPDATE_REQUIRED_MESSAGE = 'This page is out of date. Reload it before saving changes.'
 
 /** Whether a request names a write contract this server supports. */
@@ -19,6 +22,11 @@ export function clientLevelSupported(headers: IncomingHttpHeaders) {
 /** Whether a write from an unsupported client may still reach its route to replay a receipt. */
 export function replaysReceipts(url: string) {
   return RECEIPT_REPLAY_ROUTE.test(url)
+}
+
+/** Whether a POST only reads, and so needs no supported level. */
+export function readsOnly(url: string) {
+  return READ_ONLY_POST.test(url)
 }
 
 /** Marks a refusal as update-required, so the browser latches writes off and keeps drafts. */

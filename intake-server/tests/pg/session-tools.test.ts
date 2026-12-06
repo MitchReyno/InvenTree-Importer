@@ -533,7 +533,19 @@ test('answers and chat reach the running session once, through the inbox', async
       assert.equal(refused.status, 409)
       assert.equal((refused.value as { code: string }).code, 'update_required')
       assert.equal((refused.value as { recovery: string }).recovery, 'refresh')
+      // A committed key with other text is not its receipt, so the tab is told to reload.
+      const changed = await fixture.http(
+        chatPath,
+        { ...chat, text: 'Changed text.' },
+        undefined,
+        level,
+      )
+      assert.equal(changed.status, 409)
+      assert.equal((changed.value as { code: string }).code, 'update_required')
     }
+    const conflict = await fixture.http(chatPath, { ...chat, text: 'Changed text.' })
+    assert.equal(conflict.status, 409)
+    assert.equal((conflict.value as { code: string }).code, 'idempotency_conflict')
     const otherBatch = await fixture.http('/batches', { title: 'Other', note: 'Other batch.' })
     const wrong = await fixture.http(
       `/batches/${(otherBatch.value as { id: string }).id}/processing/${a.job}/inbox`,

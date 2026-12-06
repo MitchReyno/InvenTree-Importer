@@ -3,7 +3,12 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
-import { clientLevelSupported, refuseOutdatedClient, replaysReceipts } from './client-level.ts'
+import {
+  clientLevelSupported,
+  readsOnly,
+  refuseOutdatedClient,
+  replaysReceipts,
+} from './client-level.ts'
 
 const liveAuthorities = new WeakMap<FastifyInstance, (token: string) => boolean>()
 
@@ -127,8 +132,8 @@ export function createServer(
           correlation_id: req.id,
         })
       }
-      // Only operator chat goes on, to replay an exact receipt; its route refuses anything else.
-      if (!clientLevelSupported(req.headers) && !replaysReceipts(req.url)) {
+      // Operator chat goes on only to replay an exact receipt; its route refuses anything else.
+      if (!clientLevelSupported(req.headers) && !replaysReceipts(req.url) && !readsOnly(req.url)) {
         return refuseOutdatedClient(reply, req.id)
       }
     }

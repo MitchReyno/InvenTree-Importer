@@ -138,7 +138,8 @@ export async function appendSessionInbox(
       canonicalRecord(existing[0].payload) === canonicalRecord(submission.payload) &&
       existing[0].actorId === submission.actorId
     if (!same) {
-      fail('idempotency_conflict', 409)
+      // An outdated tab gets only an exact receipt; anything else tells it to reload.
+      fail(submission.receiptOnly ? 'update_required' : 'idempotency_conflict', 409)
     }
     return { item_id: existing[0].id, seq: existing[0].seq.toString() }
   }

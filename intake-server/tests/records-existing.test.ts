@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  CLIENT_LEVEL_HEADER,
   MAX_EXISTING_RECORDS,
+  UPDATE_REQUIRED_HEADER,
   validate,
   type BatchRecordDto,
   type BatchRecordsDto,
@@ -192,7 +194,7 @@ async function createLookupApp(options: {
     headers: { host: '127.0.0.1:4334' },
   })
   const csrf = (boot.json() as { csrf_token: string }).csrf_token
-  const postLookup = (body: unknown) =>
+  const postLookup = (body: unknown, level: Record<string, string> = clientLevel) =>
     app.inject({
       method: 'POST',
       url: `/api/v1/batches/${routeBatchId}/records/existing/lookup`,
@@ -200,7 +202,7 @@ async function createLookupApp(options: {
         host: '127.0.0.1:4334',
         origin: 'http://127.0.0.1:4334',
         'content-type': 'application/json',
-        ...clientLevel,
+        ...level,
         'x-intake-csrf': csrf,
       },
       payload: JSON.stringify(body),
@@ -283,6 +285,28 @@ test('targeted lookup reads only the sixtieth mapped record in requested order a
     assert.equal(legacy.statusCode, 200)
     assert.equal(legacy.json().records.length, MAX_EXISTING_RECORDS)
     assert.equal(legacy.json().truncated, true)
+  } finally {
+    await app.close()
+  }
+})
+
+test('targeted lookup only reads, so a browser of any client level may send it', async () => {
+  const { app, reads, postLookup } = await createLookupApp({
+    projection: () => sixtyRecordProjection('7'),
+    rows: { 'get_company:60': { status: 200, body: { pk: 60, name: 'Sixtieth Co' } } },
+  })
+  try {
+    const levels: Record<string, string>[] = [
+      {},
+      { [CLIENT_LEVEL_HEADER]: '1' },
+      { [CLIENT_LEVEL_HEADER]: '3' },
+    ]
+    for (const level of levels) {
+      const response = await postLookup({ revision: '7', keys: ['company:supplier:60'] }, level)
+      assert.equal(response.statusCode, 200, response.body)
+      assert.equal(response.headers[UPDATE_REQUIRED_HEADER], undefined)
+    }
+    assert.equal(reads.length, 3)
   } finally {
     await app.close()
   }

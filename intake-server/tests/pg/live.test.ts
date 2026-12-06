@@ -329,6 +329,29 @@ test('a retained event of a kind this server does not map still hints its stream
   }
 })
 
+test('a short window with a missing row is a reset naming every topic', async () => {
+  const fixture = await manualFixture()
+  try {
+    const capture = await fixture.seedCapture()
+    const stream = capture.batch.cursor.stream_id
+    // Test-only: the head moves two but only the second row exists.
+    await fixture.db.pool.query(
+      `WITH head AS (UPDATE ui_stream SET head=head+2 WHERE id=$1 RETURNING head)
+       INSERT INTO ui_event(stream_id,sequence,kind,public_bytes)
+       SELECT $1, head, 'capture_changed', convert_to('{}','UTF8') FROM head`,
+      [stream],
+    )
+    const projected = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
+      capture.batch.cursor,
+    ])
+    assert.equal(BigInt(projected.heads[0].sequence), BigInt(capture.batch.cursor.sequence) + 2n)
+    assert.equal(projected.heads[0].reset, true)
+    assert.deepEqual(projected.heads[0].topics, [...LIVE_TOPICS])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 /**
  * Moves a batch to a fresh context of the same target, so it leaves the live scope. A batch's
  * identity is immutable, so this test-only move runs with triggers off in its transaction.
@@ -451,10 +474,14 @@ test('a stream leaving a subscription that stays authorized gets one replacement
   let socket: WebSocket | undefined
   try {
     const first = await fixture.seedCapture()
-    const other = await fixture.http('/batches', { title: 'Second batch', note: 'Leaves scope.' })
-    assert.equal(other.status, 201)
-    const otherId = (other.value as { id: string }).id
-    const otherStream = await streamOf(fixture, otherId)
+    const extra = async (title: string) => {
+      const created = await fixture.http('/batches', { title, note: 'Leaves scope.' })
+      assert.equal(created.status, 201)
+      const id = (created.value as { id: string }).id
+      return { id, stream: await streamOf(fixture, id) }
+    }
+    const other = await extra('Second batch')
+    const third = await extra('Third batch')
     const stream = first.batch.cursor.stream_id
     const live = await connect(fixture)
     socket = live.socket
@@ -465,40 +492,71 @@ test('a stream leaving a subscription that stays authorized gets one replacement
     )
     const ready = live.frames.find((frame) => frame.type === 'ready')!
     assert.equal(ready.type, 'ready')
+    const batchOf = new Map([
+      [stream, first.batch.id],
+      [other.stream, other.id],
+      [third.stream, third.id],
+    ])
     assert.deepEqual(
       new Set(ready.cursors.map((cursor) => cursor.stream_id)),
-      new Set([stream, otherStream]),
+      new Set(batchOf.keys()),
     )
     for (const cursor of ready.cursors) {
-      assert.equal(cursor.batch_id, cursor.stream_id === stream ? first.batch.id : otherId)
+      assert.equal(cursor.batch_id, batchOf.get(cursor.stream_id))
     }
     const seen = live.frames.length
+    const readies = () => live.frames.slice(seen).filter((frame) => frame.type === 'ready')
+    const commit = async (work: (client: PoolClient) => Promise<string | void>) => {
+      const client = await fixture.db.pool.connect()
+      try {
+        await client.query('BEGIN')
+        const result = await work(client)
+        await client.query('COMMIT')
+        return result
+      } finally {
+        client.release()
+      }
+    }
 
     // In one commit the first stream advances and the second leaves scope.
-    const client = await fixture.db.pool.connect()
-    let head: string
-    try {
-      await client.query('BEGIN')
-      head = await appendEvent(client, stream, 'capture_changed', {})
-      await leaveScope(client, fixture.config.targetId, otherId)
-      await client.query('COMMIT')
-    } finally {
-      client.release()
-    }
-    await until(
-      async () => live.frames.slice(seen),
-      (frames) => frames.some((frame) => frame.type === 'ready' && frame.cursors.length === 1),
-    )
-    const after = live.frames.slice(seen)
-    const replacement = after.find((frame) => frame.type === 'ready')!
+    const head = (await commit(async (client) => {
+      const next = await appendEvent(client, stream, 'capture_changed', {})
+      await leaveScope(client, fixture.config.targetId, other.id)
+      return next
+    })) as string
+    await until(async () => readies(), (frames) => frames.length === 1)
+    const replacement = readies()[0]
     assert.equal(replacement.type, 'ready')
-    assert.deepEqual(replacement.cursors, [
+    assert.deepEqual(
+      new Set(replacement.cursors.map((cursor) => `${cursor.stream_id}@${cursor.sequence}`)),
+      new Set([
+        `${stream}@${head}`,
+        `${third.stream}@${ready.cursors.find((c) => c.stream_id === third.stream)!.sequence}`,
+      ]),
+    )
+
+    // A removal alone, with every surviving head unchanged, still sends one.
+    await commit((client) => leaveScope(client, fixture.config.targetId, third.id))
+    await until(async () => readies(), (frames) => frames.length === 2)
+    const alone = readies()[1]
+    assert.equal(alone.type, 'ready')
+    assert.deepEqual(alone.cursors, [
       { stream_id: stream, sequence: head, batch_id: first.batch.id },
     ])
-    // No changed frame repeats the head the replacement already carries.
+
+    // A later pass hints the next edit and repeats neither replacement.
+    const next = (await commit((client) =>
+      appendEvent(client, stream, 'capture_changed', {}),
+    )) as string
+    await until(
+      async () => live.frames.slice(seen),
+      (frames) => frames.some((frame) => frame.type === 'changed'),
+    )
+    const after = live.frames.slice(seen)
+    assert.equal(readies().length, 2)
     assert.deepEqual(
-      after.filter((frame) => frame.type === 'changed'),
-      [],
+      after.filter((frame) => frame.type === 'changed').map((frame) => frame.sequence),
+      [next],
     )
   } finally {
     socket?.terminate()
