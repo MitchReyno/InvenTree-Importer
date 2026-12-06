@@ -53,3 +53,7 @@ None.
 - Agent write tools (`record_observation`, `propose_lot`, `propose`) take no caller-supplied operation id, so a write whose `COMMIT` response was lost returns `tool_failed` and a retry can duplicate it. Add an operation id the server deduplicates on, and have the synthetic lead pass one.
 
 - **2026-12-04T13:38+11:00, task 3:** Peak memory of a long-running process that rejects large contract values often, so that both validator forms stay hot, was not measured. Not tracked elsewhere.
+
+## Archive
+
+2026-12-06T19:15+1100 — Archived; the change has no delta specs. Merged as #318. The CI and merge checkboxes are now checked. The two round-14 findings and the write-tool operation id above stay open.

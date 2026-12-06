@@ -17,3 +17,7 @@ The removal probe retries until its budget ends, and a session worker that stays
 ## Decisions made during implementation
 
 None. The 15 second interval and the shared 45 second probe bound are the ones the design already chose.
+
+## Archive
+
+2026-12-06T19:15+1100 — Synced to the main specs and archived. Merged as #308. Added "A running worker confirms a settled reap" to processing-agent-sessions.

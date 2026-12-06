@@ -77,3 +77,7 @@ Not changed: the adapter's `deliveryFailure` flag can still replace an earlier e
 - The spec's "kill that is not for memory" scenario now says the CLI's failure is `agent_process_failed` and the adapter and bridge map it as before, rather than promising that code is what's retained.
 - The zoom sentence now says it crops the underlying evidence photo, since for a `match_logo` sheet or preview `fetch_evidence` crops the photo, not the generated image.
 - Round 10 is the last round agreed. These fixes have not had an independent review round of their own.
+
+## Archive
+
+2026-12-06T19:15+1100 — Synced to the main specs and archived. Merged as #322. Added its two requirements to processing-agent-sessions.
