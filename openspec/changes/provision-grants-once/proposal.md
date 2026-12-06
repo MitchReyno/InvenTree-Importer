@@ -52,7 +52,7 @@ Included:
 - Moving development setup, the Examine writer setup, the two development scripts, the retained Apply grant refresh, deployment provisioning and the test fixtures onto it, and removing the per-area grant functions.
 - Deployment provisioning for every runtime login, named in a provisioning manifest that is validated before any effect. Each overlay declares the login each of its services connects as, by name only; `provision` refuses when a declared login is neither in the manifest with that kind nor named as hand-managed, so the overlays do not start. The README's per-migration grant refresh steps are replaced by rerunning `provision` for manifest logins; hand-managed logins get role settings through a trusted `provision settings` command.
 - A read-only `check` that ends with a digest of its diff, an explicit `revoke` bound to that approved digest that writes a restorable record first, and `restore` from that record. Marker membership is cluster-wide and never revoked here.
-- A trusted step after an archive restore that brings back the function privileges the migrations set, since archives carry no privileges.
+- A trusted step after an archive restore that brings back the function privileges the migrations set and gives the scheduler login ownership of the restored `dbos` objects, since archives carry no privileges or owners.
 - Role settings in the matrix, needed first by BI-029's runner parameter-logging limits.
 
 Non-goals:

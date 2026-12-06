@@ -241,8 +241,9 @@ A new table therefore lands as one row in its area file. Sets stay the unit of c
 - **Modes.**
   - `grant`, the default everywhere, grants what is missing and revokes nothing.
   - `check` reads only. It reports missing privileges, privileges the matrix does not allow, grant options, unclassified objects and drift in migration-owned function privileges.
-  - `check` ends with a digest: SHA-256 of the canonical, sorted list of extra privileges and settings it reported.
-  - `revoke` is a separate, explicitly approved operator step. Its request carries the approved digest and a record path. Under the provisioning lock it recomputes the diff and refuses with `access_revoke_diff_changed` if the digest differs. Then, still holding the lock and before any SQL change, it writes and flushes the record: the GRANT statements and setting values that restore exactly that diff. Only then does it revoke exactly that diff and commit.
+  - `check` ends with a digest: SHA-256 of a canonical document holding the database identity (the cluster's `system_identifier` from `pg_control_system()`, the database name and OID), the last applied migration, the requested login-to-kind mapping, and the sorted list of extra privileges and settings it reported.
+  - `revoke` is a separate, explicitly approved operator step. Its request carries the approved digest and a record path. Under the provisioning lock it recomputes the diff and refuses with `access_revoke_diff_changed` if the digest differs. Then, still holding the lock and before any SQL change, it writes and flushes the record: the GRANT statements and setting values that restore exactly that diff. Only then does it revoke exactly that diff and commit. The record's header holds the same identity, migration and mapping.
+  - `restore` refuses with `access_record_target_mismatch`, before any change, when the record's header does not match the database it runs on. A digest from another database fails the `revoke` comparison the same way, because the identity is part of it.
   - `restore` replays a record file in `grant` mode.
 - **Schema.**
   - `current`, the default, refuses with `access_schema_not_current` unless the applied migrations equal the binary's (`operations/compatibility.ts`).
@@ -258,14 +259,14 @@ The managed scope is what `revoke` may remove and `check` compares:
 - membership in `intake_agent_writer_marker`, with its options, for `check` only; `revoke` never removes it;
 - the database-scoped values of the parameters the matrix names.
 
-Outside it: `PUBLIC`'s privileges, other schemas (DBOS's own `dbos` schema, which the scheduler creates and owns), other databases, role attributes, connection limits, passwords and ownership.
+Outside it: `PUBLIC`'s privileges, other schemas (DBOS's own `dbos` schema, which the scheduler creates and owns; see [restoring](#restoring-migration-owned-function-privileges-and-scheduler-state) for the one trusted repair), other databases, role attributes, connection limits, passwords and ownership.
 
 ### Direct privileges and effective access are checked separately
 
 A login's direct ACL entries can match the matrix while it still has more access through ownership, another role's membership or `PUBLIC`. Provisioning therefore checks two things:
 
-- **Unsupported access paths are refused before any change.** Each login must exist and be NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION and NOBYPASSRLS, as `dev/agent-writer.ts:80-83` already checks for the writer. It must own no object in `public`, the schema or the database. It must be a member of no role except the marker, and have no members.
-  - Refusals: `access_login_missing`, `access_login_privileged`, `access_login_owns_objects`, `access_login_membership_unsupported`, `access_login_kind_conflict` (one kind per login per call).
+- **Unsupported access paths are refused before any change.** Each login must exist and be NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION and NOBYPASSRLS, as `dev/agent-writer.ts:80-83` already checks for the writer. It must own no object in `public`, the schema or the database. It must be a member of no role except the marker, and have no members. A login that already holds the marker, directly or inherited, may only be provisioned as `agent-writer`: `is_agent_writer()` reads cluster-wide membership (`migrations/0019_evidence_observations.sql:103-113`), so in any database it would make that login a writer. Any other kind refuses with `access_login_marked_non_writer` and its membership is left alone.
+  - Refusals: `access_login_missing`, `access_login_privileged`, `access_login_owns_objects`, `access_login_membership_unsupported`, `access_login_marked_non_writer`, `access_login_kind_conflict` (one kind per login per call).
   - These are refused rather than repaired, because fixing them means dropping ownership or memberships the matrix knows nothing about.
 - **Effective access is tested, not inferred.** The PG tests compute each kind's expected effective privileges from the matrix plus `PUBLIC`'s recorded privileges, and compare them with `has_table_privilege`, `has_column_privilege`, `has_sequence_privilege`, `has_function_privilege`, `has_schema_privilege` and `has_database_privilege` for a real login of that kind.
   - They also connect as real logins and run representative denied and allowed statements, expecting SQLSTATE `42501` for each denial: the coordinator inserting an inbox row with `actor_id`, the API inserting into `executor_target_claim`, and the coordinator updating a capture lot's label.
@@ -281,7 +282,7 @@ It runs only in explicit provisioning steps, never in `migrate` and never in the
 | Deployment, preview | `provision check`: validate the manifest, then `check`; no migration, login creation or password change | the same | `postgres` |
 | Deployment, revocation | `provision revoke --approve <digest> --record <file>` after an approved `check`; `provision restore <file>` to undo | the same | `postgres` |
 | Deployment, hand-managed settings | `provision settings --login <name> --kind <kind>`: role settings only | one hand-managed login | `postgres` |
-| Deployment, after a restore | `provision restore-function-privileges`, then `provision` | — | `postgres` |
+| Deployment, after a restore | `provision post-restore`, then `provision` | — | `postgres` |
 | Deployment, Apply upgrade | `apply-upgrade`: `grant` for its two logins, then the trusted bind | runner and writer, by kind | `postgres` |
 | Development | `dev/setup.ts`: migrate, then `grant`; prints any `check` differences | every login in `app.json` and the writer, by kind | the development admin |
 | Development services | `scripts/dev-services.cjs migrate`: `grant` | `intake_dev_app`, sets `foundation` | `intake_dev_migrator`, a non-superuser owner (`scripts/dev-services.cjs:183-196,215-220`) |
@@ -308,12 +309,13 @@ The `provision` service reads an optional manifest, `INTAKE_PROVISION_ROLES_FILE
 - **Validation.** `provision` validates the manifest (known kinds, one kind per login, valid names) before it migrates or touches a login. An invalid manifest refuses with no change to the ledger, `intake_api`'s password or any ACL.
 - **`intake_api`.** It is always included, and is still created with its password by `provision`.
 - **Other logins.** The operator still creates them and their passwords, as the README describes now; provisioning grants them and checks their access paths. Creating them in `provision` would mean handing every login's password to the one-shot container (open decision 1).
-- **Overlays declare the logins their services use.** `provision` never reads the services' runtime files, which hold passwords. Instead, each overlay requires a non-secret Compose variable naming each login a service connects as.
+- **Overlays declare the logins their services use, on the provisioned database.** `provision` never reads the services' runtime files, which hold passwords. Instead, each overlay requires a non-secret Compose variable naming each login a service connects as.
+  - `host.compose.yaml` holds one non-secret `INTAKE_PROVISION_DATABASE` endpoint (host, port and database name, `127.0.0.1:5432/intake` by default). `provision` connects to it instead of its hard-coded URL (`deployment-provision.ts:16`), and every overlay service receives it.
   - The overlay passes each declared login to `provision` under a distinct key, as `<kind>:<login>`; distinct keys survive Compose's merge of several overlay files.
   - It passes the same login to the service.
-  - At startup, before connecting, the service compares the username in its configured database URL with the declared login, and refuses with `database_login_undeclared` if they differ.
+  - At startup, before connecting, the service compares each managed database URL's host, port, database name and username with the declared endpoint and login, and refuses with `database_connection_undeclared` if any differs. A same-name login on another database therefore never starts.
 
-  So the login `provision` checks is the login the service uses:
+  So the login and database `provision` checks are the ones the service uses:
 
   | Overlay | Service and database URL | Kind | Declared by |
   | --- | --- | --- | --- |
@@ -329,14 +331,19 @@ The `provision` service reads an optional manifest, `INTAKE_PROVISION_ROLES_FILE
 - **Hand-managed logins.** An installation that keeps hand-managed grants names those logins in `INTAKE_PROVISION_HAND_MANAGED=<login>,...`. For them the README keeps the legacy per-migration refresh instructions, marked as applying only to hand-managed logins, and the role-settings command below.
 - **Role settings.** `provision` applies each kind's role settings to every manifest login of that kind. For a hand-managed login, the trusted command `provision settings --login <name> --kind <kind>` applies only that kind's settings, as the migration role, and grants nothing. The README names it for hand-managed coordinators.
 
-### Restoring migration-owned function privileges
+### Restoring migration-owned function privileges and scheduler state
 
-Backup and restore use `--no-acl` (`operations/pg-tools.ts:86,95`), so a restored database has default function privileges: every function is executable by `PUBLIC`, and the 13 `REVOKE ALL ... FROM PUBLIC` statements are lost. The restored ledger stops their migrations from running again, so nothing would ever restore them.
+Backup and restore use `--no-owner --no-acl` (`operations/pg-tools.ts:80-99`), so a restored database loses two things:
 
-The trusted step `provision restore-function-privileges` fixes that:
+- Function privileges: every function is executable by `PUBLIC`, and the 13 `REVOKE ALL ... FROM PUBLIC` statements are lost. The restored ledger stops their migrations from running again, so nothing would ever restore them.
+- Scheduler state: the archive includes the `dbos` schema and its workflow tables (`tests/process/operations.test.ts:116-124`), and they come back owned by the restoring role. On a fresh deployment, DBOS creates that schema itself when the scheduler login first launches, using its database CREATE, so the scheduler owns every `dbos` object. After a restore it owns none, and cannot read or write the retained workflows.
+
+The trusted step `provision post-restore` fixes that:
 
 - It runs as the migration role, after `operations restore` and before any login is provisioned.
 - It requires a current ledger, and applies the matrix's `PUBLIC` EXECUTE state to every function in `public`. Only this step writes `PUBLIC` privileges.
+- Given `--scheduler <login>`, which must be the manifest's or a hand-managed `scheduler` login, it transfers ownership of schema `dbos` and every object in it to that login, matching what a fresh deployment produces. It touches nothing outside `dbos`. Ownership in `dbos` is the one ownership the login checks allow, and only for the `scheduler` kind.
+- A database with a `dbos` schema and no `--scheduler` refuses with `access_scheduler_state_unowned`.
 - It leaves activation, claims and witnesses alone, so the restore stays quarantined.
 - `check` reports `access_function_privileges_drift` on a restored database until it has run.
 
@@ -459,7 +466,8 @@ BI-033 PR-1 adds only a test and a snapshot, so it conflicts with nothing. PR-2 
 | Effective access: `has_*_privilege` for a real login of each kind equals the matrix plus `PUBLIC`; real-login denials return `42501`; `is_agent_writer()` true only for the writer | effective access | PG | PR-2 |
 | `grant` reruns report no changes and leave a stray privilege in place; `check` reports stray table, column, sequence, function, schema and database grants, a grant option, a marker membership and a setting; `revoke` with the reported digest writes the record under the lock first and removes them, except the marker membership; `restore` brings them back | additive default, explicit revocation | PG | PR-2 |
 | A grant added between `check` and `revoke`: `revoke` with the earlier digest refuses with `access_revoke_diff_changed`, writes no record and changes nothing | approval bound to the diff | PG | PR-2 |
-| Two databases: a login provisioned as `agent-writer` in one and as `agent-runner` in the other; `check` in the second reports the marker membership, `revoke` there leaves it, and `is_agent_writer()` stays true for that login in the first | cluster-wide membership | PG | PR-2 |
+| Two databases: a login provisioned as `agent-writer` in the first; provisioning it as `agent-runner` in the second refuses with `access_login_marked_non_writer` and changes nothing; `revoke` in the second leaves the membership; the writer still writes in the first and `is_agent_writer()` stays true there | cluster-wide membership | PG | PR-2 |
+| Two databases with the same logins and the same drift: the digest from one makes `revoke` on the other refuse with `access_revoke_diff_changed`, and its record makes `restore` there refuse with `access_record_target_mismatch`; neither database's ACLs change | identity-bound approval | PG | PR-2 |
 | A real manual fixture, with its `fake_*` inventory tables, provisions by kind in `current` mode with `fixtureFakes`; the same `fake_*` table is refused without `fixtureFakes` or in a `protected-read-only` target database; a non-fake scratch table is still refused | fixture fakes | PG | PR-2 |
 | A row changed from a table grant to column grants: `revoke` then `grant` leaves exactly the column grants | REVOKE cascade order | PG | PR-2 |
 | Refusals: missing, privileged, owning, member-of-another-role and double-kind logins; a provisioner lacking the rights a request needs, while a non-superuser owner can still grant `foundation`; `current` on an old schema | inputs and authority | PG | PR-2 |
@@ -469,10 +477,10 @@ BI-033 PR-1 adds only a test and a snapshot, so it conflicts with nothing. PR-2 
 | `scripts/capture-setup.cjs` and `scripts/dev-services.cjs migrate` run through their documented commands on a disposable database and grant exactly their sets | the two scripts | PG, recorded on the PR | PR-2, PR-4 |
 | The real `capture-setup.cjs` command started while another session holds the migration lock waits on that lock before writing any attribution row (`pg_locks`), then completes once the migration commits | capture lock order | PG | PR-2 |
 | SQL rendering: identifier validation, grouping, column lists, revoke-before-grant order, quoting | pure | fast | PR-2 |
-| Deployment entry: an invalid manifest and `check` leave the ledger, `intake_api`'s password hash and every ACL unchanged; `provision` grants every listed login; a declared service login missing from the manifest, or a stale manifest naming a different login, refuses with `access_service_login_unprovisioned` before any change; an Apply-only rollout requires the runner, writer and scheduler logins; a service whose URL names a different login than declared refuses `database_login_undeclared` | entry point | PG and fast | PR-3 |
+| Deployment entry: an invalid manifest and `check` leave the ledger, `intake_api`'s password hash and every ACL unchanged; `provision` grants every listed login; a declared service login missing from the manifest, or a stale manifest naming a different login, refuses with `access_service_login_unprovisioned` before any change; an Apply-only rollout requires the runner, writer and scheduler logins; a service whose URL names a different login, host, port or database than declared refuses `database_connection_undeclared`, including a declared login on a second database | entry point | PG and fast | PR-3 |
 | Role settings from PR-3: a fresh connection by a manifest coordinator login, and by a hand-managed one after `provision settings`, each read both values from `current_setting` | settings paths | PG | PR-3 |
 | Rollback: a hand-granted privilege on the coordinator login survives `provision`; `revoke` removes it and records it; `restore` from the record brings it back | recovery | PG | PR-3 |
-| Archive round trip: back up, restore into `intake_restore_*`, run `restore-function-privileges` and `provision` for restricted logins of every kind; the catalogue equals the matrix, `PUBLIC` function state included; apply still starts as `apply_disabled` | restore | PG | PR-3 |
+| Archive round trip: back up, restore into `intake_restore_*`, run `post-restore` and `provision` for restricted logins of every kind; the catalogue equals the matrix, `PUBLIC` function state included; with `--scheduler`, the restricted scheduler login opens a DBOS client and reads and updates the retained workflow state, while Apply still starts as `apply_disabled`; without `--scheduler` the step refuses `access_scheduler_state_unowned` | restore | PG | PR-3 |
 | `apply-upgrade` still refuses without the confirmation and with a held claim; after `provision` grants Apply logins on a pre-`0065` database, the writer still refuses `claim_location_unbound` | the gate | PG and process | PR-3 |
 | A disposable Compose project: `provision` with a manifest and the runner and media overlays; an Apply-only rollout; without a manifest, or with a stale one, the overlays refuse to start; naming the logins as hand-managed starts them; a rerun of the one-shot `provision` after a simulated migration grants the new table before the workers restart | integration and rollout ordering | manual, recorded on the PR | PR-3 |
 | Development setup reruns grant and report differences; the existing `dev-retained-grants` and `dev-agent-writer` tests pass | entry point | PG | PR-3 |
@@ -494,7 +502,7 @@ No database migration. Rollout follows the PRs:
 
 Rollback:
 
-- **To an older binary.** The older API and workers refuse a database whose migrations differ from theirs, so rolling back across a migration still needs the backup taken before it (README line 225). After that restore, `restore-function-privileges` does not exist in the older build. The older build's provisioning grants as it does today, and the 13 functions keep default `PUBLIC` EXECUTE, as any restore does today; the README notes it.
+- **To an older binary.** The older API and workers refuse a database whose migrations differ from theirs, so rolling back across a migration still needs the backup taken before it (README line 225). After that restore, `post-restore` does not exist in the older build. The older build's provisioning grants as it does today, and the 13 functions keep default `PUBLIC` EXECUTE, as any restore does today; the README notes it.
 - **Without a migration in between.** Nothing was revoked unless the operator ran `revoke`, so the older build works with the newer grants, which are a superset of its own. If `revoke` ran, `provision restore <file>` from the newer build, run before switching back, restores everything it removed, including hand grants on non-API logins that the older build never encoded.
 - **Rolling back PR-3 itself** restores the hand-refresh procedure; the manifest file and the overlay variables are then ignored.
 

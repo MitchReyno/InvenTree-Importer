@@ -20,7 +20,7 @@ Check off an action only after it is done and verified, and stage that `tasks.md
 | 3. Grant functions render the matrix | Behaviour-preserving refactor | Task 2 | Characterization test unchanged; both development scripts unchanged in effect; cost gate |
 | 4. Development and Apply entry points | Behaviour change | Tasks 2-3 merged | Spec: upgrade, Apply gate; design rows for development setup and the gate |
 | 5. Deployment provisions every named login | Behaviour change and docs | Task 4 | Spec: deployment provisioning, revocation, upgrade; design rows for the entry point, rollback and Compose |
-| 6. Restore migration-owned function privileges | Behaviour change | Task 2 merged | Spec: restored database; design archive round-trip row |
+| 6. Restore migration-owned function privileges and scheduler state | Behaviour change | Task 2 merged | Spec: restored database; design archive round-trip row |
 | 7. Fixtures, tests and development scripts use kinds or sets | Test and tooling | Tasks 4-6 merged | Design: fixtures, fixture cost; the two scripts' rows |
 | 8. Documentation and the register | Docs | Task 7 | Proposal scope |
 
@@ -109,7 +109,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - [ ] 2.2.8 a forced failure partway leaves earlier grants unchanged; a call joined to a caller's transaction rolls back with it;
   - [ ] 2.2.9 role settings: a fresh connection by a newly provisioned `agent-runner` login reads both parameter values from `current_setting`;
   - [ ] 2.2.10 equivalence with the snapshot for all eight kinds;
-  - [ ] 2.2.11 two databases: a login provisioned as `agent-writer` in one and `agent-runner` in the other; `revoke` in the second leaves the marker membership and `is_agent_writer()` stays true in the first;
+  - [ ] 2.2.11 two databases: a login provisioned as `agent-writer` in the first; provisioning it as `agent-runner` in the second refuses `access_login_marked_non_writer` with no change; `revoke` there leaves the membership; the writer still writes in the first; with matching logins and drift, the first database's digest and record are refused on the second and neither changes;
   - [ ] 2.2.12 fixture fakes: a real manual fixture with its `fake_*` inventory tables provisions by kind in `current` mode with `fixtureFakes`; a `fake_*` table is refused without it or in a `protected-read-only` target database; a non-fake scratch table is still refused.
 - [ ] 2.3 GREEN: add the matrix, kinds and `provisionAccess`, and make every test pass.
 - [ ] 2.4 Refactor within the module, and check that every matrix file stays readable as a table a reviewer can compare with migrations.
@@ -168,12 +168,12 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - `operations/deployment-provision.ts` gains subcommands:
     - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`) and every overlay-declared `<kind>:<login>` against it or `INTAKE_PROVISION_HAND_MANAGED`, before any effect. It then migrates, ensures `intake_api`, grants, and applies each manifest login's role settings.
     - `check` validates and reports without migrating, creating a login or setting a password, and exits nonzero when there are differences.
-    - `check` ends with the digest of its extra-privilege list.
+    - `check` ends with the digest of the database identity, last migration, login-to-kind mapping and extra-privilege list.
     - `revoke --approve <digest> --record <file>` recomputes the diff under the provisioning lock, refuses if its digest differs, writes and flushes the record of exactly that diff, then revokes it in the same transaction. It never removes marker membership.
     - `restore <file>` replays a record.
     - `settings --login <name> --kind <kind>` applies only that kind's role settings to a hand-managed login.
-  - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when set. Each overlay requires the non-secret login variables in the design's [overlay table](design.md#deployment-logins-come-from-a-manifest-and-overlays-require-theirs), passes them to `provision` under distinct keys and to its services. The Apply overlay includes its scheduler login.
-  - Each overlay service's entry point (`agents/session/session-worker-main.ts`, `media/runtime-config.ts` for both media entries, `review/runner-main.ts`, `operations/retained-apply-main.ts`) compares each configured database URL's username with its declared login before connecting, refusing `database_login_undeclared`.
+  - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when set, and defines `INTAKE_PROVISION_DATABASE`, which `provision` connects to and every overlay service receives. Each overlay requires the non-secret login variables in the design's [overlay table](design.md#deployment-logins-come-from-a-manifest-and-overlays-require-theirs), passes them to `provision` under distinct keys and to its services. The Apply overlay includes its scheduler login.
+  - Each overlay service's entry point (`agents/session/session-worker-main.ts`, `media/runtime-config.ts` for both media entries, `review/runner-main.ts`, `operations/retained-apply-main.ts`) compares each configured database URL's username with its declared login before connecting, refusing `database_connection_undeclared`.
   - `tooling/deployment/README.md`:
     - the provisioning section names the manifest, the kinds and the overlay requirements;
     - the notes for migrations `0038`, `0041`, `0042`, `0045` and `0049`, and the overlay prerequisites at line 96, say to rerun `provision`, keeping the legacy refresh wording and naming `provision settings` for logins named as hand-managed;
@@ -190,7 +190,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
     - a manifest coordinator login, and a hand-managed one after `provision settings`, each read both settings on a fresh connection;
     - a manifest of four logins grants each its kind.
   - RED, for rollback: a hand-granted privilege on the coordinator login survives `provision`, is recorded and removed by `revoke`, and returns with `restore`.
-  - RED, fast: each service entry refuses `database_login_undeclared` when its URL's username differs from the declared login.
+  - RED, fast: each service entry refuses `database_connection_undeclared` when its URL's username, host, port or database differs from the declared login and `INTAKE_PROVISION_DATABASE`.
   - All fail before the entry changes. GREEN with them.
 - Verification:
   - the PG tier, and `docker compose config` with each overlay;
@@ -209,19 +209,20 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - [ ] 5.4 Update the README's provisioning and upgrade sections, and check every changed claim against the code.
 - [ ] 5.5 Run the tiers and the disposable Compose check, and record them.
 
-## 6. Restore migration-owned function privileges
+## 6. Restore migration-owned function privileges and scheduler state
 
 - PR delivery: PR-3.
-- Outcome: a restored database regains the function privileges its migrations set, through one trusted step, and the archive round trip is qualified with restricted roles.
+- Outcome: a restored database regains the function privileges its migrations set and its scheduler's ownership of `dbos`, through one trusted step, and the archive round trip is qualified with restricted roles.
 - Scope and approach:
-  - `provision restore-function-privileges` runs as the migration role on a database with a current ledger, and sets every `public` function's `PUBLIC` EXECUTE state to the matrix's. It changes no activation, claim or witness.
+  - `provision post-restore` runs as the migration role on a database with a current ledger, and sets every `public` function's `PUBLIC` EXECUTE state to the matrix's. With `--scheduler <login>` it transfers ownership of schema `dbos` and its objects to that scheduler login, as a fresh DBOS launch would create them; with a `dbos` schema and no `--scheduler` it refuses `access_scheduler_state_unowned`. It changes no activation, claim or witness.
   - `check` reports `access_function_privileges_drift` until it has run.
   - The operations README section on restore names the step, before `provision`.
 - Prerequisites: task 2 merged.
-- Acceptance: the spec requirement "A restored database regains migration-owned function privileges".
+- Acceptance: the spec requirement "A restored database regains migration-owned function privileges and scheduler state".
 - TDD approach: RED with a PG test using the real `operations backup` and `operations restore` into `intake_restore_*`.
   - After restore and before the step, `check` reports the drift.
   - After the step and provisioning of restricted logins of every kind, the catalogue equals the matrix including `PUBLIC` function state.
+  - The restricted scheduler login opens a DBOS client and reads and updates the retained workflow state.
   - Starting apply against it still fails with `apply_disabled`.
 - Verification: the PG and process tiers.
 - Risks and decisions: the restore runs as the migration role with `--no-owner`, so the restored objects belong to it; the test asserts that, since provisioning needs ownership.
