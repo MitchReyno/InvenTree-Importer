@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import Fastify from 'fastify'
 import { CLIENT_LEVEL_HEADER, schemas, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
 import { intakeClient } from '@invimport/contracts/client'
+import type { Pool } from 'pg'
 import { createServer, installContracts } from '#/api/server.ts'
+import { registerProcessing } from '#/processing/routes.ts'
+import type { LockCapture } from '#/processing/capture.ts'
 import { devConfig, processingConfig } from '#/config.ts'
 import { clientLevel } from './support/client-level.ts'
 
@@ -287,6 +290,47 @@ test('bootstrap stable attribution, safe missing-key state, redaction, Host/Orig
     await missing.close()
   }
 })
+test('a chat body an outdated tab shaped differently is update-required, not a validation error', async () => {
+  const config = devConfig({
+    INTAKE_DEV_API_KEY: 'fake-test-key-only',
+    INTAKE_CREDENTIAL_REF: 'fixture-v1',
+  })
+  const app = createServer(config)
+  // Schema validation refuses these bodies before any query, so no database is reached.
+  registerProcessing(app, {} as Pool, processingConfig(config, {}), (async () => {
+    throw new Error('not reached')
+  }) as unknown as LockCapture)
+  try {
+    const host = { host: '127.0.0.1:4310' }
+    const csrf = (await app.inject({ url: '/api/v1/bootstrap', headers: host })).json().csrf_token
+    const headers = { ...host, origin: config.origin, 'x-intake-csrf': csrf }
+    const newer = { idempotency_key: id, text: 'Hello', attempt_id: secondId }
+    const url = `/api/v1/batches/${id}/processing/${thirdId}/inbox`
+    for (const level of [{}, { [CLIENT_LEVEL_HEADER]: '3' }]) {
+      const refused = await app.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, ...level },
+        payload: newer,
+      })
+      assert.equal(refused.statusCode, 409, refused.body)
+      assert.equal(refused.headers[UPDATE_REQUIRED_HEADER], '1')
+      assert.equal(refused.json().code, 'update_required')
+    }
+    // A current tab's malformed body is still an ordinary validation error.
+    const invalid = await app.inject({
+      method: 'POST',
+      url,
+      headers: { ...headers, ...clientLevel },
+      payload: newer,
+    })
+    assert.equal(invalid.statusCode, 400)
+    assert.equal(invalid.headers[UPDATE_REQUIRED_HEADER], undefined)
+  } finally {
+    await app.close()
+  }
+})
+
 test('generated typed client consumes actual loopback bootstrap API', async () => {
   const app = createServer(devConfig({ INTAKE_ORIGIN: 'http://127.0.0.1:4319' }))
   try {

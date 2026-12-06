@@ -58,14 +58,26 @@ export function registerProcessing(
     // CaptureError stays accepted: the shared api/request.ts parsers throw it on these routes.
     scope.setErrorHandler((error, request, reply) => {
       const conflict = error instanceof CommandPayloadConflict
-      if (!(error instanceof ProcessingError) && !(error instanceof CaptureError) && !conflict) {
+      // Only operator chat lets an outdated write through, to replay an exact receipt. Any
+      // failure, a body of another build's shape included, is not one, so the tab must reload.
+      const outdated = request.method !== 'GET' && !clientLevelSupported(request.headers)
+      if (
+        !outdated &&
+        !(error instanceof ProcessingError) &&
+        !(error instanceof CaptureError) &&
+        !conflict
+      ) {
         throw error
       }
-      const code = conflict ? 'payload_conflict' : (error as ProcessingError).code
+      const code = outdated
+        ? 'update_required'
+        : conflict
+          ? 'payload_conflict'
+          : (error as ProcessingError).code
       if (code === 'update_required') {
         markUpdateRequired(reply)
       }
-      reply.code(conflict ? 409 : (error as ProcessingError).statusCode).send({
+      reply.code(outdated || conflict ? 409 : (error as ProcessingError).statusCode).send({
         code,
         message: processingRefusalMessage(code),
         recovery: [
@@ -77,7 +89,9 @@ export function registerProcessing(
           ? 'refresh'
           : 'none',
         correlation_id: request.id,
-        ...(error instanceof ProcessingError && error.stepId ? { step_id: error.stepId } : {}),
+        ...(!outdated && error instanceof ProcessingError && error.stepId
+          ? { step_id: error.stepId }
+          : {}),
       })
     })
     registerMatchRoutes(scope, pool, config)
