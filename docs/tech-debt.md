@@ -84,7 +84,7 @@ The fix is a shared authorized-headers helper in `intake-server/tests/support`, 
 - **Why it matters:** A missed refresh shows up only at runtime in that deployment, as a refused query or an interrupted dispatch.
 - **Direction:** One provisioning function that knows every role and is safe to rerun after each upgrade, used by development setup, deployment provisioning and test fixtures. Then a PG test can check it against an explicit role-to-privilege matrix, including intentional denials, so a table a role needs cannot be missed. Without the single function, such a test would need its own copy of the provisioning sequence.
 - **Size:** M.
-- **Status:** Proposed.
+- **Status:** Planned as BI-033 ([`provision-grants-once`](../openspec/changes/provision-grants-once/)).
 
 ### 5. Version skew between components fails late
 

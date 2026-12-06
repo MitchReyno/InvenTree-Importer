@@ -357,6 +357,16 @@ PG and process tests that only need decoded media as setup decode through the ho
 
 ### Normal
 
+#### BI-033 — Provision database grants from one matrix
+
+Each runtime database login gets its privileges from per-area grant functions that development setup, deployment provisioning and the test fixtures compose in their own order, and a retained deployment picks up a migration's grants only through hand-written refresh steps. One role-to-privilege matrix, held as data, and one provisioning function that is safe to rerun replace them, with a PG test that fails when a migration adds an object the matrix doesn't classify. Deployment provisioning covers every runtime login named in a manifest. No role's privileges change.
+
+- Change: `provision-grants-once`
+- Status: Planned
+- Size: M — a catalogue characterization test, the matrix and provisioning module, the development, Apply and deployment entry points, and moving about 40 test files onto it, in four PRs.
+- Prerequisites: None for the plan or PR-1. Coordinates with BI-029 (`capture-agent-raw-output`) PR-B and BI-028 (`push-agent-activity-live`) PR-B2 and PR-B4, which add grants; whichever merges second adapts, as the design describes.
+- OpenSpec: [provision-grants-once](../openspec/changes/provision-grants-once/)
+
 #### BI-011 — Remove unused legacy code
 
 Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. The app has essentially one user, so backwards compatibility is not a goal in itself. Keep a legacy path only where a database migration cannot preserve data records that continuing functionality needs; otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
