@@ -66,7 +66,7 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 - **GIVEN** a Codex turn whose app-server sends a notification method the recorder does not recognize
 - **WHEN** it is captured
-- **THEN** the line is kept only as a marker giving its method and size.
+- **THEN** the line is kept only as a fixed marker giving its size, and nothing from its method name is kept.
 
 #### Scenario: Tool output is kept as tool output
 
@@ -166,7 +166,7 @@ The runner SHALL store a turn's record in the transaction that settles that turn
 
 #### Scenario: Turns with no record
 
-- **GIVEN** a turn put back on the queue because no capacity was free, a turn whose CLI executable is missing, a turn on a retired profile, a turn left with an unconfirmed reap, and a stale settlement whose slot was already released
+- **GIVEN** a turn put back on the queue because no capacity was free, a turn whose CLI executable is missing, a Codex VM turn whose launch wrapper finds the account lock held, a turn on a retired profile, a turn left with an unconfirmed reap, and a stale settlement whose slot was already released
 - **WHEN** each is handled
 - **THEN** none of them has a record.
 
@@ -316,7 +316,13 @@ Processing and session history SHALL display a failure category, an actionable s
 
 - **GIVEN** debug mode on, and a Claude turn whose assistant message carries the error kind `invalid_request` and whose result type is `error_during_execution` with HTTP status 529, or a Codex turn that fails with `contextWindowExceeded` or with `httpConnectionFailed` and HTTP status 503
 - **WHEN** the failure is retained and its details are opened
-- **THEN** the panel shows `agent_turn_failed` with the provider error kind, and the result type or HTTP status where given. No provider message text is stored or shown. A Codex error it is retrying does not end the turn, and an expired Claude subscription keeps the kind `authentication_failed` with its login failure; the turn ends at that message, so no result type or status follows it.
+- **THEN** the panel shows `agent_turn_failed` with the provider error kind, and the result type or HTTP status where given. No provider message text is stored in the diagnostic or shown in its panel. A Codex error it is retrying does not end the turn, and an expired Claude subscription keeps the kind `authentication_failed` with its login failure; the turn ends at that message, so no result type or status follows it.
+
+#### Scenario: Provider message text in raw output
+
+- **GIVEN** a Claude turn that fails with an assistant error message, and debug mode on
+- **WHEN** the operator opens Show details and then Raw output
+- **THEN** the diagnostic panel shows only the error kind, result type and status, and the Raw output dialog shows the error frame with its message after redaction.
 
 #### Scenario: Unrecognized provider error kind
 

@@ -31,8 +31,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-A | Host session turns capture a bounded record with credentials redacted and return it with their outcome. Nothing is stored yet. | Tasks 1 and 2 | The capture, redaction and credential handling are the security-sensitive core. They can be reviewed alone, before anything is kept. | None. First to merge. | Base `interactive-app`. Branch `feat/capture-agent-raw-output-capture`. Subject `feat(capture-agent-raw-output): capture redacted raw output per turn` | Contracts and intake unit tests, typecheck, readability lint and format. Independent exact-head review. Green CI. |
 | PR-B | Records are stored in a savepoint when host turns settle, swept after 14 days, and left out of archives, behind `RAW_OUTPUT_RETENTION`, which stays off until PR-D. The specs and architecture change with the code. | Task 3 | The migration, grants, settlement, retention and archive form one storage decision. The documents change exactly when output starts being kept. | PR-A merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-storage`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days` | As PR-A, plus `pnpm test:intake:pg`. The migration is applied by the documented procedure to a fresh and to an existing dev database. |
-| PR-C | VM turns hand their record through every boundary to storage on both routes, and work with older guests and coordinators. | Task 4 | A wire change that must work with mixed versions and needs a runner image rebuild. Kept apart so the compatibility review is focused. | PR-B merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-vm`. Subject `feat(capture-agent-raw-output): carry raw output from VM turns` | As PR-A, plus `pnpm test:intake:process`. Rebuilt runner image. Stored rows from real Claude and Codex VM turns, searched for credentials, on the PR. |
-| PR-D | Operators can open raw output from any failed session, and from any session page in debug mode. | Tasks 5 and 6 | The reads have one consumer, and reviewing them with the dialog shows the contract in use. | PR-C merged, so the dialog can be shown with real VM output | Base `interactive-app`. Branch `feat/capture-agent-raw-output-dialog`. Subject `feat(capture-agent-raw-output): show raw output from sessions` | Intake route and PG tests. Frontend typecheck, lint, tests and build. Demo recording with real VM turns. Independent review. Green CI. |
+| PR-C | VM turns hand their record through every boundary to storage on both routes, and work with older guests and coordinators. Retention stays off, so its manual evidence comes from a labelled test build. | Task 4 | A wire change that must work with mixed versions and needs a runner image rebuild. Kept apart so the compatibility review is focused. | PR-B merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-vm`. Subject `feat(capture-agent-raw-output): carry raw output from VM turns` | As PR-A, plus `pnpm test:intake:process`. Rebuilt runner image. Stored rows from real Claude and Codex VM turns, searched for credentials, on the PR. |
+| PR-D | Operators can open raw output from any failed session, and from any session page in debug mode. Retention is switched on and the main specs are synced in this PR. | Tasks 5 and 6 | The reads have one consumer, and reviewing them with the dialog shows the contract in use. | PR-C merged, so the dialog can be shown with real VM output | Base `interactive-app`. Branch `feat/capture-agent-raw-output-dialog`. Subject `feat(capture-agent-raw-output): show raw output from sessions` | Intake route and PG tests. Frontend typecheck, lint, tests and build. Demo recording with real VM turns. Independent review. Green CI. |
 
 ## 1. Recorder, redaction and credentials
 
@@ -90,7 +90,9 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 2.2.4 a recorder that throws, while the outcome stays the same;
   - [ ] 2.2.5 a probe `AgentChild` built without a recorder;
   - [ ] 2.2.6 a missing executable: `agent_process_unavailable`, no snapshot;
-  - [ ] 2.2.7 an unrecognized frame layout kept only as a marker with its type or method.
+  - [ ] 2.2.7 an unrecognized frame layout kept only as a fixed size marker, with a canary in its `type` or `method` absent from the snapshot;
+  - [ ] 2.2.8 Claude `control_response` replies to `initialize` and `mcp_status` kept with their reviewed fields;
+  - [ ] 2.2.9 the Codex VM `flock` wrapper: a held account lock and a missing Codex executable each keep their existing outcome and return no snapshot.
 - [ ] 2.3 GREEN: wire the recorder through `AgentChild`, both adapters, `NativeSessionError` and the host driver result.
 - [ ] 2.4 Run the full intake unit suite. Confirm no log line or error text changed.
 
@@ -106,7 +108,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - the runner takes the snapshot before any error is replaced, and stores it on the normal settlement path and on the startup-timeout requeue;
   - `startRawOutputSweep` in the agent worker process: no overlapping runs, 20 batches of 500 per run, and an early stop at shutdown;
   - `--exclude-table-data` in `operations/pg-tools.ts`;
-  - `agents/ARCHITECTURE.md`, the `AgentChild` comment, and `docs/agent-sessions.md` where it says nothing is kept, describing only what PR-B delivers. The main specs stay as they are until the change is synced after PR-D.
+  - `agents/ARCHITECTURE.md`, the `AgentChild` comment, and `docs/agent-sessions.md` where it says nothing is kept, describing only what PR-B delivers. The main specs are synced in PR-D, together with switching retention on.
 - Prerequisites: Task 2.
 - Acceptance: every scenario of "Raw output is stored at settlement and kept 14 days"; "Provider bounded supervision and reap". The read-time expiry belongs to Task 5.
 - TDD approach: PG-tier tests for each row of the path table, a refused insert while settlement still commits, grants, sweep cutoff and passes, and the archive leaving out the rows. They fail until the table, the inserts and the sweep exist.
@@ -155,7 +157,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 4.1 Baseline: run the current tests for the files above.
 - [ ] 4.2 RED: add the boundary, mixed-version, process-tier and canary tests.
 - [ ] 4.3 GREEN: hand the snapshot through every boundary and check it at each receiver.
-- [ ] 4.4 Rebuild the runner image. On the dev VM, run ordinary finished and failed Claude and Codex VM turns that print no credentials. Check the dialog-ready rows, and search them for the session capability, expecting no match. Put the outcome on the PR.
+- [ ] 4.4 Rebuild the runner image. On an isolated dev build with `RAW_OUTPUT_RETENTION` overridden on, run ordinary finished and failed Claude and Codex VM turns that print no credentials. Search the stored rows for the session capability, expecting no match. Put the outcome on the PR, labelled as a test build with the override.
 
 ## 5. Scoped reads
 
@@ -212,6 +214,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 6.2 RED: add the component tests above.
 - [ ] 6.3 GREEN: build the button, dialog and client methods, and place the button.
 - [ ] 6.4 Check light and dark themes, keyboard focus and escape, and how long the largest fixture takes to render.
+- [ ] 6.4.1 Switch `RAW_OUTPUT_RETENTION` on and sync this change's deltas into the main specs in this PR. On the shipped build, run finished and failed Claude and Codex VM turns and check their rows in the dialog.
 - [ ] 6.5 Record the demo and attach it to the PR with screenshots of the row, drawer, page header and earlier-attempt entry points.
 
 ## Delivery evidence and lifecycle follow-up
@@ -222,7 +225,7 @@ For each bundle, record the reviewed commit, check results and merge state only 
 - [ ] PR-B reviewed independently at its exact head, CI green, migration evidence attached, merged.
 - [ ] PR-C reviewed independently at its exact head, CI green, VM and credential evidence attached, merged.
 - [ ] PR-D reviewed independently at its exact head, CI green, demo attached, merged.
-- [ ] PR-D switches `RAW_OUTPUT_RETENTION` on and syncs this change's deltas into the main specs, so retention starts in the same delivery that makes it allowed.
+- [ ] PR-D merged with task 6.4.1, so retention starts in the same delivery that makes it allowed.
 - [ ] BI-029 moved to Done in `docs/PLANNED_FUNCTIONALITY.md` once all four have merged with their acceptance evidence.
 - [ ] `pnpm openspec:overlap --change capture-agent-raw-output` passes before the specs are synced or the change is archived.
 

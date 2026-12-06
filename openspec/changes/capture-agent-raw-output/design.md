@@ -86,7 +86,7 @@ The goal is to meet the requirements this change adds to `processing-agent-sessi
 
 ### Recorder taps in `AgentChild`, including the refusal points
 
-`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. The recorder counts as started only when the child emits `spawn`. A child that fails to spawn (for example `agent_process_unavailable` for a missing executable) returns no snapshot, so the turn settles with its existing diagnostic and no row. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
+`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. The recorder counts as started only once the provider CLI itself is known to be running. That is its first stdout byte, or, when `AgentChild` runs the CLI directly, the child's `spawn` event. A wrapper's `spawn` doesn't count: the Codex VM subscription route launches through `flock -n`, which can spawn and then fail on a held lock or a missing executable. A turn that never started the provider returns no snapshot, so it settles with its existing diagnostic and no row. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
 
 - **Each accepted line**, with its raw text and the frame `AgentChild` already parsed. The recorder never parses a line again.
 - **The output-limit refusal**, raised before the chunk is split. The whole chunk counts as refused, with the marker `[N bytes refused: output limit]`.
@@ -126,7 +126,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
    - base64 strings of 2 KiB or more, replaced with `[base64: N bytes]`;
    - the provider's own reasoning for this turn: Claude `thinking` and `redacted_thinking` blocks, and Codex `reasoning` items with `item/reasoning/*` and `reasoning*Delta` notifications (their summary, content and delta text).
 
-   Text is kept only for frames with a recognized layout. For Claude these are the stream-json `type` values `system`, `assistant`, `user`, `result` and `stream_event` with known content block types. For Codex they are the JSON-RPC responses and notification methods in the fixtures. Any other layout, or an unknown content block type, is kept as a marker giving its type or method and its size. A frame that hits a walk limit is kept only as a size marker, as is any stdout line that wasn't accepted as a frame. Text is kept only when the walk finished. Every reasoning shape the walk recognizes comes from the recorded fixtures of both CLIs.
+   Text is kept only for frames with a recognized layout. For Claude these are the stream-json `type` values `system`, `assistant`, `user`, `result` and `stream_event` with known content block types, plus the `control_response` replies to `initialize` and `mcp_status` that `claude-session-admission.ts` reads, with their reviewed fields. For Codex they are the JSON-RPC responses and notification methods in the fixtures. Any other layout, or an unknown content block type, is kept as a fixed marker giving only its size. Its `type` or `method` is untrusted text and isn't copied. A frame that hits a walk limit is kept only as a size marker, as is any stdout line that wasn't accepted as a frame. Text is kept only when the walk finished. Every reasoning shape the walk recognizes comes from the recorded fixtures of both CLIs.
 2. **Stderr.** Stderr text goes through:
    - known secret values in plain and JSON-escaped form;
    - base64 runs of 2 KiB or more;
@@ -305,7 +305,8 @@ The record stays within its session's read scope, never enters logs or archives,
   - lazy fetches, Copy, Download, notes and the unavailable state.
 - **Canary credential test:** a fake CLI with inert canary credentials runs as a Claude VM tool turn on the subscription route and as a host turn on each API-key route. The test checks the worker frame (VM only), the stored row, the read response and the download, and also checks that the other text is kept. A Codex VM subscription turn with an opaque canary in its account file, and a host subscription turn, are both checked for withheld records. The tool worker refuses API-key authentication, so the API-key routes are host only.
 - **Manual evidence on the PRs:**
-  - real Claude and Codex VM turns, finished and failed, that print no credentials; their stored rows are searched for the session capability;
+  - PR-C: real Claude and Codex VM turns on an isolated test build with `RAW_OUTPUT_RETENTION` overridden on, labelled as such, with the stored rows searched for the session capability;
+  - PR-D: the same check on the shipped build once retention is on, with the rows shown in the dialog;
   - a demo recording for the UI.
 
 Limits: provider formats are tested with fixtures until the manual checks.
