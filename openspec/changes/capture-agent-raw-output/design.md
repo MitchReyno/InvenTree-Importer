@@ -142,13 +142,13 @@ The code lives in `agents/raw-output.ts`, with file and environment access injec
 
 Rejected: a text-only fallback for large frames, which can't recognize reasoning reliably.
 
-### Credentials: fixed and known, or withheld
+### Credentials: known, or withheld
 
-Text is kept only on a route whose credentials are fixed for the whole turn and known before the CLI starts:
+Text is kept only on a route whose credentials the recorder can know:
 
 | Route | Credential source | Capture |
 | --- | --- | --- |
-| Claude VM subscription | `CLAUDE_CODE_OAUTH_TOKEN` in the environment | text |
+| Claude VM subscription | `CLAUDE_CODE_OAUTH_TOKEN` in the environment, and `claude-store` read at start and at finalization | text, best effort (see the decision below) |
 | Host API key (either provider) | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment | text |
 | Codex VM subscription | `$CODEX_HOME/auth.json`, which the CLI may refresh during the turn | withheld |
 | Host subscription (either provider) | the host CLI's own store, not read by the app | withheld |
@@ -330,8 +330,5 @@ Storage is bounded by the 5,000-row cap, and the sweep normally keeps it far low
 - **A secret printed by a third-party tool that matches no pattern and no known value.** The rule set is exact values plus patterns, so this can't be ruled out. The dialog note says redaction is best effort for values the app didn't issue. Accepted.
 - **Typical turn sizes are unmeasured.** The budgets and the cap are constants in one module.
 - **Codex VM subscription turns keep no text.** Their credentials can change during the turn in ways the app can't observe reliably, so their records are withheld (totals only). Showing their text would need an authoritative credential source, such as one that blocks refresh during a turn. That is left as follow-up work.
-- **Open decision: Claude VM credentials can change during a turn.** Every Claude tool worker mounts `claude-store` read-only (`tooling/deployment/bridge/tool-turn.sh`), and the management process can save a new token while a turn is running (`shared-vm/claude-credential.ts`). A Bash tool could then print a token the recorder learned neither at the start nor, if it changed again, at the end. The plan as written treats this route as fixed. The options are:
-
-  - **A. Strict:** withhold text on every VM subscription route, keeping text only for host API-key turns. Safe, but VM sessions (the main path) get no raw output.
-  - **B. Best effort (recommended):** keep text on the Claude VM route, re-read `claude-store` when the record is finalized, and redact every token seen, plus the JWT and `sk-ant-` patterns. The remaining risk is a token saved twice during one turn and printed by a tool in between. The record is readable only within the session's own read scope, by the same operator who saved the token.
-  - **C. Isolate:** stop mounting `claude-store` into tool workers, so the CLI and its tools see only the turn's fixed token. Strictest, with text kept, but it changes VM credential delivery and belongs in its own change, after which A or B can relax.
+- **Decision (2026-12-06): best effort on the Claude VM route.** Every Claude tool worker mounts `claude-store` read-only, and the management process can save a new token during a turn, so a tool could print a token the recorder didn't learn at the start. The recorder reads `claude-store` when the turn starts and again when the record is finalized, and redacts every token it has seen. Every token the app accepts matches `sk-ant-oat01-[A-Za-z0-9_-]{10,2048}` (`credential-http.ts`), and the `sk-ant-` pattern rule replaces any such string, so a token saved and replaced within one turn is caught by the pattern even if neither read saw it. The record is readable only within the session's own read scope. Rejected: withholding all VM subscription text (VM sessions are the main path), and isolating `claude-store` from tool workers (a credential-delivery change outside this one).
+- **Open decisions:** none.

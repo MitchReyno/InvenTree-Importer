@@ -76,13 +76,19 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL keep text only on routes whose credentials are fixed for the turn and known before the CLI starts: the Claude VM subscription token and host API keys, all supplied in the environment. On any other route, including Codex subscription, host subscription and any route the app does not recognize, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on these routes: Claude VM subscription and host API keys. On the Claude VM route, it SHALL redact the environment token and every token read from the credential store at turn start and at finalization, as well as every `sk-ant-` token by pattern. On any other route, including Codex subscription, host subscription and any route it does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
 - **GIVEN** a fake CLI that prints inert canary credentials on stdout and stderr, run as a Claude VM tool turn with a subscription token, and as a host turn with each provider's API key
 - **WHEN** each turn settles and its record is stored, read and downloaded
 - **THEN** no canary appears in a worker frame for the VM turn, nor in any stored row, read response or download, and the turns' other text is kept.
+
+#### Scenario: Claude token saved during a turn
+
+- **GIVEN** a Claude VM tool turn during which the operator saves two new tokens one after the other, and a tool that prints each token it can read
+- **WHEN** the record is finalized, stored and read
+- **THEN** none of the three tokens appears in the worker frame, the stored row or the read response.
 
 #### Scenario: Routes without fixed credentials
 

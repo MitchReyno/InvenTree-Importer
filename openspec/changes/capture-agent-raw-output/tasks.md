@@ -58,7 +58,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 1.2.4 base64 placeholders, with a shorter base64 string left alone;
   - [ ] 1.2.5 Claude and Codex reasoning placeholders that keep type and ID;
   - [ ] 1.2.6 the walk limits (depth 64, 100,000 nodes), and frames that hit them or never parsed kept only as size markers; reasoning shapes with whitespace and escaping variants;
-  - [ ] 1.2.7 the credential route table: text kept on the Claude VM subscription and host API-key routes; withheld, with no text collected, on Codex VM subscription, host subscription and unknown routes;
+  - [ ] 1.2.7 the credential route table: text kept on the Claude VM subscription and host API-key routes; withheld, with no text collected, on Codex VM subscription, host subscription and unknown routes; on the Claude VM route, tokens from the store at start and at finalization redacted, and an `sk-ant-oat01-` token seen by neither read caught by the pattern;
   - [ ] 1.2.8 the home directory prefix;
   - [ ] 1.2.9 an exception partway through leaves the record `incomplete` with what was already kept.
 - [ ] 1.3 GREEN: implement the recorder and the contract schema.
@@ -70,7 +70,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Outcome: both session adapters return a record with every outcome, including output `AgentChild` refused. Probes and logins capture nothing. Outcomes, limits and timing don't change.
 - Scope and approach:
   - `agents/child.ts`: the recorder taps from the design: each accepted line with its parsed frame, each refusal branch with the rest of its chunk, unterminated lines at close, and output after a failure. All guarded;
-  - `session/session-adapters.ts`: build the recorder from the turn's capability, environment and route (withheld routes collect no text and read no files); return `{ rawOutput }` once the child has spawned; attach `rawOutput` to `NativeSessionError`;
+  - `session/session-adapters.ts`: build the recorder from the turn's capability, environment and route, giving the Claude VM route a reader for `claude-store` (withheld routes collect no text and read no files); return `{ rawOutput }` once the child has spawned; attach `rawOutput` to `NativeSessionError`;
   - `failure-model.ts`: the error option;
   - the host runner's `builtInDriver` path, which hands the snapshot to the runner, though it isn't stored until Task 3.
 - Prerequisites: Task 1.
@@ -143,8 +143,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - `coordinator.ts`, which checks the record, emits `raw_output_dropped`, and attaches the record to the result or error;
   - a check before sending at the tool worker and the guest: the record and the serialized terminal frame are checked, and the frame is sent without the record when either fails or would pass 4 MiB.
 - Prerequisites: Tasks 2 and 3.
-- Acceptance: every scenario of "VM turns carry their raw output"; "Supported routes, checked with canaries" for the Claude VM subscription route (worker frame and stored row) and the host API-key routes (stored row); "Routes without fixed credentials" for Codex VM subscription.
-- TDD approach: unit tests per boundary, including a proxy error after the CLI and `resume_unavailable`, mixed-version frames in both directions, the drop cases inside a valid frame, and the check before sending (an invalid record or an oversized frame is sent without the record, with the outcome unchanged). Process-tier tests for each route ending in a stored row, plus the canary test: a fake CLI prints inert canary credentials on the Claude VM subscription and host API-key routes, and the worker frames and stored rows are searched for them, with the other text kept. A Codex VM subscription turn with an opaque canary in its account file stores a withheld record. All fail until the snapshot is handed through.
+- Acceptance: every scenario of "VM turns carry their raw output"; "Supported routes, checked with canaries" for the Claude VM subscription route (worker frame and stored row) and the host API-key routes (stored row); "Claude token saved during a turn"; "Routes without fixed credentials" for Codex VM subscription.
+- TDD approach: unit tests per boundary, including a proxy error after the CLI and `resume_unavailable`, mixed-version frames in both directions, the drop cases inside a valid frame, and the check before sending (an invalid record or an oversized frame is sent without the record, with the outcome unchanged). Process-tier tests for each route ending in a stored row, plus the canary test: a fake CLI prints inert canary credentials on the Claude VM subscription and host API-key routes, and the worker frames and stored rows are searched for them, with the other text kept. A Claude VM tool turn during which two new canary tokens are saved to `claude-store` keeps none of the three tokens. A Codex VM subscription turn with an opaque canary in its account file stores a withheld record. All fail until the snapshot is handed through.
 - Verification:
   - the intake unit tests for the files above;
   - `pnpm test:intake:process`, after building the decoder and probe images;
