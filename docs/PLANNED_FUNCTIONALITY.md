@@ -355,6 +355,16 @@ PG and process tests that only need decoded media as setup decode through the ho
 - Prerequisites: The technical debt register (#326) merged before implementation, since the change updates it; not yet satisfied. The plan itself has none.
 - OpenSpec: [run-test-decodes-on-host](../openspec/changes/run-test-decodes-on-host/)
 
+#### BI-032 — Name the cause of agent failures
+
+Agent failures are often reported under the wrong reason or none: a VM turn that crashed reads as a provider connection problem, a turn recovered after a lost connection loses its cause, and a failed operator-message delivery can hide the error the CLI had already reported. One codec carries a VM turn's outcome, provider error and cause through every hop, the guest journals them beside the outcome, one function decides a session turn's error, failures take the category and guidance of where they came from, and the development decoder's summary names the error that stopped it.
+
+- Change: `name-agent-failure-causes`
+- Status: Planned
+- Size: M — a failure-model table, a precedence function, a frame codec and a journal detail record, in five PRs.
+- Prerequisites: None. The codec PR should merge before BI-029 (`capture-agent-raw-output`, plan in open PR #329) PR-C, and the precedence PR before BI-031 (`explicit-agent-turn-state`, plan in open PR #337) PR-D; neither is required.
+- OpenSpec: [name-agent-failure-causes](../openspec/changes/name-agent-failure-causes/)
+
 ### Normal
 
 #### BI-011 — Remove unused legacy code
