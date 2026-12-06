@@ -336,8 +336,8 @@ Replace technical selection modes and explicit settings saves with concise reusa
 While agents work, the browser polls the session list, Settings session totals, header work and Processing status lines on their own timers. It also refetches every mounted read on every live hint, so one status line refetches the whole page. Hints gain coarse topics. One shared classification decides which reads a hint refetches, while display freshness and command readiness keep separate cutoffs, so status-only traffic refreshes status text without holding commands. While the channel is healthy and complete, Processing status lines, the session list and Settings totals stop polling, and header work, which shows the actor-wide lane, drops to one 45-second verification read. An agent's newest status line and a short tail of its new transcript entries are pushed to the page as display-only progress that never gates a command, so for healthy readers with complete progress a status line needs no summary read.
 
 - Change: `push-agent-activity-live`
-- Status: Proposed — plan written and reviewed; not started.
-- Size: L — typed event kinds and a hint audit, a live protocol bump with topics, relevance-scoped reconciliation and command cutoffs, and display-only progress frames with a client overlay, in three PRs.
+- Status: In progress — PR-A (tasks 1–2: typed event kinds, hint coverage, header verification interval and live safety) merged as #321; PR-B, split into PR-B1 to PR-B5 (tasks 3–7: topics on `/2`, the restored-history boundary, targeted reconciliation, inbox attempt binding, and command and renderer qualification), and PR-C (display-only progress, tasks 8–9) remain.
+- Size: L — typed event kinds and a hint audit, a live protocol bump with topics, relevance-scoped reconciliation and command cutoffs, and display-only progress frames with a client overlay, in seven PRs (PR-A, PR-B1 to PR-B5, PR-C).
 - Prerequisites: None. Shares hint relevance with BI-021 (`trust-live-confirmed-reads`); whichever lands second adopts the other's rule as the design describes.
 - OpenSpec: [push-agent-activity-live](../openspec/changes/push-agent-activity-live/)
 

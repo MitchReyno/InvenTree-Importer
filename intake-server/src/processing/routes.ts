@@ -19,6 +19,12 @@ import type { LockCapture } from './capture.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { processingRepository } from './repository.ts'
 import { registerMatchRoutes } from './match/routes.ts'
+import {
+  clientLevelSupported,
+  markUpdateRequired,
+  replaysReceipts,
+  UPDATE_REQUIRED_MESSAGE,
+} from '#/api/client-level.ts'
 import { fail, ProcessingError } from './model.ts'
 import { CaptureError } from '#/capture/model.ts'
 import { CommandPayloadConflict } from '#/db/authority.ts'
@@ -32,6 +38,16 @@ function id(request: FastifyRequest, field = 'id') {
 }
 
 /** Explicit protected browser routes; no runner channel, worker startup or inference. */
+function processingRefusalMessage(code: string) {
+  if (code === 'stale_question') {
+    return 'This question is no longer current. Your unsaved answer has been kept.'
+  }
+  if (code === 'update_required') {
+    return UPDATE_REQUIRED_MESSAGE
+  }
+  return 'Processing request could not be accepted.'
+}
+
 export function registerProcessing(
   app: FastifyInstance,
   pool: Pool,
@@ -43,21 +59,43 @@ export function registerProcessing(
     // CaptureError stays accepted: the shared api/request.ts parsers throw it on these routes.
     scope.setErrorHandler((error, request, reply) => {
       const conflict = error instanceof CommandPayloadConflict
-      if (!(error instanceof ProcessingError) && !(error instanceof CaptureError) && !conflict) {
+      // Only operator chat lets an outdated write through, to replay an exact receipt. Any
+      // failure, a body of another build's shape included, is not one, so the tab must reload.
+      const outdated =
+        request.method === 'POST' &&
+        replaysReceipts(request.url) &&
+        !clientLevelSupported(request.headers)
+      if (
+        !outdated &&
+        !(error instanceof ProcessingError) &&
+        !(error instanceof CaptureError) &&
+        !conflict
+      ) {
         throw error
       }
-      const code = conflict ? 'payload_conflict' : (error as ProcessingError).code
-      reply.code(conflict ? 409 : (error as ProcessingError).statusCode).send({
+      const code = outdated
+        ? 'update_required'
+        : conflict
+          ? 'payload_conflict'
+          : (error as ProcessingError).code
+      if (code === 'update_required') {
+        markUpdateRequired(reply)
+      }
+      reply.code(outdated || conflict ? 409 : (error as ProcessingError).statusCode).send({
         code,
-        message:
-          code === 'stale_question'
-            ? 'This question is no longer current. Your unsaved answer has been kept.'
-            : 'Processing request could not be accepted.',
-        recovery: ['stale_question', 'revision_conflict', 'stale_attempt'].includes(code)
+        message: processingRefusalMessage(code),
+        recovery: [
+          'stale_question',
+          'revision_conflict',
+          'stale_attempt',
+          'update_required',
+        ].includes(code)
           ? 'refresh'
           : 'none',
         correlation_id: request.id,
-        ...(error instanceof ProcessingError && error.stepId ? { step_id: error.stepId } : {}),
+        ...(!outdated && error instanceof ProcessingError && error.stepId
+          ? { step_id: error.stepId }
+          : {}),
       })
     })
     registerMatchRoutes(scope, pool, config)
@@ -190,6 +228,7 @@ export function registerProcessing(
           idempotencyKey: `chat:${request.body.idempotency_key}`,
           kind: 'chat',
           payload: { text: request.body.text },
+          receiptOnly: !clientLevelSupported(request.headers),
         }),
     )
   })

@@ -17,6 +17,7 @@ import { saveAgentSettings, unsavedAgentSettings } from '#/agents/settings.ts'
 import { AUTO_TAGS_REQUESTED } from '#/capture/context-input.ts'
 import { inputManifest } from '#/processing/model.ts'
 import { materialize } from '#/review/model.ts'
+import { clientLevel } from '../support/client-level.ts'
 
 const records: Record<CatalogueModelDto, Map<string, CatalogueRecordDto>> = {
   location: new Map([
@@ -118,6 +119,7 @@ async function captureApi() {
       method,
       headers: {
         origin: config.origin,
+        ...clientLevel,
         'x-intake-csrf': token,
         ...(key === null ? {} : { 'idempotency-key': key }),
         'content-type': 'application/json',

@@ -17,6 +17,7 @@ import { registerCapture } from '#/capture/routes.ts'
 import { captureRead } from '#/capture/read.ts'
 import { catalogueReader } from '#/capture/catalogue.ts'
 import { inventoryTransport } from '#/inventory/transport.ts'
+import { clientLevel } from '../support/client-level.ts'
 
 type Handler = (url: URL, response: ServerResponse) => void | Promise<void>
 
@@ -160,6 +161,7 @@ test('catalogue HTTP reads authorize before traffic, fence context and never fol
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         origin: config.origin,
+        ...clientLevel,
         'x-intake-csrf': token,
         'idempotency-key': randomUUID(),
         'content-type': 'application/json',
@@ -296,6 +298,7 @@ test('archived batches and unconfigured targets refuse catalogue reads without t
       method: 'POST',
       headers: {
         origin: config.origin,
+        ...clientLevel,
         'x-intake-csrf': token,
         'idempotency-key': randomUUID(),
         'content-type': 'application/json',

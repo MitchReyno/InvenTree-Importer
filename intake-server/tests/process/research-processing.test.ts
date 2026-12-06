@@ -10,6 +10,7 @@ import { researchProcessingFixture } from '../support/research-processing.ts'
 import { literalResearchPdf } from '../support/research-input.ts'
 import { processingCheckpoint } from '../support/processing-process.ts'
 import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { clientLevel } from '../support/client-level.ts'
 
 type Fixture = Awaited<ReturnType<typeof researchProcessingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
@@ -34,6 +35,7 @@ async function retainArtifacts(fixture: Fixture, capture: Capture, image: string
         method: 'POST',
         headers: {
           origin: fixture.config.origin,
+          ...clientLevel,
           'x-intake-csrf': bootstrap.csrf_token,
           'idempotency-key': randomUUID(),
           'content-type': 'application/octet-stream',

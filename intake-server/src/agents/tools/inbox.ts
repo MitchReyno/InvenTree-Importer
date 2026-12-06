@@ -33,6 +33,8 @@ export interface InboxSubmission {
   idempotencyKey: string
   kind: InboxEntry['kind']
   payload: InboxEntry['payload']
+  /** True for a browser whose write contract this server doesn't support: replay only. */
+  receiptOnly?: boolean
 }
 
 /**
@@ -117,6 +119,10 @@ export async function appendSessionInbox(
     !hasSession.rowCount ||
     (submission.batchId && job.batchId !== submission.batchId)
   ) {
+    // An outdated tab learns only to reload, not whether the session exists.
+    if (submission.receiptOnly) {
+      fail('update_required', 409)
+    }
     fail('session_not_found', 404)
   }
   const existing = await executeDatabaseQuery(
@@ -136,9 +142,13 @@ export async function appendSessionInbox(
       canonicalRecord(existing[0].payload) === canonicalRecord(submission.payload) &&
       existing[0].actorId === submission.actorId
     if (!same) {
-      fail('idempotency_conflict', 409)
+      // An outdated tab gets only an exact receipt; anything else tells it to reload.
+      fail(submission.receiptOnly ? 'update_required' : 'idempotency_conflict', 409)
     }
     return { item_id: existing[0].id, seq: existing[0].seq.toString() }
+  }
+  if (submission.receiptOnly) {
+    fail('update_required', 409)
   }
   // An archived batch takes no new input, so nothing wakes a session for it.
   if (job.archived) {

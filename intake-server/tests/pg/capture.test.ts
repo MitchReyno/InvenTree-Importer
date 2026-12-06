@@ -14,6 +14,7 @@ import {
   type CaptureEditDto,
   type CaptureObservationDto,
 } from '@invimport/contracts'
+import { clientLevel } from '../support/client-level.ts'
 
 test('capture public HTTP/PG: distinct contributions, history, revisions, observations, defaults, restart and restricted authority', async () => {
   const db = await isolatedDatabase()
@@ -54,6 +55,7 @@ test('capture public HTTP/PG: distinct contributions, history, revisions, observ
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         origin: config.origin,
+        ...clientLevel,
         'x-intake-csrf': token,
         'idempotency-key': key,
         'content-type': 'application/json',

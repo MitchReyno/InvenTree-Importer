@@ -52,6 +52,7 @@ import { inventoryTransport } from '#/inventory/transport.ts'
 import { matchReader, type MatchReader } from '#/inventory/match-reads.ts'
 import { matchCaptureHooks } from '#/processing/match/commands.ts'
 import type { ManualRunnerConfig } from '#/review/runner.ts'
+import { clientLevel } from './client-level.ts'
 
 /** Only fresh synthetic roles/credentials and random isolated databases on the shared owned PG. */
 export async function manualFixture(
@@ -333,6 +334,7 @@ export async function manualFixture(
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         origin: config.origin,
+        ...clientLevel,
         'x-intake-csrf': token,
         'idempotency-key': key,
         'content-type': 'application/json',
