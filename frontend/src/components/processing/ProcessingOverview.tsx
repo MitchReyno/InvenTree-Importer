@@ -105,6 +105,8 @@ export function ProcessingOverview({
   sessionList,
   sessionRecovery,
 }: Props) {
+  // The loaded session list is authoritative: it keeps sessions whose lots wait for another claim.
+  const sessions = sessionList?.rows ?? source.sessions
   const runningSessions = source.sessions.filter((session) => session.state === 'running').length
   const working = source.sessions.length
     ? runningSessions
@@ -186,14 +188,14 @@ export function ProcessingOverview({
         </Card>
       </Main>
 
-      {source.sessions.length > 0 && (
+      {(sessions.length > 0 || source.sessions.length > 0 || sessionList?.more.canLoadMore) && (
         <Aside>
           <Card aria-label="Agent sessions">
             <TitleRow>
               <CardTitle>
                 <AiMark>Agent sessions</AiMark>
               </CardTitle>
-              <Count value={source.sessions.length} />
+              <Count value={sessions.length} />
               <Muted>
                 {runningSessions} working
                 {sessionLimit !== undefined && ` · limit ${sessionLimit}`}
@@ -209,7 +211,7 @@ export function ProcessingOverview({
             </TitleRow>
             {pause?.paused && <Muted>Paused: no session starts new work until you resume.</Muted>}
             <SessionRows
-              sessions={sessionList?.rows ?? source.sessions}
+              sessions={sessions}
               more={sessionList?.more}
               recovery={sessionRecovery}
               paused={source.paused}

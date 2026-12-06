@@ -61,7 +61,12 @@ export function StepPage({
 }: Props) {
   const progress = source.steps.find((item) => item.step === step)
   const questions = source.questions.filter((question) => question.step === step)
-  const sessions = source.sessions.filter((session) => session.step === step)
+
+  const ofStep = (rows: readonly SourceSession[]) => rows.filter((session) => session.step === step)
+
+  // The loaded session list is authoritative: it keeps a step's sessions while its lots wait again.
+  const sessions = ofStep(sessionList?.rows ?? source.sessions)
+  const anySessions = sessions.length > 0 || ofStep(source.sessions).length > 0
   const label = progress?.label ?? step
 
   return (
@@ -90,11 +95,11 @@ export function StepPage({
           {answered}
         </Card>
       )}
-      {sessions.length > 0 && (
+      {(anySessions || sessionList?.more.canLoadMore) && (
         <Card aria-label="Sessions">
           <CardTitle>Sessions</CardTitle>
           <SessionRows
-            sessions={sessionList?.rows.filter((session) => session.step === step) ?? sessions}
+            sessions={sessions}
             more={sessionList?.more}
             recovery={sessionRecovery}
             paused={source.paused}

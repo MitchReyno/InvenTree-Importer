@@ -632,14 +632,18 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 
 ### Decisions the plan left open
 
-- **Which lots a row names.** A group's row lists every membership of its attempt, in the order they joined. Each lot shows its own job's state while active, "Waiting on Match" while Match holds it, and how it left otherwise ("Moved to another session", Done, Cancelled, Failed). A one-lot group keeps the lot's own title.
-- **Agents-list keying.** BI-019 keyed rows by each anchor job's newest attempt. Once a group's anchor lot moved on and anchored a new group, the first group dropped out of the list while it still ran and held a slot. A row is now a session that is still some lot job's newest, keyed by its anchor while it is the anchor's newest, else by the first lot whose newest it is. Each job still keys at most one row, so the client's per-job keys and the page cursor hold. A session that no lot has as its newest folds as an earlier attempt under the session its anchor lot joined next; for one-lot sessions this is BI-019's folding. A group is one row and one slot. A lot that left a group shows in that group's row as moved, and in its new session's row as active.
+- **Which lots a row names.** A group's row lists every membership of its attempt, the anchor lot first and then in the order they joined. Each lot shows its own job's state while active, "Waiting on Match" while Match holds it, and how it left otherwise ("Moved to another session", Done, Cancelled, Failed). A one-lot group keeps the lot's own title.
+- **Agents-list keying.** BI-019 keyed rows by each anchor job's newest attempt. Once a group's anchor lot moved on and anchored a new group, the first group dropped out of the list while it still ran and held a slot. Rows stay keyed by anchor, and a group whose anchor moved on keeps a row while it is still another lot's current session, listed under the first such lot; that lot's own sessions fold under it, so each job still keys one row and its session page shows them. Rows page by queue time and attempt, and the client merges pages by job and by attempt, so a row whose job changes between reads isn't shown twice. A first version (rows keyed by each lot's newest session by queue time) was dropped after review: it chose sessions by timestamps and anchor-local numbers, folded attempts under rows whose page couldn't show them, and moved rows across an issued cursor.
 - **Unclaimed wording.** An unclaimed lot's step pill says "Waiting for a session" (`lotStepWord`), keeping the Queued tone and glyph. Paused batches still read Paused.
 
 ### Open items
 
 - `App.test.tsx`'s "Settings opened from a batch Review route names it, and reload and Back keep the link" fails on the trunk base (39d329ad) too, unrelated to this change.
-- The header summary and the activity popover count only claimed work. An unclaimed lot counts in its step's Queued figure but not in the header's queued total.
+- The header summary and the activity popover count only claimed work.
+- `ProcessingJob`'s attempt fields are each optional rather than modelled as distinct claimed and unclaimed shapes, so the contract accepts a claimed job missing one of them. The job card reads the `unclaimed` state, not a missing field. Splitting the shape would make every reader of `attempt_id` narrow first.
+- A group's session page has one "Open lot in Review" link, for the lot the row opens.
+- The stored Processing snapshot replaced every attempt ID with one placeholder, which would have merged unrelated sessions into one row after a reload; each attempt now gets its own stand-in.
+- Processing's Sessions cards take their visibility and count from the loaded Agents list where it has loaded, so a failed group stays visible while its lots wait for another claim. An unclaimed lot counts in its step's Queued figure but not in the header's queued total.
 
 ## Task 5 (PR-E1) status
 

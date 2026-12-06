@@ -250,23 +250,37 @@ test('a group whose anchor lot leaves keeps its own row, opened by a lot still i
   assert.equal(first.latest_on_job, true)
   assert.equal(first.lots?.find((lot) => lot.job_id === anchorJob.job_id)?.membership, 'released')
   assert.equal(first.earlier_attempt_count, 0)
+  // The new group's row doesn't fold the first group, which still has its own row.
+  assert.equal(
+    rows.find((row) => row.attempt_id === reclaimed.attempt_id)?.earlier_attempt_count,
+    0,
+  )
   assert.equal(list.counts.all, list.sessions.length)
 })
 
-test('a group whose lots all moved on folds under the session its anchor lot joined next', async (t) => {
+test('a group that every lot left folds under the next session its anchor lot anchors', async (t) => {
   const { fixture, batchId } = await groupBatch(t, { research: 5, images: 8 })
   const images = await stageJobs(fixture, batchId, 'images')
   const first = images[0].attempt_id!
-  await transaction(fixture.writer.pool, async (client) => {
-    for (const job of images) {
-      await supersedeJobAttempts(client, job.job_id)
-      await client.query(
-        `UPDATE processing_job SET current_attempt_id=NULL, state='unclaimed', unclaimed_since=now(),
-           revision=revision+1 WHERE id=$1`,
-        [job.job_id],
-      )
-    }
-  })
+  const anchor = await fixture.db.pool.query<{ job_id: string }>(
+    'SELECT job_id FROM processing_attempt WHERE id=$1',
+    [first],
+  )
+  const anchorJob = anchor.rows[0].job_id
+  // The anchor lot leaves first, so the next claim takes it first and it anchors the next group.
+  const leave = (jobIds: string[]) =>
+    transaction(fixture.writer.pool, async (client) => {
+      for (const jobId of jobIds) {
+        await supersedeJobAttempts(client, jobId)
+        await client.query(
+          `UPDATE processing_job SET current_attempt_id=NULL, state='unclaimed',
+             unclaimed_since=clock_timestamp(), revision=revision+1 WHERE id=$1`,
+          [jobId],
+        )
+      }
+    })
+  await leave([anchorJob])
+  await leave(images.map((job) => job.job_id).filter((jobId) => jobId !== anchorJob))
   await claimLotGroups(fixture.writer.pool, fixture.config)
   const next = (await stageJobs(fixture, batchId, 'images'))[0].attempt_id!
   assert.notEqual(next, first)
@@ -274,8 +288,8 @@ test('a group whose lots all moved on folds under the session its anchor lot joi
   const list = (await fixture.http('/agent-sessions?filter=all')).value as AgentSessionListDto
   const rows = list.sessions.filter((row) => row.stage === 'images')
   assert.deepEqual(
-    rows.map((row) => row.attempt_id),
-    [next],
+    rows.map((row) => [row.attempt_id, row.job_id]),
+    [[next, anchorJob]],
   )
   assert.equal(rows[0].earlier_attempt_count, 1)
   assert.deepEqual(

@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { SessionGroupLotDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { matchHolds } from '#/processing/match/held.ts'
@@ -7,8 +7,9 @@ import { fail } from '#/processing/model.ts'
 import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
 
 /**
- * The lots each lot group's attempt serves, in the order they joined, each with its own job's
- * state and whether Match holds it. Attempts that aren't lot groups have no entry.
+ * The lots each lot group's attempt serves, its anchor lot first and the rest in the order they
+ * joined, each with its own job's state and whether Match holds it. Attempts that aren't lot groups
+ * have no entry.
  */
 export async function readSessionLots(client: PoolClient, attemptIds: readonly string[]) {
   const lots = new Map<string, SessionGroupLotDto[]>()
@@ -37,7 +38,12 @@ export async function readSessionLots(client: PoolClient, attemptIds: readonly s
                        WHERE g.attempt_id = ${processingAttemptLots.attemptId})`,
         ),
       )
-      .orderBy(asc(processingAttemptLots.joinedAt), asc(processingAttemptLots.jobId)),
+      .orderBy(
+        desc(sql`${processingAttemptLots.jobId} = (SELECT a.job_id FROM public.processing_attempt a
+                                                    WHERE a.id = ${processingAttemptLots.attemptId})`),
+        asc(processingAttemptLots.joinedAt),
+        asc(processingAttemptLots.jobId),
+      ),
   )
 
   for (const row of rows) {

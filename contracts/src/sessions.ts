@@ -1073,7 +1073,7 @@ export const SessionHistoryAttempt = object({
     Type.Null(),
   ]),
   failure: Type.Optional(SessionFailureSummary),
-  /** A lot group's lots, in the order they joined; absent for a session of one job's lineage. */
+  /** A lot group's lots, its anchor lot first, then in the order they joined; absent for a session of one job's lineage. */
   lots: Type.Optional(Type.Array(SessionGroupLot, { minItems: 1, maxItems: MAX_SESSION_LOTS })),
 })
 export const SessionHistoryMetadata = object({

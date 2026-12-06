@@ -89,9 +89,8 @@ export function ProcessingJobCard({
       'interrupted',
     ].includes(job.state)
   const reason = STATE_REASON[job.state]
-  // A lot waiting for a session has no attempt yet.
   const attemptLine =
-    job.attempt_number === undefined
+    job.state === 'unclaimed'
       ? 'Waiting for a session.'
       : `Attempt ${job.attempt_number}${reason ? ` · ${reason}` : ''}`
   return (

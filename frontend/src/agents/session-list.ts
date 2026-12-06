@@ -96,16 +96,17 @@ export function failureHeadline(failure: SessionFailureSummaryDto | undefined) {
 }
 
 /**
- * Rows of every loaded page, in order, each job once: a job that moved to an earlier page
- * between reads keeps its first place.
+ * Rows of every loaded page, in order, each job and each session once: a job that moved to an
+ * earlier page between reads keeps its first place, and so does a group listed under another of
+ * its lots once its anchor lot moved on.
  */
 export function mergedRows(pages: readonly (AgentSessionListDto | undefined)[]) {
   const seen = new Set<string>()
   const rows: AgentSessionDto[] = []
   for (const page of pages) {
     for (const row of page?.sessions ?? []) {
-      if (!seen.has(row.job_id)) {
-        seen.add(row.job_id)
+      if (!seen.has(row.job_id) && !seen.has(row.attempt_id)) {
+        seen.add(row.job_id).add(row.attempt_id)
         rows.push(row)
       }
     }

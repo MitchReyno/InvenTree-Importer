@@ -219,7 +219,7 @@ export const AgentSessionList = object({
       ),
       /** Opt-in display data: true only when the subject is a live (non-retired) lot in the batch. */
       subject_live_lot: Type.Optional(Type.Boolean()),
-      /** The lots a lot group's session serves; `subject_id` is the first of them. */
+      /** The lots a lot group's session serves, its anchor lot first; `subject_id` is the row's lot. */
       lots: SessionHistoryAttempt.properties.lots,
     }),
     { maxItems: 50 },

@@ -48,14 +48,16 @@ export function sessionsSupported(config: Pick<ProcessingConfig, 'profileId'>) {
 
 interface SessionCursor {
   queuedAt: string
-  jobId: string
+  attemptId: string
 }
 
 const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export function encodeSessionCursor(cursor: SessionCursor) {
-  return Buffer.from(JSON.stringify([cursor.queuedAt, cursor.jobId]), 'utf8').toString('base64url')
+  return Buffer.from(JSON.stringify([cursor.queuedAt, cursor.attemptId]), 'utf8').toString(
+    'base64url',
+  )
 }
 
 /** Refuses anything this list did not issue, rather than guessing a position from it. */
@@ -69,7 +71,7 @@ export function decodeSessionCursor(value: string): SessionCursor {
   if (!Array.isArray(fields) || fields.length !== 2) {
     return fail('invalid_session_cursor', 400)
   }
-  const [queuedAt, jobId] = fields as unknown[]
+  const [queuedAt, attemptId] = fields as unknown[]
   const validTime =
     typeof queuedAt === 'string' &&
     ISO_MILLISECONDS.test(queuedAt) &&
@@ -77,11 +79,11 @@ export function decodeSessionCursor(value: string): SessionCursor {
     !queuedAt.startsWith('0000-') &&
     !Number.isNaN(Date.parse(queuedAt)) &&
     new Date(queuedAt).toISOString() === queuedAt
-  const validJob = typeof jobId === 'string' && UUID.test(jobId)
-  if (!validTime || !validJob) {
+  const validAttempt = typeof attemptId === 'string' && UUID.test(attemptId)
+  if (!validTime || !validAttempt) {
     return fail('invalid_session_cursor', 400)
   }
-  return { queuedAt, jobId }
+  return { queuedAt, attemptId }
 }
 
 /** The browser's local day, as two instants; Done today needs both, in order. */
@@ -113,27 +115,36 @@ const CLASSIFIED_SESSIONS = `
      WHERE c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3
        AND ($4::uuid IS NULL OR a.batch_id=$4::uuid)
   ),
-  -- Each lot job's newest session among those it took part in, alone or in a group.
-  served AS (
-    SELECT DISTINCT ON (m.job_id) m.job_id, scoped.attempt_id
+  anchored AS (
+    SELECT DISTINCT ON (scoped.job_id) scoped.attempt_id, scoped.job_id
       FROM scoped
-      JOIN public.processing_attempt_lot m ON m.attempt_id=scoped.attempt_id
-     ORDER BY m.job_id, scoped.queued_at DESC, scoped.number DESC, scoped.attempt_id DESC
+     ORDER BY scoped.job_id, scoped.number DESC
   ),
-  -- A session is a row while it is some job's newest, keyed by its anchor job when it is the
-  -- anchor's newest, else by the first lot whose newest it is. Each job keys at most one row.
-  keyed AS (
-    SELECT DISTINCT ON (served.attempt_id) served.attempt_id, served.job_id AS row_job_id
-      FROM served
-      JOIN scoped ON scoped.attempt_id=served.attempt_id
-     ORDER BY served.attempt_id, served.job_id=scoped.job_id DESC, served.job_id
+  -- A group whose anchor lot moved on, while it is still another lot's current session, is listed
+  -- under the first such lot. That lot's own sessions are behind it now, so they fold under that row.
+  orphaned AS (
+    SELECT scoped.attempt_id, held.job_id
+      FROM scoped
+      JOIN LATERAL (
+        SELECT m.job_id FROM public.processing_attempt_lot m
+          JOIN public.processing_job j ON j.id=m.job_id AND j.current_attempt_id=m.attempt_id
+         WHERE m.attempt_id=scoped.attempt_id AND m.job_id<>scoped.job_id
+         ORDER BY m.joined_at, m.job_id LIMIT 1
+      ) held ON true
+     WHERE NOT EXISTS (SELECT 1 FROM anchored WHERE anchored.attempt_id=scoped.attempt_id)
+  ),
+  listed AS (
+    SELECT anchored.attempt_id, anchored.job_id FROM anchored
+     WHERE NOT EXISTS (SELECT 1 FROM orphaned WHERE orphaned.job_id=anchored.job_id)
+    UNION ALL
+    SELECT orphaned.attempt_id, orphaned.job_id FROM orphaned
   ),
   newest AS (
-    SELECT scoped.attempt_id, keyed.row_job_id AS job_id, scoped.batch_id, scoped.number,
-           scoped.state, scoped.profile_id, scoped.input_id, scoped.queued_at, b.archived,
-           latest.state AS last_state, latest.created_at AS last_at
-      FROM keyed
-      JOIN scoped ON scoped.attempt_id=keyed.attempt_id
+    SELECT scoped.attempt_id, listed.job_id, scoped.job_id AS anchor_job_id, scoped.batch_id,
+           scoped.number, scoped.state, scoped.profile_id, scoped.input_id, scoped.queued_at,
+           b.archived, latest.state AS last_state, latest.created_at AS last_at
+      FROM listed
+      JOIN scoped ON scoped.attempt_id=listed.attempt_id
       JOIN public.capture_batch b ON b.id=scoped.batch_id
       LEFT JOIN LATERAL (
         SELECT t.state, t.created_at FROM public.processing_transition t
@@ -185,7 +196,9 @@ function scopeParameters(scope: ListScope) {
 
 interface PageRow {
   attempt_id: string
+  /** The job the row opens: the anchor's, or once its anchor moved on, a lot whose current session the group still is. */
   job_id: string
+  anchor_job_id: string
   batch_id: string
   number: string
   state: ProcessingStateDto
@@ -211,7 +224,7 @@ interface PageRow {
 async function pageRows(client: PoolClient, scope: ListScope, cursor: SessionCursor | null) {
   const rows = await client.query<PageRow>(
     `${CLASSIFIED_SESSIONS}
-     SELECT m.attempt_id, m.job_id, m.batch_id, m.number::text, m.state, m.profile_id, m.queued_at,
+     SELECT m.attempt_id, m.job_id, m.anchor_job_id, m.batch_id, m.number::text, m.state, m.profile_id, m.queued_at,
             m.archived, m.last_state, m.last_at, j.subject_id, j.stage, j.current_attempt_id,
             s.started_at, s.finished_at, s.native_session_id, s.actual_model, s.progress,
             s.session_state, i.manifest_bytes, i.manifest_digest,
@@ -223,13 +236,13 @@ async function pageRows(client: PoolClient, scope: ListScope, cursor: SessionCur
        JOIN public.agent_session s ON s.attempt_id=m.attempt_id
        JOIN public.processing_input i ON i.id=m.input_id
       WHERE m.matches
-        AND ($9::timestamptz IS NULL OR (m.queued_at, m.job_id) < ($9::timestamptz, $10::uuid))
-      ORDER BY m.queued_at DESC, m.job_id DESC
+        AND ($9::timestamptz IS NULL OR (m.queued_at, m.attempt_id) < ($9::timestamptz, $10::uuid))
+      ORDER BY m.queued_at DESC, m.attempt_id DESC
       LIMIT $11`,
     [
       ...scopeParameters(scope),
       cursor?.queuedAt ?? null,
-      cursor?.jobId ?? null,
+      cursor?.attemptId ?? null,
       SESSION_PAGE_SIZE + 1,
     ],
   )
@@ -323,10 +336,11 @@ function endedAt(row: {
 }
 
 /**
- * Each page row's earlier sessions, newest first and bounded, with how many there are: the
- * sessions without a row of their own whose anchor lot's newest session is the row's.
+ * Each row's earlier attempts on its job, newest first and bounded, with how many there are: those
+ * its anchor made before it, or for a group listed under another lot, every session that lot
+ * anchored. A group still serving a lot has its own row and isn't folded.
  */
-async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageRow[]) {
+async function earlierAttempts(client: PoolClient, config: ProcessingConfig, rows: PageRow[]) {
   const earlier = new Map<string, { attempts: AgentSessionEarlierAttemptDto[]; count: number }>()
   for (const row of rows) {
     earlier.set(row.attempt_id, { attempts: [], count: 0 })
@@ -345,32 +359,38 @@ async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageR
     last_at: Date | null
     total: string
   }>(
-    `${CLASSIFIED_SESSIONS},
-     folded AS (
-       SELECT scoped.attempt_id, served.attempt_id AS row_attempt_id, scoped.number, scoped.state,
-              scoped.queued_at
-         FROM scoped
-         JOIN served ON served.job_id=scoped.job_id
-        WHERE served.attempt_id=ANY($9::uuid[])
-          AND NOT EXISTS (SELECT 1 FROM keyed WHERE keyed.attempt_id=scoped.attempt_id)
-     )
-     SELECT e.* FROM (
-       SELECT f.attempt_id, f.row_attempt_id, f.number::text, f.state, s.session_state, f.queued_at,
+    `SELECT e.* FROM (
+       SELECT a.id AS attempt_id, page.attempt_id AS row_attempt_id, a.number::text, a.state, s.session_state, s.queued_at,
               latest.state AS last_state, latest.created_at AS last_at,
-              row_number() OVER (PARTITION BY f.row_attempt_id
-                                 ORDER BY f.queued_at DESC, f.number DESC, f.attempt_id DESC)
-                AS position,
-              (count(*) OVER (PARTITION BY f.row_attempt_id))::text AS total
-         FROM folded f
-         JOIN public.agent_session s ON s.attempt_id=f.attempt_id
+              row_number() OVER (PARTITION BY page.attempt_id ORDER BY a.number DESC) AS position,
+              (count(*) OVER (PARTITION BY page.attempt_id))::text AS total
+         FROM unnest($1::uuid[], $2::uuid[], $3::bigint[]) AS page(attempt_id, job_id, number)
+         JOIN public.processing_attempt a ON a.job_id=page.job_id
+                                         AND (page.number IS NULL OR a.number < page.number)
+         JOIN public.agent_session s ON s.attempt_id=a.id
+         JOIN public.command c ON c.id=a.command_id
          LEFT JOIN LATERAL (
            SELECT t.state, t.created_at FROM public.processing_transition t
-            WHERE t.attempt_id=f.attempt_id ORDER BY t.sequence DESC LIMIT 1
+            WHERE t.attempt_id=a.id ORDER BY t.sequence DESC LIMIT 1
          ) latest ON true
+        WHERE c.actor_id=$4 AND c.target_id=$5 AND c.target_context_id=$6
+          AND NOT EXISTS (SELECT 1 FROM public.processing_attempt_lot m
+                            JOIN public.processing_job j ON j.id=m.job_id
+                           WHERE m.attempt_id=a.id AND m.job_id<>a.job_id
+                             AND j.current_attempt_id=a.id)
      ) e
-     WHERE e.position <= $10
-     ORDER BY e.row_attempt_id, e.position`,
-    [...scopeParameters(scope), [...earlier.keys()], MAX_EARLIER_ATTEMPTS],
+     WHERE e.position <= $7
+     ORDER BY e.row_attempt_id, e.number::bigint DESC`,
+    [
+      rows.map((row) => row.attempt_id),
+      rows.map((row) => row.job_id),
+      // A row listed under another lot than its anchor folds every session that lot anchored.
+      rows.map((row) => (row.job_id === row.anchor_job_id ? row.number : null)),
+      config.actorId,
+      config.targetId,
+      config.targetContextId,
+      MAX_EARLIER_ATTEMPTS,
+    ],
   )
   const failures = await latestSessionFailures(
     client,
@@ -495,7 +515,7 @@ export async function listAgentSessions(
     const summary = await batchSummaries(client, scope)
     const failures = await latestSessionFailures(client, attemptIds)
     const statuses = await latestStatuses(client, attemptIds)
-    const earlier = await earlierAttempts(client, scope, page)
+    const earlier = await earlierAttempts(client, binding, page)
     const eligibility = await startFreshEligibility(
       client,
       binding,
@@ -566,7 +586,10 @@ export async function listAgentSessions(
       ...(paused.truncated ? { paused_truncated: true as const } : {}),
       next_before:
         rows.length > SESSION_PAGE_SIZE && last
-          ? encodeSessionCursor({ queuedAt: last.queued_at.toISOString(), jobId: last.job_id })
+          ? encodeSessionCursor({
+              queuedAt: last.queued_at.toISOString(),
+              attemptId: last.attempt_id,
+            })
           : null,
       sessions_supported: sessionsSupported(binding),
     }

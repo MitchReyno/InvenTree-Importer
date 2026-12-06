@@ -163,6 +163,45 @@ describe('StepPage', () => {
     ])
   })
 
+  it('keeps a failed session from the loaded list while its lots wait for another one', () => {
+    const failed = {
+      jobId: 'j9',
+      step: 'images' as const,
+      subject: '2 lots',
+      lotId: null,
+      state: 'failed' as const,
+      status: null,
+    }
+    render(
+      <StepPage
+        batchId={b}
+        step="images"
+        source={source}
+        sessionList={{
+          rows: [failed],
+          more: {
+            canLoadMore: false,
+            loadingMore: false,
+            moreFailed: false,
+            loadMore: vi.fn(),
+            retryMore: vi.fn(),
+          },
+        }}
+        summary={{ text: '2 lots', state: 'queued' }}
+        onOpenSession={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('heading', { name: 'Images' }).parentElement).toHaveTextContent(
+      '2 lots · 1 session',
+    )
+    expect(
+      within(screen.getByRole('region', { name: 'Sessions' })).getByRole('button', {
+        name: 'Open session: Images · 2 lots',
+      }),
+    ).toBeVisible()
+  })
+
   it('says a step has no retained work instead of inventing progress or sessions', () => {
     render(
       <StepPage
