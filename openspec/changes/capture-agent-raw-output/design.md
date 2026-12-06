@@ -86,7 +86,7 @@ The goal is to meet the requirements this change adds to `processing-agent-sessi
 
 ### Recorder taps in `AgentChild`, including the refusal points
 
-`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
+`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. The recorder counts as started only when the child emits `spawn`. A child that fails to spawn (for example `agent_process_unavailable` for a missing executable) returns no snapshot, so the turn settles with its existing diagnostic and no row. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
 
 - **Each accepted line**, with its raw text and the frame `AgentChild` already parsed. The recorder never parses a line again.
 - **The output-limit refusal**, raised before the chunk is split. The whole chunk counts as refused, with the marker `[N bytes refused: output limit]`.
@@ -126,7 +126,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
    - base64 strings of 2 KiB or more, replaced with `[base64: N bytes]`;
    - the provider's own reasoning for this turn: Claude `thinking` and `redacted_thinking` blocks, and Codex `reasoning` items with `item/reasoning/*` and `reasoning*Delta` notifications (their summary, content and delta text).
 
-   A frame that hits a walk limit is kept only as a size marker, as is any stdout line that wasn't accepted as a frame. Text is kept only when the walk finished. Every reasoning shape the walk recognizes comes from the recorded fixtures of both CLIs.
+   Text is kept only for frames with a recognized layout. For Claude these are the stream-json `type` values `system`, `assistant`, `user`, `result` and `stream_event` with known content block types. For Codex they are the JSON-RPC responses and notification methods in the fixtures. Any other layout, or an unknown content block type, is kept as a marker giving its type or method and its size. A frame that hits a walk limit is kept only as a size marker, as is any stdout line that wasn't accepted as a frame. Text is kept only when the walk finished. Every reasoning shape the walk recognizes comes from the recorded fixtures of both CLIs.
 2. **Stderr.** Stderr text goes through:
    - known secret values in plain and JSON-escaped form;
    - base64 runs of 2 KiB or more;
@@ -214,7 +214,7 @@ When each path stores a record:
 
 The settlement runs inside `retryFenceRefusal`. A settlement refused by the supervisor fence is replayed, and the replay's `ON CONFLICT DO NOTHING` keeps one row. No other database error is retried, because retrying after an uncertain commit could settle the turn twice.
 
-The insert is `INSERT … SELECT … WHERE pg_total_relation_size('agent_session_raw_output') < 2 GiB`. At the cap the row is skipped and a fixed `raw_output_storage_full` event is logged, so settlement never waits on storage. A full row is at most about 770 KiB, so the table can overshoot the cap by at most one row per concurrent settlement.
+The insert is `INSERT … SELECT … WHERE (SELECT count(*) FROM agent_session_raw_output) < 5000`. The sweep releases that budget as it deletes rows. At the cap the row is skipped and a fixed `raw_output_storage_full` event is logged, so settlement never waits on storage. A row is at most about 770 KiB, so the live data stays under about 3.8 GiB, and concurrent settlements can overshoot by one row each. This is a budget on live rows, not a disk ceiling: Postgres reuses the space deleted rows free, and no extra physical reclamation is planned.
 
 Grants:
 
@@ -323,11 +323,15 @@ An older build refuses to start on the migrated database. Rolling back across `0
 
 The VM fields (PR-C) are optional in both directions, so the guest image and coordinator can be upgraded in either order. The runner image must be rebuilt before VM turns carry output.
 
-Storage is bounded by the 2 GiB cap, and the sweep normally keeps it far lower: about 14 days of turns × at most about 330 KiB of text per turn.
+Storage is bounded by the 5,000-row cap, and the sweep normally keeps it far lower: about 14 days of turns × at most about 330 KiB of text per turn.
 
 ## Risks and open decisions
 
 - **A secret printed by a third-party tool that matches no pattern and no known value.** The rule set is exact values plus patterns, so this can't be ruled out. The dialog note says redaction is best effort for values the app didn't issue. Accepted.
 - **Typical turn sizes are unmeasured.** The budgets and the cap are constants in one module.
 - **Codex VM subscription turns keep no text.** Their credentials can change during the turn in ways the app can't observe reliably, so their records are withheld (totals only). Showing their text would need an authoritative credential source, such as one that blocks refresh during a turn. That is left as follow-up work.
-- **Open decisions:** none.
+- **Open decision: Claude VM credentials can change during a turn.** Every Claude tool worker mounts `claude-store` read-only (`tooling/deployment/bridge/tool-turn.sh`), and the management process can save a new token while a turn is running (`shared-vm/claude-credential.ts`). A Bash tool could then print a token the recorder learned neither at the start nor, if it changed again, at the end. The plan as written treats this route as fixed. The options are:
+
+  - **A. Strict:** withhold text on every VM subscription route, keeping text only for host API-key turns. Safe, but VM sessions (the main path) get no raw output.
+  - **B. Best effort (recommended):** keep text on the Claude VM route, re-read `claude-store` when the record is finalized, and redact every token seen, plus the JWT and `sk-ant-` patterns. The remaining risk is a token saved twice during one turn and printed by a tool in between. The record is readable only within the session's own read scope, by the same operator who saved the token.
+  - **C. Isolate:** stop mounting `claude-store` into tool workers, so the CLI and its tools see only the turn's fixed token. Strictest, with text kept, but it changes VM credential delivery and belongs in its own change, after which A or B can relax.

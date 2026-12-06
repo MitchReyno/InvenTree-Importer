@@ -108,6 +108,12 @@ None.
 
 ## Open decisions and assumptions
 
+**Open decision: Claude VM credentials can change during a turn.** Every Claude tool worker mounts `claude-store` read-only (`tooling/deployment/bridge/tool-turn.sh`), and the management process can save a new token while a turn is running (`shared-vm/claude-credential.ts`). A Bash tool could then print a token the recorder learned neither at the start nor, if it changed again, at the end. The plan as written treats this route as fixed. The options are:
+
+- **A. Strict:** withhold text on every VM subscription route, keeping text only for host API-key turns. Safe, but VM sessions (the main path) get no raw output.
+- **B. Best effort (recommended):** keep text on the Claude VM route, re-read `claude-store` when the record is finalized, and redact every token seen, plus the JWT and `sk-ant-` patterns. The remaining risk is a token saved twice during one turn and printed by a tool in between. The record is readable only within the session's own read scope, by the same operator who saved the token.
+- **C. Isolate:** stop mounting `claude-store` into tool workers, so the CLI and its tools see only the turn's fixed token. Strictest, with text kept, but it changes VM credential delivery and belongs in its own change, after which A or B can relax.
+
 Assumptions, each easy to revisit:
 
 - **Retention is 14 days** for every turn. It is long enough to look into a recent failure and short enough to keep the table small.

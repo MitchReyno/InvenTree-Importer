@@ -30,14 +30,14 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-A | Host session turns capture a bounded record with credentials redacted and return it with their outcome. Nothing is stored yet. | Tasks 1 and 2 | The capture, redaction and credential handling are the security-sensitive core. They can be reviewed alone, before anything is kept. | None. First to merge. | Base `interactive-app`. Branch `feat/capture-agent-raw-output-capture`. Subject `feat(capture-agent-raw-output): capture redacted raw output per turn` | Contracts and intake unit tests, typecheck, readability lint and format. Independent exact-head review. Green CI. |
-| PR-B | Records are stored in a savepoint when host turns settle, swept after 14 days, and left out of archives. The specs and architecture change with the code. | Task 3 | The migration, grants, settlement, retention and archive form one storage decision. The documents change exactly when output starts being kept. | PR-A merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-storage`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days` | As PR-A, plus `pnpm test:intake:pg`. The migration is applied by the documented procedure to a fresh and to an existing dev database. |
+| PR-B | Records are stored in a savepoint when host turns settle, swept after 14 days, and left out of archives, behind `RAW_OUTPUT_RETENTION`, which stays off until PR-D. The specs and architecture change with the code. | Task 3 | The migration, grants, settlement, retention and archive form one storage decision. The documents change exactly when output starts being kept. | PR-A merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-storage`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days` | As PR-A, plus `pnpm test:intake:pg`. The migration is applied by the documented procedure to a fresh and to an existing dev database. |
 | PR-C | VM turns hand their record through every boundary to storage on both routes, and work with older guests and coordinators. | Task 4 | A wire change that must work with mixed versions and needs a runner image rebuild. Kept apart so the compatibility review is focused. | PR-B merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-vm`. Subject `feat(capture-agent-raw-output): carry raw output from VM turns` | As PR-A, plus `pnpm test:intake:process`. Rebuilt runner image. Stored rows from real Claude and Codex VM turns, searched for credentials, on the PR. |
 | PR-D | Operators can open raw output from any failed session, and from any session page in debug mode. | Tasks 5 and 6 | The reads have one consumer, and reviewing them with the dialog shows the contract in use. | PR-C merged, so the dialog can be shown with real VM output | Base `interactive-app`. Branch `feat/capture-agent-raw-output-dialog`. Subject `feat(capture-agent-raw-output): show raw output from sessions` | Intake route and PG tests. Frontend typecheck, lint, tests and build. Demo recording with real VM turns. Independent review. Green CI. |
 
 ## 1. Recorder, redaction and credentials
 
 - PR delivery: PR-A.
-- Outcome: a pure `RawOutputRecorder` and the `RawOutputCapture` contract type. The recorder bounds stdout and stderr, and keeps text only for frames it can classify within the walk limits. It establishes credentials from the route table, watching the Codex account file within read limits, and withholds the record when it can't.
+- Outcome: a pure `RawOutputRecorder` and the `RawOutputCapture` contract type. The recorder bounds stdout and stderr, and keeps text only for frames it can classify within the walk limits. It decides from the route table whether text may be kept, and withholds the record (collecting no text and reading no files) on any other route.
 - Scope and approach:
   - new `intake-server/src/agents/raw-output.ts`, with file reads injected, and its tests;
   - `RawOutputCapture` in contracts, in a sibling `raw-output.ts`, with UTF-8 byte limits and no extra properties allowed.
@@ -70,7 +70,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Outcome: both session adapters return a record with every outcome, including output `AgentChild` refused. Probes and logins capture nothing. Outcomes, limits and timing don't change.
 - Scope and approach:
   - `agents/child.ts`: the recorder taps from the design: each accepted line with its parsed frame, each refusal branch with the rest of its chunk, unterminated lines at close, and output after a failure. All guarded;
-  - `session/session-adapters.ts`: build the recorder from the turn's capability, environment and route credential file; return `{ rawOutput }`; attach `rawOutput` to `NativeSessionError`;
+  - `session/session-adapters.ts`: build the recorder from the turn's capability, environment and route (withheld routes collect no text and read no files); return `{ rawOutput }` once the child has spawned; attach `rawOutput` to `NativeSessionError`;
   - `failure-model.ts`: the error option;
   - the host runner's `builtInDriver` path, which hands the snapshot to the runner, though it isn't stored until Task 3.
 - Prerequisites: Task 1.
@@ -88,7 +88,9 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 2.2.2 the output-limit, queued-byte, frame-limit (inside and after the loop) and 128 KiB stderr refusals under the default limits, each with its marker and the rest of its chunk counted as refused; a buffered partial line counted before the buffer is cleared, including on cancellation; a refusal that spans chunks; an unterminated last line marked, with the outcome unchanged; output after a failure counted and not kept; a long turn under the tool-session limits;
   - [ ] 2.2.3 a line that is not valid JSON kept only as a size marker; an adapter refusal of a well-formed frame with that frame kept; memory exhaustion;
   - [ ] 2.2.4 a recorder that throws, while the outcome stays the same;
-  - [ ] 2.2.5 a probe `AgentChild` built without a recorder.
+  - [ ] 2.2.5 a probe `AgentChild` built without a recorder;
+  - [ ] 2.2.6 a missing executable: `agent_process_unavailable`, no snapshot;
+  - [ ] 2.2.7 an unrecognized frame layout kept only as a marker with its type or method.
 - [ ] 2.3 GREEN: wire the recorder through `AgentChild`, both adapters, `NativeSessionError` and the host driver result.
 - [ ] 2.4 Run the full intake unit suite. Confirm no log line or error text changed.
 
@@ -99,7 +101,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Scope and approach:
   - migration `0065_agent_session_raw_output.sql` with the `captured_at` index, and the drizzle schema;
   - grants in `processing/grants.ts`: runner INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE; API SELECT;
-  - `retainRawOutput`: size checked first, then a savepoint and an insert guarded by the 2 GiB table cap with `ON CONFLICT DO NOTHING`;
+  - `retainRawOutput`: size checked first, then a savepoint and an insert guarded by the 5,000-row cap with `ON CONFLICT DO NOTHING`;
+  - retention is switched on by one constant, `RAW_OUTPUT_RETENTION`, which is `false` in PR-B and PR-C (tests switch it on). PR-D sets it to `true` in the same delivery that syncs the main specs, so no deployed build keeps output while the main spec still forbids it;
   - the runner takes the snapshot before any error is replaced, and stores it on the normal settlement path and on the startup-timeout requeue;
   - `startRawOutputSweep` in the agent worker process: no overlapping runs, 20 batches of 500 per run, and an early stop at shutdown;
   - `--exclude-table-data` in `operations/pg-tools.ts`;
@@ -117,11 +120,11 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 3.2 RED: add PG tests for:
   - [ ] 3.2.1 a stored row for each settled state: `finished`, `waiting_input`, `queued` for pending input, `failed`, `interrupted`, `waiting_for_login`, `resume_unavailable` and `cancelled`;
   - [ ] 3.2.2 a stored row on a startup-timeout requeue with a snapshot;
-  - [ ] 3.2.3 no row for a requeue without starting, a retired profile, a pending reap, `interruptSessionState`, or a stale settlement whose turn count moved on or whose slot was released;
+  - [ ] 3.2.3 no row for a missing executable, a requeue without starting, a retired profile, a pending reap, `interruptSessionState`, or a stale settlement whose turn count moved on or whose slot was released;
   - [ ] 3.2.4 one row after a settlement replayed following a fence refusal;
   - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit;
   - [ ] 3.2.6 grants, including the runner role unable to read `capture`;
-  - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age within its budget, clearing a 30,000-row backlog over several runs, and stopping at shutdown; the storage cap skipping a row while settlement commits;
+  - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age within its budget, clearing a 30,000-row backlog over several runs, and stopping at shutdown; the 5,000-row cap skipping a row while settlement commits, and a row stored again once the sweep has freed the budget;
   - [ ] 3.2.8 a dump and restore leaving the table empty.
 - [ ] 3.3 GREEN: add the migration, grants, `retainRawOutput`, the runner wiring, the sweep and the dump exclusion.
 - [ ] 3.4 Update `agents/ARCHITECTURE.md`, the `AgentChild` comment and `docs/agent-sessions.md`. Run the markdown and link checks.
@@ -219,7 +222,7 @@ For each bundle, record the reviewed commit, check results and merge state only 
 - [ ] PR-B reviewed independently at its exact head, CI green, migration evidence attached, merged.
 - [ ] PR-C reviewed independently at its exact head, CI green, VM and credential evidence attached, merged.
 - [ ] PR-D reviewed independently at its exact head, CI green, demo attached, merged.
-- [ ] Main specs synced from this change only after PR-D has merged, so no main spec claims behavior before it ships.
+- [ ] PR-D switches `RAW_OUTPUT_RETENTION` on and syncs this change's deltas into the main specs, so retention starts in the same delivery that makes it allowed.
 - [ ] BI-029 moved to Done in `docs/PLANNED_FUNCTIONALITY.md` once all four have merged with their acceptance evidence.
 - [ ] `pnpm openspec:overlap --change capture-agent-raw-output` passes before the specs are synced or the change is archived.
 

@@ -36,7 +36,7 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 ### Requirement: Raw output is redacted where the CLI runs
 
-Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders, keeping the rest of each line. Secrets SHALL be matched by exact value in plain and JSON-escaped form, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its parsed frame was inspected within the walk limits; any other stdout line SHALL be kept only as a size marker.
+Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders. Secrets SHALL be matched by exact value, plain and JSON-escaped, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker.
 
 #### Scenario: Secrets and images are redacted
 
@@ -61,6 +61,12 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 - **GIVEN** a Claude VM tool turn whose stdout has a 1.7 MB image echo line, a frame nested deeper than the walk limit, and a line that is not valid JSON
 - **WHEN** they are captured
 - **THEN** the image line is kept with its base64 replaced by a placeholder, and the other two are each kept only as a marker giving their size.
+
+#### Scenario: An unrecognized frame layout
+
+- **GIVEN** a Codex turn whose app-server sends a notification method the recorder does not recognize
+- **WHEN** it is captured
+- **THEN** the line is kept only as a marker giving its method and size.
 
 #### Scenario: Tool output is kept as tool output
 
@@ -154,15 +160,15 @@ The runner SHALL store a turn's record in the transaction that settles that turn
 
 #### Scenario: Turns with no record
 
-- **GIVEN** a turn put back on the queue because no capacity was free, a turn on a retired profile, a turn left with an unconfirmed reap, and a stale settlement whose slot was already released
+- **GIVEN** a turn put back on the queue because no capacity was free, a turn whose CLI executable is missing, a turn on a retired profile, a turn left with an unconfirmed reap, and a stale settlement whose slot was already released
 - **WHEN** each is handled
 - **THEN** none of them has a record.
 
 #### Scenario: Storage cap
 
-- **GIVEN** a raw output table already at its 2 GiB cap
-- **WHEN** another turn settles
-- **THEN** the turn settles as it would have, its record is not stored, and a fixed event says the cap was reached.
+- **GIVEN** a raw output table already holding its cap of 5,000 records
+- **WHEN** another turn settles, and later the sweep deletes expired records and a further turn settles
+- **THEN** the first turn settles as it would have with no record stored and a fixed event saying the cap was reached, and the later turn's record is stored.
 
 #### Scenario: Sweep backlog
 
