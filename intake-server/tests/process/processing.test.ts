@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
@@ -8,6 +8,17 @@ import { processingProcess, processingCheckpoint } from '../support/processing-p
 import { interruptProcessing } from '#/processing/runner.ts'
 import { processingMediaFixture } from '../support/processing-media.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 test(
   'real DBOS child worker persists question, releases lane, survives browser closure and resumes fresh human answer',
@@ -316,13 +327,7 @@ test(
         blocked_code: 'media_not_ready',
       })
       // Make the pending retained original ready through the actual owning decoder API.
-      const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-      assert.match(
-        image ?? '',
-        /^sha256:[a-f0-9]{64}$/,
-        'Explicit immutable decoder image is required',
-      )
-      await media.decodeNext(image!)
+      await media.decodeNext(hostDecoder.image)
       const replacement = await fixture.http(`/batches/${capture.batch.id}/processing`, {
         ...input,
         expected_capture_revision: capture.batch.revision,

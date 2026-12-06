@@ -104,7 +104,7 @@ describe('the host decoder behind a test file dispatcher', () => {
   })
 
   const requests: [string, DecoderRequest | undefined][] = [
-    ['unreserved', undefined],
+    ['no reservation', undefined],
     ['a decode reservation', reserved('decode')],
     ['a backfill reservation', reserved('backfill')],
     ['a figure reservation', reserved('figure')],

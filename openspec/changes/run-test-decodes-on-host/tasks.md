@@ -118,9 +118,9 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [ ] 3.1 Confirm the baseline from 1.1 covers each process file.
 
-- [ ] 3.2 Confirm the spawned children in each file decode nothing, then move the file onto the host decoder.
+- [x] 3.2 Confirm the spawned children in each file decode nothing, then move the file onto the host decoder.
 
-- [ ] 3.3 Run the moved files directly against an explicitly allocated PostgreSQL with the image unset; compare with the baseline.
+- [x] 3.3 Run the moved files directly against an explicitly allocated PostgreSQL with the image unset; compare with the baseline.
 
 - [ ] 3.4 Run the full process tier with the real decoder and probe images configured, report any skips, and compare its duration with the baseline as in 2.6.
 
