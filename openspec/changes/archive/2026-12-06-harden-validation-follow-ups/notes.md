@@ -56,4 +56,4 @@ None.
 
 ## Archive
 
-2026-12-06T19:15+1100 — Archived; the change has no delta specs. Merged as #318. The CI and merge checkboxes are now checked from #318: its checks on the head `eeb08b37` passed (Changed paths, Frontend tests, Intake contracts and HTTP tests, TypeScript lint and Markdown lint; the path-gated Backend, workflow-sync, PostgreSQL and Backend lint jobs were skipped), and it merged as `e922f90c`. The two round-14 findings and the write-tool operation id above stay open.
+2026-12-06T19:15+1100 — Archived; the change has no delta specs. Merged as #318. The CI and merge checkboxes are now checked from #318: its checks on the head `eeb08b37` passed (Changed paths, Frontend tests, Intake contracts and HTTP tests, TypeScript lint and Markdown lint; the path-gated Backend, workflow-sync, PostgreSQL and Backend lint jobs were skipped), and it merged as `e922f90c`. The two round-14 findings, the write-tool operation id and the unmeasured peak memory under frequent large rejections, all above, stay open.
