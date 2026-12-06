@@ -41,6 +41,8 @@ export function recordsReader(
   mediaEnabled: boolean,
   options: RecordsReadOptions = {},
 ) {
+  // Attention (`withProcessing`) needs each job's questions; Records alone reads no session table,
+  // so a `sessions` hint needn't refresh it.
   const read = (batchId: string, requireProcessing: boolean) =>
     transaction(pool, async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
@@ -49,7 +51,11 @@ export function recordsReader(
       const snapshot = capture.snapshot
       await options.afterCapture?.()
       const readProcessing = processingConfig
-        ? () => processingSnapshot(client, processingConfig, snapshot, { startFresh: true })
+        ? () =>
+            processingSnapshot(client, processingConfig, snapshot, {
+              startFresh: true,
+              sessions: requireProcessing,
+            })
         : undefined
       const processing = readProcessing
         ? requireProcessing

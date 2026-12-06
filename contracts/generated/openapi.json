@@ -1583,6 +1583,36 @@
         ]
       }
     },
+    "/api/v1/agents/sign-in-failures": {
+      "get": {
+        "x-intake-client": {
+          "timeoutMs": 10000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "ProviderSignInFailures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSignInFailures"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agents/models": {
       "get": {
         "x-intake-client": {
@@ -6186,6 +6216,10 @@
                 "type": "null"
               }
             ]
+          },
+          "history_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
           }
         }
       },
@@ -29694,6 +29728,11 @@
                         },
                         "at": {
                           "maxLength": 40,
+                          "type": "string"
+                        },
+                        "seq": {
+                          "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                          "format": "int64",
                           "type": "string"
                         }
                       }
@@ -112467,6 +112506,11 @@
               "at": {
                 "maxLength": 40,
                 "type": "string"
+              },
+              "seq": {
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
               }
             }
           },
@@ -112482,6 +112526,18 @@
                   "allowed": {
                     "const": true,
                     "type": "boolean"
+                  },
+                  "settings_revision": {
+                    "anyOf": [
+                      {
+                        "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               },
@@ -112568,10 +112624,25 @@
                         "type": "string"
                       }
                     ]
+                  },
+                  "settings_revision": {
+                    "anyOf": [
+                      {
+                        "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 }
               }
             ]
+          },
+          "chat_eligible": {
+            "type": "boolean"
           },
           "proposals": {
             "maxItems": 100,
@@ -122541,6 +122612,11 @@
                     "at": {
                       "maxLength": 40,
                       "type": "string"
+                    },
+                    "seq": {
+                      "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                      "format": "int64",
+                      "type": "string"
                     }
                   }
                 },
@@ -122556,6 +122632,18 @@
                         "allowed": {
                           "const": true,
                           "type": "boolean"
+                        },
+                        "settings_revision": {
+                          "anyOf": [
+                            {
+                              "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     },
@@ -122642,10 +122730,25 @@
                               "type": "string"
                             }
                           ]
+                        },
+                        "settings_revision": {
+                          "anyOf": [
+                            {
+                              "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     }
                   ]
+                },
+                "chat_eligible": {
+                  "type": "boolean"
                 },
                 "proposals": {
                   "maxItems": 100,
@@ -132378,6 +132481,9 @@
             "const": true,
             "type": "boolean"
           },
+          "archived": {
+            "type": "boolean"
+          },
           "pipeline": {
             "const": "match",
             "type": "string"
@@ -140167,6 +140273,10 @@
                           "type": "string"
                         },
                         {
+                          "const": "resources",
+                          "type": "string"
+                        },
+                        {
                           "const": "internal",
                           "type": "string"
                         }
@@ -140295,6 +140405,10 @@
                             },
                             {
                               "const": "agent_frame_capacity",
+                              "type": "string"
+                            },
+                            {
+                              "const": "agent_memory_exhausted",
                               "type": "string"
                             },
                             {
@@ -140579,6 +140693,11 @@
                         "at": {
                           "maxLength": 40,
                           "type": "string"
+                        },
+                        "seq": {
+                          "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
                         }
                       }
                     },
@@ -140645,6 +140764,18 @@
                         "allowed": {
                           "const": true,
                           "type": "boolean"
+                        },
+                        "settings_revision": {
+                          "anyOf": [
+                            {
+                              "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     },
@@ -140729,6 +140860,18 @@
                             {
                               "const": "processing_channel_unconfigured",
                               "type": "string"
+                            }
+                          ]
+                        },
+                        "settings_revision": {
+                          "anyOf": [
+                            {
+                              "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                              "format": "int64",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
                             }
                           ]
                         }
@@ -140919,6 +141062,10 @@
                                 "type": "string"
                               },
                               {
+                                "const": "resources",
+                                "type": "string"
+                              },
+                              {
                                 "const": "internal",
                                 "type": "string"
                               }
@@ -141047,6 +141194,10 @@
                                   },
                                   {
                                     "const": "agent_frame_capacity",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "const": "agent_memory_exhausted",
                                     "type": "string"
                                   },
                                   {
@@ -141449,6 +141600,9 @@
                   "type": "string"
                 },
                 "archived": {
+                  "type": "boolean"
+                },
+                "paused": {
                   "type": "boolean"
                 },
                 "sessions": {
@@ -142013,6 +142167,76 @@
           "refresh": {
             "const": "true",
             "type": "string"
+          }
+        }
+      },
+      "ProviderSignInFailures": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "claude",
+          "codex"
+        ],
+        "properties": {
+          "claude": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "attempt_id",
+                  "failure_id",
+                  "failed_at"
+                ],
+                "properties": {
+                  "attempt_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "failure_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "failed_at": {
+                    "maxLength": 40,
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "codex": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "attempt_id",
+                  "failure_id",
+                  "failed_at"
+                ],
+                "properties": {
+                  "attempt_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "failure_id": {
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "failed_at": {
+                    "maxLength": 40,
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -164195,6 +164419,11 @@
                         "at": {
                           "maxLength": 40,
                           "type": "string"
+                        },
+                        "seq": {
+                          "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                          "format": "int64",
+                          "type": "string"
                         }
                       }
                     },
@@ -164203,6 +164432,25 @@
                     }
                   ]
                 }
+              }
+            }
+          },
+          "stream_cursor": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "stream_id",
+              "sequence"
+            ],
+            "properties": {
+              "stream_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "sequence": {
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
               }
             }
           }
@@ -164266,6 +164514,11 @@
           },
           "at": {
             "maxLength": 40,
+            "type": "string"
+          },
+          "seq": {
+            "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+            "format": "int64",
             "type": "string"
           }
         }
@@ -164682,6 +164935,10 @@
                               "type": "string"
                             },
                             {
+                              "const": "resources",
+                              "type": "string"
+                            },
+                            {
                               "const": "internal",
                               "type": "string"
                             }
@@ -164810,6 +165067,10 @@
                                 },
                                 {
                                   "const": "agent_frame_capacity",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "agent_memory_exhausted",
                                   "type": "string"
                                 },
                                 {
@@ -165095,6 +165356,18 @@
                       "allowed": {
                         "const": true,
                         "type": "boolean"
+                      },
+                      "settings_revision": {
+                        "anyOf": [
+                          {
+                            "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   },
@@ -165179,6 +165452,18 @@
                           {
                             "const": "processing_channel_unconfigured",
                             "type": "string"
+                          }
+                        ]
+                      },
+                      "settings_revision": {
+                        "anyOf": [
+                          {
+                            "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                            "format": "int64",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
                           }
                         ]
                       }
@@ -186337,6 +186622,34 @@
             "maxLength": 160,
             "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
             "type": "string"
+          },
+          "bottom_cursor": {
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
+            "type": "string"
+          },
+          "page_full": {
+            "type": "boolean"
+          },
+          "stream_cursor": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "stream_id",
+              "sequence"
+            ],
+            "properties": {
+              "stream_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "sequence": {
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              }
+            }
           }
         }
       },
@@ -237777,6 +238090,10 @@
                 "type": "string"
               },
               {
+                "const": "resources",
+                "type": "string"
+              },
+              {
                 "const": "internal",
                 "type": "string"
               }
@@ -238149,6 +238466,10 @@
                 "type": "string"
               },
               {
+                "const": "resources",
+                "type": "string"
+              },
+              {
                 "const": "internal",
                 "type": "string"
               }
@@ -238277,6 +238598,10 @@
                   },
                   {
                     "const": "agent_frame_capacity",
+                    "type": "string"
+                  },
+                  {
+                    "const": "agent_memory_exhausted",
                     "type": "string"
                   },
                   {
@@ -238650,6 +238975,10 @@
               },
               {
                 "const": "agent_frame_capacity",
+                "type": "string"
+              },
+              {
+                "const": "agent_memory_exhausted",
                 "type": "string"
               },
               {
@@ -347626,6 +347955,10 @@
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
           },
+          "attempt_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
           "lot_id": {
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
@@ -348488,6 +348821,10 @@
                   "type": "string"
                 },
                 "job_id": {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "attempt_id": {
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                   "type": "string"
                 },

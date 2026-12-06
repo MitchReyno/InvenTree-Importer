@@ -1,11 +1,13 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import type { PoolClient } from 'pg'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
+import { appendEvent } from '#/db/authority.ts'
 import { commands } from '#/db/schema.ts'
+import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { processingAttempts, processingLanes } from '#/processing/schema.ts'
 import { agentSessions, agentSlots, type TurnChildKind } from './schema.ts'
-import { interruptSession } from './session/session-runner.ts'
+import { interruptSessionState, type InterruptOutcome } from './session/session-runner.ts'
 
 /**
  * How long a starting worker waits for the guest's removal proof for one held VM turn. Relays
@@ -175,7 +177,7 @@ async function releaseConfirmedSlot(
   await owner.query('BEGIN')
   try {
     // Job, attempt and session before the slot, the order settlement takes them in.
-    await interruptHeldSession(owner, held.attemptId)
+    const interruption = await interruptHeldSession(owner, held.attemptId)
     const released = await executeDatabaseQuery(
       queryDatabase(owner)
         .update(agentSlots)
@@ -196,6 +198,8 @@ async function releaseConfirmedSlot(
       await owner.query('ROLLBACK')
       return false
     }
+    // One hint, last, once the release is certain.
+    await publishRelease(owner, held.attemptId, interruption)
     await owner.query('COMMIT')
     return true
   } catch (error) {
@@ -204,8 +208,38 @@ async function releaseConfirmedSlot(
   }
 }
 
-/** Interrupts the session of a released slot's attempt, when it is still running or cancelling. */
-async function interruptHeldSession(owner: PoolClient, attemptId: string) {
+/**
+ * Publishes a released slot on its attempt's batch: as the interruption's hint when it changed the
+ * session, else as a slot-only release, so the session list and totals hear of it either way.
+ */
+async function publishRelease(
+  owner: PoolClient,
+  attemptId: string,
+  interruption: InterruptOutcome,
+) {
+  const batches = await executeDatabaseQuery(
+    queryDatabase(owner)
+      .select({ batchId: captureBatches.id, streamId: captureBatches.streamId })
+      .from(processingAttempts)
+      .innerJoin(captureBatches, eq(captureBatches.id, processingAttempts.batchId))
+      .where(eq(processingAttempts.id, attemptId)),
+  )
+  const batch = batches[0]
+  if (!batch) {
+    return
+  }
+  const kind = interruption === 'unchanged' ? 'session_slot_released' : interruption
+  await appendEvent(owner, batch.streamId, kind, { batch_id: batch.batchId })
+}
+
+/**
+ * Interrupts the session of a released slot's attempt, when it is still running or cancelling,
+ * without publishing: the release publishes once its slot update succeeds.
+ */
+async function interruptHeldSession(
+  owner: PoolClient,
+  attemptId: string,
+): Promise<InterruptOutcome> {
   const sessions = await executeDatabaseQuery(
     queryDatabase(owner)
       .select({
@@ -220,9 +254,9 @@ async function interruptHeldSession(owner: PoolClient, attemptId: string) {
   )
   const session = sessions[0]
   if (!session) {
-    return false
+    return 'unchanged'
   }
-  return interruptSession(owner, session)
+  return interruptSessionState(owner, session)
 }
 
 /**

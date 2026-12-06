@@ -11,10 +11,7 @@ import {
 } from '@invimport/contracts'
 import { captureRepository } from '#/capture/repository.ts'
 import { syntheticDevelopmentRunner } from '#/dev/synthetic-runner.ts'
-import {
-  dispatchProcessingCommands,
-  executeProcessingCommand,
-} from '#/processing/delivery.ts'
+import { dispatchProcessingCommands, executeProcessingCommand } from '#/processing/delivery.ts'
 import type { RestrictedResearchRunner } from '#/processing/runner.ts'
 import { processingFixture } from '../support/processing.ts'
 import { processingMediaFixture } from '../support/processing-media.ts'

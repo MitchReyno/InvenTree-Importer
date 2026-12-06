@@ -70,6 +70,11 @@ test('a staged preview must match the trusted listing, at most five images, with
     five.map((bytes, index) => [index + 1, sha(bytes)]),
   )
   assert.equal(staged.content.length, 2, 'file delivery sends metadata and guidance only')
+  assert.match(staged.content[1].text, /don't load it into a script/)
+  assert.match(
+    staged.content[1].text,
+    /underlying evidence photo, call fetch_evidence with a region, or inspect_region/,
+  )
 
   const refusals: [string, string][] = [
     ['six images', previewReply(4, images(6))],

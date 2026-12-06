@@ -27,12 +27,20 @@ export function processingRepository(
     answer: (batchId: string, questionId: string, key: string, input: ProcessingAnswerDto) =>
       answerQuestion(pool, config, lockCapture, batchId, questionId, key, input),
 
-    async read(batchId: string) {
+    /**
+     * The batch's Processing read. Without `sessions` it reads no session table, for reads (such as
+     * Records) that a `sessions` hint doesn't refresh: jobs then carry no session state, status
+     * line, questions or Start fresh.
+     */
+    async read(batchId: string, { sessions = true }: { sessions?: boolean } = {}) {
       return transaction(pool, async (client) => {
         await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         await prepareMediaTransaction(client)
         const capture = await captureInTransaction(client, config, batchId)
-        return processingSnapshot(client, config, capture.snapshot, { startFresh: true })
+        return processingSnapshot(client, config, capture.snapshot, {
+          startFresh: sessions,
+          sessions,
+        })
       })
     },
 

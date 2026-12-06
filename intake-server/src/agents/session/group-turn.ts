@@ -70,21 +70,24 @@ export async function memberRunnable(
  * The claim's per-lot checks for a group: a lot Review retired leaves it cancelled; before its first
  * turn, a lot whose pinned identity is no longer current leaves it released, as a one-lot session
  * would be cancelled, and waits for the next identity to requeue it. The session runs while any lot
- * is runnable, waits while all its lots wait, and is cancelled once it holds none.
+ * is runnable, waits while all its lots wait, and is cancelled once it holds none. `changed` is
+ * whether it changed Processing state: a pin repaired or a lot gone from the group.
  */
 export async function claimGroupLots(client: PoolClient, group: LotGroup, turnCount: bigint) {
-  let repaired = false
+  let changed = false
   let runnable = 0
   for (const member of await memberWork(client, group.attemptId)) {
     if (await lotRetired(client, member.lotId)) {
       await leaveGroup(client, group, member.jobId, 'cancelled')
+      changed = true
       continue
     }
     const pin = await claimPinnedIdentity(client, member.manifest.pinned_proposal_ids)
-    repaired ||= pin.repaired
+    changed ||= pin.repaired
     if (!pin.current) {
       if (turnCount === 0n) {
         await leaveGroup(client, group, member.jobId, 'released')
+        changed = true
       }
       continue
     }
@@ -94,9 +97,9 @@ export async function claimGroupLots(client: PoolClient, group: LotGroup, turnCo
   }
   const remaining = await attemptMembers(client, group.attemptId)
   if (!remaining.length) {
-    return { state: 'cancelled', repaired } as const
+    return { state: 'cancelled', changed } as const
   }
-  return { state: runnable > 0 ? 'run' : 'waiting', repaired } as const
+  return { state: runnable > 0 ? 'run' : 'waiting', changed } as const
 }
 
 /** Whether any active lot of the group has an open question. */

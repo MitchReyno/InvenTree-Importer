@@ -5,6 +5,7 @@ import { registerAgents } from './agents/routes.ts'
 import { devListenPort } from './dev/listen.ts'
 import { createServer } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
+import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
 import { compatibleSchema } from './operations/compatibility.ts'
 import { registerReadiness } from './operations/readiness.ts'
 import { devConfig, processingConfig } from './config.ts'
@@ -109,9 +110,13 @@ function bindReadOnlyTarget(
 
 async function main() {
   const config = devConfig(process.env)
-  // Reserve the fourth connection in the existing web role budget for status fences.
+  // The web role's four connections: two for HTTP, one for live projections and, below, one for
+  // status fences, so neither a stalled projection nor a fence waits behind the other's work.
   const db = process.env.INTAKE_DATABASE_URL
-    ? database(process.env.INTAKE_DATABASE_URL, 3)
+    ? database(process.env.INTAKE_DATABASE_URL, 2)
+    : undefined
+  const projectionDb = process.env.INTAKE_DATABASE_URL
+    ? database(process.env.INTAKE_DATABASE_URL, 1, LIVE_PROJECTION_APPLICATION)
     : undefined
   let healthDb: ReturnType<typeof database> | undefined
   let closed = false
@@ -119,7 +124,7 @@ async function main() {
   const closeDatabase = async () => {
     if (!closed) {
       closed = true
-      await Promise.all([db?.close(), healthDb?.close()])
+      await Promise.all([db?.close(), projectionDb?.close(), healthDb?.close()])
     }
   }
 
@@ -137,7 +142,10 @@ async function main() {
     releaseStore = await claimStore(secretsDir)
     const saved = await loadSavedCredential(secretsDir, readTargetBinding(config, readOrigin))
     const mediaStore = await configuredMediaStore(process.env, db?.pool)
-    server = createServer(config, { mediaEnabled: mediaStore !== undefined })
+    server = createServer(config, {
+      mediaEnabled: mediaStore !== undefined,
+      noDatabase: db === undefined,
+    })
     server.addHook('onClose', releaseStore)
     registerReadiness(
       server,
@@ -150,7 +158,7 @@ async function main() {
       if (!(await compatibleSchema(db.pool))) {
         throw new Error('database_version_quarantined')
       }
-      registerLive(server, db.pool, config)
+      registerLive(server, projectionDb!.pool, config)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)

@@ -8,6 +8,8 @@ import { trackDialogOpeners } from './dialog-opener'
 import { Popover } from './Popover'
 import { Toast } from './Toast'
 import { AutoValueField, type AutoValue } from '#/forms/AutoValueField'
+import { WriteGateContext } from '#/context/WriteGateContext'
+import { createWriteGate } from '#/lifecycle/write-gate'
 
 function Opener({ closeDisabled = false }: { closeDisabled?: boolean }) {
   const [open, setOpen] = useState(false)
@@ -577,4 +579,30 @@ test('of two dialogs that open in the same commit, the later one stays usable on
   } finally {
     focus.mockRestore()
   }
+})
+
+test('a page that needs an update says so inside an open dialog, keeping its input', async () => {
+  const user = userEvent.setup()
+  const gate = createWriteGate()
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <Dialog title="Note" onClose={() => undefined}>
+        <label>
+          Text <input />
+        </label>
+      </Dialog>
+    </WriteGateContext.Provider>,
+  )
+  const dialog = screen.getByRole('dialog', { name: 'Note' })
+  await user.type(within(dialog).getByLabelText('Text'), 'kept')
+  expect(within(dialog).queryByRole('alert')).toBeNull()
+
+  act(() => gate.latch('update_required'))
+  expect(within(dialog).getByRole('alert')).toHaveTextContent(/This app needs an update/)
+  expect(within(dialog).getByLabelText('Text')).toHaveValue('kept')
+  // Pinned to the top of the modal's scroll area, so it stays in view far down a long form.
+  expect(within(dialog).getByRole('alert').parentElement).toHaveStyle({
+    position: 'sticky',
+    top: '0px',
+  })
 })

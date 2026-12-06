@@ -1,6 +1,6 @@
 # Implementation notes
 
-Contract validators compile from deduplicated schemas, delivered through PR-A. The diagnosed compile-in-transaction timeouts did not recur in the recorded PG runs; what remains is listed under open items.
+Contract validators compile from deduplicated schemas, delivered through PR-A. The diagnosed compile-in-transaction timeouts did not recur in the recorded PG runs; the open items below are addressed by `harden-validation-follow-ups`.
 
 ## Changes to the plan
 
@@ -22,6 +22,8 @@ Contract validators compile from deduplicated schemas, delivered through PR-A. T
 - **2026-12-04T08:10+11:00, PR-A:** The contracts job on CI lost its runner while `tests/validation-schemas.test.ts` ran; the cause of the shutdown is not confirmed. Locally the test's peak memory was several times higher with V8's optimizing compilers enabled, so the contracts test script now runs Node with `--max-opt=1`. The PR description has the measurements.
 
 ## Open items
+
+All of these are addressed by [`harden-validation-follow-ups`](../harden-validation-follow-ups/proposal.md).
 
 - **2026-12-04T06:20+11:00, PR-A:** The rewrite serialises with `JSON.stringify` in each pass: eligibility screening serialises each contract that passes the plain-JSON check, and the counting and rewrite passes serialise every schema object they visit, so nested content is serialised again at each enclosing level. Caching those strings and the plain-JSON check by object identity, since TypeBox reuses objects across contracts, would keep the serialised string as the key and could cut much of the 300 ms. The saving is not measured and the change is not made here.
 - **2026-12-04T06:20+11:00, task 3.2:** `media-executor.test.ts` "lost attachment ACK stays unknown until explicit hash-and-destination verification, never replacement" failed once in the final full tier during setup: the uploaded evidence version was still `queued`, not `ready`, before the test injects the lost ACK. It failed the same way in two full-tier runs before this change, so it is an existing intermittent media-preparation failure, not yet tracked.

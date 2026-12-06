@@ -1,6 +1,7 @@
 import { NativeSessionError } from './failure-model.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
+import { performance } from 'node:perf_hooks'
 import { strictJson } from '@invimport/contracts/json'
 import { ResearchReapPendingError } from '#/research/errors.ts'
 
@@ -35,6 +36,11 @@ export const TOOL_SESSION_LIMITS: ChildLimits = {
   queuedBytes: 8 * 1024 * 1024,
 }
 const MAX_STDERR_BYTES = 128 * 1024
+/**
+ * How long output the CLI wrote before a memory kill may still arrive after its exit. Bounded,
+ * because a descendant holding the output open keeps it from closing until the app reaps it.
+ */
+const MEMORY_EXIT_DRAIN_MS = 200
 const REAP_DEADLINE_MS = 2000
 
 /** Bounded JSON-lines transport. Raw stdout/stderr never reaches application logs or public errors. */
@@ -50,6 +56,12 @@ export class AgentChild {
   private buffer = Buffer.alloc(0)
   private outputBytes = 0
   private errorBytes = 0
+  /** Set before the app itself kills the child, so that kill is never read as the kernel's. */
+  private killSent = false
+  private exitedForMemory = false
+  private memoryDrainDeadline: number | undefined
+  private exitSeen = false
+  private readonly oomKillsAtStart: number | undefined
   private readonly exit: Promise<void>
 
   constructor(
@@ -60,8 +72,11 @@ export class AgentChild {
     signal: AbortSignal,
     private readonly framing: 'lines' | 'json' = 'lines',
     private readonly limits: ChildLimits = DEFAULT_LIMITS,
+    /** The container's out-of-memory kill count, for a child that runs inside a memory cgroup. */
+    private readonly oomKills?: () => number | undefined,
   ) {
     signal.throwIfAborted()
+    this.oomKillsAtStart = oomKills?.()
     this.child = spawn(executable, args, { cwd, env, shell: false, detached: true, stdio: 'pipe' })
 
     const abort = () => this.reject('agent_cancelled')
@@ -84,22 +99,85 @@ export class AgentChild {
           }
         }
         this.ended = true
-        if (code !== 0 && !this.failure) {
-          this.failure = new NativeSessionError('agent_process_failed')
-        }
+        this.recordExitFailure(code)
         this.wake?.()
         resolve()
       })
+    })
+    // The CLI's own exit, which precedes 'close': a descendant holding its output open is reaped
+    // later, and the app's kill of that descendant must not hide how the CLI itself ended.
+    this.child.once('exit', (_code, exitSignal) => {
+      this.exitSeen = true
+      this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
+      if (this.exitedForMemory) {
+        // A waiting read ends once the output drains or the drain time passes, whichever is
+        // first; 'close' may wait on a descendant until the app reaps it.
+        this.memoryDrainDeadline = performance.now() + MEMORY_EXIT_DRAIN_MS
+        setTimeout(() => this.wake?.(), MEMORY_EXIT_DRAIN_MS).unref()
+      }
     })
     this.child.once('error', () => this.reject('agent_process_unavailable'))
     this.child.stdin.on('error', () => this.reject('agent_input_closed'))
     this.child.stdout.on('data', (bytes: Buffer) => this.receive(bytes))
     this.child.stderr.on('data', (bytes: Buffer) => {
+      if (this.memoryDrainOver()) {
+        return
+      }
       this.errorBytes += bytes.length
       if (this.errorBytes > MAX_STDERR_BYTES) {
         this.reject('agent_output_capacity')
       }
     })
+  }
+
+  /**
+   * Whether the child ended by a SIGKILL the app didn't send while its container counted a new
+   * out-of-memory kill. The count is the container's, so this is strong evidence, not proof, that
+   * the kernel chose this process.
+   */
+  get killedForMemory() {
+    return this.exitedForMemory
+  }
+
+  /**
+   * Whether a memory exit's drain time has passed, by the clock rather than its timer, so output
+   * dispatched before an overdue timer is still cut off.
+   */
+  private memoryDrainOver() {
+    return this.memoryDrainDeadline !== undefined && performance.now() >= this.memoryDrainDeadline
+  }
+
+  /** Whether the CLI itself has exited, though its output may still be draining. */
+  get exited() {
+    return this.exitSeen
+  }
+
+  private killedByKernelForMemory(exitSignal: NodeJS.Signals | null) {
+    const killedFromOutside = exitSignal === 'SIGKILL' && !this.killSent
+    if (!killedFromOutside || this.oomKillsAtStart === undefined) {
+      return false
+    }
+    const oomKillsNow = this.oomKills?.()
+    return oomKillsNow !== undefined && oomKillsNow > this.oomKillsAtStart
+  }
+
+  /**
+   * A write that failed because the CLI had died reports why it died. A memory kill with no
+   * earlier failure stays out of `failure`, so `next()` reads the completed frames first.
+   */
+  private recordExitFailure(code: number | null) {
+    if (code === 0) {
+      return
+    }
+    const inputClosedByExit =
+      this.failure instanceof NativeSessionError && this.failure.code === 'agent_input_closed'
+    if (this.exitedForMemory && inputClosedByExit) {
+      this.failure = new NativeSessionError('agent_memory_exhausted')
+      return
+    }
+    if (!this.exitedForMemory) {
+      this.failure ??= new NativeSessionError('agent_process_failed')
+    }
   }
 
   private reject(code: string) {
@@ -114,6 +192,7 @@ export class AgentChild {
     this.escalation ??= setTimeout(() => {
       if (this.child.pid && this.groupAlive()) {
         try {
+          this.killSent = true
           process.kill(-this.child.pid, 'SIGKILL')
         } catch {
           /* Reap checks absence. */
@@ -124,8 +203,9 @@ export class AgentChild {
   }
 
   private receive(bytes: Buffer) {
-    // A failed child is being stopped; whatever it still prints is discarded.
-    if (this.failure) {
+    // A failed child is being stopped, and a drained memory exit has its result; whatever
+    // either still prints is discarded.
+    if (this.failure || this.memoryDrainOver()) {
       return
     }
     this.outputBytes += bytes.length
@@ -169,7 +249,11 @@ export class AgentChild {
   }
 
   async send(frame: unknown) {
-    if (this.ended || this.failure) {
+    // A send refused because the turn already failed reports that failure, not a closed input.
+    if (this.failure) {
+      throw this.failure
+    }
+    if (this.ended || this.exitedForMemory) {
       throw new NativeSessionError('agent_input_closed')
     }
     await new Promise<void>((resolve, reject) => {
@@ -191,6 +275,11 @@ export class AgentChild {
       if (this.frames.length) {
         this.queuedBytes -= this.frameSizes.shift() ?? 0
         return this.frames.shift()
+      }
+      // Frames the CLI completed before the kernel killed it are read first.
+      const outputDrained = this.ended || this.memoryDrainOver()
+      if (this.exitedForMemory && outputDrained) {
+        throw new NativeSessionError('agent_memory_exhausted')
       }
       if (this.ended) {
         if (this.buffer.length) {
@@ -237,6 +326,7 @@ export class AgentChild {
     while (!this.ended || this.groupAlive()) {
       if (Date.now() >= forceAt && this.child.pid) {
         try {
+          this.killSent = true
           process.kill(-this.child.pid, 'SIGKILL')
         } catch {
           /* Absence is checked below. */

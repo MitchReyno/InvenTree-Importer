@@ -9,8 +9,8 @@ import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
-import { processMediaCommand } from '#/media/worker.ts'
 import type { processingFixture } from './processing.ts'
+import { decodeQueuedMedia } from './media-decode.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -58,7 +58,7 @@ export async function processingMediaFixture(fixture: Fixture, batchId: string) 
         /^sha256:[a-f0-9]{64}$/,
         'Explicit immutable decoder image is required',
       )
-      assert.equal(await processMediaCommand(fixture.db.pool, store, fixture.config, image!), true)
+      await decodeQueuedMedia(fixture.db.pool, store, fixture.config, image!)
     },
     dispose: () => rm(root, { recursive: true, force: true }),
   }

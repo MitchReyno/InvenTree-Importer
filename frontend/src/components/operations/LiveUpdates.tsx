@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import {
   LIVE_PROTOCOL,
   validate,
@@ -14,6 +14,8 @@ import {
   RetainedPollIntervalContext,
   ServerScopeContext,
   UpdateHealthContext,
+  useWriteGate,
+  useWritesBlocked,
   type LiveConnection,
 } from '#/context'
 import { Small } from '#/components/ui'
@@ -43,14 +45,23 @@ export function LiveUpdates({
     state: 'connecting',
     observedAt: null,
   })
-  const connection = health.state
+  const gate = useWriteGate()
+  // A latched update stands for the page's lifetime, whatever socket or batch comes next. A server
+  // without a database blocks writes too, but needs no update and serves no live route.
+  const updateRequired = useWritesBlocked() === 'update_required'
+  const shownHealth: typeof health = updateRequired
+    ? { state: 'update_required', observedAt: health.observedAt }
+    : health
+  const connection = shownHealth.state
   const [truncated, setTruncated] = useState(false)
   const cursors = useRef<LiveCursorDto[]>([])
-  // The live connection's reconciliation, run again whenever the page returns to the foreground.
-  const reconcileNow = useRef<() => void>(() => undefined)
-  useOnForeground(() => reconcileNow.current())
+  // The live connection's foreground work: check the last-frame deadline, then reconcile.
+  const onForeground = useRef<() => void>(() => undefined)
+  // Set when a subscription is replaced locally; its successor reconciles at once.
+  const replaced = useRef(false)
+  useOnForeground(() => onForeground.current())
   useEffect(() => {
-    if (!scope) {
+    if (!scope || updateRequired) {
       return
     }
     let stopped = false
@@ -58,49 +69,117 @@ export function LiveUpdates({
     let retry: ReturnType<typeof setTimeout> | undefined
     let deadline: ReturnType<typeof setInterval> | undefined
     let invalidate: ReturnType<typeof setTimeout> | undefined
-    let reconcileQueued = false
-    let reconciling = false
+    // Keys being reconciled, each with whether another hint arrived since its pass began.
+    const reconciling = new Map<string, { queued: boolean }>()
     let attempt = 0
     let lastFrame = Date.now()
+    const registry = freshReads(queryClient)
+
+    /** The server speaks a newer protocol: stop for good and refuse every write from now on. */
+    const requireUpdate = () => {
+      setHealth({ state: 'update_required', observedAt: Date.now() })
+      stopped = true
+      clearInterval(deadline)
+      registry.noteCoverageLost()
+      gate?.latch('update_required')
+    }
+
+    /**
+     * A retired socket's close: it no longer reconnects or covers anything, but a protocol
+     * mismatch still latches the page, which the replacement may not report before a write.
+     */
+    const retiredClose = (event: { code: number }) => {
+      if (event.code === 1002) {
+        gate?.latch('update_required')
+      }
+    }
 
     // A frame says saved state changed: commands with no revision wait for a read started after it,
     // from now, not from when reconciliation gets to run.
     const hinted = () => {
       if (!stopped) {
-        freshReads(queryClient).noteHint()
+        registry.noteHint()
       }
       reconcile()
     }
 
-    const reconcile = () => {
-      if (stopped) {
-        return
+    /**
+     * The socket stopped covering this scope: every read is stamped, so nothing verified before
+     * the loss lets a revisionless command through, and polling starts before a new socket.
+     */
+    const lost = () => {
+      clearInterval(deadline)
+      socket = undefined
+      registry.noteCoverageLost()
+      refreshBootstrap()
+      schedule()
+      reconcile()
+    }
+
+    /** Retires a socket that missed its last-frame deadline, without waiting for its close. */
+    const expire = (current: WebSocket) => {
+      current.onmessage = null
+      current.onclose = retiredClose
+      current.onerror = null
+      current.close()
+      lost()
+    }
+
+    /** True once the live socket has gone `LIVE_UPDATE_FRESH_MS` with no frame; it is then retired. */
+    const checkDeadline = () => {
+      const current = socket
+      if (stopped || !current || Date.now() - lastFrame <= LIVE_UPDATE_FRESH_MS) {
+        return false
       }
-      reconcileQueued = true
-      if (invalidate !== undefined || reconciling) {
+      expire(current)
+      return true
+    }
+
+    const reconcile = () => {
+      if (stopped || invalidate !== undefined) {
         return
       }
       invalidate = setTimeout(() => {
         invalidate = undefined
-        void refreshRetainedReads()
+        refreshRetainedReads()
       }, 100)
     }
 
-    const refreshRetainedReads = async () => {
-      reconciling = true
-      try {
-        while (reconcileQueued && !stopped) {
-          reconcileQueued = false
-          // Invalidation alone can adopt an initial read that predates the hint. Cancelling through
-          // the registry keeps a cancelled request from ever verifying a command.
-          await cancelVerified(queryClient, { queryKey: serverQueryKey(scope) }, { silent: true })
-          if (!stopped) {
-            await queryClient.invalidateQueries({ queryKey: serverQueryKey(scope) })
-          }
+    // Each key is reconciled on its own, so a slow read never holds back another key's refresh.
+    const refreshRetainedReads = () => {
+      for (const query of queryClient
+        .getQueryCache()
+        .findAll({ queryKey: serverQueryKey(scope) })) {
+        // A read with a server-side effect is refreshed only by its owner.
+        if (query.meta?.liveReconcile !== false) {
+          refreshRetainedRead(query.queryKey, query.queryHash)
         }
-      } finally {
-        reconciling = false
       }
+    }
+
+    const refreshRetainedRead = (queryKey: QueryKey, hash: string) => {
+      const running = reconciling.get(hash)
+      if (running) {
+        running.queued = true
+        return
+      }
+      const pass = { queued: true }
+      reconciling.set(hash, pass)
+      void (async () => {
+        try {
+          while (pass.queued && !stopped) {
+            pass.queued = false
+            // Invalidation alone can adopt an initial read that predates the hint. Cancelling
+            // through the registry keeps a cancelled request from ever verifying a command.
+            await cancelVerified(queryClient, { queryKey, exact: true }, { silent: true })
+            if (!stopped) {
+              await queryClient.invalidateQueries({ queryKey, exact: true })
+            }
+          }
+        } finally {
+          reconciling.delete(hash)
+        }
+      })()
     }
 
     const connect = () => {
@@ -135,7 +214,8 @@ export function LiveUpdates({
         )
       }
       current.onmessage = (event) => {
-        if (stopped) {
+        // A frame after the deadline arrives on a socket that no longer covers the scope.
+        if (stopped || checkDeadline()) {
           return
         }
         try {
@@ -169,31 +249,25 @@ export function LiveUpdates({
             hinted()
           }
         } catch {
-          setHealth({ state: 'update_required', observedAt: Date.now() })
-          stopped = true
-          clearInterval(deadline)
+          requireUpdate()
           current.close(3002, 'invalid_frame')
         }
       }
       current.onerror = () => current.close()
       current.onclose = (event) => {
         if (stopped) {
+          retiredClose(event)
           return
         }
         clearInterval(deadline)
         if (event.code === 1002) {
-          setHealth({ state: 'update_required', observedAt: Date.now() })
-          stopped = true
+          requireUpdate()
           return
         }
-        refreshBootstrap()
-        schedule()
+        lost()
       }
-      deadline = setInterval(() => {
-        if (Date.now() - lastFrame > LIVE_UPDATE_FRESH_MS) {
-          current.close()
-        }
-      }, 5000)
+      // Background tabs throttle this timer; frames, the foreground and dispatch check it too.
+      deadline = setInterval(checkDeadline, 5000)
     }
 
     const schedule = () => {
@@ -208,17 +282,31 @@ export function LiveUpdates({
       )
     }
 
-    reconcileNow.current = reconcile
+    onForeground.current = () => {
+      if (!checkDeadline()) {
+        reconcile()
+      }
+    }
+    const unwatch = registry.watchCoverage(checkDeadline)
     connect()
+    if (replaced.current) {
+      // Fallback reads start now, so a read after the replacement can verify before its ready.
+      replaced.current = false
+      reconcile()
+    }
     return () => {
       stopped = true
       clearTimeout(retry)
       clearTimeout(invalidate)
       clearInterval(deadline)
-      reconcileNow.current = () => undefined
+      onForeground.current = () => undefined
+      unwatch()
       socket?.close()
+      // A replacement (another batch or token) covers nothing until its own ready.
+      registry.noteCoverageLost()
+      replaced.current = true
     }
-  }, [scope, csrfToken, batchId, queryClient, refreshBootstrap])
+  }, [scope, csrfToken, batchId, queryClient, refreshBootstrap, gate, updateRequired])
   let status = 'Connecting live updates…'
   if (connection === 'live') {
     status = 'Live updates connected'
@@ -232,7 +320,7 @@ export function LiveUpdates({
   const interval = connection === 'live' ? (truncated ? 15000 : false) : RETAINED_POLL_INTERVAL_MS
   return (
     <RetainedPollIntervalContext.Provider value={interval}>
-      <UpdateHealthContext.Provider value={{ ...health, truncated }}>
+      <UpdateHealthContext.Provider value={{ ...shownHealth, truncated }}>
         {showStatus && csrfToken && (
           <Small role="status" aria-live="polite">
             {status}

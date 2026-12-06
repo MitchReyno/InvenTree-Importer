@@ -216,6 +216,14 @@ export const clientOperations = new Map<string, ClientOperation>([
     }
   ],
   [
+    "GET /api/v1/agents/sign-in-failures",
+    {
+      "timeoutMs": 10000,
+      "errorMode": "typed",
+      "responseSchema": "ProviderSignInFailures"
+    }
+  ],
+  [
     "GET /api/v1/agents/models",
     {
       "timeoutMs": 10000,

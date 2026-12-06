@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises'
 import { NativeSessionError } from '#/agents/failure-model.ts'
+import { containerOomKills } from '#/agents/container-memory.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { nativeDriver, type SessionDriverContext } from '#/agents/session/session-runner.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
@@ -50,6 +51,8 @@ export async function nativeTurn(
       INTAKE_AGENT_STATE_ROOT: '/home/node/sessions/provider',
     })
     host.guestTools = guestTools
+    // A guest tool worker runs in its own memory-limited container.
+    host.containerOomKills = guestTools ? containerOomKills : undefined
     host.guestCodexSubscription = guestCodexSubscription
     host.guestClaudeToken = guestClaudeToken
     await nativeDriver(host, selection)(

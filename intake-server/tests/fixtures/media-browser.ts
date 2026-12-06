@@ -5,6 +5,7 @@ import sharp from 'sharp'
 import { manualProcess } from '../support/manual-process.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { processMediaCommand } from '#/media/worker.ts'
+import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 if (!image || !/^sha256:[a-f0-9]{64}$/.test(image)) {
@@ -42,7 +43,14 @@ try {
     'Asymmetric crop fixture.png',
     bytes,
   )
-  await processMediaCommand(fixture.db.pool, store, fixture.config, image)
+  // The preview is announced only once its source has decoded.
+  await decodeQueuedMedia(fixture.db.pool, store, fixture.config, image)
+  const decoded = await fixture.db.pool.query<{ state: string }>(
+    'SELECT state FROM media_decode_result',
+  )
+  if (decoded.rows.map((row) => row.state).join() !== 'ready') {
+    throw new Error('the preview fixture did not decode')
+  }
   // Explicit fixture worker only. It never starts the inventory apply runner.
   const timer = setInterval(() => {
     if (decoding || stopped) {

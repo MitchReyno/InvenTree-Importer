@@ -18,7 +18,8 @@ import { serverQueryKey } from '#/queries/scope'
 import { RecordsStage } from './RecordsStage'
 import type { ProcessingClient } from '#/processing/types'
 import { CompanyDecision } from './CompanyDecision'
-import { ApiClientsProvider, BatchCommandsProvider } from '#/context'
+import { ApiClientsProvider, BatchCommandsProvider, WriteGateContext } from '#/context'
+import { createWriteGate } from '#/lifecycle/write-gate'
 import { batchCommands } from '#/test/batch-commands'
 
 const context = '0b6f9a52-4e1d-4c1a-9f65-1a2b3c4d5e03'
@@ -2558,6 +2559,168 @@ describe('CompanyDecision', () => {
     await user.click(screen.getByRole('button', { name: /^New,/ }))
     expect(screen.getByText('Sixtieth Supplier Live')).toBeVisible()
     expect(existingLookup).toHaveBeenCalledTimes(1)
+  })
+
+  it('after the page needs an update, keeps values read, marked last checked, and reads no more', async () => {
+    const user = userEvent.setup()
+    const companies: BatchRecordDto[] = ['1', '2'].map((pk) => ({
+      key: `company:supplier:${pk}`,
+      type: 'company',
+      label: `Supplier ${pk}`,
+      state: 'exists',
+      target: null,
+      fields: [{ name: 'name', value: `Supplier ${pk}`, origin: { kind: 'operator' } }],
+      part_ids: [],
+      lot_ids: [],
+      decision: null,
+      mapped: { model: 'company', pk },
+    }))
+    const existingLookup = vi.fn(async (_batchId, body: { revision: string; keys: string[] }) => ({
+      target_context_id: context,
+      truncated: false,
+      records: body.keys.map((key) => ({
+        key,
+        status: 'found' as const,
+        fields: [{ name: 'name', value: `${key} live` }],
+      })),
+    }))
+    const gate = createWriteGate()
+    render(
+      <WriteGateContext.Provider value={gate}>
+        <RecordsStage
+          batch={batch}
+          client={{
+            read: vi.fn(async () => ({
+              batch_id: batch.id,
+              revision: batch.revision,
+              counts: [{ type: 'company' as const, new: 0, existing: 2, decide: 0 }],
+              records: companies,
+            })),
+            existingLookup,
+          }}
+          onDirtyChange={vi.fn()}
+        />
+      </WriteGateContext.Provider>,
+      { commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) } },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Supplier 1' }))
+    expect(await screen.findByText('company:supplier:1 live')).toBeVisible()
+    act(() => gate.latch('update_required'))
+    expect(screen.getByText('company:supplier:1 live')).toBeVisible()
+    expect(
+      screen.getByText(/^Last checked at .+ Reload the page to read InvenTree again\.$/),
+    ).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: 'Supplier 2' }))
+    expect(
+      await screen.findByText(
+        /InvenTree can’t be read until this page is reloaded, so this record’s/,
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Read InvenTree again' })).toBeNull()
+    expect(existingLookup).toHaveBeenCalledOnce()
+  })
+
+  it('after the page needs an update, labels a record read as not found with its last check', async () => {
+    const user = userEvent.setup()
+    const company: BatchRecordDto = {
+      key: 'company:supplier:1',
+      type: 'company',
+      label: 'Supplier 1',
+      state: 'exists',
+      target: null,
+      fields: [{ name: 'name', value: 'Supplier 1', origin: { kind: 'operator' } }],
+      part_ids: [],
+      lot_ids: [],
+      decision: null,
+      mapped: { model: 'company', pk: '1' },
+    }
+    const existingLookup = vi.fn(async (_batchId, body: { revision: string; keys: string[] }) => ({
+      target_context_id: context,
+      truncated: false,
+      records: body.keys.map((key) => ({ key, status: 'not_found' as const })),
+    }))
+    const gate = createWriteGate()
+    render(
+      <WriteGateContext.Provider value={gate}>
+        <RecordsStage
+          batch={batch}
+          client={{
+            read: vi.fn(async () => ({
+              batch_id: batch.id,
+              revision: batch.revision,
+              counts: [{ type: 'company' as const, new: 0, existing: 1, decide: 0 }],
+              records: [company],
+            })),
+            existingLookup,
+          }}
+          onDirtyChange={vi.fn()}
+        />
+      </WriteGateContext.Provider>,
+      { commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) } },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Supplier 1' }))
+    expect(await screen.findByText('This record was not found in InvenTree.')).toBeVisible()
+    act(() => gate.latch('update_required'))
+    expect(screen.getByText('This record was not found in InvenTree.')).toBeVisible()
+    expect(
+      screen.getByText(/^Last checked at .+ Reload the page to read InvenTree again\.$/),
+    ).toBeVisible()
+  })
+
+  it('after the page needs an update, labels a record InvenTree couldn’t give with its last check', async () => {
+    const user = userEvent.setup()
+    const company: BatchRecordDto = {
+      key: 'company:supplier:1',
+      type: 'company',
+      label: 'Supplier 1',
+      state: 'exists',
+      target: null,
+      fields: [{ name: 'name', value: 'Supplier 1', origin: { kind: 'operator' } }],
+      part_ids: [],
+      lot_ids: [],
+      decision: null,
+      mapped: { model: 'company', pk: '1' },
+    }
+    const existingLookup = vi.fn(async (_batchId, body: { revision: string; keys: string[] }) => ({
+      target_context_id: context,
+      truncated: false,
+      records: body.keys.map((key) => ({ key, status: 'unavailable' as const })),
+    }))
+    const gate = createWriteGate()
+    render(
+      <WriteGateContext.Provider value={gate}>
+        <RecordsStage
+          batch={batch}
+          client={{
+            read: vi.fn(async () => ({
+              batch_id: batch.id,
+              revision: batch.revision,
+              counts: [{ type: 'company' as const, new: 0, existing: 1, decide: 0 }],
+              records: [company],
+            })),
+            existingLookup,
+          }}
+          onDirtyChange={vi.fn()}
+        />
+      </WriteGateContext.Provider>,
+      { commands: { edit: vi.fn(async () => true), observe: vi.fn(async () => null) } },
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Supplier 1' }))
+    expect(
+      await screen.findByText(/InvenTree could not be read, so this record’s current values/),
+    ).toBeVisible()
+    act(() => gate.latch('update_required'))
+    expect(
+      screen.getByText(/InvenTree could not be read, so this record’s current values/),
+    ).toBeVisible()
+    expect(
+      screen.getByText(/^Last checked at .+ Reload the page to read InvenTree again\.$/),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Read InvenTree again' })).toBeNull()
   })
 
   it('gates Ask Processing reads on eligible details and skips them on ordinary lists and archived batches', async () => {

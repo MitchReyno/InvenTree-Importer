@@ -5,8 +5,10 @@ import { createServerQueryClient } from '#/queries/client'
 import { render } from '#/test/render'
 import { ChatGPTSignIn } from './ChatGPTSignIn'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
-import { resetRunnerQueue } from './useChatGPTSignIn'
+import { POLL_MS, resetRunnerQueue } from './useChatGPTSignIn'
 import { deferred } from '#/test/deferred'
+import { WriteGateContext } from '#/context'
+import { createWriteGate } from '#/lifecycle/write-gate'
 
 let send: Mock<typeof fetch>
 let onConfirmed: Mock<() => void | Promise<boolean | void>>
@@ -453,4 +455,84 @@ it('a disconnect whose answer was lost has the card read the VM again', async ()
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm sign-in status')
   expect(onChanged).toHaveBeenCalledTimes(1)
   expect(sent()).toEqual([{ action: 'status' }, { action: 'disconnect' }])
+})
+
+it('once the page needs an update, an open sign-in sends no further runner call and stores nothing', async () => {
+  const gate = createWriteGate()
+  send.mockResolvedValueOnce(signedOut()).mockResolvedValueOnce(challenge())
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+  await enterKey()
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+  expect(await screen.findByText('TEST-CODE')).toBeVisible()
+  const calls = send.mock.calls.length
+
+  act(() => gate.latch('update_required'))
+  await wait(10_000)
+  expect(send).toHaveBeenCalledTimes(calls)
+  expect(sessionStorage.length).toBe(0)
+})
+
+it('a runner call already out when the page needs an update is the last one sent', async () => {
+  const gate = createWriteGate()
+  const poll = deferred<Response>()
+  send
+    .mockResolvedValueOnce(signedOut())
+    .mockResolvedValueOnce(challenge())
+    .mockImplementationOnce(() => poll.promise)
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+  await enterKey()
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+  expect(await screen.findByText('TEST-CODE')).toBeVisible()
+  // The next poll goes out and is held there.
+  await wait(POLL_MS)
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+
+  act(() => gate.latch('update_required'))
+  // The held poll answers that the login still waits, so another poll would come due.
+  await act(async () => {
+    poll.resolve(challenge())
+  })
+  await wait(10_000)
+  expect(send).toHaveBeenCalledTimes(3)
+  expect(sessionStorage.length).toBe(0)
+})
+
+it('a start the page refuses after it needs an update says nothing was sent and reports no change', async () => {
+  const gate = createWriteGate()
+  send.mockResolvedValueOnce(signedOut())
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+  await enterKey()
+  const start = await screen.findByRole('button', { name: 'Sign in with ChatGPT' })
+
+  act(() => gate.latch('update_required'))
+  fireEvent.click(start)
+  expect(
+    await screen.findByText(
+      /needs an update before it can reach the Codex runner\. Nothing was sent\./,
+    ),
+  ).toBeVisible()
+  await wait(10_000)
+  expect(sent()).toEqual([{ action: 'status' }])
+  expect(onChanged).not.toHaveBeenCalled()
+
+  // Closing doesn't treat it as a start whose outcome is unknown.
+  close()
+  await wait(10_000)
+  expect(sent()).toEqual([{ action: 'status' }])
+  expect(onChanged).not.toHaveBeenCalled()
 })

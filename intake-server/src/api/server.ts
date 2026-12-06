@@ -128,6 +128,12 @@ export function createServer(
       }
     }
   })
+  if (features.noDatabase) {
+    // A header, not a bootstrap field, so tabs from before it keep decoding bootstrap.
+    app.addHook('onSend', async (_req, reply) => {
+      reply.header('x-intake-history', 'none')
+    })
+  }
   app.addHook('onResponse', async (req) => {
     // Refused upgrades leave the normal HTTP lifecycle before the socket plugin's hooks.
     if (req.headers.upgrade?.toLowerCase() === 'websocket') {

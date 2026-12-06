@@ -61,14 +61,16 @@ export class SessionCapacityUnavailable extends Error {
 }
 
 /**
- * Polls for operator items while a turn runs; stops when the turn ends or the signal aborts. A
- * failure is handed to `fail` at once, which aborts the turn so the child is reaped first.
+ * Polls for operator items while a turn runs; stops when the turn ends, the signal aborts or
+ * `finished` says the provider can take nothing more, checked before each poll. A failure is
+ * handed to `fail` at once, which aborts the turn so the child is reaped first.
  */
-function deliveryLoop(
-  turn: SessionTurn,
+export function deliveryLoop(
+  turn: Pick<SessionTurn, 'nextDelivery' | 'onDelivered'>,
   deliver: (text: string) => Promise<boolean>,
   signal: AbortSignal,
   fail: (error: unknown) => void,
+  finished: () => boolean = () => false,
 ) {
   let stopped = false
 
@@ -77,7 +79,7 @@ function deliveryLoop(
   const stopping = new Promise<false>((resolve) => (release = () => resolve(false)))
   const done = (async () => {
     try {
-      while (!stopped && !signal.aborted) {
+      while (!stopped && !signal.aborted && !finished()) {
         const item = await turn.nextDelivery()
         if (item !== undefined && !stopped) {
           // A reply that never comes (the turn ended first) counts as not delivered.
@@ -172,13 +174,18 @@ export async function runClaudeSession(
   }
   const local = new AbortController()
   let deliveryFailure = false
+  // A write the CLI refused, as against a failed inbox poll, which never reached it.
+  let deliveryWriteFailed = false
 
-  const failDelivery = () => {
+  const failDelivery = (error: unknown) => {
     deliveryFailure = true
+    deliveryWriteFailed = error instanceof NativeSessionError && error.code === 'agent_input_closed'
     local.abort()
   }
 
   const turnSignal = AbortSignal.any([signal, local.signal])
+  let failed = false
+  let turnError: unknown
   const child = new AgentChild(
     host.claudeExecutable,
     args,
@@ -187,6 +194,7 @@ export async function runClaudeSession(
     turnSignal,
     'lines',
     host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
+    host.containerOomKills,
   )
   const expectedTools = [
     ...builtins,
@@ -239,11 +247,18 @@ export async function runClaudeSession(
         stopDelivery = deliveryLoop(
           turn,
           async (text) => {
+            // A CLI that has exited gets nothing more; an item from a poll already under way
+            // stays pending while the read drains the output and reports how it ended.
+            if (child.exited) {
+              return false
+            }
             await child.send(userMessage(text))
             return true
           },
           turnSignal,
           failDelivery,
+          // No further poll once the CLI has exited, so no item is handed out that it can't take.
+          () => child.exited,
         )
       }
       if (
@@ -299,19 +314,42 @@ export async function runClaudeSession(
       throw new NativeSessionError('agent_result_missing')
     }
   } catch (error) {
+    failed = true
+    turnError = error
     if (deliveryFailure) {
-      throw new NativeSessionError('agent_delivery_failed')
+      turnError = new NativeSessionError('agent_delivery_failed')
     }
     // A resume the CLI cannot honour exits before init, for example with a missing transcript.
     const exitedBeforeInit = error instanceof Error && error.message === 'agent_process_failed'
-    if (!initialized && turn.resume && exitedBeforeInit) {
-      throw new SessionResumeUnavailable()
+    if (!deliveryFailure && !initialized && turn.resume && exitedBeforeInit) {
+      turnError = new SessionResumeUnavailable()
     }
-    throw error
   } finally {
     await stopDelivery?.()
     await child.close()
   }
+  if (failed) {
+    throw memoryKillOr(turnError, deliveryWriteFailed, child)
+  }
+}
+
+/**
+ * The turn's error, or the memory kill behind it when the error is a write the dying CLI refused:
+ * its own input closing, or an operator item's delivery that failed writing to it. Any other
+ * error, such as a failed inbox poll, keeps its code. Read only after the child has exited,
+ * since the kill is known from its exit.
+ */
+export function memoryKillOr(
+  error: unknown,
+  deliveryWriteFailed: boolean,
+  child: Pick<AgentChild, 'killedForMemory'>,
+) {
+  const code = error instanceof NativeSessionError ? error.code : undefined
+  const refusedWrite =
+    code === 'agent_input_closed' || (code === 'agent_delivery_failed' && deliveryWriteFailed)
+  return refusedWrite && child.killedForMemory
+    ? new NativeSessionError('agent_memory_exhausted')
+    : error
 }
 
 /** Qualified `/2` settings; `/1` retains its independent compatibility policy. */

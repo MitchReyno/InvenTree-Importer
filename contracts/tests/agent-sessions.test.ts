@@ -139,6 +139,7 @@ const CODE_SENTENCES: [code: (typeof SESSION_FAILURE_CODES)[number], sentence: s
   ['agent_truncated_frame', "Claude's reply was cut off"],
   ['agent_output_capacity', "Stopped: the agent's reply was larger than the session allows"],
   ['agent_frame_capacity', 'Stopped: an agent message was larger than the session allows'],
+  ['agent_memory_exhausted', 'Claude was stopped when its session ran out of memory'],
   ['agent_timeout', 'Stopped: the turn ran past its time limit'],
   ['agent_cancelled', 'The turn was cancelled'],
   ['agent_worker_interrupted', "The session's worker stopped during the turn"],
@@ -293,6 +294,15 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
   }
   assert.throws(() => validate('AgentSessionList', list({ allowed: false })))
   assert.throws(() => validate('AgentSessionList', list({ allowed: false, reason: 'busy' })))
+  // Later servers add each batch's pause state and each decision's settings revision.
+  const later = list({ allowed: true, settings_revision: '12' })
+  later.batches = later.batches.map((batch) => ({ ...batch, paused: true }))
+  validate('AgentSessionList', later)
+  validate(
+    'AgentSessionList',
+    list({ allowed: false, reason: 'batch_archived', settings_revision: null }),
+  )
+  assert.throws(() => validate('AgentSessionList', list({ allowed: true, settings_revision: 'x' })))
 })
 
 test('the session query takes a filter, a batch and the day bounds', () => {

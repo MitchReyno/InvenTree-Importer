@@ -159,11 +159,16 @@ async function answer(
   return answered.value as { answer_id: string }
 }
 
-async function sessionChanges(fixture: Fixture, batchId: string) {
+/** Hints of `kind` on the batch's stream. */
+async function sessionChanges(
+  fixture: Fixture,
+  batchId: string,
+  kind: 'session_changed' | 'processing_changed' = 'session_changed',
+) {
   const rows = await fixture.db.pool.query<{ count: string }>(
     `SELECT count(*)::text FROM ui_event e JOIN ui_stream s ON s.id=e.stream_id
-      WHERE s.stream_key=$1 AND e.kind='session_changed'`,
-    [`capture:${batchId}`],
+      WHERE s.stream_key=$1 AND e.kind=$2`,
+    [`capture:${batchId}`, kind],
   )
   return Number(rows.rows[0].count)
 }
@@ -261,7 +266,8 @@ test('a steered turn acknowledges its delivered items, logs the advance and tell
     await fixture.db.pool.query("UPDATE processing_attempt SET state='queued' WHERE id=$1", [
       a.attempt,
     ])
-    const before = await sessionChanges(fixture, capture.batch.id)
+    // Settling moves the attempt and job, so the turn publishes Processing's hint.
+    const before = await sessionChanges(fixture, capture.batch.id, 'processing_changed')
     const settled = await runSessionTurn(
       {
         pool: fixture.runner.pool,
@@ -280,7 +286,7 @@ test('a steered turn acknowledges its delivered items, logs the advance and tell
       new AbortController().signal,
     )
     assert.notEqual(settled, 'failed')
-    assert.ok((await sessionChanges(fixture, capture.batch.id)) > before)
+    assert.ok((await sessionChanges(fixture, capture.batch.id, 'processing_changed')) > before)
     const log = await ackLog(fixture, a.job)
     assert.equal(log.length, 1)
     const read = full(await question(fixture, capture.batch.id, asked.id!))

@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import { and, asc, desc, eq } from 'drizzle-orm'
 import type { InstructionDeliveryDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { appendEvent } from '#/db/authority.ts'
+import { appendEvent, inStreamOrder } from '#/db/authority.ts'
 import { captureBatches, captureInstructions } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
@@ -337,7 +337,8 @@ export async function deliverMissingInstructions(pool: Pool, config: Binding) {
       ])
       streams.set(row.batch_id, row.stream_id)
     }
-    for (const [batchId, streamId] of streams) {
+    const publications = [...streams].map(([batchId, streamId]) => ({ batchId, streamId }))
+    for (const { batchId, streamId } of inStreamOrder(publications)) {
       await appendEvent(client, streamId, 'session_inbox_changed', { batch_id: batchId })
     }
     return missing.rows.length

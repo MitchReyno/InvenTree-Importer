@@ -179,6 +179,8 @@ export const Bootstrap = object({
   media_enabled: Type.Optional(Type.Boolean()),
   permission_gate: Type.Literal('deferred_T11'),
   csrf_token: Type.Union([Digest, Type.Null()]),
+  /** The database history this server serves; later servers send it, so a tab can see a restore. */
+  history_id: Type.Optional(Id),
 })
 export const Health = object({
   status: Type.Literal('ok'),
@@ -370,9 +372,17 @@ function originalValidatorFor(name: ContractName) {
 }
 
 export function validate(name: keyof typeof schemas, value: unknown): void {
-  if (!validatorFor(name)(value)) {
+  if (!conforms(name, value)) {
     throw new Error('invalid_contract')
   }
+}
+
+/**
+ * Whether a value matches a contract. Unlike `validationIssues`, a rejection compiles nothing
+ * more, so it suits a check made inside a database transaction.
+ */
+export function conforms(name: keyof typeof schemas, value: unknown): boolean {
+  return validatorFor(name)(value)
 }
 
 /** Copies bounded schema issues immediately; existing validate callers keep their error contract. */

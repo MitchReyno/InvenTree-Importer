@@ -17,9 +17,9 @@ import { grantProjection } from '#/operations/grants.ts'
 import { grantCaptureRead } from '#/capture/grants.ts'
 import { captureRepository } from '#/capture/repository.ts'
 import { mediaRepository } from '#/media/repository.ts'
-import { processMediaCommand } from '#/media/worker.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 const run = promisify(execFile)
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
@@ -81,7 +81,7 @@ test(
         .toBuffer()
       const repository = mediaRepository(db.pool, binding, store)
       await repository.upload(batch.id, randomUUID(), '1', 'Photo', photo)
-      assert.equal(await processMediaCommand(decoder.pool, store, binding, image!), true)
+      await decodeQueuedMedia(decoder.pool, store, binding, image!)
 
       const rows = await db.pool.query<{
         preview_id: string
@@ -234,8 +234,8 @@ test(
         .toBuffer()
       await repository.upload(batch.id, randomUUID(), '1', 'Photo', photo)
       await repository.upload(batch.id, randomUUID(), '2', 'Small', small)
-      assert.equal(await processMediaCommand(decoder.pool, store, binding, image!), true)
-      assert.equal(await processMediaCommand(decoder.pool, store, binding, image!), true)
+      await decodeQueuedMedia(decoder.pool, store, binding, image!)
+      await decodeQueuedMedia(decoder.pool, store, binding, image!)
       const snapshot = await repository.snapshot(batch.id)
       // JSON responses keep their shape: the snapshot still validates against the strict schema.
       validate('MediaSnapshot', snapshot)
@@ -368,7 +368,7 @@ test(
         },
       })
       await assert.rejects(
-        processMediaCommand(decoder.pool, failing, binding, image!),
+        decodeQueuedMedia(decoder.pool, failing, binding, image!),
         /injected_publication_failure/,
       )
       const counts = await db.pool.query<{ results: number; previews: number; renditions: number }>(
@@ -445,7 +445,7 @@ test(
         .toBuffer()
       const repository = mediaRepository(db.pool, binding, store)
       await repository.upload(batch.id, randomUUID(), '1', 'Photo', photo)
-      assert.equal(await processMediaCommand(decoder.pool, store, binding, image!), true)
+      await decodeQueuedMedia(decoder.pool, store, binding, image!)
       const version = (await repository.snapshot(batch.id)).evidence[0].versions[0]
       const region = {
         kind: 'pixels',

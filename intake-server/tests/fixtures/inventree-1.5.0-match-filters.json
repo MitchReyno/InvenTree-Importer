@@ -202,14 +202,9 @@
       "tags",
       "upload_user"
     ],
-    "/api/part/category/parameters/": [
-      "limit",
-      "offset"
-    ]
+    "/api/part/category/parameters/": ["limit", "offset"]
   },
   "undeclared": {
-    "/api/part/category/parameters/": [
-      "category"
-    ]
+    "/api/part/category/parameters/": ["category"]
   }
 }

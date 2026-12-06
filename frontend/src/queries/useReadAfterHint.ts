@@ -41,6 +41,17 @@ export function useReadAfterHint(key: QueryKey | undefined, level: AfterHint) {
   return useSyncExternalStore(subscribe, () => (key ? readAfterHint(client, key, level) : false))
 }
 
+/** Whether a read's adopted request started after live coverage was last lost (true if never). */
+export function useReadAfterLoss(key: QueryKey) {
+  const client = useQueryClient()
+  const subscribe = useCallback(
+    (notify: () => void) => freshReads(client).subscribe(notify),
+    [client],
+  )
+
+  return useSyncExternalStore(subscribe, () => freshReads(client).adoptedAfterLoss(key))
+}
+
 /** Whether read `a`'s adopted request started after read `b`'s; false while `a` has none. */
 export function useReadNewer(a: QueryKey | undefined, b: QueryKey) {
   const client = useQueryClient()

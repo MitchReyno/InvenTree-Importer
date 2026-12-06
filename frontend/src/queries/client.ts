@@ -1,5 +1,17 @@
 import { QueryClient } from '@tanstack/react-query'
 
+declare module '@tanstack/react-query' {
+  interface Register {
+    queryMeta: {
+      /**
+       * False for a read whose request has a server-side effect, such as a provider check: live
+       * reconciliation and foreground recovery never start it, and only its owner refreshes it.
+       */
+      liveReconcile?: false
+    }
+  }
+}
+
 const UNUSED_QUERY_RETENTION_MS = 5 * 60 * 1000
 export const RETAINED_POLL_INTERVAL_MS = 2000
 

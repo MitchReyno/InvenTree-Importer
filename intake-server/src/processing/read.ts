@@ -328,15 +328,19 @@ export async function processingSnapshot(
   client: PoolClient,
   config: ProcessingConfig,
   capture: CaptureSnapshotDto,
-  /** The batch's own read says whether Start fresh would be accepted; summaries skip it. */
-  { startFresh = false }: { startFresh?: boolean } = {},
+  /**
+   * The batch's own read says whether Start fresh would be accepted; summaries skip it. Without
+   * `sessions`, no session table is read: jobs carry no session state, status line or questions
+   * (whose answers come from the session inbox).
+   */
+  { startFresh = false, sessions = true }: { startFresh?: boolean; sessions?: boolean } = {},
 ): Promise<ProcessingSnapshotDto> {
   const retainedJobs = await selectedJobs(client, capture.id)
   const media = await readProcessingMediaScopes(client, config, capture, lotSubjects(retainedJobs))
   const batchLots = new Set(capture.lots.map((lot) => lot.id))
   const batchSubjects = new Set([...batchLots, ...capture.parts.map((part) => part.id)])
   const sessionStates = new Map(
-    retainedJobs.length
+    sessions && retainedJobs.length
       ? (
           await executeDatabaseQuery(
             queryDatabase(client)
@@ -368,10 +372,12 @@ export async function processingSnapshot(
     client,
     retainedJobs.map((job) => job.id),
   )
-  const groupedQuestions = await questionsByJob(
-    client,
-    retainedJobs.map((job) => job.id),
-  )
+  const groupedQuestions = sessions
+    ? await questionsByJob(
+        client,
+        retainedJobs.map((job) => job.id),
+      )
+    : new Map<string, RetainedQuestionRow[]>()
   const allQuestionIds: string[] = []
   for (const job of retainedJobs) {
     const jobQuestions = groupedQuestions.get(job.id)
@@ -474,7 +480,7 @@ export async function processingSnapshot(
       : {}),
   }
   // Answer members are budgeted into the room the snapshot leaves without them, newest first.
-  const answers = await answeredQuestionFacts(client, config, capture.id, jobs)
+  const answers = sessions ? await answeredQuestionFacts(client, config, capture.id, jobs) : []
   const withoutAnswers = Buffer.byteLength(canonicalRecord(snapshot))
   if (withoutAnswers > MAX_PROCESSING_SNAPSHOT_BYTES) {
     fail('processing_capacity')

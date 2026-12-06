@@ -6,7 +6,7 @@ import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { useNow } from '#/browser/useNow'
 import { useOnForeground } from '#/browser/useOnForeground'
-import { assertHeaderScope, HEADER_POLL_MS, unobserved } from './observations'
+import { assertHeaderScope, HEADER_POLL_MS, OCCUPANCY_VERIFY_MS, unobserved } from './observations'
 import type { HeaderClient } from './types'
 // Leaf modules, not the barrel: the barrel's HeaderObservationsContext imports this hook.
 import { useRetainedPollInterval } from '#/context/LiveUpdatesContext'
@@ -43,29 +43,58 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
   }, [recoveredAt])
   const confirmedRecovery = useRef(0)
   const baseline = useRef<{ recovery: number; observedAt: string | null } | null>(null)
+  // Counts token commands, so a check sent before one can't describe the token after it.
+  const tokenCommands = useRef(0)
+  const connectionKey = serverQueryKey(scope, 'header-connection')
+  // Numbers every forced check as it is sent, recovery's and the operator's alike, so a check
+  // answering after one sent later never replaces it.
+  const checksSent = useRef(0)
+  const checkPublished = useRef(0)
+
+  /** The fence a forced check is published under, taken as it is sent. */
+  function sendCheck() {
+    return {
+      sent: ++checksSent.current,
+      sentAfter: tokenCommands.current,
+      recovery: currentRecovery.current,
+    }
+  }
+
+  /**
+   * Publishes a forced check as the connection read, unless a token command, a newer recovery or
+   * a check sent after it already came. A read already running is cancelled first. `adopt` runs
+   * just before the result is written.
+   */
+  async function publishCheck(
+    result: ConnectionStatusDto,
+    fence: ReturnType<typeof sendCheck>,
+    adopt?: () => void,
+  ) {
+    const current = () =>
+      fence.sentAfter === tokenCommands.current &&
+      fence.recovery === currentRecovery.current &&
+      fence.sent > checkPublished.current
+
+    if (!current()) {
+      return false
+    }
+    await queryClient.cancelQueries({ queryKey: connectionKey })
+    // A token command or recovery may have come while the cancel was awaited.
+    if (!current()) {
+      return false
+    }
+    checkPublished.current = fence.sent
+    adopt?.()
+    queryClient.setQueryData(connectionKey, result)
+    return true
+  }
+
+  // Only reads, so live reconciliation may refresh it; the forced check belongs to recovery.
   const connection = useQuery({
-    queryKey: serverQueryKey(scope, 'header-connection'),
-    queryFn: async ({ signal }) => {
-      if (recoveredAt <= confirmedRecovery.current) {
-        const result = await client.connection()
-        assertHeaderScope(result, scope)
-        return result
-      }
-      // Compare two server timestamps. Browser and target clocks need not agree.
-      if (baseline.current?.recovery !== recoveredAt) {
-        const initial = await client.connection()
-        assertHeaderScope(initial, scope)
-        signal.throwIfAborted()
-        baseline.current = { recovery: recoveredAt, observedAt: initial.target.observed_at }
-      }
-      const before = baseline.current.observedAt
-      const result = await client.checkConnection()
+    queryKey: connectionKey,
+    queryFn: async () => {
+      const result = await client.connection()
       assertHeaderScope(result, scope)
-      signal.throwIfAborted()
-      if (!confirmsRecovery(result.target, before)) {
-        return { ...result, target: unobserved(result.target) }
-      }
-      confirmedRecovery.current = recoveredAt
       return result
     },
     enabled: intake?.contact !== 'disconnected',
@@ -83,6 +112,39 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
       return HEADER_POLL_MS
     },
   })
+  const recovering = recoveredAt > confirmedRecovery.current
+  // Contact recovery's own check: it probes the target, so no hint, reconnect or foreground
+  // return starts it; it runs, at its own cadence, only until a check confirms the recovery.
+  useQuery({
+    queryKey: serverQueryKey(scope, 'header-connection-recovery', String(recoveredAt)),
+    queryFn: async ({ signal }) => {
+      // Compare two server timestamps. Browser and target clocks need not agree.
+      if (baseline.current?.recovery !== recoveredAt) {
+        const initial = await client.connection()
+        assertHeaderScope(initial, scope)
+        signal.throwIfAborted()
+        baseline.current = { recovery: recoveredAt, observedAt: initial.target.observed_at }
+      }
+      const before = baseline.current.observedAt
+      const fence = { ...sendCheck(), recovery: recoveredAt }
+      const result = await client.checkConnection()
+      assertHeaderScope(result, scope)
+      signal.throwIfAborted()
+      if (!confirmsRecovery(result.target, before)) {
+        const unconfirmed = { ...result, target: unobserved(result.target) }
+        await publishCheck(unconfirmed, fence)
+        return false
+      }
+      // Unpublished, the recovery stays unconfirmed and the next check runs.
+      return publishCheck(result, fence, () => {
+        confirmedRecovery.current = Math.max(confirmedRecovery.current, recoveredAt)
+      })
+    },
+    enabled: intake?.contact !== 'disconnected' && recovering,
+    refetchInterval: (query) => (query.state.data === true ? false : 4000),
+    gcTime: 0,
+    meta: { liveReconcile: false },
+  })
   const confirm = intake?.confirm
   useEffect(() => {
     if (connection.isError) {
@@ -98,38 +160,29 @@ export function useHeaderObservations(client: HeaderClient, batchId?: string) {
       assertHeaderScope(result, scope)
       return result
     }),
-    refetchInterval: poll === false ? HEADER_POLL_MS : poll,
+    // Live hints cover in-scope work; the timed read verifies the rest of lane occupancy.
+    refetchInterval: poll === false ? OCCUPANCY_VERIFY_MS : poll,
   })
-  // Counts token commands, so a check sent before one can't describe the token after it.
-  const tokenCommands = useRef(0)
   const [confirmed, setConfirmed] = useState<{ value: InventoryCredentialDto; at: number }>()
   // One shared check, so the server menu and Settings can't both send one; its result replaces
   // the connection read everywhere.
   const check = useMutation({
     mutationFn: async () => {
-      const sentAfter = tokenCommands.current
+      const fence = { ...sendCheck(), recovery: recoveredAt }
       const result = await client.checkConnection()
       assertHeaderScope(result, scope)
-      return { result, sentAfter, recovery: recoveredAt }
+      return { result, fence }
     },
-    // A read already running started before the check, so it must not replace the result.
-    onSuccess: async ({ result, sentAfter, recovery }) => {
-      if (sentAfter !== tokenCommands.current || recovery !== currentRecovery.current) {
-        return
-      }
-      const key = serverQueryKey(scope, 'header-connection')
-      await queryClient.cancelQueries({ queryKey: key })
-      // A token command may have finished while the cancel was awaited.
-      if (sentAfter !== tokenCommands.current || recovery !== currentRecovery.current) {
-        return
-      }
-      if (
-        baseline.current?.recovery === recovery &&
-        confirmsRecovery(result.target, baseline.current.observedAt)
-      ) {
-        confirmedRecovery.current = Math.max(confirmedRecovery.current, recovery)
-      }
-      queryClient.setQueryData(key, result)
+    onSuccess: async ({ result, fence }) => {
+      const { recovery } = fence
+      await publishCheck(result, fence, () => {
+        if (
+          baseline.current?.recovery === recovery &&
+          confirmsRecovery(result.target, baseline.current.observedAt)
+        ) {
+          confirmedRecovery.current = Math.max(confirmedRecovery.current, recovery)
+        }
+      })
     },
   })
 

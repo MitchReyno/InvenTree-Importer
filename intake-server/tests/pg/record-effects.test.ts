@@ -6,7 +6,6 @@ import { manualFixture } from '../support/manual.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import { createHash } from 'node:crypto'
 import { mediaRepository } from '#/media/repository.ts'
-import { processMediaCommand } from '#/media/worker.ts'
 import { editMedia } from '#/media/edit.ts'
 
 const png = Buffer.from(
@@ -14,6 +13,7 @@ const png = Buffer.from(
   'base64',
 )
 import { companyCreateKey, locationCreateKey } from '#/execution/effects/effects-plan.ts'
+import { decodeQueuedMedia } from '../support/media-decode.ts'
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -787,7 +787,7 @@ test(
           evidence_id: string
           version: { id: string }
         }
-        await processMediaCommand(fixture.db.pool, fixture.store!, fixture.config, image)
+        await decodeQueuedMedia(fixture.db.pool, fixture.store!, fixture.config, image)
         return { evidence_id: uploaded.evidence_id, version_id: uploaded.version.id }
       })
       const runId = await approved(fixture, capture.batch, capture.a.id)
@@ -858,7 +858,7 @@ test(
         'label.png',
         png,
       )) as { evidence_id: string; version: { id: string } }
-      await processMediaCommand(fixture.db.pool, fixture.store!, fixture.config, image)
+      await decodeQueuedMedia(fixture.db.pool, fixture.store!, fixture.config, image)
       const linked = await editMedia(
         fixture.api.pool,
         fixture.config,

@@ -120,6 +120,7 @@ export function useFreshRead<T>({
   // At dispatch the cache must still hold the read this render showed: a newer one may have
   // changed what the command would act on, so the operator sees it first.
   function readyNow(test: 'verified' | 'afterHint') {
+    registry.checkCoverage()
     const state = client.getQueryState(queryKey)
     const healthy =
       state?.status === 'success' &&

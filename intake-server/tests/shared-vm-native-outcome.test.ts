@@ -115,3 +115,15 @@ test('a failure more specific than its outcome reports its code, and the final f
   })
   assert.deepEqual(refusals, [])
 })
+
+test('an out-of-memory kill is a failed turn that names its cause', async () => {
+  const causes: string[] = []
+  const outcome = await nativeTurnOutcome({
+    run: async () => {
+      throw new NativeSessionError('agent_memory_exhausted')
+    },
+    onCause: (code) => causes.push(code),
+  })
+  assert.equal(outcome, 'agent_turn_failed')
+  assert.deepEqual(causes, ['agent_memory_exhausted'])
+})

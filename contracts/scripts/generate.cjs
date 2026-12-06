@@ -332,6 +332,9 @@ async function main() {
           ],
         },
       },
+      '/api/v1/agents/sign-in-failures': {
+        get: get('ProviderSignInFailures', CAPTURE_TIMEOUT_MS),
+      },
       '/api/v1/agents/models': { get: get('AgentModelCatalog', CAPTURE_TIMEOUT_MS) },
       '/api/v1/agents/models/refresh': {
         post: post(

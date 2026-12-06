@@ -11,7 +11,11 @@ test('a list is proved complete only by one stable, unique, in-scope page holdin
     pages: { count: number; rows: ReturnType<typeof row>[] }[]
     complete: boolean
   }[] = [
-    { name: 'one page holding every row', pages: [{ count: 2, rows: [row('1'), row('2')] }], complete: true },
+    {
+      name: 'one page holding every row',
+      pages: [{ count: 2, rows: [row('1'), row('2')] }],
+      complete: true,
+    },
     { name: 'empty with count 0', pages: [{ count: 0, rows: [] }], complete: true },
     { name: 'a repeated PK', pages: [{ count: 2, rows: [row('1'), row('1')] }], complete: false },
     { name: 'another model', pages: [{ count: 1, rows: [row('1', 'stock')] }], complete: false },

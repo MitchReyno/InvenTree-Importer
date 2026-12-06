@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { AgentPauseAllDto, AgentPauseDto } from '@invimport/contracts'
 import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
-import { appendEvent } from '#/db/authority.ts'
+import { appendEvent, inStreamOrder } from '#/db/authority.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { fail } from '#/processing/model.ts'
@@ -43,7 +43,7 @@ async function apply(
           .onConflictDoNothing()
       : db.delete(agentBatchPauses).where(inArray(agentBatchPauses.batchId, ids)),
   )
-  for (const batch of batches) {
+  for (const batch of inStreamOrder(batches)) {
     await appendEvent(client, batch.streamId, 'processing_changed', { batch_id: batch.id })
   }
 }
