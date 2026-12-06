@@ -2,214 +2,296 @@
 
 ## Context and grounding
 
+### Where the CLI starts
+
 Session turns start the provider CLI in only two places:
 
 - `runClaudeSession` (`session/session-adapters.ts:189`);
-- the Codex session adapter (`:420`).
+- the Codex adapter (`:420`).
 
-Both go through `AgentChild` (`agents/child.ts`) with line framing. The other `AgentChild` users (`claude.ts`, `codex.ts`, model-catalog readers, `codex-login.ts`) are probes and logins, and this change leaves them alone.
+Both go through `AgentChild` (`agents/child.ts`) with line framing. Probes and logins (`claude.ts`, `codex.ts`, the model-catalog readers, `codex-login.ts`) also use `AgentChild`, and this change leaves them alone.
 
-`AgentChild.receive` splits stdout into lines, enforces the frame, output and queue limits, parses each line with `strictJson` and queues it. After a failure it discards everything. The stderr handler only adds up byte counts.
+In `AgentChild.receive`, stdout is handled in this order:
 
-On a VM the CLI runs in a tool worker (`shared-vm/tool-worker.ts`). The worker ends a turn with `{ outcome: 'done' }` or `workerFailure(error)`. The supervisor turns that back into an error with `workerOutcomeError`, the guest's `finalFrame` reports `{ done: true }` or `{ failure, provider_error?, cause? }`, and the coordinator (`coordinator.ts` ~:895) checks each field again before raising `NativeSessionError`. VM frames are length-prefixed JSON of up to 4 MiB (`frames.ts`).
+1. The whole chunk is counted against the output limit before it is split.
+2. The chunk is split into lines, and each line is checked against the frame and queue limits, parsed with `strictJson` and queued.
+3. An unterminated line over the frame limit is refused after the loop.
 
-The runner settles a turn in one transaction and inserts its failure with `retainSessionFailure` (`failures.ts`), at four call sites in `session-runner.ts`. The failure read joins the attempt's command and checks actor and target binding (`readSessionFailure`). Grants live in `processing/grants.ts`. `processing/match/sweep.ts` is the existing pattern for a periodic sweep.
+After any failure, all output is discarded. Stderr is only counted.
 
-Complexity: moderate. There is a new record and a new table, the record goes through one more field on existing frames, two reads are added, and one dialog. No new process, protocol version or dependency.
+### Credentials
+
+`agents/environment.ts` sets up each route's credentials:
+
+| Route | Credential |
+| --- | --- |
+| Claude, VM subscription | `CLAUDE_CODE_OAUTH_TOKEN` in the environment |
+| Codex, VM subscription | `CODEX_HOME=/run/codex-state/account`, an account directory holding `auth.json` |
+| Either provider, API key | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment |
+| Host subscription | the host CLI's own store |
+
+Host session turns allow no built-in tools: the adapter refuses any tool use that isn't an app tool (`session-adapters.ts:287`). VM tool turns allow Bash, so a tool can print anything the CLI can read.
+
+### How a turn's result travels back
+
+The adapter's return value is dropped at every step on the way back:
+
+- `nativeTurn` (`shared-vm/native-turn.ts`) calls the driver, flushes the proxy, sends progress and returns nothing.
+- `isolatedToolTurnAt` (`tool-client.ts`) returns nothing on `{ outcome: 'done' }`, and rebuilds errors with `workerOutcomeError`.
+- `nativeTurnOutcome` (`native-outcome.ts`) turns errors into journal outcomes, passing on only the provider error and the cause.
+- The guest runs `nativeTurn` directly for the direct route and `isolatedToolTurnAt` for tool sessions (`guest-turn.ts`). It sends `finalFrame`.
+- The coordinator checks the final frame (`coordinator.ts` ~:895).
+- A cancelled or disconnected VM turn has no final frame. The coordinator asks only for proof that the worker is gone. A lost connection is settled from the guest's journal.
+
+### How the runner settles a turn
+
+`session/session-runner.ts` settles a turn in one transaction keyed by `settledTurn = turnCount + 1`. Before that it replaces the error with `agent_timeout`, `agent_worker_interrupted` or `agent_cancelled` where those apply. The paths are:
+
+- **Requeue without starting** (no free capacity): no turn ran.
+- **Requeue after a startup timeout:** the CLI may have run.
+- **Reap pending:** the slot is kept and the error is rethrown.
+- **Retired profile:** fails without starting.
+- **Normal settlement:** `finished`, `failed`, `interrupted`, `waiting_for_login`, `resume_unavailable`, or `cancelled` when the attempt is no longer live.
+- **`interruptSessionState`:** a turn interrupted by a worker restart.
+
+`retainSessionFailure` (`failures.ts`) wraps its insert in a savepoint, so a refused diagnostic can't roll back settlement.
+
+### Infrastructure
+
+- **Startup gate:** startup refuses a database whose migration set differs from the build's own (`operations/compatibility.ts`, `tooling/deployment/README.md`).
+- **Archives:** they use `pg_dump` of the whole database (`operations/pg-tools.ts`).
+- **Sweeps:** `processing/match/sweep.ts` is the existing interval-sweep pattern. The API process runs it.
+
+### Frontend
+
+- `AgentSessionCell` and `SessionRowItem` mount `SessionFailureDetails` only when Failure details is expanded.
+- `SessionPageHeader` has a debug block.
+- The session DTO has no turn count.
+
+### Complexity
+
+High in transport and settlement, low elsewhere. There is no new process, protocol version or dependency.
 
 ## Goals and constraints
 
-The goal is to meet the `processing-agent-sessions` requirements added by this change (capture, redaction, VM transport, retention, scoped reads, button and dialog) and the amended `provider-runtime`, `debug-mode` and `ui-design-system` rules. The constraints:
+The goal is to meet the requirements this change adds to `processing-agent-sessions` and its amendments to `provider-runtime`, `debug-mode`, `ui-design-system`, `agents-overview` and the failure-disclosure requirement. The constraints:
 
-- Capture must never change a turn's outcome, limits or timing. A capture bug may only make the record incomplete.
-- Secrets are redacted where they are known: in the process that ran the CLI, before the record crosses any boundary.
-- Raw output never reaches logs, failure diagnostics or error responses.
-- Each turn's memory and storage stay bounded: at most 256 KiB of stdout text and 64 KiB of stderr text.
-- Old and new guests and coordinators work together in any order.
+- Capture never changes a turn's outcome, limits, timing or settlement.
+- No provider credential leaves the process that ran the CLI. Where that can't be guaranteed, the record is withheld.
+- The work is bounded: at most 256 KiB of stdout and 64 KiB of stderr text, with limited inspection work per line.
+- Raw output never reaches logs, failure diagnostics, error responses or application archives.
+- Old and new guests and coordinators work together. The database migration follows the documented drain–stop–migrate–start procedure.
 
 ## Decisions and alternatives
 
-### A recorder tapped into `AgentChild`
+### Recorder taps in `AgentChild`, including the refusal points
 
-`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. `receive` hands each complete stdout line to the recorder before the limit checks. Two kinds of line get a marker line instead of their text:
+`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. The recorder is called at these points:
 
-- a line over the frame limit: `[line of N bytes over the frame limit]`;
-- output still arriving after the child has failed: `[output after the turn failed: N bytes]`.
+- each complete line, before it is queued;
+- the output-limit refusal: marker `[N bytes not read: output limit]`;
+- the frame-limit refusal, inside the loop and after it: marker `[line of N bytes over the frame limit]`;
+- an unterminated line at exit: marker `[unterminated line: N bytes]`;
+- output discarded after a failure, counted in the totals;
+- each stderr chunk.
 
-The stderr handler hands its chunks to the recorder as well. Every recorder call runs inside `try/catch`. An exception marks the record `incomplete` and detaches the recorder, so the turn carries on as before.
+Every call is guarded. An exception marks the record `incomplete` and detaches the recorder.
 
-How the recorder bounds the record:
+Bounds:
 
-- **Head:** whole lines until it reaches 32 KiB.
-- **Tail:** a queue of whole lines, with the oldest dropped once the queue passes 224 KiB.
-- **Long lines:** a single line longer than its part's budget is cut, with a marker giving the bytes dropped.
-- **Gap marker:** `[… N lines, M bytes omitted …]` between head and tail.
-- **Stderr:** a 64 KiB tail, cut at byte boundaries that fall on UTF-8 character boundaries.
-- **Totals:** bytes and lines seen, kept for both streams.
+- **Head:** whole lines up to 32 KiB.
+- **Tail:** a queue of whole lines, with the oldest dropped once it passes 224 KiB.
+- **Long lines:** a line longer than its part's budget is cut, with a marker.
+- **Gap marker:** between head and tail.
+- **Stderr:** a 64 KiB tail, cut on UTF-8 character boundaries.
 
-Markers count against the budgets, so the stored text never goes over 256 KiB or 64 KiB.
+Markers count against the budgets.
 
-Rejected: recording in each adapter after the frame is parsed. That would miss lines `AgentChild` rejects and all of stderr, and both adapters would need the same code.
+Rejected: recording in the adapters after parsing. That would miss refused output and stderr, and would mean the same code in two places.
 
-### Redaction in the recorder
+### Redaction with bounded work
 
-Redaction runs on each line before the line is kept, in this order:
+These rules apply to every line before it is kept:
 
-1. **JSON lines.** Lines that parse as JSON are walked as values:
-   - a string of 2 KiB or more that is base64 becomes `"[base64: N bytes]"`;
-   - Claude `thinking` and `redacted_thinking` blocks keep their type and lose their text and signature;
-   - Codex reasoning items keep their type and ID and lose their summary and content.
+1. **JSON inspection.** A line of 256 KiB or less that parses as JSON is walked to a depth of 64 at most. Each string is decoded and redacted before the value is serialized again:
+   - known secret values;
+   - base64 strings of 2 KiB or more, replaced with `[base64: N bytes]`;
+   - Claude `thinking` and `redacted_thinking` text and signatures;
+   - Codex reasoning summaries and content.
+2. **Text redaction.** Larger or deeper lines, lines that don't parse, and stderr are redacted as text:
+   - known secret values in plain and JSON-escaped form;
+   - base64 runs of 2 KiB or more;
+   - `sk-ant-…`, `sk-…`, `Bearer <value>` and JSON Web Token patterns;
+   - the host home directory prefix, replaced with `~`.
 
-   The value is then serialized again. The CLIs print compact JSON, so this changes only escaping, and the dialog says lines are shown after redaction.
-2. **All text, including stderr and lines that don't parse:**
-   - exact-value replacement for the session capability and for environment values of 8 characters or more whose names contain `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`. The marker names the variable, never the value;
-   - patterns for `sk-ant-…`, `sk-…` API keys, `Bearer <value>` and three-part base64url JSON Web Tokens.
-3. **Home directory.** The host home directory prefix is replaced with `~`, so host paths don't show the developer's home.
+   A large line whose text contains a reasoning block marker (`"type":"thinking"`, `"type":"redacted_thinking"`, `"type":"reasoning"`) is replaced whole by a size marker.
+3. **Known secret values:**
+   - the session capability;
+   - environment values of 8 characters or more whose names contain `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`;
+   - every string of 16 characters or more in the route's credential file: Codex `$CODEX_HOME/auth.json`, or Claude `$CLAUDE_CONFIG_DIR/.credentials.json` when the route uses one.
 
-The redaction count is kept on the record. The code lives in its own module (`agents/raw-output.ts`) with no I/O, so tests can call it directly.
+   The file is read when the recorder is built and again when the record is finalized, so a token the CLI refreshed during the turn is caught. At finalization the kept text is redacted again with the updated set.
+4. **Fail closed.** If a route's credential file exists but can't be read or parsed at either point, the record keeps only its totals and is marked `withheld: 'credentials_unreadable'`.
 
-Accepted trade-off: pattern redaction cannot catch every secret a tool might print. The secrets the app owns are caught by exact value. The record has the same read scope as the session itself.
+The code lives in `agents/raw-output.ts` with its file reads injected, so tests use synthetic credentials.
 
-### One record shape, checked at every boundary
+The host subscription route keeps its credentials in the host CLI's store, which the app doesn't read. Host turns allow no built-in tools, so nothing in the turn can print them.
+
+Rejected:
+
+- relying on environment matching alone, which misses the Codex account file;
+- capturing only allowlisted fields, which would leave out the tool output that makes raw output useful.
+
+### One record shape, handed off at every boundary
 
 `contracts` defines `RawOutputCapture`:
 
 - `stdout`: `text`, `bytes_seen`, `lines_seen`, `lines_omitted`, `bytes_omitted`;
 - `stderr`: `text`, `bytes_seen`, `bytes_omitted`;
-- `redactions`;
-- `incomplete`.
+- `redactions`, `incomplete`, and optional `withheld`.
 
-The schema sets length limits on both text fields and allows no extra properties. The tool worker adds `raw_output` to `{ outcome: 'done' }` and to `workerFailure`. The supervisor and guest pass it on, adding it to `finalFrame`, after checking it against the schema. The coordinator checks it again and attaches it to the turn result or to `NativeSessionError` as `rawOutput`.
+The schema sets UTF-8 byte limits on both texts and allows no extra properties. Every boundary below passes on the snapshot it was given, separately from how the error is classified:
 
-A record that fails a check is dropped, and the receiver logs a fixed event `raw_output_dropped` with a reason code and no content. Even when JSON escaping doubles its size, a record stays well under the 4 MiB frame limit.
+| Boundary | Success | Failure |
+| --- | --- | --- |
+| Adapter | returns `{ rawOutput }` | `NativeSessionError.rawOutput` |
+| `nativeTurn` | returns the adapter's snapshot after the proxy flush | a proxy or progress error raised after the CLI gets the snapshot attached |
+| Tool worker | `{ outcome: 'done', raw_output }` | `workerFailure(error)` adds `raw_output` |
+| `isolatedToolTurnAt` | checks the record and returns it | `workerOutcomeError` checks it and attaches it |
+| `nativeTurnOutcome` | new `onRawOutput` step, called with the run's return value | the same step, called with `error.rawOutput`, before mapping; `resume_unavailable` included |
+| Guest | `finalFrame` adds `raw_output` on both the direct and tool-worker routes | same |
+| Coordinator | checks it and returns it with the turn | checks it and attaches it to `NativeSessionError` |
+| Runner | takes the snapshot before any error is replaced | same |
 
-Rejected: a separate frame or channel for the record. It would need ordering and acknowledgement work, and the outcome frame already marks the end of the turn.
+A record that fails a check is dropped, and the receiver logs a fixed `raw_output_dropped` event with a reason code. Journal recovery, disconnected cancellation and reap-pending turns have no record.
 
-### A table of its own, written at settlement
+Rejected: a separate bounded delivery for cancelled VM turns. It would need its own channel and acknowledgement, which is outside this change.
+
+### A table of its own, written in a savepoint at settlement
 
 Migration `0065_agent_session_raw_output.sql` adds `agent_session_raw_output`:
 
 - key: `attempt_id` (foreign key to `agent_session`) and `turn_count`;
-- `provider`, and `outcome` (`done`, `failed`, `interrupted`, `waiting_for_login`);
-- `capture` jsonb, with a check of `octet_length <= 786432`;
-- `captured_at`.
+- `provider`;
+- `settled_state`, checked against the session states;
+- `capture` jsonb, with a byte-length check;
+- `captured_at`, with an index.
 
-Each place that settles a turn inserts the record in the same transaction with `ON CONFLICT DO NOTHING`. Today these are the four `retainSessionFailure` sites plus the success path. A retried settlement therefore stores one row.
+`retainRawOutput(client, attemptId, turn, state, capture)` checks the serialized size first. It then inserts with `ON CONFLICT DO NOTHING` inside a savepoint, as `retainSessionFailure` does. A refusal logs a fixed event and leaves settlement unaffected.
 
-Grants:
+When each path stores a record:
 
-- the runner role gets INSERT and DELETE;
-- the API role gets SELECT.
+| Path | Record |
+| --- | --- |
+| Normal settlement, including cancellation and `resume_unavailable` | stored with the settled state |
+| Requeue after a startup timeout, with a snapshot | stored as `queued` |
+| Requeue without starting | none |
+| Retired profile | none |
+| Reap pending | none |
+| `interruptSessionState` | none |
+| Settlement already done by another path (the turn count moved on) | none |
 
-Rejected: putting the record in the `agent_session_failure` diagnostic. That row has a 16 KiB limit, is built only from fixed lists, and exists only for failures.
+Grants: the runner role gets INSERT and DELETE on this table, and the API role gets SELECT.
 
-### Retention by sweep
+Rejected: keeping the record in the `agent_session_failure` diagnostic, which is 16 KiB, built from fixed lists, and kept for failures only.
 
-`startRawOutputSweep` runs hourly beside the match sweep. It deletes rows whose `captured_at` is more than 14 days old, 500 at a time, until none are left. A failed run logs a fixed event, and the next run tries again.
+### Retention by the agent worker, with expiry checked on read
 
-The list read reports a turn with no row as:
+`startRawOutputSweep` runs hourly in the agent worker process, which already connects as the runner role. Each run makes non-overlapping passes. Each pass deletes up to 500 rows with `captured_at < now() - interval '14 days'` through the index, until none are left. A failed run logs a fixed event.
 
-- `expired`, when the turn settled more than 14 days ago;
-- `not_captured` otherwise.
+Reads apply the same cutoff, so a late sweep can't extend access.
 
-Turn settlement times come from the attempt's turn record. Task 3 confirms where that lives.
+`nativePgTools.dump` adds `--exclude-table-data=public.agent_session_raw_output`, so archives keep the table and none of its rows.
 
-### Two reads with the failure read's scope
+Rejected: running the sweep in the API process. The API role would need DELETE, which goes against least privilege.
 
-- `GET /api/v1/agent-sessions/:attemptId/raw-output` returns `RawOutputTurnList`. It holds the newest 50 turns, each with its turn number, provider, outcome, capture time, totals and availability, and no text.
-- `GET /api/v1/agent-sessions/:attemptId/raw-output/:turn` returns `RawOutputTurn`: the stored `capture`.
+### Reads: known turns and one unavailable state
 
-Both join `processing_attempt` and `command` and check actor and target binding, as `readSessionFailure` does. Out of scope and unknown both return 404. The ID and turn arguments are checked against their patterns before any query.
+- `GET /api/v1/agent-sessions/:attemptId/raw-output` returns `RawOutputTurnList`. It covers turns `1..turn_count` from `agent_session`, newest first, 50 at most, each joined to its row.
+- `GET /api/v1/agent-sessions/:attemptId/raw-output/:turn` returns `RawOutputTurn`. For a known turn with no readable row it returns `{ available: false }`. A turn outside `1..turn_count` returns 404.
 
-### One dialog, two entry points
+Both join `processing_attempt` and `command` for actor and target binding, as `readSessionFailure` does. Arguments are checked against their patterns before any query.
 
-`components/agents/RawOutputDialog.tsx` uses the shared `Dialog` and is titled "Raw output". It has:
+Rejected: telling "expired" apart from "not captured". There is no per-turn history that survives the sweep, so a single honest state is shown.
 
-- a turn list, with the failed turn marked;
-- a stdout/stderr switch;
-- a monospaced `<pre>` that scrolls in both directions;
-- **Copy**, which copies the visible stream;
-- **Download**, which saves `turn-<n>-stdout.jsonl` or `turn-<n>-stderr.txt`;
-- a note line with the omitted and redacted counts.
+### Trigger apart from the diagnostic
 
-The turn's text is fetched only when the turn is selected. The entry points:
+`RawOutputButton` and `RawOutputDialog` (`components/agents/`) use the shared `Dialog`. The button is rendered:
 
-- `SessionFailureDetails` renders a Raw output button whenever it renders a failure, whatever the debug mode. It opens on the newest failed turn.
-- `SessionPageHeader`'s debug block renders the button in debug mode when the session has at least one turn.
+- on failed sessions, beside the Failure details toggle in `AgentSessionCell` and `SessionRowItem`, in `SessionPanel`, and in `SessionPageHeader`. It is outside `SessionFailureDetails`, so it shows when the details are collapsed or their read failed;
+- in debug mode, in `SessionPageHeader`'s debug block for every session, with no gate on turn count.
 
-Rejected: putting raw output inside the Show details panel. That panel is debug-only, and the user asked for the button on failures without debug mode.
+The dialog:
+
+- fetches the turn list when it opens, and a turn's text when that turn is selected;
+- uses query options with no persistence and no cache once it closes;
+- closes when debug mode turns off while it was opened from the debug entry;
+- has Copy, and Download as `turn-<n>-stdout.jsonl` or `turn-<n>-stderr.txt`;
+- has a note line covering omitted, redacted and withheld output.
 
 ## State, authority and failure behavior
 
-Data flow:
-
 ```text
-CLI ─stdout/stderr─▶ AgentChild ─lines─▶ RawOutputRecorder (bound + redact)
-                                             │
-                    host: adapter result ◀───┤
-                    VM:   worker outcome ─▶ supervisor ─▶ guest finalFrame ─▶ coordinator (re-check)
-                                             │
-                              runner settlement tx ─▶ agent_session_raw_output
-                                                          │            ▲
-                                         API reads (actor + target)    hourly sweep (14 days)
+CLI ─stdout/stderr─▶ AgentChild (lines + refusal markers) ─▶ RawOutputRecorder (bound, redact, credentials)
+  host: adapter ─▶ runner
+  VM:   adapter ─▶ nativeTurn ─▶ [tool worker ─▶ isolatedToolTurnAt] ─▶ nativeTurnOutcome ─▶ guest finalFrame ─▶ coordinator (check)
+runner settlement tx ─ savepoint ─▶ agent_session_raw_output ◀─ API reads (actor + target, 14-day cutoff)
+                                                    ▲
+                                    agent worker sweep (hourly, 14 days)
 ```
 
-| Situation | Outcome | Record |
-| --- | --- | --- |
-| Turn finishes | `done` | stored |
-| Turn fails in the adapter or in `AgentChild` | as today | stored, ending at the failing line or a marker |
-| Capture throws | as today | stored and marked `incomplete` |
-| Record fails a schema check at a VM hop | as today | dropped; `raw_output_dropped` logged |
-| Guest without this change, or turn replayed from the journal | as today | none; reads show `not_captured` |
-| Cancelled turn | `interrupted` | stored, if the adapter got as far as returning |
-| Settlement retried | as today | one row |
-
-The record never leaves the read scope of the session it belongs to, never enters logs, and is deleted by age only. Turning on debug mode changes only where the button shows, never what is stored.
+The record stays within its session's read scope, never enters logs or archives, and is deleted by age only. Debug mode changes only where the button shows. A capture, transport or storage failure always leaves the outcome as it would have been.
 
 ## Verification strategy
 
-- **Recorder unit tests** in `raw-output.test.ts`:
-  - head and tail bounds and marker accounting at exact budget edges;
-  - long-line cuts and UTF-8 boundaries;
-  - each redaction rule, including a value split across stderr chunks;
-  - reasoning placeholders for both providers;
-  - `incomplete` when an exception is thrown mid-stream.
-- **`AgentChild` tests** with a scripted fake CLI:
-  - lines over the frame limit and output after a failure appear as markers;
-  - stderr is captured;
-  - capture leaves outcomes and limits unchanged (existing child tests run with and without a recorder).
-- **Adapter tests**: the record is returned on success, and attached on `NativeSessionError` for each failure path.
-- **Frame tests**:
-  - `workerFailure` and the done frame carry `raw_output`;
-  - `workerOutcomeError`, `finalFrame` and the coordinator keep a valid record;
-  - an oversized record, or one with an extra field, is dropped and the outcome kept;
-  - a frame without the field settles as before.
-- **PG-tier runner tests**:
-  - each settlement path stores exactly one row, and a retried settlement keeps one;
-  - grants allow only the intended role actions;
-  - the sweep deletes by age only.
-- **Route tests**: list without text, turn text, 404 outside actor or target scope, malformed IDs, `expired` versus `not_captured`.
-- **Frontend tests**:
-  - button visibility for failed and finished sessions with debug mode off and on;
-  - the dialog fetches lazily, copies, downloads, and shows its notes and empty states.
-- **Manual evidence on the PRs**: a real Claude session and a real Codex session on the dev VM, one finished and one failed, with the dialog showing redacted output. Before attaching, grep the stored row for the session capability. Each UI PR also gets a demo recording.
+- **Recorder unit tests:**
+  - bounds and markers at budget edges;
+  - UTF-8 cuts;
+  - every redaction rule, including JSON-escaped values and values split across stderr chunks;
+  - inspection limits on size and depth, and the whole-line reasoning replacement;
+  - credential files: read, refreshed at finalization, and withheld when unreadable;
+  - `incomplete` after an exception.
+- **`AgentChild` tests** with a scripted fake CLI, covering every refusal branch. The existing child tests are also run with a recorder attached and still pass.
+- **Adapter and hand-off tests** for each row of the boundary table: success, failure, a proxy error after the CLI, `resume_unavailable`, the direct and tool-worker routes, and mixed-version frames in both directions.
+- **PG-tier tests** for each row of the path table:
+  - one row per settlement, and one row after a retried settlement;
+  - a refused insert while settlement still commits;
+  - grants;
+  - sweep cutoff and read-time expiry;
+  - the archive dump leaving out the rows.
+- **Route tests:**
+  - list and turn reads;
+  - legacy attempts;
+  - unknown turns and out-of-scope reads returning 404;
+  - malformed arguments.
+- **Frontend tests:**
+  - the button on collapsed rows and when the details read fails;
+  - debug visibility, including turning debug mode off with the dialog open;
+  - lazy fetches, Copy, Download, notes and the unavailable state.
+- **Credential test:** synthetic credentials on all four routes, checked in the worker frame, the stored row, the read response and the download.
+- **Manual evidence on the PRs:**
+  - real Claude and Codex VM turns, finished and failed, with the stored rows searched for the session's capability and credentials;
+  - a demo recording for the UI.
 
-Limits: provider output formats are tested with recorded fixture lines, not live CLIs, until the manual check.
+Limits: provider formats are tested with fixtures until the manual checks.
 
 ## Migration, rollout and recovery
 
-The migration only adds a table and grants. Rollout order is free:
+Rolling out the migration (PR-B) follows `tooling/deployment/README.md`:
 
-- a new coordinator with an old guest stores nothing for VM turns;
-- an old coordinator ignores the new field;
-- the runner image has to be rebuilt before VM turns carry output.
+1. Drain and stop every process of the old build. Stop the coordinator before its relays.
+2. Take a backup.
+3. Apply `0065` and run the grants again.
+4. Start the matching build.
 
-To roll back, deploy the previous build. The table stays unread, and a later migration can drop it. Nothing else refers to its rows.
+An older build refuses to start on the migrated database. Rolling back across `0065` needs that pre-migration backup.
+
+The VM fields (PR-C) are optional in both directions, so the guest image and coordinator can be upgraded in either order. The runner image must be rebuilt before VM turns carry output.
 
 The sweep bounds storage at about 14 days of turns × at most about 330 KiB per turn.
 
 ## Risks and open decisions
 
-- **Unknown secrets in tool output.** This is reduced by exact-value redaction of everything the app owns and by keeping the record inside session read scope. Remaining risk: a secret printed by a third-party tool that matches no pattern. It is accepted and stated in the dialog note.
-- **Typical turn sizes are unmeasured.** If 256 KiB proves too small to show the failure, the budgets are constants in one module.
-- **Open decisions:** none. The retention period, dropping reasoning text and showing the button on failures without debug mode are recorded as proposal assumptions.
+- **A secret printed by a third-party tool that matches no pattern and no known value.** The rule set is exact values plus patterns, so this can't be ruled out. The dialog note says redaction is best effort for values the app didn't issue. Accepted.
+- **Typical turn sizes are unmeasured.** The budgets are constants in one module.
+- **Open decisions:** none.

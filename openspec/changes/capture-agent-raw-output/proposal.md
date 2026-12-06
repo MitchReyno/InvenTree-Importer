@@ -34,19 +34,23 @@ Included:
 - A capture that keeps, for each turn:
   - stdout: the first 32 KiB and the last 224 KiB, in whole lines;
   - stderr: the last 64 KiB;
-  - the total bytes and lines seen, and the number omitted.
+  - the total bytes and lines seen, and the number omitted or refused, with markers where output was cut.
 - Redaction before anything leaves the process that ran the CLI:
-  - the session capability and secret-named environment values, by exact value;
+  - the session capability, secret-named environment values and every value in the route's provider credential file (Codex `auth.json`, Claude `.credentials.json`), by exact value in plain and JSON-escaped form;
   - common credential patterns;
   - long base64 strings such as image echoes;
   - reasoning text (Claude `thinking`, Codex reasoning items).
-- Transport of the captured output on the VM path. It goes from the worker to the supervisor, then in the guest's final frame to the coordinator, and each receiver checks it again.
-- A new table holding one row per attempt and turn, written when the runner settles the turn. Rows are deleted 14 days after capture.
-- Two scoped reads: a list of an attempt's turns with captured output, and one turn's text.
-- A Raw output dialog. It lists the turns newest first, has stdout and stderr views, a copy action, a download action and notes saying what was omitted or redacted.
+- A record whose credential file can't be read is withheld and keeps only its totals.
+- Transport on the VM path, handed off at every return and error boundary from the adapter through the tool worker, supervisor and guest to the coordinator. Each receiver checks the record again. VM turns recovered from the journal or cancelled after a disconnect have no record.
+- A new table holding one row per attempt and turn:
+  - written in a savepoint when the runner settles the turn;
+  - unreadable after 14 days, and deleted by a sweep in the agent worker;
+  - left out of application archives.
+- Two scoped reads: a list of an attempt's turns with whether output is available, and one turn's text. A missing record reads as unavailable, with no reason.
+- A Raw output dialog. It lists the turns newest first, has stdout and stderr views, a copy action, a download action and notes saying what was omitted, redacted or withheld.
 - Where the button shows:
-  - the failure section, whenever the session failed;
-  - the session page's debug block, in debug mode, for any session with captured output.
+  - on every failed session's rows, drawer and page, apart from Failure details so it also shows collapsed;
+  - on every session's page, in debug mode.
 - Spec and architecture updates that replace "no retained raw output" with this limited record, and that make the failed-session button an explicit exception to debug-only disclosure.
 
 Not included:
@@ -57,7 +61,7 @@ Not included:
 - Searching or filtering inside the output.
 - Capture for `synthetic-session/1` turns, which run no CLI.
 - Model-catalog and login probes.
-- Keeping output for turns replayed from the guest journal after a restart.
+- Keeping output for VM turns recovered from the guest journal or cancelled after a disconnect, which would need a separate delivery path.
 - A setting to turn capture off or change the retention period.
 
 ## Reuse and dependency assessment
@@ -69,7 +73,7 @@ No new package. The capture sits on top of the existing `AgentChild` line splitt
 | Capture head and tail lines in `AgentChild`, redact them in the same process, and store them in a new table | It covers stdout and stderr for both providers on host and VM paths. The bounds are known before anything is stored. Redaction happens where the secret values are known. No dependency. | Custom redaction and bounding code. One more field on three VM frames. Up to about 320 KiB per turn in Postgres until the 14-day sweep. | `child.ts`, `worker-outcome.ts`, `guest-turn.ts`, `coordinator.ts` and `frames.ts` on `interactive-app` at `e922f90c`, read 2026-12-06. | Typical turn sizes are unmeasured. The tail bound assumes the end of a turn is where failures show. |
 | Read the CLI's own session transcript after the turn | Full fidelity of the conversation. | Claude only (Codex uses a different rollout format). It includes prompts and reasoning, not stderr. Its format is undocumented and changes between CLI versions (2.1.337 installed). For VM turns the file is inside the VM, so another transfer is still needed. | Claude Code 2.1.337 local install, 2026-12-06. | Rejected: wrong content and no stderr. |
 | Write raw output to the server log (Fastify's pino) with rotation | Little code. | It breaks the rule that raw output never reaches application logs. It can't be read per session or with session read scope, and redaction would still be needed. | `intake-server/src/agents/child.ts:46`, `ARCHITECTURE.md:11`. | Rejected. |
-| A generic secret-scanning library | Wide pattern coverage. | The values that matter (session capability, environment secrets) are known exactly at capture time. A scanner adds a dependency and false positives on part numbers and hashes without covering them better. | No such dependency in `intake-server/package.json`, 2026-12-06. | Rejected. Revisit if pattern redaction grows. |
+| A generic secret-scanning library | Wide pattern coverage. | The values that matter (session capability, environment secrets, the route's credential file) are known exactly at capture time. A scanner adds a dependency and false positives on part numbers and hashes without covering them better. | No such dependency in `intake-server/package.json`, 2026-12-06. | Rejected. Revisit if pattern redaction grows. |
 
 Recommended direction: the first option. The capture has to run where the CLI's pipes and the session's secrets are, so the bounding and redaction code stays custom. Everything after the capture reuses existing transport, storage and UI parts.
 
@@ -82,23 +86,25 @@ None.
 ### Modified capabilities
 
 - `provider-runtime`: "Provider bounded supervision and reap" keeps the limited, redacted raw output record instead of none.
-- `processing-agent-sessions`: adds the capture, retention and read rules and the Raw output disclosure.
+- `processing-agent-sessions`: adds the capture, redaction, credential, transport, retention and read rules and the Raw output button and dialog. "Categorized failures with diagnostic disclosure" sets the button apart from Show details.
 - `debug-mode`: a failed session's Raw output button is an exception to the rule that hides developer details while debug mode is off.
 - `ui-design-system`: "Provenance on demand" names the same exception.
+- `agents-overview`: failed rows offer Raw output.
 
 ## Impact and dependencies
 
 - **Contracts:** raw-output read types, plus the raw-output field on the VM frames.
 - **Intake server:**
   - `AgentChild` and both adapters;
-  - the tool worker, supervisor, guest and coordinator;
+  - `nativeTurn`, `nativeTurnOutcome`, the tool worker, `isolatedToolTurnAt`, the guest and the coordinator;
   - session runner settlement;
   - a migration and grants;
-  - a sweep;
+  - an agent-worker sweep;
+  - the archive dump;
   - routes and the agents architecture document.
-- **Frontend:** a Raw output dialog, buttons in `SessionFailureDetails` and `SessionPageHeader`, and the API client.
-- **Runner image:** the image must be rebuilt for VM turns to carry output. The fields are optional on every frame, so either side may be upgraded first. A turn run by an older guest stores nothing and shows as "No output was captured for this turn".
-- **Rollback:** the table has no foreign rows pointing at it, so rolling back leaves it unread until the next migration drops or keeps it.
+- **Frontend:** a Raw output button and dialog in `AgentSessionCell`, `SessionRowItem`, `SessionPanel` and `SessionPageHeader`, and the API client.
+- **Database rollout:** every process refuses a database whose migrations differ from its own. Migration `0065` therefore follows the documented order: drain, stop, back up, migrate, regrant, start the matching build. Rolling back across it needs the pre-migration backup.
+- **Runner image:** the image must be rebuilt for VM turns to carry output. The frame fields are optional in both directions, so the guest and the coordinator may be upgraded in either order.
 
 ## Open decisions and assumptions
 
@@ -108,3 +114,4 @@ Assumptions, each easy to revisit:
 - **Reasoning text is dropped** and replaced with a placeholder. The rule against keeping private reasoning stays.
 - **The button shows on a failed session with debug mode off**, as requested. The dialog is marked as raw technical output. The rest of the failure details stay debug-only.
 - **The list endpoint returns turn metadata only**, so opening the dialog does not move several megabytes before a turn is chosen.
+- **A missing record is not explained**: no per-turn history survives the sweep, so expired and never captured both read as "no saved output".
