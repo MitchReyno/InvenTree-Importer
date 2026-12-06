@@ -27,7 +27,7 @@ test('every entry in the migrations directory is a file the runner applies', asy
   assert.deepEqual(
     notFiles,
     [],
-    `the runner cannot read ${notFiles.join(', ')} as a migration file`,
+    `migration entries must be regular files: replace or remove ${notFiles.join(', ')}`,
   )
   assert.deepEqual(
     unmatched,
