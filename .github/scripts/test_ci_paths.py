@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from ci_paths import CHECKS, changed_paths, select_checks
+from ci_paths import CHECKS, PRETTIER_SUFFIXES, changed_paths, select_checks
 
 
 class SelectionTests(unittest.TestCase):
@@ -56,6 +56,15 @@ class SelectionTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assert_formatting([path], True)
+
+    def test_formatting_suffixes_match_the_prettierignore_opt_ins(self) -> None:
+        ignore = Path(__file__).resolve().parents[2] / ".prettierignore"
+        opted_in = {
+            line.removeprefix("!**/*")
+            for line in ignore.read_text().splitlines()
+            if line.startswith("!**/*.")
+        }
+        self.assertEqual(opted_in, PRETTIER_SUFFIXES)
 
     def test_formatting_skips_files_prettier_does_not_own(self):
         for path in (
