@@ -961,9 +961,11 @@ test('a /6 estimate left pending is not published once the operator corrected it
 
     assert.equal(proposals.length, 1)
     assert.equal('quantity' in proposals[0], false)
+    // The lot settles; the identity it stated is kept, so a later call that changes nothing
+    // states nothing.
     const checkpoint = await saved(cwd)
     assert.deepEqual(checkpoint.pending, [])
-    assert.deepEqual(checkpoint.identityPublished, [])
+    assert.equal(checkpoint.identityPublished.length, 1)
   })
 })
 
@@ -2586,5 +2588,92 @@ test('a /6 lot whose older readings change one at a time still publishes its new
 
     const estimate = proposals.at(-1)!
     assert.deepEqual(estimate.quantity, { value: '5', status: 'estimated' })
+  })
+})
+
+test('a reading only suggested for a settled lot states its identity again no more', async () => {
+  await withCwd(async (cwd) => {
+    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const { call, proposals } = scripted([LOT_PAGE, LOT_PAGE, LOT_PAGE], [EMPTY_BATCH], [], {
+      // Review edited the lot, so the later reading is only suggested for it.
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: lotId, revision: '4', suggested: true },
+      ],
+      labels: { [later.versionId]: `Photo 2: ${PHOTO.note}` },
+    })
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
+
+    assert.equal(proposals.length, 1)
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a /6 identity whose photo a retried note check finds removed is stated again after Undo', async () => {
+  await withCwd(async (cwd) => {
+    const { call: scripts, proposals } = scripted(
+      [
+        batchView('1'),
+        batchView('1'),
+        batchView('1'),
+        batchView('1'),
+        batchView('1'),
+        batchView('1'),
+        batchView('1'),
+      ],
+      [batchView(), batchView()],
+      [{ ok: true }, TOOL_FAILED],
+    )
+    // On the retry the read still lists the photo, but its note check finds it removed.
+    let removed = false
+    const call: typeof scripts = async (tool, args) =>
+      removed && tool === 'fetch_evidence'
+        ? { ok: false, error: 'media_evidence_removed' }
+        : scripts(tool, args)
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      /synthetic_estimate_refused/,
+    )
+
+    removed = true
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+    assert.equal(proposals.length, 1)
+
+    // Undo restores the photo; the removal made the identity stale, so it is stated again.
+    removed = false
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+
+    assert.equal(proposals.length, 3)
+    assert.equal('quantity' in proposals[1], false)
+    assert.equal('quantity' in proposals[2], true)
+  })
+})
+
+test('a /6 photo found removed on its second reading leaves its first uncited', async () => {
+  await withCwd(async (cwd) => {
+    const photo: Photo = { ...PHOTO, note: 'LED 0603 red; LED 0603 red' }
+    const { call: scripts, proposals } = scripted([batchView('1')], [batchView()], [], {
+      notes: { [photo.versionId]: photo.note },
+    })
+    // The first note check succeeds; the photo is removed before the second. The server refuses
+    // an identity that cites it.
+    let fetches = 0
+    let removed = false
+    const call: typeof scripts = async (tool, args) => {
+      if (tool === 'fetch_evidence' && ++fetches === 3) {
+        removed = true
+      }
+      if (removed && (tool === 'fetch_evidence' || tool === 'propose')) {
+        return { ok: false, error: 'media_evidence_removed' }
+      }
+      return scripts(tool, args)
+    }
+
+    await syntheticLeadTurn(call, leadInput([photo], 6), cwd, [])
+
+    assert.equal(proposals.length, 0)
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
   })
 })

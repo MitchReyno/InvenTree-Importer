@@ -635,6 +635,17 @@ export async function syntheticLeadTurn(
   const unpublished = (lotId: string) =>
     lotReadings(lotId).filter((observation) => !observation.published)
 
+  // The identity the lead last stated for a lot, as `lot@version@cited ids@note sources`. It is
+  // kept once the lot settles, so a later call that changes nothing states nothing.
+  const statedFor = (lotId: string) =>
+    memory.identityPublished!.filter((published) => published.startsWith(`${lotId}@`)).at(-1)
+
+  const forgetStated = (lotId: string) => {
+    memory.identityPublished = memory.identityPublished!.filter(
+      (published) => !published.startsWith(`${lotId}@`),
+    )
+  }
+
   // A settled lot leaves the checkpoint, so a later turn never publishes it twice. A lot with
   // `hidden` readings stays pending, with the identity it last stated, so Undo can bring them back.
   const settle = async (lotId: string, hidden: ReadonlySet<Observation> = new Set()) => {
@@ -644,11 +655,15 @@ export async function syntheticLeadTurn(
     if (!hidden.size) {
       memory.pending = pending.filter((id) => id !== lotId)
       pending.splice(0, pending.length, ...memory.pending)
-      memory.identityPublished = memory.identityPublished!.filter(
-        (published) => !published.startsWith(`${lotId}@`),
-      )
     }
     await checkpoint()
+  }
+
+  // A lot that has gone, is retired or can never take an identity settles in full, and its
+  // stated identity is forgotten.
+  const drop = async (lotId: string) => {
+    forgetStated(lotId)
+    await settle(lotId)
   }
 
   // A lot's identity cites the operator's note on its first photo and the lot's current
@@ -668,7 +683,7 @@ export async function syntheticLeadTurn(
       }
     }
     for (const lotId of [...pending]) {
-      await settle(lotId)
+      await drop(lotId)
     }
   } else if (pending.length) {
     let publicationRead = await readBatchLots(call, manifest)
@@ -705,7 +720,7 @@ export async function syntheticLeadTurn(
       if (formedThisTurn.has(lotId) || retryable(reply)) {
         throw new Error(code)
       }
-      await settle(lotId)
+      await drop(lotId)
     }
 
     // The note a lot cites when none of its photos has a sealed one: the first sealed note whose
@@ -775,12 +790,16 @@ export async function syntheticLeadTurn(
 
       const hiddenNow = () => new Set(lotReadings(lotId).filter(isHidden))
 
-      // The identity the lead last stated for the lot, as `lot@version@cited ids@note sources`.
-      const stated = () =>
-        memory.identityPublished!.find((published) => published.startsWith(`${lotId}@`))
+      const stated = () => statedFor(lotId)
 
-      const forgetStated = () => {
-        memory.identityPublished = memory.identityPublished!.filter((key) => key !== stated())
+      // A removal makes an identity citing the photo stale, so Undo states it again; checked
+      // again after note checks, which can find a removal.
+      const forgetIfHidden = async () => {
+        const statedIds = stated()?.split('@')[2]?.split(',') ?? []
+        if ([...hiddenNow()].some((observation) => statedIds.includes(observation.id))) {
+          forgetStated(lotId)
+          await checkpoint()
+        }
       }
 
       const read = lots.find((lot) => lot.id === lotId)
@@ -790,7 +809,7 @@ export async function syntheticLeadTurn(
       }
       // A retired lot takes no identity, now or after Undo.
       if (read.retired) {
-        await settle(lotId)
+        await drop(lotId)
         return
       }
       // Only active members, as the lead recorded them, are cited. An observation only suggested
@@ -816,12 +835,7 @@ export async function syntheticLeadTurn(
       const citable = (observation: Observation) =>
         !observation.fromNote || noteOf.has(observation.evidenceId)
 
-      // A removal makes an identity citing the photo stale, so Undo states it again.
-      const statedIds = stated()?.split('@')[2]?.split(',') ?? []
-      if ([...hiddenNow()].some((observation) => statedIds.includes(observation.id))) {
-        forgetStated()
-        await checkpoint()
-      }
+      await forgetIfHidden()
 
       // A new identity replaces the lot's last, so it cites every reading that still holds, not
       // only the new ones.
@@ -869,6 +883,9 @@ export async function syntheticLeadTurn(
         await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
         return
       }
+      // A later check can find the photo of a reading already checked removed.
+      cited.splice(0, cited.length, ...cited.filter((observation) => !isHidden(observation)))
+      await forgetIfHidden()
       if (!cited.length) {
         await settle(lotId, hiddenNow())
         return
@@ -923,7 +940,7 @@ export async function syntheticLeadTurn(
       // Kept, so a retried estimate never states the identity again; one stated before replaces
       // nothing still current.
       const recordStated = async () => {
-        forgetStated()
+        forgetStated(lotId)
         memory.identityPublished!.push(published)
         await checkpoint()
       }

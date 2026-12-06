@@ -23,8 +23,12 @@ None yet.
   - A removal found while checking a fallback note is recorded, so a later lot does not cite the photo.
   - A lot waiting for Undo with nothing new fetches no notes, so it cannot fail the turn.
   - The `/6` retry budget counts all the lot's readings.
+- **2026-12-07T13:30+11:00, review round 3:** four important and two minor findings.
+  - Fixed: a lot keeps its stated identity after it settles, so a suggestion-only extension states nothing new. Removals found by note checks forget a stale stated identity and drop already-checked readings of that photo. The newest key per lot is used and all of a lot's keys are cleared together. The design says what an unlisted observation proves.
+  - Open: the server can stale an identity in ways the key does not show, such as removing the photo of its fallback note. Closing it needs a read that reports whether the lead's own proposals are stale.
 
 ## Open items
 
+- **Lead proposals made stale by the server:** neither `read_batch` form reports whether the lead's own identities are stale, so a waiting lot cannot tell that removing its fallback note's photo, or an uncited member, made its identity stale. Needs a server read of the lead's proposal currentness.
 - Delivering later notes to a session, so an identity can cite a note that was not sealed. Needs a contract and server change.
 - The server-side gaps recorded in `openspec/changes/synthetic-lead-review-edits/notes.md` remain open.
