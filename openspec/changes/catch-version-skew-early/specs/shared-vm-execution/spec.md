@@ -48,6 +48,12 @@ A guest SHALL advertise in its capability map the highest manifest revision it a
 - **WHEN** their required revisions are computed
 - **THEN** they are 1, 2 and 2
 
+#### Scenario: The isolated tool worker agrees with the guest
+
+- **GIVEN** a tool-worker turn whose manifest only revision 1's frozen schema accepts
+- **WHEN** the guest accepts it and forwards it to the isolated tool worker
+- **THEN** the tool worker accepts it too, after its own route checks
+
 #### Scenario: Retained manifests stay readable
 
 - **GIVEN** the retained manifest of each revision so far, for each route and profile the guest serves
@@ -97,6 +103,16 @@ The coordinator SHALL claim only a guest connection whose advertised manifest re
 - **GIVEN** an idle revision-1 connection and an idle revision-2 connection of the same route
 - **WHEN** a turn needing revision 2 claims a connection
 - **THEN** it takes the revision-2 connection, and the revision-1 connection stays idle
+
+### Requirement: Synthetic lead turns claim only guests that handle uncertain outcomes
+
+A synthetic lead turn SHALL be claimed only by a guest connection that advertises `uncertain_outcomes` as well as a manifest revision that reads its manifest. Without one, the turn SHALL requeue or fail with `agent_vm_outdated` as for any incompatible claim, before any command is sent.
+
+#### Scenario: A replacement turn meets only an older guest
+
+- **GIVEN** a synthetic lead whose `propose_lot` committed but was not acknowledged, and a replacement turn when only a guest without `uncertain_outcomes` is available
+- **WHEN** the replacement turn claims a connection
+- **THEN** no command is dispatched to that guest and no second lot exists
 
 ### Requirement: Probes keep reaching guests that can answer them
 
