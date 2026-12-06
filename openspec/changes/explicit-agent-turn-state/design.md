@@ -1,0 +1,255 @@
+# Design assessment
+
+## Context and grounding
+
+### `AgentChild` today
+
+`AgentChild` (`intake-server/src/agents/child.ts`) wraps one provider CLI process group. Its lifecycle is six fields (`failure`, `ended`, `exitSeen`, `killSent`, `exitedForMemory`, `memoryDrainDeadline`), the out-of-memory count at start, and the escalation and drain wake timers, changed from these places:
+
+| Input | What it changes today |
+| --- | --- |
+| constructor | samples the out-of-memory count, spawns, subscribes |
+| `exit` event | `exitSeen`; samples the count again and sets `exitedForMemory` when the CLI ended by a `SIGKILL` the app didn't send; sets `memoryDrainDeadline` and arms the drain wake |
+| `close` event | parses a trailing JSON body (`json` framing); `ended`; replaces `agent_input_closed` with `agent_memory_exhausted` or sets `agent_process_failed`; wakes the reader |
+| stdout chunk | discarded after a failure or past the drain deadline; otherwise counted, split, parsed and queued, or refused |
+| stderr chunk | discarded past the drain deadline; otherwise counted, refused past 128 KiB |
+| stdin `error`, spawn `error`, abort | `reject()`: first failure wins, the queue is cleared, `SIGTERM`, escalation to `SIGKILL` after 250 ms |
+| drain wake timer | wakes the reader, or re-arms itself when it fires before the deadline (#332) |
+| `send()` | rethrows a failure; refuses after `close` or a memory exit |
+| `next()` | failure first, then queued frames, then the memory exit once drained, then end or a truncated frame |
+| `close()` | `SIGTERM`, `SIGKILL` after 250 ms, `ResearchReapPendingError` after 2 s |
+
+Eight call sites construct it: the Claude and Codex session adapters (`session/session-adapters.ts:189,420`), Claude's subscription auth-status check with `json` framing and its probe (`claude.ts:14,82`), the Codex probe (`codex.ts:68`), the Claude and Codex model-catalogue readers (`model-catalog/cli-readers.ts:78`, `model-catalog/readers.ts:186`) and the Codex login (`shared-vm/codex-login.ts:53`). The same code also runs in the guest: the runner image copies `/app` from the app image, and the VM tool worker runs the session adapter from it.
+
+BI-029's plan ([`capture-agent-raw-output` design](https://github.com/MitchReyno/InvenTree-Importer/blob/docs/capture-agent-raw-output/openspec/changes/capture-agent-raw-output/design.md), "Recorder taps in `AgentChild`") adds a `RawOutputRecorder`. It counts every stdout and stderr chunk toward `bytes_read` before any filtering; counts as started only once the provider CLI is known to run (its first stdout byte, or the child's `spawn` when `AgentChild` runs the CLI directly); is called on each accepted line, at each refusal branch of `receive` and the stderr limit, for the buffered partial line before `reject()` clears it, for output read after a failure or a drained memory exit, and for an unterminated line at close; and every call is guarded, so a throw marks the record incomplete and detaches the recorder without changing the turn.
+
+### Synthetic lead today
+
+`syntheticLeadTurn` (`session/synthetic-lead.ts`) runs in one function: read the batch; for each unexamined photo, read its items and record an observation per item; group unplaced observations by marking and propose or extend lots, re-planning on a stale reply; mark photos examined; publish each pending lot's identity and, for `/6`, its estimate. Between steps it calls `checkpoint()`, which writes `synthetic-lead.json` beside and renames over. The persisted state:
+
+| Field | Meaning, as the code reads it |
+| --- | --- |
+| `observations[version#index]` | `null`: recording refused outright. An object: recorded; with `lotId`: placed; with `unformed`: forming refused; with `published`: settled |
+| `lots[key]` | the lot this marking extends |
+| `pending` | lots whose identity is still to publish |
+| `identityPublished` | `/6` identity keys stated while their estimate is still to publish; a lot can hold several after a note or citation changes, all cleared when it settles |
+| `examined` | photo versions examined in full |
+| `items`, `itemTexts` | each photo version's items and text as first read |
+| `revision` | the batch revision last seen; saved with the next checkpoint |
+
+Older checkpoints lack `examined`, `readFrom` or the cited-observation part of `identityPublished`. Only a missing `examined` is filled in on load, differently for a missing checkpoint and an older one; the other two are handled where they are read, by fallback and by key matching. Not every save follows a remote write: the item cache is saved on first read, and `examined` is saved unconditionally after forming.
+
+### Settlement today
+
+How each path ends, with BI-029's raw-output rule beside the failure rule:
+
+| Path (BI-029's list) | Where | Failure diagnostic | BI-029 raw output | Slot |
+| --- | --- | --- | --- | --- |
+| Requeue without starting | `settle` → `requeueUnstartedTurn` | none | none | released |
+| Requeue after a startup timeout | `settle` → `requeueStartupTimeout` | none | stored as `queued`, when a snapshot exists | released |
+| Reap pending | turn `catch`, own transaction; publishes only if the diagnostic was kept | `agent_reap_pending` | none | kept |
+| Retired profile | claim | `agent_profile_retired` | none | none held |
+| Normal settlement | `settle` | the turn's diagnostic, except a startup timeout whose attempt is no longer live | stored with the settled state | released |
+| `interruptSessionState` | worker restart, held-capacity release | `agent_worker_interrupted` | none | the caller's |
+| Stale settlement | `settle`, turn count moved or slot gone | none | none | untouched |
+
+### Complexity
+
+Medium in `AgentChild` and settlement, where event order and transaction order matter; low in the lead, where the work is mechanical but the test file is large; low in the smoke scripts. No new process, protocol, migration or dependency.
+
+## Goals and constraints
+
+The goals are the [proposal's](proposal.md#problem-and-intended-outcome), and the one behaviour change is the [spec delta](specs/processing-agent-sessions/spec.md). Constraints:
+
+- Every refactor preserves behaviour, shown by characterization tests that pass before and after it unchanged.
+- The `AgentChild` rules in the proposal's evidence list hold, and each has one owner in the new code (see [Invariants](#invariants-and-where-they-live)).
+- BI-029's recorder obligations stay in `AgentChild`, at the same points, and its settlement path list is the only one. Its retention switch, absent-snapshot behaviour, savepoints and statement timeouts are kept.
+- The lead's checkpoint file keeps its shape and its write timing.
+- Settlement keeps its lock order, publication order and fence retry.
+- Nothing depends on where agent settings are sealed (BI-022).
+
+## Decisions and alternatives
+
+### `AgentChild`: sub-states, one pure transition function, a thin interpreter
+
+A new module, `agents/child-lifecycle.ts`, holds the lifecycle as a record of small discriminated unions:
+
+```ts
+interface ChildLifecycle {
+  process: { kind: 'running' } | { kind: 'exited'; forMemory: boolean }
+  output: { kind: 'open' } | { kind: 'draining'; deadline: number } | { kind: 'closed'; code: number | null }
+  input: { kind: 'open' } | { kind: 'refused'; exitDeadline: number }
+  failure: NativeSessionError | undefined
+  stopping: boolean
+  killSent: boolean
+  oomKillsAtStart: number | undefined
+}
+```
+
+`input.refused` exists only from the refused-write PR (task 5). Everything else maps one-to-one onto today's fields, so the refactor can be checked field by field.
+
+One function, `transition(state, event, now)`, returns the next state and a list of effects. Events are the inputs in the table above, each carrying what it needs: `exit` carries its signal and, when the helper `needsOomSample(state, signal)` says so, the count sampled by the interpreter at that moment; every event carries `performance.now()` as `now`. Effects are data: `wake`, `discardQueued`, `terminateGroup`, `armEscalation`, `killGroup`, `armDrainWake(ms)`, `armInputWait(ms)`, and BI-029's recorder calls: `recordStarted`, `recordRead` (every chunk, emitted first, before the transition decides whether the chunk is kept), `recordAccepted`, `recordRefused`, `recordPartialLine` (emitted before `discardQueued`) and `recordUnterminated`. The interpreter runs every recorder effect inside BI-029's guard, so a throwing recorder is detached and the transition's other effects still run. The function is a `switch` over the event union, so the typed lint rule refuses an unhandled event.
+
+Reads are pure helpers over the state: `sendCheck(state)` and `readStep(state, queued, now)`, which returns a frame, a failure, the end, or wait, in today's order: a failure first, then queued frames, then the memory exit once the output has closed or `now` has passed the drain deadline (whether or not the drain timer has run), then the end or a truncated frame.
+
+Stdout framing (splitting lines, the frame, queue and output limits, `strictJson`) is a separate pure function, `frameChunk`, which the `stdout` transition calls only when output is accepted. It returns accepted lines and at most one refusal with its byte counts, which become the recorder effects.
+
+`AgentChild` keeps its public API and becomes the interpreter: it subscribes to the process, stamps each event with the clock, applies the transition, stores the state and runs the effects in order. `close()`'s reap loop keeps its own 2 s deadline and its repeated `SIGKILL` every tick after 250 ms; each tick is a `reapTick` event whose transition emits `killGroup`, so the app has one path to `SIGKILL`. `stopping` records only that `SIGTERM` was sent and the escalation armed; it never suppresses the reap loop's kills.
+
+Rejected:
+
+- **One flat state enum.** The process, output and input states change independently, for example a failure followed by a memory exit, so a flat enum multiplies into combinations without making them clearer.
+- **XState 5.33.5.** See the [proposal's assessment](proposal.md#reuse-and-dependency-assessment). The drain rule compares the clock with a deadline at every output event, which a timer-driven delayed transition doesn't express, and the process wiring stays ours either way.
+- **A `phase` field with effects run inline.** Smaller diff, but the ordering rules stay untestable without processes and real timers, which is where the review rounds went.
+
+Accepted: more code than today in exchange for tests that drive every ordering directly.
+
+### Invariants and where they live
+
+| Rule | Owner |
+| --- | --- |
+| The out-of-memory count is sampled at the CLI's `exit`, not `close` | the interpreter's `exit` listener, which samples before applying the event; `close` carries no sample |
+| A memory exit drains for at most 200 ms by `performance.now()`, an early wake re-arms, later output is discarded | `stdout`, `stderr` and `drainWake` transitions and `readStep` compare `now` with `output.draining.deadline`; an early `drainWake` returns `armDrainWake(remaining)` |
+| `killSent` is set before every `SIGKILL` the app sends | `killGroup` is the only effect that kills; every transition that emits it sets `killSent` in the same result, and the interpreter stores the state before running effects |
+| A memory exit replaces only `agent_input_closed`; `send()` rethrows an earlier failure | the `close` transition; `sendCheck` |
+| No delivery poll starts once the CLI has exited | the `exited` getter reads `process.kind`; the Claude adapter's guard is unchanged |
+
+### Refused writes keep the turn's output, for Claude operator messages only
+
+Today a refused write is a failure in two places: `AgentChild`'s stdin `error` handler records `agent_input_closed`, clears the queue and stops the group, and the Claude adapter's delivery aborts the turn. A final frame still draining is lost. The refusal arrives by two separate paths, the write callback and the stdin `error` event, in either order.
+
+The scope is one kind of write, not the whole child. `send()` takes an option, `{ onRefusal: 'fail' | 'awaitExit' }`, defaulting to `'fail'`, today's behaviour for every call. Only the Claude adapter's delivery write passes `'awaitExit'`; its opening and admission writes, the Codex adapter, probes, logins and catalogue reads keep `'fail'`.
+
+Both refusal paths become one idempotent event, `inputRefused`, carrying whether an `'awaitExit'` write was in flight. If none was, the transition fails the child with `agent_input_closed` as today. If one was, `input` moves to `refused` with a deadline of `INPUT_REFUSED_EXIT_WAIT_MS` (1 s, named in the module) and no failure: later sends are refused with `agent_input_closed`, output is still read and the process's exit decides as it would without the write. If the deadline passes with the process still running, the child fails with `agent_input_closed` and stops, as today. The wait uses the same clock-and-re-arm pattern as the drain. A failure recorded before the refusal, or a cancellation after it, keeps first-failure-wins.
+
+The Claude adapter's delivery treats a refused write as not delivered: it records that a delivery write was refused, returns `false` so `onDelivered` isn't called and the item stays pending, and the loop stops polling (its `finished` check becomes "exited or input refused"). It doesn't call `failDelivery` for a refused write; a failed inbox poll still does. After teardown, an `agent_input_closed` error with a refused delivery write becomes `agent_delivery_failed`, which `memoryKillOr` promotes as today.
+
+What is stored, by route. A host session maps `agent_process_failed` and `agent_delivery_failed` to `interrupted`; a VM session's guest reports `agent_turn_failed` with the code as its cause, which settles `failed` (`native-outcome.ts`, `session-runner.ts:1495`).
+
+| After a refused operator write, the CLI… | Today, host / VM | After, host / VM |
+| --- | --- | --- |
+| wrote a successful result and exits 0 | interrupted, `agent_delivery_failed` / failed, caused by it | no failure; queued, because the item is pending |
+| is killed for memory, no further frame | not applicable (no memory reader on host) / failed, caused by `agent_memory_exhausted` | same |
+| wrote an authentication error, then is killed for memory (subscription route, where the adapter treats it as a login) | not applicable / failed, caused by `agent_memory_exhausted` | not applicable / waiting for login, as without the write |
+| exits non-zero, not for memory | interrupted, `agent_delivery_failed` / failed, caused by it | interrupted, `agent_process_failed` / failed, caused by it; as without the write |
+| keeps running past the wait | interrupted, `agent_delivery_failed` / failed, caused by it | same, at most 1 s later |
+
+For BI-029's recorder, output after a refused write is no longer output after a failure, so it is recorded as accepted output rather than counted as refused. Its rule for output after a failure is unchanged.
+
+Rejected:
+
+- **An option on the whole child.** The opening and admission writes use the same `send()`, and their refusal must keep ending the turn at once.
+- **The fix for every `AgentChild` user.** Probes, logins and catalogue reads would report output they read after a refused write, changing their results for no reported problem. The Codex adapter has no exit guard on its delivery and no memory reader.
+- **Fixing it in the adapter only.** The child discards the output on the stdin error before the adapter sees anything.
+
+Accepted: a CLI that closes its input but keeps running is noticed up to 1 s later than today.
+
+### Synthetic lead: one transition function for the persisted state, phases as named steps
+
+A new module, `session/synthetic-lead-state.ts`, owns the persisted state:
+
+- **Statuses instead of flags.** In memory each observation is `recorded`, `refused`, `placed` (with its lot), `unformed` or `settled`. Each lot key maps to a lot id. Each pending lot keeps the list of `/6` identity keys stated for it, all of them, as today; settling the lot clears the list.
+- **One transition function.** `applyLeadEvent(state, event)` handles the changes the code makes today: `itemsRead`, `observationRefused`, `observationRecorded`, `groupPlaced`, `groupUnformed`, `photosExamined`, `lotSettled`, `identityStated`, `revisionSeen` and `lotForgotten`. Each event is marked as saved at once or with the next save, matching today's timing: `revisionSeen` and `lotForgotten` wait for the next save, as today.
+- **A store.** `LeadCheckpoint.load()` reads the file, tells a missing checkpoint (fresh start) from an older one without `examined`, fills `examined` as today, and decodes the flags into statuses; older `readFrom` and identity-key forms stay as they are, handled where they are read, as today; an unreadable file fails the turn as today. `apply(event)` runs the transition and, for events saved at once, encodes back to today's JSON shape and writes it beside and renames over. The eight hand-placed `checkpoint()` calls go.
+
+`syntheticLeadTurn` becomes four named steps in order, each a function with explicit inputs and results: `examinePhotos` (read and record), `formLots`, `markExamined` and `publishIdentities`. The latest batch read and the `incomplete` flag are passed between them.
+
+Rejected:
+
+- **A state machine over the phases.** Within a turn the phases run once each, in a fixed order, and never re-enter; a transition function over them would add indirection without removing a flag. The state that crosses turns, and that review kept finding wrong, is the checkpoint.
+- **A new checkpoint format with a version.** It would make a rollback unable to read a session's checkpoint, which then fails the turn. The codec keeps the shape.
+
+Accepted: the codec must reproduce how today's code reads odd combinations of flags, which the characterization tests pin.
+
+### Settlement: BI-029's path list as a type, one retention table
+
+A new module, `session/turn-settlement.ts`, holds three pure functions and one effect:
+
+- `classifyTurnEnd(error, signals)`: how the driver ended, from the turn's `catch`: unstarted, startup timeout, reap pending, or ran with its diagnostic cause and next state. It replaces the mapping now inline in `runSessionTurn`.
+- `settlementPath(end, facts)`: inside the settlement transaction, from the turn's end and what the transaction read (stale, live, startup retries used), one of BI-029's seven paths as a discriminated union. The claim produces the retired-profile path and `interruptSessionState` its own.
+- `turnRetention(path)`: the single table above, saying for each path whether the failure diagnostic is kept and whether a raw-output record is stored, and with what state. A new kind of retained data is a new column here.
+- `retainTurn(client, path, retained, settledState)`: writes what the table says, using `retainSessionFailure` and BI-029's `retainRawOutput`, each in its own savepoint and with BI-029's statement timeouts, as today. A raw-output record is written only when the table says so, a snapshot exists and BI-029's retention switch is on. It returns what was kept, so the reap-pending path still publishes only when its diagnostic was kept.
+
+Who owns the type: BI-029 PR-B stores records at two existing branches rather than shipping a path type. This change introduces `SettlementPath` with exactly BI-029's seven rows and moves PR-B's two storage calls onto it, so there is still one list. If PR-B, as merged, already has its own classification, task 7 adopts that instead of adding a second.
+
+All four of today's `retainSessionFailure` call sites and BI-029's raw-output call go through `retainTurn`. The requeue helpers, slot release, capability revocation and publication stay where they are, in today's order.
+
+Rejected:
+
+- **Defining our own path list.** BI-029's list was reviewed against the same code; a second list is exactly the drift this item is about.
+- **Moving every path into one settlement transaction.** The reap-pending path must keep its slot and commit separately, and the retired-profile path runs inside the claim. Only the decision is shared.
+
+### BI-029 first for the two slices it touches
+
+BI-029 PR-A must merge before the `AgentChild` refactor (task 4), and BI-029 PR-B before the settlement refactor (task 7). The rest of this change doesn't wait.
+
+Why BI-029 goes first: its plan is written and reviewed against today's code. It names `receive`'s refusal branches and settlement's paths, and the refactors here are behaviour-preserving, so they can take BI-029's code as it lands. The other order would make BI-029 re-plan its tap points and storage rule against code that doesn't exist yet. Taking its merged code also means its recorder tests, run with a recorder attached, join this change's characterization net, and its path list arrives as code to reuse.
+
+What this costs: two refactor PRs wait on BI-029. The characterization tests (task 3) are in a new test file, so they can land first without conflicting with PR-A's edits to `agent-child.test.ts`, and PR-A then runs against them too.
+
+If BI-029 stalls, the user can reverse the order for either slice; BI-029's plan would then need its tap points and storage rule re-planned against the new modules.
+
+### Smoke scenarios on the real VM, scripted and opt-in
+
+`smoke.sh` keeps its default mode and its `controlled` mode, and `INTAKE_TEST_VM_LIFECYCLE` gains two values. Each mode runs process tests from `intake-server/tests/process/`, skipped unless the smoke environment selects them, as `shared-vm-cancellation.test.ts` is today.
+
+| Mode | Runner target | What it shows on the real VM |
+| --- | --- | --- |
+| `capacity` (new) | `controlled-lifecycle` | Two cases, one with each limit binding, each with more queued sessions on one route than that limit, held by the controlled worker until released. VM capacity binding: the extra sessions never claim, stay queued with no failure and no counted turn. Relay lanes binding (the runner reads `bridge.turnCapacity`): an extra session may claim and show `running` briefly, then is requeued without a failure, and running turns never exceed the lanes. All finish once released; no guest container is left in the VM afterwards |
+| `admission` (new) | `controlled-provider` | A fake CLI that answers a control request too slowly for the 45 s admission bound. Always slow: the runner requeues it, the next attempt is driven again, and after `MAX_STARTUP_RETRIES` counted retries the turn fails caused by `agent_admission_timeout`. Slow once: one requeue, then finished. Two turns started together: the second guest starts only after the first releases the startup gate |
+| `controlled` (extended) | `controlled-lifecycle` | Today's cancellation of a running turn beside its sibling, plus cancelling a turn held at an explicit barrier while it waits at the startup gate (cancelled, no command recorded, no slot held) and one held at a barrier before its guest greets (the guest is stopped and that run's containers are removed), with the sibling unaffected |
+
+The fake provider (`tests/fixtures/session-agent.cjs`) can't choose its behaviour from the turn text, because Claude must answer `initialize` and `mcp_status` before the adapter sends it. The test configures it before spawn instead, with a file in the session's private directory naming the delay for a control reply and whether it applies once. The controlled worker (`tests/fixtures/vm-lifecycle-worker.mjs`) holds a turn by the opening text, which arrives after greeting; the two pre-opening cancellation cases use barriers in the test's runner hooks at the startup gate and before the launch's greeting, not the worker.
+
+`smoke.sh` gets a hard deadline per mode and a stall watchdog that ends the run when no test output arrives for a set time, and it reports which mode timed out.
+
+A read-only sampler script, `tooling/deployment/tests/measure-turn-memory.sh`, records each turn container's cgroup `memory.peak` and the VM's `MemAvailable` at intervals during a run. Measuring real provider turns needs a real batch on the user's accounts, so it is a manual step; the results go on the PR, and the constants change only by the user's decision.
+
+What runs automatically, and where:
+
+- The fast suite, PG and process tiers cover everything except the real VM, as today. CI runs only the fast suite.
+- The smoke modes are scripted and self-asserting, but run only when a developer starts them against a dedicated qualification VM, with the right runner image loaded. Their output goes on the PR.
+- None of them puts a real provider or real memory pressure on the VM.
+
+Rejected: a CI job for the smoke suite (no Lima VM or paired guest in CI), and pointing the smoke suite at the development VM that `pnpm dev` uses (its relays and state belong to the running stack).
+
+## State, authority and failure behavior
+
+```text
+             exit(signal, oom?)                      close(code)
+  running ───────────────────────▶ exited ─────────────────────────▶ closed
+  output: open                     output: open, or draining         output: closed
+                                   (memory: until deadline)          (queued frames still readable)
+
+  any state ── stdin error ──▶ 'fail': failure agent_input_closed, stop
+                            └▶ 'awaitExit': input refused; fail only if still running at its deadline
+  any state ── abort / spawn error / limit ──▶ failure (first wins), discard, stop, escalate
+```
+
+No authority, identity or revision rule changes. The session runner's lock order (batch, group jobs, job and attempt, session row), the supervisor fence, the fence retry and the publication hints are unchanged. The lead's checkpoint stays private to the session directory. Failure diagnostics keep their bounds and allowlists.
+
+## Verification strategy
+
+- **`AgentChild` characterization (task 3):** a new `tests/agent-child-lifecycle.test.ts` with scripted fake CLIs covering each ordering the transition handles: exit before or after the last output; close before or after a memory exit's deadline; output and error output after the deadline but before the timer; an early drain timer; a failure followed by a memory exit; a write refused by a dying CLI; cancellation; reap of a group that ignores `SIGTERM`; each limit refusal; `json` framing with a trailing body; the last queued frame read after the drain deadline has passed but before its timer runs, then the memory exit on the next read; repeated reap kills. They pass on today's code. With the existing `agent-child.test.ts` and the tests of the eight call sites, they must pass unchanged after task 4.
+- **Transition tests (task 4):** table-driven tests of `transition`, `readStep` and `frameChunk` with an injected clock and no process: every event in every reachable state, every rule in the [invariants](#invariants-and-where-they-live) table, and an assertion that no `killGroup` effect is produced without `killSent` in the same result.
+- **Linux timing runs:** the timing tests need Linux with `docker run --init`, because without it zombie descendants fail the reap check (#332). Tasks 3, 4 and 5 each run the child tests 30 times in `node:24.22.2-bookworm` with `--init` and put a pass, fail and hang table on the PR.
+- **Refused write (task 5):** transition tests for the two refusal paths in both orders, an earlier failure, a cancellation and the exit/deadline race. Adapter-level tests with a deterministic fixture that shows the delivery write was attempted and refused before the final frame was read (the archived memory-exhaustion notes record a fixture that seemed to cover this race but never refused the write), asserting that `failDelivery` and `onDelivered` aren't called, for each row of the outcome table. Runner tests assert the stored state and cause per route, and a PG test that the pending item queues the session again after a successful turn. A guest-side check runs on a rebuilt runner image.
+- **Synthetic lead (tasks 1 and 2):** the existing 2,116-line `synthetic-lead.test.ts`, whose exact call scripts pin the call sequence, passes unchanged. A new failure-injection test, for a batch with two photos, a shared marking, a `/6` estimate and a stale reply, fails the turn at two kinds of point. After each completed checkpoint, the next turn repeats no write already saved. After a remote write but before its checkpoint (a proposal before `settle()` saves it, an identity before its key is saved), the test records what today's next turn repeats or skips, and task 2 must reproduce exactly that. The item-cache save on first read and the unconditional `examined` save are pinned too. Codec tests decode each older checkpoint shape, a missing checkpoint, and a current one with several identity keys on one lot, through resume and an undo.
+- **Settlement (tasks 6 and 7):** a PG test per path checking the retained failure row, the settled state, the slot, the turn count and when a publication is sent, with retention of raw output on and off, a startup-timeout requeue with no snapshot, and a refused reap-diagnostic insert that publishes nothing, reusing `session-retirement`, `startup-timeouts`, `turn-capacity`, `session-failures`, `supervisor-fence` and `stale-slots` where they already do. With BI-029 PR-B merged, its per-path raw-output tests join them. Pure tests of `classifyTurnEnd`, `settlementPath` and `turnRetention`.
+- **Smoke (task 8):** each mode run on a dedicated qualification VM, output on the PR. A dry run of each new process test without the smoke environment shows it skipped, not passed.
+
+## Migration, rollout and recovery
+
+No database migration, contract, wire or guest protocol change. Each PR deploys as an ordinary intake-server change.
+
+- **Rollback:** each refactor PR reverts alone. Checkpoint files written after task 2 have today's shape, so an earlier build reads them.
+- **Runner images:** the guest runs the same `AgentChild` and session adapter, copied from the app image into the runner image. PR-C and PR-D each need the runner image rebuilt (`pnpm dev` does this when its stages change) and are checked on a guest. Until a guest is rebuilt it keeps the earlier behaviour: after PR-D, a host with an older guest still discards output after a refused write on VM turns, and a rollback of the host alone leaves the guest's newer behaviour. Neither changes a protocol, so mixed versions work. The controlled qualification targets change in task 8, and the smoke run builds them.
+- **Observability:** no new log events. The smoke script prints its own mode and deadline results.
+
+## Risks and open decisions
+
+- **A refactor that changes timing.** Moving effects behind an interpreter could reorder a wake or a kill within one tick. Mitigation: effects run in the order the transition lists them, the invariant tests check order, and the Linux runs check the real timings.
+- **The lead's codec misreading an old checkpoint.** A session whose checkpoint the new code reads differently could repeat or skip a write. Mitigation: codec tests per older shape and the failure-injection test; the file shape is unchanged.
+- **Concurrent edits.** BI-028 changes publication hints in `session-runner.ts`, BI-022 PR-G2 the claim, and the `synthetic-lead-review-edits` follow-ups the lead. Whichever lands second rebases; the settlement refactor touches the claim only at the retired-profile retention call.
+- **Smoke modes depend on the VM's size.** The `capacity` mode reads the turn capacity from the guest's report rather than assuming one.
+- **Open decisions** (also in the [proposal](proposal.md#open-decisions-and-assumptions)): the order against the `synthetic-lead-review-edits` follow-ups; recheck the retired-profile diagnostic's context when BI-022 PR-G2 lands; whether to add a controlled memory-kill scenario.

@@ -1,0 +1,72 @@
+## ADDED Requirements
+
+### Requirement: An in-turn message the exiting CLI refuses keeps the turn's output
+
+When a Claude session's CLI refuses an operator message written during a turn, the turn SHALL keep reading the CLI's output and SHALL end with the result, state and cause it would have had without the write. The message SHALL stay pending. If the CLI hasn't exited within a bounded wait, the turn SHALL fail as a delivery failure, as before.
+
+#### Scenario: The CLI finishes as a message is written
+
+- **GIVEN** a running Claude session whose CLI has written a successful result and exits normally while the app is writing an operator message to it
+- **WHEN** the write is refused and the turn settles
+- **THEN** the turn ends successfully, not as a delivery failure, no failure is retained, and because the message is still pending the session is stored as queued for another turn.
+
+#### Scenario: Output completed before a memory kill names another failure
+
+- **GIVEN** a Claude VM tool session on a subscription route whose CLI writes an authentication error and is then killed for memory while the app is writing an operator message to it
+- **WHEN** the write is refused and the turn settles
+- **THEN** the session waits for a login, as it would with no write in flight, and the message stays pending.
+
+#### Scenario: The CLI fails as a message is written
+
+- **GIVEN** a running Claude session whose CLI exits with a non-zero code, not for memory, while the app is writing an operator message to it
+- **WHEN** the write is refused and the turn settles
+- **THEN** the turn keeps the state and cause a process failure has on its route with no write in flight (on a host session, interrupted with `agent_process_failed`; on a VM session, a failed turn caused by `agent_process_failed`), and the message stays pending.
+
+#### Scenario: The CLI stays running after refusing input
+
+- **GIVEN** a running Claude session whose CLI closes its input but doesn't exit
+- **WHEN** an operator message write is refused and the bounded wait passes
+- **THEN** the turn ends as a delivery failure, with the state and cause that has today on its route, and the message stays pending.
+
+#### Scenario: An opening write is refused
+
+- **GIVEN** a Claude session whose CLI closes its input before the opening or admission text is written
+- **WHEN** that write is refused
+- **THEN** the turn ends as it does today, without waiting for the CLI to exit.
+
+## MODIFIED Requirements
+
+### Requirement: Memory exhaustion is its own failure
+
+When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn SHALL keep `agent_turn_failed` with `agent_memory_exhausted` as its cause, in the `resources` category, with guidance about memory rather than the provider, unless output the CLI completed before the kill names another failure first. The worker SHALL recognize it as a `SIGKILL` the app did not send while the container's out-of-memory kill count rose. Other exits SHALL keep their codes.
+
+#### Scenario: The CLI is killed for memory
+
+- **GIVEN** a Claude VM tool session whose worker container reaches its memory limit, and the kernel kills the CLI
+- **WHEN** the turn's failure is retained
+- **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, and its summary and recovery speak of memory rather than provider availability.
+- **AND** a coordinator from before this change stores it as a generic failed turn and still frees its slot.
+
+#### Scenario: The final report is lost
+
+- **GIVEN** a CLI killed for memory whose guest connection drops before its final report, so the coordinator recovers the outcome from the guest's turn journal
+- **WHEN** the turn's failure is retained
+- **THEN** it is stored as a generic failed turn without the memory cause.
+
+#### Scenario: A write to the dying CLI fails first
+
+- **GIVEN** the app is writing an operator message to the CLI's input when the kernel kills the CLI for memory
+- **WHEN** the write fails and the turn's failure is retained
+- **THEN** the turn first reads the output the CLI completed before the kill, and is stored as a failed turn caused by `agent_memory_exhausted`, not as a delivery or input failure, unless that output names another failure, as it would with no write in flight.
+
+#### Scenario: A kill that is not for memory
+
+- **GIVEN** a CLI that ends by `SIGKILL` while the container's out-of-memory kill count is unchanged, or that exits with a non-zero code, or a session on a host with no cgroup count
+- **WHEN** the turn fails
+- **THEN** the CLI's failure is `agent_process_failed`, and the session adapter and the guest's report map it as before, for example to a failed turn caused by `agent_process_failed`, or to an unavailable resume when a resumed CLI exits before it starts.
+
+#### Scenario: The app stopped the CLI
+
+- **GIVEN** a turn the app cancels or reaps, ending the CLI with `SIGKILL`
+- **WHEN** the turn settles
+- **THEN** its existing cancellation or failure code is kept.

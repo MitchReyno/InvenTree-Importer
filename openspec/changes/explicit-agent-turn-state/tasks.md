@@ -1,0 +1,205 @@
+# Implementation and delivery tasks
+
+## Plan context
+
+- Change: `explicit-agent-turn-state`, delivering [BI-031](../../../docs/PLANNED_FUNCTIONALITY.md#bi-031--make-agent-turn-lifecycle-state-explicit) and ranked item 2 of the [technical debt register](../../../docs/tech-debt.md#2-agent-turn-lifecycle-state-is-implicit).
+- Plan: [proposal](proposal.md), [design](design.md), and the [`processing-agent-sessions` delta](specs/processing-agent-sessions/spec.md) for the one behaviour change (task 5). The reuse recommendation is custom transition functions with no new dependency.
+- Every branch and commit or PR subject contains `explicit-agent-turn-state`.
+- Before writing, changing or reviewing code, read `AGENTS.md`, `CODE_GUIDELINES.md` and `intake-server/CODE_GUIDELINES.md` in the same session, and `intake-server/TESTING.md` for test work. Name them in any delegated brief.
+- Long test runs get a hard maximum runtime and a stall watchdog; run each suite once, save its output to a file and read that.
+
+## Completion and commit ordering
+
+Complete and verify a checkbox action, then mark it checked before committing its corresponding completed work. Stage the `tasks.md` update in the same commit as that work; do not defer it to a later bookkeeping commit. Keep incomplete actions and parents with unfinished required subtasks unchecked. Review, publication, CI and merge actions remain pending until the actual event occurs; record them only afterward, before committing their evidence updates.
+
+Within a PR that holds both a characterization task and its refactor, the characterization commit comes first, and the PR description shows its tests passing on that commit before the refactor.
+
+## Task map and dependencies
+
+| Task | Type | Prerequisites | Acceptance |
+| --- | --- | --- | --- |
+| 1. Characterize the synthetic lead | Test only | None | Design, "Synthetic lead" verification |
+| 2. One transition function for the lead's state | Refactor | Task 1 | Design, "Synthetic lead: one transition function…" |
+| 3. Characterize the `AgentChild` lifecycle | Test only | None | Design, "`AgentChild` characterization" |
+| 4. `AgentChild` lifecycle machine | Refactor | Task 3; BI-029 PR-A merged | Design, "`AgentChild`: sub-states…" and "Invariants" |
+| 5. Keep a turn's output when the CLI refuses a message | Behaviour | Task 4 | Spec delta, all scenarios |
+| 6. Characterize every settlement path | Test only | BI-029 PR-B merged | Design, "Settlement today" |
+| 7. One retention decision for settled turns | Refactor | Task 6 | Design, "Settlement: BI-029's path list…" |
+| 8. Real-VM smoke scenarios and memory sampler | Test and tooling | None | Design, "Smoke scenarios on the real VM" |
+
+Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
+
+## PR delivery map
+
+| Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
+| --- | --- | --- | --- | --- | --- | --- |
+| PR-A | The synthetic lead's persisted state has one transition function and its turn runs as four named steps, with unchanged behaviour and checkpoint format | Tasks 1 and 2 | One module and its tests; the characterization is reviewed with the refactor it guards | None. Ask the user how it orders against the `synthetic-lead-review-edits` follow-ups | `interactive-app` ← `refactor/explicit-agent-turn-state-synthetic-lead`; `refactor(explicit-agent-turn-state): give the synthetic lead one state transition` | Fast suite, typecheck, readability lint, format check; PG and process tiers; tests passing on the characterization commit; independent exact-head review; green CI |
+| PR-B | Process-level characterization tests for every `AgentChild` ordering, passing on today's code | Task 3 | Test-only, in a new file, so it can land before BI-029 PR-A and check it too | None. Before BI-029 PR-A if possible | `interactive-app` ← `test/explicit-agent-turn-state-child-characterization`; `test(explicit-agent-turn-state): characterize the agent child lifecycle` | Fast suite; Linux `--init` runs table on the PR; review; green CI |
+| PR-C | `AgentChild` driven by one pure transition function, all users unchanged, BI-029's taps kept | Task 4 | The core refactor alone, so review compares old and new behaviour without a behaviour change mixed in | BI-029 PR-A merged; PR-B merged (internal order) | `interactive-app` ← `refactor/explicit-agent-turn-state-child`; `refactor(explicit-agent-turn-state): drive the agent child from one transition function` | Fast suite with PR-B's and BI-029's child tests unchanged, including its throwing-recorder and wrapper-start tests; Linux `--init` runs; typecheck, lint, format; process tier; rebuilt runner image and a guest turn; review; green CI |
+| PR-D | A message the exiting CLI refuses no longer discards the turn's output, on host and guest; the spec delta stays in the change until sync | Task 5 | The only behaviour change, reviewed against its spec scenarios | PR-C merged (internal order) | `interactive-app` ← `fix/explicit-agent-turn-state-refused-write`; `fix(explicit-agent-turn-state): keep a turn's output when the CLI refuses a message` | RED then GREEN transition, adapter and runner tests; PG test for the requeue; Linux `--init` runs; all tiers; rebuilt runner image and a guest-side refused-write check; review; green CI |
+| PR-E | Every settlement path classified once, and one table deciding what each retains | Tasks 6 and 7 | One decision and the tests that pin each path; reviewed with BI-029's storage in place | BI-029 PR-B merged. Independent of PR-B to PR-D | `interactive-app` ← `refactor/explicit-agent-turn-state-settlement`; `refactor(explicit-agent-turn-state): decide what a settled turn retains in one place` | PG and process tiers with every path test passing on the characterization commit and after; fast suite, typecheck, lint, format; review; green CI |
+| PR-F | Capacity, admission and extended cancellation modes on a real VM, a deadline and watchdog for the smoke script, and a memory sampler | Task 8 | Tooling and fixtures only; its evidence needs a VM, so it is reviewed apart from the code refactors | None | `interactive-app` ← `test/explicit-agent-turn-state-vm-smoke`; `test(explicit-agent-turn-state): run relay capacity, admission and cancellation on the real VM` | Each mode's run on a dedicated qualification VM on the PR; skipped-not-passed dry runs; `pnpm test:dev` and `lint:tooling`; review; green CI |
+
+## 1. Characterize the synthetic lead
+
+- PR delivery: PR-A.
+- Outcome: tests that pin how the lead resumes after a failure at any write and how it reads every checkpoint shape, so task 2 can show it changed nothing.
+- Scope and approach: `intake-server/tests/synthetic-lead.test.ts` stays as it is; its exact call scripts are the call-sequence net. A new `tests/synthetic-lead-resume.test.ts` adds:
+  - a failure-injection test on a reference batch (two photos, one marking on both, a `/6` count, one stale `propose_lot` reply and a refused recording), run once uninterrupted, then failed at each point and retried. Failed just after a completed checkpoint: the retry repeats no saved write and misses none. Failed after a remote write but before its checkpoint (a proposal before `settle()` saves it, an identity before its key is saved): the test records what today's retry repeats or skips, as the expected result;
+  - the item-cache save on first read and the unconditional `examined` save, each pinned;
+  - checkpoint fixtures for a missing checkpoint, each older shape (no `examined`, no `readFrom`, the older `identityPublished` key) and a current one with several identity keys on one lot, each checked by what the next turn writes, through a resume and an undo.
+- Prerequisites: None.
+- Acceptance: design, verification, "Synthetic lead".
+- TDD approach: characterization, not RED/GREEN. The tests must pass on today's code. To show they discriminate, temporarily remove one `checkpoint()` call and confirm the failure-injection test fails, restoring from a backup copy, not `git checkout`.
+- Verification: `pnpm --filter @invimport/intake-server exec tsx --test tests/synthetic-lead.test.ts tests/synthetic-lead-resume.test.ts`; the fast suite.
+- Risks and decisions: the reference batch must be small enough to run once per write call quickly; keep it to the cases listed.
+
+- [ ] 1.1 Read the guidelines listed in the plan context. List every `checkpoint()` call and every in-memory change saved later, and check them against the design's event list.
+- [ ] 1.2 Write the failure-injection test and the checkpoint fixtures; run them on today's code.
+- [ ] 1.3 Show the failure-injection test catches a missing checkpoint, then restore the code from its backup.
+- [ ] 1.4 Run the fast suite and record the counts.
+
+## 2. One transition function for the lead's state
+
+- PR delivery: PR-A.
+- Outcome: `session/synthetic-lead-state.ts` owns the persisted state and its one transition function; `syntheticLeadTurn` runs `examinePhotos`, `formLots`, `markExamined` and `publishIdentities` in order; no hand-placed checkpoint writes remain.
+- Scope and approach: as the design describes. The codec decodes today's JSON into statuses and encodes back to the same shape. Events are saved at once or with the next save exactly as today. The phase functions take explicit inputs and return the latest read and whether the turn is incomplete; no phase reads another's local variables.
+- Prerequisites: task 1.
+- Acceptance: design, "Synthetic lead: one transition function…"; task 1's tests and `synthetic-lead.test.ts` pass unchanged. Every identity key per lot is kept, and older `readFrom` and key forms are not rewritten on load.
+- TDD approach: refactor under characterization. New unit tests for `applyLeadEvent` and the codec are written first, against the new module's interface, and fail until it exists.
+- Verification: the lead tests; the fast suite; typecheck; `pnpm lint:readability`; `pnpm format:check`; the PG and process tiers, which run synthetic sessions (`pnpm db:intake test`, `pnpm db:intake test:process`).
+- Risks and decisions: a follow-up from `synthetic-lead-review-edits` may land first; then rebase and keep its behaviour, adding its state as a status.
+
+- [ ] 2.1 Write unit tests for `applyLeadEvent` (each event from each status it applies to) and for the codec (each fixture from task 1, and a round trip).
+- [ ] 2.2 Add the state module and store; move the turn onto it, one phase at a time, running the lead tests after each.
+- [ ] 2.3 Remove the remaining `checkpoint()` calls and the flags they guarded; check no phase shares a mutable local with another.
+- [ ] 2.4 Update the synthetic lead's paragraph in `intake-server/src/agents/ARCHITECTURE.md` if it describes the checkpoint; run the markdown check.
+- [ ] 2.5 Run every check in the verification list and put the counts on the PR.
+
+## 3. Characterize the `AgentChild` lifecycle
+
+- PR delivery: PR-B.
+- Outcome: process-level tests in `intake-server/tests/agent-child-lifecycle.test.ts` covering every ordering the design lists, passing on today's code.
+- Scope and approach: scripted fake CLIs with `node -e`, as `agent-child.test.ts` does, and the same `within` read deadline and `finally` cleanup. Cases: exit before and after the last output; close before and after a memory exit's deadline; output and error output after the deadline but before the timer, with the mocked clock; an early drain timer; a failure followed by a memory exit; a write refused by a CLI that dies, and by one that exits 0 after a result; cancellation before and after output; a group that ignores `SIGTERM`; each limit refusal; `json` framing with a trailing body and with a malformed one; a `send` after `close`; the last queued frame read after the drain deadline with the clock advanced but the timer not dispatched, then the memory exit on the next read; a group that needs several reap kills.
+- Prerequisites: None.
+- Acceptance: design, verification, "`AgentChild` characterization".
+- TDD approach: characterization. For two cases (the early drain timer and the refused-write discard), temporarily break the code path and confirm the test fails, restoring from a backup.
+- Verification: the new file and `agent-child.test.ts` on macOS; then 30 runs in `node:24.22.2-bookworm` with `docker run --init`, each under `timeout 60`, with a Linux install of the workspace, recording pass, fail and hang counts on the PR.
+- Risks and decisions: today's refused-write behaviour is pinned here and deliberately changed in task 5; mark those cases so task 5's diff shows the change.
+
+- [ ] 3.1 Read the guidelines and `intake-server/TESTING.md`. List the orderings against the design's event table.
+- [ ] 3.2 Write the tests; run them on today's code.
+- [ ] 3.3 Show two cases discriminate, restoring the code from backups.
+- [ ] 3.4 Run the Linux `--init` loop and the fast suite; record the results.
+
+## 4. `AgentChild` lifecycle machine
+
+- PR delivery: PR-C.
+- Outcome: `agents/child-lifecycle.ts` holds the state, `transition`, `sendCheck`, `readStep(state, queued, now)` and `frameChunk`; `AgentChild` is its interpreter, with the same public API, and BI-029's recorder obligations are effects at the same points: provider start, byte accounting of every stdout and stderr chunk before filtering, the partial buffer recorded before it is cleared, and every recorder call guarded.
+- Scope and approach: as the design describes. The interpreter samples the out-of-memory count in its `exit` listener only when `needsOomSample` says so, stamps every event with `performance.now()`, stores the next state, then runs effects in order. `close()`'s reap loop keeps its deadline and repeated kills, each through `reapTick`; `stopping` never suppresses them.
+- Prerequisites: task 3 merged; BI-029 PR-A merged, so its recorder and tests exist.
+- Acceptance: design, "`AgentChild`: sub-states…" and "Invariants"; task 3's tests, `agent-child.test.ts`, BI-029's child tests (including the throwing-recorder and wrapper-start tests) and the tests of the eight call sites pass unchanged: both session adapters, Claude's auth-status check (`json` framing) and probe, the Codex probe, both catalogue readers and the Codex login.
+- TDD approach: transition tests first, against the new module's interface, failing until it exists. They cover each event in each reachable state, each invariant, and that `killGroup` never appears without `killSent` set in the same result.
+- Verification: the child, adapter (`session-effort.test.ts`), probe, login and catalogue tests; the Linux `--init` loop; the fast suite; typecheck; readability lint; format check; the process tier.
+- Risks and decisions: effect order within one event must match today's statement order; compare them case by case in review.
+
+- [ ] 4.1 Map each of today's fields, timers and branches to a sub-state, event or effect, including each BI-029 tap point; note any that doesn't fit and stop to revise the design.
+- [ ] 4.2 Write the transition, read-step and framing tests.
+- [ ] 4.3 Implement the module and switch `AgentChild` onto it.
+- [ ] 4.4 Run the characterization, user and BI-029 tests unchanged, and the Linux `--init` loop.
+- [ ] 4.5 Update the `AgentChild` paragraph in `intake-server/src/agents/ARCHITECTURE.md` (memory exhaustion section) to name the lifecycle module; run the markdown check.
+- [ ] 4.6 Run every check in the verification list and put the results on the PR.
+
+## 5. Keep a turn's output when the CLI refuses a message
+
+- PR delivery: PR-D.
+- Outcome: with `send(..., { onRefusal: 'awaitExit' })`, which only the Claude adapter's operator-message delivery passes, a refused write no longer fails the child or aborts the turn; the outcomes match the design's table, per route, and the spec delta.
+- Scope and approach: `agents/child-lifecycle.ts` (the `inputRefused` event fed by both the write callback and the stdin `error` listener, idempotent; the `input.refused` state, its deadline and wait effect), `send()`'s option, and the Claude adapter's delivery in `session/session-adapters.ts`: a refused write returns not delivered, records the refusal and stops the loop; a failed poll still fails the delivery. Opening and admission writes, and every other call site, keep `'fail'`.
+- Prerequisites: task 4.
+- Acceptance: every scenario of "An in-turn message the exiting CLI refuses keeps the turn's output" and the modified "A write to the dying CLI fails first".
+- TDD approach: RED first:
+  - transition tests for `inputRefused`: from the callback, from the stream and both in either order; with no `'awaitExit'` write in flight (fails as today); output read, exit decides, deadline fails and stops, early wait timer re-arms; an earlier failure keeps winning; cancellation during the wait; exit and deadline in the same tick;
+  - adapter tests with a deterministic fixture that proves the delivery write was attempted and refused before the final frame was read, asserting `failDelivery` and `onDelivered` aren't called, for each row of the design's outcome table, failing today because the output is discarded;
+  - runner tests asserting the stored state and cause for each row on the host and VM routes, including queued (not finished) for a successful turn with the item pending, and login only on the subscription route;
+  - task 3's refused-write cases updated to the new outcome only where the option is on, and unchanged for `'fail'`;
+  - a PG test that a finished turn with the refused item pending is queued again, and the item is redelivered once.
+- Verification: the RED failures recorded with their messages, then GREEN; the Linux `--init` loop; all tiers; typecheck, lint, format; a rebuilt personal runner image and one guest-side turn whose delivery write is refused.
+- Risks and decisions: the fixture must refuse the write at the moment intended; the archived notes record one that seemed to and didn't, so the test asserts the refusal happened. An older guest image keeps today's behaviour on VM turns until rebuilt; the PR says so.
+
+- [ ] 5.1 Baseline: run the adapter, child and session tests and record the counts.
+- [ ] 5.2 RED: write the tests above and record each expected failure.
+- [ ] 5.3 GREEN: implement the state, the option and the adapter change; run the tests.
+- [ ] 5.4 Update the memory-exhaustion section of `intake-server/src/agents/ARCHITECTURE.md`, which states today's limitation; run the markdown check.
+- [ ] 5.5 Run every check in the verification list and put the results on the PR.
+
+## 6. Characterize every settlement path
+
+- PR delivery: PR-E.
+- Outcome: a PG test for each of BI-029's seven paths checking the retained failure row, the settled state, the slot, the capability, the turn count and publication, passing on the code as BI-029 PR-B leaves it, with raw-output retention on and off.
+- Scope and approach: reuse `pg/session-retirement`, `pg/startup-timeouts`, `pg/turn-capacity`, `pg/session-failures`, `pg/supervisor-fence` and `process/stale-slots` where they already assert a path, and BI-029's per-path raw-output tests. Add a `pg/turn-settlement.test.ts` for whatever is missing, including a startup timeout whose attempt was cancelled meanwhile (no failure), a startup-timeout requeue with no snapshot, a stale settlement after the turn count moved, a replay after a fence refusal keeping one failure row, and a refused reap-diagnostic insert that publishes nothing.
+- Prerequisites: BI-029 PR-B merged.
+- Acceptance: design, "Settlement today"; each row has at least one test.
+- TDD approach: characterization. Show one new test discriminates by temporarily retaining the failure on the stale path, restoring from a backup.
+- Verification: `pnpm db:intake test` and `pnpm db:intake test:process`, with a hard deadline.
+- Risks and decisions: none beyond BI-029's merge.
+
+- [ ] 6.1 Map each path to the tests that already assert it and list the gaps.
+- [ ] 6.2 Write the missing tests; run them on the pre-refactor code.
+- [ ] 6.3 Show one discriminates, restoring the code from a backup.
+
+## 7. One retention decision for settled turns
+
+- PR delivery: PR-E.
+- Outcome: `session/turn-settlement.ts` with `classifyTurnEnd`, `settlementPath`, `turnRetention` and `retainTurn`; all four failure-retention sites and BI-029's raw-output call go through `retainTurn`.
+- Scope and approach: as the design describes. If BI-029 PR-B as merged already classifies its paths, adopt that classification; otherwise add `SettlementPath` with BI-029's seven rows and move PR-B's two storage calls onto it, so there is one list. The claim's retired-profile branch and `interruptSessionState` change only their retention call. Lock order, publication ordering (the timeout helper publishes before returning; the reap path only when its diagnostic was kept), the fence retry, the retention switch, savepoints, statement timeouts and the requeue helpers stay as they are.
+- Prerequisites: task 6.
+- Acceptance: design, "Settlement: BI-029's path list…"; task 6's tests pass unchanged.
+- TDD approach: refactor under characterization; pure tests of the three functions written first against their interfaces.
+- Verification: the PG and process tiers; the fast suite; typecheck; lint; format check.
+- Risks and decisions: BI-028 or BI-022 PR-G2 may have changed `session-runner.ts` by then; rebase, and keep the claim change to the retention call.
+
+- [ ] 7.1 Write the pure tests for `classifyTurnEnd`, `settlementPath` and `turnRetention`, including every row of the design's table.
+- [ ] 7.2 Implement the module and move each retention site onto `retainTurn`.
+- [ ] 7.3 Run task 6's tests unchanged and the tiers.
+- [ ] 7.4 Update the settlement description in `intake-server/src/agents/ARCHITECTURE.md` (state machine and failure diagnostics); run the markdown check.
+- [ ] 7.5 Run every check in the verification list and put the results on the PR.
+
+## 8. Real-VM smoke scenarios and memory sampler
+
+- PR delivery: PR-F.
+- Outcome: `smoke.sh` runs the `capacity`, `admission` and extended `controlled` modes against a real paired VM with a hard deadline and stall watchdog, and a sampler records turn memory during a run.
+- Scope and approach:
+  - `tooling/deployment/tests/dispatch/smoke.sh`: the two new modes, each with its runner target, relay settings and test file; a per-mode deadline and a watchdog that ends the run when no output arrives for a set time.
+  - `intake-server/tests/fixtures/vm-lifecycle-worker.mjs`: a hold mode keyed by the opening text.
+  - `intake-server/tests/fixtures/session-agent.cjs`: a slow control-reply mode configured before spawn by a file in the session's private directory, with a "once" option; the turn text arrives too late to select it.
+  - Runner wiring so the smoke run passes `bridge.turnCapacity`, and test barriers at the startup gate and before a launch's greeting.
+  - New process tests, skipped unless the smoke environment selects them: `process/shared-vm-capacity.test.ts` (one case with VM capacity binding, one with relay lanes binding), `process/shared-vm-admission.test.ts` (each requeued attempt driven again; counted retries, final diagnostic and gate order asserted), and two barrier cases added to `process/shared-vm-cancellation.test.ts`, each checking that run's containers are removed.
+  - `tooling/deployment/tests/measure-turn-memory.sh`: read-only sampling of each turn container's `memory.peak` and the VM's `MemAvailable`.
+  - `tooling/deployment/README.md` and `intake-server/TESTING.md`: how to run each mode, what it shows, and what it doesn't.
+- Prerequisites: None. A dedicated qualification VM and the controlled runner images, built as the deployment README describes.
+- Acceptance: design, "Smoke scenarios on the real VM".
+- TDD approach: these are qualification tests against a real VM, so a failing run on today's code isn't expected; each new process test is first run without the smoke environment to show it is skipped, then run in its mode. For one assertion per mode, temporarily break the fixture (for example, hold a turn past release) and confirm the mode fails.
+- Verification: each mode's output on the PR, with the VM's size and the runner image IDs; `pnpm test:dev` if relay tests are touched; `pnpm lint:tooling`.
+- Risks and decisions: the admission mode takes several minutes because the admission bound is 45 s; that is accepted rather than adding a production override. A real-provider memory run needs the user's go-ahead and accounts; it is offered on the PR, not run by default.
+
+- [ ] 8.1 Read the deployment README's smoke and relay sections. Confirm how the fake provider is admitted on the direct route, which control reply a delay makes admission time out, and how `bridge.turnCapacity` reaches the runner.
+- [ ] 8.2 Add the fixture modes and the process tests; run each without the smoke environment and confirm it is skipped.
+- [ ] 8.3 Add the modes, deadline and watchdog to `smoke.sh`, and the sampler.
+- [ ] 8.4 Run each mode on a dedicated qualification VM; show one assertion per mode fails when the fixture is broken, then restore it.
+- [ ] 8.5 Update the deployment README and `intake-server/TESTING.md`; run the markdown check.
+- [ ] 8.6 Put each mode's output, the VM size and image IDs on the PR, and state what isn't covered.
+
+## Delivery evidence and lifecycle follow-up
+
+For each PR, before publication: update `notes.md` with departures and surprises, obtain an independent read-only review of the exact head and fix findings until clear, and attach evidence to the PR description (collapsed when three or more items). After publication: wait for green CI, then merge.
+
+- [ ] PR-A reviewed independently at its exact head, CI green, merged.
+- [ ] PR-B reviewed independently at its exact head, CI green, merged.
+- [ ] PR-C reviewed independently at its exact head, Linux runs attached, CI green, merged.
+- [ ] PR-D reviewed independently at its exact head, Linux runs attached, CI green, merged.
+- [ ] PR-E reviewed independently at its exact head, PG and process results attached, CI green, merged.
+- [ ] PR-F reviewed independently at its exact head, smoke runs attached, CI green, merged.
+Closeout belongs to the last of the six PRs to merge, or a docs PR straight after it if that PR is already open:
+
+- [ ] Update item 2's status in `docs/tech-debt.md` and BI-031's status in `docs/PLANNED_FUNCTIONALITY.md`; BI-031 is Done only when every PR has merged.
+- [ ] Once authorized, sync the delta into `openspec/specs/processing-agent-sessions/spec.md`, archive the change, and update the index's OpenSpec link to the archived path.
