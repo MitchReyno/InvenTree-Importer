@@ -328,7 +328,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 ## Delivery evidence and lifecycle follow-up
 
 - [x] PR-A: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged. Merged as #321; the review loop stopped by agreement after round 18, with no Critical or Important findings in rounds 14–18 and its remaining items in `notes.md`.
-- [ ] PR-B1: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B1: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged. Merged as #336 after three review rounds and a focused check of the last fix; every finding was fixed with a regression test.
 - [ ] PR-B2: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-B3: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-B4: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
