@@ -53,7 +53,7 @@ Included:
 - The synthetic lead's persisted-state transition function and phase functions, with the checkpoint file format unchanged.
 - One settlement-path classification and one retention decision in the session runner, covering failure diagnostics and BI-029's raw-output records.
 - The refused-write fix in `AgentChild`, as an option only the Claude session adapter turns on, with its spec delta.
-- Relay capacity, admission and extended cancellation scenarios in the opt-in smoke suite on a real paired VM, a hard deadline for the smoke script, and a manual memory measurement procedure.
+- Relay capacity, admission and two cancellation scenarios in the opt-in smoke suite on a real paired VM, a hard deadline for the smoke script, and a manual memory measurement procedure.
 - Documentation: `agents/ARCHITECTURE.md`, `TESTING.md`, the deployment README, the register and the index.
 
 Not included:

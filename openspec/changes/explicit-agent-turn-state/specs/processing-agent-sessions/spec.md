@@ -12,7 +12,7 @@ When a Claude session's CLI refuses an operator message written during a turn, t
 
 #### Scenario: The agent read the message itself
 
-- **GIVEN** the same turn, but the agent had already acknowledged the message by reading its inbox
+- **GIVEN** the same turn, but the agent had already acknowledged the message by returning its inbox cursor or token, not merely by fetching it
 - **AND** the attempt is still live, with no pending input, no open question and no continuation owed at settlement
 - **WHEN** the write is refused and the turn settles
 - **THEN** the turn ends successfully and the session is stored as finished, not queued.
