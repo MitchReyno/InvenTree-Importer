@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
@@ -8,6 +8,17 @@ import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
 import { executeProcessingCommand } from '#/processing/delivery.ts'
 import { syntheticDevelopmentRunner } from '#/dev/synthetic-runner.ts'
 import { automationNoteId } from '#/capture/context-input.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -65,7 +76,7 @@ async function setup(note = '') {
   const lotId = batch.lots[0].id
   const media = await processingMediaFixture(fixture, batch.id)
   const ready = await media.upload(lotId, 'Reel label photo')
-  await media.decodeNext()
+  await media.decodeNext(hostDecoder.image)
   const source = {
     kind: 'media_version',
     evidence_id: ready.evidence_id,
@@ -150,7 +161,7 @@ test(
         payload: { state: 'ready' },
       } as ProcessingEnvelopeV2Dto)
       const partPhoto = await s.media.upload(s.partId, 'Part datasheet photo')
-      await s.media.decodeNext()
+      await s.media.decodeNext(hostDecoder.image)
       const partSource = {
         kind: 'media_version',
         evidence_id: partPhoto.evidence_id,

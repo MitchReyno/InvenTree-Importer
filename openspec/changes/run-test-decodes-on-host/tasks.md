@@ -88,13 +88,13 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [ ] 2.1 Confirm the baseline from 1.1 covers every moved PG file and both full tiers.
 
-- [ ] 2.2 Make `processing-media.ts` `decodeNext` take the image from its caller and update every caller in the same step: the PG files, `tests/fixtures/processing-browser.ts` (its real digest), and `process/agents` and `process/processing` (the Docker image until task 3 moves them); run typecheck.
+- [x] 2.2 Make `processing-media.ts` `decodeNext` take the image from its caller and update every caller in the same step: the PG files, `tests/fixtures/processing-browser.ts` (its real digest), and `process/agents` and `process/processing` (the Docker image until task 3 moves them); run typecheck.
 
-- [ ] 2.3 Move each file onto the host decoder.
+- [x] 2.3 Move each file onto the host decoder.
 
-- [ ] 2.4 Add a PG case: a known-good upload whose host decode is made to fail (the launcher configured with a child script that exits non-zero) is stored as `interrupted`; it fails while the decode succeeds.
+- [x] 2.4 Add a PG case: a known-good upload whose host decode is made to fail (the launcher configured with a child script that exits non-zero) is stored as `interrupted`; it fails while the decode succeeds.
 
-- [ ] 2.5 Run the moved files directly against an explicitly allocated PostgreSQL with `INTAKE_MEDIA_DECODER_IMAGE` unset and the decoder launch unavailable; compare counts and durations with the baseline.
+- [x] 2.5 Run the moved files directly against an explicitly allocated PostgreSQL with `INTAKE_MEDIA_DECODER_IMAGE` unset and the decoder launch unavailable; compare counts and durations with the baseline.
 
 - [ ] 2.6 Run the full PG tier with the real decoder and probe images configured, report any skips, and compare its duration with the baseline on the same host and PostgreSQL allocation; lower the per-file capacity to 1 if it regressed or a deadline was hit.
 

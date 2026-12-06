@@ -9,3 +9,9 @@
 - **Files the plan did not name.** `tests/support/decoder-samples.ts` holds the samples (the decoder package's bench photo and the Research PDF) and the summary of what tests rely on (readiness, page count, dimensions, rendition and view sizes), so the fast test and the qualification compare the same facts. `tests/qualification/host-decoder-parity.ts` is the 1.3.1 qualification, kept so a reviewer can rerun it, and `tests/fixtures/host-decoder-parent.ts` is the stand-in test process the serial supervisor test kills.
 - **Expected values.** The fast test's literal expectations come from the Docker run of the qualification, not from the host decoder.
 - **RED proof for the socket case.** The 502 and `decoder_dispatch_refused` come from the unchanged production dispatcher and client, so there is no runner check to disable for them; the exit-check mutation made the 502 case fail as well.
+
+## 2026-12-07T00:28+11:00 — Task 2: PG files
+
+- **The `interrupted` case has its own file,** `tests/pg/host-decoder.test.ts`, with a nearby control: the same known-good upload decoded by the working host decoder is stored `ready` and its `decoder_build` ends with `HOST_TEST_DECODER_IMAGE`. RED was the failing case run with the working launcher in place of the failing one: it read `ready`, not `interrupted`.
+- **"Decoder launch unavailable" in the direct runs** means `INTAKE_MEDIA_DECODER_IMAGE`, `INTAKE_MEDIA_PROBE_IMAGE` and `INTAKE_MEDIA_DISPATCH_SOCKET` unset and a `docker` first on `PATH` that always fails, so any decode reaching the container route would be interrupted.
+- **The baselines ran while the machine was loaded** (load average 22–27 on 10 cores, from other sessions), so per-file durations before and after are indicative, not a benchmark.

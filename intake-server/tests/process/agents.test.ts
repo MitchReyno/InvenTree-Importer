@@ -24,7 +24,13 @@ for (const provider of ['codex', 'claude'] as const) {
       const media = await processingMediaFixture(fixture, capture.batch.id)
       t.after(() => media.dispose())
       await media.upload(capture.packetA.id, 'Synthetic image for native staging')
-      await media.decodeNext()
+      const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
+      assert.match(
+        image ?? '',
+        /^sha256:[a-f0-9]{64}$/,
+        'Explicit immutable decoder image is required',
+      )
+      await media.decodeNext(image!)
       const root = await mkdtemp(join(tmpdir(), 'native-worker-test-'))
       const executable = join(root, 'provider.cjs')
       await writeFile(
