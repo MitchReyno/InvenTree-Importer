@@ -95,6 +95,8 @@ interface BatchLots {
   lots: BatchLot[]
   /** `/7` only: each observation's current revision, which an identity must cite. */
   observationRevisions?: Map<string, string>
+  /** `/7` only: each photo's current note, as `note id:text digest`. */
+  evidenceNotes?: Map<string, string>
   /** Observations the read lists; one on a removed photo is not listed. */
   observed: Set<string>
   /** Observations the operator has edited, whose count the lead no longer owns. */
@@ -151,6 +153,7 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
   let observationRevisions = new Map<string, string>()
   let operatorEdited = new Set<string>()
   let observed = new Set<string>()
+  let evidenceNotes = new Map<string, string>()
   let args: Record<string, unknown> = {}
   let restarts = 0
   for (;;) {
@@ -163,6 +166,7 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
       observationRevisions = new Map()
       operatorEdited = new Set()
       observed = new Set()
+      evidenceNotes = new Map()
       args = {}
       continue
     }
@@ -178,6 +182,9 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
         observation_ids?: string[]
         retired?: boolean
         observation?: { id: string; revision: string; operator_edited?: boolean }
+        note_id?: string
+        evidence_id?: string | null
+        text_sha256?: string
       }[]
       next_page_token: string | null
     }
@@ -191,6 +198,9 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
           retired: entry.retired === true,
         })
       }
+      if (entry.kind === 'note' && entry.evidence_id && entry.note_id) {
+        evidenceNotes.set(entry.evidence_id, `${entry.note_id}:${entry.text_sha256}`)
+      }
       if (entry.kind === 'observation' && entry.observation) {
         observationRevisions.set(entry.observation.id, entry.observation.revision)
         observed.add(entry.observation.id)
@@ -200,7 +210,7 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
       }
     }
     if (!brief.next_page_token) {
-      return { revision, lots, observationRevisions, observed, operatorEdited }
+      return { revision, lots, observationRevisions, observed, operatorEdited, evidenceNotes }
     }
     args = { page_token: brief.next_page_token }
   }
@@ -644,7 +654,8 @@ export async function syntheticLeadTurn(
       await settle(lotId)
     }
   } else if (pending.length) {
-    const { lots, observationRevisions, operatorEdited } = await readBatchLots(call, manifest)
+    let publicationRead = await readBatchLots(call, manifest)
+    const { observationRevisions, evidenceNotes } = publicationRead
 
     const sourceOf = (cited: { id: string; text: string }) => ({
       kind: 'note',
@@ -672,7 +683,6 @@ export async function syntheticLeadTurn(
     // The note a lot cites when none of its photos has a sealed one: the first sealed note whose
     // photo is still there.
     type Sealed = NonNullable<typeof note>
-    let fallbackChoice: Sealed | null | 'unread' | undefined
     // Fallback notes found removed or changed this turn.
     const rejectedFallbacks = new Set<Sealed>()
 
@@ -698,26 +708,21 @@ export async function syntheticLeadTurn(
       return textOf(fetched).trim() === sealed.text.trim() ? 'holds' : 'changed'
     }
 
+    // Checked for each lot, since Review can change a note between publications.
     const liveFallback = async () => {
-      if (fallbackChoice !== undefined) {
-        return fallbackChoice
-      }
       for (const candidate of noteOf.values()) {
         if (rejectedFallbacks.has(candidate)) {
           continue
         }
         const state = await sealedNoteState(candidate)
         if (state === 'holds') {
-          fallbackChoice = candidate
           return candidate
         }
         if (state === 'unread') {
-          fallbackChoice = 'unread'
-          return fallbackChoice
+          return 'unread'
         }
         rejectedFallbacks.add(candidate)
       }
-      fallbackChoice = null
       return null
     }
 
@@ -729,6 +734,7 @@ export async function syntheticLeadTurn(
         await settle(lotId)
         return
       }
+      const { lots, operatorEdited } = publicationRead
       const read = lots.find((lot) => lot.id === lotId)
       if (!read) {
         await unpublishable(lotId, 'synthetic_lot_version_unread')
@@ -746,9 +752,20 @@ export async function syntheticLeadTurn(
           ? observationRevisions.get(observation.id) === observation.revision
           : !operatorEdited.has(observation.id)
 
+      // The brief lists each photo's note as it is now; one replaced since it was sealed no longer
+      // vouches for its reading. An edit after the read is refused by the server as stale.
+      const sealedCurrent = (observation: Observation) => {
+        const sealed = noteOf.get(observation.evidenceId)
+        const current = evidenceNotes?.get(observation.evidenceId)
+        return !sealed || !current || current === `${sealed.id}:${sourceOf(sealed).text_sha256}`
+      }
+
       const candidates = unpublished(lotId).filter(
         (observation) =>
-          members.has(observation.id) && asRecorded(observation) && noteHolds(observation),
+          members.has(observation.id) &&
+          asRecorded(observation) &&
+          noteHolds(observation) &&
+          sealedCurrent(observation),
       )
       // `/7` refuses a reading under a replaced note it cites; `/6` does not, and a photo with no
       // sealed note cites none of its own, so those notes are checked as they are now.
@@ -882,9 +899,20 @@ export async function syntheticLeadTurn(
         }
         if (fallback && fallbackState !== 'holds') {
           rejectedFallbacks.add(fallback)
-          fallbackChoice = undefined
         }
-        if (fallbackState !== 'holds' || states.some((state) => state !== 'holds')) {
+        // Review may also have edited or moved a cited observation since the identity.
+        publicationRead = await readBatchLots(call, manifest)
+        const now = publicationRead.lots.find((lot) => lot.id === lotId)
+        const unchanged =
+          now !== undefined &&
+          !now.retired &&
+          now.observation_set_version === version &&
+          cited.every(
+            (observation) =>
+              now.observation_ids.includes(observation.id) &&
+              !publicationRead.operatorEdited.has(observation.id),
+          )
+        if (!unchanged || fallbackState !== 'holds' || states.some((state) => state !== 'holds')) {
           await publishLot(lotId, attempt + 1)
           return
         }

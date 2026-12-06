@@ -66,6 +66,11 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
   - **Tests:** the two live-note tests now also assert that no identity is sent and nothing stays pending.
   - **Fixture:** the fallback test pins its photo ids, because the manifest orders photos by id.
 - **2026-12-06T18:20+11:00, review round 12:** an `outcome_uncertain` first fetch is now retried like `tool_failed`. A fallback note must still have its sealed text, not just a present photo; candidates are tried in manifest order and checked again before a `/6` estimate. The design's fallback wording now matches the code.
+- **2026-12-06T19:10+11:00, review round 13:**
+  - **Fallback:** it is checked for each lot as it publishes.
+  - **`/7` brief notes:** the brief's note entries leave out readings whose sealed note has been replaced.
+  - **`/6` estimate:** the batch is read again before it, so an observation edited after the identity republishes the lot.
+  - **Fixture:** `/6` test scripts gained that read; a stub heuristic that served it automatically was tried and dropped, because it misread a turn's opening read. The pre-call read test now pins photo order and uses a distinct revision.
 
 ## Open items
 
