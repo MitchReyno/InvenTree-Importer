@@ -65,6 +65,7 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
   - **`outcome_uncertain`:** this counts as a note that could not be read.
   - **Tests:** the two live-note tests now also assert that no identity is sent and nothing stays pending.
   - **Fixture:** the fallback test pins its photo ids, because the manifest orders photos by id.
+- **2026-12-06T18:20+11:00, review round 12:** an `outcome_uncertain` first fetch is now retried like `tool_failed`. A fallback note must still have its sealed text, not just a present photo; candidates are tried in manifest order and checked again before a `/6` estimate. The design's fallback wording now matches the code.
 
 ## Open items
 

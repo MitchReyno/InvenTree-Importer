@@ -1679,6 +1679,114 @@ test('a label-only lot cites a sealed note whose photo is still there', async ()
   })
 })
 
+test('a photo whose first fetch is uncertain is read on the replacement attempt', async () => {
+  await withCwd(async (cwd) => {
+    const { call, lotCalls, tools } = scripted([LOT_PAGE], [EMPTY_BATCH, EMPTY_BATCH], [], {
+      fetchReplies: [{ ok: false, error: 'outcome_uncertain' }],
+    })
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput(), cwd, []),
+      /synthetic_examination_incomplete/,
+    )
+    assert.equal((await saved(cwd)).examined.includes(PHOTO.versionId), false)
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(tools.filter((tool) => tool === 'record_observation').length, 1)
+    assert.equal(lotCalls.length, 1)
+  })
+})
+
+// Ids that fix the manifest's photo order, so lots form and reads are taken in a known order.
+const pinned = (digit: string, note: string): Photo => ({
+  evidenceId: `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(11)}1`,
+  versionId: `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(11)}2`,
+  note,
+})
+
+test('a label-only lot passes over a sealed note Review has changed since', async () => {
+  await withCwd(async (cwd) => {
+    const edited = pinned('0', 'Diode 1N4148')
+    const kept = pinned('f', 'Diode 1N4148')
+    const labelled = pinned('8', '')
+    const crystalLot = randomUUID()
+    const both = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
+      { kind: 'lot', lot_id: crystalLot, observation_set_version: '1' },
+    ])
+    const { call: scripts, proposals } = scripted([both], [EMPTY_BATCH], [], {
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: crystalLot, revision: '3' },
+      ],
+      notes: { [edited.versionId]: edited.note, [kept.versionId]: kept.note },
+      labels: { [labelled.versionId]: 'Photo 2: Crystal 16 MHz' },
+    })
+    // After its photo is read, the first note is corrected.
+    let reads = 0
+    const call: typeof scripts = async (tool, args) => {
+      if (tool === 'fetch_evidence' && args.version_id === edited.versionId && reads++ > 0) {
+        return { ...(await scripts(tool, args)), evidence_note: 'Diode 1N4007' }
+      }
+      return scripts(tool, args)
+    }
+
+    await syntheticLeadTurn(call, leadInput([edited, kept, labelled]), cwd, [])
+
+    const crystal = proposals.find((proposal) => String(proposal.summary).includes('crystal'))!
+    const notes = (crystal.sources as { note_id: string }[]).map((source) => source.note_id)
+    assert.deepEqual(notes, [noteIdOf(kept)])
+  })
+})
+
+test('a /6 estimate is not sent on a fallback note corrected after the identity', async () => {
+  await withCwd(async (cwd) => {
+    const first = pinned('0', 'Diode 1N4148')
+    const last = pinned('f', 'Diode 1N4148')
+    const labelled = pinned('8', '')
+    const crystalLot = randomUUID()
+    const both: Reply = {
+      ok: true,
+      batch: {
+        revision: '5',
+        lots: [
+          { id: lotId, observation_set_version: '1' },
+          { id: crystalLot, observation_set_version: '1' },
+        ],
+      },
+    }
+    const { call: scripts, proposals } = scripted([batchView(), both], [batchView()], [], {
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: crystalLot, revision: '3' },
+      ],
+      notes: { [first.versionId]: first.note, [last.versionId]: last.note },
+      labels: { [labelled.versionId]: 'Photo 2: Crystal 16 MHz ×3' },
+    })
+    // The first note, the crystal lot's fallback, is corrected as its identity is accepted.
+    let corrected = false
+    const call: typeof scripts = async (tool, args) => {
+      if (tool === 'fetch_evidence' && args.version_id === first.versionId && corrected) {
+        return { ...(await scripts(tool, args)), evidence_note: 'Diode 1N4007' }
+      }
+      const reply = await scripts(tool, args)
+      if (
+        tool === 'propose' &&
+        String((args.proposal as { summary: string }).summary).includes('crystal')
+      ) {
+        corrected = true
+      }
+      return reply
+    }
+
+    await syntheticLeadTurn(call, leadInput([first, last, labelled], 6), cwd, [])
+
+    const estimate = proposals.find((proposal) => 'quantity' in proposal)!
+    const notes = (estimate.sources as { note_id: string }[]).map((source) => source.note_id)
+    assert.deepEqual(notes, [noteIdOf(last)])
+  })
+})
+
 test('a refused batch read fails the turn at once', async () => {
   await withCwd(async (cwd) => {
     const { call, proposals } = scripted([{ ok: false, error: 'tool_not_allowed' }, LOT_PAGE])

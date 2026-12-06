@@ -402,7 +402,7 @@ export async function syntheticLeadTurn(
     if (!fetched.ok || !page) {
       // A server failure may pass, so the photo is tried again. A removed photo is left unexamined,
       // so it is read if Undo restores it; any other answer is final.
-      if (fetched.error === 'tool_failed') {
+      if (fetched.error === 'tool_failed' || fetched.error === 'outcome_uncertain') {
         incomplete = true
       } else if (fetched.error === 'media_evidence_removed') {
         removedNow.add(item.versionId)
@@ -671,37 +671,58 @@ export async function syntheticLeadTurn(
 
     // The note a lot cites when none of its photos has a sealed one: the first sealed note whose
     // photo is still there.
-    let fallbackChoice: NonNullable<typeof note> | null | 'unread' | undefined
+    type Sealed = NonNullable<typeof note>
+    let fallbackChoice: Sealed | null | 'unread' | undefined
+    // Fallback notes found removed or changed this turn.
+    const rejectedFallbacks = new Set<Sealed>()
+
+    // Whether a sealed note's photo is still there with the text it was sealed with.
+    const sealedNoteState = async (sealed: Sealed): Promise<NoteState> => {
+      const evidenceId = [...noteOf].find(([, candidate]) => candidate === sealed)?.[0]
+      const version = originals.find((original) => original.evidenceId === evidenceId)
+      if (!version) {
+        return 'changed'
+      }
+      const fetched = await call('fetch_evidence', {
+        evidence_id: version.evidenceId,
+        version_id: version.versionId,
+      })
+      if (!fetched.ok) {
+        if (fetched.error === 'media_evidence_removed') {
+          return 'removed'
+        }
+        return fetched.error === 'tool_failed' || fetched.error === 'outcome_uncertain'
+          ? 'unread'
+          : 'changed'
+      }
+      return textOf(fetched).trim() === sealed.text.trim() ? 'holds' : 'changed'
+    }
 
     const liveFallback = async () => {
       if (fallbackChoice !== undefined) {
         return fallbackChoice
       }
-      for (const candidate of new Set([note, ...noteOf.values()])) {
-        const evidenceId = [...noteOf].find(([, sealed]) => sealed === candidate)?.[0]
-        const version = originals.find((original) => original.evidenceId === evidenceId)
-        if (!version) {
+      for (const candidate of noteOf.values()) {
+        if (rejectedFallbacks.has(candidate)) {
           continue
         }
-        const fetched = await call('fetch_evidence', {
-          evidence_id: version.evidenceId,
-          version_id: version.versionId,
-        })
-        if (fetched.ok) {
+        const state = await sealedNoteState(candidate)
+        if (state === 'holds') {
           fallbackChoice = candidate
           return candidate
         }
-        if (fetched.error !== 'media_evidence_removed') {
+        if (state === 'unread') {
           fallbackChoice = 'unread'
           return fallbackChoice
         }
+        rejectedFallbacks.add(candidate)
       }
       fallbackChoice = null
       return null
     }
 
     const publishLot = async (lotId: string, attempt = 0): Promise<void> => {
-      if (attempt > unpublished(lotId).length) {
+      if (attempt > unpublished(lotId).length + noteOf.size) {
         throw new Error('synthetic_note_unsettled')
       }
       if (!unpublished(lotId).length) {
@@ -853,7 +874,17 @@ export async function syntheticLeadTurn(
           await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
           return
         }
-        if (states.some((state) => state !== 'holds')) {
+        // A fallback note is checked again too; a changed one is passed over for the next.
+        const fallbackState = fallback ? await sealedNoteState(fallback) : 'holds'
+        if (fallbackState === 'unread') {
+          await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
+          return
+        }
+        if (fallback && fallbackState !== 'holds') {
+          rejectedFallbacks.add(fallback)
+          fallbackChoice = undefined
+        }
+        if (fallbackState !== 'holds' || states.some((state) => state !== 'holds')) {
           await publishLot(lotId, attempt + 1)
           return
         }
