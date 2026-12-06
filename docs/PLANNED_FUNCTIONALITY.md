@@ -343,6 +343,18 @@ While agents work, the browser polls the session list, Settings session totals, 
 
 ## Maintenance
 
+### High
+
+#### BI-030 — Run test media decodes on the host
+
+PG and process tests that only need decoded media as setup decode through the host-wide Docker decoder, so they slow down, fail or hang when other test runs hold it, and skip or fail without a built decoder image. Each of these test files gets its own dispatcher that runs the real decoder program on the host, so they need no decoder container, image or shared dispatcher. Tests about the decoder, its isolation, admission or the media pipeline keep Docker.
+
+- Change: `run-test-decodes-on-host`
+- Status: Planned
+- Size: M — a test helper plus moving eleven test files onto it.
+- Prerequisites: The technical debt register (#326) merged before implementation, since the change updates it; not yet satisfied. The plan itself has none.
+- OpenSpec: [run-test-decodes-on-host](../openspec/changes/run-test-decodes-on-host/)
+
 ### Normal
 
 #### BI-011 — Remove unused legacy code
