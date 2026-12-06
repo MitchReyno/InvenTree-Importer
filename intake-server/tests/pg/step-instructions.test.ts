@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -28,6 +28,8 @@ import { stagePacks } from '#/processing/stage-policy.ts'
 import { claimLotGroups } from '#/processing/lot-claim.ts'
 import { queueLotWork } from '#/processing/lot-work.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
+import { cancelProcessing, startProcessing } from '#/processing/commands.ts'
+import { replaceSession } from '#/processing/session-replacement.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -390,7 +392,7 @@ test('a /7 attempt with no step instructions has no guidance entry or line', asy
 const THREE_LOTS = '16 MHz crystal; LED 0603 red ×500; 1N4148 diode reel'
 
 /** A `/4` batch whose three lots were queued and grouped for Research while it was A. */
-async function researchGroupBatch(t: Parameters<typeof formedBatch>[0]) {
+async function researchGroupBatch(t: TestContext) {
   return formedBatch(t, {
     stageInputs: true,
     profileId: 'shared-vm-agent/4',
@@ -402,8 +404,8 @@ async function researchGroupBatch(t: Parameters<typeof formedBatch>[0]) {
   })
 }
 
-/** Each Research lot job with the attempt holding it and the step text its own input sealed. */
-async function researchLots(fixture: Fixture, batchId: string) {
+/** Each lot job of a stage with the attempt holding it and the input it sealed there. */
+async function stageLots(fixture: Fixture, batchId: string, stage: 'research' | 'images') {
   const rows = await fixture.db.pool.query<{
     job_id: string
     lot_id: string
@@ -416,8 +418,8 @@ async function researchLots(fixture: Fixture, batchId: string) {
      FROM processing_job j
      LEFT JOIN processing_attempt_lot m ON m.attempt_id=j.current_attempt_id AND m.job_id=j.id
      LEFT JOIN processing_input i ON i.id=m.input_id
-     WHERE j.batch_id=$1 AND j.stage='research' ORDER BY j.id`,
-    [batchId],
+     WHERE j.batch_id=$1 AND j.stage=$2 ORDER BY j.id`,
+    [batchId, stage],
   )
   return rows.rows.map((row) => {
     const manifest =
@@ -428,10 +430,14 @@ async function researchLots(fixture: Fixture, batchId: string) {
   })
 }
 
-type ResearchLot = Awaited<ReturnType<typeof researchLots>>[number]
+type StageLot = Awaited<ReturnType<typeof stageLots>>[number]
+
+async function researchLots(fixture: Fixture, batchId: string) {
+  return stageLots(fixture, batchId, 'research')
+}
 
 /** Queues a lot's Research again, as Match or Start does, under the settings saved now. */
-async function requeueResearch(fixture: Fixture, batchId: string, lot: ResearchLot) {
+async function requeueResearch(fixture: Fixture, batchId: string, lot: StageLot) {
   await transaction(fixture.api.pool, (client) =>
     queueLotWork(
       client,
@@ -461,7 +467,7 @@ async function groupGuidance(fixture: Fixture, attemptId: string) {
   })
 }
 
-function byJob(lots: readonly ResearchLot[], lot: ResearchLot) {
+function byJob(lots: readonly StageLot[], lot: StageLot) {
   return lots.find((item) => item.jobId === lot.jobId)!
 }
 
@@ -569,4 +575,75 @@ test('a failed group’s automatic retry keeps the text its lots were queued wit
     (await groupGuidance(fixture, retry)).map((lot) => lot.text),
     [RESEARCH_A, RESEARCH_A, RESEARCH_A],
   )
+})
+
+const IMAGES_B = 'Photograph the reel label square on.'
+const RESEARCH_C = 'Prefer the newest datasheet revision.'
+
+/** A lot job's attempt and revision now, for a command that names them. */
+async function jobNow(fixture: Fixture, jobId: string) {
+  const rows = await fixture.db.pool.query<{ attempt_id: string | null; revision: string }>(
+    'SELECT current_attempt_id AS attempt_id, revision::text FROM processing_job WHERE id=$1',
+    [jobId],
+  )
+  return rows.rows[0]
+}
+
+test('Start and Start fresh queue a lot with the text saved when they run, not at claim', async (t) => {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    profileId: 'shared-vm-agent/4',
+    note: THREE_LOTS,
+    lotsPerSession: { research: 5, images: 8 },
+    beforeExamine: async (fixture) => {
+      await saveInstructions(fixture, { research: RESEARCH_A, images: IMAGES }, 8)
+    },
+  })
+  const { fixture, batchId } = batch
+  const [first, second] = await stageLots(fixture, batchId, 'images')
+  for (const lot of [first, second]) {
+    const now = await jobNow(fixture, lot.jobId)
+    await cancelProcessing(fixture.api.pool, fixture.config, batchId, lot.jobId, randomUUID(), {
+      expected_revision: now.revision,
+      attempt_id: now.attempt_id!,
+    })
+  }
+  const start = async (lotId: string) =>
+    startProcessing(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+      schema_version: 'bench-intake-processing/1',
+      expected_capture_revision: (await batch.read()).revision,
+      subject_ids: [lotId],
+      stages: ['images'],
+    })
+
+  // Start queues each lot under the text saved then, on the API role with the settings lock.
+  await start(first.lotId)
+  await saveInstructions(fixture, { research: RESEARCH_B, images: IMAGES_B }, 8)
+  await start(second.lotId)
+  // Start fresh moves a claimed Research lot to a new session under the text saved now.
+  const research = (await stageLots(fixture, batchId, 'research'))[0]
+  const held = await jobNow(fixture, research.jobId)
+  await replaceSession(fixture.api.pool, fixture.config, batchId, research.jobId, randomUUID(), {
+    attempt_id: held.attempt_id!,
+    expected_revision: held.revision,
+    expected_capture_revision: (await batch.read()).revision,
+  })
+  await saveInstructions(fixture, { research: RESEARCH_C, images: IMAGES }, 8)
+
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+
+  const images = await stageLots(fixture, batchId, 'images')
+  const underA = images.find((lot) => lot.jobId === first.jobId)!
+  const underB = images.find((lot) => lot.jobId === second.jobId)!
+  assert.ok(underA.attemptId && underB.attemptId)
+  assert.notEqual(underA.attemptId, underB.attemptId)
+  assert.deepEqual(
+    [underA.manifest?.stage_instructions, underB.manifest?.stage_instructions],
+    [IMAGES, IMAGES_B],
+  )
+  const restarted = (await stageLots(fixture, batchId, 'research')).find(
+    (lot) => lot.jobId === research.jobId,
+  )!
+  assert.ok(restarted.attemptId && restarted.attemptId !== held.attempt_id)
+  assert.equal(restarted.manifest?.stage_instructions, RESEARCH_B)
 })

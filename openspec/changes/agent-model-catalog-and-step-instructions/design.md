@@ -52,7 +52,7 @@ The change touches four boundaries, each with an existing pattern to follow:
 The coordination with BI-022 follows the two constraints its implementing session asked for on 2026-11-25:
 
 1. **Separate from the stage packs.** Step instructions are operator settings. They are never stored in `processing_stage_instructions`, which holds immutable, profile-owned packs, and never counted in `stage_instructions_sha256` or the profile's instruction digest.
-2. **Sealed with the input, like other input.** They are sealed from the same settings snapshot, and at the same moment, as the attempt's model selection and `settings_revision`: at queue time for every input this change writes, so the existing rule holds that a save reaches only sessions queued after it. A later edit never changes a sealed attempt.
+2. **Sealed with the input, like other input.** They are sealed from the same settings snapshot, and at the same moment, as the attempt's model selection and `settings_revision`: at queue time for every input this change writes, so the existing rule holds that a save reaches only sessions queued after it. A later edit never changes a sealed attempt. The exception is a multi-lot group (task 7): BI-022's claim seals the selection and `settings_revision` from the settings at claim, so the text comes instead from what each lot captured when it was queued.
 
 How they appear:
 
