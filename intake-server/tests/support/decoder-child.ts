@@ -16,6 +16,7 @@ import {
   parsePreviewOutput,
 } from '#/media/decoder-output.ts'
 import type { SessionImageOperations } from '#/agents/tools/image-tools.ts'
+import { killProcessGroup } from './process-group.ts'
 
 const DECODER_MAIN = fileURLToPath(
   new URL('../../../media-decoder/src/decoder-main.ts', import.meta.url),
@@ -65,21 +66,10 @@ export interface DecoderChildOptions {
   signal?: AbortSignal
 }
 
-/**
- * Kills a process group that may already have ended. macOS can answer EPERM while a killed group's
- * last members wait to be reaped, so that also counts as ended.
- */
+/** Kills a process group that may already have ended, if it is known. */
 function endProcessGroup(group: number | undefined) {
-  if (group === undefined) {
-    return
-  }
-  try {
-    process.kill(-group, 'SIGKILL')
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code !== 'ESRCH' && code !== 'EPERM') {
-      throw error
-    }
+  if (group !== undefined) {
+    killProcessGroup(group)
   }
 }
 

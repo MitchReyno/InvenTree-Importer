@@ -6,6 +6,7 @@ import { access, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { after, before, describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -30,6 +31,11 @@ import {
   hostLauncher,
   installHostDecoder,
 } from './support/host-decoder.ts'
+import {
+  checkedProcessGroup,
+  killProcessGroup,
+  processGroupAlive,
+} from './support/process-group.ts'
 
 /** What the decoder container gives for each sample (`tests/qualification/host-decoder-parity.ts`). */
 const EXPECTED = {
@@ -56,6 +62,18 @@ const CHILD_WATCHDOG_MS = 10_000
 const REAP_WINDOW_MS = 2_000
 
 const SUPERVISOR = fileURLToPath(new URL('./support/host-decoder-supervisor.ts', import.meta.url))
+const BOOTSTRAP = fileURLToPath(new URL('./support/host-decoder-bootstrap.ts', import.meta.url))
+/** Long enough for a decoder that was not held back to have started and recorded itself. */
+const UNHELD_START_MS = 1_000
+
+/** Restores an environment variable to a value saved earlier, removing it if it was unset. */
+function restoreEnvironment(name: string, saved: string | undefined) {
+  if (saved === undefined) {
+    delete process.env[name]
+  } else {
+    process.env[name] = saved
+  }
+}
 /**
  * How soon a supervisor that ends its decoder itself is done: well inside the runner's own bounds,
  * two seconds after the supervisor exits and five past the deadline, which would otherwise end it.
@@ -104,6 +122,7 @@ async function runningPid(marker: string) {
 
 /** Whether a process is gone within the reap window. */
 async function processGone(pid: number) {
+  assert.ok(Number.isSafeInteger(pid) && pid > 1, 'a process ID to check')
   const started = performance.now()
   for (;;) {
     try {
@@ -170,12 +189,7 @@ function reserved(kind: DecoderWork): DecoderRequest {
 }
 
 function processGroupGone(group: number) {
-  try {
-    process.kill(-group, 0)
-    return false
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ESRCH'
-  }
+  return !processGroupAlive(group)
 }
 
 /** Whether both groups are gone within the reap window. */
@@ -187,14 +201,6 @@ async function groupsGone(groups: DecoderGroups) {
       return gone
     }
     await delay(50)
-  }
-}
-
-function killGroup(group: number) {
-  try {
-    process.kill(-group, 'SIGKILL')
-  } catch {
-    // Already gone.
   }
 }
 
@@ -227,8 +233,8 @@ async function runControlled(packet: Buffer, limits: Partial<DecoderChildLimits>
   } finally {
     clearTimeout(watchdog)
     if (groups !== undefined) {
-      killGroup(groups.decoder)
-      killGroup(groups.supervisor)
+      killProcessGroup(groups.decoder)
+      killProcessGroup(groups.supervisor)
     }
   }
 }
@@ -274,6 +280,77 @@ describe('the host decoder behind a test file dispatcher', () => {
   }
 })
 
+describe('process group helpers', () => {
+  test('refuse group IDs that would signal the test runner or every process', () => {
+    for (const group of [undefined, 0, 1, -5, 1.5, Number.NaN]) {
+      assert.throws(() => checkedProcessGroup(group), { message: 'process_group_required' })
+    }
+    assert.equal(checkedProcessGroup(4242), 4242)
+  })
+})
+
+/** Starts a decoder bootstrap on a decoder that records itself, with its go pipe on fd 3. */
+function startBootstrap(marker: string) {
+  const bootstrap = spawn(
+    process.execPath,
+    [BOOTSTRAP, process.execPath, '-e', RUNNING_DECODER, marker],
+    { detached: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe'] },
+  )
+  const control = bootstrap.stdio[3] as Writable
+  const exited = once(bootstrap, 'exit').then(([code]) => code as number | null)
+  return { bootstrap, control, exited }
+}
+
+/** Waits for `exited` within the child watchdog. */
+function exitWithin<T>(exited: Promise<T>) {
+  return Promise.race([
+    exited,
+    delay(CHILD_WATCHDOG_MS).then(() => {
+      throw new Error('child_watchdog_expired')
+    }),
+  ])
+}
+
+describe('the decoder bootstrap', () => {
+  test('runs nothing while its supervisor has not reported it, and exits when it is lost', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'held-decoder-'))
+    const marker = join(directory, 'running.pid')
+    const { bootstrap, control, exited } = startBootstrap(marker)
+    try {
+      await delay(UNHELD_START_MS)
+      assert.equal(bootstrap.exitCode, null, 'the bootstrap waits for its supervisor')
+      assert.equal(await pathExists(marker), false, 'the decoder ran before it was reported')
+      // The supervisor stopping before its report and then being killed closes this pipe.
+      control.destroy()
+      assert.notEqual(await exitWithin(exited), 0)
+      assert.equal(await pathExists(marker), false, 'the decoder ran after its supervisor was lost')
+    } finally {
+      if (bootstrap.pid !== undefined) {
+        killProcessGroup(bootstrap.pid)
+      }
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  test('ends the decoder when its supervisor is lost after reporting it', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'released-decoder-'))
+    const marker = join(directory, 'running.pid')
+    const { bootstrap, control, exited } = startBootstrap(marker)
+    try {
+      control.write('1')
+      const decoder = await runningPid(marker)
+      control.destroy()
+      await exitWithin(exited)
+      assert.equal(await processGone(decoder), true, 'the decoder outlived its supervisor')
+    } finally {
+      if (bootstrap.pid !== undefined) {
+        killProcessGroup(bootstrap.pid)
+      }
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('the host decoder supervisor', () => {
   test('ends its decoder when it cannot report the decoder', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'unreported-decoder-'))
@@ -303,18 +380,18 @@ describe('the host decoder supervisor', () => {
           throw new Error('supervisor_did_not_exit')
         }),
       ])
-      assert.notEqual(code, 0, 'the supervisor reports the failure')
+      assert.equal(code, 1, 'the supervisor reports the failure itself')
       // Long enough for a surviving decoder to have started and recorded itself.
       await delay(deadlineMs + 1_000)
       decoder = Number(await readFile(marker, 'utf8').catch(() => '0'))
-      if (decoder > 1) {
-        assert.equal(await processGone(decoder), true, 'the decoder outlived its supervisor')
-      }
+      assert.equal(decoder, 0, 'a decoder its supervisor could not report was started')
     } finally {
       if (decoder > 1) {
-        killGroup(decoder)
+        killProcessGroup(decoder)
       }
-      killGroup(supervisor.pid ?? 0)
+      if (supervisor.pid !== undefined) {
+        killProcessGroup(supervisor.pid)
+      }
       await rm(directory, { recursive: true, force: true })
     }
   })
@@ -351,8 +428,8 @@ describe('the host decoder supervisor', () => {
     } finally {
       clearTimeout(watchdog)
       if (groups !== undefined) {
-        killGroup(groups.decoder)
-        killGroup(groups.supervisor)
+        killProcessGroup(groups.decoder)
+        killProcessGroup(groups.supervisor)
       }
     }
   })
@@ -438,22 +515,41 @@ describe('the host launcher', () => {
   })
 })
 
+/** Installs a host decoder whose socket path is too long to listen on, and checks it cleans up. */
+async function listenFailureLeavesNoDirectory() {
+  const owned = await mkdtemp(join(tmpdir(), 'host-decoder-install-'))
+  // A socket path this long is refused by the platform, so listening fails.
+  const longTmp = join(owned, 'x'.repeat(120))
+  await mkdir(longTmp)
+  const savedTmp = process.env.TMPDIR
+  process.env.TMPDIR = longTmp
+  try {
+    await assert.rejects(installHostDecoder())
+    assert.deepEqual(await readdir(longTmp), [])
+  } finally {
+    restoreEnvironment('TMPDIR', savedTmp)
+    await rm(owned, { recursive: true, force: true })
+  }
+}
+
 describe('installing and restoring a host decoder', () => {
-  test('removes its directory when its socket cannot listen', async () => {
-    const owned = await mkdtemp(join(tmpdir(), 'host-decoder-install-'))
-    // A socket path this long is refused by the platform, so listening fails.
-    const longTmp = join(owned, 'x'.repeat(120))
-    await mkdir(longTmp)
-    const savedTmp = process.env.TMPDIR
-    process.env.TMPDIR = longTmp
-    try {
-      await assert.rejects(installHostDecoder())
-      assert.deepEqual(await readdir(longTmp), [])
-    } finally {
-      process.env.TMPDIR = savedTmp
-      await rm(owned, { recursive: true, force: true })
-    }
-  })
+  const startingTmp: [string, string | undefined][] = [
+    ['set', tmpdir()],
+    ['unset', undefined],
+  ]
+  for (const [label, starting] of startingTmp) {
+    test(`removes its directory when its socket cannot listen, with TMPDIR ${label}`, async () => {
+      const original = process.env.TMPDIR
+      restoreEnvironment('TMPDIR', starting)
+      try {
+        await listenFailureLeavesNoDirectory()
+        assert.equal(process.env.TMPDIR, starting, 'TMPDIR is back as it was')
+        assert.equal('TMPDIR' in process.env, starting !== undefined)
+      } finally {
+        restoreEnvironment('TMPDIR', original)
+      }
+    })
+  }
 
   test('ends an in-flight launch before restoring the previous socket', async () => {
     const saved = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
@@ -485,7 +581,7 @@ describe('installing and restoring a host decoder', () => {
       assert.equal(await pathExists(installed.socket), false)
       await answered
     } finally {
-      process.env.INTAKE_MEDIA_DISPATCH_SOCKET = saved
+      restoreEnvironment('INTAKE_MEDIA_DISPATCH_SOCKET', saved)
       await rm(directory, { recursive: true, force: true })
     }
   })
@@ -536,11 +632,7 @@ describe('a host decoder waiting at a rendezvous', () => {
         assert.deepEqual(await readdir(directory), [`${process.pid}.arrived`])
       } finally {
         await installed.restore()
-        if (saved === undefined) {
-          delete process.env.INTAKE_TEST_DECODER_RENDEZVOUS
-        } else {
-          process.env.INTAKE_TEST_DECODER_RENDEZVOUS = saved
-        }
+        restoreEnvironment('INTAKE_TEST_DECODER_RENDEZVOUS', saved)
         await rm(directory, { recursive: true, force: true })
       }
     },

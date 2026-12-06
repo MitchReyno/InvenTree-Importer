@@ -3,14 +3,20 @@
  * soon after this supervisor's parent is gone, or on SIGTERM, whichever comes first. A killed test
  * process therefore leaves no decoder running.
  *
- * Usage: `node host-decoder-supervisor.ts DEADLINE_MS PARENT_PID COMMAND...`. The decoder inherits
- * this process's stdin and stdout; the supervisor writes the decoder's process ID as its only
- * stderr line. It stays alive until it has ended the decoder's group and reaped the decoder, and
- * exits non-zero if it had to end the decoder or found a descendant still running after the decoder
- * exited. Run by plain Node, so it imports only Node built-ins.
+ * Usage: `node host-decoder-supervisor.ts DEADLINE_MS PARENT_PID COMMAND...`. COMMAND runs under
+ * `host-decoder-bootstrap.ts`, which leads the decoder's group and inherits this process's stdin
+ * and stdout. The supervisor writes the group's ID as its only stderr line, and only once that write
+ * has succeeded tells the bootstrap to start COMMAND, so the caller knows every decoder that runs.
+ * It stays alive until it has ended the decoder's group and reaped the bootstrap, and exits non-zero
+ * if it had to end the decoder or found a descendant still running after the decoder exited. Run by
+ * plain Node, so it imports only Node built-ins.
  */
 import { spawn } from 'node:child_process'
-import { closeSync, writeSync } from 'node:fs'
+import { closeSync, openSync, writeSync } from 'node:fs'
+import type { Writable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+
+const BOOTSTRAP = fileURLToPath(new URL('./host-decoder-bootstrap.ts', import.meta.url))
 
 /** How often the supervisor checks that its parent is still running. */
 const PARENT_CHECK_MS = 250
@@ -27,19 +33,26 @@ if (!Number.isSafeInteger(parentPid) || parentPid < 2 || !command) {
 
 // Registered before the decoder starts, so a SIGTERM cannot end this process while the decoder runs.
 process.on('SIGTERM', stop)
-const decoder = spawn(command, commandArguments, {
+const decoder = spawn(process.execPath, [BOOTSTRAP, command, ...commandArguments], {
   detached: true,
-  stdio: ['inherit', 'inherit', 'ignore'],
+  stdio: ['inherit', 'inherit', 'ignore', 'pipe'],
 })
+// The bootstrap starts the decoder on one byte here, and ends when this pipe closes.
+const control = decoder.stdio[3] as Writable
+control.on('error', () => undefined)
 // Only the decoder's group keeps the request's pipes open, so the caller sees them close when it ends.
 closeSync(0)
 closeSync(1)
+// Refilled at once: libuv aborts if a handle it opens later reuses descriptor 0 or 1.
+openSync('/dev/null', 'r')
+openSync('/dev/null', 'w')
 
 let stopped = false
 
 /** Kills the decoder's process group; reports whether any member was still running. */
 function endDecoderGroup() {
-  if (decoder.pid === undefined) {
+  // Group 0 or 1 would signal this process's own group or every process.
+  if (decoder.pid === undefined || decoder.pid <= 1) {
     return false
   }
   try {
@@ -74,21 +87,25 @@ const parentCheck = setInterval(() => {
 
 decoder.once('error', () => {
   stopWatching()
+  control.destroy()
   process.exitCode = 1
 })
 decoder.once('exit', (code) => {
   stopWatching()
+  control.destroy()
   // The decoder has been reaped; anything left in its group outlived it and is ended here.
   const descendantLeft = endDecoderGroup()
   process.exitCode = stopped || descendantLeft || code !== 0 ? 1 : 0
 })
 
-// Reported only once the watchdogs and exit handler are in place. A caller that cannot read the
-// report has gone, so the decoder is ended and reaped through the exit handler.
+// Reported only once the watchdogs and exit handler are in place, and the decoder started only once
+// the report is written. A caller that cannot read the report has gone, so the held decoder is ended
+// and reaped through the exit handler.
 if (decoder.pid !== undefined) {
   try {
     // Written directly: with stderr a pipe, writing through `process.stderr` aborted this process.
     writeSync(2, `${decoder.pid}\n`)
+    control.write('1')
   } catch {
     stop()
   }

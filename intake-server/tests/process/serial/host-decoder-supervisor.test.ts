@@ -4,10 +4,12 @@ import { once } from 'node:events'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import type { DecoderGroups } from '../../support/decoder-child.ts'
+import { killProcessGroup, processGroupAlive } from '../../support/process-group.ts'
 
 const PARENT = fileURLToPath(new URL('../../fixtures/host-decoder-parent.ts', import.meta.url))
 const PACKAGE = fileURLToPath(new URL('../../../', import.meta.url))
@@ -18,38 +20,41 @@ const DECODE_DEADLINE_MS = 60_000
 const PARENT_LOSS_WINDOW_MS = 3_000
 /** Bounds the case's own work, so its cleanup runs before the runner's timeout. */
 const OUTER_BOUND_MS = 20_000
-/** How long cleanup waits for the killed stand-in to exit. */
+/** Bounds cleanup: the watcher settling and the killed stand-in exiting. */
 const CLEANUP_BOUND_MS = 5_000
 /** The runner's timeout for the case, past the outer bound and cleanup. */
 const CASE_TIMEOUT_MS = 30_000
-
-function processGroupAlive(group: number) {
-  try {
-    process.kill(-group, 0)
-    return true
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
-      return false
-    }
-    throw error
-  }
-}
 
 function anyAlive(groups: DecoderGroups) {
   return processGroupAlive(groups.supervisor) || processGroupAlive(groups.decoder)
 }
 
-/** Reads the first line the stand-in prints: its supervisor's and decoder's process groups. */
-async function firstLine(stream: NodeJS.ReadableStream) {
-  let text = ''
-  for await (const chunk of stream) {
-    text += String(chunk)
-    const end = text.indexOf('\n')
-    if (end >= 0) {
-      return text.slice(0, end)
+/** Rejects once `signal` aborts, so a wait raced against it ends with the case. */
+function untilAborted(signal: AbortSignal) {
+  return new Promise<never>((_resolve, reject) => {
+    const abort = () => reject(new Error('watch_aborted'))
+    if (signal.aborted) {
+      abort()
     }
-  }
-  throw new Error('stand_in_ended_without_groups')
+    signal.addEventListener('abort', abort, { once: true })
+  })
+}
+
+/** Reads the first line the stand-in prints: its supervisor's and decoder's process groups. */
+function firstLine(stream: Readable, signal: AbortSignal) {
+  const read = new Promise<string>((resolve, reject) => {
+    let text = ''
+    stream.on('data', (chunk: Buffer) => {
+      text += String(chunk)
+      const end = text.indexOf('\n')
+      if (end >= 0) {
+        resolve(text.slice(0, end))
+      }
+    })
+    stream.once('end', () => reject(new Error('stand_in_ended_without_groups')))
+    stream.once('error', reject)
+  })
+  return Promise.race([read, untilAborted(signal)])
 }
 
 /** Waits for the decoder to record that it is running, until `signal` aborts. */
@@ -69,10 +74,11 @@ test(
   async () => {
     const directory = await mkdtemp(join(tmpdir(), 'host-decoder-parent-'))
     const marker = join(directory, 'running.pid')
+    // Its own group, so cleanup can end anything it started without touching the runner's group.
     const parent = spawn(
       process.execPath,
       ['--import', 'tsx', PARENT, String(DECODE_DEADLINE_MS), marker],
-      { cwd: PACKAGE, stdio: ['ignore', 'pipe', 'inherit'] },
+      { cwd: PACKAGE, detached: true, stdio: ['ignore', 'pipe', 'inherit'] },
     )
     const parentExited = once(parent, 'exit')
     let groups: DecoderGroups | undefined
@@ -83,19 +89,21 @@ test(
     })
 
     const killAndWatch = async () => {
-      groups = JSON.parse(await firstLine(parent.stdout)) as DecoderGroups
+      groups = JSON.parse(await firstLine(parent.stdout, settled.signal)) as DecoderGroups
       const decoder = await decoderRunning(marker, settled.signal)
-      assert.equal(decoder, groups.decoder, 'the decoder leads its own process group')
-      assert.ok(
-        processGroupAlive(groups.decoder),
+      assert.ok(Number.isSafeInteger(decoder) && decoder > 1, 'the decoder recorded its process ID')
+      assert.ok(processGroupAlive(groups.decoder), 'the decoder group runs before the kill')
+      assert.equal(
+        process.kill(decoder, 0),
+        true,
         'the decoder runs before its test process is killed',
       )
 
       parent.kill('SIGKILL')
-      await parentExited
+      await Promise.race([parentExited, untilAborted(settled.signal)])
       const killedAt = performance.now()
       while (anyAlive(groups) && performance.now() - killedAt < PARENT_LOSS_WINDOW_MS) {
-        await delay(50)
+        await delay(50, undefined, { signal: settled.signal })
       }
       assert.equal(
         processGroupAlive(groups.decoder),
@@ -114,22 +122,19 @@ test(
       await Promise.race([watching, expired])
     } finally {
       settled.abort()
-      // Killed before awaiting the race, since a branch still reading its output ends only then.
-      if (parent.exitCode === null && parent.signalCode === null) {
-        parent.kill('SIGKILL')
+      // Every wait in the watcher is abortable, and the stand-in's whole group is killed, so cleanup
+      // ends within its bound even if the stand-in never reported its groups.
+      if (parent.pid !== undefined) {
+        killProcessGroup(parent.pid)
       }
-      await Promise.allSettled([watching, expired])
-      const parentGone = await Promise.race([
-        parentExited.then(() => true),
-        delay(CLEANUP_BOUND_MS, false),
-      ])
       for (const group of groups ? [groups.decoder, groups.supervisor] : []) {
-        if (processGroupAlive(group)) {
-          process.kill(-group, 'SIGKILL')
-        }
+        killProcessGroup(group)
       }
+      parent.stdout.destroy()
+      const cleanup = Promise.allSettled([watching, expired, parentExited])
+      const cleaned = await Promise.race([cleanup.then(() => true), delay(CLEANUP_BOUND_MS, false)])
       await rm(directory, { recursive: true, force: true })
-      assert.ok(parentGone, 'the stand-in exited after cleanup killed it')
+      assert.ok(cleaned, 'the watcher and the stand-in ended within the cleanup bound')
     }
   },
 )

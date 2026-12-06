@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { killProcessGroup } from '../support/process-group.ts'
 
 /** Bounds the whole check, including both runs' PostgreSQL setup on a loaded host. */
 const OUTER_BOUND_MS = 10 * 60_000
@@ -65,15 +66,8 @@ function startCase(run: (typeof runs)[number], rendezvous: string) {
 }
 
 function endGroup(child: ChildProcess) {
-  if (child.pid === undefined) {
-    return
-  }
-  try {
-    process.kill(-child.pid, 'SIGKILL')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
-      throw error
-    }
+  if (child.pid !== undefined) {
+    killProcessGroup(child.pid)
   }
 }
 
