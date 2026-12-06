@@ -4,6 +4,8 @@ Read the shared [testing rules](../CODE_GUIDELINES.md#testing-and-tools) and [im
 
 ## Distinct test tiers
 
+The fast intake-server suite gives each test 60 seconds unless the test sets its own `timeout`, so a hang fails with the test's name instead of holding the run. Its slowest tests take under 10 seconds on a busy machine.
+
 | Tier                          | Command                                            | Required environment and assertion boundary                                                                                                                                                                                                                                              |
 | ----------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Fast contracts/HTTP/transport | `pnpm test:intake`                                 | No DB, Docker, key or inventory service. Real HTTP parser/serializer and ephemeral owned HTTP endpoints, plus explicitly injected bootstrap settings. Fixture echo/CSRF routes are test-only and never application routes                                                                |
