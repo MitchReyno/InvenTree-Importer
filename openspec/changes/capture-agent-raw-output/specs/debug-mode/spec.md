@@ -27,3 +27,19 @@ With debug mode off, the app SHALL NOT render internal identifiers, hashes, revi
 - **GIVEN** debug mode off
 - **WHEN** any page renders
 - **THEN** no "Local setup and diagnostics" disclosure appears under the content
+
+### Requirement: Developer details marked when debug mode is on
+
+With debug mode on, each detail hidden while it is off SHALL render where it belongs, as a block visibly marked "Debug" and set apart from operator content, with today's sanitization. Raw agent output is the exception: it SHALL be shown only in its own dialog marked as raw output, opened through the Raw output button.
+
+#### Scenario: Round details with debug mode on
+
+- **GIVEN** debug mode on
+- **WHEN** an Added round is shown
+- **THEN** its run and approval IDs, state, effect certainty and revision appear in a block marked "Debug" below the round's operator summary
+
+#### Scenario: Raw output of a finished session with debug mode on
+
+- **GIVEN** debug mode on and a finished session whose output contains an internal ID
+- **WHEN** the operator opens Raw output on its session page
+- **THEN** the ID appears only in the dialog marked as raw output, not inline on the page

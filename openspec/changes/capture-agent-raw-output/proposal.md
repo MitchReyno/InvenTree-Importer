@@ -87,7 +87,7 @@ None.
 
 - `provider-runtime`: "Provider bounded supervision and reap" keeps the limited, redacted raw output record instead of none.
 - `processing-agent-sessions`: adds the capture, redaction, credential, transport, retention and read rules and the Raw output button and dialog. "Categorized failures with diagnostic disclosure" sets the button apart from Show details.
-- `debug-mode`: a failed session's Raw output button is an exception to the rule that hides developer details while debug mode is off.
+- `debug-mode`: Raw output is an exception to both rules: a failed session offers it while debug mode is off, and with debug mode on it shows in its own dialog rather than an inline Debug block.
 - `ui-design-system`: "Provenance on demand" names the same exception.
 - `agents-overview`: failed rows offer Raw output.
 - `operations-backup-restore`: "Operations coherent archive" leaves raw output rows out of the dump.

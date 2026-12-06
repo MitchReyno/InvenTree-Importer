@@ -268,9 +268,9 @@ The Raw output dialog SHALL be marked as raw output and list the attempt's newes
 
 #### Scenario: The failure's turn has no record
 
-- **GIVEN** an attempt whose turn 3 was interrupted with a record and whose turn 4 then failed with its record dropped
-- **WHEN** the operator opens Raw output from the failure
-- **THEN** the dialog selects turn 4 and says no output is saved for it.
+- **GIVEN** an attempt that failed on turn 2 and was resumed, whose turn 3 failed with its record dropped and whose turn 4 then finished
+- **WHEN** the operator opens Raw output from turn 3's failure while it is current, and again after turn 4
+- **THEN** the first time the list gives `failure_turn` 3 and the dialog selects turn 3 and says no output is saved for it; the second time the list has no `failure_turn` and the dialog selects turn 4.
 
 #### Scenario: Failed turn with no saved output
 

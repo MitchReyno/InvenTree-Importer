@@ -90,7 +90,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 2.2.4 a recorder that throws, while the outcome stays the same;
   - [ ] 2.2.5 a probe `AgentChild` built without a recorder;
   - [ ] 2.2.6 a missing executable: Codex gives `agent_process_unavailable` and Claude gives `agent_version_unavailable` from its version probe; neither returns a snapshot;
-  - [ ] 2.2.6.1 a Claude tool turn sending 512 MiB in valid frames, some with multi-megabyte strings, with capture on: the turn drains within its existing deadline, answers cancellation, and frames past the capture budget are size markers;
+  - [ ] 2.2.6.1 a Claude tool turn sending 512 MiB in valid frames, some with multi-megabyte strings, with capture on: the turn drains within its existing deadline, answers cancellation, and frames past the capture budget are size markers, and a small error frame at the end is still kept with its text; a 1.7 MB image echo near the end is kept with its base64 replaced;
   - [ ] 2.2.7 an unrecognized frame layout kept only as a fixed size marker, with a canary in its `type` or `method` absent from the snapshot;
   - [ ] 2.2.8 Claude `control_response` replies to `initialize` and `mcp_status` kept with their reviewed fields;
   - [ ] 2.2.9 the Codex VM `flock` wrapper: a held account lock, a missing Codex executable, and a Codex that exits after writing only stderr each keep their existing outcome and return no snapshot;
@@ -125,7 +125,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 3.2.2 a stored row on a startup-timeout requeue with a snapshot;
   - [ ] 3.2.3 no row for a missing executable, a requeue without starting, a retired profile, a pending reap, `interruptSessionState`, or a stale settlement whose turn count moved on or whose slot was released;
   - [ ] 3.2.4 one row after a settlement replayed following a fence refusal;
-  - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit; a forced database refusal of a row holding an inert canary, after which the PostgreSQL server log and the app log hold no part of the canary;
+  - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit; a forced foreign-key refusal, under the runner role, of a row holding an inert canary, after which the PostgreSQL server log and the app log hold no part of the canary; the migration has no `CHECK` constraint on the table;
   - [ ] 3.2.6 grants, including the runner role unable to read `capture`;
   - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age within its budget, clearing a seeded backlog over several runs with a reduced test batch budget, and stopping at shutdown (tested separately from the cap); the 5,000-row cap skipping a row while settlement commits, and a row stored again once the sweep has freed the budget;
   - [ ] 3.2.8 a dump and restore leaving the table empty.
@@ -200,7 +200,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - "Failed row recovery".
 - TDD approach: component tests first, for:
   - the button on collapsed rows, on an earlier failed attempt after Start fresh, and when the details read fails;
-  - the default turn: the failure's turn from `failure_turn` even when that turn has no record (turn 3 interrupted with a record, turn 4 failed without), and the newest turn when there is no failure; a session with no turns, and an attempt with 51 turns;
+  - the default turn: the failure's turn from `failure_turn` even when that turn has no record and a newer turn exists in the list, and the newest turn when `failure_turn` is absent; a route test that `failure_turn` comes only from a diagnostic for the current turn; a session with no turns, and an attempt with 51 turns;
   - the download canary: a stored record built from the canary fixture downloads with its other text kept and no canary;
   - visibility across failed, finished and running sessions with debug mode on and off;
   - turning debug mode off with the dialog open;
