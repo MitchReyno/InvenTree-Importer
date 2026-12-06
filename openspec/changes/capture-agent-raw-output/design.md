@@ -86,7 +86,7 @@ The goal is to meet the requirements this change adds to `processing-agent-sessi
 
 ### Recorder taps in `AgentChild`, including the refusal points
 
-`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. The recorder counts as started only once the provider CLI itself is known to be running. That is its first stdout byte, or, when `AgentChild` runs the CLI directly, the child's `spawn` event. A wrapper's `spawn` doesn't count: the Codex VM subscription route launches through `flock -n`, which can spawn and then fail on a held lock or a missing executable. A turn that never started the provider returns no snapshot, so it settles with its existing diagnostic and no row. The cost is accepted on the `flock` route: a Codex CLI that starts there and exits having written only stderr is indistinguishable from a wrapper failure, so it also gets no row. That route is withheld anyway, so the only thing lost is a record of totals. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
+`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. Capture work has its own budget, separate from the retained-text and provider-output limits: the walk inspects at most 8 MiB of decoded text per turn, and no stdout frame over 1 MiB is walked. Past either, frames are kept only as size markers, while bytes are still counted. Frames past the stdout head are only walked when they might still land in the tail, which is a ring of at most 224 KiB. The recorder counts as started only once the provider CLI itself is known to be running. That is its first stdout byte, or, when `AgentChild` runs the CLI directly, the child's `spawn` event. A wrapper's `spawn` doesn't count: the Codex VM subscription route launches through `flock -n`, which can spawn and then fail on a held lock or a missing executable. A turn that never started the provider returns no snapshot, so it settles with its existing diagnostic and no row. The cost is accepted on the `flock` route: a Codex CLI that starts there and exits having written only stderr is indistinguishable from a wrapper failure, so it also gets no row. That route is withheld anyway, so the only thing lost is a record of totals. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
 
 - **Each accepted line**, with its raw text and the frame `AgentChild` already parsed. The recorder never parses a line again.
 - **The output-limit refusal**, raised before the chunk is split. The whole chunk counts as refused, with the marker `[N bytes refused: output limit]`.
@@ -198,7 +198,9 @@ Migration `0065_agent_session_raw_output.sql` adds `agent_session_raw_output`:
 - `capture` jsonb, with a byte-length check;
 - `captured_at`, with an index.
 
-`retainRawOutput(client, attemptId, turn, state, capture)` checks the serialized size first. It then inserts with `ON CONFLICT DO NOTHING` inside a savepoint, as `retainSessionFailure` does. A refusal logs a fixed event and leaves settlement unaffected.
+`retainRawOutput(client, attemptId, turn, state, capture)` checks the serialized size and shape in the app first, so predictable refusals never reach the database. It then inserts with `ON CONFLICT DO NOTHING` inside a savepoint, as `retainSessionFailure` does. A refusal logs a fixed event and leaves settlement unaffected.
+
+PostgreSQL can quote part of a failing row in its error detail, and the server can log it. The table's `CHECK` constraints therefore look only at `settled_state` and `octet_length(capture::text)`, whose failure detail carries no output text. The runner role's insert session sets `log_min_error_statement = panic`, so the statement text is not logged either. The app logs only the SQLSTATE, never the error message or detail.
 
 When each path stores a record:
 
@@ -235,7 +237,7 @@ Rejected: running the sweep in the API process. The API role would need DELETE, 
 
 ### Reads: known turns and one unavailable state
 
-- `GET /api/v1/agent-sessions/:attemptId/raw-output` returns `RawOutputTurnList`. It covers turns `1..turn_count` from `agent_session`, newest first, 50 at most, each joined to its row.
+- `GET /api/v1/agent-sessions/:attemptId/raw-output` returns `RawOutputTurnList`. It covers turns `1..turn_count` from `agent_session`, newest first, 50 at most, each joined to its row, plus `failure_turn` when the attempt has a retained failure.
 - `GET /api/v1/agent-sessions/:attemptId/raw-output/:turn` returns `RawOutputTurn`. For a known turn with no readable row it returns `{ available: false }`. A turn outside `1..turn_count` returns 404.
 
 Both join `processing_attempt` and `command` for actor and target binding, as `readSessionFailure` does. Arguments are checked against their patterns before any query.
@@ -252,7 +254,7 @@ Rejected: telling "expired" apart from "not captured". There is no per-turn hist
 The dialog:
 
 - fetches the turn list when it opens, and a turn's text when that turn is selected;
-- opened from a failure, selects the newest turn whose record settled as `failed`, `interrupted`, `waiting_for_login` or `resume_unavailable`, or the attempt's last turn when no record says so;
+- opened from a failure, selects the failure's own turn, which the list returns as `failure_turn` from the retained diagnostic's `turn`, even when that turn has no record; otherwise the attempt's newest turn;
 - shows "No turns yet" for a session with none;
 - uses query options with no persistence and no cache once it closes;
 - closes when debug mode turns off while it was opened from the debug entry;

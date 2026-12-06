@@ -184,7 +184,7 @@ The runner SHALL store a turn's record in the transaction that settles that turn
 
 #### Scenario: Sweep backlog
 
-- **GIVEN** 30,000 records older than 14 days after the sweep was stopped for a day
+- **GIVEN** a seeded backlog of expired records larger than one run's budget
 - **WHEN** the sweep runs
 - **THEN** each run deletes at most its budget and stops at shutdown, and later runs clear the rest.
 
@@ -258,13 +258,19 @@ A failed attempt SHALL offer a Raw output button for that attempt wherever its f
 
 ### Requirement: Raw output dialog
 
-The Raw output dialog SHALL be marked as raw output and list the attempt's newest 50 turns, saying when there are more; from a failure it SHALL select the newest turn recorded as failed, else the last turn. It SHALL show a turn's stdout or stderr with Copy and Download and notes on omitted, redacted, withheld and unsaved output, read text only when shown, keep it only while open, and change nothing.
+The Raw output dialog SHALL be marked as raw output and list the attempt's newest 50 turns, saying when there are more; from a failure it SHALL select that failure's turn, else the newest turn. It SHALL show a turn's stdout or stderr with Copy and Download and notes on omitted, redacted, withheld and unsaved output, read text only when shown, keep it only while open, and change nothing.
 
 #### Scenario: Finished session in debug mode
 
 - **GIVEN** a finished Examine session with two turns and debug mode on
 - **WHEN** the operator activates Raw output on its session page
 - **THEN** the dialog lists both turns, and opening the older one reads only that turn's text.
+
+#### Scenario: The failure's turn has no record
+
+- **GIVEN** an attempt whose turn 3 was interrupted with a record and whose turn 4 then failed with its record dropped
+- **WHEN** the operator opens Raw output from the failure
+- **THEN** the dialog selects turn 4 and says no output is saved for it.
 
 #### Scenario: Failed turn with no saved output
 

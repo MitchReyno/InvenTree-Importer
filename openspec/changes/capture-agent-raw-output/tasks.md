@@ -30,7 +30,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-A | Host session turns capture a bounded record with credentials redacted and return it with their outcome. Nothing is stored yet. | Tasks 1 and 2 | The capture, redaction and credential handling are the security-sensitive core. They can be reviewed alone, before anything is kept. | None. First to merge. | Base `interactive-app`. Branch `feat/capture-agent-raw-output-capture`. Subject `feat(capture-agent-raw-output): capture redacted raw output per turn` | Contracts and intake unit tests, typecheck, readability lint and format. Independent exact-head review. Green CI. |
-| PR-B | Records are stored in a savepoint when host turns settle, swept after 14 days, and left out of archives, behind `RAW_OUTPUT_RETENTION`, which stays off until PR-D. The specs and architecture change with the code. | Task 3 | The migration, grants, settlement, retention and archive form one storage decision. The documents change exactly when output starts being kept. | PR-A merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-storage`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days` | As PR-A, plus `pnpm test:intake:pg`. The migration is applied by the documented procedure to a fresh and to an existing dev database. |
+| PR-B | Records are stored in a savepoint when host turns settle, swept after 14 days, and left out of archives, behind `RAW_OUTPUT_RETENTION`, which stays off until PR-D. Architecture and docs describe the dormant storage; the main specs are synced only in PR-D. | Task 3 | The migration, grants, settlement, retention and archive form one storage decision. | PR-A merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-storage`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days` | As PR-A, plus `pnpm test:intake:pg`. The migration is applied by the documented procedure to a fresh and to an existing dev database. |
 | PR-C | VM turns hand their record through every boundary to storage on both routes, and work with older guests and coordinators. Retention stays off, so its manual evidence comes from a labelled test build. | Task 4 | A wire change that must work with mixed versions and needs a runner image rebuild. Kept apart so the compatibility review is focused. | PR-B merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-vm`. Subject `feat(capture-agent-raw-output): carry raw output from VM turns` | As PR-A, plus `pnpm test:intake:process`. Rebuilt runner image. Stored rows from real Claude and Codex VM turns, searched for credentials, on the PR. |
 | PR-D | Operators can open raw output from any failed session, and from any session page in debug mode. Retention is switched on and the main specs are synced in this PR. | Tasks 5 and 6 | The reads have one consumer, and reviewing them with the dialog shows the contract in use. | PR-C merged, so the dialog can be shown with real VM output | Base `interactive-app`. Branch `feat/capture-agent-raw-output-dialog`. Subject `feat(capture-agent-raw-output): show raw output from sessions` | Intake route and PG tests. Frontend typecheck, lint, tests and build. Demo recording with real VM turns. Independent review. Green CI. |
 
@@ -74,7 +74,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - `failure-model.ts`: the error option;
   - the host runner's `builtInDriver` path, which hands the snapshot to the runner, though it isn't stored until Task 3.
 - Prerequisites: Task 1.
-- Acceptance: the refusal scenario; "Raw output stays out of logs"; capture leaves outcomes unchanged.
+- Acceptance: the refusal scenario; capture leaves outcomes unchanged; the adapter-level half of "Raw output stays out of logs" (no line in the server log, diagnostic or error response). Its stored-record half belongs to Task 3.
 - TDD approach: a scripted fake CLI covering each refusal branch, a mid-stream failure and stderr, plus adapter tests for a record on success and on each failure path. Both fail until the wiring exists.
 - Verification:
   - the intake unit tests for `child`, `session-adapters` and `failure-model`;
@@ -89,7 +89,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 2.2.3 a line that is not valid JSON kept only as a size marker; an adapter refusal of a well-formed frame with that frame kept; memory exhaustion;
   - [ ] 2.2.4 a recorder that throws, while the outcome stays the same;
   - [ ] 2.2.5 a probe `AgentChild` built without a recorder;
-  - [ ] 2.2.6 a missing executable: `agent_process_unavailable`, no snapshot;
+  - [ ] 2.2.6 a missing executable: Codex gives `agent_process_unavailable` and Claude gives `agent_version_unavailable` from its version probe; neither returns a snapshot;
+  - [ ] 2.2.6.1 a Claude tool turn sending 512 MiB in valid frames, some with multi-megabyte strings, with capture on: the turn drains within its existing deadline, answers cancellation, and frames past the capture budget are size markers;
   - [ ] 2.2.7 an unrecognized frame layout kept only as a fixed size marker, with a canary in its `type` or `method` absent from the snapshot;
   - [ ] 2.2.8 Claude `control_response` replies to `initialize` and `mcp_status` kept with their reviewed fields;
   - [ ] 2.2.9 the Codex VM `flock` wrapper: a held account lock, a missing Codex executable, and a Codex that exits after writing only stderr each keep their existing outcome and return no snapshot;
@@ -110,7 +111,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - `--exclude-table-data` in `operations/pg-tools.ts`;
   - `agents/ARCHITECTURE.md`, the `AgentChild` comment, and `docs/agent-sessions.md` where it says nothing is kept, describing only what PR-B delivers. The main specs are synced in PR-D, together with switching retention on.
 - Prerequisites: Task 2.
-- Acceptance: every scenario of "Raw output is stored at settlement and kept 14 days"; "Provider bounded supervision and reap". The read-time expiry belongs to Task 5.
+- Acceptance: every scenario of "Raw output is stored at settlement and kept 14 days"; "Provider bounded supervision and reap", including the stored-record half of "Raw output stays out of logs", with retention switched on in the test. The read-time expiry belongs to Task 5.
 - TDD approach: PG-tier tests for each row of the path table, a refused insert while settlement still commits, grants, sweep cutoff and passes, and the archive leaving out the rows. They fail until the table, the inserts and the sweep exist.
 - Verification:
   - `pnpm test:intake:pg`;
@@ -124,9 +125,9 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 3.2.2 a stored row on a startup-timeout requeue with a snapshot;
   - [ ] 3.2.3 no row for a missing executable, a requeue without starting, a retired profile, a pending reap, `interruptSessionState`, or a stale settlement whose turn count moved on or whose slot was released;
   - [ ] 3.2.4 one row after a settlement replayed following a fence refusal;
-  - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit;
+  - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit; a forced database refusal of a row holding an inert canary, after which the PostgreSQL server log and the app log hold no part of the canary;
   - [ ] 3.2.6 grants, including the runner role unable to read `capture`;
-  - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age within its budget, clearing a 30,000-row backlog over several runs, and stopping at shutdown; the 5,000-row cap skipping a row while settlement commits, and a row stored again once the sweep has freed the budget;
+  - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age within its budget, clearing a seeded backlog over several runs with a reduced test batch budget, and stopping at shutdown (tested separately from the cap); the 5,000-row cap skipping a row while settlement commits, and a row stored again once the sweep has freed the budget;
   - [ ] 3.2.8 a dump and restore leaving the table empty.
 - [ ] 3.3 GREEN: add the migration, grants, `retainRawOutput`, the runner wiring, the sweep and the dump exclusion.
 - [ ] 3.4 Update `agents/ARCHITECTURE.md`, the `AgentChild` comment and `docs/agent-sessions.md`. Run the markdown and link checks.
@@ -164,7 +165,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - PR delivery: PR-D.
 - Outcome: the list and turn reads return known turns within the failure read's scope, with one unavailable state, a read-time expiry and 404 for unknown turns.
 - Scope and approach:
-  - `RawOutputTurnList` and `RawOutputTurn` in contracts;
+  - `RawOutputTurnList` (with `failure_turn`) and `RawOutputTurn` in contracts;
   - read functions beside `readSessionFailure`, covering turns `1..turn_count`;
   - routes in `agents/routes.ts` with argument pattern checks.
 - Prerequisites: Task 3.
@@ -199,7 +200,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - "Failed row recovery".
 - TDD approach: component tests first, for:
   - the button on collapsed rows, on an earlier failed attempt after Start fresh, and when the details read fails;
-  - the default turn with and without a failed record, a session with no turns, and an attempt with 51 turns;
+  - the default turn: the failure's turn from `failure_turn` even when that turn has no record (turn 3 interrupted with a record, turn 4 failed without), and the newest turn when there is no failure; a session with no turns, and an attempt with 51 turns;
   - the download canary: a stored record built from the canary fixture downloads with its other text kept and no canary;
   - visibility across failed, finished and running sessions with debug mode on and off;
   - turning debug mode off with the dialog open;
