@@ -162,7 +162,7 @@ const TOOL_FAILED: Reply = { ok: false, error: 'tool_failed' }
  * forms from `openingReads`, the rest from `laterBatchReads`. A read beyond either list fails the
  * test, so a retry budget is pinned. `propose` answers from `proposeReplies`, then accepts;
  * `record_observation` likewise from `recordReplies`, where an empty slot accepts. A photo's note
- * comes from `notes` by version, else the default photo's.
+ * comes from `notes` by version, else the default photo's; a version in `labels` has only a label.
  */
 function scripted(
   laterBatchReads: Reply[],
@@ -173,11 +173,13 @@ function scripted(
     fetchReplies = [],
     lotReplies = [],
     notes = {},
+    labels = {},
   }: {
     recordReplies?: (Reply | undefined)[]
     fetchReplies?: Reply[]
     lotReplies?: Reply[]
     notes?: Record<string, string>
+    labels?: Record<string, string>
   } = {},
 ) {
   const proposals: Record<string, unknown>[] = []
@@ -202,6 +204,13 @@ function scripted(
       case 'fetch_evidence':
         if (fetchReplies.length) {
           return fetchReplies.shift()!
+        }
+        if (String(args.version_id) in labels) {
+          return {
+            ok: true,
+            pages: [{ page: 1, width: 100, height: 100 }],
+            evidence_label: labels[String(args.version_id)],
+          }
         }
         return {
           ok: true,
@@ -1452,6 +1461,118 @@ test('a lot formed under no sealed note still fails the turn when the batch lack
       syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: '' }]), cwd, []),
       /synthetic_lot_version_unread/,
     )
+  })
+})
+
+const FETCHED: Reply = {
+  ok: true,
+  pages: [{ page: 1, width: 100, height: 100 }],
+  evidence_note: PHOTO.note,
+}
+
+test('a /6 note that cannot be read at publication keeps the lot for a replacement', async () => {
+  await withCwd(async (cwd) => {
+    const { call, proposals } = scripted(
+      [batchView('1'), batchView('1'), batchView('1')],
+      [batchView(), batchView()],
+      [],
+      { fetchReplies: [FETCHED, FETCHED, TOOL_FAILED] },
+    )
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      /synthetic_note_unread/,
+    )
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+
+    assert.equal(proposals.length, 2)
+    assert.equal('quantity' in proposals[1], true)
+  })
+})
+
+test('a photo the /6 note check finds removed forms no lot until Undo', async () => {
+  await withCwd(async (cwd) => {
+    const { call, lotCalls, tools } = scripted(
+      [batchView('1')],
+      [batchView(), batchView(), batchView(), batchView()],
+      [],
+      { fetchReplies: [FETCHED, { ok: false, error: 'media_evidence_removed' }] },
+    )
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+    assert.equal(lotCalls.length, 0)
+
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+
+    assert.equal(tools.filter((tool) => tool === 'record_observation').length, 1)
+    assert.equal(lotCalls.length, 1)
+    assert.equal(lotCalls[0].estimated_quantity, '5')
+  })
+})
+
+test('a /6 count is checked again after a stale reply, when its note may have changed', async () => {
+  await withCwd(async (cwd) => {
+    const notes: Record<string, string> = {}
+    const {
+      call: scripts,
+      lotCalls,
+      proposals,
+    } = scripted([batchView(), batchView('1')], [batchView(), batchView()], [], {
+      lotReplies: [STALE],
+      notes,
+    })
+    // Review corrects the note while the first proposal is refused as stale.
+    const call: typeof scripts = async (tool, args) => {
+      const reply = await scripts(tool, args)
+      if (tool === 'propose_lot') {
+        notes[PHOTO.versionId] = 'LED 0603 red ×9'
+      }
+      return reply
+    }
+
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+
+    assert.equal(lotCalls[0].estimated_quantity, '5')
+    assert.equal(lotCalls[1].estimated_quantity, undefined)
+    assert.equal(
+      proposals.some((proposal) => 'quantity' in proposal),
+      false,
+    )
+  })
+})
+
+test("a /6 count read from an unannotated photo's label is given and published", async () => {
+  await withCwd(async (cwd) => {
+    const second: Photo = { evidenceId: randomUUID(), versionId: randomUUID(), note: '' }
+    const crystalLot = randomUUID()
+    const both: Reply = {
+      ok: true,
+      batch: {
+        revision: '5',
+        lots: [
+          { id: lotId, observation_set_version: '1' },
+          { id: crystalLot, observation_set_version: '1' },
+        ],
+      },
+    }
+    const { call, lotCalls, proposals } = scripted(
+      [batchView(), both],
+      [batchView(), batchView()],
+      [],
+      {
+        lotReplies: [
+          { ok: true, id: lotId, revision: '3' },
+          { ok: true, id: crystalLot, revision: '3' },
+        ],
+        labels: { [second.versionId]: 'Photo 2: Crystal 16 MHz ×3' },
+      },
+    )
+
+    await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
+
+    const crystal = lotCalls.find((lot) => String(lot.label).includes('crystal'))
+    assert.equal(crystal?.estimated_quantity, '3')
+    assert.equal(proposals.length, 4)
   })
 })
 

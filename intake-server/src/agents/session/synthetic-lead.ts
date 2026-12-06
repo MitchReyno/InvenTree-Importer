@@ -42,8 +42,9 @@ interface Memory {
   /** Lots whose identity is still to publish. */
   pending?: string[]
   /**
-   * `/6` identities published while their estimate is still to publish, as `lot@set version`; a
-   * lot whose set has moved on since needs its identity stated again.
+   * `/6` identities published while their estimate is still to publish, keyed by lot, set version,
+   * cited observations and note sources; any change means the identity is stated again, as does a
+   * key from an earlier release, which has the set version only.
    */
   identityPublished?: string[]
   /** Each photo version's items as first read, so a note edited meanwhile cannot shift them. */
@@ -67,6 +68,15 @@ export function scriptedItems(text: string): Item[] {
       const match = /^(.*?)\s*[×x](\d+)$/u.exec(part)
       return match ? { marking: match[1].trim(), quantity: match[2] } : { marking: part }
     })
+}
+
+/** The text a photo's items are read from: its note, else what its label says after any prefix. */
+function textOf(fetched: Record<string, unknown>) {
+  const label = String(fetched.evidence_label ?? '')
+  return (
+    (fetched.evidence_note as string | undefined) ??
+    (label.includes(':') ? label.slice(label.indexOf(':') + 1) : label)
+  )
 }
 
 const keyOf = (marking: string) => marking.toLowerCase().replace(/\s+/g, ' ')
@@ -337,27 +347,36 @@ export async function syntheticLeadTurn(
 
   // Review can correct a note at any time, so a count is given only if its photo's note, read
   // now, is still the text the count was read from.
-  const noteChecks = new Map<string, boolean>()
+  // Readings whose note Review is known to have changed this turn. A note that still holds is
+  // checked again before each write, since Review can change it at any time.
+  const changedNotes = new Set<string>()
 
-  const noteStillHolds = async (observation: Observation) => {
+  type NoteState = 'holds' | 'changed' | 'removed' | 'unread'
+
+  const noteState = async (observation: Observation): Promise<NoteState> => {
     const versionId = versionOf(observation)
     if (!versionId || observation.readFrom === undefined) {
-      return noteHolds(observation)
+      return noteHolds(observation) ? 'holds' : 'changed'
     }
-    if (!noteChecks.has(observation.id)) {
-      const current = await call('fetch_evidence', {
-        evidence_id: observation.evidenceId,
-        version_id: versionId,
-      })
-      const text = current.evidence_note
-      noteChecks.set(
-        observation.id,
-        current.ok === true &&
-          typeof text === 'string' &&
-          text.trim() === observation.readFrom.trim(),
-      )
+    if (changedNotes.has(observation.id)) {
+      return 'changed'
     }
-    return noteChecks.get(observation.id)!
+    const current = await call('fetch_evidence', {
+      evidence_id: observation.evidenceId,
+      version_id: versionId,
+    })
+    if (!current.ok) {
+      if (current.error === 'media_evidence_removed') {
+        removedNow.add(versionId)
+        return 'removed'
+      }
+      return current.error === 'tool_failed' ? 'unread' : 'changed'
+    }
+    if (textOf(current).trim() === observation.readFrom.trim()) {
+      return 'holds'
+    }
+    changedNotes.add(observation.id)
+    return 'changed'
   }
 
   const noteHolds = (observation: Observation) => {
@@ -390,10 +409,7 @@ export async function syntheticLeadTurn(
       }
       continue
     }
-    const label = String(fetched.evidence_label ?? '')
-    const text =
-      (fetched.evidence_note as string | undefined) ??
-      (label.includes(':') ? label.slice(label.indexOf(':') + 1) : label)
+    const text = textOf(fetched)
     if (!itemsRead[item.versionId]) {
       itemsRead[item.versionId] = scriptedItems(text)
       memory.itemTexts![item.versionId] = text
@@ -478,6 +494,24 @@ export async function syntheticLeadTurn(
     const countedOf = () =>
       group.find((observation) => observation.quantity && noteHolds(observation))
 
+    // Whether the group's count may go to a new lot: the operator owns the count of an observation
+    // they have edited, or whose note they have changed. A removed photo leaves the group.
+    const countGiven = async (read: BatchLots): Promise<boolean> => {
+      const counted = countedOf()
+      if (!counted) {
+        return true
+      }
+      if (!ownsCount(read, counted)) {
+        return false
+      }
+      const state = await noteState(counted)
+      if (state === 'removed') {
+        keepListed()
+        return countGiven(read)
+      }
+      return state === 'holds'
+    }
+
     keepListed()
     // The operator owns the count of an observation they have edited, so the lot is given none. A
     // `/6` lot proposed with a count is planned from a read just before it, so a newer revision of
@@ -488,8 +522,7 @@ export async function syntheticLeadTurn(
       adopt(before)
       memory.revision = String(before.revision ?? memory.revision)
       keepListed()
-      const counted = countedOf()
-      countOwned = !counted || (ownsCount(before, counted) && (await noteStillHolds(counted)))
+      countOwned = await countGiven(before)
     }
     if (!group.length) {
       continue
@@ -523,8 +556,10 @@ export async function syntheticLeadTurn(
       if (!group.length) {
         break
       }
-      const counted = countedOf()
-      countOwned = !counted || (ownsCount(fresh, counted) && (await noteStillHolds(counted)))
+      countOwned = await countGiven(fresh)
+      if (!group.length) {
+        break
+      }
       formed = await proposeLot(memory.lots[key])
     }
     if (!group.length) {
@@ -661,10 +696,18 @@ export async function syntheticLeadTurn(
       // `/7` refuses a reading under a replaced note itself; `/6` does not, so its notes are
       // checked as they are now.
       const cited: Observation[] = []
+      let unread = false
       for (const observation of candidates) {
-        if (observationRevisions || (await noteStillHolds(observation))) {
+        const state = observationRevisions ? 'holds' : await noteState(observation)
+        if (state === 'holds') {
           cited.push(observation)
         }
+        unread ||= state === 'unread'
+      }
+      // A note that could not be read may pass: the lot stays pending for a replacement attempt.
+      if (unread) {
+        await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
+        continue
       }
       if (!cited.length) {
         await settle(lotId)

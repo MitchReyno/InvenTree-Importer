@@ -52,8 +52,16 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
   - **`/6` publication:** it now checks live note text, carrying a mismatch found before `propose_lot`, so the old count is not published as a separate estimate.
   - **Notes and missing lots:** with no sealed note, a lot formed this turn that the batch lacks still fails the turn. The fixture can now seal a photo with no note.
 
+- **2026-12-06T16:40+11:00, review rounds 10 and 11:** the user asked for up to five more rounds after round 10.
+  - **Failed lookups:** the `/6` note check now keeps a failed lookup apart from a changed note, and a failed lookup at publication keeps the lot pending.
+  - **Removal during the check:** a removal it reports takes the photo out of the group before `propose_lot`.
+  - **Re-checking:** only a confirmed change is remembered, so a passing check runs again before each write.
+  - **Unannotated photos:** label-only photos are checked against their label.
+  - **Checkpoint comment:** it now describes the full `/6` identity key.
+
 ## Open items
 
 - **`/6` stale identities:** the `/6` `propose` tool replies `ok` to an identity whose lot set moved between the lead's read and the publication. `intake-server/src/processing/stable-identity.ts` marks it stale and starts no successors, but the reply only gives the id, so a writer cannot tell and records it as published. The server should refuse such a `/6` proposal as `stale` before keeping it, as `/7` does. This affects real `/6` agents as well. Because of the same gap, removing a cited photo and then undoing the removal restores the cited observations and set version without clearing the stale marker, so a pending `/6` estimate can be published against a stale identity.
 - **Estimates from removed photos:** `proposeLot` writes a new lot's estimate before deciding membership, and still locks observations on a removed photo. A photo removed after the lead's read can therefore supply a count, and so can a note corrected after the lead's last check of it. The server should refuse removed observations at its write boundary, and check the note an estimate was read from.
+- **Intermittent hang in `agent-child.test.ts`:** the fast suite twice stalled on this file, which this change does not touch. Run alone, its test "a memory kill is read from the CLI's own exit, after the frames it completed" (from #322) hung once in three runs, past a 120-second test timeout, and the other two runs passed. It needs its own investigation.
 - Operation IDs for agent write tools remain open in `openspec/changes/harden-validation-follow-ups/notes.md`. They are outside this change's scope.
