@@ -19,11 +19,21 @@ function migrationNumber(name: string) {
 
 test('every entry in the migrations directory is a file the runner applies', async () => {
   const entries = await readdir(MIGRATIONS, { withFileTypes: true })
-  const skipped = entries
-    .filter((entry) => !entry.isFile() || !MIGRATION_FILE_NAME.test(entry.name))
+  const notFiles = entries.filter((entry) => !entry.isFile()).map((entry) => entry.name)
+  const unmatched = entries
+    .filter((entry) => entry.isFile() && !MIGRATION_FILE_NAME.test(entry.name))
     .map((entry) => entry.name)
 
-  assert.deepEqual(skipped, [], `the runner never applies ${skipped.join(', ')}`)
+  assert.deepEqual(
+    notFiles,
+    [],
+    `the runner cannot read ${notFiles.join(', ')} as a migration file`,
+  )
+  assert.deepEqual(
+    unmatched,
+    [],
+    `the runner skips ${unmatched.join(', ')}, whose names it does not match`,
+  )
 })
 
 test('no two migrations share a number, apart from the applied pair kept for compatibility', async () => {
