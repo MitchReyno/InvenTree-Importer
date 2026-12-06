@@ -392,7 +392,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 
 - [x] 13.1 RED: write the read and frontend tests.
 - [x] 13.2 GREEN: implement the Processing read and the session rows and pages.
-- [ ] 13.3 Run the checks, and record the demo video.
+- [x] 13.3 Run the checks, and record the demo video.
 
 ## Delivery evidence and lifecycle follow-up
 
