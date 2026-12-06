@@ -4,7 +4,7 @@ Read the shared [testing rules](../CODE_GUIDELINES.md#testing-and-tools) and [im
 
 ## Distinct test tiers
 
-The fast intake-server suite gives each test a default test-runner timeout of 60 seconds unless the test sets a finite `timeout` of its own, so a test stalled on asynchronous work fails with its name. It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
+The fast intake-server suite runs with a default test-runner timeout of 60 seconds: a test with no `timeout` option gets it, a finite `timeout` replaces it, and `timeout: Infinity` inherits the enclosing suite's timeout, which a `describe()` without one leaves unset. A test stalled on asynchronous work under the default fails with its name. It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
 
 | Tier                          | Command                                            | Required environment and assertion boundary                                                                                                                                                                                                                                              |
 | ----------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
