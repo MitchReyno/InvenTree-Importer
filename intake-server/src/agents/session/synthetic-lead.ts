@@ -343,7 +343,9 @@ export async function syntheticLeadTurn(
       all.findIndex((other) => other.versionId === item.versionId) === index,
   )
   const noteOf = new Map(
-    (media.context?.evidenceNotes ?? []).map((entry) => [entry.evidenceId, entry.note]),
+    (media.context?.evidenceNotes ?? [])
+      .filter((entry) => entry.note.text.trim())
+      .map((entry) => [entry.evidenceId, entry.note]),
   )
 
   // A reading relies on its photo's sealed note, so it must have been read from that text, as
@@ -663,6 +665,17 @@ export async function syntheticLeadTurn(
       text_sha256: sha256(Buffer.from(cited.text, 'utf8')).toString('hex'),
     })
 
+    // `/7` lists each photo's current note: a sealed note counts only while it is that note, by id
+    // and text; an edit saves a new note, and a cleared one is not listed. `/6` lists none.
+    const briefConfirms = (sealed: { id: string; text: string }) => {
+      if (!evidenceNotes) {
+        return true
+      }
+      const evidenceId = [...noteOf].find(([, candidate]) => candidate === sealed)?.[0]
+      const current = evidenceId ? evidenceNotes.get(evidenceId) : undefined
+      return current === `${sealed.id}:${sourceOf(sealed).text_sha256}`
+    }
+
     // A lot carried from an earlier turn that has since gone, or whose identity the server refuses
     // outright, is dropped: Review changed it, and it must not block the turn's other lots. A
     // server failure (`tool_failed`) may pass, and a stale reply means rows changed under the
@@ -714,6 +727,10 @@ export async function syntheticLeadTurn(
         if (rejectedFallbacks.has(candidate)) {
           continue
         }
+        if (!briefConfirms(candidate)) {
+          rejectedFallbacks.add(candidate)
+          continue
+        }
         const state = await sealedNoteState(candidate)
         if (state === 'holds') {
           return candidate
@@ -756,8 +773,7 @@ export async function syntheticLeadTurn(
       // vouches for its reading. An edit after the read is refused by the server as stale.
       const sealedCurrent = (observation: Observation) => {
         const sealed = noteOf.get(observation.evidenceId)
-        const current = evidenceNotes?.get(observation.evidenceId)
-        return !sealed || !current || current === `${sealed.id}:${sourceOf(sealed).text_sha256}`
+        return !sealed || briefConfirms(sealed)
       }
 
       const candidates = unpublished(lotId).filter(

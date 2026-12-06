@@ -97,6 +97,8 @@ type Reply = Record<string, unknown>
 interface ServerState {
   members: Map<string, string[]>
   observations: Map<string, string>
+  /** Each photo's note as `fetch_evidence` last served it, by evidence id. */
+  notes: Map<string, string>
 }
 
 /**
@@ -129,7 +131,22 @@ function asServer(reply: Reply, state: ServerState): Reply {
           kind: 'observation',
           observation: { id, revision, operator_edited: false },
         }))
-    return { ...reply, brief: { ...brief, entries: [...brief.entries.map(fill), ...observations] } }
+    // Each photo's current note, under the id a sealed note with that text has, unless listed.
+    const noted = new Set(
+      brief.entries.filter((entry) => entry.kind === 'note').map((entry) => entry.evidence_id),
+    )
+    const notes = [...state.notes]
+      .filter(([evidenceId]) => !noted.has(evidenceId))
+      .map(([evidenceId, text]) => ({
+        kind: 'note',
+        note_id: noteIdOf({ evidenceId, versionId: '', note: text }),
+        evidence_id: evidenceId,
+        text_sha256: createHash('sha256').update(text).digest('hex'),
+      }))
+    return {
+      ...reply,
+      brief: { ...brief, entries: [...brief.entries.map(fill), ...observations, ...notes] },
+    }
   }
   if (batch) {
     const observations =
@@ -195,7 +212,7 @@ function scripted(
   const markings: string[] = []
   const versions: string[] = []
   const lotCalls: Record<string, unknown>[] = []
-  const server: ServerState = { members: new Map(), observations: new Map() }
+  const server: ServerState = { members: new Map(), observations: new Map(), notes: new Map() }
   let formed = false
   const call = async (name: string, args: Record<string, unknown>): Promise<Reply> => {
     tools.push(name)
@@ -219,10 +236,12 @@ function scripted(
             evidence_label: labels[String(args.version_id)],
           }
         }
+        const text = notes[String(args.version_id)] ?? PHOTO.note
+        server.notes.set(String(args.evidence_id), text)
         return {
           ok: true,
           pages: [{ page: 1, width: 100, height: 100 }],
-          evidence_note: notes[String(args.version_id)] ?? PHOTO.note,
+          evidence_note: text.trim(),
         }
       case 'record_observation': {
         markings.push(...((args.readings as { markings: string[] }).markings ?? []))
@@ -948,7 +967,15 @@ test('a /7 identity cites an observation listed on an earlier page than its lot'
       ok: true,
       brief: {
         revision: '3',
-        entries: [{ kind: 'observation', observation: { id: observed, revision: '2' } }],
+        entries: [
+          { kind: 'observation', observation: { id: observed, revision: '2' } },
+          {
+            kind: 'note',
+            note_id: noteIdOf(PHOTO),
+            evidence_id: PHOTO.evidenceId,
+            text_sha256: createHash('sha256').update(PHOTO.note).digest('hex'),
+          },
+        ],
         next_page_token: 'next',
       },
     }
@@ -1325,9 +1352,13 @@ test('a /6 count read under a note corrected since is not given to the lot', asy
 
 test('a sealed note with surrounding whitespace still vouches for its trimmed reading', async () => {
   await withCwd(async (cwd) => {
-    const { call, proposals } = scripted([LOT_PAGE])
+    const padded = { ...PHOTO, note: `  ${PHOTO.note}\n` }
+    // The server stores the note as written and fetch_evidence serves it trimmed.
+    const { call, proposals } = scripted([LOT_PAGE], [EMPTY_BATCH], [], {
+      notes: { [PHOTO.versionId]: padded.note },
+    })
 
-    await syntheticLeadTurn(call, leadInput([{ ...PHOTO, note: `  ${PHOTO.note}\n` }]), cwd, [])
+    await syntheticLeadTurn(call, leadInput([padded]), cwd, [])
 
     assert.equal(proposals.length, 1)
   })
@@ -1909,6 +1940,115 @@ test('a /6 estimate is not sent once the operator edits its observation after th
     assert.equal(proposals.length, 1)
     assert.equal('quantity' in proposals[0], false)
     assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+const digestOf = (text: string) => createHash('sha256').update(text).digest('hex')
+
+test('a photo whose note was cleared to blank is read from its label and identified', async () => {
+  await withCwd(async (cwd) => {
+    const noted = pinned('0', 'Diode 1N4148')
+    const blank = pinned('8', '   ')
+    const crystalLot = randomUUID()
+    const both = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
+      { kind: 'lot', lot_id: crystalLot, observation_set_version: '1' },
+    ])
+    const { call, proposals } = scripted([both], [EMPTY_BATCH], [], {
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: crystalLot, revision: '3' },
+      ],
+      notes: { [noted.versionId]: noted.note },
+      labels: { [blank.versionId]: 'Photo 2: Crystal 16 MHz' },
+    })
+
+    await syntheticLeadTurn(call, leadInput([noted, blank]), cwd, [])
+
+    const crystal = proposals.find((proposal) => String(proposal.summary).includes('crystal'))!
+    const notes = (crystal.sources as { note_id: string }[]).map((source) => source.note_id)
+    assert.deepEqual(notes, [noteIdOf(noted)])
+  })
+})
+
+test('a /7 fallback passes over a note saved again with the same text', async () => {
+  await withCwd(async (cwd) => {
+    const resaved = pinned('0', 'Diode 1N4148')
+    const kept = pinned('f', 'Diode 1N4148')
+    const labelled = pinned('8', '')
+    const crystalLot = randomUUID()
+    // Saving the same text again gave the first photo's note a new id.
+    const read = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
+      { kind: 'lot', lot_id: crystalLot, observation_set_version: '1' },
+      {
+        kind: 'note',
+        note_id: randomUUID(),
+        evidence_id: resaved.evidenceId,
+        text_sha256: digestOf(resaved.note),
+      },
+    ])
+    const { call, proposals } = scripted([read], [EMPTY_BATCH], [], {
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: crystalLot, revision: '3' },
+      ],
+      notes: { [resaved.versionId]: resaved.note, [kept.versionId]: kept.note },
+      labels: { [labelled.versionId]: 'Photo 2: Crystal 16 MHz' },
+    })
+
+    await syntheticLeadTurn(call, leadInput([resaved, kept, labelled]), cwd, [])
+
+    const crystal = proposals.find((proposal) => String(proposal.summary).includes('crystal'))!
+    const notes = (crystal.sources as { note_id: string }[]).map((source) => source.note_id)
+    assert.deepEqual(notes, [noteIdOf(kept)])
+  })
+})
+
+test('a /7 reading is not cited once its note is cleared before publication', async () => {
+  await withCwd(async (cwd) => {
+    const cleared = pinned('0', PHOTO.note)
+    const kept = pinned('f', PHOTO.note)
+    const [clearedReading, keptReading] = [randomUUID(), randomUUID()]
+    // The brief lists no note for the first photo once its note is cleared.
+    const read: Reply = {
+      exact: true,
+      ok: true,
+      brief: {
+        revision: '5',
+        entries: [
+          {
+            kind: 'lot',
+            lot_id: lotId,
+            observation_set_version: '1',
+            observation_ids: [clearedReading, keptReading],
+          },
+          { kind: 'observation', observation: { id: clearedReading, revision: '2' } },
+          { kind: 'observation', observation: { id: keptReading, revision: '2' } },
+          {
+            kind: 'note',
+            note_id: noteIdOf(kept),
+            evidence_id: kept.evidenceId,
+            text_sha256: digestOf(kept.note),
+          },
+        ],
+        next_page_token: null,
+      },
+    }
+    const { call, proposals } = scripted([read], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: clearedReading, revision: '2' },
+        { ok: true, id: keptReading, revision: '2' },
+      ],
+      notes: { [cleared.versionId]: cleared.note, [kept.versionId]: kept.note },
+    })
+
+    await syntheticLeadTurn(call, leadInput([cleared, kept]), cwd, [])
+
+    const cited = (proposals[0].markings as { observation_id: string }[]).map(
+      (marking) => marking.observation_id,
+    )
+    assert.deepEqual(cited, [keptReading])
   })
 })
 

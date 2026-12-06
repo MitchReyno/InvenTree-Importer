@@ -71,6 +71,10 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
   - **`/7` brief notes:** the brief's note entries leave out readings whose sealed note has been replaced.
   - **`/6` estimate:** the batch is read again before it, so an observation edited after the identity republishes the lot.
   - **Fixture:** `/6` test scripts gained that read; a stub heuristic that served it automatically was tried and dropped, because it misread a turn's opening read. The pre-call read test now pins photo order and uses a distinct revision.
+- **2026-12-06T19:55+11:00, review round 14:**
+  - **Blank notes:** blank sealed notes are now ignored.
+  - **`/7` note checks:** both direct and fallback sources require the brief to list the sealed note with the same id and digest; a missing entry means it was cleared.
+  - **Fixture:** the stub now lists each photo's current note as stored and serves it trimmed, as the server does.
 
 ## Open items
 
