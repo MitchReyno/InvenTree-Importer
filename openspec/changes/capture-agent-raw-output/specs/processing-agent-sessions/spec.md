@@ -356,9 +356,9 @@ Processing and session history SHALL display a failure category, an actionable s
 
 #### Scenario: Provider message text in raw output
 
-- **GIVEN** a Claude VM subscription turn that fails with an assistant error message, and debug mode on
+- **GIVEN** a Claude VM subscription turn that fails with error kind `rate_limit` and the assistant message "quota canary-7f3a exceeded for token CANARY_SECRET", where `CANARY_SECRET` is an inert canary among the turn's known values, and debug mode on
 - **WHEN** the operator opens Show details and then Raw output
-- **THEN** the diagnostic panel is unchanged from today and contains no provider message text, and the Raw output dialog shows the error frame with its message after redaction.
+- **THEN** the diagnostic panel shows `rate_limit` and never the message, and the Raw output dialog shows the error frame with "quota canary-7f3a exceeded for token" and the canary replaced by a placeholder.
 
 #### Scenario: Unrecognized provider error kind
 
