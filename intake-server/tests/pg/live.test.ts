@@ -524,7 +524,10 @@ test('a stream leaving a subscription that stays authorized gets one replacement
       await leaveScope(client, fixture.config.targetId, other.id)
       return next
     })) as string
-    await until(async () => readies(), (frames) => frames.length === 1)
+    await until(
+      async () => readies(),
+      (frames) => frames.length === 1,
+    )
     const replacement = readies()[0]
     assert.equal(replacement.type, 'ready')
     assert.deepEqual(
@@ -537,7 +540,10 @@ test('a stream leaving a subscription that stays authorized gets one replacement
 
     // A removal alone, with every surviving head unchanged, still sends one.
     await commit((client) => leaveScope(client, fixture.config.targetId, third.id))
-    await until(async () => readies(), (frames) => frames.length === 2)
+    await until(
+      async () => readies(),
+      (frames) => frames.length === 2,
+    )
     const alone = readies()[1]
     assert.equal(alone.type, 'ready')
     assert.deepEqual(alone.cursors, [
