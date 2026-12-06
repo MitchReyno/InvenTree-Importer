@@ -501,6 +501,8 @@ test('lots queued with the same text group as before, and keep it after a later 
   const { fixture, batchId } = await researchGroupBatch(t)
   const [first, second] = await researchLots(fixture, batchId)
   await requeueResearch(fixture, batchId, first)
+  // A save that leaves Research's text alone: the lots still group, by text, not by revision.
+  await saveInstructions(fixture, { research: RESEARCH_A, images: IMAGES }, 8)
   await requeueResearch(fixture, batchId, second)
   await saveInstructions(fixture, { research: RESEARCH_B }, 8)
 
