@@ -70,29 +70,59 @@ Provisioning SHALL run only in an explicit step as the role that runs migrations
 
 ### Requirement: Revocation is explicit, approved and recorded
 
-A check SHALL report, without changing anything, what provisioning would grant and every privilege, grant option, membership and setting in the managed scope that the matrix does not allow. Removing them SHALL be a separate operator step that writes a record of everything it removes before changing anything. Replaying that record MUST restore them.
+A check SHALL report, without changing anything, every privilege, grant option, membership and setting the matrix does not allow, with a digest of that list. Removing them SHALL be a separate step given the approved digest. It MUST refuse if the current list differs, and MUST record the list before any change. Replaying the record MUST restore it. Marker membership MUST NOT be revoked.
 
 #### Scenario: A hand-granted privilege on a non-API login
 
 - **GIVEN** a coordinator login holding a privilege its kind does not allow, granted by hand
 - **WHEN** provisioning runs, then a check, then the revoke step with a record file, then a restore from that record
-- **THEN** provisioning leaves the privilege in place, the check reports it, the revoke step records it and removes it, and the restore grants it again
+- **THEN** provisioning leaves the privilege in place, the check reports it, the revoke step given the check's digest records it and removes it, and the restore grants it again
+
+#### Scenario: A change between the check and the revoke
+
+- **GIVEN** a check whose digest the operator approved, and a privilege granted afterwards
+- **WHEN** the revoke step runs with that digest
+- **THEN** it refuses with `access_revoke_diff_changed`, writes no record and changes nothing
+
+#### Scenario: Marker membership in two databases
+
+- **GIVEN** a login provisioned as `agent-writer` in one database and as `agent-runner` in another
+- **WHEN** the check and the revoke step run in the second database
+- **THEN** the check reports the marker membership, the revoke step leaves it, and `is_agent_writer()` still returns true for that login in the first database
 
 ### Requirement: Deployment provisions every named runtime login
 
-The deployment's `provision` step SHALL validate its manifest of login names and kinds before any effect, then migrate and provision `intake_api` and every manifest login. A deployment check SHALL change nothing. `provision` MUST refuse when an enabled overlay requires a kind the manifest does not name and the operator has not acknowledged as hand-managed.
+The deployment's `provision` step SHALL validate its manifest of login names and kinds before any effect, then migrate and provision `intake_api` and every manifest login. A deployment check SHALL change nothing. `provision` MUST refuse when a login an enabled overlay declares for a service is neither in the manifest with that kind nor named as hand-managed.
 
 #### Scenario: Personal installation with the overlays
 
 - **GIVEN** a manifest naming the coordinator, Examine writer, media worker and scheduler logins the operator created, with the runner and media overlays enabled
 - **WHEN** `provision` runs
-- **THEN** each named login holds its kind's privileges, `provision` reports each login's granted and extra counts, and the overlay services start
+- **THEN** each named login holds its kind's privileges and role settings, `provision` reports each login's granted and extra counts, and the overlay services start
 
-#### Scenario: An overlay's kind is missing from the manifest
+#### Scenario: A hand-managed coordinator's settings
 
-- **GIVEN** the media overlay enabled and no manifest login of kind `media-worker`, not acknowledged as hand-managed
+- **GIVEN** a coordinator login named as hand-managed
+- **WHEN** the operator runs `provision settings` for it as `agent-runner`
+- **THEN** a fresh connection by that login reads both parameter-logging limits as `0`, and its privileges are unchanged
+
+#### Scenario: A stale manifest
+
+- **GIVEN** the media overlay declaring login `intake_media_b`, and a manifest naming `intake_media_a` as `media-worker`
 - **WHEN** `provision` runs
-- **THEN** it refuses with `access_manifest_kind_missing` before migrating, and the media services do not start
+- **THEN** it refuses with `access_service_login_unprovisioned` before migrating, and the media services do not start
+
+#### Scenario: An Apply-only rollout
+
+- **GIVEN** only the Apply overlay enabled, declaring runner, writer and scheduler logins, with the scheduler login missing from the manifest
+- **WHEN** `provision` runs
+- **THEN** it refuses naming the scheduler login, and the Apply services do not start
+
+#### Scenario: A service using an undeclared login
+
+- **GIVEN** a service whose database URL names a different login than its overlay declared
+- **WHEN** the service starts
+- **THEN** it refuses with `database_login_undeclared` before connecting
 
 #### Scenario: An invalid manifest or a check
 

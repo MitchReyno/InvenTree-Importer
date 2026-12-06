@@ -101,14 +101,16 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - [ ] 2.2 RED: add the PG and fast tests and confirm each fails for the stated reason.
   - [ ] 2.2.1 classification: a scratch table, sequence, `SECURITY DEFINER` function and a scratch column on a column-scoped table each fail by name; no migration creates a `fake_*` object;
   - [ ] 2.2.2 effective access: `has_*_privilege` for a real login of each kind equals the matrix plus `PUBLIC`; the coordinator's inbox insert with `actor_id`, the API's insert into `executor_target_claim` and the coordinator's capture-lot label update return `42501`; `is_agent_writer()` is true only for the writer;
-  - [ ] 2.2.3 additive and explicit revocation: `grant` reruns report nothing and leave a stray privilege; `check` reports stray table, column, sequence, function, schema and database grants, a grant option, a marker membership and a setting; `revoke` writes the record before changing anything and removes them; `restore` brings them back;
+  - [ ] 2.2.3 additive and explicit revocation: `grant` reruns report nothing and leave a stray privilege; `check` reports stray table, column, sequence, function, schema and database grants, a grant option, a marker membership and a setting; `revoke` given the reported digest writes the record under the lock before changing anything and removes them, except the marker membership; `restore` brings them back; a grant added between `check` and `revoke` makes `revoke` refuse with `access_revoke_diff_changed`, with no record and no change;
   - [ ] 2.2.4 a row changed from a table grant to column grants: `revoke` then `grant` leaves exactly the column grants;
   - [ ] 2.2.5 refusals: missing, privileged, object-owning, member-of-another-role and double-kind logins; a provisioner lacking CREATEROLE or the parameter SET when the request needs them; a non-superuser owner granting `foundation` succeeds; `current` on a database before `0065`; an unknown set;
   - [ ] 2.2.6 `present-objects` on databases before `0065` and before `0066` grants exactly the snapshot's entries for the tables and columns that exist, skipping `processing_job.step_instructions`, with no classification;
   - [ ] 2.2.7 locks: provisioning started while another session holds the migration lock waits, shown by `pg_blocking_pids`, then reads the committed ledger; two databases creating the same new cluster role at once both succeed;
   - [ ] 2.2.8 a forced failure partway leaves earlier grants unchanged; a call joined to a caller's transaction rolls back with it;
   - [ ] 2.2.9 role settings: a fresh connection by a newly provisioned `agent-runner` login reads both parameter values from `current_setting`;
-  - [ ] 2.2.10 equivalence with the snapshot for all eight kinds.
+  - [ ] 2.2.10 equivalence with the snapshot for all eight kinds;
+  - [ ] 2.2.11 two databases: a login provisioned as `agent-writer` in one and `agent-runner` in the other; `revoke` in the second leaves the marker membership and `is_agent_writer()` stays true in the first;
+  - [ ] 2.2.12 fixture fakes: a real manual fixture with its `fake_*` inventory tables provisions by kind in `current` mode with `fixtureFakes`; a `fake_*` table is refused without it or in a `protected-read-only` target database; a non-fake scratch table is still refused.
 - [ ] 2.3 GREEN: add the matrix, kinds and `provisionAccess`, and make every test pass.
 - [ ] 2.4 Refactor within the module, and check that every matrix file stays readable as a table a reviewer can compare with migrations.
 
@@ -119,7 +121,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - Scope and approach:
   - Each `grant*` function in `operations/`, `capture/`, `execution/`, `review/`, `media/`, `research/` and `processing/` becomes a thin wrapper. It calls `provisionAccess` in `grant` mode with the `present-objects` schema and its sets, keeping its signature, and accepts a pool or a client.
   - The ad hoc `UPDATE(revision) ON media_batch` and `CREATE ON DATABASE` statements in `dev/setup.ts`, `dev/readonly-setup.ts` and the fixtures call the `media-worker` and `scheduler` sets instead.
-  - `scripts/capture-setup.cjs` moves its work into an explicit transaction on one client and passes that client to the wrappers, so provisioning joins its transaction rather than committing it early. `scripts/dev-services.cjs` is unchanged: its wrapper call runs as the non-superuser owner, which `foundation` allows.
+  - `scripts/capture-setup.cjs` moves its work into an explicit transaction on one client. It takes `migrate()`'s lock immediately after `BEGIN`, before its attribution reads and writes, and passes that client to the wrappers, so provisioning joins its transaction rather than committing it early. `scripts/dev-services.cjs` is unchanged: its wrapper call runs as the non-superuser owner, which `foundation` allows.
   - Fixture batching, if the gate needs it, is part of this task.
 - Prerequisites: task 2.
 - Acceptance: the PR-1 characterization test passes unchanged; both scripts grant exactly what they did; the cost gate holds on the wrapper path.
@@ -130,7 +132,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - Risks and decisions: each wrapper call is its own transaction and catalogue read. The measurement decides whether batching is needed.
 
 - [ ] 3.1 Replace each function's body with its sets, keeping signatures, and move the ad hoc statements onto sets.
-- [ ] 3.2 Move `capture-setup.cjs` onto one transaction client, and confirm both scripts' grants are unchanged.
+- [ ] 3.2 Move `capture-setup.cjs` onto one transaction client that takes the migration lock first, and confirm both scripts' grants are unchanged. Start the real command while another session holds the migration lock, and confirm through `pg_locks` that it waits on that lock before writing any attribution row, then completes once the migration commits.
 - [ ] 3.3 Confirm the characterization test passes without a snapshot change.
 - [ ] 3.4 Run the fast, PG, process and serial tiers, and record the results.
 - [ ] 3.5 Measure the wrapper path's fixture cost and PG tier wall time against the PR-1 baseline. If it misses the gate, batch the composite fixtures in `tests/support/` into one sets request per login, then measure again. PR-2 does not merge until the gate holds; record the final figures.
@@ -143,7 +145,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - `dev/setup.ts` provisions the API, coordinator, media and writer logins and, for the fake target, the Apply runner and writer, in one call after `migrate`. This replaces the grant calls at lines 175-185 and `grantRetainedRunner`. It then runs `check` and prints any extra privileges. `bindRetainedRunner` stays after it.
   - `dev/readonly-setup.ts` and `dev/agent-writer.ts` provision by kind.
   - `operations/retained-apply.ts` replaces `refreshApplyGrants` with `provisionAccess` for its two logins, then binds as before.
-  - Role settings now reach the coordinator login through its kind. Record on the PR that BI-029's own settings step can be removed once this merges.
+  - Role settings now reach the coordinator login through its kind. BI-029's own settings step can be removed once this PR and task 5's `provision settings` command have merged; record that on the PR.
 - Prerequisites: tasks 2-3 merged.
 - Acceptance: the spec requirement "Upgrading replaces per-migration grant refreshes" (Apply scenario); the design rows for development setup and the gate.
 - TDD approach:
@@ -161,17 +163,20 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 ## 5. Deployment provisions every named login
 
 - PR delivery: PR-3.
-- Outcome: `provision` validates its manifest first, then migrates and grants `intake_api` and every manifest login. It refuses when an enabled overlay's kinds are unprovisioned, and it offers a read-only `check`, an explicit `revoke` with a record, and `restore`. The README's upgrade procedure needs no per-migration grant step for manifest kinds.
+- Outcome: `provision` validates its manifest first, then migrates and grants `intake_api` and every manifest login. It refuses when a login an enabled overlay's service uses is unprovisioned. It offers a read-only `check`, an explicit `revoke` bound to an approved digest with a record, `restore`, and `settings` for hand-managed logins. The README's upgrade procedure needs no per-migration grant step for manifest kinds.
 - Scope and approach:
   - `operations/deployment-provision.ts` gains subcommands:
-    - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`) and the overlay requirements (`INTAKE_PROVISION_REQUIRE_*`, minus `INTAKE_PROVISION_HAND_MANAGED`) before any effect, then migrates, ensures `intake_api` and grants.
+    - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`) and every overlay-declared `<kind>:<login>` against it or `INTAKE_PROVISION_HAND_MANAGED`, before any effect. It then migrates, ensures `intake_api`, grants, and applies each manifest login's role settings.
     - `check` validates and reports without migrating, creating a login or setting a password, and exits nonzero when there are differences.
-    - `revoke --record <file>` requires the record path, writes and flushes the record, then revokes in one transaction.
+    - `check` ends with the digest of its extra-privilege list.
+    - `revoke --approve <digest> --record <file>` recomputes the diff under the provisioning lock, refuses if its digest differs, writes and flushes the record of exactly that diff, then revokes it in the same transaction. It never removes marker membership.
     - `restore <file>` replays a record.
-  - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when set. Each overlay adds its own `INTAKE_PROVISION_REQUIRE_*` variable to `provision`.
+    - `settings --login <name> --kind <kind>` applies only that kind's role settings to a hand-managed login.
+  - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when set. Each overlay requires the non-secret login variables in the design's [overlay table](design.md#deployment-logins-come-from-a-manifest-and-overlays-require-theirs), passes them to `provision` under distinct keys and to its services. The Apply overlay includes its scheduler login.
+  - Each overlay service's entry point (`agents/session/session-worker-main.ts`, `media/runtime-config.ts` for both media entries, `review/runner-main.ts`, `operations/retained-apply-main.ts`) compares each configured database URL's username with its declared login before connecting, refusing `database_login_undeclared`.
   - `tooling/deployment/README.md`:
     - the provisioning section names the manifest, the kinds and the overlay requirements;
-    - the notes for migrations `0038`, `0041`, `0042`, `0045` and `0049`, and the overlay prerequisites at line 96, say to rerun `provision`, keeping the legacy refresh wording for kinds acknowledged as hand-managed;
+    - the notes for migrations `0038`, `0041`, `0042`, `0045` and `0049`, and the overlay prerequisites at line 96, say to rerun `provision`, keeping the legacy refresh wording and naming `provision settings` for logins named as hand-managed;
     - a retained deployment's first rollout is additive, with `check` and an optional, separately approved `revoke` that keeps its record somewhere outside the container;
     - the Apply upgrade note keeps its confirmation step.
   - The spec delta lands in this PR.
@@ -180,16 +185,20 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - TDD approach:
   - RED, in a PG test driving the entry functions:
     - an invalid manifest, and a `check` run, each leave the ledger, the `intake_api` password hash and every ACL unchanged;
-    - a missing required overlay kind refuses before migrating;
+    - a declared service login missing from the manifest, or a stale manifest naming a different login, refuses with `access_service_login_unprovisioned` before migrating;
+    - an Apply-only rollout requires the runner, writer and scheduler logins;
+    - a manifest coordinator login, and a hand-managed one after `provision settings`, each read both settings on a fresh connection;
     - a manifest of four logins grants each its kind.
   - RED, for rollback: a hand-granted privilege on the coordinator login survives `provision`, is recorded and removed by `revoke`, and returns with `restore`.
+  - RED, fast: each service entry refuses `database_login_undeclared` when its URL's username differs from the declared login.
   - All fail before the entry changes. GREEN with them.
 - Verification:
   - the PG tier, and `docker compose config` with each overlay;
   - a disposable Compose project, recorded on the PR, covering:
     - the manifest path;
-    - the API-only fallback refusing the overlays;
-    - the hand-managed acknowledgement;
+    - an Apply-only rollout;
+    - no manifest, and a stale manifest, each refusing the overlays;
+    - naming the logins as hand-managed;
     - a one-shot `provision` rerun after a simulated migration and before the workers restart;
   - `npx remark tooling/deployment/README.md --frail --no-stdout`.
 - Risks and decisions: the entry point is a one-shot container. Keep its output and refusal codes free of secrets, as today (`deployment_provision_failed`).

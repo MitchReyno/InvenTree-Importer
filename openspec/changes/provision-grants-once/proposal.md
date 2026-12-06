@@ -50,8 +50,8 @@ Included:
 - A characterization PG test that pins today's catalogue privileges for every role kind, before any refactor.
 - The matrix as typed data in `intake-server/src`, the provisioning function with apply and check modes, and the PG tests comparing it with the catalogue, including the unclassified-object test.
 - Moving development setup, the Examine writer setup, the two development scripts, the retained Apply grant refresh, deployment provisioning and the test fixtures onto it, and removing the per-area grant functions.
-- Deployment provisioning for every runtime login, named in a provisioning manifest that is validated before any effect. Enabled overlays refuse to start when their logins are unprovisioned, unless the operator acknowledges them as hand-managed. The README's per-migration grant refresh steps are replaced by rerunning `provision` for manifest kinds.
-- A read-only `check`, an explicit `revoke` that writes a restorable record first, and `restore` from that record.
+- Deployment provisioning for every runtime login, named in a provisioning manifest that is validated before any effect. Each overlay declares the login each of its services connects as, by name only; `provision` refuses when a declared login is neither in the manifest with that kind nor named as hand-managed, so the overlays do not start. The README's per-migration grant refresh steps are replaced by rerunning `provision` for manifest logins; hand-managed logins get role settings through a trusted `provision settings` command.
+- A read-only `check` that ends with a digest of its diff, an explicit `revoke` bound to that approved digest that writes a restorable record first, and `restore` from that record. Marker membership is cluster-wide and never revoked here.
 - A trusted step after an archive restore that brings back the function privileges the migrations set, since archives carry no privileges.
 - Role settings in the matrix, needed first by BI-029's runner parameter-logging limits.
 
@@ -103,4 +103,4 @@ None. `operations-backup-restore`'s "Operations explicit migration step" require
 Questions for the user are listed in the design's [open decisions](design.md#risks-and-open-decisions). Assumptions:
 
 - Every environment provisions with the role that runs migrations. That is a superuser in deployment, development setup and tests (`postgres`), and the non-superuser owner `intake_dev_migrator` for `scripts/dev-services.cjs`. Provisioning refuses a request needing rights the connection lacks.
-- Revocation is never automatic. An operator who wants a retained deployment to match the matrix exactly runs `check`, approves the list, and runs `revoke`, which records what it removes so `restore` can undo it.
+- Revocation is never automatic. An operator who wants a retained deployment to match the matrix exactly runs `check`, approves the list, and runs `revoke` with its digest, which refuses if the list has changed and records what it removes so `restore` can undo it.
