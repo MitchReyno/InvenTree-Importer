@@ -46,7 +46,9 @@ class SelectionTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "backend", "backend_lint")
-        self.assert_checks(["backend/config/units.yaml"], "backend", "backend_lint", "intake")
+        self.assert_checks(
+            ["backend/config/units.yaml"], "backend", "backend_lint", "intake"
+        )
         for path in (
             "frontend/src/App.tsx",
             "frontend/vite.config.ts",
@@ -81,7 +83,10 @@ class SelectionTests(unittest.TestCase):
                 self.assert_checks([path], "intake")
 
     def test_openspec_overlap_tooling_selects_its_node_tests(self):
-        for path in ("tooling/openspec/overlap.mjs", "tooling/tests/openspec-overlap.test.mjs"):
+        for path in (
+            "tooling/openspec/overlap.mjs",
+            "tooling/tests/openspec-overlap.test.mjs",
+        ):
             with self.subTest(path=path):
                 self.assert_checks([path], "intake")
 
@@ -167,7 +172,11 @@ class SelectionTests(unittest.TestCase):
                 self.assert_checks([path], "markdown")
         # Not contract inputs, but tooling scripts the lint job checks for undefined names.
         self.assert_checks(
-            ["tooling/openapi-generator-other/index.cjs", "tooling/unrelated/index.cjs"], "intake"
+            [
+                "tooling/openapi-generator-other/index.cjs",
+                "tooling/unrelated/index.cjs",
+            ],
+            "intake",
         )
 
     def test_shared_skills_agents_and_resources_need_sync_not_full_tests(self):
@@ -225,6 +234,17 @@ class SelectionTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], *CHECKS)
+
+    def test_any_migrations_entry_selects_intake(self):
+        for path in (
+            "intake-server/migrations/0065_add_index.sql",
+            "intake-server/migrations/notes.txt",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake")
+        self.assert_checks(
+            ["intake-server/migrations/0065_add_index.md"], "intake", "markdown"
+        )
 
     def test_empty_unrelated_mixed_and_unavailable(self):
         self.assert_checks([])

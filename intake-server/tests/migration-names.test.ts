@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
-import { MIGRATION_FILE_NAME } from '#/operations/migrate.ts'
+import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
 
 const MIGRATIONS = new URL('../migrations/', import.meta.url)
 
@@ -17,9 +17,11 @@ function migrationNumber(name: string) {
   return name.slice(0, 4)
 }
 
-test('every file in the migrations directory is one the runner applies', async () => {
-  const names = await readdir(MIGRATIONS)
-  const skipped = names.filter((name) => !MIGRATION_FILE_NAME.test(name))
+test('every entry in the migrations directory is a file the runner applies', async () => {
+  const entries = await readdir(MIGRATIONS, { withFileTypes: true })
+  const skipped = entries
+    .filter((entry) => !entry.isFile() || !MIGRATION_FILE_NAME.test(entry.name))
+    .map((entry) => entry.name)
 
   assert.deepEqual(skipped, [], `the runner never applies ${skipped.join(', ')}`)
 })

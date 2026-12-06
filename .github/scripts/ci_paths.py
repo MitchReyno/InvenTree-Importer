@@ -70,6 +70,8 @@ def select_checks(paths: list[str] | None) -> dict[str, bool]:
         if (
             contract_input
             or (not markdown and path.startswith(("intake-server/", "media-decoder/")))
+            # A fast test refuses any migrations entry the runner would not apply.
+            or path.startswith("intake-server/migrations/")
             or path in WORKSPACE_INPUTS
             or path in ("tooling/dev.cjs", "tooling/codex-login.cjs")
             or path.startswith(

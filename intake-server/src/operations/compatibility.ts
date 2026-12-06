@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import type { Pool, PoolClient } from 'pg'
-import { MIGRATION_FILE_NAME } from '#/operations/migrate.ts'
+import { MIGRATION_FILE_NAME } from './migration-files.ts'
 
 export async function expectedMigrations() {
   const directory = new URL('../../migrations/', import.meta.url)

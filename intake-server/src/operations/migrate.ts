@@ -2,9 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
-
-/** A file the runner applies. Any other file in the migrations directory is never applied. */
-export const MIGRATION_FILE_NAME = /^\d{4}_[a-z_]+\.sql$/
+import { MIGRATION_FILE_NAME } from './migration-files.ts'
 
 export async function migrate(pool: Pool): Promise<void> {
   const directory = new URL('../../migrations/', import.meta.url)
