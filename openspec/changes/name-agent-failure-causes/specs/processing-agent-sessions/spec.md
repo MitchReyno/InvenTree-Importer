@@ -64,7 +64,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 
-For both providers, a session turn's result SHALL follow whichever terminal decision was recorded first, by the provider's output, the CLI process or the operator-message delivery, as recorded when it happened rather than inferred from the error caught later. A failed delivery SHALL end the turn as `agent_delivery_failed` only when it was recorded first. Cancellation, deadlines and worker stops SHALL be settled as before.
+For both providers, a session turn's failure SHALL be whichever was recorded first, by the provider's output, the CLI process or the operator-message delivery, as recorded when it happened. A delivery failure SHALL be `agent_delivery_failed` only when recorded first, and SHALL NOT count after a success result. A success result SHALL NOT end the checks on the CLI's later output and exit. Cancellation, deadlines and worker stops SHALL be settled as before.
 
 #### Scenario: The provider's error comes first
 
@@ -76,7 +76,13 @@ For both providers, a session turn's result SHALL follow whichever terminal deci
 
 - **GIVEN** a running session whose CLI reports a successful result, and whose delivery then fails before the turn ends
 - **WHEN** the turn settles
-- **THEN** it settles as a successful turn, and the operator message the delivery didn't acknowledge stays pending
+- **THEN** it settles as a successful turn when the CLI's remaining output and exit pass the usual checks, and the operator message the delivery didn't acknowledge stays pending
+
+#### Scenario: A failure after the provider's success
+
+- **GIVEN** a running session whose CLI reports a successful result and then, in a later frame, uses a tool it isn't allowed, with no delivery failure
+- **WHEN** the turn settles
+- **THEN** its failure is `agent_tool_refused`, as before
 
 #### Scenario: The delivery fails first while a result is buffered
 
@@ -162,9 +168,9 @@ When a VM turn settled from the guest's turn journal failed, it SHALL keep the c
 
 #### Scenario: The cause can't be recorded
 
-- **GIVEN** a guest that can't write or sync a failed turn's recorded cause
+- **GIVEN** a guest that can't write, sync or publish a failed turn's recorded cause, including when every byte was written but syncing it failed
 - **WHEN** the turn's outcome is recorded and later read by the journal probe
-- **THEN** the outcome is still recorded, the turn settles from its outcome alone as before, and the guest logs a fixed event with a reason and no detail text
+- **THEN** the outcome is still recorded, neither the journal probe nor a re-sent command uses the unconfirmed cause, the turn settles from its outcome alone as before, and the guest logs a fixed event with a reason and no detail text
 
 #### Scenario: Interrupted while recording
 
