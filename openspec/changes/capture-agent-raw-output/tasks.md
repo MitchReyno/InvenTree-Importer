@@ -58,7 +58,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 1.2.4 base64 placeholders, with a shorter base64 string left alone;
   - [ ] 1.2.5 Claude and Codex reasoning placeholders that keep type and ID;
   - [ ] 1.2.6 the walk limits (depth 64, 100,000 nodes), and frames that hit them or never parsed kept only as size markers; reasoning shapes with whitespace and escaping variants;
-  - [ ] 1.2.7 the credential route table, with withheld for host subscription and unknown routes; the account file read limits (symlink, non-regular file, over 64 KiB, depth, string count), a watch error, and two rewrites during a turn with every value redacted;
+  - [ ] 1.2.7 the credential route table: text kept on the Claude VM subscription and host API-key routes; withheld, with no text collected, on Codex VM subscription, host subscription and unknown routes;
   - [ ] 1.2.8 the home directory prefix;
   - [ ] 1.2.9 an exception partway through leaves the record `incomplete` with what was already kept.
 - [ ] 1.3 GREEN: implement the recorder and the contract schema.
@@ -85,8 +85,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 2.1 Baseline: run the existing `child`, `session-adapters` and `failure-model` tests and record the counts.
 - [ ] 2.2 RED: add tests for:
   - [ ] 2.2.1 success with a record;
-  - [ ] 2.2.2 the output-limit, queued-byte and frame-limit (inside and after the loop) refusals under the default limits, each with its marker and the rest of its chunk counted as refused; an unterminated last line marked, with the outcome unchanged; output after a failure counted and not kept; a long turn under the tool-session limits;
-  - [ ] 2.2.3 `agent_protocol_invalid`, with the refused line present, and memory exhaustion;
+  - [ ] 2.2.2 the output-limit, queued-byte, frame-limit (inside and after the loop) and 128 KiB stderr refusals under the default limits, each with its marker and the rest of its chunk counted as refused; a buffered partial line counted before the buffer is cleared, including on cancellation; a refusal that spans chunks; an unterminated last line marked, with the outcome unchanged; output after a failure counted and not kept; a long turn under the tool-session limits;
+  - [ ] 2.2.3 a line that is not valid JSON kept only as a size marker; an adapter refusal of a well-formed frame with that frame kept; memory exhaustion;
   - [ ] 2.2.4 a recorder that throws, while the outcome stays the same;
   - [ ] 2.2.5 a probe `AgentChild` built without a recorder.
 - [ ] 2.3 GREEN: wire the recorder through `AgentChild`, both adapters, `NativeSessionError` and the host driver result.
@@ -99,11 +99,11 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Scope and approach:
   - migration `0065_agent_session_raw_output.sql` with the `captured_at` index, and the drizzle schema;
   - grants in `processing/grants.ts`: runner INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE; API SELECT;
-  - `retainRawOutput`: size checked first, then a savepoint and `ON CONFLICT DO NOTHING`;
+  - `retainRawOutput`: size checked first, then a savepoint and an insert guarded by the 2 GiB table cap with `ON CONFLICT DO NOTHING`;
   - the runner takes the snapshot before any error is replaced, and stores it on the normal settlement path and on the startup-timeout requeue;
-  - `startRawOutputSweep` in the agent worker process;
+  - `startRawOutputSweep` in the agent worker process: no overlapping runs, 20 batches of 500 per run, and an early stop at shutdown;
   - `--exclude-table-data` in `operations/pg-tools.ts`;
-  - `agents/ARCHITECTURE.md`, the `AgentChild` comment, and `docs/agent-sessions.md` where it says nothing is kept.
+  - `agents/ARCHITECTURE.md`, the `AgentChild` comment, and `docs/agent-sessions.md` where it says nothing is kept, describing only what PR-B delivers. The main specs stay as they are until the change is synced after PR-D.
 - Prerequisites: Task 2.
 - Acceptance: every scenario of "Raw output is stored at settlement and kept 14 days"; "Provider bounded supervision and reap". The read-time expiry belongs to Task 5.
 - TDD approach: PG-tier tests for each row of the path table, a refused insert while settlement still commits, grants, sweep cutoff and passes, and the archive leaving out the rows. They fail until the table, the inserts and the sweep exist.
@@ -121,7 +121,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 3.2.4 one row after a settlement replayed following a fence refusal;
   - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit;
   - [ ] 3.2.6 grants, including the runner role unable to read `capture`;
-  - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age in passes;
+  - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age within its budget, clearing a 30,000-row backlog over several runs, and stopping at shutdown; the storage cap skipping a row while settlement commits;
   - [ ] 3.2.8 a dump and restore leaving the table empty.
 - [ ] 3.3 GREEN: add the migration, grants, `retainRawOutput`, the runner wiring, the sweep and the dump exclusion.
 - [ ] 3.4 Update `agents/ARCHITECTURE.md`, the `AgentChild` comment and `docs/agent-sessions.md`. Run the markdown and link checks.
@@ -137,10 +137,11 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - `tool-client.ts` (`isolatedToolTurnAt`);
   - `native-outcome.ts`, with the new `onRawOutput` step;
   - `guest-turn.ts` (`finalFrame`);
-  - `coordinator.ts`, which checks the record, emits `raw_output_dropped`, and attaches the record to the result or error.
+  - `coordinator.ts`, which checks the record, emits `raw_output_dropped`, and attaches the record to the result or error;
+  - a check before sending at the tool worker and the guest: the record and the serialized terminal frame are checked, and the frame is sent without the record when either fails or would pass 4 MiB.
 - Prerequisites: Tasks 2 and 3.
-- Acceptance: every scenario of "VM turns carry their raw output"; "Supported routes, checked with canaries" for the VM subscription routes (worker frame and stored row) and the host API-key routes (stored row).
-- TDD approach: unit tests per boundary, including a proxy error after the CLI and `resume_unavailable`, mixed-version frames in both directions, and the drop cases. Process-tier tests for each route ending in a stored row, plus the canary test: a fake CLI prints inert canary credentials on each supported route, and the worker frames and stored rows are searched for them. All fail until the snapshot is handed through.
+- Acceptance: every scenario of "VM turns carry their raw output"; "Supported routes, checked with canaries" for the Claude VM subscription route (worker frame and stored row) and the host API-key routes (stored row); "Routes without fixed credentials" for Codex VM subscription.
+- TDD approach: unit tests per boundary, including a proxy error after the CLI and `resume_unavailable`, mixed-version frames in both directions, the drop cases inside a valid frame, and the check before sending (an invalid record or an oversized frame is sent without the record, with the outcome unchanged). Process-tier tests for each route ending in a stored row, plus the canary test: a fake CLI prints inert canary credentials on the Claude VM subscription and host API-key routes, and the worker frames and stored rows are searched for them, with the other text kept. A Codex VM subscription turn with an opaque canary in its account file stores a withheld record. All fail until the snapshot is handed through.
 - Verification:
   - the intake unit tests for the files above;
   - `pnpm test:intake:process`, after building the decoder and probe images;
@@ -162,7 +163,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - read functions beside `readSessionFailure`, covering turns `1..turn_count`;
   - routes in `agents/routes.ts` with argument pattern checks.
 - Prerequisites: Task 3.
-- Acceptance: every scenario of "Raw output reads are scoped", including "Expired before the sweep"; the read and download sides of "Supported routes, checked with canaries".
+- Acceptance: every scenario of "Raw output reads are scoped", including "Expired before the sweep"; the read side of "Supported routes, checked with canaries".
 - TDD approach: route and PG tests first:
   - a list without text, newest first, at most 50;
   - turn text;
@@ -193,7 +194,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - "Failed row recovery".
 - TDD approach: component tests first, for:
   - the button on collapsed rows, on an earlier failed attempt after Start fresh, and when the details read fails;
-  - the default turn with and without a failed record, and a session with no turns;
+  - the default turn with and without a failed record, a session with no turns, and an attempt with 51 turns;
+  - the download canary: a stored record built from the canary fixture downloads with its other text kept and no canary;
   - visibility across failed, finished and running sessions with debug mode on and off;
   - turning debug mode off with the dialog open;
   - no request until a turn is shown;
@@ -217,6 +219,7 @@ For each bundle, record the reviewed commit, check results and merge state only 
 - [ ] PR-B reviewed independently at its exact head, CI green, migration evidence attached, merged.
 - [ ] PR-C reviewed independently at its exact head, CI green, VM and credential evidence attached, merged.
 - [ ] PR-D reviewed independently at its exact head, CI green, demo attached, merged.
+- [ ] Main specs synced from this change only after PR-D has merged, so no main spec claims behavior before it ships.
 - [ ] BI-029 moved to Done in `docs/PLANNED_FUNCTIONALITY.md` once all four have merged with their acceptance evidence.
 - [ ] `pnpm openspec:overlap --change capture-agent-raw-output` passes before the specs are synced or the change is archived.
 

@@ -36,11 +36,11 @@ Included:
   - stderr: the last 64 KiB;
   - the total bytes and lines seen, and the number omitted or refused, with markers where output was cut.
 - Redaction before anything leaves the process that ran the CLI:
-  - the session capability, secret-named environment values and every value in the Codex account file (`auth.json`, watched for the whole turn), by exact value in plain and JSON-escaped form;
+  - the session capability and secret-named environment values, by exact value in plain and JSON-escaped form;
   - common credential patterns;
   - long base64 strings such as image echoes;
   - reasoning text (Claude `thinking`, Codex reasoning items).
-- Text is kept only on routes whose complete credential set is known (VM subscription routes and host API-key routes). On any other route, or when the account file can't be established within its limits, the record is withheld and keeps only its totals.
+- Text is kept only on routes whose credentials are fixed for the turn and known before it starts: the Claude VM subscription token and host API keys. Codex VM subscription, host subscription and unknown routes keep only totals (withheld), because their credentials can change during the turn or are not visible to the app.
 - Transport on the VM path, handed off at every return and error boundary from the adapter through the tool worker, supervisor and guest to the coordinator. Each receiver checks the record again. VM turns recovered from the journal or cancelled after a disconnect have no record.
 - A new table holding one row per attempt and turn:
   - written in a savepoint when the runner settles the turn;
@@ -111,7 +111,8 @@ None.
 Assumptions, each easy to revisit:
 
 - **Retention is 14 days** for every turn. It is long enough to look into a recent failure and short enough to keep the table small.
-- **Reasoning text is dropped** and replaced with a placeholder. The rule against keeping private reasoning stays.
+- **Reasoning text is dropped** and replaced with a placeholder. The rule against keeping private reasoning stays. It covers the provider's own reasoning blocks, not tool output that happens to look like reasoning.
+- **Codex VM subscription turns keep only totals.** Their account file can be refreshed during a turn, so its tokens can't be known in full. Showing their text is follow-up work that needs an authoritative credential source.
 - **The button shows on a failed session with debug mode off**, as requested. The dialog is marked as raw technical output. The rest of the failure details stay debug-only.
 - **The list endpoint returns turn metadata only**, so opening the dialog does not move several megabytes before a turn is chosen.
 - **A missing record is not explained**: no per-turn history survives the sweep, so expired and never captured both read as "no saved output".

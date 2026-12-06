@@ -95,7 +95,8 @@ The goal is to meet the requirements this change adds to `processing-agent-sessi
 - **A line that isn't valid JSON** (`agent_protocol_invalid`). It is kept only as a marker with its size.
 - **An unterminated line at close.** It gets the marker `[unterminated line: N bytes]`. `AgentChild` reports the turn however it does today.
 - **Output read after a failure or a drained memory exit.** It is counted as read and refused, not kept.
-- **Each stderr chunk.**
+- **Each stderr chunk, and the stderr-limit refusal**, which counts the chunk that passed 128 KiB as refused.
+- **The buffered partial stdout line**, counted as refused with a marker before `reject()` clears the buffer, whatever the refusal or cancellation.
 
 Every call is guarded. An exception marks the record `incomplete` and detaches the recorder.
 
@@ -107,7 +108,7 @@ Bounds:
 - **Gap marker:** between head and tail.
 - **Stderr:** a 64 KiB tail, cut on UTF-8 character boundaries.
 
-Markers count against the budgets. The totals are `bytes_read`, `bytes_kept`, `bytes_omitted` and `bytes_refused` for each stream, plus `lines_read` and `lines_omitted` for stdout.
+Markers count against the budgets. The totals are `bytes_read`, `bytes_kept`, `bytes_omitted` and `bytes_refused` for each stream, plus `lines_read` and `lines_omitted` for stdout. Every marker is a line of its own in the form `[raw-output: …]`.
 
 Limits depend on the profile:
 
@@ -123,8 +124,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
 1. **Stdout frames.** Each accepted stdout frame is the value `AgentChild` already parsed. The walk stops at depth 64 or after 100,000 nodes. Each string is decoded and redacted, then the value is serialized again:
    - known secret values;
    - base64 strings of 2 KiB or more, replaced with `[base64: N bytes]`;
-   - Claude `thinking` and `redacted_thinking` text and signatures;
-   - Codex `reasoning` items, plus `item/reasoning/*` and `reasoning*Delta` notifications: their summary, content and delta text.
+   - the provider's own reasoning for this turn: Claude `thinking` and `redacted_thinking` blocks, and Codex `reasoning` items with `item/reasoning/*` and `reasoning*Delta` notifications (their summary, content and delta text).
 
    A frame that hits a walk limit is kept only as a size marker, as is any stdout line that wasn't accepted as a frame. Text is kept only when the walk finished. Every reasoning shape the walk recognizes comes from the recorded fixtures of both CLIs.
 2. **Stderr.** Stderr text goes through:
@@ -133,52 +133,42 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
    - `sk-ant-…`, `sk-…`, `Bearer <value>` and JSON Web Token patterns;
    - the host home directory prefix, replaced with `~`.
 
-   Neither CLI writes reasoning to stderr. The fixtures pin that, and a stderr line that parses as a JSON object of 64 KiB or less is walked like a stdout frame.
+   Neither CLI writes its reasoning to stderr; the fixtures pin that.
 3. **Patterns and home prefix.** The patterns and the home prefix rule also run over every serialized stdout frame.
 
-The code lives in `agents/raw-output.ts`, with file access injected so tests use synthetic credentials.
+**Tool output.** Tool output is kept as tool output, after secret and base64 redaction. The reasoning rule covers the provider's reasoning for this turn, which is what the "private reasoning is not kept" rule protects. A file the agent reads is evidence the operator can already see, even if its text looks like reasoning. Treating every tool result as opaque would leave out what makes raw output useful.
 
-Rejected:
+The code lives in `agents/raw-output.ts`, with file and environment access injected so tests use synthetic credentials.
 
-- a text-only fallback for large lines, which can't recognize reasoning reliably;
-- capturing only allowlisted fields, which would leave out the tool output that makes raw output useful.
+Rejected: a text-only fallback for large frames, which can't recognize reasoning reliably.
 
-### Credentials: known on supported routes, withheld elsewhere
+### Credentials: fixed and known, or withheld
 
-Text is kept only on a route whose complete credential set the recorder can establish:
+Text is kept only on a route whose credentials are fixed for the whole turn and known before the CLI starts:
 
 | Route | Credential source | Capture |
 | --- | --- | --- |
-| Claude VM subscription | `CLAUDE_CODE_OAUTH_TOKEN` | text |
-| Codex VM subscription | `$CODEX_HOME/auth.json`, watched | text |
-| Host API key (either provider) | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | text |
+| Claude VM subscription | `CLAUDE_CODE_OAUTH_TOKEN` in the environment | text |
+| Host API key (either provider) | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment | text |
+| Codex VM subscription | `$CODEX_HOME/auth.json`, which the CLI may refresh during the turn | withheld |
 | Host subscription (either provider) | the host CLI's own store, not read by the app | withheld |
-| Any other route, or one the recorder doesn't recognize | — | withheld |
+| Any route the recorder doesn't recognize | — | withheld |
 
-On every route, the known values also include the session capability and environment values of 8 characters or more whose names contain `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`.
+On every text route, the known values also include the session capability and environment values of 8 characters or more whose names contain `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A host API-key Codex turn may also write the same key to its `auth.json`; that is the same value, already known.
 
-How the Codex account file is read:
+A withheld record keeps its totals and `withheld: 'credentials_unestablished'`. No text is collected for it at all, so none can leak.
 
-- It is opened with `O_NOFOLLOW` and checked to be a regular file of 64 KiB or less.
-- It is parsed to a depth of 16 at most, and at most 256 strings of 16 characters or more are collected.
-- The recorder reads it before the CLI starts. It keeps an `fs.watch` on the account directory for the whole turn and reads the file again on every change event and at finalization.
-- Values from every version of the file are kept, and the kept text is redacted again at finalization with the full set.
+Rejected:
 
-The record is marked `withheld: 'credentials_unestablished'` and keeps only its totals if:
-
-- the watch can't be set up or reports an error;
-- any read breaks a limit;
-- the file is missing, is a symlink or isn't a regular file;
-- the file doesn't parse.
-
-Accepted trade-off: a token that existed only between two change events the kernel merged could be missed. The JSON Web Token pattern still applies, and Codex access tokens are JWTs.
+- watching the Codex account file. Change events can merge, so a short-lived token could be missed, and Codex refresh tokens are opaque, so no pattern catches them;
+- blocking token refresh during a turn. A long turn could then fail to log in, which is a behaviour change outside this change.
 
 ### One record shape, handed off at every boundary
 
 `contracts` defines `RawOutputCapture`:
 
 - `stdout`: `text`, `bytes_read`, `bytes_kept`, `bytes_omitted`, `bytes_refused`, `lines_read`, `lines_omitted`;
-- `stderr`: `text`, `bytes_read`, `bytes_kept`, `bytes_omitted`;
+- `stderr`: `text`, `bytes_read`, `bytes_kept`, `bytes_omitted`, `bytes_refused`;
 - `redactions`, `incomplete`, and optional `withheld`.
 
 The schema sets UTF-8 byte limits on both texts and allows no extra properties. Every boundary below passes on the snapshot it was given, separately from how the error is classified:
@@ -194,7 +184,7 @@ The schema sets UTF-8 byte limits on both texts and allows no extra properties. 
 | Coordinator | checks it and returns it with the turn | checks it and attaches it to `NativeSessionError` |
 | Runner | takes the snapshot before any error is replaced | same |
 
-A record that fails a check is dropped, and the receiver logs a fixed `raw_output_dropped` event with a reason code. Journal recovery, disconnected cancellation and reap-pending turns have no record.
+Before sending, the tool worker and the guest check the record against the schema and serialize the whole terminal frame. If either check fails, or the frame would pass the 4 MiB limit, they send the frame without `raw_output`, so a bad capture can never turn into a frame-read failure or a pending reap. A receiver that finds an invalid record inside a valid frame drops it. Either way a fixed `raw_output_dropped` event is logged with a reason code. A frame that is itself corrupt or oversized is handled exactly as today. Journal recovery, disconnected cancellation and reap-pending turns have no record.
 
 Rejected: a separate bounded delivery for cancelled VM turns. It would need its own channel and acknowledgement, which is outside this change.
 
@@ -224,6 +214,8 @@ When each path stores a record:
 
 The settlement runs inside `retryFenceRefusal`. A settlement refused by the supervisor fence is replayed, and the replay's `ON CONFLICT DO NOTHING` keeps one row. No other database error is retried, because retrying after an uncertain commit could settle the turn twice.
 
+The insert is `INSERT … SELECT … WHERE pg_total_relation_size('agent_session_raw_output') < 2 GiB`. At the cap the row is skipped and a fixed `raw_output_storage_full` event is logged, so settlement never waits on storage. A full row is at most about 770 KiB, so the table can overshoot the cap by at most one row per concurrent settlement.
+
 Grants:
 
 - the runner role gets INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE: enough to insert, find expired keys and delete them, without reading text;
@@ -233,7 +225,7 @@ Rejected: keeping the record in the `agent_session_failure` diagnostic, which is
 
 ### Retention by the agent worker, with expiry checked on read
 
-`startRawOutputSweep` runs hourly in the agent worker process, which already connects as the runner role. Each run makes non-overlapping passes. Each pass deletes up to 500 rows with `captured_at < now() - interval '14 days'` through the index, until none are left. A failed run logs a fixed event.
+`startRawOutputSweep` runs hourly in the agent worker process, which already connects as the runner role. Runs never overlap. Each run deletes up to 20 batches of 500 rows with `captured_at < now() - interval '14 days'` through the index, stops early at shutdown, and leaves any backlog to the next run. A failed run logs a fixed event.
 
 Reads apply the same cutoff, so a late sweep can't extend access.
 
@@ -264,7 +256,8 @@ The dialog:
 - shows "No turns yet" for a session with none;
 - uses query options with no persistence and no cache once it closes;
 - closes when debug mode turns off while it was opened from the debug entry;
-- has Copy, and Download as `turn-<n>-stdout.jsonl` or `turn-<n>-stderr.txt`;
+- lists the newest 50 turns and says when older ones are not shown;
+- has Copy, and Download as `turn-<n>-stdout.txt` or `turn-<n>-stderr.txt`. The stdout text mixes JSON lines with markers, so it is not offered as JSON Lines;
 - has a note line covering omitted, redacted and withheld output.
 
 ## State, authority and failure behavior
@@ -289,7 +282,7 @@ The record stays within its session's read scope, never enters logs or archives,
   - walk limits and the size marker for frames that can't be classified;
   - recorded reasoning shapes from both CLIs, including whitespace and escaping variants;
   - the credential route table;
-  - the account file's read limits, symlinks, non-regular files, watch errors, and two rewrites during a turn;
+  - withheld records, with no text collected, on Codex VM subscription, host subscription and unknown routes;
   - `incomplete` after an exception.
 - **`AgentChild` tests** with a scripted fake CLI, covering every refusal branch. The existing child tests are also run with a recorder attached and still pass.
 - **Adapter and hand-off tests** for each row of the boundary table: success, failure, a proxy error after the CLI, `resume_unavailable`, the direct and tool-worker routes, and mixed-version frames in both directions.
@@ -310,7 +303,7 @@ The record stays within its session's read scope, never enters logs or archives,
   - a session with no turns;
   - debug visibility, including turning debug mode off with the dialog open;
   - lazy fetches, Copy, Download, notes and the unavailable state.
-- **Canary credential test:** a fake CLI with inert canary credentials runs as a Claude and as a Codex VM tool turn on their subscription routes, and as a host turn on each API-key route. The test checks the worker frame (VM only), the stored row, the read response and the download. The tool worker refuses API-key authentication, so those routes are host only.
+- **Canary credential test:** a fake CLI with inert canary credentials runs as a Claude VM tool turn on the subscription route and as a host turn on each API-key route. The test checks the worker frame (VM only), the stored row, the read response and the download, and also checks that the other text is kept. A Codex VM subscription turn with an opaque canary in its account file, and a host subscription turn, are both checked for withheld records. The tool worker refuses API-key authentication, so the API-key routes are host only.
 - **Manual evidence on the PRs:**
   - real Claude and Codex VM turns, finished and failed, that print no credentials; their stored rows are searched for the session capability;
   - a demo recording for the UI.
@@ -330,10 +323,11 @@ An older build refuses to start on the migrated database. Rolling back across `0
 
 The VM fields (PR-C) are optional in both directions, so the guest image and coordinator can be upgraded in either order. The runner image must be rebuilt before VM turns carry output.
 
-The sweep bounds storage at about 14 days of turns × at most about 330 KiB per turn.
+Storage is bounded by the 2 GiB cap, and the sweep normally keeps it far lower: about 14 days of turns × at most about 330 KiB of text per turn.
 
 ## Risks and open decisions
 
 - **A secret printed by a third-party tool that matches no pattern and no known value.** The rule set is exact values plus patterns, so this can't be ruled out. The dialog note says redaction is best effort for values the app didn't issue. Accepted.
-- **Typical turn sizes are unmeasured.** The budgets are constants in one module.
+- **Typical turn sizes are unmeasured.** The budgets and the cap are constants in one module.
+- **Codex VM subscription turns keep no text.** Their credentials can change during the turn in ways the app can't observe reliably, so their records are withheld (totals only). Showing their text would need an authoritative credential source, such as one that blocks refresh during a turn. That is left as follow-up work.
 - **Open decisions:** none.

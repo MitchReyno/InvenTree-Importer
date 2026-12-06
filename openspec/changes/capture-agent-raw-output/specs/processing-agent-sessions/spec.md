@@ -16,6 +16,12 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 - **WHEN** the child refuses the output and the turn fails
 - **THEN** the record ends with a marker saying what was refused, its totals count the refused bytes and the rest of that chunk as refused, and output read after the failure is counted, not kept.
 
+#### Scenario: Stderr over its limit and a partial line at refusal
+
+- **GIVEN** a host turn whose CLI has printed half a stdout line when its stderr passes 128 KiB
+- **WHEN** the child refuses the output and the turn fails
+- **THEN** the record's stderr totals count the refused stderr bytes, and its stdout totals count the buffered half line as refused, with a marker.
+
 #### Scenario: Unterminated last line
 
 - **GIVEN** a turn whose CLI exits after printing a last line with no newline
@@ -30,7 +36,7 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 ### Requirement: Raw output is redacted where the CLI runs
 
-Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and reasoning text with placeholders, keeping the rest of each line. Secrets SHALL be matched by exact value in plain and JSON-escaped form, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its parsed frame was inspected within the walk limits; any other stdout line SHALL be kept only as a size marker.
+Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders, keeping the rest of each line. Secrets SHALL be matched by exact value in plain and JSON-escaped form, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its parsed frame was inspected within the walk limits; any other stdout line SHALL be kept only as a size marker.
 
 #### Scenario: Secrets and images are redacted
 
@@ -56,37 +62,37 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 - **WHEN** they are captured
 - **THEN** the image line is kept with its base64 replaced by a placeholder, and the other two are each kept only as a marker giving their size.
 
+#### Scenario: Tool output is kept as tool output
+
+- **GIVEN** a tool result whose text is a file's contents, including JSON that looks like a reasoning block
+- **WHEN** it is captured
+- **THEN** the text is kept after secret and base64 redaction, because it is tool output and not the provider's reasoning for this turn.
+
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL capture text only on routes whose complete credential set it can establish: environment-supplied tokens and API keys, and the Codex account file watched for the whole turn. On any other route, or when a credential source is missing, unrecognized, not a regular file, over its read limits or can't be watched or parsed, the record SHALL keep only its totals and be marked withheld.
+The app SHALL keep text only on routes whose credentials are fixed for the turn and known before the CLI starts: the Claude VM subscription token and host API keys, all supplied in the environment. On any other route, including Codex subscription, host subscription and any route the app does not recognize, the record SHALL keep only its totals and be marked withheld.
 
 #### Scenario: Supported routes, checked with canaries
 
-- **GIVEN** a fake CLI that prints inert canary credentials on stdout and stderr, run as a VM tool turn with a Claude subscription token and with a Codex account file, and as a host turn with each provider's API key
+- **GIVEN** a fake CLI that prints inert canary credentials on stdout and stderr, run as a Claude VM tool turn with a subscription token, and as a host turn with each provider's API key
 - **WHEN** each turn settles and its record is stored, read and downloaded
-- **THEN** no canary appears in a worker frame for the VM turns, nor in any stored row, read response or download.
+- **THEN** no canary appears in a worker frame for the VM turn, nor in any stored row, read response or download, and the turns' other text is kept.
 
-#### Scenario: A refreshed token
+#### Scenario: Routes without fixed credentials
 
-- **GIVEN** a Codex subscription turn whose account file is rewritten twice during the turn, and a tool that prints each token it held
-- **WHEN** the record is finalized
-- **THEN** every token from every version of the file is replaced by a placeholder.
-
-#### Scenario: Unestablished credentials
-
-- **GIVEN** a host turn on a subscription route whose credentials the app does not read, and a Codex subscription turn whose account file is a symlink, larger than its read limit, or not valid JSON
-- **WHEN** each record is finalized
-- **THEN** each record has no text, keeps its totals, and is marked withheld, and each turn's outcome is unchanged.
+- **GIVEN** a Codex VM subscription turn whose account file holds an opaque canary token, and a host turn on a subscription route
+- **WHEN** each record is finalized, stored and read
+- **THEN** each record has no text, keeps its totals and is marked withheld, the canary appears nowhere, and each turn's outcome is unchanged.
 
 ### Requirement: VM turns carry their raw output
 
-A VM turn's record SHALL travel with its outcome, on the tool-worker route and on the direct guest route, for finished and failed turns alike. Each receiver SHALL check its shape and limits and drop a record that fails, keeping the outcome. A turn whose outcome is recovered from the guest's journal, or whose connection is lost or cancelled before the final frame, SHALL have no record. A guest or coordinator from before this change SHALL settle turns as before.
+A VM turn's record SHALL travel with its outcome, on the tool-worker route and on the direct guest route, for finished and failed turns alike. Each sender SHALL check the record and the whole terminal frame before sending, and send the frame without the record if either check fails. Each receiver SHALL check a record inside a valid frame and drop it if it fails. A journal-recovered turn, or one whose connection is lost or cancelled before its final frame, SHALL have no record.
 
 #### Scenario: A failed VM tool turn
 
-- **GIVEN** a Claude VM tool session whose turn fails with `agent_protocol_invalid`
+- **GIVEN** a Claude VM tool session whose turn fails because the adapter refuses a well-formed frame it does not expect
 - **WHEN** the coordinator settles it
-- **THEN** the turn's failure and its raw output record are both retained, and the record's stdout contains the line the adapter refused.
+- **THEN** the turn's failure and its raw output record are both retained, and the record's stdout contains the frame the adapter refused.
 
 #### Scenario: A direct guest turn
 
@@ -94,9 +100,15 @@ A VM turn's record SHALL travel with its outcome, on the tool-worker route and o
 - **WHEN** the coordinator settles it
 - **THEN** its record is retained.
 
-#### Scenario: An oversized or malformed record
+#### Scenario: A record that would break the frame
 
-- **GIVEN** a guest final frame whose raw output stdout exceeds its limit, or whose record has an unknown field
+- **GIVEN** a tool worker or guest whose record fails its schema, or whose terminal frame with the record would exceed the frame limit
+- **WHEN** it sends the turn's outcome
+- **THEN** it sends the outcome without the record, the outcome settles as it would have, and the turn shows no saved output.
+
+#### Scenario: An invalid record inside a valid frame
+
+- **GIVEN** a well-formed final frame whose raw output stdout exceeds its limit, or whose record has an unknown field
 - **WHEN** the coordinator reads it
 - **THEN** the record is dropped, the outcome and any failure are retained as before, and the turn shows no saved output.
 
@@ -145,6 +157,18 @@ The runner SHALL store a turn's record in the transaction that settles that turn
 - **GIVEN** a turn put back on the queue because no capacity was free, a turn on a retired profile, a turn left with an unconfirmed reap, and a stale settlement whose slot was already released
 - **WHEN** each is handled
 - **THEN** none of them has a record.
+
+#### Scenario: Storage cap
+
+- **GIVEN** a raw output table already at its 2 GiB cap
+- **WHEN** another turn settles
+- **THEN** the turn settles as it would have, its record is not stored, and a fixed event says the cap was reached.
+
+#### Scenario: Sweep backlog
+
+- **GIVEN** 30,000 records older than 14 days after the sweep was stopped for a day
+- **WHEN** the sweep runs
+- **THEN** each run deletes at most its budget and stops at shutdown, and later runs clear the rest.
 
 #### Scenario: Old records are swept
 
@@ -216,7 +240,7 @@ A failed attempt SHALL offer a Raw output button for that attempt wherever its f
 
 ### Requirement: Raw output dialog
 
-The Raw output dialog SHALL be marked as raw output and list the attempt's turns newest first. Opened from a failure, it SHALL select the newest turn recorded as failed, or the attempt's last turn when none is. It SHALL show the chosen turn's stdout or stderr monospaced and scrollable, with Copy and Download, and note omitted, redacted and withheld output and turns with no saved output. It SHALL read a turn's text only when shown, keep it only while open, and change nothing in the session.
+The Raw output dialog SHALL be marked as raw output and list the attempt's newest 50 turns, saying when there are more; from a failure it SHALL select the newest turn recorded as failed, else the last turn. It SHALL show a turn's stdout or stderr with Copy and Download and notes on omitted, redacted, withheld and unsaved output, read text only when shown, keep it only while open, and change nothing.
 
 #### Scenario: Finished session in debug mode
 
@@ -229,6 +253,12 @@ The Raw output dialog SHALL be marked as raw output and list the attempt's turns
 - **GIVEN** a failed attempt whose only turn's record is older than 14 days
 - **WHEN** the operator opens Raw output from its failure
 - **THEN** the dialog selects that turn and says no output is saved for it, and the failure summary and recovery still show.
+
+#### Scenario: More than 50 turns
+
+- **GIVEN** an attempt with 51 turns
+- **WHEN** the operator opens Raw output
+- **THEN** the dialog lists the newest 50 and says older turns are not shown.
 
 #### Scenario: Session with no turns
 
