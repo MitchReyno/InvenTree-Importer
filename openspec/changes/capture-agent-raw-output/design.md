@@ -106,7 +106,7 @@ Bounds:
 - **Tail:** a queue of whole lines, with the oldest dropped once it passes 224 KiB.
 - **Long lines:** a line longer than its part's budget is cut, with a marker.
 - **Gap marker:** between head and tail.
-- **Stderr:** a 64 KiB tail, cut on UTF-8 character boundaries.
+- **Stderr:** a 64 KiB tail, cut on UTF-8 character boundaries. Redaction runs on the accepted stream before the cut, carrying a window as long as the longest known value across chunks. Where the cut or a refusal lands inside text that could still be the start of a known value or a pattern match, the partial text is replaced by a `[cut: N bytes]` marker instead of being kept.
 
 Markers count against the budgets. The totals are `bytes_read`, `bytes_kept`, `bytes_omitted` and `bytes_refused` for each stream, plus `lines_read` and `lines_omitted` for stdout. Every marker is a line of its own in the form `[raw-output: …]`.
 
@@ -121,7 +121,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
 
 ### Redaction that keeps text only when it can classify it
 
-1. **Stdout frames.** Each accepted stdout frame is the value `AgentChild` already parsed. The walk stops at depth 64 or after 100,000 nodes. Each string, property names included, is decoded and redacted, then the value is serialized again. If redacting property names would make two names in one object equal, the frame is kept only as a size marker:
+1. **Stdout frames.** Each accepted stdout frame is the value `AgentChild` already parsed. The walk stops at depth 64 or after 100,000 nodes. Each string, property names included, is decoded and redacted by every rule, the patterns and home prefix included, before the value is serialized again. If that would make two property names in one object equal, the frame is kept only as a size marker:
    - known secret values;
    - base64 strings of 2 KiB or more, replaced with `[base64: N bytes]`;
    - the provider's own reasoning for this turn: Claude `thinking` and `redacted_thinking` blocks, and Codex `reasoning` items with `item/reasoning/*` and `reasoning*Delta` notifications (their summary, content and delta text).
@@ -134,7 +134,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
    - the host home directory prefix, replaced with `~`.
 
    Neither CLI writes its reasoning to stderr; the fixtures pin that.
-3. **Patterns and home prefix.** The patterns and the home prefix rule also run over every serialized stdout frame.
+3. **Patterns and home prefix.** The patterns and the home prefix rule run on each decoded stdout string during the walk, and once more over the serialized frame as a check that only replaces values, never property names.
 
 **Tool output.** Tool output is kept as tool output, after secret and base64 redaction. The reasoning rule covers the provider's reasoning for this turn, which is what the "private reasoning is not kept" rule protects. A file the agent reads is evidence the operator can already see, even if its text looks like reasoning. Treating every tool result as opaque would leave out what makes raw output useful.
 
@@ -154,7 +154,7 @@ Text is kept only on a route whose credentials the recorder can know:
 | Host subscription (either provider) | the host CLI's own store, not read by the app | withheld |
 | Any route the recorder doesn't recognize | — | withheld |
 
-On every text route, the known values also include the session capability and environment values of 8 characters or more whose names contain `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A host API-key Codex turn may also write the same key to its `auth.json`; that is the same value, already known.
+On every text route, the known values also include the capability the CLI itself sees (on VM turns, the guest-local MCP capability from `mcp-proxy.ts`, not the host's durable one) and environment values of 8 characters or more whose names contain `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A host API-key Codex turn may also write the same key to its `auth.json`; that is the same value, already known.
 
 A withheld record keeps its totals and `withheld: 'credentials_unestablished'`. No text is collected for it at all, so none can leak.
 
@@ -305,7 +305,7 @@ The record stays within its session's read scope, never enters logs or archives,
   - lazy fetches, Copy, Download, notes and the unavailable state.
 - **Canary credential test:** a fake CLI with inert canary credentials runs as a Claude VM tool turn on the subscription route and as a host turn on each API-key route. The test checks the worker frame (VM only), the stored row, the read response and the download, and also checks that the other text is kept. A Codex VM subscription turn with an opaque canary in its account file, and a host subscription turn, are both checked for withheld records. The tool worker refuses API-key authentication, so the API-key routes are host only.
 - **Manual evidence on the PRs:**
-  - PR-C: real Claude and Codex VM turns on an isolated test build with `RAW_OUTPUT_RETENTION` overridden on, labelled as such, with the stored rows searched for the session capability;
+  - PR-C: real Claude and Codex VM turns on an isolated test build with `RAW_OUTPUT_RETENTION` overridden on, labelled as such, with the stored rows searched for the guest-local capability as a smoke test;
   - PR-D: the same check on the shipped build once retention is on, with the rows shown in the dialog;
   - a demo recording for the UI.
 

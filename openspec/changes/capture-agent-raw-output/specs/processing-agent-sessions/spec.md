@@ -12,7 +12,7 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 #### Scenario: Output the child refuses
 
-- **GIVEN** a host turn under the default limits whose CLI prints a line over the frame limit, or passes the output or queued-byte limit partway through a chunk
+- **GIVEN** a host turn under the default limits whose CLI prints a line over the frame limit or passes the output limit partway through a chunk, and a Claude VM tool turn whose consumer falls behind until the queued-byte limit is passed
 - **WHEN** the child refuses the output and the turn fails
 - **THEN** the record ends with a marker saying what was refused, its totals count the refused bytes and the rest of that chunk as refused, and output read after the failure is counted, not kept.
 

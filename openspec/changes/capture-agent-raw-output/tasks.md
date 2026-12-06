@@ -53,8 +53,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 1.1 Read the shared and intake-server code guidelines. Collect fixture lines from a real Claude stream-json turn and a Codex app-server turn, with synthetic values in place of every secret. Include every reasoning shape each CLI emits and the stderr each writes on failure.
 - [ ] 1.2 RED: add tests for:
   - [ ] 1.2.1 head and tail limits, the gap marker and totals, at exact budget edges and with one line over budget;
-  - [ ] 1.2.2 the stderr tail cut on a UTF-8 boundary;
-  - [ ] 1.2.3 exact-value redaction in plain and JSON-escaped form, including a value split across stderr chunks and a capability used as a nested property name (and two such names that would collide, giving a size marker); secret-named environment values; API key, `Bearer` and JWT patterns;
+  - [ ] 1.2.2 the stderr tail cut on a UTF-8 boundary; an opaque canary that crosses the tail cut, and one that crosses the stderr refusal boundary, leaving only a `[cut]` marker and no part of the canary;
+  - [ ] 1.2.3 exact-value redaction in plain and JSON-escaped form, including a value split across stderr chunks and a capability used as a nested property name (and two names that would collide, once through exact-value and once through pattern redaction, each giving a size marker); secret-named environment values; API key, `Bearer` and JWT patterns;
   - [ ] 1.2.4 base64 placeholders, with a shorter base64 string left alone;
   - [ ] 1.2.5 Claude and Codex reasoning placeholders that keep type and ID;
   - [ ] 1.2.6 the walk limits (depth 64, 100,000 nodes), and frames that hit them or never parsed kept only as size markers; reasoning shapes with whitespace and escaping variants;
@@ -85,7 +85,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 2.1 Baseline: run the existing `child`, `session-adapters` and `failure-model` tests and record the counts.
 - [ ] 2.2 RED: add tests for:
   - [ ] 2.2.1 success with a record;
-  - [ ] 2.2.2 the output-limit, queued-byte, frame-limit (inside and after the loop) and 128 KiB stderr refusals under the default limits, each with its marker and the rest of its chunk counted as refused; a buffered partial line counted before the buffer is cleared, including on cancellation; a refusal that spans chunks; an unterminated last line marked, with the outcome unchanged; output after a failure counted and not kept; a long turn under the tool-session limits;
+  - [ ] 2.2.2 the output-limit, frame-limit (inside and after the loop) and 128 KiB stderr refusals under the default limits, and the queued-byte refusal under the tool-session limits with a consumer that leaves frames queued, each with its marker and the rest of its chunk counted as refused; a buffered partial line counted before the buffer is cleared, including on cancellation; a refusal that spans chunks; an unterminated last line marked, with the outcome unchanged; output after a failure counted and not kept; a long turn under the tool-session limits;
   - [ ] 2.2.3 a line that is not valid JSON kept only as a size marker; an adapter refusal of a well-formed frame with that frame kept; memory exhaustion;
   - [ ] 2.2.4 a recorder that throws, while the outcome stays the same;
   - [ ] 2.2.5 a probe `AgentChild` built without a recorder;
@@ -146,7 +146,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - a check before sending at the tool worker and the guest: the record and the serialized terminal frame are checked, and the frame is sent without the record when either fails or would pass 4 MiB.
 - Prerequisites: Tasks 2 and 3.
 - Acceptance: every scenario of "VM turns carry their raw output"; "Supported routes, checked with canaries" for the Claude VM subscription route (worker frame and stored row) and the host API-key routes (stored row); "Claude token saved during a turn"; "Routes without fixed credentials" for Codex VM subscription.
-- TDD approach: unit tests per boundary, including a proxy error after the CLI and `resume_unavailable`, mixed-version frames in both directions, the drop cases inside a valid frame, and the check before sending (an invalid record or an oversized frame is sent without the record, with the outcome unchanged). Process-tier tests for each route ending in a stored row, plus the canary test: a fake CLI prints inert canary credentials on the Claude VM subscription and host API-key routes, and the worker frames and stored rows are searched for them, with the other text kept. A Claude VM tool turn during which two new canary tokens are saved to `claude-store` keeps none of the three tokens. A Codex VM subscription turn with an opaque canary in its account file stores a withheld record. All fail until the snapshot is handed through.
+- TDD approach: unit tests per boundary, including a proxy error after the CLI and `resume_unavailable`, mixed-version frames in both directions, the drop cases inside a valid frame, and the check before sending (an invalid record or an oversized frame is sent without the record, with the outcome unchanged). Process-tier tests for each route ending in a stored row, plus the canary test: a fake CLI prints inert canary credentials, and on VM routes the actual guest-local capability it was given, in recognized stdout frames and on stderr, on the Claude VM subscription and host API-key routes, and the worker frames and stored rows are searched for them, with the other text kept. A Claude VM tool turn during which two new canary tokens are saved to `claude-store` keeps none of the three tokens. A Codex VM subscription turn with an opaque canary in its account file stores a withheld record. All fail until the snapshot is handed through.
 - Verification:
   - the intake unit tests for the files above;
   - `pnpm test:intake:process`, after building the decoder and probe images;
@@ -157,7 +157,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 4.1 Baseline: run the current tests for the files above.
 - [ ] 4.2 RED: add the boundary, mixed-version, process-tier and canary tests.
 - [ ] 4.3 GREEN: hand the snapshot through every boundary and check it at each receiver.
-- [ ] 4.4 Rebuild the runner image. On an isolated dev build with `RAW_OUTPUT_RETENTION` overridden on, run ordinary finished and failed Claude and Codex VM turns that print no credentials. Search the stored rows for the session capability, expecting no match. Put the outcome on the PR, labelled as a test build with the override.
+- [ ] 4.4 Rebuild the runner image. On an isolated dev build with `RAW_OUTPUT_RETENTION` overridden on, run ordinary finished and failed Claude and Codex VM turns that print no credentials. Search the stored rows for the guest-local capability those turns used, expecting no match; this is a smoke test, the canary test is the proof. Put the outcome on the PR, labelled as a test build with the override.
 
 ## 5. Scoped reads
 
