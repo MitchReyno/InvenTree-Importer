@@ -2355,3 +2355,236 @@ test('a retired lot whose photo was removed settles without waiting for Undo', a
     assert.deepEqual((await saved(cwd)).pending, [])
   })
 })
+
+test('an identity is stated again on a set an uncitable reading extended', async () => {
+  await withCwd(async (cwd) => {
+    const delivered = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const [sealedReading, deliveredReading] = [randomUUID(), randomUUID()]
+    const extended = page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: '2' }])
+    const { call, proposals } = scripted([LOT_PAGE, LOT_PAGE, extended], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: sealedReading, revision: '2' },
+        { ok: true, id: deliveredReading, revision: '2' },
+      ],
+    })
+    await syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [])
+
+    // The delivered photo's note was not sealed, but its reading joins the lot and moves the set.
+    await syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [deliveredNotice(delivered)])
+
+    assert.equal(proposals.length, 2)
+    assert.deepEqual(citedIn(proposals[1]), [sealedReading])
+    const set = (
+      proposals[1].relies_on as { sources: { kind: string; version?: string }[] }
+    ).sources.find((source) => source.kind === 'observation_set')
+    assert.equal(set?.version, '2')
+  })
+})
+
+test('a published reading removed when its lot is extended is cited again after Undo', async () => {
+  await withCwd(async (cwd) => {
+    const first = pinned('1', 'LED 0603 red ×5')
+    const other = pinned('3', 'Resistor 10k')
+    const labelled = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const otherLot = randomUUID()
+    const [published, added, resistor] = [randomUUID(), randomUUID(), randomUUID()]
+    const both = (version: string) =>
+      page('5', [
+        { kind: 'lot', lot_id: lotId, observation_set_version: version },
+        { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
+      ])
+    // The first photo is removed once the labelled photo extends its lot.
+    const removed = page('6', [
+      {
+        kind: 'lot',
+        lot_id: lotId,
+        observation_set_version: '2',
+        observation_ids: [added],
+      },
+      { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
+      { kind: 'observation', observation: { id: added, revision: '2' } },
+      { kind: 'observation', observation: { id: resistor, revision: '2' } },
+    ])
+    const { call: scripts, proposals } = scripted(
+      [both('1'), both('1'), removed, both('2'), both('2')],
+      [EMPTY_BATCH],
+      [],
+      {
+        recordReplies: [
+          { ok: true, id: published, revision: '2' },
+          { ok: true, id: resistor, revision: '2' },
+          { ok: true, id: added, revision: '2' },
+        ],
+        lotReplies: [
+          { ok: true, id: lotId, revision: '3' },
+          { ok: true, id: otherLot, revision: '3' },
+        ],
+        notes: { [first.versionId]: first.note, [other.versionId]: other.note },
+        labels: { [labelled.versionId]: 'Photo 3: LED 0603 red ×5' },
+      },
+    )
+    let firstRemoved = false
+    const call: typeof scripts = async (tool, args) =>
+      firstRemoved && tool === 'fetch_evidence' && args.version_id === first.versionId
+        ? { ok: false, error: 'media_evidence_removed' }
+        : scripts(tool, args)
+    await syntheticLeadTurn(call, leadInput([first, other]), cwd, [])
+    assert.equal(proposals.length, 2)
+
+    firstRemoved = true
+    await syntheticLeadTurn(call, leadInput([first, other]), cwd, [deliveredNotice(labelled)])
+    assert.deepEqual(citedIn(proposals[2]), [added])
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+
+    // Undo restores the first photo.
+    firstRemoved = false
+    await syntheticLeadTurn(call, leadInput([first, other]), cwd, [])
+
+    assert.equal(proposals.length, 4)
+    assert.deepEqual(citedIn(proposals[3]).sort(), [published, added].sort())
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a removal a fallback check finds keeps a later lot from citing the photo', async () => {
+  await withCwd(async (cwd) => {
+    const labelled = pinned('1', '')
+    const removed = pinned('2', 'Resistor 10k')
+    const kept = pinned('3', 'Diode 1N4148')
+    const [crystalLot, resistorLot, diodeLot] = [randomUUID(), randomUUID(), randomUUID()]
+    const [, resistor] = [randomUUID(), randomUUID()]
+    const lots = page(
+      '5',
+      [crystalLot, resistorLot, diodeLot].map((id) => ({
+        kind: 'lot',
+        lot_id: id,
+        observation_set_version: '1',
+      })),
+    )
+    const { call: scripts, proposals } = scripted([lots], [EMPTY_BATCH], [], {
+      recordReplies: [undefined, { ok: true, id: resistor, revision: '2' }],
+      lotReplies: [crystalLot, resistorLot, diodeLot].map((id) => ({
+        ok: true,
+        id,
+        revision: '3',
+      })),
+      notes: { [removed.versionId]: removed.note, [kept.versionId]: kept.note },
+      labels: { [labelled.versionId]: 'Photo 1: Crystal 16 MHz' },
+    })
+    // The resistor's photo is removed after it is read: later fetches are refused, and the
+    // server refuses an identity that cites it.
+    let resistorFetches = 0
+    const call: typeof scripts = async (tool, args) => {
+      if (tool === 'fetch_evidence' && args.version_id === removed.versionId) {
+        if (++resistorFetches > 1) {
+          return { ok: false, error: 'media_evidence_removed' }
+        }
+      }
+      if (
+        tool === 'propose' &&
+        citedIn(args.proposal as Record<string, unknown>).includes(resistor)
+      ) {
+        return { ok: false, error: 'media_evidence_removed' }
+      }
+      return scripts(tool, args)
+    }
+
+    await syntheticLeadTurn(call, leadInput([labelled, removed, kept]), cwd, [])
+
+    assert.deepEqual(
+      proposals.map((proposal) => proposal.subject_id),
+      [crystalLot, diodeLot],
+    )
+    assert.deepEqual((await saved(cwd)).pending, [resistorLot])
+  })
+})
+
+test('a /6 lot waiting for Undo does not fetch notes for an identity already stated', async () => {
+  await withCwd(async (cwd) => {
+    const [first, second] = [pinned('1', 'LED 0603 red'), pinned('2', 'LED 0603 red')]
+    const [kept, hidden] = [randomUUID(), randomUUID()]
+    // The second photo was removed before publication, and stays removed.
+    const partial: Reply = {
+      exact: true,
+      ok: true,
+      batch: {
+        revision: '4',
+        lots: [{ id: lotId, observation_set_version: '1', observation_ids: [kept] }],
+        observations: [{ id: kept, operator_edited: false }],
+      },
+    }
+    const { call: scripts, proposals } = scripted([partial, partial, partial], [batchView()], [], {
+      recordReplies: [
+        { ok: true, id: kept, revision: '2' },
+        { ok: true, id: hidden, revision: '2' },
+      ],
+      notes: { [first.versionId]: first.note, [second.versionId]: second.note },
+    })
+    let fetchFails = false
+    const call: typeof scripts = async (tool, args) =>
+      fetchFails && tool === 'fetch_evidence' ? TOOL_FAILED : scripts(tool, args)
+    await syntheticLeadTurn(call, leadInput([first, second], 6), cwd, [])
+    assert.equal(proposals.length, 1)
+
+    fetchFails = true
+    await syntheticLeadTurn(call, leadInput([first, second], 6), cwd, [])
+
+    assert.equal(proposals.length, 1)
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+  })
+})
+
+test('a /6 lot whose older readings change one at a time still publishes its new count', async () => {
+  await withCwd(async (cwd) => {
+    const older = ['1', '2', '3'].map((digit) => pinned(digit, ''))
+    const sealed = pinned('9', 'Resistor 10k')
+    const added = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const otherLot = randomUUID()
+    const view = (version: string): Reply => ({
+      ok: true,
+      batch: {
+        revision: '3',
+        lots: [
+          { id: lotId, observation_set_version: version },
+          { id: otherLot, observation_set_version: '1' },
+        ],
+      },
+    })
+    const labels: Record<string, string> = Object.fromEntries(
+      older.map((photo, index) => [photo.versionId, `Photo ${index + 1}: LED 0603 red`]),
+    )
+    labels[added.versionId] = 'Photo 5: LED 0603 red ×5'
+    const { call: scripts, proposals } = scripted(
+      [view('1'), ...Array.from({ length: 6 }, () => view('2'))],
+      [batchView()],
+      [],
+      {
+        lotReplies: [
+          { ok: true, id: lotId, revision: '3' },
+          { ok: true, id: otherLot, revision: '3' },
+        ],
+        notes: { [sealed.versionId]: sealed.note },
+        labels,
+      },
+    )
+    // On the second turn, each identity is followed by Review correcting one older label.
+    let changing = false
+    let changed = 0
+    const call: typeof scripts = async (tool, args) => {
+      const reply = await scripts(tool, args)
+      const proposal = args.proposal as Record<string, unknown> | undefined
+      if (changing && tool === 'propose' && proposal?.subject_id === lotId && changed < 3) {
+        labels[older[changed].versionId] = `Photo ${changed + 1}: LED 0805 green`
+        changed += 1
+      }
+      return reply
+    }
+    await syntheticLeadTurn(call, leadInput([...older, sealed], 6), cwd, [])
+
+    changing = true
+    await syntheticLeadTurn(call, leadInput([...older, sealed], 6), cwd, [deliveredNotice(added)])
+
+    const estimate = proposals.at(-1)!
+    assert.deepEqual(estimate.quantity, { value: '5', status: 'estimated' })
+  })
+})
