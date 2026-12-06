@@ -4,7 +4,7 @@ import type { SealedMatchDto, AgentSettingsDto, CaptureSnapshotDto } from '@invi
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { commands, outbox } from '#/db/schema.ts'
 import { agentSessions } from '#/agents/schema.ts'
-import { readAgentSettings } from '#/agents/settings.ts'
+import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.ts'
 import { resolveSelection } from '#/agents/resolve-selection.ts'
 import type { LockedMediaInputs } from '#/media/locked-inputs.ts'
 import { channelToken, processingChannelConfigured, type ProcessingConfig } from './attempts.ts'
@@ -59,6 +59,11 @@ interface SessionAttemptOptions {
   match?: SealedMatchDto
   /** The lot group a `/7` lot's input is sealed for at claim. */
   group?: SealedLotGroup
+  /**
+   * A claimed lot's step instructions as captured when it was queued (null for none), sealed
+   * instead of the settings' text at claim.
+   */
+  queuedStep?: { text: string | null }
 }
 
 /**
@@ -94,6 +99,7 @@ export async function prepareSessionAttempt(
     superseding = false,
     match,
     group,
+    queuedStep,
   }: SessionAttemptOptions = {},
 ): Promise<SealedSessionInput> {
   // `shared-vm-agent/2` is retired: no new attempt is sealed for it.
@@ -125,7 +131,9 @@ export async function prepareSessionAttempt(
       agent,
       settingsRevision: settings.revision,
       partDescriptionStyle: settings.part_description_style || undefined,
-      stageInstructions: stepInstructionsFor(settings, job.stage),
+      stageInstructions: queuedStep
+        ? (queuedStep.text ?? undefined)
+        : stepInstructionsFor(settings, job.stage),
       // Only profiles with web access seal the saved values; every other profile seals both off.
       web: webAccess(profileId) === 'available' ? { ...settings.web } : WEB_OFF,
     }
@@ -156,14 +164,6 @@ export async function prepareSessionAttempt(
     fail('processing_channel_unconfigured', 503)
   }
   return manifest
-}
-
-/** The saved instructions of the job's step, for the steps that take them; none for Inventory. */
-function stepInstructionsFor(settings: AgentSettingsDto, stage: SessionJob['stage']) {
-  if (stage !== 'examine' && stage !== 'research' && stage !== 'images') {
-    return undefined
-  }
-  return settings.stage_instructions[stage]
 }
 
 /**

@@ -1,9 +1,10 @@
-import type { SealedMatchDto } from '@invimport/contracts'
+import type { AgentSettingsDto, SealedMatchDto } from '@invimport/contracts'
 import { effectiveMatch } from './match/modes.ts'
 import { decodeSessionInput } from './session-input.ts'
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { instructNewSession, withdrawRetiredInstructions } from '#/agents/instructions.ts'
+import { readAgentSettings, stepInstructionsFor } from '#/agents/settings.ts'
 import type { ProcessingConfig } from './attempts.ts'
 import { fail, type Stage } from './model.ts'
 import { configuredInputVersion, stagePacks } from './stage-policy.ts'
@@ -53,10 +54,18 @@ export function requireGroupClaims(config: ProcessingConfig) {
 }
 
 /**
+ * Where a queue entry's step instructions come from: the settings saved now (given, or read with
+ * or without the row lock), or, for a failed group's automatic retry, the text the lot's failed
+ * input sealed (`kept`, null for none).
+ */
+export type QueuedStepSource =
+  { settings?: AgentSettingsDto; lockSettings?: boolean } | { kept: string | null }
+
+/**
  * Queues a lot stage, or requeues it: whatever holds it leaves it (`why`), and it waits
- * unclaimed under the next queue generation, with its next conversation's own copies of the
- * saved instructions and none a retired group left pending. Caller holds the job's row lock.
- * Returns the new generation.
+ * unclaimed under the next queue generation, with the step's instructions as queued (`step`),
+ * its next conversation's own copies of the saved instructions and none a retired group left
+ * pending. Caller holds the job's row lock. Returns the new generation.
  */
 export async function queueLotWork(
   client: PoolClient,
@@ -67,35 +76,60 @@ export async function queueLotWork(
     requeue,
     why = 'released',
     retryMatch,
+    step = {},
   }: {
     requeue: boolean
     why?: MembershipEnd
     retryMatch?: SealedMatchDto
+    step?: QueuedStepSource
   },
 ) {
   requireGroupClaims(config)
+  const stepInstructions = await queuedStepInstructions(client, config, job.stage, step)
   let generation: string
   if (requeue) {
     await supersedeJobAttempts(client, job.id, why)
     const rows = await client.query<{ generation: string }>(
       `UPDATE public.processing_job SET current_attempt_id=NULL, state='unclaimed',
-         unclaimed_since=now(), queue_generation=queue_generation+1, retry_match=$2, revision=revision+1
+         unclaimed_since=now(), queue_generation=queue_generation+1, retry_match=$2,
+         step_instructions=$3, revision=revision+1
        WHERE id=$1 RETURNING queue_generation::text AS generation`,
-      [job.id, retryMatch ?? null],
+      [job.id, retryMatch ?? null, stepInstructions],
     )
     generation = rows.rows[0].generation
   } else {
     await client.query(
       `INSERT INTO public.processing_job(id,batch_id,subject_id,stage,current_attempt_id,state,
-         unclaimed_since,queue_generation)
-       VALUES($1,$2,$3,$4,NULL,'unclaimed',now(),1)`,
-      [job.id, batchId, job.subject_id, job.stage],
+         unclaimed_since,queue_generation,step_instructions)
+       VALUES($1,$2,$3,$4,NULL,'unclaimed',now(),1,$5)`,
+      [job.id, batchId, job.subject_id, job.stage, stepInstructions],
     )
     generation = '1'
   }
   await instructNewSession(client, config, batchId, job.id, requeue ? randomUUID() : undefined)
   await withdrawRetiredInstructions(client, job.id)
   return generation
+}
+
+/**
+ * The step text a queue entry keeps until its group seals it: the source's, or none under
+ * `synthetic-session/1`, which seals none, so its lots still group as one.
+ */
+async function queuedStepInstructions(
+  client: PoolClient,
+  config: ProcessingConfig,
+  stage: Stage,
+  step: QueuedStepSource,
+): Promise<string | null> {
+  if (config.profileId === 'synthetic-session/1') {
+    return null
+  }
+  if ('kept' in step) {
+    return step.kept
+  }
+  const settings =
+    step.settings ?? (await readAgentSettings(client, config, step.lockSettings ?? true))
+  return stepInstructionsFor(settings, stage) ?? null
 }
 
 /**
@@ -249,7 +283,12 @@ export async function settleFailedGroup(
         config,
         row.batch_id,
         { id: member.jobId, subject_id: row.subject_id, stage: row.stage },
-        { requeue: true, why: 'failed', retryMatch },
+        {
+          requeue: true,
+          why: 'failed',
+          retryMatch,
+          step: { kept: input.stage_instructions ?? null },
+        },
       )
     }
   }
