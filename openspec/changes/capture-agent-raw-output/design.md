@@ -203,7 +203,7 @@ Rejected: a separate bounded delivery for cancelled VM turns. It would need its 
 
 ### A table of its own, written in a savepoint at settlement
 
-Migration `0065_agent_session_raw_output.sql` adds `agent_session_raw_output`:
+A new migration, `NNNN_agent_session_raw_output.sql` with the next free number chosen when PR-B is written (`0067` at the time of planning; `tests/migration-names.test.ts` refuses a shared number), adds `agent_session_raw_output`:
 
 - key: `attempt_id` (foreign key to `agent_session`) and `turn_count`;
 - `provider`;
@@ -335,10 +335,10 @@ Rolling out the migration (PR-B) follows `tooling/deployment/README.md`:
 
 1. Drain and stop every process of the old build. Stop the coordinator before its relays.
 2. Take a backup.
-3. Apply `0065` and run the grants again.
+3. Apply the raw-output migration and run the grants again.
 4. Start the matching build.
 
-An older build refuses to start on the migrated database. Rolling back across `0065` needs that pre-migration backup.
+An older build refuses to start on the migrated database. Rolling back across the raw-output migration needs that pre-migration backup.
 
 The VM fields (PR-C) are optional in both directions, and the envelope is sent only to a guest or tool worker that advertised it, so the guest image and coordinator can be upgraded in either order. The runner image must be rebuilt before VM turns carry output.
 

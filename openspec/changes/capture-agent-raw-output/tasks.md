@@ -108,7 +108,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - PR delivery: PR-B.
 - Outcome: settled host turns store one record each, following the design's path table, without ever affecting settlement. Records are swept by the agent worker after 14 days and left out of archives. The specs and architecture describe the kept record.
 - Scope and approach:
-  - migration `0065_agent_session_raw_output.sql` with the `captured_at` index, and the drizzle schema;
+  - migration `NNNN_agent_session_raw_output.sql`, numbered with the next free number when this PR is written, with the `captured_at` index, and the drizzle schema;
   - grants in `processing/grants.ts`: runner INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE; API SELECT;
   - `retainRawOutput`: size checked in the app, then one savepoint holding the 1-second lock and 2-second statement budget, the parameter-logging `current_setting` check, and the insert guarded by the 5,000-row cap with `ON CONFLICT DO NOTHING`;
   - retention is switched on by one constant, `RAW_OUTPUT_RETENTION`, which is `false` in PR-B and PR-C (tests switch it on). PR-D sets it to `true` in the same delivery that syncs the main specs, so no deployed build keeps output while the main spec still forbids it;
@@ -143,7 +143,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 
 - PR delivery: PR-C.
 - Outcome: VM turns on the tool-worker and direct routes store their record. Each hop re-checks it and drops an invalid one. Mixed versions settle as before. Journal-recovered and disconnected-cancelled turns have no record. The canary credential test proves nothing leaks on the subscription routes.
-- Scope and approach: each row of the design's boundary table:
+- Scope and approach: each row of the design's boundary table. If BI-032 (`name-agent-failure-causes`) has already landed its shared VM turn-end codec (`shared-vm/turn-end.ts`), `raw_output` is added as one optional field of that codec instead of at each hop; otherwise BI-032 moves these hops into its codec later. The checks and drops below apply either way:
   - `native-turn.ts` reads its sink in `finally`, after `proxy.close()`, whichever error wins;
   - `tool-worker.ts` and `worker-outcome.ts`;
   - `tool-client.ts` (`isolatedToolTurnAt`);

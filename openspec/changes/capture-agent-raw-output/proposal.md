@@ -104,7 +104,7 @@ None.
   - the archive dump;
   - routes and the agents architecture document.
 - **Frontend:** a Raw output button and dialog in `AgentSessionCell`, `SessionRowItem`, `SessionPanel` and `SessionPageHeader`, and the API client.
-- **Database rollout:** every process refuses a database whose migrations differ from its own. Migration `0065` therefore follows the documented order: drain, stop, back up, migrate, regrant, start the matching build. Rolling back across it needs the pre-migration backup.
+- **Database rollout:** every process refuses a database whose migrations differ from its own. The raw-output migration therefore follows the documented order: drain, stop, back up, migrate, regrant, start the matching build. Rolling back across it needs the pre-migration backup.
 - **Runner image:** the image must be rebuilt for VM turns to carry output. The frame fields are optional in both directions, so the guest and the coordinator may be upgraded in either order.
 
 ## Open decisions and assumptions
