@@ -5,6 +5,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
+import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
 
 export const TEMPLATE_PREFIX = 'intake_template_'
 /** Held to build, repair or drop a template, so those steps never interleave across processes. */
@@ -23,8 +24,10 @@ const INVALID_DATABASE_CONNECTION_LIMIT = -2
 const TEMPLATE_UNUSABLE_CODES = ['3D000', '55000']
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 // Read alongside the `migrate` import above, so the digest names the runner this process executes.
-const MIGRATION_RUNNER_BYTES = readFileSync(
-  new URL('../../src/operations/migrate.ts', import.meta.url),
+const MIGRATION_RUNNER_BYTES = Buffer.concat(
+  ['migrate.ts', 'migration-files.ts'].map((name) =>
+    readFileSync(new URL(`../../src/operations/${name}`, import.meta.url)),
+  ),
 )
 let pinnedManifest: Promise<TemplateManifest> | undefined
 let migratedTemplate: Promise<string> | undefined
@@ -147,7 +150,7 @@ async function templateManifest(): Promise<TemplateManifest> {
     const bytes = await readFile(new URL(name, MIGRATIONS))
     digest.update(name)
     digest.update(bytes)
-    if (/^\d{4}_[a-z_]+\.sql$/.test(name)) {
+    if (MIGRATION_FILE_NAME.test(name)) {
       ledger.push({ name, sha256: createHash('sha256').update(bytes).digest('hex') })
     }
   }

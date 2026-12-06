@@ -226,6 +226,17 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_checks([path], *CHECKS)
 
+    def test_any_migrations_entry_selects_intake(self) -> None:
+        for path in (
+            "intake-server/migrations/0065_add_index.sql",
+            "intake-server/migrations/notes.txt",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake")
+        self.assert_checks(
+            ["intake-server/migrations/0065_add_index.md"], "intake", "markdown"
+        )
+
     def test_empty_unrelated_mixed_and_unavailable(self):
         self.assert_checks([])
         self.assert_checks(
