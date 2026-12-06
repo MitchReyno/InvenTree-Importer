@@ -522,7 +522,7 @@ test('a lot queued before its text was captured groups only with lots that have 
   for (const lot of [first, second, third]) {
     await requeueResearch(fixture, batchId, lot)
   }
-  // Migration 0065 adds the column with no default, so a lot already waiting keeps null.
+  // Migration 0066 adds the column with no default, so a lot already waiting keeps null.
   const column = await fixture.db.pool.query<{
     column_default: string | null
     is_nullable: string
