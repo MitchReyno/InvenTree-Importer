@@ -39,6 +39,8 @@ interface QueuedLot {
   subject_id: string
   generation: string
   retry_match: SealedMatchDto | null
+  /** The step's instructions saved when the lot was queued; null for none. */
+  step_instructions: string | null
 }
 
 interface Candidate {
@@ -52,12 +54,14 @@ interface Candidate {
   media: LockedMediaInputs
   versions: readonly string[]
   parentInputId: string | null
+  stepInstructions: string | null
 }
 
 /**
  * Claims unclaimed `/7` lot jobs into lot groups: per batch and stage, oldest first, the lots Match
- * allows now, all in one mode, up to the stage's lots-per-session cap and the media input limits,
- * each sealed with what it is allowed under now. A durable sweep: a lot left unclaimed by a restart
+ * allows now, all in one mode and queued with the same step instructions, up to the stage's
+ * lots-per-session cap and the media input limits, each sealed with what it is allowed under now
+ * and the step text it was queued with. A durable sweep: a lot left unclaimed by a restart
  * is taken by the next pass. Runs on the session worker's `agent_writer` connection. Returns the
  * groups created.
  */
@@ -137,7 +141,8 @@ async function claimGroup(
     return false
   }
   const jobs = await client.query<QueuedLot>(
-    `SELECT id, subject_id, queue_generation::text AS generation, retry_match FROM public.processing_job j
+    `SELECT id, subject_id, queue_generation::text AS generation, retry_match, step_instructions
+     FROM public.processing_job j
      WHERE batch_id=$1 AND stage=$2 AND state='unclaimed'
        AND NOT EXISTS (
          SELECT 1 FROM public.agent_slot s
@@ -178,7 +183,7 @@ async function claimGroup(
       await endQueuedLot(client, batchId, capture.streamId, job, candidate)
       return 'ended' as const
     }
-    if (!candidate || (chosen.length && candidate.mode !== chosen[0].mode)) {
+    if (!candidate || (chosen.length && !sameGroupTerms(chosen[0], candidate))) {
       continue
     }
     // The group's combined media stays within one input's limits; this lot waits for another.
@@ -238,6 +243,7 @@ async function claimGroup(
           inputVersion: 'bench-intake-input/7',
           match: candidate.match,
           group: { lot_ids: lotIds, lots_per_session: cap },
+          queuedStep: { text: candidate.stepInstructions },
         },
       ),
     )
@@ -349,7 +355,16 @@ async function claimable(
     media,
     versions: inputs.versions.map((version) => version.versionId),
     parentInputId: parent.rows[0]?.input_id ?? null,
+    stepInstructions: job.step_instructions,
   }
+}
+
+/**
+ * Whether a lot can join a group: the same mode, and the same step text as queued, so a session
+ * never mixes guidance from either side of an edit. A lot with none groups only with lots with none.
+ */
+function sameGroupTerms(first: Candidate, candidate: Candidate) {
+  return candidate.mode === first.mode && candidate.stepInstructions === first.stepInstructions
 }
 
 /**
