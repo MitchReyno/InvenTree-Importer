@@ -84,6 +84,12 @@ For both providers, a session turn's failure SHALL be whichever was recorded fir
 - **WHEN** the turn settles
 - **THEN** its failure is `agent_tool_refused`, as before
 
+#### Scenario: A completion before the turn's start is confirmed
+
+- **GIVEN** a Codex session whose completion notification arrives before the reply to its turn start, and that reply has no turn ID
+- **WHEN** the turn settles
+- **THEN** its failure is `agent_protocol_invalid`, as before
+
 #### Scenario: The delivery fails first while a result is buffered
 
 - **GIVEN** a running session whose inbox read fails while a successful result the CLI has already written is still unread
