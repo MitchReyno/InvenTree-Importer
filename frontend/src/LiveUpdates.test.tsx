@@ -535,6 +535,7 @@ test('reconciliation keeps a settled read verified, never adopts the cancelled r
 describe('coverage loss retires the whole scope', () => {
   const token = 'a'.repeat(64)
   const otherBatch = '20000000-0000-4000-8000-000000000003'
+  const otherStream = '20000000-0000-4000-8000-000000000004'
 
   /**
    * A live page with one tracked read and a revisionless command checked at dispatch. Reads after
@@ -707,48 +708,56 @@ describe('coverage loss retires the whole scope', () => {
     },
   )
 
-  test('a replacement ready that drops a stream holds revisionless commands until a read after it settles', async () => {
-    const gate = liveGate()
-    const socket = Socket.instances[0]
-    const both = [
-      { stream_id: stream, sequence: '12', batch_id: batch },
-      { stream_id: otherBatch, sequence: '3', batch_id: otherBatch },
-    ]
-    await act(async () => {
-      socket.onopen?.()
-      socket.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: both, truncated: false })
-      await vi.advanceTimersByTimeAsync(200)
-    })
-    expect(gate.afterLoss()).toBe(true)
+  test.each([
+    ['drops a stream', [0]],
+    ['adds a stream while another moves on', [0, 1, 2]],
+    ['keeps the same streams', [0, 1]],
+  ])(
+    'a replacement ready that %s holds revisionless commands until a read after it settles',
+    async (_case, kept) => {
+      const gate = liveGate()
+      const socket = Socket.instances[0]
+      const streams = [
+        { stream_id: stream, sequence: '12', batch_id: batch },
+        { stream_id: otherBatch, sequence: '3', batch_id: otherBatch },
+        { stream_id: otherStream, sequence: '5', batch_id: otherStream },
+      ]
+      await act(async () => {
+        socket.onopen?.()
+        socket.frame({
+          type: 'ready',
+          protocol: LIVE_PROTOCOL,
+          cursors: streams.slice(0, 2),
+          truncated: false,
+        })
+        await vi.advanceTimersByTimeAsync(200)
+      })
+      expect(gate.afterLoss()).toBe(true)
 
-    // The same streams again lose nothing.
-    act(() =>
-      socket.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: both, truncated: false }),
-    )
-    expect(gate.afterLoss()).toBe(true)
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(200)
-    })
+      gate.holdReads()
+      // The surviving first stream may have moved past a window no `changed` frame described.
+      const replacement = kept.map((index) =>
+        index === 0 ? { ...streams[0], sequence: '20' } : streams[index],
+      )
+      act(() =>
+        socket.frame({
+          type: 'ready',
+          protocol: LIVE_PROTOCOL,
+          cursors: replacement,
+          truncated: false,
+        }),
+      )
+      expect(gate.afterLoss()).toBe(false)
+      press()
+      expect(gate.sent).not.toHaveBeenCalled()
 
-    gate.holdReads()
-    act(() =>
-      socket.frame({
-        type: 'ready',
-        protocol: LIVE_PROTOCOL,
-        cursors: [both[0]],
-        truncated: false,
-      }),
-    )
-    expect(gate.afterLoss()).toBe(false)
-    press()
-    expect(gate.sent).not.toHaveBeenCalled()
-
-    await gate.releaseReads()
-    expect(gate.afterLoss()).toBe(true)
-    press()
-    expect(gate.sent).toHaveBeenCalledTimes(1)
-    expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
-  })
+      await gate.releaseReads()
+      expect(gate.afterLoss()).toBe(true)
+      press()
+      expect(gate.sent).toHaveBeenCalledTimes(1)
+      expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
+    },
+  )
 
   test('a 1002 close is a coverage loss too, so the shown read stops standing for now', async () => {
     const gate = liveGate()

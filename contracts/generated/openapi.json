@@ -138565,10 +138565,95 @@
                 "type": "string"
               },
               "reset": {
+                "const": false,
                 "type": "boolean"
               },
               "topics": {
                 "minItems": 1,
+                "maxItems": 6,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "capture",
+                      "type": "string"
+                    },
+                    {
+                      "const": "media",
+                      "type": "string"
+                    },
+                    {
+                      "const": "processing",
+                      "type": "string"
+                    },
+                    {
+                      "const": "review",
+                      "type": "string"
+                    },
+                    {
+                      "const": "sessions",
+                      "type": "string"
+                    },
+                    {
+                      "const": "status",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "progress_count": {
+                "minimum": 0,
+                "maximum": 16,
+                "type": "integer"
+              },
+              "status_covered": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "type",
+              "protocol",
+              "batch_id",
+              "stream_id",
+              "sequence",
+              "reset",
+              "topics",
+              "progress_count",
+              "status_covered"
+            ],
+            "properties": {
+              "type": {
+                "const": "changed",
+                "type": "string"
+              },
+              "protocol": {
+                "const": "bench-intake-live/2",
+                "type": "string"
+              },
+              "batch_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "stream_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "sequence": {
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "reset": {
+                "const": true,
+                "type": "boolean"
+              },
+              "topics": {
+                "minItems": 6,
                 "maxItems": 6,
                 "uniqueItems": true,
                 "type": "array",

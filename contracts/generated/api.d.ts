@@ -30003,7 +30003,22 @@ export interface components {
             stream_id: string;
             /** Format: int64 */
             sequence: string;
-            reset: boolean;
+            /** @constant */
+            reset: false;
+            topics: ("capture" | "media" | "processing" | "review" | "sessions" | "status")[];
+            progress_count: number;
+            status_covered: boolean;
+        } | {
+            /** @constant */
+            type: "changed";
+            /** @constant */
+            protocol: "bench-intake-live/2";
+            batch_id: string;
+            stream_id: string;
+            /** Format: int64 */
+            sequence: string;
+            /** @constant */
+            reset: true;
             topics: ("capture" | "media" | "processing" | "review" | "sessions" | "status")[];
             progress_count: number;
             status_covered: boolean;

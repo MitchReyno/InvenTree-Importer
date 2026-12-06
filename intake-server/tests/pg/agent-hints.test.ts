@@ -508,7 +508,7 @@ async function connect(url: string, token: string) {
   return client
 }
 
-test('status lines, replies and inbox reads publish session hints; an applied mode publishes Processing’s', async () => {
+test('status lines publish status hints, replies and inbox reads session hints; an applied mode publishes Processing’s', async () => {
   const fixture = await processingFixture()
   const server = await startSessionToolServer({
     pool: fixture.runner.pool,
@@ -537,7 +537,7 @@ async function toolHints(fixture: Fixture, url: string) {
     const status = await eventsDuring(fixture, capture.batch.id, () =>
       call('status', { text: 'Reading the label' }),
     )
-    assert.deepEqual(status, ['session_changed'])
+    assert.deepEqual(status, ['session_status'])
 
     const message = randomUUID()
     await fixture.db.pool.query(

@@ -2,7 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import { CLIENT_LEVEL_HEADER, type SessionHistoryDto } from '@invimport/contracts'
+import {
+  CLIENT_LEVEL_HEADER,
+  type AgentSessionListDto,
+  type SessionHistoryDto,
+} from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
 import { legacySessionQuestion, lotSession, oneStepAsk } from '../support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
@@ -552,6 +556,14 @@ test('answers and chat reach the running session once, through the inbox', async
       chat,
     )
     assert.equal(wrong.status, 404)
+    const wrongOutdated = await fixture.http(
+      `/batches/${(otherBatch.value as { id: string }).id}/processing/${a.job}/inbox`,
+      chat,
+      undefined,
+      {},
+    )
+    assert.equal(wrongOutdated.status, 409)
+    assert.equal((wrongOutdated.value as { code: string }).code, 'update_required')
     const count = await fixture.db.pool.query<{ count: string }>(
       'SELECT count(*) FROM agent_session_inbox WHERE session_lineage_id=$1',
       [a.job],
@@ -561,7 +573,6 @@ test('answers and chat reach the running session once, through the inbox', async
 })
 
 test('the history, session list and header show the latest status line and the waiting state', async () => {
-  const { listAgentSessions } = await import('#/agents/session/sessions.ts')
   const { activeHeaderSessions } = await import('#/header/active-sessions.ts')
   await withSessions(async ({ fixture, url, a, capture }) => {
     const session = await connect(url, a.token)
@@ -618,9 +629,10 @@ test('the history, session list and header show the latest status line and the w
     const removed = await fixture.http(`/batches/${capture.batch.id}/processing/${a.job}/session`)
     assert.equal(removed.status, 404)
 
-    const listed = (await listAgentSessions(fixture.api.pool, fixture.config)).sessions.find(
-      (row) => row.attempt_id === a.attempt,
-    )!
+    // Through the endpoint, so its serializer keeps the sequence too.
+    const listed = (
+      (await fixture.http('/agent-sessions')).value as AgentSessionListDto
+    ).sessions.find((row) => row.attempt_id === a.attempt)!
     assert.equal(listed.session_state, 'waiting_input')
     assert.equal(listed.latest_status?.text, 'Reading the label')
     // The line's outbox sequence, which the `session_status` event that announced it names too.

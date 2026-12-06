@@ -259,9 +259,9 @@ export function LiveUpdates({
             ) {
               throw new Error('duplicate_cursor')
             }
-            const kept = new Set(frame.cursors.map((cursor) => cursor.stream_id))
-            // A stream left the subscription: nothing read under its old binding stays proven.
-            if (bindings?.some((cursor) => !kept.has(cursor.stream_id))) {
+            // A replacement can drop a stream or move one past a window no frame described,
+            // so nothing read under the earlier bindings stays proven.
+            if (bindings) {
               registry.noteCoverageLost()
             }
             bindings = frame.cursors

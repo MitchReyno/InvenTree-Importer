@@ -119,6 +119,10 @@ export async function appendSessionInbox(
     !hasSession.rowCount ||
     (submission.batchId && job.batchId !== submission.batchId)
   ) {
+    // An outdated tab learns only to reload, not whether the session exists.
+    if (submission.receiptOnly) {
+      fail('update_required', 409)
+    }
     fail('session_not_found', 404)
   }
   const existing = await executeDatabaseQuery(

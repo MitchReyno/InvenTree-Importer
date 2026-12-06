@@ -48,6 +48,26 @@ const progressEntry = object({
   at: IsoTime,
   summary: Type.String({ minLength: 1, maxLength: 300 }),
 })
+
+const changed = (reset: boolean, minTopics: number) =>
+  object({
+    type: Type.Literal('changed'),
+    protocol,
+    batch_id: Id,
+    stream_id: Id,
+    sequence: CursorSequence,
+    reset: Type.Literal(reset),
+    topics: Type.Array(LiveTopic, {
+      minItems: minTopics,
+      maxItems: LIVE_TOPICS.length,
+      uniqueItems: true,
+    }),
+    /** How many `progress` frames the server sent for this window, just before this frame. */
+    progress_count: Type.Integer({ minimum: 0, maximum: LIVE_MAX_PROGRESS_FRAMES }),
+    /** True only when every session's newest status line and its status sort coverage were sent. */
+    status_covered: Type.Boolean(),
+  })
+
 export const LiveFrame = Type.Union([
   object({
     type: Type.Literal('ready'),
@@ -57,19 +77,9 @@ export const LiveFrame = Type.Union([
     /** The database history the server serves; sent from the restored-history boundary on. */
     history_id: Type.Optional(Id),
   }),
-  object({
-    type: Type.Literal('changed'),
-    protocol,
-    batch_id: Id,
-    stream_id: Id,
-    sequence: CursorSequence,
-    reset: Type.Boolean(),
-    topics: Type.Array(LiveTopic, { minItems: 1, maxItems: LIVE_TOPICS.length, uniqueItems: true }),
-    /** How many `progress` frames the server sent for this window, just before this frame. */
-    progress_count: Type.Integer({ minimum: 0, maximum: LIVE_MAX_PROGRESS_FRAMES }),
-    /** True only when every session's newest status line and its status sort coverage were sent. */
-    status_covered: Type.Boolean(),
-  }),
+  changed(false, 1),
+  // A reset names every topic: nothing in its window is described.
+  changed(true, LIVE_TOPICS.length),
   /**
    * Display-only activity for one session in the window ending at `sequence`. It never verifies a
    * read or a command; the browser publishes it only with the matching `changed` frame.

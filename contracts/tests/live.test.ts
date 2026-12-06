@@ -50,6 +50,11 @@ test('live schemas preserve exact cursors and reject command payloads, overflow 
   }
   validate('LiveSubscribe', subscription)
   validate('LiveFrame', { ...changed, reset: true, topics: [...LIVE_TOPICS] })
+  // A reset that leaves a topic out would let a later build skip a read it changed.
+  assert.throws(() => validate('LiveFrame', { ...changed, reset: true, topics: ['status'] }))
+  assert.throws(() =>
+    validate('LiveFrame', { ...changed, reset: true, topics: LIVE_TOPICS.slice(1) }),
+  )
   for (const invalid of [
     { ...subscription, protocol: 'bench-intake-live/1' },
     { ...subscription, command: { action: 'cancel' } },
