@@ -59,9 +59,16 @@ export async function lastStatusAt(client: PoolClient, sessionId: string) {
 }
 
 /** Each session's newest status line, for lists and the header. */
+/** A session's newest status line, with its outbox sequence (comparable within its attempt). */
+export interface LatestStatus {
+  text: string
+  at: string
+  seq: string
+}
+
 export async function latestStatuses(client: PoolClient | Pool, sessionIds: readonly string[]) {
   if (!sessionIds.length) {
-    return new Map<string, { text: string; at: string }>()
+    return new Map<string, LatestStatus>()
   }
   const rows = await executeDatabaseQuery(
     queryDatabase(client)
@@ -69,6 +76,7 @@ export async function latestStatuses(client: PoolClient | Pool, sessionIds: read
         sessionId: agentSessionOutbox.sessionId,
         payload: agentSessionOutbox.payload,
         createdAt: agentSessionOutbox.createdAt,
+        seq: agentSessionOutbox.seq,
       })
       .from(agentSessionOutbox)
       .where(
@@ -80,9 +88,13 @@ export async function latestStatuses(client: PoolClient | Pool, sessionIds: read
       .orderBy(agentSessionOutbox.sessionId, desc(agentSessionOutbox.seq)),
   )
   return new Map(
-    rows.map((row) => [
+    rows.map((row): [string, LatestStatus] => [
       row.sessionId,
-      { text: (row.payload as { text: string }).text, at: row.createdAt.toISOString() },
+      {
+        text: (row.payload as { text: string }).text,
+        at: row.createdAt.toISOString(),
+        seq: row.seq.toString(),
+      },
     ]),
   )
 }

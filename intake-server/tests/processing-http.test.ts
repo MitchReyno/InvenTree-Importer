@@ -6,6 +6,7 @@ import {
   ProcessingFixtureHttpError,
   requestProcessingFixtureJson,
 } from './support/processing-http.ts'
+import { clientLevel } from './support/client-level.ts'
 
 test('fixture socket-close reports the request phase and sends exactly one uncertain POST', async () => {
   let posts = 0
@@ -24,7 +25,7 @@ test('fixture socket-close reports the request phase and sends exactly one uncer
       () =>
         requestProcessingFixtureJson(`http://127.0.0.1:${address.port}`, '/batches', {
           method: 'POST',
-          headers: { 'x-intake-csrf': 'fixture-private-token' },
+          headers: { ...clientLevel, 'x-intake-csrf': 'fixture-private-token' },
           body: 'fixture-private-note',
         }),
       (error: unknown) => {

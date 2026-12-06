@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerHeader } from '#/header/routes.ts'
+import { clientLevel } from './support/client-level.ts'
 
 const config = devConfig({
   INTAKE_ORIGIN: 'http://127.0.0.1:4333',
@@ -179,7 +180,7 @@ test('Check connection now forces the reader through a CSRF-protected command', 
     const checked = await app.inject({
       method: 'POST',
       url: '/api/v1/connection-status/check',
-      headers: { ...headers, origin: config.origin, 'x-intake-csrf': token },
+      headers: { ...headers, origin: config.origin, ...clientLevel, 'x-intake-csrf': token },
     })
     assert.equal(checked.statusCode, 200)
     assert.equal(checked.json().target.failure_code, 'unauthorized')

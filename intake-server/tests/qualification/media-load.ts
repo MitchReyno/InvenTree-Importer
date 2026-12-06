@@ -33,6 +33,7 @@ import { grantMedia } from '#/media/grants.ts'
 import { grantFoundation, grantProjection } from '#/operations/grants.ts'
 import { grantCapture, grantCaptureRead } from '#/capture/grants.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { clientLevel } from '../support/client-level.ts'
 
 const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 assert.match(image ?? '', /^sha256:[a-f0-9]{64}$/)
@@ -166,6 +167,7 @@ async function run() {
     const csrf = (await request('/api/v1/bootstrap')).csrf_token
     const headers = () => ({
       origin: config.origin,
+      ...clientLevel,
       'x-intake-csrf': csrf,
       'idempotency-key': randomUUID(),
     })

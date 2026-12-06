@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import Fastify from 'fastify'
-import { schemas } from '@invimport/contracts'
+import { CLIENT_LEVEL_HEADER, schemas, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
 import { intakeClient } from '@invimport/contracts/client'
 import { createServer, installContracts } from '#/api/server.ts'
 import { devConfig, processingConfig } from '#/config.ts'
+import { clientLevel } from './support/client-level.ts'
 
 const id = '00000000-0000-4000-8000-000000000001'
 const secondId = '00000000-0000-4000-8000-000000000002'
@@ -217,6 +218,7 @@ test('bootstrap stable attribution, safe missing-key state, redaction, Host/Orig
     const commandHeaders = {
       ...headers,
       origin: config.origin,
+      ...clientLevel,
       'x-intake-csrf': response.json().csrf_token,
     }
     assert.equal(
@@ -241,6 +243,35 @@ test('bootstrap stable attribution, safe missing-key state, redaction, Host/Orig
       ).statusCode,
       403,
     )
+    // A write from a browser build this server doesn't support, older or newer, is refused
+    // before its route runs, and marked so the page latches update-required.
+    const { [CLIENT_LEVEL_HEADER]: _level, ...unleveled } = commandHeaders
+    for (const level of [{}, { [CLIENT_LEVEL_HEADER]: '1' }, { [CLIENT_LEVEL_HEADER]: '3' }]) {
+      const refused = await app.inject({
+        method: 'POST',
+        url: '/fixture',
+        headers: { ...unleveled, ...level },
+        payload: examples.BatchCreate,
+      })
+      assert.equal(refused.statusCode, 409)
+      assert.equal(refused.headers[UPDATE_REQUIRED_HEADER], '1')
+      assert.deepEqual(
+        { code: refused.json().code, recovery: refused.json().recovery },
+        { code: 'update_required', recovery: 'refresh' },
+      )
+    }
+    // Reads need no level, and operator chat goes on to its route, which replays receipts only.
+    assert.equal(
+      (await app.inject({ url: '/api/v1/bootstrap', headers: unleveled })).statusCode,
+      200,
+    )
+    const chat = await app.inject({
+      method: 'POST',
+      url: `/api/v1/batches/${id}/processing/${id}/inbox`,
+      headers: unleveled,
+      payload: { idempotency_key: id, text: 'Hello' },
+    })
+    assert.equal(chat.statusCode, 404)
   } finally {
     await app.close()
   }

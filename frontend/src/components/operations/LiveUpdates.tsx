@@ -3,8 +3,8 @@ import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import {
   LIVE_PROTOCOL,
   validate,
-  type LiveCursorDto,
   type LiveFrameDto,
+  type LiveReadyCursorDto,
 } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
@@ -54,7 +54,8 @@ export function LiveUpdates({
     : health
   const connection = shownHealth.state
   const [truncated, setTruncated] = useState(false)
-  const cursors = useRef<LiveCursorDto[]>([])
+  // The latest `ready` cursors, each with its batch, advanced by each accepted `changed` frame.
+  const cursors = useRef<LiveReadyCursorDto[]>([])
   // The live connection's foreground work: check the last-frame deadline, then reconcile.
   const onForeground = useRef<() => void>(() => undefined)
   // Set when a subscription is replaced locally; its successor reconciles at once.
@@ -182,6 +183,24 @@ export function LiveUpdates({
       })()
     }
 
+    /**
+     * The cursor a frame advances: its stream must be in the latest `ready`, bound to the same
+     * batch, and the frame must be ahead of it. Anything else is an invalid frame.
+     */
+    const boundCursor = (frame: { batch_id: string; stream_id: string; sequence: string }) => {
+      const cursor = cursors.current.find((candidate) => candidate.stream_id === frame.stream_id)
+      if (!cursor) {
+        throw new Error('unknown_stream')
+      }
+      if (cursor.batch_id !== frame.batch_id) {
+        throw new Error('stream_batch_mismatch')
+      }
+      if (BigInt(frame.sequence) <= BigInt(cursor.sequence)) {
+        throw new Error('cursor_not_ahead')
+      }
+      return cursor
+    }
+
     const connect = () => {
       if (stopped || !csrfToken || typeof WebSocket === 'undefined') {
         setHealth({ state: 'polling', observedAt: Date.now() })
@@ -209,7 +228,7 @@ export function LiveUpdates({
             protocol: LIVE_PROTOCOL,
             csrf_token: csrfToken,
             batch_id: batchId,
-            cursors: cursors.current,
+            cursors: cursors.current.map(({ stream_id, sequence }) => ({ stream_id, sequence })),
           }),
         )
       }
@@ -241,12 +260,12 @@ export function LiveUpdates({
             attempt = 0
             hinted()
           } else if (frame.type === 'changed') {
-            const previous = cursors.current.find((cursor) => cursor.stream_id === frame.stream_id)
-            if (!previous || BigInt(frame.sequence) < BigInt(previous.sequence)) {
-              throw new Error('cursor_regressed')
-            }
+            const previous = boundCursor(frame)
             previous.sequence = frame.sequence
             hinted()
+          } else if (frame.type === 'progress') {
+            // Display-only, and nothing shows it yet: checked like its window's hint, then dropped.
+            boundCursor(frame)
           }
         } catch {
           requireUpdate()

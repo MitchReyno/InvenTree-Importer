@@ -16,6 +16,7 @@ import { operatorRepository } from '#/operator-review/repository.ts'
 import { createServer } from '#/api/server.ts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
+import { clientLevel } from '../support/client-level.ts'
 
 function captureValue(value: unknown): CaptureSnapshotDto {
   validate('CaptureSnapshot', value)
@@ -97,6 +98,7 @@ test('retired lots refuse new media links and attachment selections', async () =
         headers: {
           origin: config.origin,
           'content-type': 'application/json',
+          ...clientLevel,
           'x-intake-csrf': bootstrap.csrf_token,
           'idempotency-key': randomUUID(),
         },

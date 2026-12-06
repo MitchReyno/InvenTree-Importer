@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
-import type { SessionHistoryDto } from '@invimport/contracts'
+import { CLIENT_LEVEL_HEADER, type SessionHistoryDto } from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
 import { legacySessionQuestion, lotSession, oneStepAsk } from '../support/sessions.ts'
 import { sealed } from '#/processing/model.ts'
@@ -517,6 +517,23 @@ test('answers and chat reach the running session once, through the inbox', async
       chat,
     )
     assert.deepEqual(resent.value, sent.value)
+    const chatPath = `/batches/${capture.batch.id}/processing/${a.job}/inbox`
+    // A tab of an unsupported build still gets its committed receipt back, and nothing else.
+    const replayed = await fixture.http(chatPath, chat, undefined, {})
+    assert.equal(replayed.status, 200, JSON.stringify(replayed.value))
+    assert.deepEqual(replayed.value, sent.value)
+    const outdated: Record<string, string>[] = [
+      {},
+      { [CLIENT_LEVEL_HEADER]: '1' },
+      { [CLIENT_LEVEL_HEADER]: '3' },
+    ]
+    for (const level of outdated) {
+      const fresh = { idempotency_key: randomUUID(), text: 'Sent from an outdated tab.' }
+      const refused = await fixture.http(chatPath, fresh, undefined, level)
+      assert.equal(refused.status, 409)
+      assert.equal((refused.value as { code: string }).code, 'update_required')
+      assert.equal((refused.value as { recovery: string }).recovery, 'refresh')
+    }
     const otherBatch = await fixture.http('/batches', { title: 'Other', note: 'Other batch.' })
     const wrong = await fixture.http(
       `/batches/${(otherBatch.value as { id: string }).id}/processing/${a.job}/inbox`,
@@ -594,6 +611,21 @@ test('the history, session list and header show the latest status line and the w
     )!
     assert.equal(listed.session_state, 'waiting_input')
     assert.equal(listed.latest_status?.text, 'Reading the label')
+    // The line's outbox sequence, which the `session_status` event that announced it names too.
+    const outbox = await fixture.db.pool.query<{ seq: string }>(
+      "SELECT seq::text FROM agent_session_outbox WHERE session_id=$1 AND kind='status'",
+      [a.attempt],
+    )
+    assert.equal(listed.latest_status?.seq, outbox.rows[0].seq)
+    const announced = await fixture.db.pool.query<{ public_bytes: Buffer }>(
+      `SELECT e.public_bytes FROM ui_event e JOIN capture_batch b ON b.stream_id=e.stream_id
+       WHERE b.id=$1 AND e.kind='session_status'`,
+      [capture.batch.id],
+    )
+    assert.deepEqual(
+      announced.rows.map((event) => JSON.parse(event.public_bytes.toString())),
+      [{ batch_id: capture.batch.id, session_id: a.attempt, seq: outbox.rows[0].seq }],
+    )
 
     const header = await transaction(fixture.api.pool, (client) =>
       activeHeaderSessions(client, fixture.config, capture.batch.id),
@@ -603,6 +635,13 @@ test('the history, session list and header show the latest status line and the w
     assert.equal(row.session_state, 'waiting_input')
     assert.equal(row.occupies_lane, false)
     assert.equal(row.latest_status?.text, 'Reading the label')
+    assert.equal(row.latest_status?.seq, outbox.rows[0].seq)
+
+    const processing = await fixture.http(`/batches/${capture.batch.id}/processing`)
+    const job = (
+      processing.value as { jobs: { id: string; latest_status?: { seq?: string } }[] }
+    ).jobs.find((item) => item.id === a.job)
+    assert.equal(job?.latest_status?.seq, outbox.rows[0].seq)
   })
 })
 

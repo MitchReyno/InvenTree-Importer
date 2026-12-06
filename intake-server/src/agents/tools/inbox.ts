@@ -33,6 +33,8 @@ export interface InboxSubmission {
   idempotencyKey: string
   kind: InboxEntry['kind']
   payload: InboxEntry['payload']
+  /** True for a browser whose write contract this server doesn't support: replay only. */
+  receiptOnly?: boolean
 }
 
 /**
@@ -139,6 +141,9 @@ export async function appendSessionInbox(
       fail('idempotency_conflict', 409)
     }
     return { item_id: existing[0].id, seq: existing[0].seq.toString() }
+  }
+  if (submission.receiptOnly) {
+    fail('update_required', 409)
   }
   // An archived batch takes no new input, so nothing wakes a session for it.
   if (job.archived) {

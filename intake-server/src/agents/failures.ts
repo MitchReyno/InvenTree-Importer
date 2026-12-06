@@ -98,7 +98,8 @@ export async function latestSessionFailures(client: Pool | PoolClient, attemptId
       details_available,
       failed_at: timestamp,
       ...(cause ? { cause } : {}),
-      ...(lastStatus ? { last_status: lastStatus } : {}),
+      // The failure summary keeps its original shape, without the line's sequence.
+      ...(lastStatus ? { last_status: { text: lastStatus.text, at: lastStatus.at } } : {}),
     })
   }
   return summaries

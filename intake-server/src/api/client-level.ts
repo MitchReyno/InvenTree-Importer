@@ -1,0 +1,37 @@
+import type { FastifyReply } from 'fastify'
+import type { IncomingHttpHeaders } from 'node:http'
+import { CLIENT_LEVEL, CLIENT_LEVEL_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
+
+/** The browser write contracts this server accepts. Older and newer levels are both refused. */
+const SUPPORTED_CLIENT_LEVELS: ReadonlySet<string> = new Set([String(CLIENT_LEVEL)])
+
+/** Operator chat, whose exact committed receipt is still replayed to a browser of any level. */
+const RECEIPT_REPLAY_ROUTE = /^\/api\/v1\/batches\/[^/?]+\/processing\/[^/?]+\/inbox(?:\?|$)/
+
+export const UPDATE_REQUIRED_MESSAGE = 'This page is out of date. Reload it before saving changes.'
+
+/** Whether a request names a write contract this server supports. */
+export function clientLevelSupported(headers: IncomingHttpHeaders) {
+  const level = headers[CLIENT_LEVEL_HEADER]
+  return typeof level === 'string' && SUPPORTED_CLIENT_LEVELS.has(level)
+}
+
+/** Whether a write from an unsupported client may still reach its route to replay a receipt. */
+export function replaysReceipts(url: string) {
+  return RECEIPT_REPLAY_ROUTE.test(url)
+}
+
+/** Marks a refusal as update-required, so the browser latches writes off and keeps drafts. */
+export function markUpdateRequired(reply: FastifyReply) {
+  return reply.header(UPDATE_REQUIRED_HEADER, '1')
+}
+
+/** Refuses a write from an unsupported client before any route runs. */
+export function refuseOutdatedClient(reply: FastifyReply, correlationId: string) {
+  return markUpdateRequired(reply).code(409).send({
+    code: 'update_required',
+    message: UPDATE_REQUIRED_MESSAGE,
+    recovery: 'refresh',
+    correlation_id: correlationId,
+  })
+}

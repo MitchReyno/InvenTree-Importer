@@ -91,21 +91,35 @@ export function registerLive(app: FastifyInstance, pool: Pool, config: DevConfig
               return
             }
             const previous = new Map(cursors.map((cursor) => [cursor.stream_id, cursor.sequence]))
-            if (
-              initial ||
-              state.truncated !== truncated ||
-              state.heads.some((head) => !previous.has(head.stream_id))
-            ) {
+            const current = new Set(state.heads.map((head) => head.stream_id))
+            const streamAdded = state.heads.some((head) => !previous.has(head.stream_id))
+            const streamRemoved = cursors.some((cursor) => !current.has(cursor.stream_id))
+            if (initial || state.truncated !== truncated || streamAdded || streamRemoved) {
               send({
                 type: 'ready',
                 protocol: LIVE_PROTOCOL,
-                cursors: state.heads.map(({ stream_id, sequence }) => ({ stream_id, sequence })),
+                cursors: state.heads.map(({ stream_id, sequence, batch_id }) => ({
+                  stream_id,
+                  sequence,
+                  batch_id,
+                })),
                 truncated: state.truncated,
               })
             } else {
               for (const head of state.heads) {
                 if (previous.get(head.stream_id) !== head.sequence) {
-                  send({ type: 'changed', protocol: LIVE_PROTOCOL, ...head })
+                  // This server sends no progress yet, so no window's status is covered.
+                  send({
+                    type: 'changed',
+                    protocol: LIVE_PROTOCOL,
+                    batch_id: head.batch_id,
+                    stream_id: head.stream_id,
+                    sequence: head.sequence,
+                    reset: head.reset,
+                    topics: head.topics,
+                    progress_count: 0,
+                    status_covered: false,
+                  })
                 }
               }
             }

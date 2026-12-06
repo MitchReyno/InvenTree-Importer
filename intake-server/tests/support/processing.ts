@@ -24,6 +24,7 @@ import { grantCapture } from '#/capture/grants.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from './database.ts'
 import { requestProcessingFixtureJson } from './processing-http.ts'
+import { clientLevel } from './client-level.ts'
 
 export interface ProcessingFixtureAllocation {
   readonly databaseName: string
@@ -221,11 +222,18 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       app = undefined
     }
 
-    async function http(path: string, body?: unknown, key = randomUUID()) {
+    /** `level` stands in for another browser build's client-level header; `{}` sends none. */
+    async function http(
+      path: string,
+      body?: unknown,
+      key = randomUUID(),
+      level: Record<string, string> = clientLevel,
+    ) {
       const response = await requestProcessingFixtureJson(config.origin, path, {
         method: body === undefined ? 'GET' : 'POST',
         headers: {
           origin: config.origin,
+          ...level,
           'x-intake-csrf': csrfToken,
           'idempotency-key': key,
           'content-type': 'application/json',
