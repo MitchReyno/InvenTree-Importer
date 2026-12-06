@@ -221,10 +221,10 @@
 - [x] PR-B: implement task 3, review the exact head, publish, CI green, merge. Merged as #293 at `ed698945`.
 - [x] PR-C: implement task 4, review the exact head, publish with the captures and the demo, CI green, merge. Merged as #295 at `daf96d40`.
 - [x] PR-D: implement task 5, review the exact head, publish with the demo, CI green, merge. Merged as #296 at `87cce5b2`.
-- [ ] PR-F: implement task 7 once BI-022's PR-I has merged, review the exact head, publish, CI green, merge.
+- [x] PR-F: implement task 7 once BI-022's PR-I has merged, review the exact head, publish, CI green, merge. Merged as #331 at `aaa53365`.
 - [x] PR-E: run task 6 with Mitch's go-ahead, review the exact head, publish the partial result with its evidence, CI green, merge. 6.5 is required before the merge; 6.2 and 6.6 may stay open for the Claude fix and its approved recheck. Merged as #297 at `53ce6711`.
 - [x] PR-G: implement task 8, review the exact head, publish with the captures, CI green, merge. Merged as #300 at `548dd9d0`.
-- [ ] Update BI-023 as PRs merge. It is Done only after PR-A to PR-D and PR-F merge and their acceptance is evidenced; the live check (PR-E) is recorded separately.
-- [ ] Mark R3, R4 and R5 in the design log as Built, with their PRs.
+- [x] Update BI-023 as PRs merge. It is Done only after PR-A to PR-D and PR-F merge and their acceptance is evidenced; the live check (PR-E) is recorded separately.
+- [x] Mark R3, R4 and R5 in the design log as Built, with their PRs.
 - [ ] Before syncing: re-run strict validation and `pnpm openspec:overlap --change agent-model-catalog-and-step-instructions`. `polish-ui-styling-and-loading` adds "One searchable model picker" and "Model picker limits and exact IDs" to app-settings; sync it first.
 - [ ] Before archiving, run `pnpm openspec:overlap --change agent-model-catalog-and-step-instructions`, sync the specs and record open items in `notes.md`.
