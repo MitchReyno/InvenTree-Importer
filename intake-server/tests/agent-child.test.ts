@@ -321,7 +321,7 @@ test('a drain timer that fires before its deadline still ends the read', async (
   t.mock.method(performance, 'now', () => (frozen ? start : realNow()))
   try {
     assert.deepEqual(await within(child.next()), { ready: true })
-    const pending = within(child.next())
+    const pending = child.next()
     pending.catch(() => undefined)
     const deadline = Date.now() + 3000
     while (!child.killedForMemory) {
@@ -331,7 +331,7 @@ test('a drain timer that fires before its deadline still ends the read', async (
     // Scheduled after the 200 ms drain timer and due later, so it runs after it.
     await new Promise((resolve) => setTimeout(resolve, 600))
     frozen = false
-    await assert.rejects(pending, /agent_memory_exhausted/)
+    await assert.rejects(within(pending), /agent_memory_exhausted/)
   } finally {
     t.mock.restoreAll()
     await child.close()
