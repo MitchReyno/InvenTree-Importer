@@ -2,7 +2,13 @@
 
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record of the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, and totals of bytes read, kept, omitted and refused. Each omission, cut or refusal SHALL leave a marker with its size. A CLI launched through a wrapper counts as started only once it writes stdout. Capture SHALL NOT change how the turn is read, bounded or settled; a capture failure SHALL only mark the record incomplete.
+For each provider turn that starts a CLI, the app SHALL keep a raw output record: the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, totals, and a size marker for each omission, cut or refusal. A turn SHALL have no record when its CLI's start can't be confirmed or its capture time has run out. Capture SHALL NOT change how the turn is read, bounded or settled; a capture failure SHALL only mark the record incomplete.
+
+#### Scenario: No record without a confirmed start or capture time
+
+- **GIVEN** a Codex VM turn whose launch wrapper starts but whose CLI never writes stdout, and a VM turn whose capture cutoff has passed, or was never sent by an older coordinator, when its CLI closes
+- **WHEN** each turn settles
+- **THEN** each keeps its existing outcome and has no record.
 
 #### Scenario: A long turn keeps its start and end
 
@@ -79,6 +85,12 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 - **GIVEN** a Claude VM tool turn whose shell tool prints lines of the agent's own transcript containing `thinking` blocks, and another tool result holding a file with JSON shaped like a reasoning block
 - **WHEN** they are captured
 - **THEN** in both, each reasoning block is replaced by a placeholder and the rest of the tool output is kept.
+
+#### Scenario: Plain-text transcript excerpt in tool output
+
+- **GIVEN** a Claude VM tool turn whose shell tool prints a reasoning passage from the agent's transcript as plain text, without its JSON wrapper
+- **WHEN** it is captured
+- **THEN** the text is kept after secret and base64 redaction, as the documented limit of reasoning redaction.
 
 ### Requirement: Provider credentials never enter raw output
 
