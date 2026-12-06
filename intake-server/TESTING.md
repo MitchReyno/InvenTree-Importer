@@ -4,7 +4,7 @@ Read the shared [testing rules](../CODE_GUIDELINES.md#testing-and-tools) and [im
 
 ## Distinct test tiers
 
-The fast intake-server suite gives each test 60 seconds unless the test sets its own `timeout`, so a hang fails with the test's name instead of holding the run. Its slowest tests take under 10 seconds on a busy machine.
+The fast intake-server suite gives each test a default test-runner timeout of 60 seconds unless the test sets its own `timeout`, so a test stalled on asynchronous work fails with its name. It is not a process or suite deadline: it cannot interrupt blocked synchronous code or stop a child process the test started.
 
 | Tier                          | Command                                            | Required environment and assertion boundary                                                                                                                                                                                                                                              |
 | ----------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
