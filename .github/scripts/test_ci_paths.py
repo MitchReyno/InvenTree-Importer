@@ -49,6 +49,8 @@ class SelectionTests(unittest.TestCase):
             "intake-server/package.yaml",
             "package.json",
             "pnpm-lock.yaml",
+            ".json",
+            "docs/examples/.ts",
         ):
             with self.subTest(path=path):
                 self.assert_formatting([path], True)

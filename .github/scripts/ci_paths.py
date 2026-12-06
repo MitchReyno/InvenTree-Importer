@@ -40,6 +40,16 @@ PRETTIER_SUFFIXES = {
 }
 
 
+def prettier_formats(path: str) -> bool:
+    """A file Prettier formats by its ending, including dotfiles named only for it, such as `.json`.
+
+    `.prettierignore` is not applied, so an ignored file still selects the check; that only costs a run.
+    """
+    name = PurePosixPath(path).name.lower()
+    suffix = PurePosixPath(name).suffix or name
+    return suffix in PRETTIER_SUFFIXES
+
+
 def configures_prettier(path: str) -> bool:
     """Prettier config at any depth, including package and editor settings it reads."""
     name = PurePosixPath(path).name
@@ -141,7 +151,7 @@ def select_checks(paths: list[str] | None) -> dict[str, bool]:
                 if path.startswith((".agents/skills/", ".claude/skills/")):
                     selected["backend"] = True
         if (
-            suffix in PRETTIER_SUFFIXES
+            prettier_formats(path)
             or configures_prettier(path)
             or path in WORKSPACE_INPUTS
         ):
