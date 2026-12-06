@@ -144,7 +144,7 @@ A VM turn's record SHALL travel with its outcome, on the tool-worker route and o
 
 ### Requirement: Raw output is stored at settlement and kept 14 days
 
-The runner SHALL store a turn's record in the transaction that settles that turn, with the session state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. A failure to store the record SHALL NOT affect the settlement. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
+The runner SHALL store a turn's record in the transaction that settles that turn, with the session state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. A statement failure or timeout while storing the record SHALL NOT affect the settlement. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
 
 #### Scenario: Each settled state stores its record
 

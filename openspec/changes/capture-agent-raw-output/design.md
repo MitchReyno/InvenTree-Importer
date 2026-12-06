@@ -86,9 +86,9 @@ The goal is to meet the requirements this change adds to `processing-agent-sessi
 
 ### Recorder taps in `AgentChild`, including the refusal points
 
-`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. Capture work has its own budget, separate from the retained-text and provider-output limits. While the turn runs, only frames that still fit in the head are walked, at most 8 MiB of decoded text in all. Later frames go unwalked into a raw ring of at most 8 MiB, oldest dropped first. When the CLI closes, the ring is walked newest first, until 224 KiB of redacted text is kept or 8 MiB has been walked. So a turn's last frames, including a small terminal error, are always inspected, at most 16 MiB is walked per turn, and the walk is never repeated. The recorder counts as started only once the provider CLI itself is known to be running. That is its first stdout byte, or, when `AgentChild` runs the CLI directly, the child's `spawn` event. A wrapper's `spawn` doesn't count: the Codex VM subscription route launches through `flock -n`, which can spawn and then fail on a held lock or a missing executable. A turn that never started the provider returns no snapshot, so it settles with its existing diagnostic and no row. The cost is accepted on the `flock` route: a Codex CLI that starts there and exits having written only stderr is indistinguishable from a wrapper failure, so it also gets no row. That route is withheld anyway, so the only thing lost is a record of totals. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
+`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. Capture work has its own budget, separate from the retained-text and provider-output limits. While the turn runs, only frames that still fit in the head are walked, at most 8 MiB of decoded text in all. Later frames go into a ring of their raw line bytes only, at most 8 MiB and 4,096 lines, oldest dropped first; parsed values are not kept, so the ring's heap cost is its bytes. When the CLI closes, the ring's lines are parsed again one at a time, with `AgentChild`'s parser limits, and walked newest first, until 224 KiB of redacted text is kept or 8 MiB has been walked. So a turn's last frames, including a small terminal error, are always inspected, at most 16 MiB is walked per turn, and the walk is never repeated. The recorder counts as started only once the provider CLI itself is known to be running. That is its first stdout byte, or, when `AgentChild` runs the CLI directly, the child's `spawn` event. A wrapper's `spawn` doesn't count: the Codex VM subscription route launches through `flock -n`, which can spawn and then fail on a held lock or a missing executable. A turn that never started the provider returns no snapshot, so it settles with its existing diagnostic and no row. The cost is accepted on the `flock` route: a Codex CLI that starts there and exits having written only stderr is indistinguishable from a wrapper failure, so it also gets no row. That route is withheld anyway, so the only thing lost is a record of totals. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
 
-- **Each accepted line**, with its raw text and the frame `AgentChild` already parsed. The recorder never parses a line again.
+- **Each accepted line**, with its raw text and the frame `AgentChild` already parsed. A head line is walked from that frame; a tail line keeps only its bytes and is parsed again at close.
 - **The output-limit refusal**, raised before the chunk is split. The whole chunk counts as refused, with the marker `[N bytes refused: output limit]`.
 - **The frame-limit and queued-byte refusals inside the line loop.** The refused line and the rest of that chunk count as refused, with the marker `[N bytes refused: frame limit]` or `[… queue limit]`.
 - **The frame-limit refusal after the loop**, for an unterminated line. Same marker.
@@ -173,15 +173,17 @@ Rejected:
 
 The schema sets UTF-8 byte limits on both texts and allows no extra properties. Every boundary below passes on the snapshot it was given, separately from how the error is classified:
 
+Each turn's caller creates a `RawOutputSink` and passes it down; the adapter's recorder writes its snapshot there when the CLI closes. The snapshot never rides on an error, so an adapter that rethrows an ordinary error unchanged, or a VM `proxy.close()` that rejects in `finally` (test it after the CLI has written output), keeps its error and still leaves the snapshot in the sink. Above the adapter, each boundary reads the sink after the turn ends:
+
 | Boundary | Success | Failure |
 | --- | --- | --- |
-| Adapter | returns `{ rawOutput }` | `NativeSessionError.rawOutput` |
-| `nativeTurn` | returns the adapter's snapshot after the proxy flush | a proxy or progress error raised after the CLI gets the snapshot attached |
+| Adapter | the caller's `RawOutputSink` | the same sink, whatever was thrown |
+| `nativeTurn` | returns the adapter's snapshot after the proxy flush | reads the sink in `finally`, after `proxy.close()`, whichever error wins |
 | Tool worker | `{ outcome: 'done', raw_output }` | `workerFailure(error)` adds `raw_output` |
 | `isolatedToolTurnAt` | checks the record and returns it | `workerOutcomeError` checks it and attaches it |
 | `nativeTurnOutcome` | new `onRawOutput` step, called with the run's return value | the same step, called with `error.rawOutput`, before mapping; `resume_unavailable` included |
 | Guest | `finalFrame` adds `raw_output` on both the direct and tool-worker routes | same |
-| Coordinator | checks it and returns it with the turn | checks it and attaches it to `NativeSessionError` |
+| Coordinator | checks it and returns it with the turn | checks it and hands it to settlement beside the error, without retyping the error |
 | Runner | takes the snapshot before any error is replaced | same |
 
 Before sending, the tool worker and the guest check the record against the schema and serialize the whole terminal frame. If either check fails, or the frame would pass the 4 MiB limit, they send the frame without `raw_output`, so a bad capture can never turn into a frame-read failure or a pending reap. A receiver that finds an invalid record inside a valid frame drops it. Either way a fixed `raw_output_dropped` event is logged with a reason code. A frame that is itself corrupt or oversized is handled exactly as today. Journal recovery, disconnected cancellation and reap-pending turns have no record.
@@ -200,7 +202,7 @@ Migration `0065_agent_session_raw_output.sql` adds `agent_session_raw_output`:
 
 `retainRawOutput(client, attemptId, turn, state, capture)` checks the serialized size and shape in the app first, so predictable refusals never reach the database. It then inserts with `ON CONFLICT DO NOTHING` inside a savepoint, as `retainSessionFailure` does. A refusal logs a fixed event and leaves settlement unaffected.
 
-PostgreSQL quotes the whole failing row in the detail of a `CHECK` or `NOT NULL` violation, and parses `jsonb` with errors that quote the input, and the server can log either. So the table has no `CHECK` constraints and `capture` is `text`, not `jsonb`: size, state and non-null are checked in the app, and the only errors the insert can still raise are a foreign-key violation (whose detail names only the key), connection loss and resource errors. The insert is parameterized and runs after `SET LOCAL log_parameter_max_length_on_error = 0`, a setting any role may change, so bound values are never logged. The app logs only the SQLSTATE, never the error message or detail. Reads parse `capture` in the app.
+PostgreSQL quotes the whole failing row in the detail of a `CHECK` or `NOT NULL` violation, and parses `jsonb` with errors that quote the input, and the server can log either. So the table has no `CHECK` constraints and `capture` is `text`, not `jsonb`: size, state and non-null are checked in the app, and the only errors the insert can still raise are a foreign-key violation (whose detail names only the key), connection loss and resource errors. The insert is parameterized. Bound values must not be logged on success either: the grants step runs `ALTER ROLE <runner> SET log_parameter_max_length = 0` (a superuser setting, so it is set by the role setup, not the worker) and `log_parameter_max_length_on_error = 0`. Before binding a capture, `retainRawOutput` reads both with `current_setting`, and skips the insert with a fixed event if either is not `0`. The app logs only the SQLSTATE, never the error message or detail. Reads parse `capture` in the app.
 
 When each path stores a record:
 
@@ -216,11 +218,13 @@ When each path stores a record:
 
 The settlement runs inside `retryFenceRefusal`. A settlement refused by the supervisor fence is replayed, and the replay's `ON CONFLICT DO NOTHING` keeps one row. No other database error is retried, because retrying after an uncertain commit could settle the turn twice.
 
+Inside the savepoint the insert runs with `SET LOCAL lock_timeout = '1s'` and `statement_timeout = '2s'`, and both are restored after it, so a blocked capture table delays settlement by at most two seconds. The savepoint covers statement failures only. A lost connection takes the whole settlement with it and goes through the runner's existing uncertain-transaction handling, as any settlement statement would.
+
 The insert is `INSERT … SELECT … WHERE (SELECT count(*) FROM agent_session_raw_output) < 5000`. The sweep releases that budget as it deletes rows. At the cap the row is skipped and a fixed `raw_output_storage_full` event is logged, so settlement never waits on storage. A row is at most about 770 KiB, so the live data stays under about 3.8 GiB, and concurrent settlements can overshoot by one row each. This is a budget on live rows, not a disk ceiling: Postgres reuses the space deleted rows free, and no extra physical reclamation is planned.
 
 Grants:
 
-- the runner role gets INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE: enough to insert, find expired keys and delete them, without reading text;
+- the runner role gets INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE: enough to insert, find expired keys and delete them, without reading text; the same step sets its two parameter-logging limits to `0`;
 - the API role gets SELECT.
 
 Rejected: keeping the record in the `agent_session_failure` diagnostic, which is 16 KiB, built from fixed lists, and kept for failures only.
