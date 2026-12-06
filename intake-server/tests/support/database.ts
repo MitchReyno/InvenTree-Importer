@@ -5,6 +5,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { DatabaseError, escapeIdentifier, Pool, type PoolClient } from 'pg'
 import { database, transaction } from '#/db/database.ts'
 import { migrate } from '#/operations/migrate.ts'
+import { MIGRATION_FILE_NAME } from '#/operations/migration-files.ts'
 
 export const TEMPLATE_PREFIX = 'intake_template_'
 /** Held to build, repair or drop a template, so those steps never interleave across processes. */
@@ -23,8 +24,10 @@ const INVALID_DATABASE_CONNECTION_LIMIT = -2
 const TEMPLATE_UNUSABLE_CODES = ['3D000', '55000']
 const MIGRATIONS = new URL('../../migrations/', import.meta.url)
 // Read alongside the `migrate` import above, so the digest names the runner this process executes.
-const MIGRATION_RUNNER_BYTES = readFileSync(
-  new URL('../../src/operations/migrate.ts', import.meta.url),
+const MIGRATION_RUNNER_BYTES = Buffer.concat(
+  ['migrate.ts', 'migration-files.ts'].map((name) =>
+    readFileSync(new URL(`../../src/operations/${name}`, import.meta.url)),
+  ),
 )
 let pinnedManifest: Promise<TemplateManifest> | undefined
 let migratedTemplate: Promise<string> | undefined
@@ -147,7 +150,7 @@ async function templateManifest(): Promise<TemplateManifest> {
     const bytes = await readFile(new URL(name, MIGRATIONS))
     digest.update(name)
     digest.update(bytes)
-    if (/^\d{4}_[a-z_]+\.sql$/.test(name)) {
+    if (MIGRATION_FILE_NAME.test(name)) {
       ledger.push({ name, sha256: createHash('sha256').update(bytes).digest('hex') })
     }
   }
@@ -447,4 +450,23 @@ export async function seedAuthority(
     client.release()
   }
   return { actor, target, context }
+}
+
+/** Applies the reviewed migrations before `stop`, as a database deployed before it. */
+export async function migrateBefore(pool: Pool, stop: string) {
+  const directory = new URL('../../migrations/', import.meta.url)
+  await pool.query(
+    'CREATE TABLE IF NOT EXISTS schema_migration (name text PRIMARY KEY, sha256 text NOT NULL)',
+  )
+  const names = (await readdir(directory))
+    .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name) && name < stop)
+    .sort()
+  for (const name of names) {
+    const sql = await readFile(new URL(name, directory), 'utf8')
+    await pool.query(sql)
+    await pool.query('INSERT INTO schema_migration VALUES ($1,$2)', [
+      name,
+      createHash('sha256').update(sql).digest('hex'),
+    ])
+  }
 }

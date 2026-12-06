@@ -333,9 +333,11 @@ A VM tool session's opening message SHALL say whether public web pages are allow
 
 ### Requirement: Bounded agent evidence images
 
-A tool-capable VM coordinator SHALL accept `INTAKE_VM_EVIDENCE_IMAGE=preview|original`, defaulting to `preview` for an unset or empty value and rejecting unknown values at startup. In original mode a whole-page fetch of a ready JPEG or PNG SHALL deliver the exact bytes of the authorized version, including embedded metadata, up to the remaining 8 MiB run budget. Both file and inline delivery use those same bytes. Crops and PDF pages use the bounded preview in either mode.
+A tool-capable VM coordinator SHALL accept `INTAKE_VM_EVIDENCE_IMAGE=preview|original`, defaulting to `preview` for an unset or empty value and rejecting unknown values at startup. In original mode a whole-page fetch of a ready JPEG or PNG SHALL deliver the exact bytes of the authorized version, including embedded metadata. Inline delivery SHALL deliver those bytes only while they fit the remaining 8 MiB run budget, and SHALL return page metadata with no image when they do not. File delivery SHALL deliver those same bytes without counting them against that budget and without withholding them because the budget is spent. Crops and PDF pages use the bounded preview in either mode.
 
-Outside the whole-photo original mode, every image fetch_evidence returns to an agent SHALL be cut from the version's decoded page preview, be at most 2,576 px on its long edge and at most 1.25 MiB encoded. The result SHALL state the delivered width, height and scale relative to the page preview, and the per-run image budget SHALL count the delivered bytes.
+Outside the whole-photo original mode, every image fetch_evidence returns to an agent SHALL be cut from the version's decoded page preview, be at most 2,576 px on its long edge and at most 1.25 MiB encoded. The result SHALL state the delivered width, height and scale relative to the page preview. Inline delivery SHALL count the delivered bytes in the per-run image budget. File delivery SHALL NOT count them and SHALL NOT withhold the image because the budget is spent.
+
+An image tool and an ask preview follow the same budget rule as the fetch that produced their picture: inline delivery counts the bytes, and file delivery does not. One tool reply SHALL still fit the existing evidence frame.
 
 #### Scenario: Large original in a lot session
 
@@ -375,8 +377,14 @@ Outside the whole-photo original mode, every image fetch_evidence returns to an 
 
 #### Scenario: Exact photo bytes
 
-- **WHEN** original mode fetches a whole ready photo
+- **WHEN** original mode fetches a whole ready photo with inline delivery
 - **THEN** its delivered digest matches the pinned version and its scale is 1. If its bytes exceed the remaining budget, only metadata is returned and no new citation is granted.
+
+#### Scenario: File delivery ignores a spent run budget
+
+- **GIVEN** file delivery and a run whose 8 MiB image budget is already spent
+- **WHEN** the agent fetches a ready photo, or an image tool renders one
+- **THEN** the image is delivered, the run's recorded image usage does not increase, and an inline delivery of that same image returns no image.
 
 ### Requirement: Structured session questions
 
@@ -438,19 +446,25 @@ The asking session SHALL receive one `answer` inbox item carrying each step's va
 
 ### Requirement: Photo views are recorded
 
-Each image delivered by `fetch_evidence` SHALL be recorded in the session's history with the evidence, version, page, region, and the delivered size and digest, in the final transaction before the image is returned. A refused or over-budget fetch SHALL NOT be recorded as a view, and an image whose view can't be confirmed as recorded SHALL NOT be returned. A view means the image was prepared for the tool response, not that the provider read it.
+Each image delivered by `fetch_evidence` SHALL be recorded in the session's history with the evidence, version, page, region, and the delivered size and digest, in the final transaction before the image is returned. A refused fetch, and an inline fetch that exceeds the run's image budget, SHALL NOT be recorded as a view. A file-delivery fetch SHALL be recorded when its image is delivered, including when the inline budget would have withheld it. An image whose view can't be confirmed as recorded SHALL NOT be returned. A view means the image was prepared for the tool response, not that the provider read it.
 
 #### Scenario: Delivered and refused fetches
 
-- **GIVEN** a session fetches one region successfully and then exceeds its image budget
+- **GIVEN** a session fetches one region successfully and then exceeds its image budget on inline delivery
 - **WHEN** its history is read
 - **THEN** it holds one photo view, for the delivered region, with the delivered dimensions.
+
+#### Scenario: File delivery past the inline budget is a view
+
+- **GIVEN** file delivery and a run whose image budget is already spent
+- **WHEN** the agent fetches a photo
+- **THEN** the history holds a photo view for that delivery.
 
 #### Scenario: Commit outcome unknown
 
 - **GIVEN** a fetch whose final transaction loses its commit acknowledgement
 - **WHEN** the handler finishes
-- **THEN** no image is returned and the budget stays reserved, and a view may exist for the withheld image.
+- **THEN** no image is returned and, for inline delivery, the budget stays reserved, and a view may exist for the withheld image.
 
 ### Requirement: Agent-reported web page sources
 
@@ -502,7 +516,7 @@ The session instructions SHALL tell the agent to write status lines in plain wor
 
 ### Requirement: Configurable VM evidence delivery
 
-Tool-capable VM sessions SHALL support `INTAKE_VM_EVIDENCE_DELIVERY` with values `inline` and `file`. Unset or empty SHALL select `file`; any other value SHALL be refused before launching a turn. The development launcher and standalone relay SHALL forward the selected mode to the tool worker. Routes without VM file tools SHALL retain their existing delivery.
+Tool-capable VM sessions SHALL support `INTAKE_VM_EVIDENCE_DELIVERY` with values `inline` and `file`. Unset or empty SHALL select `file`; any other value SHALL be refused before launching a turn. The development launcher and standalone relay SHALL forward the selected mode to the tool worker. The development launcher SHALL also forward the selected mode to the session coordinator. When that coordinator's mode is `file`, the 8 MiB run image budget SHALL NOT count or withhold images the guest stages as files. When the mode is `inline`, that budget SHALL still apply. A coordinator without a VM bridge SHALL keep the budget. Routes without VM file tools SHALL retain their existing delivery.
 
 #### Scenario: File delivery
 
@@ -510,12 +524,14 @@ Tool-capable VM sessions SHALL support `INTAKE_VM_EVIDENCE_DELIVERY` with values
 - **WHEN** an authorized image fetch succeeds
 - **THEN** the guest applies the digest rules in [Guest-staged evidence matches the delivered image](../shared-vm-execution/spec.md#requirement-guest-staged-evidence-matches-the-delivered-image) and saves the delivered bytes in an owner-only temporary file and returns its path, source and rendition metadata, and instructions to open it with the provider's image/file tool, with no inline image bytes.
 - **AND** the file is removed when the turn ends, and the response instructs the agent to fetch again on later turns and cite source metadata rather than the temporary path.
+- **AND** the image is delivered even when the run's 8 MiB image budget is already spent.
 
 #### Scenario: Inline compatibility
 
 - **GIVEN** a tool-capable VM session with the setting explicitly set to inline
 - **WHEN** an image fetch succeeds
 - **THEN** its existing inline image and staged-file metadata are returned.
+- **AND** an image that would pass the remaining 8 MiB run budget is withheld.
 
 #### Scenario: Refused or unavailable image
 
@@ -529,7 +545,6 @@ Tool-capable VM sessions SHALL support `INTAKE_VM_EVIDENCE_DELIVERY` with values
 - **GIVEN** a delivered image whose base64 representation exceeds the Codex frame limit
 - **WHEN** file mode stages it
 - **THEN** the returned metadata and path fit the existing transport limit without losing the delivered bytes or citation metadata, including across repeated fetches.
-
 
 #### Scenario: Staging cannot establish a new citation after a failed delivery
 
@@ -795,3 +810,78 @@ A turn whose provider CLI's admission times out (Claude's pre-input admission, l
 - **GIVEN** a session requeued once after an admission timeout
 - **WHEN** its next turn finishes
 - **THEN** a later admission timeout is again requeued
+
+### Requirement: A running worker confirms a settled reap
+
+Cancelling a session SHALL abort its active turn and ask the guest whether that turn's process has been removed. The removal check SHALL keep asking until its time budget ends. A dropped check or a missing receipt SHALL NOT end that budget early. An unconfirmed reap SHALL keep the slot occupied and the session visible.
+
+A session worker that stays up SHALL check again, on a bounded interval, each held slot whose turn that worker is not currently driving. It SHALL release a slot only when the check confirms that the turn started nothing outside the worker, or that the guest confirms removal for the turn's exact command. The release SHALL leave the session no longer running, SHALL revoke its capability, and SHALL keep that turn's first diagnostic. The worker SHALL keep serving while a slot stays unconfirmed. It SHALL NOT stop or kill a process to confirm removal.
+
+#### Scenario: A dropped removal probe is asked again
+
+- **GIVEN** a running VM turn that is cancelled
+- **WHEN** the first removal probe ends without a confirmation and a later probe within the same budget answers that the worker was removed
+- **THEN** the slot is released by that turn, the session is no longer running, and the turn's diagnostic is the cancellation rather than an unconfirmed reap
+
+#### Scenario: The same worker confirms a reap it already missed
+
+- **GIVEN** a session worker that stayed up, a slot it still holds, and a turn that already recorded an unconfirmed reap
+- **WHEN** the guest later confirms removal for that turn's exact command
+- **THEN** the slot is released without restarting the worker, the session is no longer running, and the unconfirmed reap remains that turn's only diagnostic
+
+#### Scenario: No receipt yet
+
+- **GIVEN** a held slot whose turn this worker is not driving, and a guest that has no matching removal receipt
+- **WHEN** the running worker checks settled slots
+- **THEN** the slot stays held, the session keeps its state, and the worker keeps serving other sessions
+
+#### Scenario: A turn still in flight is not probed
+
+- **GIVEN** a session worker driving a turn that still holds its slot
+- **WHEN** the running worker checks settled slots
+- **THEN** that slot is not released and its turn is not asked for a removal receipt
+
+### Requirement: Memory exhaustion is its own failure
+
+When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn SHALL keep `agent_turn_failed` with `agent_memory_exhausted` as its cause, in the `resources` category, with guidance about memory rather than the provider. The worker SHALL recognize it as a `SIGKILL` the app did not send while the container's out-of-memory kill count rose. Other exits SHALL keep their codes.
+
+#### Scenario: The CLI is killed for memory
+
+- **GIVEN** a Claude VM tool session whose worker container reaches its memory limit, and the kernel kills the CLI
+- **WHEN** the turn's failure is retained
+- **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, and its summary and recovery speak of memory rather than provider availability.
+- **AND** a coordinator from before this change stores it as a generic failed turn and still frees its slot.
+
+#### Scenario: The final report is lost
+
+- **GIVEN** a CLI killed for memory whose guest connection drops before its final report, so the coordinator recovers the outcome from the guest's turn journal
+- **WHEN** the turn's failure is retained
+- **THEN** it is stored as a generic failed turn without the memory cause.
+
+#### Scenario: A write to the dying CLI fails first
+
+- **GIVEN** the app is writing an operator message to the CLI's input when the kernel kills the CLI for memory
+- **WHEN** the write fails and the turn's failure is retained
+- **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, not as a delivery or input failure.
+
+#### Scenario: A kill that is not for memory
+
+- **GIVEN** a CLI that ends by `SIGKILL` while the container's out-of-memory kill count is unchanged, or that exits with a non-zero code, or a session on a host with no cgroup count
+- **WHEN** the turn fails
+- **THEN** the CLI's failure is `agent_process_failed`, and the session adapter and the guest's report map it as before, for example to a failed turn caused by `agent_process_failed`, or to an unavailable resume when a resumed CLI exits before it starts.
+
+#### Scenario: The app stopped the CLI
+
+- **GIVEN** a turn the app cancels or reaps, ending the CLI with `SIGKILL`
+- **WHEN** the turn settles
+- **THEN** its existing cancellation or failure code is kept.
+
+### Requirement: File-delivered images steer the agent to the app's image tools
+
+When a VM tool session receives an image as a temporary file, from `fetch_evidence`, an image tool or an ask preview, the result SHALL tell the agent to look at the file with its image/file tool and not to load it into scripts or image libraries, because the session's memory is limited. It SHALL name the app's tools for zooming and cropping: `fetch_evidence` with a region, and `inspect_region` where the stage has it.
+
+#### Scenario: A photo delivered as a file
+
+- **GIVEN** file delivery
+- **WHEN** an authorized `fetch_evidence` succeeds
+- **THEN** the result's guidance tells the agent to view the file, not to process it in a script, and to zoom or crop with `fetch_evidence` regions or `inspect_region`.

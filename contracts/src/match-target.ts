@@ -3,15 +3,14 @@
  * run of this intake created for the lot's draft, or a Part this run creates.
  */
 export type ResolvedTarget =
-  | { kind: 'existing'; pk: string }
-  | { kind: 'prior'; pk: string }
-  | { kind: 'new' }
+  { kind: 'existing'; pk: string } | { kind: 'prior'; pk: string } | { kind: 'new' }
 
 /**
  * What a lot's Match outcome decided for its target: an existing Part to add stock to or fill, an
  * explicit New Part, or a clear verdict (no candidate, so a Part of the lot's own).
  */
-export type DecidedTarget = { kind: 'existing'; pk: string } | { kind: 'new_part' } | { kind: 'clear' }
+export type DecidedTarget =
+  { kind: 'existing'; pk: string } | { kind: 'new_part' } | { kind: 'clear' }
 
 /**
  * Whether a lot's resolved target agrees with its Match outcome, the one rule preparation,

@@ -1,3 +1,4 @@
+import { requireEarlierWriteOpen } from '#/execution/cutover-policy.ts'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import {
@@ -50,6 +51,9 @@ export async function selectAttachmentRecovery(
     throw new Error('attachment_destination_not_confirmed')
   }
   const kind = attachment.certainty === 'none' ? 'repair_attachment' : 'verify_attachment'
+  if (kind === 'repair_attachment') {
+    await requireEarlierWriteOpen(client, authority.plan)
+  }
   if (kind === 'repair_attachment' && state.state === 'recovery_required') {
     throw new Error('attachment_create_not_recoverable')
   }

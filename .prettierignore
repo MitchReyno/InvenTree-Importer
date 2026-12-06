@@ -21,6 +21,8 @@
 **/migrations/**
 # The decoder's bundled logo set keeps the chip-logo-identification skill's bytes.
 media-decoder/src/chip-logos/**
+# Vendored from Playwright. Development VM setup compares its SHA-256 with the guest's installed copy.
+tooling/deployment/guest/browser-seccomp.json
 docs/**
 spikes/**
 openspec/changes/**/spikes/**

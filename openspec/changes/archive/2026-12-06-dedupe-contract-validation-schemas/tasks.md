@@ -82,8 +82,8 @@ Complete and verify a checkbox action, then mark it checked before committing it
 
 ## Delivery evidence and lifecycle follow-up
 
-- [ ] Independent read-only review of the exact PR-A head, repeated until a round finds nothing new.
-- [ ] PR-A published against `interactive-app` with evidence in the description.
-- [ ] CI green and PR-A merged.
+- [x] Independent read-only review of the exact PR-A head, repeated until a round finds nothing new.
+- [x] PR-A published against `interactive-app` with evidence in the description.
+- [x] CI green and PR-A merged.
 
 There are no indexed BI items to update. Synchronising or archiving the change happens only when authorized, after merge.

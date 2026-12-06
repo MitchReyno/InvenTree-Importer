@@ -11,7 +11,7 @@ The intended outcome: after a `stale` reply, the lead re-reads the batch and tri
 
 ## Change identity and linked items
 
-Change name `synthetic-lead-review-edits`; branch `fix/synthetic-lead-review-edits`; subjects `fix(synthetic-lead-review-edits): …`. No BI entry: this is a follow-up to a test-fixture agent, tracked by the open items in `openspec/changes/harden-validation-follow-ups/notes.md`.
+Change name `synthetic-lead-review-edits`; branch `fix/synthetic-lead-review-edits`; subjects `fix(synthetic-lead-review-edits): …`. No BI entry: this is a follow-up to a test-fixture agent, tracked by the open items in `openspec/changes/archive/2026-12-06-harden-validation-follow-ups/notes.md`.
 
 ## Current behavior and evidence
 

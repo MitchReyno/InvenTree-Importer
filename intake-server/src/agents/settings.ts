@@ -14,6 +14,7 @@ import {
   type AgentSettingsSaveReplayDto,
   type AgentSettingsUpdateDto,
   type LotsPerSessionDto,
+  type AgentInstructionStage,
 } from '@invimport/contracts'
 import { canonicalRecord } from '@invimport/contracts/json'
 import type { CaptureBinding } from '#/capture/model.ts'
@@ -138,6 +139,18 @@ export async function readAgentSettings(
 /** How many lots a new session of a lot-group stage takes at most, sealed into its group. */
 export function lotsPerSession(settings: AgentSettingsDto, stage: keyof LotsPerSessionDto): number {
   return settings.lots_per_session[stage]
+}
+
+/** The saved instructions of a step, for the steps that take them; none for Inventory. */
+export function stepInstructionsFor(settings: AgentSettingsDto, stage: string) {
+  if (!isInstructionStage(stage)) {
+    return undefined
+  }
+  return settings.stage_instructions[stage]
+}
+
+function isInstructionStage(stage: string): stage is AgentInstructionStage {
+  return (AGENT_INSTRUCTION_STAGES as readonly string[]).includes(stage)
 }
 
 function stepInstructions(input: AgentSettingsUpdateDto) {

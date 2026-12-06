@@ -18,3 +18,7 @@
 ## Open items
 
 - Developers' engines keep the old shared `bench-intake-app:dev` and `bench-intake-personal-guest:dev` tags, about 2.6 GB on the developer's host. Checkouts on older code still use them. Once none does, `docker image rm bench-intake-app:dev bench-intake-personal-guest:dev` frees that space.
+
+## Archive
+
+2026-12-06T19:15+1100 — Synced to the main specs and archived. Merged as #319. Added its three requirements to development-launcher. The developer-host tag cleanup above stays open.

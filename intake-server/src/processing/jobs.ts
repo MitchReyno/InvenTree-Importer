@@ -64,14 +64,18 @@ export async function queueJob(
   )
   const priorJob = jobs[0] ? requireLotJob(jobs[0]) : undefined
   const job = priorJob ?? { id: randomUUID(), subject_id: subjectId, stage }
-  // A `/7` Research or Images lot waits unclaimed for a lot group; its input is sealed at claim.
+  // A `/7` Research or Images lot waits unclaimed for a lot group, keeping its step text as saved
+  // now; its input is sealed at claim.
   if (
     !ungrouped &&
     inputVersion === 'bench-intake-input/7' &&
     isLotGroupStage(stage) &&
     isSessionProfile(config.profileId ?? mediaProfileId)
   ) {
-    await queueLotWork(client, config, snapshot.id, job, { requeue: priorJob !== undefined })
+    await queueLotWork(client, config, snapshot.id, job, {
+      requeue: priorJob !== undefined,
+      step: { settings, lockSettings },
+    })
     return { jobId: job.id, attemptId: null }
   }
   let parentInputId: string | null = null

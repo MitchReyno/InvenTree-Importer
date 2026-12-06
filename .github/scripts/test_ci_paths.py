@@ -9,15 +9,89 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from ci_paths import CHECKS, changed_paths, select_checks
+from ci_paths import CHECKS, PRETTIER_SUFFIXES, changed_paths, select_checks
 
 
 class SelectionTests(unittest.TestCase):
     def assert_checks(self, paths, *expected):
+        """Compares the application checks; formatting selection has its own tests."""
         self.assertEqual(
-            {name for name, selected in select_checks(paths).items() if selected},
-            set(expected),
+            {
+                name
+                for name, selected in select_checks(paths).items()
+                if selected and name != "formatting"
+            },
+            set(expected) - {"formatting"},
         )
+        if "formatting" in expected:
+            self.assert_formatting(paths, True)
+
+    def assert_formatting(self, paths, expected):
+        self.assertEqual(select_checks(paths)["formatting"], expected)
+
+    def test_formatting_runs_for_prettier_inputs_and_its_configuration(self):
+        for path in (
+            "frontend/src/App.tsx",
+            "contracts/src/match-target.ts",
+            "intake-server/src/main.ts",
+            "tooling/dev.cjs",
+            "tooling/deployment/guest/browser-seccomp.json",
+            "frontend/src/styles/tokens.css",
+            ".prettierrc.json",
+            ".prettierignore",
+            ".gitignore",
+            ".gitattributes",
+            "frontend/.gitattributes",
+            "frontend/.prettierrc",
+            "frontend/.prettierrc.yaml",
+            "contracts/prettier.config.mjs",
+            ".editorconfig",
+            "frontend/.editorconfig",
+            "package.yaml",
+            "intake-server/package.yaml",
+            "package.json",
+            "pnpm-lock.yaml",
+            ".json",
+            "docs/examples/.ts",
+        ):
+            with self.subTest(path=path):
+                self.assert_formatting([path], True)
+
+    def test_formatting_suffixes_match_the_prettierignore_opt_ins(self) -> None:
+        ignore = Path(__file__).resolve().parents[2] / ".prettierignore"
+        rules = [
+            line
+            for line in ignore.read_text().splitlines()
+            if line and not line.startswith("#")
+        ]
+        # Everything is ignored first and directories reopened, so only the opt-ins below apply.
+        self.assertEqual(rules[:2], ["*", "!*/"])
+        negations = [line for line in rules if line.startswith("!")]
+        # The selector only knows suffix opt-ins; any other negation would admit files it misses.
+        self.assertEqual(
+            [
+                line
+                for line in negations
+                if line != "!*/" and not line.startswith("!**/*.")
+            ],
+            [],
+        )
+        opted_in = {
+            line.removeprefix("!**/*")
+            for line in negations
+            if line.startswith("!**/*.")
+        }
+        self.assertEqual(opted_in, PRETTIER_SUFFIXES)
+
+    def test_formatting_skips_files_prettier_does_not_own(self):
+        for path in (
+            "README.md",
+            "backend/src/invimport/cli.py",
+            "intake-server/migrations/0001_foundation.sql",
+            "tooling/deployment/guest.compose.yaml",
+        ):
+            with self.subTest(path=path):
+                self.assert_formatting([path], False)
 
     def test_documentation_does_not_run_application_suites(self):
         for path in (
@@ -46,7 +120,9 @@ class SelectionTests(unittest.TestCase):
         ):
             with self.subTest(path=path):
                 self.assert_checks([path], "backend", "backend_lint")
-        self.assert_checks(["backend/config/units.yaml"], "backend", "backend_lint", "intake")
+        self.assert_checks(
+            ["backend/config/units.yaml"], "backend", "backend_lint", "intake"
+        )
         for path in (
             "frontend/src/App.tsx",
             "frontend/vite.config.ts",
@@ -81,7 +157,10 @@ class SelectionTests(unittest.TestCase):
                 self.assert_checks([path], "intake")
 
     def test_openspec_overlap_tooling_selects_its_node_tests(self):
-        for path in ("tooling/openspec/overlap.mjs", "tooling/tests/openspec-overlap.test.mjs"):
+        for path in (
+            "tooling/openspec/overlap.mjs",
+            "tooling/tests/openspec-overlap.test.mjs",
+        ):
             with self.subTest(path=path):
                 self.assert_checks([path], "intake")
 
@@ -167,7 +246,11 @@ class SelectionTests(unittest.TestCase):
                 self.assert_checks([path], "markdown")
         # Not contract inputs, but tooling scripts the lint job checks for undefined names.
         self.assert_checks(
-            ["tooling/openapi-generator-other/index.cjs", "tooling/unrelated/index.cjs"], "intake"
+            [
+                "tooling/openapi-generator-other/index.cjs",
+                "tooling/unrelated/index.cjs",
+            ],
+            "intake",
         )
 
     def test_shared_skills_agents_and_resources_need_sync_not_full_tests(self):
@@ -226,8 +309,21 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_checks([path], *CHECKS)
 
+    def test_any_migrations_entry_selects_intake(self) -> None:
+        for path in (
+            "intake-server/migrations/0065_add_index.sql",
+            "intake-server/migrations/notes.txt",
+        ):
+            with self.subTest(path=path):
+                self.assert_checks([path], "intake")
+        self.assert_checks(
+            ["intake-server/migrations/0065_add_index.md"], "intake", "markdown"
+        )
+
     def test_empty_unrelated_mixed_and_unavailable(self):
         self.assert_checks([])
+        self.assert_formatting([], False)
+        self.assert_formatting(["LICENSE", ".github/ISSUE_TEMPLATE/bug.yml"], False)
         self.assert_checks(
             ["LICENSE", ".github/ISSUE_TEMPLATE/bug.yml", "frontend-other/file.ts"]
         )
@@ -354,7 +450,7 @@ class GitComparisonTests(unittest.TestCase):
         paths = changed_paths("pull_request", self.pr_event(base, moved), self.root)
         self.assertEqual(
             {name for name, selected in select_checks(paths).items() if selected},
-            {"frontend", "intake"},
+            {"frontend", "intake", "formatting"},
         )
         self.write("intake-server/migrations/fixture.sql", "SELECT 1;\n")
         base = self.commit()
@@ -393,7 +489,7 @@ class GitComparisonTests(unittest.TestCase):
                             for name, selected in select_checks(paths).items()
                             if selected
                         },
-                        {"frontend", "intake"},
+                        {"frontend", "intake", "formatting"},
                     )
 
     def test_rename_uses_old_and_new_paths_with_unusual_names(self):
@@ -482,6 +578,7 @@ class GitComparisonTests(unittest.TestCase):
                 "markdown=false",
                 "workflow_sync=false",
                 "intake=false",
+                "formatting=true",
             ],
         )
 

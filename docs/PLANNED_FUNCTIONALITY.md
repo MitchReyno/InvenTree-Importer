@@ -116,7 +116,7 @@ Give each processing agent its own job, the context earlier stages found, and an
 - Change: `agent-stage-inputs-outputs`
 - Status: In progress. The plan (#245), sealed briefs (#275), decoder ports (#274), brief view (#292), stage packs (#294), typed outputs (#299), Images review (#304), Match (#305), identity handling (#306) and Records and approval effects (#316) have merged. The multi-lot session core and its settings are in qualification. The group views, effects cutover and live requalification are still open.
 - Size: XL — a new input version and typed outputs, an app Match step with its own questions, identity amendments, media decoder ports that extend BI-019's shared view renderer, records and approval effects, and multi-lot sessions with their caps, and a new profile with a live requalification, in eleven PRs after the plan.
-- Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). PR-G2 also waits for [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups), which follows this change's PR-I. The live requalification needs Mitch's go-ahead.
+- Prerequisites: [BI-019](#bi-019--agent-interaction-improvements) (`improve-agent-interaction`) PR-B (#251), PR-D1 (#257), PR-E (#263), PR-F (#258), PR-G (#266, for multi-lot session rows) and PR-K (#272, the shared view recipe and decoder operation, before PR-E1), all satisfied. BI-017's web policy and instructions are shipped (satisfied). [BI-023](#bi-023--exact-agent-models-effort-and-step-instructions) PR-F (step instructions in multi-lot groups, #331), which PR-G2 waits for, is satisfied. The live requalification needs Mitch's go-ahead.
 - OpenSpec: [agent-stage-inputs-outputs](../openspec/changes/agent-stage-inputs-outputs/)
 
 #### BI-023 — Exact agent models, effort and step instructions
@@ -124,7 +124,7 @@ Give each processing agent its own job, the context earlier stages found, and an
 Each step in Settings › Agents gets optional instructions of up to 1,000 characters, sealed into each new session of that step as operator guidance, kept apart from the profile and stage instruction packs. The model pickers list the exact models each provider offers this sign-in, by name and exact ID, read from the provider's own CLI in the agent VM (or its models API with an API key) and kept with the time they were read. An Effort select beside every model picker lists the levels the chosen model accepts, and the chosen level is sealed into each session and passed to the CLI; Default sends none. The list shows its loading, failed, built-in and no-longer-offered states, and a saved model the provider dropped stays selected with a warning.
 
 - Change: `agent-model-catalog-and-step-instructions`
-- Status: In progress.
+- Status: Done; the change is not yet archived.
   - Merged:
     - the plan in #278;
     - PR-A (effort saved, sealed and sent to both CLIs) in #291;
@@ -132,9 +132,10 @@ Each step in Settings › Agents gets optional instructions of up to 1,000 chara
     - PR-C (the pickers listing each provider's models, an Effort select beside each, the list's states and the Processing "Not offered" pill) in #295;
     - PR-D (instructions for Examine, Research and Images, sealed into each attempt and given as operator guidance in the `/6` opening and the `/7` brief) in #296;
     - PR-E (the live check) in #297;
-    - PR-G (Claude's setup-token list state) in #300.
-  - Remaining: PR-F (step instructions in multi-lot groups), which waits for BI-022's PR-I.
-- Size: L — settings and sealed-input fields, effort passed by both session adapters, a model catalogue read in the guest with its own connection, table, schedule and API, the pickers and their states, and the step instruction editor, in six PRs after the plan (PR-A to PR-D, PR-F and the setup-token fix PR-G) plus a live check (PR-E); the multi-lot part waits for BI-022 PR-I.
+    - PR-G (Claude's setup-token list state) in #300;
+    - PR-F (each queued lot keeps its step text, and a lot group takes only lots queued with the same text) in #331.
+  - Remaining, with no implementation PR left: marking R3, R4 and R5 Built in the design log, syncing the specs (after `polish-ui-styling-and-loading`'s app-settings sync) and the archive.
+- Size: L — settings and sealed-input fields, effort passed by both session adapters, a model catalogue read in the guest with its own connection, table, schedule and API, the pickers and their states, and the step instruction editor, in six PRs after the plan (PR-A to PR-D, PR-F and the setup-token fix PR-G) plus a live check (PR-E); the multi-lot part followed BI-022 PR-I1 (#320).
 - Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only.
 - OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/agent-model-catalog-and-step-instructions/)
 
@@ -341,6 +342,18 @@ While agents work, the browser polls the session list, Settings session totals, 
 - OpenSpec: [push-agent-activity-live](../openspec/changes/push-agent-activity-live/)
 
 ## Maintenance
+
+### High
+
+#### BI-030 — Run test media decodes on the host
+
+PG and process tests that only need decoded media as setup decode through the host-wide Docker decoder, so they slow down, fail or hang when other test runs hold it, and skip or fail without a built decoder image. Each of these test files gets its own dispatcher that runs the real decoder program on the host, so they need no decoder container, image or shared dispatcher. Tests about the decoder, its isolation, admission or the media pipeline keep Docker.
+
+- Change: `run-test-decodes-on-host`
+- Status: Planned
+- Size: M — a test helper plus moving eleven test files onto it.
+- Prerequisites: The technical debt register (#326) merged before implementation, since the change updates it; not yet satisfied. The plan itself has none.
+- OpenSpec: [run-test-decodes-on-host](../openspec/changes/run-test-decodes-on-host/)
 
 ### Normal
 

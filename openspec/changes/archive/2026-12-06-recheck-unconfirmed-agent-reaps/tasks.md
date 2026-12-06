@@ -74,4 +74,4 @@ Two tasks: the removal probe retries for its budget, and the running worker rech
 
 ## Delivery evidence and lifecycle follow-up
 
-PR-A is <https://github.com/MitchReyno/InvenTree-Importer/pull/308>. A second local review found nothing further. Not merged. No BI index row. Archive only after merge, when asked.
+PR-A is <https://github.com/MitchReyno/InvenTree-Importer/pull/308>. A second local review found nothing further. Merged on 2026-12-01 and archived on 2026-12-06. No BI index row.

@@ -9,6 +9,7 @@ import { applyAttachments } from '#/execution/attachments/attachment-apply.ts'
 import { attachmentRecoveryColumns } from '#/execution/attachments/attachment-recovery.ts'
 import { lockRun, snapshot } from '#/execution/authority.ts'
 import { supportedCreateBody } from './effects-body.ts'
+import { sentCreateBody } from './effects-sent-body.ts'
 import { reusedRecordsUsable } from './effects-index.ts'
 import { companyMultipart } from '#/execution/company-wire.ts'
 import { fieldsMatch } from './effects-evidence.ts'
@@ -74,7 +75,11 @@ export async function applySupportedEffects(
       }
       continue
     }
-    const body = await supportedCreateBody(deps.pool, runId, plan, step)
+    // A verification checks the record against the create that made it, whatever has changed since.
+    const body =
+      recovery?.kind === 'verify_effect'
+        ? await sentCreateBody(deps.pool, runId, plan, step, current)
+        : await supportedCreateBody(deps.pool, runId, plan, step)
     if (!body) {
       continue
     }

@@ -315,13 +315,21 @@ When the launcher manages the VM, it SHALL check before booting that the pairing
 
 ### Requirement: The runner image is kept current
 
-Each runner image SHALL carry a digest of the source inputs it was built from. When the launcher manages the VM, it SHALL check before starting the relays that the guest image digest matches the checkout, that each guest service runs that image for the current origin, and that the browser policy matches the checkout. A missing or stale guest image SHALL be rebuilt and loaded, and the guest services that run from it restarted, with the startup output saying so.
+Each runner image SHALL carry a digest of the source inputs of the build stages it was built from; files only other stages copy SHALL NOT change it. The runner SHALL be built on an app image stage without the UI. When the launcher manages the VM, it SHALL check before starting the relays that the guest image digest matches the checkout, that each guest service runs that image for the current origin, and that the browser policy matches the checkout. A missing or stale guest image SHALL be rebuilt and loaded, and the guest services that run from it restarted, with the startup output saying so. A stale local image SHALL be built while the VM boots.
+
+Before the relays start, the launcher SHALL remove the runner images no container uses. When this run booted the VM, it SHALL first remove stopped turn containers created before that boot, never one that is running or was created since; on a VM that was already running it SHALL leave turn containers alone, since another relay may own them. After moving the services to the current image, whichever run loaded it, it SHALL remove the image they ran before. It SHALL remove only images labelled as runner images and never one a container uses. A failed removal SHALL be reported and SHALL NOT stop startup. `pnpm vm:setup` SHALL remove unused runner images the same way, but SHALL NOT remove turn containers.
 
 #### Scenario: Guest code changed
 
 - **GIVEN** a managed VM whose runner image was built before a change to `intake-server/src/agents/shared-vm/`
 - **WHEN** `pnpm dev` starts
 - **THEN** it rebuilds and reloads the runner image, restarts the guest services, then starts the relays, and the summary says the image was refreshed
+
+#### Scenario: Only the UI changed
+
+- **GIVEN** a managed VM whose runner image matches the checkout except for a change under `frontend/src/`
+- **WHEN** `pnpm dev` starts
+- **THEN** it doesn't build or load the runner image
 
 #### Scenario: Refresh failed part-way
 
@@ -331,19 +339,43 @@ Each runner image SHALL carry a digest of the source inputs it was built from. W
 
 #### Scenario: Image current
 
-- **GIVEN** a runner image whose digest matches the checkout
+- **GIVEN** a local and a guest runner image whose digests match the checkout
 - **WHEN** `pnpm dev` starts
-- **THEN** it doesn't build anything
+- **THEN** it doesn't build or load anything
+
+#### Scenario: Replaced image removed
+
+- **GIVEN** a stale guest runner image that the guest services run
+- **WHEN** `pnpm dev` loads the new image and reprovisions the services
+- **THEN** the image the services ran before is removed, and the output says how much space was freed
+
+#### Scenario: Turn containers left by a stopped VM
+
+- **GIVEN** a stopped VM with exited `bench-tool-*` containers that hold an older runner image
+- **WHEN** `pnpm dev` boots it with VM management
+- **THEN** the exited containers and the image only they held are removed before the relays start
+
+#### Scenario: VM already running
+
+- **GIVEN** a running VM with exited `bench-tool-*` containers
+- **WHEN** `pnpm dev` starts with VM management
+- **THEN** the turn containers and the images they hold are kept
 
 ### Requirement: A failed image refresh stops startup
 
-If the rebuild or load fails, startup SHALL fail with `vm_runner_image_refresh_failed` before any relay starts, and shutdown SHALL follow the existing stop rules. A refresh SHALL check the operator key as `pnpm vm:setup` does before reprovisioning. With VM management off, a stale image SHALL produce a warning naming `pnpm vm:setup`, and nothing is rebuilt.
+If the rebuild or load fails, startup SHALL fail before any relay starts, and shutdown SHALL follow the existing stop rules. A load that fails because the guest ran out of disk SHALL fail with `vm_disk_full`, naming the VM and how to free space or grow its disk; any other failed rebuild or load SHALL fail with `vm_runner_image_refresh_failed`. A refresh SHALL check the operator key as `pnpm vm:setup` does before reprovisioning. With VM management off, a stale image SHALL produce a warning naming `pnpm vm:setup`, and nothing is rebuilt.
 
 #### Scenario: Rebuild fails
 
 - **GIVEN** a stale runner image and a failing build
 - **WHEN** `pnpm dev` starts with VM management
 - **THEN** startup fails with `vm_runner_image_refresh_failed`, no relay starts, and the VM is stopped only if this run booted it and `INTAKE_VM_KEEP_RUNNING` is not true
+
+#### Scenario: Guest disk full
+
+- **GIVEN** a stale runner image and a guest whose disk fills during the load
+- **WHEN** `pnpm dev` starts with VM management, or `pnpm vm:setup` runs
+- **THEN** it fails with `vm_disk_full` naming the VM and how to make room, and no guest service is reprovisioned
 
 #### Scenario: Refresh with a missing or mismatched operator key
 
@@ -372,3 +404,45 @@ If the rebuild or load fails, startup SHALL fail with `vm_runner_image_refresh_f
 - **GIVEN** a slot held by a turn the check cannot confirm
 - **WHEN** the developer runs `pnpm agents:reap`
 - **THEN** it prints the attempt and the reason, leaves the slot held, and exits non-zero with `agent_reap_confirmation_required`
+
+### Requirement: A runner build and load stay exact
+
+Each build SHALL tag the images the runner is built from with tags no other build uses, and SHALL remove them once the runner is built. The guest SHALL receive the exact runner image the run built or found current, even if the runner tag has moved since. A run SHALL hold the image under a tag of its own until the load is done. No build, pin or transfer tag SHALL remain on either engine after the load.
+
+#### Scenario: Two checkouts build at once
+
+- **GIVEN** two checkouts with different sources building the runner on one Docker engine at the same time
+- **WHEN** each loads its runner into its VM
+- **THEN** each guest runs the runner built from its own checkout's sources, labelled with that checkout's digest
+
+#### Scenario: Runner tag moved before the load
+
+- **GIVEN** a run that has built or checked its runner image
+- **WHEN** another build moves the runner tag before the load
+- **THEN** the guest receives the image the run built or checked, under the runner tag
+
+### Requirement: The runner digest covers what the build contexts send
+
+The runner's source digest SHALL cover the files each build context in its chain sends under the paths its stages copy, whether or not Git ignores them. The context's ignore file SHALL be the one BuildKit uses: the Dockerfile's own, else the context root's. Links, permission bits and directories SHALL count as COPY reproduces them, and files hard-linked together SHALL count as linked. Extended attributes are not covered.
+
+#### Scenario: A Git-ignored file the build copies
+
+- **GIVEN** a file that Git ignores but the app build context sends and a runner stage copies
+- **WHEN** only that file changes
+- **THEN** the digest changes, and `pnpm dev` refreshes the runner
+
+#### Scenario: A file the build context leaves out
+
+- **GIVEN** a file under a copied path that the context's `.dockerignore` excludes, such as a `__pycache__` file
+- **WHEN** it changes
+- **THEN** the digest is unchanged
+
+### Requirement: Runner inputs the digest can't reproduce are refused
+
+The runner's source digest SHALL refuse an input whose effect on the build it can't reproduce, rather than leave it out: a COPY source whose path goes through a link, a Dockerfile or ignore file that is a link or not a regular file, a wildcard, variable, quoted or escaped COPY source, a RUN mount, a heredoc, an ONBUILD trigger, a FROM expression it cannot resolve, an escape character other than `\`, and an ignore pattern with an escaped letter or digit.
+
+#### Scenario: A Dockerfile that is a link
+
+- **GIVEN** a runner Dockerfile that is a symbolic link
+- **WHEN** the digest is computed
+- **THEN** it fails with `runner_digest_unsupported_link` rather than hashing the link

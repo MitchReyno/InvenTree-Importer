@@ -18,7 +18,7 @@ Linked BI items: None. This closes the open items of `streamline-dev-vm-startup`
 ## Current behavior and evidence
 
 - `buildImages` in `tooling/dev/vm-provision.cjs` tagged `bench-intake-app:dev` and `bench-intake-personal-guest:dev`, and passed those names to `runner.Dockerfile` as `APP_IMAGE` and `PERSONAL_TOOLS_IMAGE`. `loadRunner` ran `docker save` on the runner tag.
-- `inputFiles` in `tooling/dev/runner-digest.cjs` ran `git ls-files --cached --others --exclude-standard` over the copy sources. Docker decides what a context sends with its `.dockerignore` instead. Both review findings are recorded in `openspec/changes/streamline-dev-vm-startup/notes.md`.
+- `inputFiles` in `tooling/dev/runner-digest.cjs` ran `git ls-files --cached --others --exclude-standard` over the copy sources. Docker decides what a context sends with its `.dockerignore` instead. Both review findings are recorded in `openspec/changes/archive/2026-12-06-streamline-dev-vm-startup/notes.md`.
 
 ## Scope and non-goals
 

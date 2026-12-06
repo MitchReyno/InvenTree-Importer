@@ -310,7 +310,9 @@ export function ManualWorkspace({
         crypto.randomUUID(),
       )
       if (result.status === 'blocked') {
-        if (result.issue_groups) {setIssueGroups({ batchId: batch.id, pageId: result.issue_groups })}
+        if (result.issue_groups) {
+          setIssueGroups({ batchId: batch.id, pageId: result.issue_groups })
+        }
         setError(result.issues.map((value) => value.message).join(' '))
         return
       }

@@ -1,10 +1,8 @@
-import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
 import type { Pool } from 'pg'
 import { publishManualRun } from './events.ts'
 import type { DBOSClient } from '@dbos-inc/dbos-sdk'
-import { supportedVerificationOnly } from '#/execution/effects/effects-recovery.ts'
 import { canonical, strictJson } from '@invimport/contracts/json'
-import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
+import { database, executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.ts'
 import { and, eq, isNull } from 'drizzle-orm'
 import { commands, outbox } from '#/db/schema.ts'
 import {
@@ -17,8 +15,9 @@ import {
 import { dispatchColumns } from './row-projections.ts'
 import { verifyBytes } from '#/db/authority.ts'
 import { loadRun, snapshot } from '#/execution/authority.ts'
-import { attachmentVerificationOnly } from '#/execution/attachments/attachment-recovery.ts'
 import { startApply } from '#/execution/supervisor.ts'
+import { verificationOnlySelection, verifyEarlierRun } from '#/execution/verification-entry.ts'
+import { cutoverWriterRefusal } from '#/execution/cutover-policy.ts'
 import type { TargetProfile } from '#/inventory/transport.ts'
 import { deliverCommand } from '#/workers/delivery.ts'
 
@@ -30,6 +29,11 @@ export interface ManualRunnerConfig {
   deploymentId: string
   mediaBlobRoot?: string
   profile: TargetProfile
+  /**
+   * A verify-only runner for an earlier build after the effects switch: it serves verification
+   * dispatches through the read-only entry point and never launches a writer.
+   */
+  verifyOnly?: true
 }
 
 /** One bounded delivery pass. Scheduler ACK grants no physical ownership or new approved scope. */
@@ -140,11 +144,30 @@ export async function executeManualDispatch(
       throw new Error('manual_dispatch_binding_mismatch')
     }
     const original = await snapshot(client, row.run_id)
-    const verificationOnly =
-      (authority.plan.version !== 'bench-stock-plan/1' &&
-        (await attachmentVerificationOnly(client, row.run_id, recoveryIds))) ||
-      (isEffectsPlan(authority.plan) &&
-        (await supportedVerificationOnly(client, row.run_id, recoveryIds)))
+    const verificationOnly = await verificationOnlySelection(
+      client,
+      row.run_id,
+      authority.plan,
+      recoveryIds,
+    )
+    // Once the target has switched, an earlier run's verification runs read-only in this process,
+    // whichever runner holds the workflow; the choice is made under the dispatch row's lock.
+    const switched = (await cutoverWriterRefusal(client, authority.plan)) === 'earlier_build_fenced'
+    if (config.verifyOnly && !switched) {
+      // Before the switch the earlier runner still serves every dispatch, writes included.
+      throw new Error('verification_only_runner_not_switched')
+    }
+    const readOnly = config.verifyOnly || (row.state === 'queued' && verificationOnly && switched)
+    if (config.verifyOnly && row.state === 'queued' && !verificationOnly) {
+      await executeDatabaseQuery(
+        queryDatabase(client)
+          .update(manualDispatches)
+          .set({ state: 'interrupted', safeCode: 'verification_only_runner' })
+          .where(eq(manualDispatches.id, row.id)),
+      )
+      await publishManualRun(client, row.run_id)
+      return { launch: false as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
+    }
     if (
       row.state !== 'queued' ||
       (!verificationOnly && original.state === 'recovery_required') ||
@@ -172,21 +195,15 @@ export async function executeManualDispatch(
         .where(eq(manualDispatches.id, row.id)),
     )
     await publishManualRun(client, row.run_id)
-    return { launch: true as const, runId: row.run_id, dispatchId: row.id, recoveryIds }
+    return { launch: true as const, runId: row.run_id, dispatchId: row.id, recoveryIds, readOnly }
   })
   if (!retained.launch) {
     return snapshot(pool, retained.runId)
   }
   try {
-    const supervised = await startApply({
-      databaseUrl: config.applyDatabaseUrl,
-      gateRoot: config.gateRoot,
-      runId: retained.runId,
-      profile: config.profile,
-      mediaBlobRoot: config.mediaBlobRoot,
-      recoveryIds: retained.recoveryIds,
-    })
-    const result = await supervised.completed
+    const result = retained.readOnly
+      ? await verifyInProcess(config, retained.runId, retained.recoveryIds)
+      : await superviseApply(config, retained.runId, retained.recoveryIds)
     await transaction(pool, async (client) => {
       const changed = await executeDatabaseQuery(
         queryDatabase(client)
@@ -222,5 +239,31 @@ export async function executeManualDispatch(
       }
     })
     throw new Error('apply_interrupted_inspect_original_run')
+  }
+}
+
+async function superviseApply(config: ManualRunnerConfig, runId: string, recoveryIds: string[]) {
+  const supervised = await startApply({
+    databaseUrl: config.applyDatabaseUrl,
+    gateRoot: config.gateRoot,
+    runId,
+    profile: config.profile,
+    mediaBlobRoot: config.mediaBlobRoot,
+    recoveryIds,
+  })
+  return supervised.completed
+}
+
+/** No physical child or writer claim: the read-only entry point runs in this process. */
+async function verifyInProcess(config: ManualRunnerConfig, runId: string, recoveryIds: string[]) {
+  const db = database(config.applyDatabaseUrl)
+  try {
+    return await verifyEarlierRun(
+      { pool: db.pool, profile: config.profile, stopped: () => false },
+      runId,
+      recoveryIds,
+    )
+  } finally {
+    await db.close()
   }
 }

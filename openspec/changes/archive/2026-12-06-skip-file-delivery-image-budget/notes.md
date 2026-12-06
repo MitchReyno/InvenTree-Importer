@@ -15,3 +15,7 @@ The 8 MiB reservation stays in the coordinator. File delivery skips it by the de
 The new citation assertions passed for manifest, notice, lead and original: a full budget still withholds an inline image, and file delivery returns the image without increasing the recorded usage. The image-tool file-delivery assertion was not confirmed. `formedBatch` failed first, in the lead's `propose`, with `terminating connection due to idle-in-transaction timeout` inside `releasedPages`. That is the fixture database dropping an idle transaction, not the budget check. The same file's inline spent-budget test had passed in an earlier concurrent run.
 
 The regression was added with the fix, so there is no separate failing run on record. One tool reply is still bounded by the 12 MiB evidence frame. A single original whose base64 reply exceeds that frame still cannot cross, and this change does not add another cap in front of it.
+
+## Archive
+
+2026-12-06T19:15+1100 — Synced to the main specs and archived. Merged as #312. Replaced "Bounded agent evidence images", "Photo views are recorded" and "Configurable VM evidence delivery" in processing-agent-sessions.

@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 import { transaction } from '#/db/database.ts'
+import { MIGRATION_FILE_NAME } from './migration-files.ts'
 
 export async function migrate(pool: Pool): Promise<void> {
   const directory = new URL('../../migrations/', import.meta.url)
@@ -13,7 +14,7 @@ export async function migrate(pool: Pool): Promise<void> {
       'CREATE TABLE IF NOT EXISTS schema_migration (name text PRIMARY KEY, sha256 text NOT NULL)',
     )
     for (const name of (await readdir(directory))
-      .filter((name) => /^\d{4}_[a-z_]+\.sql$/.test(name))
+      .filter((name) => MIGRATION_FILE_NAME.test(name))
       .sort()) {
       const sql = await readFile(new URL(name, directory), 'utf8')
       const digest = createHash('sha256').update(sql).digest('hex')
