@@ -8,11 +8,12 @@ When a Claude session's CLI refuses an operator message written during a turn, t
 
 - **GIVEN** a running Claude session whose CLI has written a successful result and exits normally while the app is writing an operator message to it
 - **WHEN** the write is refused and the turn settles
-- **THEN** the turn ends successfully, not as a delivery failure, no failure is retained, the message is not acknowledged, and while the attempt is still live the session is stored as queued for another turn to deliver it.
+- **THEN** the turn ends successfully, not as a delivery failure, no failure is retained, the refused write doesn't acknowledge the message, and the session settles as any successful turn does: if the attempt is still live and the message is still deliverable at settlement, it is stored as queued for another turn to deliver it.
 
 #### Scenario: The agent read the message itself
 
-- **GIVEN** the same turn, but the agent had already acknowledged the message by reading its inbox, and no other input is waiting
+- **GIVEN** the same turn, but the agent had already acknowledged the message by reading its inbox
+- **AND** the attempt is still live, with no pending input, no open question and no continuation owed at settlement
 - **WHEN** the write is refused and the turn settles
 - **THEN** the turn ends successfully and the session is stored as finished, not queued.
 
