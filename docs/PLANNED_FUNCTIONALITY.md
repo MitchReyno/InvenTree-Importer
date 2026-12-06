@@ -340,6 +340,16 @@ While agents work, the browser polls the session list, Settings session totals, 
 - Prerequisites: None. Shares hint relevance with BI-021 (`trust-live-confirmed-reads`); whichever lands second adopts the other's rule as the design describes.
 - OpenSpec: [push-agent-activity-live](../openspec/changes/push-agent-activity-live/)
 
+#### BI-029 — Show raw agent output
+
+Today the app throws away what the provider CLI prints, so a failed or surprising turn can only be explained by reproducing it by hand. Each turn will keep the start and end of its stdout and the end of its stderr, with secrets, image data and reasoning text redacted where the CLI runs, for 14 days. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
+
+- Change: `capture-agent-raw-output`
+- Status: Proposed — plan written; not started.
+- Size: L — a bounded, redacted recorder in the agent child, storage at turn settlement with a retention sweep, a new field carried through the VM worker, guest and coordinator, two scoped reads and a dialog, in four PRs.
+- Prerequisites: None.
+- OpenSpec: [capture-agent-raw-output](../openspec/changes/capture-agent-raw-output/)
+
 ## Maintenance
 
 ### Normal
