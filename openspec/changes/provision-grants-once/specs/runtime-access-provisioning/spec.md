@@ -80,7 +80,7 @@ A check SHALL report, without changing anything, every privilege, grant option, 
 
 ### Requirement: Writer logins are dedicated across the cluster
 
-A login holding the agent-writer marker MUST NOT be provisioned as another kind in any database, and the marker MUST NOT be granted to a login with privileges or owned objects in another database. Concurrent requests for one login in two databases MUST NOT both succeed.
+A login holding the agent-writer marker MUST NOT be provisioned as another kind in any database, and every path that grants the marker, by kind or by set, MUST refuse a login with privileges or owned objects in another database.
 
 #### Scenario: A writer requested as another kind
 
@@ -94,11 +94,11 @@ A login holding the agent-writer marker MUST NOT be provisioned as another kind 
 - **WHEN** provisioning requests it as `agent-writer` in a second database
 - **THEN** it refuses with `access_writer_login_shared`, the login gains no marker membership, and neither database changes
 
-#### Scenario: Concurrent requests in two databases
+#### Scenario: The set path grants the marker
 
-- **GIVEN** one login requested as `api` in one database and as `agent-writer` in another at the same time
-- **WHEN** both provisioning transactions run
-- **THEN** at most one commits, the other changes nothing, and rerunning it refuses as above
+- **GIVEN** a login provisioned as `api` in one database
+- **WHEN** the transitional writer set wrapper grants it the writer sets in a second database
+- **THEN** it refuses with `access_writer_login_shared`, and neither database changes
 
 ### Requirement: Deployment provisions every named runtime login
 
@@ -134,6 +134,12 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 - **WHEN** the service starts
 - **THEN** it refuses with `database_connection_undeclared` before connecting
 
+#### Scenario: A URL without a port
+
+- **GIVEN** a service whose database URL omits its port while `PGPORT` names a different port
+- **WHEN** the service starts
+- **THEN** it refuses with `database_connection_undeclared` before connecting
+
 #### Scenario: A URL with query parameters
 
 - **GIVEN** a service whose database URL matches the declared endpoint and login but carries a query parameter
@@ -144,6 +150,12 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 
 - **GIVEN** the runner and Apply overlays declaring different scheduler logins
 - **WHEN** `provision` or the post-restore step runs
+- **THEN** it refuses with `access_scheduler_login_conflict` before any effect
+
+#### Scenario: A replaced scheduler login
+
+- **GIVEN** a retained database whose `dbos` schema scheduler login A owns, and a manifest and overlays naming scheduler login B only
+- **WHEN** `provision` runs
 - **THEN** it refuses with `access_scheduler_login_conflict` before any effect
 
 #### Scenario: A declared login on another database
@@ -176,10 +188,16 @@ Upgrading a retained deployment to a build with a migration SHALL need no grant 
 
 ### Requirement: A restored database regains migration-owned function privileges and scheduler state
 
-After an archive is restored, a trusted step SHALL set every function's `PUBLIC` EXECUTE state to the matrix's and give the database's one scheduler login ownership of the restored `dbos` objects, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
+After an archive is restored, a trusted step SHALL verify a quarantined restore destination with the gate disabled, then set every function's `PUBLIC` EXECUTE state to the matrix's and give the database's one scheduler login ownership of the restored `dbos` objects, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
 
 #### Scenario: Archive round trip
 
 - **GIVEN** an archive of a provisioned database restored into a fresh `intake_restore_*` database
 - **WHEN** the trusted step runs and restricted logins of every kind are provisioned
 - **THEN** the catalogue equals the matrix including `PUBLIC` function state, the coordinator and the Apply runner, both connecting as that restricted scheduler login, read and update the same retained workflow state, and starting apply still fails with `apply_disabled`
+
+#### Scenario: Pointed at the live source
+
+- **GIVEN** a current, unrestored source database
+- **WHEN** the trusted step runs against it
+- **THEN** it refuses before any change, and that database's function privileges and owners are unchanged

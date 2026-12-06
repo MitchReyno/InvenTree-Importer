@@ -85,7 +85,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
     - the marker membership with its options, and role settings;
     - the `fake_*` exception.
   - Translate the [current matrix](design.md#current-matrix) row by row.
-  - Modes `grant` and `check`; schemas `current` and `present-objects`, with column projection; pool or joined client; `migrate()`'s lock taken before the ledger read; race-tolerant marker creation; the cluster-wide writer checks (`pg_shdepend` and the no-op `ALTER ROLE` row lock); the refusals the spec names.
+  - Modes `grant` and `check`; schemas `current` and `present-objects`, with column projection; pool or joined client; `migrate()`'s lock taken before the ledger read; race-tolerant marker creation; the cluster-wide writer checks (`access_login_marked_non_writer`, and `pg_shdepend` before any marker grant, by kind or by set); the refusals the spec names.
 - Prerequisites: task 1 merged.
 - Acceptance: the spec requirements "One matrix defines every runtime login's privileges", "Provisioning adds by default and refuses unsupported access paths", "The access check reads only" and "Writer logins are dedicated across the cluster"; the design's verification rows for PR-2.
 - TDD approach:
@@ -109,7 +109,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - [ ] 2.2.8 a forced failure partway leaves earlier grants unchanged; a call joined to a caller's transaction rolls back with it;
   - [ ] 2.2.9 role settings: a fresh connection by a newly provisioned `agent-runner` login reads both parameter values from `current_setting`;
   - [ ] 2.2.10 equivalence with the snapshot for all eight kinds;
-  - [ ] 2.2.11 two databases, both orders: `agent-writer` in the first then `agent-runner` in the second refuses `access_login_marked_non_writer`; `api` in the first then `agent-writer` in the second refuses `access_writer_login_shared`; neither database changes and the writer still writes in the first; concurrent requests for one login in the two databases let at most one commit, and the other's rerun refuses;
+  - [ ] 2.2.11 two databases, both orders: `agent-writer` in the first then `agent-runner` in the second refuses `access_login_marked_non_writer`; `api` in the first then `agent-writer` in the second refuses `access_writer_login_shared`; neither database changes and the writer still writes in the first; the same orders mixing the `grantAgentWriter` set wrapper with kind `api`;
   - [ ] 2.2.12 fixture fakes: a real manual fixture with its `fake_*` inventory tables provisions by kind in `current` mode with `fixtureFakes`; a `fake_*` table is refused without it or in a `protected-read-only` target database; a non-fake scratch table is still refused.
 - [ ] 2.3 GREEN: add the matrix, kinds and `provisionAccess`, and make every test pass.
 - [ ] 2.4 Refactor within the module, and check that every matrix file stays readable as a table a reviewer can compare with migrations.
@@ -119,7 +119,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - PR delivery: PR-2.
 - Outcome: every existing caller, including the two development scripts, gets its grants from the matrix with no change in privileges, so a new grant is a matrix row from this PR on.
 - Scope and approach:
-  - Each `grant*` function in `operations/`, `capture/`, `execution/`, `review/`, `media/`, `research/` and `processing/` becomes a thin wrapper. It calls `provisionAccess` in `grant` mode with the `present-objects` schema and its sets, keeping its signature, and accepts a pool or a client.
+  - Each `grant*` function in `operations/`, `capture/`, `execution/`, `review/`, `media/`, `research/` and `processing/` becomes a thin wrapper. The wrappers granting the marker (`grantCaptureAgentWrites`, `grantAgentWriter`) apply the same cluster-wide writer checks as the kind path. It calls `provisionAccess` in `grant` mode with the `present-objects` schema and its sets, keeping its signature, and accepts a pool or a client.
   - The ad hoc `UPDATE(revision) ON media_batch` and `CREATE ON DATABASE` statements in `dev/setup.ts`, `dev/readonly-setup.ts` and the fixtures call the `media-worker` and `scheduler` sets instead.
   - `scripts/capture-setup.cjs` moves its work into an explicit transaction on one client. It takes `migrate()`'s lock immediately after `BEGIN`, before its attribution reads and writes, and passes that client to the wrappers, so provisioning joins its transaction rather than committing it early. `scripts/dev-services.cjs` is unchanged: its wrapper call runs as the non-superuser owner, which `foundation` allows.
   - Fixture batching, if the gate needs it, is part of this task.
@@ -166,11 +166,11 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - Outcome: `provision` validates its manifest first, then migrates and grants `intake_api` and every manifest login. It refuses when a login an enabled overlay's service uses is unprovisioned. It offers a read-only `check` and `settings` for hand-managed logins. The README's upgrade procedure needs no per-migration grant step for manifest kinds.
 - Scope and approach:
   - `operations/deployment-provision.ts` gains subcommands:
-    - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`), one scheduler login per database (`access_scheduler_login_conflict`), and every overlay-declared `<kind>:<login>` against the manifest or `INTAKE_PROVISION_HAND_MANAGED`, before any effect. It then migrates, ensures `intake_api`, grants, and applies each manifest login's role settings.
+    - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`), one scheduler login per database, and, under the provisioning lock, that an existing `dbos` schema is owned by that login (both `access_scheduler_login_conflict`), and every overlay-declared `<kind>:<login>` against the manifest or `INTAKE_PROVISION_HAND_MANAGED`, before any effect. It then migrates, ensures `intake_api`, grants, and applies each manifest login's role settings.
     - `check` validates and reports without migrating, creating a login or setting a password, and exits nonzero when there are differences.
     - `settings --login <name> --kind <kind>` applies only that kind's role settings to a hand-managed login.
   - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when set, and defines `INTAKE_PROVISION_DATABASE`. The `database` service's `POSTGRES_DB`, `provision`, the base API's `INTAKE_DATABASE_URL` and the `apply-upgrade` admin connection (`operations/retained-apply-main.ts:10`) all use it in place of the hard-coded `/intake`, and every overlay service receives it. Each overlay requires the non-secret login variables in the design's [overlay table](design.md#deployment-logins-come-from-a-manifest-and-overlays-require-theirs), passes them to `provision` under distinct keys and to its services. The Apply overlay includes its scheduler login.
-  - The API entry (`main.ts`) and each overlay service's entry point (`agents/session/session-worker-main.ts`, `media/runtime-config.ts` for both media entries, `review/runner-main.ts`, `operations/retained-apply-main.ts`) check each managed database URL before connecting: any query string or fragment refuses, then the parsed host, port (5432 when absent), database name and username must equal `INTAKE_PROVISION_DATABASE` and the declared login, or it refuses `database_connection_undeclared`.
+  - The API entry (`main.ts`) and each overlay service's entry point (`agents/session/session-worker-main.ts`, `media/runtime-config.ts` for both media entries, `review/runner-main.ts`, `operations/retained-apply-main.ts`) check each managed database URL before connecting: any query string or fragment, or a missing explicit port, refuses; then the host, port, database and user resolved by `new Client({ connectionString })` (as `agents/session/database-urls.ts:28` does) must equal `INTAKE_PROVISION_DATABASE`, which also needs an explicit port, and the declared login, or it refuses `database_connection_undeclared`.
   - `tooling/deployment/README.md`:
     - the provisioning section names the manifest, the kinds and the overlay requirements;
     - the notes for migrations `0038`, `0041`, `0042`, `0045` and `0049`, and the overlay prerequisites at line 96, say to rerun `provision`, keeping the legacy refresh wording and naming `provision settings` for logins named as hand-managed;
@@ -185,10 +185,11 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
     - a declared service login missing from the manifest, or a stale manifest naming a different login, refuses with `access_service_login_unprovisioned` before migrating;
     - an Apply-only rollout requires the runner, writer and scheduler logins;
     - different coordinator and Apply scheduler logins refuse `access_scheduler_login_conflict` before migrating;
+    - two successive single-scheduler manifests against one retained database: the first provisions login A and DBOS creates `dbos` as A; the second, naming B, refuses `access_scheduler_login_conflict` with no change;
     - a manifest coordinator login, and a hand-managed one after `provision settings`, each read both settings on a fresh connection;
     - a manifest of four logins grants each its kind.
   - RED: a hand-granted privilege on the coordinator login survives `provision` and is reported by `check`.
-  - RED, fast: each service entry, the API's included, refuses `database_connection_undeclared` when its URL carries a query parameter or its username, host, port or database differs from the declared login and `INTAKE_PROVISION_DATABASE`.
+  - RED, fast: each service entry, the API's included, refuses `database_connection_undeclared` when its URL carries a query parameter, omits its port while `PGPORT` names another, or its username, host, port or database differs from the declared login and `INTAKE_PROVISION_DATABASE`.
   - All fail before the entry changes. GREEN with them.
 - Verification:
   - the PG tier, and `docker compose config` with each overlay;
@@ -213,7 +214,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - PR delivery: PR-3.
 - Outcome: a restored database regains the function privileges its migrations set and its scheduler's ownership of `dbos`, through one trusted step, and the archive round trip is qualified with restricted roles.
 - Scope and approach:
-  - `provision post-restore` runs as the migration role on a database with a current ledger, and sets every `public` function's `PUBLIC` EXECUTE state to the matrix's. With `--scheduler <login>`, which must be the database's one scheduler login, it transfers ownership of schema `dbos` and its objects to that scheduler login, as a fresh DBOS launch would create them; with a `dbos` schema and no `--scheduler` it refuses `access_scheduler_state_unowned`. It changes no activation, claim or witness.
+  - `provision post-restore` runs as the migration role against the restore destination in the operations configuration. Before any ACL or ownership change it applies `restoreArchive`'s checks (`operations/archive.ts:244-254`): `requireOperationalDatabase`, `requireDisabledGate`, and an `intake_restore_*` name. It requires a current ledger, and sets every `public` function's `PUBLIC` EXECUTE state to the matrix's. With `--scheduler <login>`, which must be the database's one scheduler login, it transfers ownership of schema `dbos` and its objects to that scheduler login, as a fresh DBOS launch would create them; with a `dbos` schema and no `--scheduler` it refuses `access_scheduler_state_unowned`. It changes no activation, claim or witness.
   - `check` reports `access_function_privileges_drift` until it has run.
   - The operations README section on restore names the step, before `provision`.
 - Prerequisites: task 2 merged.
@@ -224,6 +225,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
   - The coordinator and the Apply runner each launch DBOS as the one restricted scheduler login against the same restored `dbos` state, and read and update its retained workflows.
   - A `--scheduler` naming a login other than the database's scheduler refuses `access_scheduler_login_conflict`.
   - Starting apply against it still fails with `apply_disabled`.
+  - Negative: the step pointed at a current, unrestored source database, or with the gate enabled, refuses before any change; that database's function ACLs and `dbos` owners are unchanged.
 - Verification: the PG and process tiers.
 - Risks and decisions: the restore runs as the migration role with `--no-owner`, so the restored objects belong to it; the test asserts that, since provisioning needs ownership.
 
