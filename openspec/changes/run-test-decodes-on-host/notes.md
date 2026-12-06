@@ -15,3 +15,8 @@
 - **The `interrupted` case has its own file,** `tests/pg/host-decoder.test.ts`, with a nearby control: the same known-good upload decoded by the working host decoder is stored `ready` and its `decoder_build` ends with `HOST_TEST_DECODER_IMAGE`. RED was the failing case run with the working launcher in place of the failing one: it read `ready`, not `interrupted`.
 - **"Decoder launch unavailable" in the direct runs** means `INTAKE_MEDIA_DECODER_IMAGE`, `INTAKE_MEDIA_PROBE_IMAGE` and `INTAKE_MEDIA_DISPATCH_SOCKET` unset and a `docker` first on `PATH` that always fails, so any decode reaching the container route would be interrupted.
 - **The baselines ran while the machine was loaded** (load average 22–27 on 10 cores, from other sessions), so per-file durations before and after are indicative, not a benchmark.
+
+## 2026-12-07T00:41+11:00 — Tasks 3 and 4
+
+- **The spawned children decode nothing.** In `research-processing`, `manual`, `agents` and `processing` the web, runner, executor and worker children get explicit environments with no decoder image or dispatcher socket, and the direct runs had a failing `docker` first on `PATH`; all four files passed.
+- **The contention check is kept in the repository.** `tests/qualification/host-decoder-contention.ts` runs `inbox`'s preview case from one checkout and `media-executor`'s repair case from another. The hold is a rendezvous directory named by `INTAKE_TEST_DECODER_RENDEZVOUS`, which `installHostDecoder` reads only to wrap its launcher; the plan did not say how the launcher would be made to wait, and a moved case installs the default decoder itself. The rendezvous refuses a request still alone after two minutes.

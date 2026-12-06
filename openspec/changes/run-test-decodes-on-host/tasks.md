@@ -142,11 +142,11 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - Risks and decisions: none.
 
-- [ ] 4.1 Add the TESTING.md guidance: setup-only tests use `installHostDecoder`; tests about the decoder, isolation, limits, admission, dispatching or the media pipeline use Docker.
+- [x] 4.1 Add the TESTING.md guidance: setup-only tests use `installHostDecoder`; tests about the decoder, isolation, limits, admission, dispatching or the media pipeline use Docker.
 
-- [ ] 4.2 Update the register's item 1, and set BI-030 to In review.
+- [x] 4.2 Update the register's item 1, and set BI-030 to In review.
 
-- [ ] 4.3 Contention check: from two worktrees, run one moved case each at the same time with the launcher made to hold each request open until both have arrived, and confirm each completes through its own socket. The rendezvous has its own timeout that rejects the launch when the other run does not arrive, and the whole check runs under an outer bound whose `finally` stops both runs and reaps their process groups. Record it for the PR description; full-tier runs stay separate regression evidence.
+- [x] 4.3 Contention check: from two worktrees, run one moved case each at the same time with the launcher made to hold each request open until both have arrived, and confirm each completes through its own socket. The rendezvous has its own timeout that rejects the launch when the other run does not arrive, and the whole check runs under an outer bound whose `finally` stops both runs and reaps their process groups. Record it for the PR description; full-tier runs stay separate regression evidence.
 
 - [ ] 4.4 Write `notes.md` entries for any departure from this plan.
 
