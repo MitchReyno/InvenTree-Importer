@@ -56,13 +56,13 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
   - [ ] 1.2.3 At the socket: a launcher failure is a 502, and the client reports `decoder_dispatch_refused`.
 
-  - [ ] 1.2.4 In the serial process tier (`tests/process/serial/host-decoder-supervisor.test.ts`, since it measures wall-clock time): with a long decode deadline, killing only the test process while a controlled never-ending child runs leaves no decoder running within a much shorter parent-loss window. An independent outer timeout bounds the test, and `finally` reaps the owned process group, including during the mutation runs of 1.2.5. The other 1.2 cases stay in the fast suite.
+  - [ ] 1.2.4 In the serial process tier (`tests/process/serial/host-decoder-supervisor.test.ts`, since it measures wall-clock time): with a long decode deadline, killing only the test process while a controlled never-ending child runs leaves no decoder running within a much shorter parent-loss window. An independent outer timeout bounds the test, and `finally` reaps the owned process group, including during the mutation runs of 1.2.5. Cases 1.2.1–1.2.3 stay in the fast suite, which needs no Docker; the host cases there assert the expected readiness, page count, dimensions and rendition sizes directly.
 
   - [ ] 1.2.5 Prove each failure case catches its fault: run it with that check disabled in the runner and see it fail, then restore the check.
 
-  - [ ] 1.2.6 Equivalence: the same PNG and Research PDF through Docker and through the host decoder agree on readiness, page count, dimensions and rendition sizes; the host cases assert those values directly.
-
 - [ ] 1.3 GREEN: generalise the child runner in `decoder-child.ts` to a whole packet following `launchDecoder`'s contract, add `host-decoder.ts`, and make the fast test pass.
+
+- [ ] 1.3.1 Qualification, run locally once the fast test passes and before any test moves, with the real decoder image required: the same PNG and Research PDF through Docker and through the host decoder agree on readiness, page count, dimensions and rendition sizes (image bytes may differ). Record the result on the PR; it is not part of the fast suite, which needs no Docker.
 
 - [ ] 1.4 Move the existing grid, preview and logo operations onto the shared runner; run `pg/image-tools` and `pg/lot-groups`, their current users.
 
