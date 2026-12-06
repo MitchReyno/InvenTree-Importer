@@ -62,8 +62,8 @@ There are two tasks with no dependency between them. Both change `synthetic-lead
 
 ## Delivery evidence and lifecycle follow-up
 
-- [ ] Run the PG and process tiers on the candidate commit.
-- [ ] Run independent review rounds until one finds nothing new; fix each round's findings.
+- [x] Run the PG and process tiers on the candidate commit.
+- [x] Run independent review rounds until one finds nothing new; fix each round's findings. Stopped after 15 rounds by the user's decision; round 15's two important findings moved to a follow-up PR.
 - [ ] Open the PR against `interactive-app`, with no reviewers.
 - [ ] CI green.
 - [ ] Merged.
