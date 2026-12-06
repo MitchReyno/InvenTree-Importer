@@ -23,7 +23,7 @@ Contract validators compile from deduplicated schemas, delivered through PR-A. T
 
 ## Open items
 
-All of these are addressed by [`harden-validation-follow-ups`](../harden-validation-follow-ups/proposal.md).
+All of these are addressed by [`harden-validation-follow-ups`](../2026-12-06-harden-validation-follow-ups/proposal.md).
 
 - **2026-12-04T06:20+11:00, PR-A:** The rewrite serialises with `JSON.stringify` in each pass: eligibility screening serialises each contract that passes the plain-JSON check, and the counting and rewrite passes serialise every schema object they visit, so nested content is serialised again at each enclosing level. Caching those strings and the plain-JSON check by object identity, since TypeBox reuses objects across contracts, would keep the serialised string as the key and could cut much of the 300 ms. The saving is not measured and the change is not made here.
 - **2026-12-04T06:20+11:00, task 3.2:** `media-executor.test.ts` "lost attachment ACK stays unknown until explicit hash-and-destination verification, never replacement" failed once in the final full tier during setup: the uploaded evidence version was still `queued`, not `ready`, before the test injects the lost ACK. It failed the same way in two full-tier runs before this change, so it is an existing intermittent media-preparation failure, not yet tracked.
@@ -32,3 +32,7 @@ All of these are addressed by [`harden-validation-follow-ups`](../harden-validat
 
 - **2026-12-03T23:56+11:00, investigation:** Under load, one synthetic identity publish was refused with `validation_failed` because it cited no observation set. The synthetic lead only cites the set when the lot already has an `observation_set_version`. That is a separate timing issue in the synthetic agent or its reads; it is outside this change and not yet tracked.
 - **2026-12-04T01:40+11:00, task 3.2:** `header-work.test.ts` "rotated target context fences cached connection observations" fails every time on the test server: the first connection read reports `unknown`, not `reachable`. It fails identically with this change reverted, so it is an existing failure on `interactive-app`, not yet tracked.
+
+## Archive
+
+2026-12-06T19:15+1100 — Archived; the change has no delta specs. Merged as #314. The three delivery checkboxes are now checked from #314: review round 76 (Codex GPT-6.2 Sol, read-only) found nothing new at `57e1f374`, the PR head; the PR was opened against `interactive-app` with its measurements in the description (Results, Validation, CI memory and Evidence sections); and its checks on that head passed (Changed paths, Frontend tests, Intake contracts and HTTP tests, TypeScript lint and Markdown lint; the path-gated Backend, workflow-sync, PostgreSQL and Backend lint jobs were skipped).
