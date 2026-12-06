@@ -12,7 +12,11 @@ None yet.
 
 ## Decisions made during implementation
 
-None yet.
+- **2026-12-07T10:30+11:00, review round 1:** four findings, all fixed.
+  - Hidden readings are worked out as the lot settles, so a removal a note check finds keeps the reading.
+  - A new identity replaces the lot's last, so it cites every reading that still holds, not only new ones. It is published only when one of them is new. Two tests now expect the full identity.
+  - Settling drops a lot's `/6` identity keys even while it waits, so Undo states a stale identity again.
+  - A retired lot settles in full.
 
 ## Open items
 

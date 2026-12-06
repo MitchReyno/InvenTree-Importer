@@ -625,28 +625,30 @@ export async function syntheticLeadTurn(
   memory.examined = [...examined]
   await checkpoint()
 
-  // The lot's observations an identity has not yet cited.
-  const unpublished = (lotId: string) =>
+  // Every reading placed in the lot, and those an identity has not yet cited.
+  const lotReadings = (lotId: string) =>
     Object.values(observations).filter(
       (observation): observation is Observation =>
-        observation !== null && observation.lotId === lotId && !observation.published,
+        observation !== null && observation.lotId === lotId,
     )
 
+  const unpublished = (lotId: string) =>
+    lotReadings(lotId).filter((observation) => !observation.published)
+
   // A settled lot leaves the checkpoint, so a later turn never publishes it twice. Readings in
-  // `hidden` stay unpublished, and keep the lot pending, so Undo can bring them back.
+  // `hidden` stay unpublished, and keep the lot pending, so Undo can bring them back. Its `/6`
+  // identity keys go either way: a removal makes that identity stale, so Undo states it again.
   const settle = async (lotId: string, hidden: ReadonlySet<Observation> = new Set()) => {
     unpublished(lotId)
       .filter((observation) => !hidden.has(observation))
       .forEach((observation) => (observation.published = true))
-    if (unpublished(lotId).length) {
-      await checkpoint()
-      return
-    }
-    memory.pending = pending.filter((id) => id !== lotId)
-    pending.splice(0, pending.length, ...memory.pending)
     memory.identityPublished = memory.identityPublished!.filter(
       (published) => !published.startsWith(`${lotId}@`),
     )
+    if (!unpublished(lotId).length) {
+      memory.pending = pending.filter((id) => id !== lotId)
+      pending.splice(0, pending.length, ...memory.pending)
+    }
     await checkpoint()
   }
 
@@ -765,23 +767,30 @@ export async function syntheticLeadTurn(
         await settle(lotId)
         return
       }
-      const { lots, operatorEdited, observed } = publicationRead
-      // Readings on a photo Review removed are not listed. They wait, with their lot, for Undo.
-      const hidden = new Set(
-        unpublished(lotId).filter(
-          (observation) =>
-            removedNow.has(versionOf(observation) ?? '') || !observed.has(observation.id),
-        ),
-      )
+      const { lots, operatorEdited } = publicationRead
+
+      // Readings on a photo Review removed are not listed, or are refused when fetched. They
+      // wait, with their lot, for Undo; checked again as the lot settles, since a note check
+      // can find a removal.
+      const isHidden = (observation: Observation) =>
+        removedNow.has(versionOf(observation) ?? '') ||
+        !publicationRead.observed.has(observation.id)
+
+      const hiddenNow = () => new Set(unpublished(lotId).filter(isHidden))
+
       const read = lots.find((lot) => lot.id === lotId)
       if (!read) {
         await unpublishable(lotId, 'synthetic_lot_version_unread')
         return
       }
+      // A retired lot takes no identity, now or after Undo.
+      if (read.retired) {
+        await settle(lotId)
+        return
+      }
       // Only active members, as the lead recorded them, are cited. An observation only suggested
-      // for the lot, placed elsewhere or changed since by the operator is theirs to decide, and a
-      // retired lot takes no identity.
-      const members = new Set(read.retired ? [] : read.observation_ids)
+      // for the lot, placed elsewhere or changed since by the operator is theirs to decide.
+      const members = new Set(read.observation_ids)
 
       // `/7` refuses an identity citing an old revision. `/6` checks none, so an observation the
       // operator has edited is left out there, its count included.
@@ -802,9 +811,11 @@ export async function syntheticLeadTurn(
       const citable = (observation: Observation) =>
         !observation.fromNote || noteOf.has(observation.evidenceId)
 
-      const candidates = unpublished(lotId).filter(
+      // A new identity replaces the lot's last, so it cites every reading that still holds, not
+      // only the new ones.
+      const candidates = lotReadings(lotId).filter(
         (observation) =>
-          !hidden.has(observation) &&
+          !isHidden(observation) &&
           citable(observation) &&
           members.has(observation.id) &&
           asRecorded(observation) &&
@@ -830,8 +841,9 @@ export async function syntheticLeadTurn(
         await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
         return
       }
-      if (!cited.length) {
-        await settle(lotId, hidden)
+      // Nothing new to state: the identity already published still stands.
+      if (!cited.some((observation) => !observation.published)) {
+        await settle(lotId, hiddenNow())
         return
       }
       const version = read.observation_set_version
@@ -858,7 +870,7 @@ export async function syntheticLeadTurn(
       }
       if (!citedNotes.length && !fallback) {
         // No note is left to cite: as for a batch with none.
-        await settle(lotId, hidden)
+        await settle(lotId, hiddenNow())
         return
       }
       const noteSources = (citedNotes.length ? citedNotes : [fallback!]).map(sourceOf)
@@ -892,7 +904,7 @@ export async function syntheticLeadTurn(
           await unpublishable(lotId, 'synthetic_identity_refused', published)
           return
         }
-        await settle(lotId, hidden)
+        await settle(lotId, hiddenNow())
         return
       }
       // Keyed by the set version and the observations cited, since a removed photo can hide one
@@ -977,7 +989,7 @@ export async function syntheticLeadTurn(
           return
         }
       }
-      await settle(lotId, hidden)
+      await settle(lotId, hiddenNow())
     }
 
     for (const lotId of [...pending]) {

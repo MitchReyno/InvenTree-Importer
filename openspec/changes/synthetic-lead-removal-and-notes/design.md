@@ -8,9 +8,11 @@ Publication in the synthetic lead reads the batch, picks each pending lot's cita
 
 ### Readings hidden by a removal stay unpublished
 
-- **Hidden readings:** at publication, a reading is hidden when the fresh read does not list its observation. Both read forms list only observations on photos that are still there.
-- **Settling:** settling a lot marks only its readings that are not hidden as published. If any hidden reading remains, the lot stays in `pending`, and so do its `/6` identity keys.
+- **Hidden readings:** at publication, a reading is hidden when the fresh read does not list its observation, or a fetch this turn was refused because its photo was removed. Both read forms list only observations on photos that are still there. This is checked as the lot settles, since a note check can find a removal.
+- **Settling:** settling a lot marks only its readings that are not hidden as published. If any hidden reading remains, the lot stays in `pending`. Its `/6` identity keys are dropped either way: a removal makes that identity stale on the server, so Undo states it again.
+- **Lots that never wait:** a retired lot, and every lot in a batch with no sealed note, settles in full, since neither can take an identity after Undo.
 - **Later turns:** a later turn finds the lot pending again. While its readings stay hidden there is nothing to cite and nothing fails. Once Undo restores the photo, the readings are members again and the lot is published, without recording them again.
+- **Replacement identities:** a new identity replaces the lot's last one, so it cites every reading of the lot that still holds, published or not. It is published only when at least one of those readings is new.
 - **Alternatives considered:** requeuing the lot when a restore notice arrives. Rejected because the photo is already examined, and the notice names a photo, not a lot. Keeping the lot pending needs no new trigger.
 
 ### Readings from unsealed notes are not cited
