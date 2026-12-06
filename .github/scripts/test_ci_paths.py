@@ -40,6 +40,8 @@ class SelectionTests(unittest.TestCase):
             ".prettierrc.json",
             ".prettierignore",
             ".gitignore",
+            ".gitattributes",
+            "frontend/.gitattributes",
             "frontend/.prettierrc",
             "frontend/.prettierrc.yaml",
             "contracts/prettier.config.mjs",

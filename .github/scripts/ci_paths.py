@@ -51,11 +51,12 @@ def prettier_formats(path: str) -> bool:
 
 
 def configures_prettier(path: str) -> bool:
-    """Prettier config at any depth, including package and editor settings it reads."""
+    """Prettier config at any depth, including package and editor settings it reads and Git's line-ending rules."""
     name = PurePosixPath(path).name
     return name.startswith((".prettierrc", "prettier.config.")) or name in (
         ".prettierignore",
         ".gitignore",
+        ".gitattributes",
         ".editorconfig",
         "package.json",
         "package.yaml",
