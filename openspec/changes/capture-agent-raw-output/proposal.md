@@ -90,6 +90,7 @@ None.
 - `debug-mode`: a failed session's Raw output button is an exception to the rule that hides developer details while debug mode is off.
 - `ui-design-system`: "Provenance on demand" names the same exception.
 - `agents-overview`: failed rows offer Raw output.
+- `operations-backup-restore`: "Operations coherent archive" leaves raw output rows out of the dump.
 
 ## Impact and dependencies
 

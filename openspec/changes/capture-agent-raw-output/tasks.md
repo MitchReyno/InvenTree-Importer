@@ -4,7 +4,7 @@
 
 The plan builds on the proposal and design assessment in this change. The proposal's reuse recommendation was custom capture on top of the existing `AgentChild`, VM frames, Postgres and the sweep pattern, with no new package.
 
-- **Spec deltas:** `processing-agent-sessions` (added requirements, and the modified "Categorized failures with diagnostic disclosure"), plus modified requirements in `provider-runtime`, `debug-mode`, `ui-design-system` and `agents-overview`.
+- **Spec deltas:** `processing-agent-sessions` (added requirements, and the modified "Categorized failures with diagnostic disclosure"), plus modified requirements in `provider-runtime`, `debug-mode`, `ui-design-system`, `agents-overview` and `operations-backup-restore`.
 - **Change name:** `capture-agent-raw-output`.
 - **Linked BI item:** BI-029.
 
@@ -18,7 +18,7 @@ Check off a completed action in the same commit as the work it describes. Review
 | --- | --- | --- | --- |
 | 1. Recorder, redaction and credentials | Behavior, pure module | None | "Raw provider output is captured per turn", "Raw output is redacted where the CLI runs", "Provider credentials never enter raw output" |
 | 2. Capture in `AgentChild` and both session adapters | Behavior | 1 | Capture and refusal scenarios; "Raw output stays out of logs" |
-| 3. Storage at settlement, retention, archive exclusion and docs | Behavior, migration, docs | 2 | "Raw output is stored at settlement and kept 14 days"; "Provider bounded supervision and reap" |
+| 3. Storage at settlement, retention, archive exclusion and docs | Behavior, migration, docs | 2 | "Raw output is stored at settlement and kept 14 days"; "Provider bounded supervision and reap"; "Operations coherent archive" |
 | 4. VM hand-off | Behavior, wire compatibility | 2 and 3 | "VM turns carry their raw output"; the VM credential scenarios |
 | 5. Scoped reads | Behavior, API contract | 3 | "Raw output reads are scoped" |
 | 6. Raw output button and dialog | Behavior, UI | 5 | "Raw output button", "Raw output dialog", modified failure-disclosure, `debug-mode`, `ui-design-system` and `agents-overview` requirements |
@@ -54,11 +54,11 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 1.2 RED: add tests for:
   - [ ] 1.2.1 head and tail limits, the gap marker and totals, at exact budget edges and with one line over budget;
   - [ ] 1.2.2 the stderr tail cut on a UTF-8 boundary;
-  - [ ] 1.2.3 exact-value redaction in plain and JSON-escaped form, including a value split across stderr chunks; secret-named environment values; API key, `Bearer` and JWT patterns;
+  - [ ] 1.2.3 exact-value redaction in plain and JSON-escaped form, including a value split across stderr chunks and a capability used as a nested property name (and two such names that would collide, giving a size marker); secret-named environment values; API key, `Bearer` and JWT patterns;
   - [ ] 1.2.4 base64 placeholders, with a shorter base64 string left alone;
   - [ ] 1.2.5 Claude and Codex reasoning placeholders that keep type and ID;
   - [ ] 1.2.6 the walk limits (depth 64, 100,000 nodes), and frames that hit them or never parsed kept only as size markers; reasoning shapes with whitespace and escaping variants;
-  - [ ] 1.2.7 the credential route table: text kept on the Claude VM subscription and host API-key routes; withheld, with no text collected, on Codex VM subscription, host subscription and unknown routes; on the Claude VM route, tokens from the store at start and at finalization redacted, and an `sk-ant-oat01-` token seen by neither read caught by the pattern;
+  - [ ] 1.2.7 the credential route table: text kept on the Claude VM subscription and host API-key routes; withheld, with no text collected, on Codex VM subscription, host subscription and unknown routes; on the Claude VM route, tokens from the store at start and at finalization redacted, and an `sk-ant-oat01-` token seen by neither read caught by the pattern; a store reader that throws at finalization, on a finished and a failed turn, leaving the outcome unchanged and a record that is fully redacted and marked incomplete;
   - [ ] 1.2.8 the home directory prefix;
   - [ ] 1.2.9 an exception partway through leaves the record `incomplete` with what was already kept.
 - [ ] 1.3 GREEN: implement the recorder and the contract schema.
@@ -92,7 +92,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 2.2.6 a missing executable: `agent_process_unavailable`, no snapshot;
   - [ ] 2.2.7 an unrecognized frame layout kept only as a fixed size marker, with a canary in its `type` or `method` absent from the snapshot;
   - [ ] 2.2.8 Claude `control_response` replies to `initialize` and `mcp_status` kept with their reviewed fields;
-  - [ ] 2.2.9 the Codex VM `flock` wrapper: a held account lock and a missing Codex executable each keep their existing outcome and return no snapshot.
+  - [ ] 2.2.9 the Codex VM `flock` wrapper: a held account lock, a missing Codex executable, and a Codex that exits after writing only stderr each keep their existing outcome and return no snapshot;
 - [ ] 2.3 GREEN: wire the recorder through `AgentChild`, both adapters, `NativeSessionError` and the host driver result.
 - [ ] 2.4 Run the full intake unit suite. Confirm no log line or error text changed.
 

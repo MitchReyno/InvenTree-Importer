@@ -74,7 +74,7 @@ High in transport and settlement, low elsewhere. There is no new process, protoc
 
 ## Goals and constraints
 
-The goal is to meet the requirements this change adds to `processing-agent-sessions` and its amendments to `provider-runtime`, `debug-mode`, `ui-design-system`, `agents-overview` and the failure-disclosure requirement. The constraints:
+The goal is to meet the requirements this change adds to `processing-agent-sessions` and its amendments to `provider-runtime`, `debug-mode`, `ui-design-system`, `agents-overview`, `operations-backup-restore` and the failure-disclosure requirement. The constraints:
 
 - Capture never changes a turn's outcome, limits, timing or settlement.
 - No provider credential leaves the process that ran the CLI. Where that can't be guaranteed, the record is withheld.
@@ -86,7 +86,7 @@ The goal is to meet the requirements this change adds to `processing-agent-sessi
 
 ### Recorder taps in `AgentChild`, including the refusal points
 
-`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. The recorder counts as started only once the provider CLI itself is known to be running. That is its first stdout byte, or, when `AgentChild` runs the CLI directly, the child's `spawn` event. A wrapper's `spawn` doesn't count: the Codex VM subscription route launches through `flock -n`, which can spawn and then fail on a held lock or a missing executable. A turn that never started the provider returns no snapshot, so it settles with its existing diagnostic and no row. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
+`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. The recorder counts as started only once the provider CLI itself is known to be running. That is its first stdout byte, or, when `AgentChild` runs the CLI directly, the child's `spawn` event. A wrapper's `spawn` doesn't count: the Codex VM subscription route launches through `flock -n`, which can spawn and then fail on a held lock or a missing executable. A turn that never started the provider returns no snapshot, so it settles with its existing diagnostic and no row. The cost is accepted on the `flock` route: a Codex CLI that starts there and exits having written only stderr is indistinguishable from a wrapper failure, so it also gets no row. That route is withheld anyway, so the only thing lost is a record of totals. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
 
 - **Each accepted line**, with its raw text and the frame `AgentChild` already parsed. The recorder never parses a line again.
 - **The output-limit refusal**, raised before the chunk is split. The whole chunk counts as refused, with the marker `[N bytes refused: output limit]`.
@@ -121,7 +121,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
 
 ### Redaction that keeps text only when it can classify it
 
-1. **Stdout frames.** Each accepted stdout frame is the value `AgentChild` already parsed. The walk stops at depth 64 or after 100,000 nodes. Each string is decoded and redacted, then the value is serialized again:
+1. **Stdout frames.** Each accepted stdout frame is the value `AgentChild` already parsed. The walk stops at depth 64 or after 100,000 nodes. Each string, property names included, is decoded and redacted, then the value is serialized again. If redacting property names would make two names in one object equal, the frame is kept only as a size marker:
    - known secret values;
    - base64 strings of 2 KiB or more, replaced with `[base64: N bytes]`;
    - the provider's own reasoning for this turn: Claude `thinking` and `redacted_thinking` blocks, and Codex `reasoning` items with `item/reasoning/*` and `reasoning*Delta` notifications (their summary, content and delta text).
@@ -148,7 +148,7 @@ Text is kept only on a route whose credentials the recorder can know:
 
 | Route | Credential source | Capture |
 | --- | --- | --- |
-| Claude VM subscription | `CLAUDE_CODE_OAUTH_TOKEN` in the environment, and `claude-store` read at start and at finalization | text, best effort (see the decision below) |
+| Claude VM subscription | `CLAUDE_CODE_OAUTH_TOKEN` in the environment, and `claude-store` read at start and at finalization | text, best effort (see the decision below); if a store read throws, the record is finalized with the tokens already known and the patterns, and marked incomplete |
 | Host API key (either provider) | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the environment | text |
 | Codex VM subscription | `$CODEX_HOME/auth.json`, which the CLI may refresh during the turn | withheld |
 | Host subscription (either provider) | the host CLI's own store, not read by the app | withheld |

@@ -2,7 +2,7 @@
 
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record of the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, and totals of bytes read, kept, omitted and refused. Each omission, cut or refusal SHALL leave a marker with its size. Capture SHALL NOT change how the turn is read, bounded or settled; a capture failure SHALL only mark the record incomplete.
+For each provider turn that starts a CLI, the app SHALL keep a raw output record of the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, and totals of bytes read, kept, omitted and refused. Each omission, cut or refusal SHALL leave a marker with its size. A CLI launched through a wrapper counts as started only once it writes stdout. Capture SHALL NOT change how the turn is read, bounded or settled; a capture failure SHALL only mark the record incomplete.
 
 #### Scenario: A long turn keeps its start and end
 
@@ -58,9 +58,9 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 #### Scenario: A line that can't be inspected safely
 
-- **GIVEN** a Claude VM tool turn whose stdout has a 1.7 MB image echo line, a frame nested deeper than the walk limit, and a line that is not valid JSON
+- **GIVEN** a Claude VM tool turn whose stdout has a 1.7 MB image echo line and then an accepted frame with more than 100,000 values, and two other turns that each end on a line the parser refuses, one nested too deep and one not valid JSON
 - **WHEN** they are captured
-- **THEN** the image line is kept with its base64 replaced by a placeholder, and the other two are each kept only as a marker giving their size.
+- **THEN** the image line is kept with its base64 replaced by a placeholder, and the wide frame and each refused line are kept only as a marker giving their size.
 
 #### Scenario: An unrecognized frame layout
 
@@ -90,6 +90,12 @@ The app SHALL keep text only on these routes: Claude VM subscription and host AP
 - **WHEN** the record is finalized, stored and read
 - **THEN** none of the three tokens appears in the worker frame, the stored row or the read response.
 
+#### Scenario: The credential store can't be read at the end
+
+- **GIVEN** a Claude VM tool turn whose credential store read throws when the record is finalized
+- **WHEN** the turn finishes, and in a second case fails
+- **THEN** each turn settles as it would have, and its record is redacted with the tokens already known and the patterns, and marked incomplete.
+
 #### Scenario: Routes without fixed credentials
 
 - **GIVEN** a Codex VM subscription turn whose account file holds an opaque canary token, and a host turn on a subscription route
@@ -102,7 +108,7 @@ A VM turn's record SHALL travel with its outcome, on the tool-worker route and o
 
 #### Scenario: A failed VM tool turn
 
-- **GIVEN** a Claude VM tool session whose turn fails because the adapter refuses a well-formed frame it does not expect
+- **GIVEN** a Claude VM tool session whose turn fails because the adapter refuses a frame of a recognized layout that it does not expect at that point
 - **WHEN** the coordinator settles it
 - **THEN** the turn's failure and its raw output record are both retained, and the record's stdout contains the frame the adapter refused.
 
