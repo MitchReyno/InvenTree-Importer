@@ -40,6 +40,6 @@ With debug mode on, each detail hidden while it is off SHALL render where it bel
 
 #### Scenario: Raw output of a finished session with debug mode on
 
-- **GIVEN** debug mode on and a finished session whose output contains an internal ID
+- **GIVEN** debug mode on and a finished session whose output contains an internal ID found nowhere else on the page
 - **WHEN** the operator opens Raw output on its session page
-- **THEN** the ID appears only in the dialog marked as raw output, not inline on the page
+- **THEN** that ID appears only in the dialog marked as raw output, and the page's normal content and existing Debug block are unchanged

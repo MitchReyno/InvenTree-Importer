@@ -70,9 +70,15 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 #### Scenario: Tool output is kept as tool output
 
-- **GIVEN** a tool result whose text is a file's contents, including JSON that looks like a reasoning block
+- **GIVEN** a tool result whose text is an ordinary file's contents
 - **WHEN** it is captured
-- **THEN** the text is kept after secret and base64 redaction, because it is tool output and not the provider's reasoning for this turn.
+- **THEN** the text is kept after secret and base64 redaction.
+
+#### Scenario: Reasoning inside tool output
+
+- **GIVEN** a Claude VM tool turn whose shell tool prints lines of the agent's own transcript containing `thinking` blocks, and another tool result holding a file with JSON shaped like a reasoning block
+- **WHEN** they are captured
+- **THEN** in both, each reasoning block is replaced by a placeholder and the rest of the tool output is kept.
 
 ### Requirement: Provider credentials never enter raw output
 

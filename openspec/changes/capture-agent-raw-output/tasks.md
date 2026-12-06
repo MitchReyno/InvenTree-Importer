@@ -60,7 +60,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 1.2.6 the walk limits (depth 64, 100,000 nodes), and frames that hit them or never parsed kept only as size markers; reasoning shapes with whitespace and escaping variants;
   - [ ] 1.2.7 the credential route table: text kept on the Claude VM subscription and host API-key routes; withheld, with no text collected, on Codex VM subscription, host subscription and unknown routes; on the Claude VM route, tokens from the store at start and at finalization redacted, and an `sk-ant-oat01-` token seen by neither read caught by the pattern; a store reader that throws at finalization, on a finished and a failed turn, leaving the outcome unchanged and a record that is fully redacted and marked incomplete;
   - [ ] 1.2.8 the home directory prefix;
-  - [ ] 1.2.9 an exception partway through leaves the record `incomplete` with what was already kept.
+  - [ ] 1.2.9 an exception partway through leaves the record `incomplete` with what was already kept;
+  - [ ] 1.2.10 reasoning blocks inside tool-result text: transcript lines from a real Claude session and an ordinary file with reasoning-shaped JSON both get placeholders, and plain tool output is kept.
 - [ ] 1.3 GREEN: implement the recorder and the contract schema.
 - [ ] 1.4 Refactor so budgets, patterns and limits are named constants in one place. Run the checks.
 
@@ -94,7 +95,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - [ ] 2.2.7 an unrecognized frame layout kept only as a fixed size marker, with a canary in its `type` or `method` absent from the snapshot;
   - [ ] 2.2.8 Claude `control_response` replies to `initialize` and `mcp_status` kept with their reviewed fields;
   - [ ] 2.2.9 the Codex VM `flock` wrapper: a held account lock, a missing Codex executable, and a Codex that exits after writing only stderr each keep their existing outcome and return no snapshot;
-- [ ] 2.2.10 a host callback rejection after the CLI has written output, where the original error still wins and the sink holds the snapshot.
+  - [ ] 2.2.10 a host callback rejection after the CLI has written output, where the original error still wins and the sink holds the snapshot;
+  - [ ] 2.2.11 a deliberately slow finalizer: past its 500 ms budget the remaining lines become size markers and the record is `incomplete`; a turn that completes with under 2 seconds of its deadline left sends its unchanged outcome with no record, on the host and VM routes.
 - [ ] 2.3 GREEN: wire the recorder through `AgentChild`, both adapters, the `RawOutputSink` and the host driver result.
 - [ ] 2.4 Run the full intake unit suite. Confirm no log line or error text changed.
 
@@ -173,7 +175,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Prerequisites: Task 3.
 - Acceptance: every scenario of "Raw output reads are scoped", including "Expired before the sweep"; the read side of "Supported routes, checked with canaries".
 - TDD approach: route and PG tests first:
-  - a list without text, newest first, at most 50;
+  - a list without text, newest first, at most 50, whose query selects `meta` but never `capture` (asserted on the SQL) and which still lists a turn whose `capture` is malformed;
   - turn text;
   - an unavailable turn, a legacy attempt, and a 15-day-old row the sweep hasn't reached;
   - turn 0 and turns past `turn_count` returning 404;

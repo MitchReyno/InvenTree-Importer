@@ -114,7 +114,7 @@ None.
 Assumptions, each easy to revisit:
 
 - **Retention is 14 days** for every turn. It is long enough to look into a recent failure and short enough to keep the table small.
-- **Reasoning text is dropped** and replaced with a placeholder. The rule against keeping private reasoning stays. It covers the provider's own reasoning blocks, not tool output that happens to look like reasoning.
+- **Reasoning text is dropped** and replaced with a placeholder. The rule against keeping private reasoning stays. It covers the provider's own reasoning blocks, and reasoning-shaped blocks inside tool output, because a tool can read the agent's own transcript and the recorder can't tell the difference.
 - **Codex VM subscription turns keep only totals.** Their account file can be refreshed during a turn, so its tokens can't be known in full. Showing their text is follow-up work that needs an authoritative credential source.
 - **The button shows on a failed session with debug mode off**, as requested. The dialog is marked as raw technical output. The rest of the failure details stay debug-only.
 - **The list endpoint returns turn metadata only**, so opening the dialog does not move several megabytes before a turn is chosen.
