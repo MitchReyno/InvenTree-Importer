@@ -64,7 +64,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 
-For both providers, a session turn's failure SHALL be whichever was recorded first, by the provider's output, the CLI process or the operator-message delivery, as recorded when it happened. A delivery failure SHALL be `agent_delivery_failed` only when recorded first, and SHALL NOT count after a success result. A success result SHALL NOT end the checks on the CLI's later output and exit. Cancellation, deadlines and worker stops SHALL be settled as before.
+For both providers, a turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed inbox read SHALL NOT count after a success, and a success SHALL NOT end the checks on later output and exit. A write refused after a success SHALL stay `agent_delivery_failed`, except a Claude operator write that waits for the CLI's exit. Cancellation, deadlines and worker stops SHALL settle as before.
 
 #### Scenario: The provider's error comes first
 
@@ -74,7 +74,7 @@ For both providers, a session turn's failure SHALL be whichever was recorded fir
 
 #### Scenario: The provider's success comes first
 
-- **GIVEN** a running session whose CLI reports a successful result, and whose delivery then fails before the turn ends
+- **GIVEN** a running session whose CLI reports a successful result, and whose inbox read then fails before the turn ends
 - **WHEN** the turn settles
 - **THEN** it settles as a successful turn when the CLI's remaining output and exit pass the usual checks, and the operator message the delivery didn't acknowledge stays pending
 
@@ -88,7 +88,13 @@ For both providers, a session turn's failure SHALL be whichever was recorded fir
 
 - **GIVEN** a Codex session whose completion notification arrives before the reply to its turn start, and that reply has no turn ID
 - **WHEN** the turn settles
-- **THEN** its failure is `agent_protocol_invalid`, as before
+- **THEN** its failure is `agent_protocol_invalid`, as before, also when the notification reported a failure
+
+#### Scenario: A Codex write refused after a success
+
+- **GIVEN** a Codex session whose CLI reports a successful result and then refuses an operator-message write
+- **WHEN** the turn settles
+- **THEN** its failure is `agent_delivery_failed`, as before
 
 #### Scenario: The delivery fails first while a result is buffered
 
