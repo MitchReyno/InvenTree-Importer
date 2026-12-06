@@ -20,6 +20,8 @@ interface Observation {
   evidenceId: string
   /** The note text its item was read from; a reading under a note edited since is not cited. */
   readFrom?: string
+  /** Whether that text was the photo's note rather than its label; unset in older checkpoints. */
+  fromNote?: boolean
   lotId?: string
   /** Set when forming its lot was refused outright; it joins no lot. */
   unformed?: boolean
@@ -51,6 +53,8 @@ interface Memory {
   items?: Record<string, Item[]>
   /** The text each photo version's items were read from. */
   itemTexts?: Record<string, string>
+  /** Whether each photo version's items were read from its note rather than its label. */
+  itemFromNote?: Record<string, boolean>
 }
 
 interface Item {
@@ -302,6 +306,7 @@ export async function syntheticLeadTurn(
   memory.identityPublished ??= []
   memory.items ??= {}
   memory.itemTexts ??= {}
+  memory.itemFromNote ??= {}
   const itemsRead = memory.items
   // Set when a server failure left work undone; the turn then fails once it has published what it
   // could, leaving its notices unacknowledged for a replacement attempt.
@@ -427,6 +432,7 @@ export async function syntheticLeadTurn(
     if (!itemsRead[item.versionId]) {
       itemsRead[item.versionId] = scriptedItems(text)
       memory.itemTexts![item.versionId] = text
+      memory.itemFromNote![item.versionId] = fetched.evidence_note != null
       await checkpoint()
     }
     const items = itemsRead[item.versionId]
@@ -475,6 +481,7 @@ export async function syntheticLeadTurn(
         revision: memory.revision,
         evidenceId: item.evidenceId,
         readFrom: memory.itemTexts![item.versionId],
+        fromNote: memory.itemFromNote![item.versionId],
       }
       await checkpoint()
     }
@@ -625,9 +632,16 @@ export async function syntheticLeadTurn(
         observation !== null && observation.lotId === lotId && !observation.published,
     )
 
-  // A settled lot leaves the checkpoint, so a later turn never publishes it twice.
-  const settle = async (lotId: string) => {
-    unpublished(lotId).forEach((observation) => (observation.published = true))
+  // A settled lot leaves the checkpoint, so a later turn never publishes it twice. Readings in
+  // `hidden` stay unpublished, and keep the lot pending, so Undo can bring them back.
+  const settle = async (lotId: string, hidden: ReadonlySet<Observation> = new Set()) => {
+    unpublished(lotId)
+      .filter((observation) => !hidden.has(observation))
+      .forEach((observation) => (observation.published = true))
+    if (unpublished(lotId).length) {
+      await checkpoint()
+      return
+    }
     memory.pending = pending.filter((id) => id !== lotId)
     pending.splice(0, pending.length, ...memory.pending)
     memory.identityPublished = memory.identityPublished!.filter(
@@ -751,7 +765,14 @@ export async function syntheticLeadTurn(
         await settle(lotId)
         return
       }
-      const { lots, operatorEdited } = publicationRead
+      const { lots, operatorEdited, observed } = publicationRead
+      // Readings on a photo Review removed are not listed. They wait, with their lot, for Undo.
+      const hidden = new Set(
+        unpublished(lotId).filter(
+          (observation) =>
+            removedNow.has(versionOf(observation) ?? '') || !observed.has(observation.id),
+        ),
+      )
       const read = lots.find((lot) => lot.id === lotId)
       if (!read) {
         await unpublishable(lotId, 'synthetic_lot_version_unread')
@@ -776,8 +797,15 @@ export async function syntheticLeadTurn(
         return !sealed || briefConfirms(sealed)
       }
 
+      // An identity can cite only sealed notes, so a reading from a note sealed after the input
+      // was cannot be cited.
+      const citable = (observation: Observation) =>
+        !observation.fromNote || noteOf.has(observation.evidenceId)
+
       const candidates = unpublished(lotId).filter(
         (observation) =>
+          !hidden.has(observation) &&
+          citable(observation) &&
           members.has(observation.id) &&
           asRecorded(observation) &&
           noteHolds(observation) &&
@@ -803,7 +831,7 @@ export async function syntheticLeadTurn(
         return
       }
       if (!cited.length) {
-        await settle(lotId)
+        await settle(lotId, hidden)
         return
       }
       const version = read.observation_set_version
@@ -830,7 +858,7 @@ export async function syntheticLeadTurn(
       }
       if (!citedNotes.length && !fallback) {
         // No note is left to cite: as for a batch with none.
-        await settle(lotId)
+        await settle(lotId, hidden)
         return
       }
       const noteSources = (citedNotes.length ? citedNotes : [fallback!]).map(sourceOf)
@@ -864,7 +892,7 @@ export async function syntheticLeadTurn(
           await unpublishable(lotId, 'synthetic_identity_refused', published)
           return
         }
-        await settle(lotId)
+        await settle(lotId, hidden)
         return
       }
       // Keyed by the set version and the observations cited, since a removed photo can hide one
@@ -949,7 +977,7 @@ export async function syntheticLeadTurn(
           return
         }
       }
-      await settle(lotId)
+      await settle(lotId, hidden)
     }
 
     for (const lotId of [...pending]) {

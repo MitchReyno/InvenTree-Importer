@@ -358,21 +358,20 @@ test('a turn that fails after forming its lot leaves it to the next turn, which 
 
 test('a notice redelivered after a failed turn is not examined again', async () => {
   await withCwd(async (cwd) => {
-    const { call, proposals, tools } = scripted([
-      LOT_PAGE,
-      LOT_PAGE,
-      TOOL_FAILED,
-      TOOL_FAILED,
-      TOOL_FAILED,
-      LOT_PAGE,
-      LOT_PAGE,
-    ])
+    const delivered = randomUUID()
+    // A delivered photo's note was not sealed, so its item is read from its label to be cited.
+    const { call, proposals, tools } = scripted(
+      [LOT_PAGE, LOT_PAGE, TOOL_FAILED, TOOL_FAILED, TOOL_FAILED, LOT_PAGE, LOT_PAGE],
+      [EMPTY_BATCH],
+      [],
+      { labels: { [delivered]: `Photo 2: ${PHOTO.note}` } },
+    )
     const writes = () => tools.filter((tool) => tool === 'record_observation').length
     const notice = {
       id: randomUUID(),
       seq: '1',
       kind: 'evidence',
-      payload: { evidence_id: randomUUID(), version_id: randomUUID() },
+      payload: { evidence_id: randomUUID(), version_id: delivered },
     }
     await syntheticLeadTurn(call, leadInput(), cwd, [])
     await assert.rejects(
@@ -504,8 +503,14 @@ test('an item whose recording failed is recorded on a later turn, and no other t
       [LOT_PAGE, LOT_PAGE, TOOL_FAILED, TOOL_FAILED, TOOL_FAILED, LOT_PAGE, LOT_PAGE],
       [EMPTY_BATCH],
       [],
-      // The opening photo records; the first notice's item fails on the server.
-      { recordReplies: [undefined, TOOL_FAILED] },
+      // The opening photo records; the first notice's item fails on the server. Delivered photos
+      // are read from their labels, since their notes were not sealed.
+      {
+        recordReplies: [undefined, TOOL_FAILED],
+        labels: Object.fromEntries(
+          [first, second].map((item) => [item.payload.version_id, `Photo: ${PHOTO.note}`]),
+        ),
+      },
     )
     const recorded = () => tools.filter((tool) => tool === 'record_observation').length
     await syntheticLeadTurn(call, leadInput(), cwd, [])
@@ -739,7 +744,7 @@ test('a stale proposal to extend a lot Review retired forms a new lot instead', 
           STALE,
           { ok: true, id: replacement, revision: '7' },
         ],
-        notes: { [later.versionId]: 'LED 0603 red' },
+        labels: { [later.versionId]: 'Photo 2: LED 0603 red' },
       },
     )
     await syntheticLeadTurn(call, leadInput(), cwd, [])
@@ -2112,5 +2117,147 @@ test('a page token for a view no longer kept starts the batch read over', async 
     const reliesOn = proposals[0].relies_on as { sources: Record<string, unknown>[] }
     const sets = reliesOn.sources.filter((source) => source.kind === 'observation_set')
     assert.deepEqual(sets, [{ kind: 'observation_set', lot_id: lotId, version: '1' }])
+  })
+})
+
+const citedIn = (proposal: Record<string, unknown>) =>
+  (proposal.markings as { observation_id: string }[]).map((marking) => marking.observation_id)
+
+test('a lot whose only photo is removed before its identity waits, and is published after Undo', async () => {
+  await withCwd(async (cwd) => {
+    // The photo is removed once its lot forms, so the publication read lists no observation.
+    const removedView: Reply = {
+      exact: true,
+      ok: true,
+      brief: {
+        revision: '4',
+        entries: [
+          { kind: 'lot', lot_id: lotId, observation_set_version: '1', observation_ids: [] },
+        ],
+        next_page_token: null,
+      },
+    }
+    const { call, proposals, tools } = scripted([removedView, LOT_PAGE, LOT_PAGE])
+    const recorded = () => tools.filter((tool) => tool === 'record_observation').length
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+    assert.equal(proposals.length, 0)
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+
+    // Undo restored the photo, so the next read lists its observation in the lot again.
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(recorded(), 1)
+    assert.equal(proposals.length, 1)
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a lot with one photo removed publishes the rest, then the restored reading after Undo', async () => {
+  await withCwd(async (cwd) => {
+    const [first, second] = [pinned('1', 'LED 0603 red'), pinned('2', 'LED 0603 red')]
+    const [kept, hidden] = [randomUUID(), randomUUID()]
+    // The second photo is removed before publication: neither the lot nor the brief lists its
+    // observation.
+    const partial = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1', observation_ids: [kept] },
+      { kind: 'observation', observation: { id: kept, revision: '2' } },
+    ])
+    const { call, proposals } = scripted([partial, LOT_PAGE, LOT_PAGE], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: kept, revision: '2' },
+        { ok: true, id: hidden, revision: '2' },
+      ],
+      notes: { [first.versionId]: first.note, [second.versionId]: second.note },
+    })
+
+    await syntheticLeadTurn(call, leadInput([first, second]), cwd, [])
+    assert.deepEqual(citedIn(proposals[0]), [kept])
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+
+    await syntheticLeadTurn(call, leadInput([first, second]), cwd, [])
+
+    assert.equal(proposals.length, 2)
+    assert.deepEqual(citedIn(proposals[1]), [hidden])
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+/** A notice delivering a photo after the input was sealed. */
+const deliveredNotice = (photo: { evidenceId: string; versionId: string }) => ({
+  id: randomUUID(),
+  seq: '1',
+  kind: 'evidence',
+  payload: { evidence_id: photo.evidenceId, version_id: photo.versionId },
+})
+
+test('a reading from the note of a photo delivered after sealing is not cited', async () => {
+  await withCwd(async (cwd) => {
+    const delivered = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const [sealedReading, deliveredReading] = [randomUUID(), randomUUID()]
+    const { call, proposals } = scripted([LOT_PAGE], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: sealedReading, revision: '2' },
+        { ok: true, id: deliveredReading, revision: '2' },
+      ],
+    })
+
+    await syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [deliveredNotice(delivered)])
+
+    assert.deepEqual(citedIn(proposals[0]), [sealedReading])
+  })
+})
+
+test('a reading from the label of a photo delivered after sealing is still cited', async () => {
+  await withCwd(async (cwd) => {
+    const delivered = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const [sealedReading, deliveredReading] = [randomUUID(), randomUUID()]
+    const { call, proposals } = scripted([LOT_PAGE], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: sealedReading, revision: '2' },
+        { ok: true, id: deliveredReading, revision: '2' },
+      ],
+      labels: { [delivered.versionId]: `Photo 2: ${PHOTO.note}` },
+    })
+
+    await syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [deliveredNotice(delivered)])
+
+    assert.deepEqual(citedIn(proposals[0]).sort(), [sealedReading, deliveredReading].sort())
+  })
+})
+
+test('a reading from a checkpoint that does not say where it was read from is cited as before', async () => {
+  await withCwd(async (cwd) => {
+    const delivered = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const [sealedReading, deliveredReading] = [randomUUID(), randomUUID()]
+    const { call, proposals } = scripted(
+      [TOOL_FAILED, TOOL_FAILED, TOOL_FAILED, LOT_PAGE, LOT_PAGE],
+      [EMPTY_BATCH],
+      [],
+      {
+        recordReplies: [
+          { ok: true, id: sealedReading, revision: '2' },
+          { ok: true, id: deliveredReading, revision: '2' },
+        ],
+      },
+    )
+    const notice = deliveredNotice(delivered)
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [notice]),
+      /synthetic_batch_read_failed/,
+    )
+    // Rewritten as the previous release wrote it, with no reading source.
+    const path = join(cwd, 'synthetic-lead.json')
+    const legacy = JSON.parse(await readFile(path, 'utf8')) as {
+      itemFromNote?: unknown
+      observations: Record<string, { fromNote?: boolean } | null>
+    }
+    delete legacy.itemFromNote
+    Object.values(legacy.observations).forEach((observation) => delete observation?.fromNote)
+    await writeFile(path, JSON.stringify(legacy))
+
+    await syntheticLeadTurn(call, leadInput([PHOTO]), cwd, [notice])
+
+    assert.deepEqual(citedIn(proposals[0]).sort(), [sealedReading, deliveredReading].sort())
   })
 })
