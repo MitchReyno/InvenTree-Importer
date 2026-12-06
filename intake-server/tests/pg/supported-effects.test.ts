@@ -10,6 +10,9 @@ import { randomUUID } from 'node:crypto'
 import { manualFixture } from '../support/manual.ts'
 import { loadRun } from '#/execution/authority.ts'
 import { isEffectsPlan } from '#/execution/effects/effects-plan.ts'
+import { sentCreateBody } from '#/execution/effects/effects-sent-body.ts'
+import { supportedStates } from '#/execution/effects/effects-state.ts'
+import { effectStepKey } from '#/execution/effects/effects-step.ts'
 import { priorPartTransfer } from '#/execution/attachments/part-attachment-index.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import { mediaRepository } from '#/media/repository.ts'
@@ -811,8 +814,8 @@ test('verifying a parameter checks it against its own create, even after its Par
   }
 })
 
-test('verification refuses a create intent whose bytes fail their digest or lack the approved values', async () => {
-  for (const damage of ['digest', 'empty body'] as const) {
+test('verification refuses a create intent whose bytes fail their digest, lack the approved values or name another record', async () => {
+  for (const damage of ['digest', 'empty body', 'another Part'] as const) {
     const fixture = await manualFixture({ effects: true })
     try {
       const capture = await createChoice(fixture)
@@ -825,6 +828,22 @@ test('verification refuses a create intent whose bytes fail their digest or lack
       const parameter = (await run(fixture, runId)).supported_effects!.find(
         (effect) => effect.kind === 'parameter',
       )!
+      const plan = (await loadRun(fixture.db.pool, runId)).plan
+      assert.ok(isEffectsPlan(plan))
+      const step = [...plan.effects, ...plan.operations].find(
+        (item) => effectStepKey(item) === parameter.operation_key,
+      )!
+      const sentBody = async () =>
+        sentCreateBody(
+          fixture.db.pool,
+          runId,
+          plan,
+          step,
+          (await supportedStates(fixture.db.pool, runId, plan)).find(
+            (state) => state.operationKey === parameter.operation_key,
+          )!,
+        )
+      assert.ok(await sentBody(), 'the intact create is accepted')
       const intent = (
         await fixture.db.pool.query(
           `SELECT id,request_bytes FROM executor_supported_intent WHERE run_id=$1 AND operation_key=$2 AND kind='create'`,
@@ -832,12 +851,14 @@ test('verification refuses a create intent whose bytes fail their digest or lack
         )
       ).rows[0]
       const spec = JSON.parse(intent.request_bytes.toString('utf8'))
-      const bytes = Buffer.from(
+      const body =
         damage === 'digest'
-          ? JSON.stringify({ ...spec, body: { ...spec.body, extra: 'x' } })
-          : JSON.stringify({ ...spec, body: {} }),
-      )
-      // As a damaged journal would hold it; the journal itself never rewrites an intent.
+          ? { ...spec.body, extra: 'x' }
+          : damage === 'empty body'
+            ? {}
+            : { ...spec.body, model_id: '999999' }
+      const bytes = Buffer.from(JSON.stringify({ ...spec, body }))
+      // As a restored journal could hold it; the journal itself never rewrites an intent.
       const client = await fixture.db.pool.connect()
       try {
         await client.query("SET session_replication_role='replica'")
@@ -849,17 +870,7 @@ test('verification refuses a create intent whose bytes fail their digest or lack
         await client.query("SET session_replication_role='origin'")
         client.release()
       }
-      const selected = await fixture.http(`/runs/${runId}/recover`, {
-        expected_run_revision: (await run(fixture, runId)).revision,
-        assessment_keys: [parameter.operation_key],
-      })
-      assert.equal(selected.status, 200, JSON.stringify(selected.value))
-      await assert.rejects(dispatch(fixture, runId), /./, damage)
-      const verified = await fixture.db.pool.query(
-        `SELECT count(*)::int AS n FROM executor_supported_assessment WHERE run_id=$1 AND operation_key=$2`,
-        [runId, parameter.operation_key],
-      )
-      assert.equal(verified.rows[0].n, 0, `${damage}: nothing was assessed`)
+      await assert.rejects(sentBody(), /verification_binding_unavailable/, damage)
     } finally {
       await fixture.dispose()
     }

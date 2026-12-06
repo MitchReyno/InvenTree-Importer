@@ -2,8 +2,9 @@ import type { Pool } from 'pg'
 import { canonical, strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import { supportedCreateBody, type SupportedCreateBody } from './effects-body.ts'
-import type { EffectsPlan } from './effects-plan.ts'
-import type { SupportedState } from './effects-state.ts'
+import { partTransferKey } from '#/execution/attachments/part-attachment-plan.ts'
+import { logicalEffectKey, type EffectsPlan } from './effects-plan.ts'
+import { supportedStates, type SupportedState } from './effects-state.ts'
 import { effectStepKind, type EffectStep } from './effects-step.ts'
 
 /**
@@ -66,7 +67,24 @@ function isBody(value: unknown): value is SupportedCreateBody {
   )
 }
 
-const pk = (value: unknown) => typeof value === 'string' && value.length > 0
+/**
+ * The records a create was made against: the plan's prior record, or the one this run's own create
+ * of it was attributed to, whatever that record's state now.
+ */
+async function attributedPks(pool: Pool, runId: string, plan: EffectsPlan) {
+  const states = await supportedStates(pool, runId, plan)
+
+  const attributed = (operationKey: string | null | undefined) => {
+    const state = states.find((item) => item.operationKey === operationKey)
+    return state?.remotePks.length === 1 ? state.remotePks[0] : null
+  }
+
+  const part = (subjectId: string) =>
+    plan.parts.find((binding) => binding.subjectId === subjectId)?.prior?.pk ??
+    attributed(logicalEffectKey(subjectId, 'create_part'))
+
+  return { attributed, part }
+}
 
 async function matchesPlan(
   pool: Pool,
@@ -76,14 +94,21 @@ async function matchesPlan(
   body: SupportedCreateBody,
 ) {
   const has = (expected: Record<string, unknown>) =>
-    Object.entries(expected).every(([key, value]) => canonical(body[key]) === canonical(value))
+    Object.entries(expected).every(
+      ([key, value]) => key in body && canonical(body[key]) === canonical(value),
+    )
 
+  const { attributed, part } = await attributedPks(pool, runId, plan)
   if (!('kind' in step)) {
+    const location = step.locationOperationKey
+      ? attributed(step.locationOperationKey)
+      : step.location
     return (
       has({ quantity: step.quantity, barcode: step.barcode }) &&
-      pk(body.part) &&
+      body.part !== null &&
+      body.part === (step.part ?? attributed(step.partOperationKey)) &&
       'location' in body &&
-      (body.location === null || pk(body.location))
+      body.location === location
     )
   }
   // A catalogue create's body depends on the plan alone.
@@ -97,16 +122,24 @@ async function matchesPlan(
   }
   // A Part attachment's create is a file upload: its journal names the Part beside an empty body.
   if (step.kind === 'part_attachment') {
-    return Object.keys(body).length === 1 && pk(body.model_id)
+    const transfer = plan.partAttachments.find(
+      (item) => partTransferKey(item) === step.operationKey,
+    )
+    const destination = transfer?.part ?? part(step.partSubjectId)
+    return Object.keys(body).length === 1 && destination !== null && body.model_id === destination
   }
-  if (!has(step.input)) {
+  const destination = part(step.partSubjectId)
+  if (!has(step.input) || destination === null) {
     return false
   }
   if (step.kind === 'parameter') {
-    return body.model_type === 'part.part' && pk(body.model_id)
+    return body.model_type === 'part.part' && body.model_id === destination
   }
   if (step.kind === 'supplier' && step.dependencies.length > 1) {
-    return pk(body.part) && pk(body.manufacturer_part)
+    const manufacturer = attributed(logicalEffectKey(step.partSubjectId, 'manufacturer'))
+    return (
+      body.part === destination && manufacturer !== null && body.manufacturer_part === manufacturer
+    )
   }
-  return pk(body.part)
+  return body.part === destination
 }
