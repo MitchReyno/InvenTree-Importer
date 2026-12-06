@@ -2,19 +2,25 @@
 
 ### Requirement: Raw provider output is captured per turn
 
-For each provider turn that starts a CLI, the app SHALL keep a raw output record of the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, and totals of what was seen and omitted, refused output included. Each omission or cut SHALL leave a marker with its size. Capture SHALL NOT change how the turn is read, bounded or settled; a capture failure SHALL only mark the record incomplete.
+For each provider turn that starts a CLI, the app SHALL keep a raw output record of the first 32 KiB and last 224 KiB of stdout in whole lines, the last 64 KiB of stderr, and totals of bytes read, kept, omitted and refused. Each omission, cut or refusal SHALL leave a marker with its size. Capture SHALL NOT change how the turn is read, bounded or settled; a capture failure SHALL only mark the record incomplete.
 
 #### Scenario: A long turn keeps its start and end
 
-- **GIVEN** a Claude turn that prints 3 MiB of stdout in 4,000 lines and then fails
+- **GIVEN** a Claude VM tool turn, under the tool-session output limits, that prints 3 MiB of stdout in 4,000 lines and then fails
 - **WHEN** its raw output record is read
-- **THEN** stdout holds the turn's first lines up to 32 KiB and its last lines up to 224 KiB, with a marker between them giving the omitted lines and bytes, and the totals say 3 MiB and 4,000 lines were seen.
+- **THEN** stdout holds the turn's first lines up to 32 KiB and its last lines up to 224 KiB, with a marker between them giving the omitted lines and bytes, and the totals say 3 MiB and 4,000 lines were read.
 
 #### Scenario: Output the child refuses
 
-- **GIVEN** a turn whose CLI prints a line over the frame limit, or more output than the turn's output limit, or an unterminated line at exit
+- **GIVEN** a host turn under the default limits whose CLI prints a line over the frame limit, or passes the output or queued-byte limit partway through a chunk
 - **WHEN** the child refuses the output and the turn fails
-- **THEN** the record ends with a marker saying what was refused and how many bytes, and its totals count the refused bytes.
+- **THEN** the record ends with a marker saying what was refused, its totals count the refused bytes and the rest of that chunk as refused, and output read after the failure is counted, not kept.
+
+#### Scenario: Unterminated last line
+
+- **GIVEN** a turn whose CLI exits after printing a last line with no newline
+- **WHEN** the turn ends however `AgentChild` reports it
+- **THEN** the record ends with a marker giving the unterminated line's size, and the turn's outcome is the same as without capture.
 
 #### Scenario: Capture fails
 
@@ -24,7 +30,7 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 ### Requirement: Raw output is redacted where the CLI runs
 
-Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and reasoning text with placeholders, keeping the rest of each line. Secrets SHALL be matched by exact value in both their plain and JSON-escaped forms, and by API key, `Bearer` and JSON Web Token patterns. A line too large or too deeply nested to inspect as JSON SHALL be redacted as text, and SHALL be replaced whole when it may hold reasoning.
+Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and reasoning text with placeholders, keeping the rest of each line. Secrets SHALL be matched by exact value in plain and JSON-escaped form, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its parsed frame was inspected within the walk limits; any other stdout line SHALL be kept only as a size marker.
 
 #### Scenario: Secrets and images are redacted
 
@@ -40,47 +46,53 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 #### Scenario: Codex reasoning
 
-- **GIVEN** a Codex turn whose app-server notifications include a reasoning item
+- **GIVEN** a Codex turn whose app-server notifications include reasoning items and reasoning delta events
 - **WHEN** its raw output record is read
-- **THEN** the reasoning text is replaced by a placeholder and the item's type and ID are kept.
+- **THEN** the reasoning text is replaced by a placeholder and each item's type and ID are kept.
 
-#### Scenario: A line too large to inspect
+#### Scenario: A line that can't be inspected safely
 
-- **GIVEN** a 1.7 MB stdout line that echoes an image and another over 256 KiB that contains a `thinking` block
+- **GIVEN** a Claude VM tool turn whose stdout has a 1.7 MB image echo line, a frame nested deeper than the walk limit, and a line that is not valid JSON
 - **WHEN** they are captured
-- **THEN** the first is kept with its base64 run replaced by a placeholder, and the second is replaced whole by a marker giving its size.
+- **THEN** the image line is kept with its base64 replaced by a placeholder, and the other two are each kept only as a marker giving their size.
 
 ### Requirement: Provider credentials never enter raw output
 
-The app SHALL learn the turn's provider credentials from its authentication route before the CLI starts, and again when the record is finalized. These are the environment value, or every string of 16 characters or more in the route's credential file (Codex `auth.json`, Claude `.credentials.json`). If a route's credential file exists but can't be read or parsed, the record SHALL keep only its totals and be marked withheld.
+The app SHALL capture text only on routes whose complete credential set it can establish: environment-supplied tokens and API keys, and the Codex account file watched for the whole turn. On any other route, or when a credential source is missing, unrecognized, not a regular file, over its read limits or can't be watched or parsed, the record SHALL keep only its totals and be marked withheld.
 
-#### Scenario: Each route's credentials are removed
+#### Scenario: Supported routes, checked with canaries
 
-- **GIVEN** synthetic credentials for Claude by subscription token and by API key, and Codex by subscription account file and by API key, and a VM tool turn on each route whose Bash tool prints them
-- **WHEN** the turn settles and its record is stored, read and downloaded
-- **THEN** no credential value appears in the worker frame, the stored row, the read response or the download.
+- **GIVEN** a fake CLI that prints inert canary credentials on stdout and stderr, run as a VM tool turn with a Claude subscription token and with a Codex account file, and as a host turn with each provider's API key
+- **WHEN** each turn settles and its record is stored, read and downloaded
+- **THEN** no canary appears in a worker frame for the VM turns, nor in any stored row, read response or download.
 
 #### Scenario: A refreshed token
 
-- **GIVEN** a Codex subscription turn during which the CLI refreshes its access token and a tool prints the new one
+- **GIVEN** a Codex subscription turn whose account file is rewritten twice during the turn, and a tool that prints each token it held
 - **WHEN** the record is finalized
-- **THEN** the new token is replaced by a placeholder too.
+- **THEN** every token from every version of the file is replaced by a placeholder.
 
-#### Scenario: Unreadable credential file
+#### Scenario: Unestablished credentials
 
-- **GIVEN** a Codex subscription turn whose `auth.json` exists but does not parse
-- **WHEN** its record is finalized
-- **THEN** the record has no text, keeps its totals, and is marked withheld, and the turn's outcome is unchanged.
+- **GIVEN** a host turn on a subscription route whose credentials the app does not read, and a Codex subscription turn whose account file is a symlink, larger than its read limit, or not valid JSON
+- **WHEN** each record is finalized
+- **THEN** each record has no text, keeps its totals, and is marked withheld, and each turn's outcome is unchanged.
 
 ### Requirement: VM turns carry their raw output
 
 A VM turn's record SHALL travel with its outcome, on the tool-worker route and on the direct guest route, for finished and failed turns alike. Each receiver SHALL check its shape and limits and drop a record that fails, keeping the outcome. A turn whose outcome is recovered from the guest's journal, or whose connection is lost or cancelled before the final frame, SHALL have no record. A guest or coordinator from before this change SHALL settle turns as before.
 
-#### Scenario: A failed VM turn
+#### Scenario: A failed VM tool turn
 
 - **GIVEN** a Claude VM tool session whose turn fails with `agent_protocol_invalid`
 - **WHEN** the coordinator settles it
 - **THEN** the turn's failure and its raw output record are both retained, and the record's stdout contains the line the adapter refused.
+
+#### Scenario: A direct guest turn
+
+- **GIVEN** a VM turn that runs on the guest without a tool worker and finishes
+- **WHEN** the coordinator settles it
+- **THEN** its record is retained.
 
 #### Scenario: An oversized or malformed record
 
@@ -102,12 +114,18 @@ A VM turn's record SHALL travel with its outcome, on the tool-worker route and o
 
 ### Requirement: Raw output is stored at settlement and kept 14 days
 
-The runner SHALL store a turn's record when it settles that turn, together with the session state the turn settled to, at most once per attempt and turn. A turn that started no CLI, or whose reap is unconfirmed, SHALL have no record. A failure to store the record SHALL NOT affect the settlement. Records SHALL be unreadable 14 days after capture and deleted by a sweep. Application archives SHALL NOT contain them.
+The runner SHALL store a turn's record in the transaction that settles that turn, with the session state the turn settled to, at most once per attempt and turn. A turn that started no CLI, whose reap is unconfirmed, or whose settlement no longer owns the turn SHALL have no record. A failure to store the record SHALL NOT affect the settlement. Records SHALL be deleted by a sweep 14 days after capture, and application archives SHALL NOT contain them.
 
-#### Scenario: Settled turn stores its record once
+#### Scenario: Each settled state stores its record
 
-- **GIVEN** a turn whose settlement is retried after a database error
-- **WHEN** the settlement commits
+- **GIVEN** host turns that settle as `finished`, `waiting_input`, `queued` for pending input, `failed`, `interrupted`, `waiting_for_login`, `resume_unavailable` and `cancelled`
+- **WHEN** each settles
+- **THEN** each stores one record with the state it settled to.
+
+#### Scenario: A settlement replayed after a fence refusal
+
+- **GIVEN** a turn whose settlement is refused by the supervisor fence and replayed
+- **WHEN** the replay commits
 - **THEN** exactly one raw output record exists for that attempt and turn.
 
 #### Scenario: The store fails
@@ -116,23 +134,23 @@ The runner SHALL store a turn's record when it settles that turn, together with 
 - **WHEN** the turn settles
 - **THEN** the outcome, capability revocation and slot release commit, and the turn shows no saved output.
 
-#### Scenario: Records from turns that timed out or were cancelled
+#### Scenario: A turn that timed out before admission or was cancelled
 
 - **GIVEN** a host turn cancelled by the operator after its CLI printed output, and a host turn requeued after its CLI started but timed out before admission
 - **WHEN** each settles
 - **THEN** each turn's record is stored with the state it settled to, though the error it settled with replaced the provider's.
 
-#### Scenario: Turns that never ran a CLI
+#### Scenario: Turns with no record
 
-- **GIVEN** a turn put back on the queue because no capacity was free, a turn on a retired profile, and a turn left with an unconfirmed reap
+- **GIVEN** a turn put back on the queue because no capacity was free, a turn on a retired profile, a turn left with an unconfirmed reap, and a stale settlement whose slot was already released
 - **WHEN** each is handled
 - **THEN** none of them has a record.
 
-#### Scenario: Old records
+#### Scenario: Old records are swept
 
-- **GIVEN** a raw output record captured 15 days ago that the sweep has not yet reached, and one captured 2 days ago
-- **WHEN** both are read, and the sweep then runs
-- **THEN** the older one reads as unavailable before the sweep and is deleted by it, the newer one is kept, and the session's failure and history are unchanged.
+- **GIVEN** a raw output record captured 15 days ago and one captured 2 days ago
+- **WHEN** the sweep runs as the runner role
+- **THEN** the older one is deleted and the newer one is kept, and the session's failure and history are unchanged.
 
 #### Scenario: Application archive
 
@@ -142,13 +160,19 @@ The runner SHALL store a turn's record when it settles that turn, together with 
 
 ### Requirement: Raw output reads are scoped
 
-The app SHALL offer an attempt's list of turns, newest first and at most 50, each with whether output is available and, when it is, its capture time, provider, settled state and totals, without text. It SHALL also offer one turn's redacted stdout and stderr. A turn that exists without a readable record SHALL read as unavailable, with no reason given. Both reads SHALL apply the session failure read's authority, and a read outside it, or of an unknown attempt or turn, SHALL return not found.
+The app SHALL offer an attempt's turn list, newest first and at most 50, with each turn's availability and, when available, its capture metadata but no text; and one turn's redacted stdout and stderr. A turn without a record captured in the last 14 days SHALL read as unavailable, with no reason. Both reads SHALL apply the session failure read's authority; a read outside it, or of an unknown attempt or turn, SHALL return not found.
 
 #### Scenario: Turn list without text
 
 - **GIVEN** an attempt with three turns, two with records and one without
 - **WHEN** its raw output list is read
 - **THEN** it returns the three turns newest first, two available with their metadata and one unavailable, and no stdout or stderr text.
+
+#### Scenario: Expired before the sweep
+
+- **GIVEN** a record captured 15 days ago that the sweep has not yet deleted
+- **WHEN** its list and turn are read
+- **THEN** the turn reads as unavailable.
 
 #### Scenario: Legacy attempt
 
@@ -164,13 +188,19 @@ The app SHALL offer an attempt's list of turns, newest first and at most 50, eac
 
 ### Requirement: Raw output button
 
-A failed session SHALL offer a Raw output button wherever its failure is summarized: Agents page rows, Processing rows, the session drawer and the session page. The button SHALL show whether or not debug mode is on, without expanding Failure details, and even when the diagnostic can't be read. With debug mode on, the session page SHALL offer it for every session.
+A failed attempt SHALL offer a Raw output button for that attempt wherever its failure is summarized: Agents page rows, Processing rows, the session drawer, the session page header and each failed earlier attempt on the session page. The button SHALL show whether or not debug mode is on, without expanding Failure details, and even when the diagnostic can't be read. With debug mode on, the session page header SHALL offer it for every session's current attempt.
 
 #### Scenario: Failed session with debug mode off
 
 - **GIVEN** a failed Research session and debug mode off
 - **WHEN** its Agents page row shows collapsed and the operator activates Raw output
-- **THEN** the dialog opens on the newest failed turn's stdout, with stderr one choice away, and the row still shows no code or ID.
+- **THEN** the dialog opens for its current attempt, and the row still shows no code or ID.
+
+#### Scenario: An earlier failed attempt
+
+- **GIVEN** a session whose first attempt failed and which was started fresh
+- **WHEN** the operator activates Raw output on the first attempt's divider on the session page
+- **THEN** the dialog lists the first attempt's turns, not the current attempt's.
 
 #### Scenario: Diagnostic can't be read
 
@@ -186,7 +216,7 @@ A failed session SHALL offer a Raw output button wherever its failure is summari
 
 ### Requirement: Raw output dialog
 
-The Raw output dialog SHALL be marked as raw output and list the attempt's turns newest first, selecting the newest failed turn when opened from a failure. It SHALL show the chosen turn's stdout or stderr monospaced and scrollable, with Copy and Download. It SHALL note omitted, redacted and withheld output, and turns with no saved output. It SHALL read a turn's text only when shown, keep it in memory only while open, and change nothing in the session.
+The Raw output dialog SHALL be marked as raw output and list the attempt's turns newest first. Opened from a failure, it SHALL select the newest turn recorded as failed, or the attempt's last turn when none is. It SHALL show the chosen turn's stdout or stderr monospaced and scrollable, with Copy and Download, and note omitted, redacted and withheld output and turns with no saved output. It SHALL read a turn's text only when shown, keep it only while open, and change nothing in the session.
 
 #### Scenario: Finished session in debug mode
 
@@ -194,11 +224,17 @@ The Raw output dialog SHALL be marked as raw output and list the attempt's turns
 - **WHEN** the operator activates Raw output on its session page
 - **THEN** the dialog lists both turns, and opening the older one reads only that turn's text.
 
-#### Scenario: No saved output
+#### Scenario: Failed turn with no saved output
 
-- **GIVEN** a failed session whose raw output is older than 14 days
-- **WHEN** the operator opens Raw output
-- **THEN** the dialog says no output is saved for the turn, and the failure summary and recovery still show.
+- **GIVEN** a failed attempt whose only turn's record is older than 14 days
+- **WHEN** the operator opens Raw output from its failure
+- **THEN** the dialog selects that turn and says no output is saved for it, and the failure summary and recovery still show.
+
+#### Scenario: Session with no turns
+
+- **GIVEN** a queued session that has not run a turn, and debug mode on
+- **WHEN** the operator opens Raw output from its session page
+- **THEN** the dialog says the session has no turns yet.
 
 #### Scenario: Debug mode turned off while open
 

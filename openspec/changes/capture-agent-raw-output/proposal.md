@@ -4,7 +4,7 @@
 
 When an agent session fails, the operator sees a category, a summary and recovery advice, and in debug mode a diagnostic with a code and up to four causes. That is often not enough to tell what the agent was doing when it failed, or why a session that finished did something unexpected. Today the only way to see what the provider CLI printed is to reproduce the turn by hand.
 
-The app should keep a limited, redacted copy of what the provider CLI printed for each turn, and let the operator open it from a **Raw output** button. The button shows on any session with captured output while debug mode is on, and on a failed session whether or not debug mode is on.
+The app should keep a limited, redacted copy of what the provider CLI printed for each turn, and let the operator open it from a **Raw output** button. The button shows on every session page while debug mode is on, and on a failed session whether or not debug mode is on.
 
 ## Change identity and linked items
 
@@ -36,11 +36,11 @@ Included:
   - stderr: the last 64 KiB;
   - the total bytes and lines seen, and the number omitted or refused, with markers where output was cut.
 - Redaction before anything leaves the process that ran the CLI:
-  - the session capability, secret-named environment values and every value in the route's provider credential file (Codex `auth.json`, Claude `.credentials.json`), by exact value in plain and JSON-escaped form;
+  - the session capability, secret-named environment values and every value in the Codex account file (`auth.json`, watched for the whole turn), by exact value in plain and JSON-escaped form;
   - common credential patterns;
   - long base64 strings such as image echoes;
   - reasoning text (Claude `thinking`, Codex reasoning items).
-- A record whose credential file can't be read is withheld and keeps only its totals.
+- Text is kept only on routes whose complete credential set is known (VM subscription routes and host API-key routes). On any other route, or when the account file can't be established within its limits, the record is withheld and keeps only its totals.
 - Transport on the VM path, handed off at every return and error boundary from the adapter through the tool worker, supervisor and guest to the coordinator. Each receiver checks the record again. VM turns recovered from the journal or cancelled after a disconnect have no record.
 - A new table holding one row per attempt and turn:
   - written in a savepoint when the runner settles the turn;

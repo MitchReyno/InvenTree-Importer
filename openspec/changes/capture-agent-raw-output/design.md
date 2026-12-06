@@ -86,14 +86,16 @@ The goal is to meet the requirements this change adds to `processing-agent-sessi
 
 ### Recorder taps in `AgentChild`, including the refusal points
 
-`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. The recorder is called at these points:
+`AgentChild` takes an optional `RawOutputRecorder`, which only the two session adapters pass. Every chunk read from stdout or stderr counts toward `bytes_read`. After that, the recorder is called at these points:
 
-- each complete line, before it is queued;
-- the output-limit refusal: marker `[N bytes not read: output limit]`;
-- the frame-limit refusal, inside the loop and after it: marker `[line of N bytes over the frame limit]`;
-- an unterminated line at exit: marker `[unterminated line: N bytes]`;
-- output discarded after a failure, counted in the totals;
-- each stderr chunk.
+- **Each accepted line**, with its raw text and the frame `AgentChild` already parsed. The recorder never parses a line again.
+- **The output-limit refusal**, raised before the chunk is split. The whole chunk counts as refused, with the marker `[N bytes refused: output limit]`.
+- **The frame-limit and queued-byte refusals inside the line loop.** The refused line and the rest of that chunk count as refused, with the marker `[N bytes refused: frame limit]` or `[… queue limit]`.
+- **The frame-limit refusal after the loop**, for an unterminated line. Same marker.
+- **A line that isn't valid JSON** (`agent_protocol_invalid`). It is kept only as a marker with its size.
+- **An unterminated line at close.** It gets the marker `[unterminated line: N bytes]`. `AgentChild` reports the turn however it does today.
+- **Output read after a failure or a drained memory exit.** It is counted as read and refused, not kept.
+- **Each stderr chunk.**
 
 Every call is guarded. An exception marks the record `incomplete` and detaches the recorder.
 
@@ -105,49 +107,78 @@ Bounds:
 - **Gap marker:** between head and tail.
 - **Stderr:** a 64 KiB tail, cut on UTF-8 character boundaries.
 
-Markers count against the budgets.
+Markers count against the budgets. The totals are `bytes_read`, `bytes_kept`, `bytes_omitted` and `bytes_refused` for each stream, plus `lines_read` and `lines_omitted` for stdout.
+
+Limits depend on the profile:
+
+- a host turn uses `DEFAULT_LIMITS`: 256 KiB per frame and 2 MiB per turn;
+- a Claude VM tool turn uses `TOOL_SESSION_LIMITS`: 4 MiB per frame, 512 MiB per turn and 8 MiB queued.
+
+The fixtures name the profile they use.
 
 Rejected: recording in the adapters after parsing. That would miss refused output and stderr, and would mean the same code in two places.
 
-### Redaction with bounded work
+### Redaction that keeps text only when it can classify it
 
-These rules apply to every line before it is kept:
-
-1. **JSON inspection.** A line of 256 KiB or less that parses as JSON is walked to a depth of 64 at most. Each string is decoded and redacted before the value is serialized again:
+1. **Stdout frames.** Each accepted stdout frame is the value `AgentChild` already parsed. The walk stops at depth 64 or after 100,000 nodes. Each string is decoded and redacted, then the value is serialized again:
    - known secret values;
    - base64 strings of 2 KiB or more, replaced with `[base64: N bytes]`;
    - Claude `thinking` and `redacted_thinking` text and signatures;
-   - Codex reasoning summaries and content.
-2. **Text redaction.** Larger or deeper lines, lines that don't parse, and stderr are redacted as text:
+   - Codex `reasoning` items, plus `item/reasoning/*` and `reasoning*Delta` notifications: their summary, content and delta text.
+
+   A frame that hits a walk limit is kept only as a size marker, as is any stdout line that wasn't accepted as a frame. Text is kept only when the walk finished. Every reasoning shape the walk recognizes comes from the recorded fixtures of both CLIs.
+2. **Stderr.** Stderr text goes through:
    - known secret values in plain and JSON-escaped form;
    - base64 runs of 2 KiB or more;
    - `sk-ant-…`, `sk-…`, `Bearer <value>` and JSON Web Token patterns;
    - the host home directory prefix, replaced with `~`.
 
-   A large line whose text contains a reasoning block marker (`"type":"thinking"`, `"type":"redacted_thinking"`, `"type":"reasoning"`) is replaced whole by a size marker.
-3. **Known secret values:**
-   - the session capability;
-   - environment values of 8 characters or more whose names contain `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`;
-   - every string of 16 characters or more in the route's credential file: Codex `$CODEX_HOME/auth.json`, or Claude `$CLAUDE_CONFIG_DIR/.credentials.json` when the route uses one.
+   Neither CLI writes reasoning to stderr. The fixtures pin that, and a stderr line that parses as a JSON object of 64 KiB or less is walked like a stdout frame.
+3. **Patterns and home prefix.** The patterns and the home prefix rule also run over every serialized stdout frame.
 
-   The file is read when the recorder is built and again when the record is finalized, so a token the CLI refreshed during the turn is caught. At finalization the kept text is redacted again with the updated set.
-4. **Fail closed.** If a route's credential file exists but can't be read or parsed at either point, the record keeps only its totals and is marked `withheld: 'credentials_unreadable'`.
-
-The code lives in `agents/raw-output.ts` with its file reads injected, so tests use synthetic credentials.
-
-The host subscription route keeps its credentials in the host CLI's store, which the app doesn't read. Host turns allow no built-in tools, so nothing in the turn can print them.
+The code lives in `agents/raw-output.ts`, with file access injected so tests use synthetic credentials.
 
 Rejected:
 
-- relying on environment matching alone, which misses the Codex account file;
+- a text-only fallback for large lines, which can't recognize reasoning reliably;
 - capturing only allowlisted fields, which would leave out the tool output that makes raw output useful.
+
+### Credentials: known on supported routes, withheld elsewhere
+
+Text is kept only on a route whose complete credential set the recorder can establish:
+
+| Route | Credential source | Capture |
+| --- | --- | --- |
+| Claude VM subscription | `CLAUDE_CODE_OAUTH_TOKEN` | text |
+| Codex VM subscription | `$CODEX_HOME/auth.json`, watched | text |
+| Host API key (either provider) | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | text |
+| Host subscription (either provider) | the host CLI's own store, not read by the app | withheld |
+| Any other route, or one the recorder doesn't recognize | — | withheld |
+
+On every route, the known values also include the session capability and environment values of 8 characters or more whose names contain `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `CREDENTIAL`.
+
+How the Codex account file is read:
+
+- It is opened with `O_NOFOLLOW` and checked to be a regular file of 64 KiB or less.
+- It is parsed to a depth of 16 at most, and at most 256 strings of 16 characters or more are collected.
+- The recorder reads it before the CLI starts. It keeps an `fs.watch` on the account directory for the whole turn and reads the file again on every change event and at finalization.
+- Values from every version of the file are kept, and the kept text is redacted again at finalization with the full set.
+
+The record is marked `withheld: 'credentials_unestablished'` and keeps only its totals if:
+
+- the watch can't be set up or reports an error;
+- any read breaks a limit;
+- the file is missing, is a symlink or isn't a regular file;
+- the file doesn't parse.
+
+Accepted trade-off: a token that existed only between two change events the kernel merged could be missed. The JSON Web Token pattern still applies, and Codex access tokens are JWTs.
 
 ### One record shape, handed off at every boundary
 
 `contracts` defines `RawOutputCapture`:
 
-- `stdout`: `text`, `bytes_seen`, `lines_seen`, `lines_omitted`, `bytes_omitted`;
-- `stderr`: `text`, `bytes_seen`, `bytes_omitted`;
+- `stdout`: `text`, `bytes_read`, `bytes_kept`, `bytes_omitted`, `bytes_refused`, `lines_read`, `lines_omitted`;
+- `stderr`: `text`, `bytes_read`, `bytes_kept`, `bytes_omitted`;
 - `redactions`, `incomplete`, and optional `withheld`.
 
 The schema sets UTF-8 byte limits on both texts and allows no extra properties. Every boundary below passes on the snapshot it was given, separately from how the error is classified:
@@ -183,15 +214,20 @@ When each path stores a record:
 
 | Path | Record |
 | --- | --- |
-| Normal settlement, including cancellation and `resume_unavailable` | stored with the settled state |
+| Normal settlement: `finished`, `waiting_input`, `queued` for pending input or an owed turn, `failed`, `interrupted`, `waiting_for_login`, `resume_unavailable` and `cancelled` | stored with the settled state |
 | Requeue after a startup timeout, with a snapshot | stored as `queued` |
 | Requeue without starting | none |
 | Retired profile | none |
 | Reap pending | none |
 | `interruptSessionState` | none |
-| Settlement already done by another path (the turn count moved on) | none |
+| A stale settlement: the turn count moved on, or the turn's slot was already released | none |
 
-Grants: the runner role gets INSERT and DELETE on this table, and the API role gets SELECT.
+The settlement runs inside `retryFenceRefusal`. A settlement refused by the supervisor fence is replayed, and the replay's `ON CONFLICT DO NOTHING` keeps one row. No other database error is retried, because retrying after an uncertain commit could settle the turn twice.
+
+Grants:
+
+- the runner role gets INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE: enough to insert, find expired keys and delete them, without reading text;
+- the API role gets SELECT.
 
 Rejected: keeping the record in the `agent_session_failure` diagnostic, which is 16 KiB, built from fixed lists, and kept for failures only.
 
@@ -218,12 +254,14 @@ Rejected: telling "expired" apart from "not captured". There is no per-turn hist
 
 `RawOutputButton` and `RawOutputDialog` (`components/agents/`) use the shared `Dialog`. The button is rendered:
 
-- on failed sessions, beside the Failure details toggle in `AgentSessionCell` and `SessionRowItem`, in `SessionPanel`, and in `SessionPageHeader`. It is outside `SessionFailureDetails`, so it shows when the details are collapsed or their read failed;
+- on failed attempts, beside the Failure details toggle in `AgentSessionCell` and `SessionRowItem`, in `SessionPanel`, in `SessionPageHeader`, and in `AttemptDivider` for each failed earlier attempt, bound to that attempt's ID. It is outside `SessionFailureDetails`, so it shows when the details are collapsed or their read failed;
 - in debug mode, in `SessionPageHeader`'s debug block for every session, with no gate on turn count.
 
 The dialog:
 
 - fetches the turn list when it opens, and a turn's text when that turn is selected;
+- opened from a failure, selects the newest turn whose record settled as `failed`, `interrupted`, `waiting_for_login` or `resume_unavailable`, or the attempt's last turn when no record says so;
+- shows "No turns yet" for a session with none;
 - uses query options with no persistence and no cache once it closes;
 - closes when debug mode turns off while it was opened from the debug entry;
 - has Copy, and Download as `turn-<n>-stdout.jsonl` or `turn-<n>-stderr.txt`;
@@ -248,29 +286,33 @@ The record stays within its session's read scope, never enters logs or archives,
   - bounds and markers at budget edges;
   - UTF-8 cuts;
   - every redaction rule, including JSON-escaped values and values split across stderr chunks;
-  - inspection limits on size and depth, and the whole-line reasoning replacement;
-  - credential files: read, refreshed at finalization, and withheld when unreadable;
+  - walk limits and the size marker for frames that can't be classified;
+  - recorded reasoning shapes from both CLIs, including whitespace and escaping variants;
+  - the credential route table;
+  - the account file's read limits, symlinks, non-regular files, watch errors, and two rewrites during a turn;
   - `incomplete` after an exception.
 - **`AgentChild` tests** with a scripted fake CLI, covering every refusal branch. The existing child tests are also run with a recorder attached and still pass.
 - **Adapter and hand-off tests** for each row of the boundary table: success, failure, a proxy error after the CLI, `resume_unavailable`, the direct and tool-worker routes, and mixed-version frames in both directions.
 - **PG-tier tests** for each row of the path table:
-  - one row per settlement, and one row after a retried settlement;
+  - one row per settled state, and one row after a replay following a fence refusal;
   - a refused insert while settlement still commits;
   - grants;
-  - sweep cutoff and read-time expiry;
+  - the sweep's cutoff, run as the real runner role;
   - the archive dump leaving out the rows.
 - **Route tests:**
-  - list and turn reads;
+  - list and turn reads, including read-time expiry;
   - legacy attempts;
   - unknown turns and out-of-scope reads returning 404;
   - malformed arguments.
 - **Frontend tests:**
-  - the button on collapsed rows and when the details read fails;
+  - the button on collapsed rows, on an earlier failed attempt's divider, and when the details read fails;
+  - default selection with and without a failed record;
+  - a session with no turns;
   - debug visibility, including turning debug mode off with the dialog open;
   - lazy fetches, Copy, Download, notes and the unavailable state.
-- **Credential test:** synthetic credentials on all four routes, checked in the worker frame, the stored row, the read response and the download.
+- **Canary credential test:** a fake CLI with inert canary credentials runs as a Claude and as a Codex VM tool turn on their subscription routes, and as a host turn on each API-key route. The test checks the worker frame (VM only), the stored row, the read response and the download. The tool worker refuses API-key authentication, so those routes are host only.
 - **Manual evidence on the PRs:**
-  - real Claude and Codex VM turns, finished and failed, with the stored rows searched for the session's capability and credentials;
+  - real Claude and Codex VM turns, finished and failed, that print no credentials; their stored rows are searched for the session capability;
   - a demo recording for the UI.
 
 Limits: provider formats are tested with fixtures until the manual checks.

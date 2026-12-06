@@ -30,19 +30,19 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-A | Host session turns capture a bounded record with credentials redacted and return it with their outcome. Nothing is stored yet. | Tasks 1 and 2 | The capture, redaction and credential handling are the security-sensitive core. They can be reviewed alone, before anything is kept. | None. First to merge. | Base `interactive-app`. Branch `feat/capture-agent-raw-output-capture`. Subject `feat(capture-agent-raw-output): capture redacted raw output per turn` | Contracts and intake unit tests, typecheck, readability lint and format. Independent exact-head review. Green CI. |
-| PR-B | Records are stored in a savepoint when host turns settle, become unreadable after 14 days, are swept, and are left out of archives. The specs and architecture change with the code. | Task 3 | The migration, grants, settlement, retention and archive form one storage decision. The documents change exactly when output starts being kept. | PR-A merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-storage`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days` | As PR-A, plus `pnpm test:intake:pg`. The migration is applied by the documented procedure to a fresh and to an existing dev database. |
+| PR-B | Records are stored in a savepoint when host turns settle, swept after 14 days, and left out of archives. The specs and architecture change with the code. | Task 3 | The migration, grants, settlement, retention and archive form one storage decision. The documents change exactly when output starts being kept. | PR-A merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-storage`. Subject `feat(capture-agent-raw-output): keep raw output for 14 days` | As PR-A, plus `pnpm test:intake:pg`. The migration is applied by the documented procedure to a fresh and to an existing dev database. |
 | PR-C | VM turns hand their record through every boundary to storage on both routes, and work with older guests and coordinators. | Task 4 | A wire change that must work with mixed versions and needs a runner image rebuild. Kept apart so the compatibility review is focused. | PR-B merged | Base `interactive-app`. Branch `feat/capture-agent-raw-output-vm`. Subject `feat(capture-agent-raw-output): carry raw output from VM turns` | As PR-A, plus `pnpm test:intake:process`. Rebuilt runner image. Stored rows from real Claude and Codex VM turns, searched for credentials, on the PR. |
 | PR-D | Operators can open raw output from any failed session, and from any session page in debug mode. | Tasks 5 and 6 | The reads have one consumer, and reviewing them with the dialog shows the contract in use. | PR-C merged, so the dialog can be shown with real VM output | Base `interactive-app`. Branch `feat/capture-agent-raw-output-dialog`. Subject `feat(capture-agent-raw-output): show raw output from sessions` | Intake route and PG tests. Frontend typecheck, lint, tests and build. Demo recording with real VM turns. Independent review. Green CI. |
 
 ## 1. Recorder, redaction and credentials
 
 - PR delivery: PR-A.
-- Outcome: a pure `RawOutputRecorder` and the `RawOutputCapture` contract type. The recorder bounds stdout and stderr, redacts each line with limited work, learns credentials from the route, and withholds the record when it can't.
+- Outcome: a pure `RawOutputRecorder` and the `RawOutputCapture` contract type. The recorder bounds stdout and stderr, and keeps text only for frames it can classify within the walk limits. It establishes credentials from the route table, watching the Codex account file within read limits, and withholds the record when it can't.
 - Scope and approach:
   - new `intake-server/src/agents/raw-output.ts`, with file reads injected, and its tests;
   - `RawOutputCapture` in contracts, in a sibling `raw-output.ts`, with UTF-8 byte limits and no extra properties allowed.
 - Prerequisites: None.
-- Acceptance: the capture scenarios (long turn, capture fails); every redaction scenario; "Provider credentials never enter raw output" (refreshed token, unreadable file; the end-to-end route scenario is finished in Tasks 3 to 5).
+- Acceptance: the capture scenarios (long turn, capture fails); every redaction scenario; "Provider credentials never enter raw output" (refreshed token, unestablished credentials). The canary route scenario is finished in Tasks 3 to 5.
 - TDD approach: tests first against an empty recorder. They fail on missing text, totals, placeholders and the `withheld` marker.
 - Verification:
   - `pnpm --filter @invimport/contracts test`;
@@ -50,15 +50,15 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
 - Risks and decisions: re-serializing JSON lines changes escaping only. The tests pin that key order is kept.
 
-- [ ] 1.1 Read the shared and intake-server code guidelines. Collect fixture lines from a real Claude stream-json turn and a Codex app-server turn, with synthetic values in place of every secret.
+- [ ] 1.1 Read the shared and intake-server code guidelines. Collect fixture lines from a real Claude stream-json turn and a Codex app-server turn, with synthetic values in place of every secret. Include every reasoning shape each CLI emits and the stderr each writes on failure.
 - [ ] 1.2 RED: add tests for:
   - [ ] 1.2.1 head and tail limits, the gap marker and totals, at exact budget edges and with one line over budget;
   - [ ] 1.2.2 the stderr tail cut on a UTF-8 boundary;
   - [ ] 1.2.3 exact-value redaction in plain and JSON-escaped form, including a value split across stderr chunks; secret-named environment values; API key, `Bearer` and JWT patterns;
   - [ ] 1.2.4 base64 placeholders, with a shorter base64 string left alone;
   - [ ] 1.2.5 Claude and Codex reasoning placeholders that keep type and ID;
-  - [ ] 1.2.6 the inspection limits: a line over 256 KiB or deeper than 64 levels redacted as text, and replaced whole when it holds a reasoning marker;
-  - [ ] 1.2.7 credential files: values learned at start, a refreshed value caught at finalization, an unreadable or unparseable file withholding the record;
+  - [ ] 1.2.6 the walk limits (depth 64, 100,000 nodes), and frames that hit them or never parsed kept only as size markers; reasoning shapes with whitespace and escaping variants;
+  - [ ] 1.2.7 the credential route table, with withheld for host subscription and unknown routes; the account file read limits (symlink, non-regular file, over 64 KiB, depth, string count), a watch error, and two rewrites during a turn with every value redacted;
   - [ ] 1.2.8 the home directory prefix;
   - [ ] 1.2.9 an exception partway through leaves the record `incomplete` with what was already kept.
 - [ ] 1.3 GREEN: implement the recorder and the contract schema.
@@ -69,7 +69,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - PR delivery: PR-A.
 - Outcome: both session adapters return a record with every outcome, including output `AgentChild` refused. Probes and logins capture nothing. Outcomes, limits and timing don't change.
 - Scope and approach:
-  - `agents/child.ts`: the recorder taps from the design, at each refusal branch, guarded;
+  - `agents/child.ts`: the recorder taps from the design: each accepted line with its parsed frame, each refusal branch with the rest of its chunk, unterminated lines at close, and output after a failure. All guarded;
   - `session/session-adapters.ts`: build the recorder from the turn's capability, environment and route credential file; return `{ rawOutput }`; attach `rawOutput` to `NativeSessionError`;
   - `failure-model.ts`: the error option;
   - the host runner's `builtInDriver` path, which hands the snapshot to the runner, though it isn't stored until Task 3.
@@ -85,7 +85,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 2.1 Baseline: run the existing `child`, `session-adapters` and `failure-model` tests and record the counts.
 - [ ] 2.2 RED: add tests for:
   - [ ] 2.2.1 success with a record;
-  - [ ] 2.2.2 the output-limit, frame-limit (inside and after the loop) and unterminated-line refusals, each with its marker and counted bytes;
+  - [ ] 2.2.2 the output-limit, queued-byte and frame-limit (inside and after the loop) refusals under the default limits, each with its marker and the rest of its chunk counted as refused; an unterminated last line marked, with the outcome unchanged; output after a failure counted and not kept; a long turn under the tool-session limits;
   - [ ] 2.2.3 `agent_protocol_invalid`, with the refused line present, and memory exhaustion;
   - [ ] 2.2.4 a recorder that throws, while the outcome stays the same;
   - [ ] 2.2.5 a probe `AgentChild` built without a recorder.
@@ -95,17 +95,17 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 ## 3. Storage at settlement, retention, archive exclusion and docs
 
 - PR delivery: PR-B.
-- Outcome: settled host turns store one record each, following the design's path table, without ever affecting settlement. Records become unreadable after 14 days, are swept by the agent worker, and are left out of archives. The specs and architecture describe the kept record.
+- Outcome: settled host turns store one record each, following the design's path table, without ever affecting settlement. Records are swept by the agent worker after 14 days and left out of archives. The specs and architecture describe the kept record.
 - Scope and approach:
   - migration `0065_agent_session_raw_output.sql` with the `captured_at` index, and the drizzle schema;
-  - grants in `processing/grants.ts`: runner INSERT and DELETE, API SELECT;
+  - grants in `processing/grants.ts`: runner INSERT, `SELECT (attempt_id, turn_count, captured_at)` and DELETE; API SELECT;
   - `retainRawOutput`: size checked first, then a savepoint and `ON CONFLICT DO NOTHING`;
   - the runner takes the snapshot before any error is replaced, and stores it on the normal settlement path and on the startup-timeout requeue;
   - `startRawOutputSweep` in the agent worker process;
   - `--exclude-table-data` in `operations/pg-tools.ts`;
   - `agents/ARCHITECTURE.md`, the `AgentChild` comment, and `docs/agent-sessions.md` where it says nothing is kept.
 - Prerequisites: Task 2.
-- Acceptance: every scenario of "Raw output is stored at settlement and kept 14 days"; "Provider bounded supervision and reap".
+- Acceptance: every scenario of "Raw output is stored at settlement and kept 14 days"; "Provider bounded supervision and reap". The read-time expiry belongs to Task 5.
 - TDD approach: PG-tier tests for each row of the path table, a refused insert while settlement still commits, grants, sweep cutoff and passes, and the archive leaving out the rows. They fail until the table, the inserts and the sweep exist.
 - Verification:
   - `pnpm test:intake:pg`;
@@ -115,13 +115,13 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 
 - [ ] 3.1 Confirm the agent worker's role, `turn_count` at each settlement path, and the archive dump's arguments.
 - [ ] 3.2 RED: add PG tests for:
-  - [ ] 3.2.1 a stored row for each settled state, including cancelled and `resume_unavailable`;
+  - [ ] 3.2.1 a stored row for each settled state: `finished`, `waiting_input`, `queued` for pending input, `failed`, `interrupted`, `waiting_for_login`, `resume_unavailable` and `cancelled`;
   - [ ] 3.2.2 a stored row on a startup-timeout requeue with a snapshot;
-  - [ ] 3.2.3 no row for a requeue without starting, a retired profile, a pending reap, `interruptSessionState`, or a settlement another path already made;
-  - [ ] 3.2.4 one row after a retried settlement;
+  - [ ] 3.2.3 no row for a requeue without starting, a retired profile, a pending reap, `interruptSessionState`, or a stale settlement whose turn count moved on or whose slot was released;
+  - [ ] 3.2.4 one row after a settlement replayed following a fence refusal;
   - [ ] 3.2.5 an insert refused for size or content while the outcome, capability revocation and slot release still commit;
-  - [ ] 3.2.6 grants;
-  - [ ] 3.2.7 the sweep deleting by age in passes, and a read refusing an expired row the sweep hasn't reached;
+  - [ ] 3.2.6 grants, including the runner role unable to read `capture`;
+  - [ ] 3.2.7 the sweep, run as the real runner role, deleting by age in passes;
   - [ ] 3.2.8 a dump and restore leaving the table empty.
 - [ ] 3.3 GREEN: add the migration, grants, `retainRawOutput`, the runner wiring, the sweep and the dump exclusion.
 - [ ] 3.4 Update `agents/ARCHITECTURE.md`, the `AgentChild` comment and `docs/agent-sessions.md`. Run the markdown and link checks.
@@ -130,7 +130,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 ## 4. VM hand-off
 
 - PR delivery: PR-C.
-- Outcome: VM turns on the tool-worker and direct routes store their record. Each hop re-checks it and drops an invalid one. Mixed versions settle as before. Journal-recovered and disconnected-cancelled turns have no record.
+- Outcome: VM turns on the tool-worker and direct routes store their record. Each hop re-checks it and drops an invalid one. Mixed versions settle as before. Journal-recovered and disconnected-cancelled turns have no record. The canary credential test proves nothing leaks on the subscription routes.
 - Scope and approach: each row of the design's boundary table:
   - `native-turn.ts` returns the snapshot, attaching it to an error raised after the CLI;
   - `tool-worker.ts` and `worker-outcome.ts`;
@@ -139,8 +139,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - `guest-turn.ts` (`finalFrame`);
   - `coordinator.ts`, which checks the record, emits `raw_output_dropped`, and attaches the record to the result or error.
 - Prerequisites: Tasks 2 and 3.
-- Acceptance: every scenario of "VM turns carry their raw output"; the route scenario of "Provider credentials never enter raw output" in the worker frame and stored row.
-- TDD approach: unit tests per boundary, including a proxy error after the CLI and `resume_unavailable`, mixed-version frames in both directions, and the drop cases. A process-tier test for each route ending in a stored row. All fail until the snapshot is handed through.
+- Acceptance: every scenario of "VM turns carry their raw output"; "Supported routes, checked with canaries" for the VM subscription routes (worker frame and stored row) and the host API-key routes (stored row).
+- TDD approach: unit tests per boundary, including a proxy error after the CLI and `resume_unavailable`, mixed-version frames in both directions, and the drop cases. Process-tier tests for each route ending in a stored row, plus the canary test: a fake CLI prints inert canary credentials on each supported route, and the worker frames and stored rows are searched for them. All fail until the snapshot is handed through.
 - Verification:
   - the intake unit tests for the files above;
   - `pnpm test:intake:process`, after building the decoder and probe images;
@@ -149,9 +149,9 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - Risks and decisions: none beyond the design's stated exclusions.
 
 - [ ] 4.1 Baseline: run the current tests for the files above.
-- [ ] 4.2 RED: add the boundary, mixed-version and process-tier tests.
+- [ ] 4.2 RED: add the boundary, mixed-version, process-tier and canary tests.
 - [ ] 4.3 GREEN: hand the snapshot through every boundary and check it at each receiver.
-- [ ] 4.4 Rebuild the runner image. On the dev VM, run finished and failed Claude and Codex VM turns on the subscription routes, with a tool printing the account credentials. Search the stored rows for the session capability and for each credential value, and expect no match. Put the outcome on the PR.
+- [ ] 4.4 Rebuild the runner image. On the dev VM, run ordinary finished and failed Claude and Codex VM turns that print no credentials. Check the dialog-ready rows, and search them for the session capability, expecting no match. Put the outcome on the PR.
 
 ## 5. Scoped reads
 
@@ -162,11 +162,11 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - read functions beside `readSessionFailure`, covering turns `1..turn_count`;
   - routes in `agents/routes.ts` with argument pattern checks.
 - Prerequisites: Task 3.
-- Acceptance: every scenario of "Raw output reads are scoped"; the read side of "Old records".
+- Acceptance: every scenario of "Raw output reads are scoped", including "Expired before the sweep"; the read and download sides of "Supported routes, checked with canaries".
 - TDD approach: route and PG tests first:
   - a list without text, newest first, at most 50;
   - turn text;
-  - an unavailable turn, a legacy attempt and an expired row;
+  - an unavailable turn, a legacy attempt, and a 15-day-old row the sweep hasn't reached;
   - turn 0 and turns past `turn_count` returning 404;
   - another actor's or target's attempt returning 404;
   - malformed arguments returning 400.
@@ -180,11 +180,11 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 ## 6. Raw output button and dialog
 
 - PR delivery: PR-D.
-- Outcome: every failed session offers Raw output on its rows, drawer and page, whatever the debug mode and without expanding Failure details. Every session page offers it in debug mode. The dialog loads text per turn and keeps nothing after it closes.
+- Outcome: every failed attempt offers Raw output on its rows, drawer, page header and earlier-attempt divider, whatever the debug mode and without expanding Failure details. Every session page offers it in debug mode. The dialog picks a sensible default turn, loads text per turn and keeps nothing after it closes.
 - Scope and approach:
   - new `RawOutputButton.tsx` and `RawOutputDialog.tsx` in `frontend/src/components/agents/`, on the shared `Dialog`;
   - client methods and queries following the `client.failure` pattern, with no persistence or cache after the dialog closes;
-  - buttons placed in `AgentSessionCell`, `SessionRowItem`, `SessionPanel` and `SessionPageHeader`.
+  - buttons placed in `AgentSessionCell`, `SessionRowItem`, `SessionPanel`, `SessionPageHeader` and `AttemptDivider`, each bound to its attempt's ID.
 - Prerequisites: Task 5.
 - Acceptance:
   - every scenario of "Raw output button" and "Raw output dialog";
@@ -192,7 +192,8 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - "Raw output opened from a failed session";
   - "Failed row recovery".
 - TDD approach: component tests first, for:
-  - the button on collapsed rows and when the details read fails;
+  - the button on collapsed rows, on an earlier failed attempt after Start fresh, and when the details read fails;
+  - the default turn with and without a failed record, and a session with no turns;
   - visibility across failed, finished and running sessions with debug mode on and off;
   - turning debug mode off with the dialog open;
   - no request until a turn is shown;
@@ -206,7 +207,7 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
 - [ ] 6.2 RED: add the component tests above.
 - [ ] 6.3 GREEN: build the button, dialog and client methods, and place the button.
 - [ ] 6.4 Check light and dark themes, keyboard focus and escape, and how long the largest fixture takes to render.
-- [ ] 6.5 Record the demo and attach it to the PR with screenshots of the row, drawer and page entry points.
+- [ ] 6.5 Record the demo and attach it to the PR with screenshots of the row, drawer, page header and earlier-attempt entry points.
 
 ## Delivery evidence and lifecycle follow-up
 
