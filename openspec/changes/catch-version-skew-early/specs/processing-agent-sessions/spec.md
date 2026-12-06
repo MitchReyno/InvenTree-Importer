@@ -40,16 +40,28 @@ A write tool SHALL answer `tool_failed` only when its transaction is known to ha
 
 #### Scenario: A step after the commit fails
 
-- **GIVEN** an `ask` with previews whose question has committed and whose preview rendering then fails
+- **GIVEN** an `ask` with `preview: true` whose render requests have committed and whose image delivery then fails
 - **WHEN** the tool answers
-- **THEN** it reports the stored question's ID and that its previews are unavailable, not `tool_failed`
+- **THEN** it reports that the render requests were stored, that no question was created and that the images could not be delivered, not `tool_failed`
+
+#### Scenario: A step inside the transaction fails
+
+- **GIVEN** a `publish` whose queueing of the lot's successors fails
+- **WHEN** the tool answers
+- **THEN** the answer is `tool_failed` and no proposal is stored
 
 ### Requirement: The synthetic lead reconciles uncertain writes
 
-The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refused: it SHALL read the batch again and adopt what it finds, or leave the item for a later turn.
+The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refused, and SHALL NOT send the write again. It SHALL adopt a result only from durable evidence tied to the attempted write, such as an observation stored by its own attempt for that region, and otherwise keep the item pending.
 
 #### Scenario: The synthetic lead reconciles an uncertain write
 
-- **GIVEN** a synthetic Examine lead whose `record_observation` or `propose_lot` answers `outcome_uncertain`, once where the write committed and once where it did not
+- **GIVEN** a synthetic Examine lead whose `record_observation` answers `outcome_uncertain`, once where the write committed and once where it did not
 - **WHEN** the lead continues
-- **THEN** it reads the batch again and adopts the observation or lot it finds as its own, or leaves the item for a later turn when it finds none; it never marks the observation unrecorded or the lot unformed because of the uncertainty, and the batch ends with one observation or lot either way
+- **THEN** it adopts the observation its own attempt stored for that region in the first case, keeps the item pending in the second, and sends neither again
+
+#### Scenario: Lot membership is not a receipt
+
+- **GIVEN** a lead whose `propose_lot` answers `outcome_uncertain` after it committed, once adding to an existing lot with other members and once writing only suggested memberships for a new lot
+- **WHEN** the lead continues
+- **THEN** the lot stays pending, no second `propose_lot` is sent, no second lot exists, and nothing is checkpointed as unformed

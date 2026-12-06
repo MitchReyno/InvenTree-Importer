@@ -13,7 +13,7 @@ The outcome:
 
 - The guest's turn greeting carries one named capability map, read through one parser, with a cumulative manifest revision. The coordinator claims only a guest that can read the turn's manifest, still starting guests on demand, and refuses the turn before it records or sends the command, with its own failure code `agent_vm_outdated`, only when a guest that greeted during the claim proved the route outdated.
 - A contracts test fails when the contract of a browser write operation changes without a new client level, and CI refuses a rewrite of an earlier ledger entry.
-- A write tool reports what is known about its outcome: a known rollback stays `tool_failed`, an unknown commit is `outcome_uncertain` with advice to re-read state before retrying, and a known commit whose later step failed reports the commit. The synthetic lead reconciles an uncertain write by reading the batch again instead of treating it as refused.
+- A write tool reports what is known about its outcome: a known rollback stays `tool_failed`, an unknown commit is `outcome_uncertain` with advice to re-read state before retrying, and a known commit whose later step failed reports the commit. The synthetic lead never treats an uncertain write as refused and never replays it: it adopts the result only from durable evidence tied to the write, and otherwise keeps the item pending.
 - Whether `/6` sessions get the `/7` source checks is left to the user, as a separate optional slice, because BI-022's activation shrinks the gap to retained and bridge sessions.
 
 Operation IDs with idempotent replay were part of the first plan. They moved to a follow-up recorded in the register's [other findings](../../../docs/tech-debt.md#other-findings), with what the first plan review learned about them; this change adds no migration.
@@ -50,7 +50,7 @@ Linked item: BI-034 (Catch version skew between components early), added to `doc
 ### Retries
 
 - Write tools run in one transaction each (`withSession`, `withLeadSession`). `transaction()` (`db/database.ts:81-106`) sends `COMMIT` after the work returns and rethrows any error.
-- Any thrown error becomes `tool_failed`, "The tool failed unexpectedly and changed nothing. Try again later." (`agents/tools/server.ts:278-300`). That is false when `COMMIT` took effect and its acknowledgement was lost, and when a step after the commit failed, such as `ask`'s preview rendering (`handlers.ts:3445-3448`, `2396-2479`). `fetch_evidence` alone answers `outcome_uncertain` after its work returned (`handlers.ts:628-688`).
+- Any thrown error becomes `tool_failed`, "The tool failed unexpectedly and changed nothing. Try again later." (`agents/tools/server.ts:278-300`). That is false when `COMMIT` took effect and its acknowledgement was lost, and when a step after the commit failed, such as delivering the images of an `ask` with `preview: true`, whose render requests have already committed (`handlers.ts:3361-3369`, `3445-3448`). `fetch_evidence` alone answers `outcome_uncertain` after its work returned (`handlers.ts:628-688`).
 - The synthetic lead retries `record_observation` and `propose_lot` in a later turn after `tool_failed`; any other error marks the observation unrecorded or the lot unformed and checkpoints that (`agents/session/synthetic-lead.ts:455-466`, `582-589`). Shipping `outcome_uncertain` alone would send uncertain writes down that second path.
 
 ## Scope and non-goals
