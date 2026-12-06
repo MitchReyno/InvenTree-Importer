@@ -49,24 +49,24 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [ ] 1.1 From a separate checkout at the base commit, before any change, record the baseline: every moved PG and process file's pass and skip counts and durations, and the full PG and process tier durations at default concurrency. Then confirm the fixtures the decoder package's tests decode on the host, including an image and the Research PDF, and which exercise decode, renditions and a view.
 
-- [ ] 1.2 RED: add `tests/host-decoder.test.ts` and run it; it fails for the missing helper.
-  - [ ] 1.2.1 Decode, rendition and view, once unreserved and once under each of the `decode`, `backfill` and `figure` reservations, with the launcher recording every request it serves.
+- [x] 1.2 RED: add `tests/host-decoder.test.ts` and run it; it fails for the missing helper.
+  - [x] 1.2.1 Decode, rendition and view, once unreserved and once under each of the `decode`, `backfill` and `figure` reservations, with the launcher recording every request it serves.
 
-  - [ ] 1.2.2 The launcher called directly: a foreign image is refused; a malformed packet, an early child exit, a stdin write error, output past the cap and a deadline overrun each throw `decoder_interrupted` and leave no child running. Each case that starts a child that would not end by itself (the deadline overrun) has its own watchdog, well beyond the test-sized deadline, that fails the test, and kills and reaps the owned process group in `finally`.
+  - [x] 1.2.2 The launcher called directly: a foreign image is refused; a malformed packet, an early child exit, a stdin write error, output past the cap and a deadline overrun each throw `decoder_interrupted` and leave no child running. Each case that starts a child that would not end by itself (the deadline overrun) has its own watchdog, well beyond the test-sized deadline, that fails the test, and kills and reaps the owned process group in `finally`.
 
-  - [ ] 1.2.3 At the socket: a launcher failure is a 502, and the client reports `decoder_dispatch_refused`.
+  - [x] 1.2.3 At the socket: a launcher failure is a 502, and the client reports `decoder_dispatch_refused`.
 
-  - [ ] 1.2.4 In the serial process tier (`tests/process/serial/host-decoder-supervisor.test.ts`, since it measures wall-clock time): with a long decode deadline, killing only the test process while a controlled never-ending child runs leaves no decoder running within a much shorter parent-loss window. An independent outer timeout bounds the test, and `finally` reaps the owned process group, including during the mutation runs of 1.2.5. Cases 1.2.1–1.2.3 stay in the fast suite, which needs no Docker; the host cases there assert the expected readiness, page count, dimensions and rendition sizes directly.
+  - [x] 1.2.4 In the serial process tier (`tests/process/serial/host-decoder-supervisor.test.ts`, since it measures wall-clock time): with a long decode deadline, killing only the test process while a controlled never-ending child runs leaves no decoder running within a much shorter parent-loss window. An independent outer timeout bounds the test, and `finally` reaps the owned process group, including during the mutation runs of 1.2.5. Cases 1.2.1–1.2.3 stay in the fast suite, which needs no Docker; the host cases there assert the expected readiness, page count, dimensions and rendition sizes directly.
 
-  - [ ] 1.2.5 Prove each failure case catches its fault: run it with that check disabled in the runner and see it fail, then restore the check. With the deadline disabled, the overrun case must fail within its watchdog, not hang the suite.
+  - [x] 1.2.5 Prove each failure case catches its fault: run it with that check disabled in the runner and see it fail, then restore the check. With the deadline disabled, the overrun case must fail within its watchdog, not hang the suite.
 
-- [ ] 1.3 GREEN: generalise the child runner in `decoder-child.ts` to a whole packet following `launchDecoder`'s contract, add `host-decoder.ts`, and make the fast test pass.
+- [x] 1.3 GREEN: generalise the child runner in `decoder-child.ts` to a whole packet following `launchDecoder`'s contract, add `host-decoder.ts`, and make the fast test pass.
 
-- [ ] 1.3.1 Qualification, run locally once the fast test passes and before any test moves, with the real decoder image required: the same PNG and Research PDF through Docker and through the host decoder agree on readiness, page count, dimensions and rendition sizes (image bytes may differ). Record the result on the PR; it is not part of the fast suite, which needs no Docker.
+- [x] 1.3.1 Qualification, run locally once the fast test passes and before any test moves, with the real decoder image required: the same PNG and Research PDF through Docker and through the host decoder agree on readiness, page count, dimensions and rendition sizes (image bytes may differ). Record the result on the PR; it is not part of the fast suite, which needs no Docker.
 
-- [ ] 1.4 Move the existing grid, preview and logo operations onto the shared runner; run `pg/image-tools` and `pg/lot-groups`, their current users.
+- [x] 1.4 Move the existing grid, preview and logo operations onto the shared runner; run `pg/image-tools` and `pg/lot-groups`, their current users.
 
-- [ ] 1.5 Run the fast suite, typecheck, readability lint and format check.
+- [x] 1.5 Run the fast suite, typecheck, readability lint and format check.
 
 ## 2. Move the PG setup-only tests
 
