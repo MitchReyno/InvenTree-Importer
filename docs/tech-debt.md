@@ -27,7 +27,7 @@ The fix formats the two source files and runs `pnpm format:check` in CI. It excl
 
 `intake-server/migrations/` holds two `0020` files, and feature branches have renumbered migrations by hand after trunk took their number (for example `a2c99ac6`). The runner applies files in name order and skips, without an error, any file its name pattern does not match.
 
-The fix is a fast test refusing a new shared number or an entry the runner would skip. The existing `0020` pair stays, because the runner records migrations by name and would apply a renamed one again. CI checks a PR against its base as it was when the check ran, so two open PRs can still each pass with the same number; the later one fails once rerun on the updated base.
+The fix is a fast test refusing a new shared number or an entry the runner would skip. The existing `0020` pair stays: the runner records migrations by name, so a renamed one would be retried on every database that already applied it, and its `CREATE TABLE` would fail. CI checks a PR against its base as it was when the check ran, so two open PRs can still each pass with the same number; the later one fails once rerun on the updated base.
 
 ### Default test timeout
 
