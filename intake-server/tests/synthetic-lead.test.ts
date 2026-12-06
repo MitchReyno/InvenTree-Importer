@@ -42,6 +42,8 @@ const pinned = (digit: string, note: string): Photo => ({
   note,
 })
 
+const digestOf = (text: string) => createHash('sha256').update(text).digest('hex')
+
 function leadInput(photos: Photo[] = [PHOTO], version: 6 | 7 = 7): SessionInputDto {
   const media = scopeMediaInputs(
     {
@@ -1027,11 +1029,24 @@ test('revisions from a brief view that expired mid-read are not used', async () 
       },
     }
     const expired: Reply = { ok: false, error: 'brief_revision_unavailable' }
-    // The fresh view lists the lot but not the observation, so its revision is unknown.
+    // The fresh view lists the lot and the photo's note but not the observation, so its revision
+    // is unknown.
     const fresh: Reply = {
       exact: true,
       ok: true,
-      brief: { revision: '4', entries: [lot], next_page_token: null },
+      brief: {
+        revision: '4',
+        entries: [
+          lot,
+          {
+            kind: 'note',
+            note_id: noteIdOf(PHOTO),
+            evidence_id: PHOTO.evidenceId,
+            text_sha256: digestOf(PHOTO.note),
+          },
+        ],
+        next_page_token: null,
+      },
     }
     const { call, proposals } = scripted([abandoned, expired, fresh], [EMPTY_BATCH], [], {
       recordReplies: [{ ok: true, id: observed, revision: '2' }],
@@ -1942,8 +1957,6 @@ test('a /6 estimate is not sent once the operator edits its observation after th
     assert.deepEqual((await saved(cwd)).pending, [])
   })
 })
-
-const digestOf = (text: string) => createHash('sha256').update(text).digest('hex')
 
 test('a photo whose note was cleared to blank is read from its label and identified', async () => {
   await withCwd(async (cwd) => {
