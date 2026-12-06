@@ -522,7 +522,15 @@ test('a lot queued before its text was captured groups only with lots that have 
   for (const lot of [first, second, third]) {
     await requeueResearch(fixture, batchId, lot)
   }
-  // What migration 0065 leaves on a lot already waiting unclaimed.
+  // Migration 0065 adds the column with no default, so a lot already waiting keeps null.
+  const column = await fixture.db.pool.query<{
+    column_default: string | null
+    is_nullable: string
+  }>(
+    `SELECT column_default, is_nullable FROM information_schema.columns
+     WHERE table_name='processing_job' AND column_name='step_instructions'`,
+  )
+  assert.deepEqual(column.rows, [{ column_default: null, is_nullable: 'YES' }])
   await fixture.db.pool.query(
     'UPDATE processing_job SET step_instructions=NULL WHERE id = ANY($1::uuid[])',
     [[first.jobId, third.jobId]],
@@ -548,8 +556,8 @@ test('a lot queued before its text was captured groups only with lots that have 
   ])
 })
 
-test('a failed group’s automatic retry keeps the text its lots were queued with', async (t) => {
-  const { fixture, batchId } = await researchGroupBatch(t)
+/** Fails a formed batch's Research group, saves B, and returns the inputs of its automatic retry. */
+async function retryAfterEdit({ fixture, batchId }: Awaited<ReturnType<typeof formedBatch>>) {
   const failed = (await researchLots(fixture, batchId))[0].attemptId!
   assert.ok(
     await transaction(fixture.runner.pool, (client) =>
@@ -572,10 +580,29 @@ test('a failed group’s automatic retry keeps the text its lots were queued wit
   const retry = lots[0].attemptId!
   assert.notEqual(retry, failed)
   assert.ok(lots.every((lot) => lot.attemptId === retry))
+  return groupGuidance(fixture, retry)
+}
+
+test('a failed group’s automatic retry keeps the text its lots were queued with', async (t) => {
+  const retried = await retryAfterEdit(await researchGroupBatch(t))
   assert.deepEqual(
-    (await groupGuidance(fixture, retry)).map((lot) => lot.text),
+    retried.map((lot) => lot.text),
     [RESEARCH_A, RESEARCH_A, RESEARCH_A],
   )
+})
+
+test('a failed group queued with no text retries with none after a save', async (t) => {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    profileId: 'shared-vm-agent/4',
+    note: THREE_LOTS,
+    lotsPerSession: { research: 5, images: 8 },
+  })
+  assert.deepEqual(await retryAfterEdit(batch), [
+    { text: undefined, brief: [] },
+    { text: undefined, brief: [] },
+    { text: undefined, brief: [] },
+  ])
 })
 
 const IMAGES_B = 'Photograph the reel label square on.'
