@@ -8,7 +8,7 @@ The outcome:
 
 - One provisioning function and one role-to-privilege matrix, held as data, that cover every runtime role and every object in the schema, including deliberate denials, column-level grants and role settings.
 - Development setup, the two development scripts that grant (`scripts/dev-services.cjs`, `scripts/capture-setup.cjs`), deployment provisioning and the test fixtures all provision through it.
-- It is safe to rerun. A rerun grants what the matrix allows and revokes nothing, so after an upgrade the operator reruns the one provisioning step instead of following per-migration grant instructions. Removing privileges the matrix does not allow is a separate, explicitly approved operator step that first writes a restorable record.
+- It is safe to rerun. A rerun grants what the matrix allows and revokes nothing, so after an upgrade the operator reruns the one provisioning step instead of following per-migration grant instructions. A read-only check reports privileges the matrix does not allow; removing them stays a manual operator task.
 - A PG test compares the live catalogue with the matrix and fails when a migration adds a table, sequence, function or column-scoped column that the matrix does not classify.
 
 The behaviour of every role must stay exactly as it is today. The first step pins today's grants in a catalogue test before anything moves.
@@ -51,7 +51,7 @@ Included:
 - The matrix as typed data in `intake-server/src`, the provisioning function with apply and check modes, and the PG tests comparing it with the catalogue, including the unclassified-object test.
 - Moving development setup, the Examine writer setup, the two development scripts, the retained Apply grant refresh, deployment provisioning and the test fixtures onto it, and removing the per-area grant functions.
 - Deployment provisioning for every runtime login, named in a provisioning manifest that is validated before any effect. Each overlay declares the login each of its services connects as, by name only; `provision` refuses when a declared login is neither in the manifest with that kind nor named as hand-managed, so the overlays do not start. The README's per-migration grant refresh steps are replaced by rerunning `provision` for manifest logins; hand-managed logins get role settings through a trusted `provision settings` command.
-- A read-only `check` that ends with a digest of its diff, an explicit `revoke` bound to that approved digest that writes a restorable record first, and `restore` from that record. Marker membership is cluster-wide and never revoked here.
+- A read-only `check` that reports extra privileges, grant options, memberships and settings with stable codes.
 - A trusted step after an archive restore that brings back the function privileges the migrations set and gives the scheduler login ownership of the restored `dbos` objects, since archives carry no privileges or owners.
 - Role settings in the matrix, needed first by BI-029's runner parameter-logging limits.
 
@@ -62,7 +62,7 @@ Non-goals:
 - Changing function privileges set by migrations, or the default privileges `PUBLIC` holds on the database and schema. The matrix records them and the test checks them; only the post-restore step writes function privileges, to the state the migrations set.
 - Changing the claim-location bind or its confirmation. The Apply upgrade step keeps it.
 - Changing the backup and restore commands. Archives are dumped and restored with `--no-acl` (`operations/pg-tools.ts:86,95`); the new post-restore step runs after `operations restore` and leaves the restore quarantined.
-- Revoking anything by default. The first rollout on a retained deployment only adds privileges.
+- Revoking anything. Provisioning only adds, and there is no automated revoke or restore. The operator removes what `check` reports by hand; automating that is a follow-up in the register's [other findings](../../../docs/tech-debt.md#other-findings).
 - Moving runtime roles to shared group roles (see the design's [rejected alternatives](design.md#direct-grants-to-each-login)).
 
 ## Reuse and dependency assessment
@@ -81,7 +81,7 @@ Recommendation: extend the existing TypeScript provisioning. The contract that m
 
 ### New capabilities
 
-- `runtime-access-provisioning`: provisioning every runtime login's database privileges from one matrix; additive reruns that refuse unsupported access paths; the read-only check and the explicit, recorded revoke and restore; deployment provisioning of every login named in the manifest, with overlay requirements; the upgrade step that replaces per-migration grant refreshes; and the post-restore function-privilege step.
+- `runtime-access-provisioning`: provisioning every runtime login's database privileges from one matrix; additive reruns that refuse unsupported access paths; the read-only check; deployment provisioning of every login named in the manifest, with overlay requirements; the upgrade step that replaces per-migration grant refreshes; and the post-restore step for function privileges and scheduler state.
 
 ### Modified capabilities
 
@@ -90,7 +90,7 @@ None. `operations-backup-restore`'s "Operations explicit migration step" require
 ## Impact and dependencies
 
 - Intake server: new `src/operations/access/` module (matrix and provisioning); every `*/grants.ts` removed by the end; `dev/setup.ts`, `dev/readonly-setup.ts`, `dev/agent-writer.ts`, `dev/retained-grants.ts`, `operations/deployment-provision.ts`, `operations/retained-apply.ts`, `scripts/dev-services.cjs` and `scripts/capture-setup.cjs` changed; test fixtures under `tests/support/` and the tests that grant by hand.
-- Deployment: `host.compose.yaml`'s `provision` service gains an optional provisioning manifest and subcommands; each overlay names the kinds it requires; the README's provisioning, upgrade and restore steps change.
+- Deployment: `host.compose.yaml`'s `provision` service gains an optional provisioning manifest and subcommands; each overlay declares the logins its services use on one declared database endpoint; the README's provisioning, upgrade and restore steps change.
 - Documentation: `tooling/deployment/README.md`, `intake-server/ARCHITECTURE.md`, `intake-server/TESTING.md`, `docs/tech-debt.md`.
 - Plans that add grants while this is in flight:
   - BI-029 (`capture-agent-raw-output`) PR-B adds `agent_session_raw_output` and the coordinator's parameter-logging settings.
@@ -103,4 +103,4 @@ None. `operations-backup-restore`'s "Operations explicit migration step" require
 Questions for the user are listed in the design's [open decisions](design.md#risks-and-open-decisions). Assumptions:
 
 - Every environment provisions with the role that runs migrations. That is a superuser in deployment, development setup and tests (`postgres`), and the non-superuser owner `intake_dev_migrator` for `scripts/dev-services.cjs`. Provisioning refuses a request needing rights the connection lacks.
-- Revocation is never automatic. An operator who wants a retained deployment to match the matrix exactly runs `check`, approves the list, and runs `revoke` with its digest, which refuses if the list has changed and records what it removes so `restore` can undo it.
+- Revocation is never automated here. An operator who wants a retained deployment to match the matrix exactly runs `check` and removes the reported extras by hand.

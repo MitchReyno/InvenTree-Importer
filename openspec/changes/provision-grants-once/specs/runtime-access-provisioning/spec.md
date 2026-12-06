@@ -8,7 +8,7 @@ Give every intake runtime database login exactly the privileges its role needs, 
 
 ### Requirement: One matrix defines every runtime login's privileges
 
-Every runtime database login SHALL be provisioned as one kind from one matrix that classifies every intake-schema object. It MUST have exactly its kind's privileges, memberships and role settings there, and effective access equal to the matrix plus `PUBLIC`'s recorded privileges. A login holding the agent-writer marker MUST NOT be provisioned as another kind. An unclassified object or column MUST fail the access check.
+Every runtime database login SHALL be provisioned as one kind from one matrix that classifies every intake-schema object. It MUST have exactly its kind's privileges, memberships and role settings there, and effective access equal to the matrix plus `PUBLIC`'s recorded privileges. Writer logins MUST be dedicated as the writer requirement states. An unclassified object or column MUST fail the access check.
 
 #### Scenario: A login matches its kind
 
@@ -20,7 +20,7 @@ Every runtime database login SHALL be provisioned as one kind from one matrix th
 
 - **GIVEN** logins provisioned as `agent-writer` and as every other kind
 - **WHEN** each calls `is_agent_writer()`
-- **THEN** it returns true for the writer only, and no login holding the marker was provisioned as another kind in any database
+- **THEN** it returns true for the writer only
 
 #### Scenario: A migration adds an unclassified table
 
@@ -52,9 +52,9 @@ Provisioning SHALL run only in an explicit step as the role that runs migrations
 
 #### Scenario: A refused login
 
-- **GIVEN** a requested login that is missing, is a superuser or can create roles or databases, owns an object in the schema, is a member of a role other than the agent-writer marker, holds the marker but is requested as another kind, or is named under two kinds
+- **GIVEN** a requested login that is missing, is a superuser or can create roles or databases, owns an object in the schema, is a member of a role other than the agent-writer marker, holds the marker but is requested as another kind, has privileges in another database but is requested as the writer, or is named under two kinds
 - **WHEN** provisioning runs
-- **THEN** it refuses with `access_login_missing`, `access_login_privileged`, `access_login_owns_objects`, `access_login_membership_unsupported`, `access_login_marked_non_writer` or `access_login_kind_conflict`, and no login's privileges change
+- **THEN** it refuses with `access_login_missing`, `access_login_privileged`, `access_login_owns_objects`, `access_login_membership_unsupported`, `access_login_marked_non_writer`, `access_writer_login_shared` or `access_login_kind_conflict`, and no login's privileges change
 
 #### Scenario: A schema from another build
 
@@ -68,33 +68,37 @@ Provisioning SHALL run only in an explicit step as the role that runs migrations
 - **WHEN** provisioning runs
 - **THEN** it refuses with `access_provisioner_insufficient` before changing anything
 
-### Requirement: Revocation is explicit, approved and recorded
+### Requirement: The access check reads only
 
-A check SHALL report, without changing anything, every privilege, grant option, membership and setting the matrix does not allow, with a digest of that list, the database identity, the last migration and the requested logins' kinds. Removing them SHALL be a separate step given the approved digest. It MUST refuse if any of those differ, and MUST record the list before any change. Replaying the record MUST restore it, and MUST refuse on another database. Marker membership MUST NOT be revoked.
+A check SHALL report, without changing anything, every privilege, grant option, membership and setting in the managed scope that the matrix does not allow, each with a stable code and object name. Nothing in this capability SHALL revoke them.
 
 #### Scenario: A hand-granted privilege on a non-API login
 
 - **GIVEN** a coordinator login holding a privilege its kind does not allow, granted by hand
-- **WHEN** provisioning runs, then a check, then the revoke step with a record file, then a restore from that record
-- **THEN** provisioning leaves the privilege in place, the check reports it, the revoke step given the check's digest records it and removes it, and the restore grants it again
+- **WHEN** provisioning runs, then a check, then provisioning again
+- **THEN** the privilege is still held, and the check reports it by code and object name
 
-#### Scenario: A change between the check and the revoke
+### Requirement: Writer logins are dedicated across the cluster
 
-- **GIVEN** a check whose digest the operator approved, and a privilege granted afterwards
-- **WHEN** the revoke step runs with that digest
-- **THEN** it refuses with `access_revoke_diff_changed`, writes no record and changes nothing
+A login holding the agent-writer marker MUST NOT be provisioned as another kind in any database, and the marker MUST NOT be granted to a login with privileges or owned objects in another database. Concurrent requests for one login in two databases MUST NOT both succeed.
 
-#### Scenario: Marker membership in two databases
+#### Scenario: A writer requested as another kind
 
 - **GIVEN** a login provisioned as `agent-writer` in one database
-- **WHEN** provisioning requests it as `agent-runner` in a second database, and the revoke step runs there
-- **THEN** provisioning refuses with `access_login_marked_non_writer`, the revoke step leaves the membership, and the login still writes as the writer in the first database
+- **WHEN** provisioning requests it as `agent-runner` in a second database
+- **THEN** it refuses with `access_login_marked_non_writer`, neither database changes, and the login still writes as the writer in the first
 
-#### Scenario: Approval from another database
+#### Scenario: Another kind requested as a writer
 
-- **GIVEN** two databases with the same logins and the same extra privileges, and a check digest and revoke record from the first
-- **WHEN** the revoke step with that digest, and the restore from that record, run on the second
-- **THEN** both refuse, and neither database's privileges change
+- **GIVEN** a login provisioned as `api` in one database
+- **WHEN** provisioning requests it as `agent-writer` in a second database
+- **THEN** it refuses with `access_writer_login_shared`, the login gains no marker membership, and neither database changes
+
+#### Scenario: Concurrent requests in two databases
+
+- **GIVEN** one login requested as `api` in one database and as `agent-writer` in another at the same time
+- **WHEN** both provisioning transactions run
+- **THEN** at most one commits, the other changes nothing, and rerunning it refuses as above
 
 ### Requirement: Deployment provisions every named runtime login
 
@@ -130,6 +134,18 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 - **WHEN** the service starts
 - **THEN** it refuses with `database_connection_undeclared` before connecting
 
+#### Scenario: A URL with query parameters
+
+- **GIVEN** a service whose database URL matches the declared endpoint and login but carries a query parameter
+- **WHEN** the service starts
+- **THEN** it refuses with `database_connection_undeclared` before connecting
+
+#### Scenario: Two scheduler logins
+
+- **GIVEN** the runner and Apply overlays declaring different scheduler logins
+- **WHEN** `provision` or the post-restore step runs
+- **THEN** it refuses with `access_scheduler_login_conflict` before any effect
+
 #### Scenario: A declared login on another database
 
 - **GIVEN** a service whose database URL names the declared login but a database other than the provisioned endpoint
@@ -160,10 +176,10 @@ Upgrading a retained deployment to a build with a migration SHALL need no grant 
 
 ### Requirement: A restored database regains migration-owned function privileges and scheduler state
 
-After an archive is restored, a trusted step SHALL set every function's `PUBLIC` EXECUTE state to the matrix's and give the named scheduler login ownership of the restored `dbos` objects, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
+After an archive is restored, a trusted step SHALL set every function's `PUBLIC` EXECUTE state to the matrix's and give the database's one scheduler login ownership of the restored `dbos` objects, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
 
 #### Scenario: Archive round trip
 
 - **GIVEN** an archive of a provisioned database restored into a fresh `intake_restore_*` database
 - **WHEN** the trusted step runs and restricted logins of every kind are provisioned
-- **THEN** the catalogue equals the matrix including `PUBLIC` function state, the restricted scheduler login reads and updates the retained workflow state, and starting apply still fails with `apply_disabled`
+- **THEN** the catalogue equals the matrix including `PUBLIC` function state, the coordinator and the Apply runner, both connecting as that restricted scheduler login, read and update the same retained workflow state, and starting apply still fails with `apply_disabled`

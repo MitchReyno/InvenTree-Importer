@@ -16,10 +16,10 @@ Check off an action only after it is done and verified, and stage that `tasks.md
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
 | 1. Pin today's grants in a catalogue test | Test-only | Plan merged | Design: [verification](design.md#verification-strategy), characterization and negative control |
-| 2. The matrix and the provisioning function | New module | Task 1 merged | Spec: one matrix; adds by default; explicit revocation. Design verification rows for PR-2 |
+| 2. The matrix and the provisioning function | New module | Task 1 merged | Spec: one matrix; adds by default; read-only check; dedicated writer logins. Design verification rows for PR-2 |
 | 3. Grant functions render the matrix | Behaviour-preserving refactor | Task 2 | Characterization test unchanged; both development scripts unchanged in effect; cost gate |
 | 4. Development and Apply entry points | Behaviour change | Tasks 2-3 merged | Spec: upgrade, Apply gate; design rows for development setup and the gate |
-| 5. Deployment provisions every named login | Behaviour change and docs | Task 4 | Spec: deployment provisioning, revocation, upgrade; design rows for the entry point, rollback and Compose |
+| 5. Deployment provisions every named login | Behaviour change and docs | Task 4 | Spec: deployment provisioning, upgrade; design rows for the entry point and Compose |
 | 6. Restore migration-owned function privileges and scheduler state | Behaviour change | Task 2 merged | Spec: restored database; design archive round-trip row |
 | 7. Fixtures, tests and development scripts use kinds or sets | Test and tooling | Tasks 4-6 merged | Design: fixtures, fixture cost; the two scripts' rows |
 | 8. Documentation and the register | Docs | Task 7 | Proposal scope |
@@ -33,7 +33,7 @@ Tasks 2 and 3 ship together because the wrappers are what proves the matrix equa
 | Plan | This plan, BI-033 and the register's item 4 status | None | Planning is reviewed before implementation | None | `interactive-app`, `docs/provision-grants-once`, `docs(provision-grants-once): plan one grant matrix` | Independent plan review; Markdown lint; OpenSpec strict validation; overlap check |
 | PR-1 | The characterization test and snapshot, and the fixture-cost baseline | 1 | Pins behaviour before anything moves; conflicts with no other plan | Plan merged | `interactive-app`, `test/provision-grants-once-characterize`, `test(provision-grants-once): pin today's grants in a catalogue test` | Independent exact-head review; the negative control recorded on the PR; PG tier; CI green |
 | PR-2 | The matrix, `provisionAccess`, its tests, every grant function rendering the matrix, and `capture-setup.cjs` passing its transaction client | 2, 3 | Equivalence is proven on every current caller in one review | PR-1 merged; absorbs any grants merged since | `interactive-app`, `refactor/provision-grants-once-matrix`, `refactor(provision-grants-once): grant from one matrix` | Characterization test unchanged; fast, PG, process and serial tiers; both scripts run through their documented commands; cost gate met on the wrapper path; CI green |
-| PR-3 | Development setup, the Apply upgrade and deployment `provision` on kinds; the manifest, overlay requirements, `check`, `revoke` and `restore`; the post-restore step; the README and the spec | 4, 5, 6 | The operator-visible change, its recovery steps and its documentation ship together | PR-2 merged | `interactive-app`, `feat/provision-grants-once-entry-points`, `feat(provision-grants-once): provision every runtime login on each upgrade` | Fast, PG, process and serial tiers; disposable Compose check recorded; manual rerun on a retained development database recorded; CI green |
+| PR-3 | Development setup, the Apply upgrade and deployment `provision` on kinds; the manifest, overlay requirements and `check`; the post-restore step; the README and the spec | 4, 5, 6 | The operator-visible change, its recovery steps and its documentation ship together | PR-2 merged | `interactive-app`, `feat/provision-grants-once-entry-points`, `feat(provision-grants-once): provision every runtime login on each upgrade` | Fast, PG, process and serial tiers; disposable Compose check recorded; manual rerun on a retained development database recorded; CI green |
 | PR-4 | Fixtures, tests and both development scripts on kinds or sets; the wrappers and the snapshot removed; the documentation | 7, 8 | Test and tooling churn across about 40 files, separate from the behaviour change | PR-3 merged | `interactive-app`, `test/provision-grants-once-fixtures`, `test(provision-grants-once): provision fixtures by kind` | All tiers; cost against the baseline; both scripts run through their documented commands; CI green |
 | Done | BI-033 Done, register item 4 Done, archive if authorized | Lifecycle follow-up | Status changes only after PR-4 merges | PR-4 merged | `interactive-app`, `docs/provision-grants-once-done`, `docs(provision-grants-once): mark one grant matrix done` | Markdown lint; links checked |
 
@@ -71,11 +71,11 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 ## 2. The matrix and the provisioning function
 
 - PR delivery: PR-2.
-- Outcome: one matrix holds every role's privileges as data, and `provisionAccess` grants, checks, revokes with a record, and restores from a record, in one transaction or the caller's.
+- Outcome: one matrix holds every role's privileges as data, and `provisionAccess` grants and checks, in one transaction or the caller's.
 - Scope and approach:
   - New `intake-server/src/operations/access/`, in erasable TypeScript:
     - one matrix file per area, and `kinds.ts`;
-    - `provision.ts`: login and provisioner checks, catalogue read, diff, SQL rendering, and the record file;
+    - `provision.ts`: login and provisioner checks, catalogue read, diff, and SQL rendering;
     - a sets request for tests and the two development scripts.
   - Rows follow the design's [matrix shape](design.md#matrix-shape):
     - object rows, with column lists for column-scoped tables;
@@ -85,9 +85,9 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
     - the marker membership with its options, and role settings;
     - the `fake_*` exception.
   - Translate the [current matrix](design.md#current-matrix) row by row.
-  - Modes `grant`, `check`, `revoke` and `restore`; schemas `current` and `present-objects`, with column projection; pool or joined client; `migrate()`'s lock taken before the ledger read; race-tolerant marker creation; revokes before grants; the refusals the spec names.
+  - Modes `grant` and `check`; schemas `current` and `present-objects`, with column projection; pool or joined client; `migrate()`'s lock taken before the ledger read; race-tolerant marker creation; the cluster-wide writer checks (`pg_shdepend` and the no-op `ALTER ROLE` row lock); the refusals the spec names.
 - Prerequisites: task 1 merged.
-- Acceptance: the spec requirements "One matrix defines every runtime login's privileges", "Provisioning adds by default and refuses unsupported access paths" and "Revocation is explicit, approved and recorded"; the design's verification rows for PR-2.
+- Acceptance: the spec requirements "One matrix defines every runtime login's privileges", "Provisioning adds by default and refuses unsupported access paths", "The access check reads only" and "Writer logins are dedicated across the cluster"; the design's verification rows for PR-2.
 - TDD approach:
   - RED first for each behaviour in `tests/pg/access-provisioning.test.ts`, as listed below.
   - Fast tests for SQL rendering in `tests/access-render.test.ts`.
@@ -101,15 +101,15 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - [ ] 2.2 RED: add the PG and fast tests and confirm each fails for the stated reason.
   - [ ] 2.2.1 classification: a scratch table, sequence, `SECURITY DEFINER` function and a scratch column on a column-scoped table each fail by name; no migration creates a `fake_*` object;
   - [ ] 2.2.2 effective access: `has_*_privilege` for a real login of each kind equals the matrix plus `PUBLIC`; the coordinator's inbox insert with `actor_id`, the API's insert into `executor_target_claim` and the coordinator's capture-lot label update return `42501`; `is_agent_writer()` is true only for the writer;
-  - [ ] 2.2.3 additive and explicit revocation: `grant` reruns report nothing and leave a stray privilege; `check` reports stray table, column, sequence, function, schema and database grants, a grant option, a marker membership and a setting; `revoke` given the reported digest writes the record under the lock before changing anything and removes them, except the marker membership; `restore` brings them back; a grant added between `check` and `revoke` makes `revoke` refuse with `access_revoke_diff_changed`, with no record and no change;
-  - [ ] 2.2.4 a row changed from a table grant to column grants: `revoke` then `grant` leaves exactly the column grants;
+  - [ ] 2.2.3 additive only: `grant` reruns report nothing and leave a stray privilege; `check` reports stray table, column, sequence, function, schema and database grants, a grant option, a marker membership and a setting, and changes nothing;
+  - [ ] 2.2.4 a row narrowed from a table grant to column grants: `grant` keeps the table grant and `check` reports it as extra;
   - [ ] 2.2.5 refusals: missing, privileged, object-owning, member-of-another-role and double-kind logins; a provisioner lacking CREATEROLE or the parameter SET when the request needs them; a non-superuser owner granting `foundation` succeeds; `current` on a database before `0065`; an unknown set;
   - [ ] 2.2.6 `present-objects` on databases before `0065` and before `0066` grants exactly the snapshot's entries for the tables and columns that exist, skipping `processing_job.step_instructions`, with no classification;
   - [ ] 2.2.7 locks: provisioning started while another session holds the migration lock waits, shown by `pg_blocking_pids`, then reads the committed ledger; two databases creating the same new cluster role at once both succeed;
   - [ ] 2.2.8 a forced failure partway leaves earlier grants unchanged; a call joined to a caller's transaction rolls back with it;
   - [ ] 2.2.9 role settings: a fresh connection by a newly provisioned `agent-runner` login reads both parameter values from `current_setting`;
   - [ ] 2.2.10 equivalence with the snapshot for all eight kinds;
-  - [ ] 2.2.11 two databases: a login provisioned as `agent-writer` in the first; provisioning it as `agent-runner` in the second refuses `access_login_marked_non_writer` with no change; `revoke` there leaves the membership; the writer still writes in the first; with matching logins and drift, the first database's digest and record are refused on the second and neither changes;
+  - [ ] 2.2.11 two databases, both orders: `agent-writer` in the first then `agent-runner` in the second refuses `access_login_marked_non_writer`; `api` in the first then `agent-writer` in the second refuses `access_writer_login_shared`; neither database changes and the writer still writes in the first; concurrent requests for one login in the two databases let at most one commit, and the other's rerun refuses;
   - [ ] 2.2.12 fixture fakes: a real manual fixture with its `fake_*` inventory tables provisions by kind in `current` mode with `fixtureFakes`; a `fake_*` table is refused without it or in a `protected-read-only` target database; a non-fake scratch table is still refused.
 - [ ] 2.3 GREEN: add the matrix, kinds and `provisionAccess`, and make every test pass.
 - [ ] 2.4 Refactor within the module, and check that every matrix file stays readable as a table a reviewer can compare with migrations.
@@ -163,34 +163,32 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 ## 5. Deployment provisions every named login
 
 - PR delivery: PR-3.
-- Outcome: `provision` validates its manifest first, then migrates and grants `intake_api` and every manifest login. It refuses when a login an enabled overlay's service uses is unprovisioned. It offers a read-only `check`, an explicit `revoke` bound to an approved digest with a record, `restore`, and `settings` for hand-managed logins. The README's upgrade procedure needs no per-migration grant step for manifest kinds.
+- Outcome: `provision` validates its manifest first, then migrates and grants `intake_api` and every manifest login. It refuses when a login an enabled overlay's service uses is unprovisioned. It offers a read-only `check` and `settings` for hand-managed logins. The README's upgrade procedure needs no per-migration grant step for manifest kinds.
 - Scope and approach:
   - `operations/deployment-provision.ts` gains subcommands:
-    - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`) and every overlay-declared `<kind>:<login>` against it or `INTAKE_PROVISION_HAND_MANAGED`, before any effect. It then migrates, ensures `intake_api`, grants, and applies each manifest login's role settings.
+    - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`), one scheduler login per database (`access_scheduler_login_conflict`), and every overlay-declared `<kind>:<login>` against the manifest or `INTAKE_PROVISION_HAND_MANAGED`, before any effect. It then migrates, ensures `intake_api`, grants, and applies each manifest login's role settings.
     - `check` validates and reports without migrating, creating a login or setting a password, and exits nonzero when there are differences.
-    - `check` ends with the digest of the database identity, last migration, login-to-kind mapping and extra-privilege list.
-    - `revoke --approve <digest> --record <file>` recomputes the diff under the provisioning lock, refuses if its digest differs, writes and flushes the record of exactly that diff, then revokes it in the same transaction. It never removes marker membership.
-    - `restore <file>` replays a record.
     - `settings --login <name> --kind <kind>` applies only that kind's role settings to a hand-managed login.
-  - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when set, and defines `INTAKE_PROVISION_DATABASE`, which `provision` connects to and every overlay service receives. Each overlay requires the non-secret login variables in the design's [overlay table](design.md#deployment-logins-come-from-a-manifest-and-overlays-require-theirs), passes them to `provision` under distinct keys and to its services. The Apply overlay includes its scheduler login.
-  - Each overlay service's entry point (`agents/session/session-worker-main.ts`, `media/runtime-config.ts` for both media entries, `review/runner-main.ts`, `operations/retained-apply-main.ts`) compares each configured database URL's username with its declared login before connecting, refusing `database_connection_undeclared`.
+  - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when set, and defines `INTAKE_PROVISION_DATABASE`. The `database` service's `POSTGRES_DB`, `provision`, the base API's `INTAKE_DATABASE_URL` and the `apply-upgrade` admin connection (`operations/retained-apply-main.ts:10`) all use it in place of the hard-coded `/intake`, and every overlay service receives it. Each overlay requires the non-secret login variables in the design's [overlay table](design.md#deployment-logins-come-from-a-manifest-and-overlays-require-theirs), passes them to `provision` under distinct keys and to its services. The Apply overlay includes its scheduler login.
+  - The API entry (`main.ts`) and each overlay service's entry point (`agents/session/session-worker-main.ts`, `media/runtime-config.ts` for both media entries, `review/runner-main.ts`, `operations/retained-apply-main.ts`) check each managed database URL before connecting: any query string or fragment refuses, then the parsed host, port (5432 when absent), database name and username must equal `INTAKE_PROVISION_DATABASE` and the declared login, or it refuses `database_connection_undeclared`.
   - `tooling/deployment/README.md`:
     - the provisioning section names the manifest, the kinds and the overlay requirements;
     - the notes for migrations `0038`, `0041`, `0042`, `0045` and `0049`, and the overlay prerequisites at line 96, say to rerun `provision`, keeping the legacy refresh wording and naming `provision settings` for logins named as hand-managed;
-    - a retained deployment's first rollout is additive, with `check` and an optional, separately approved `revoke` that keeps its record somewhere outside the container;
+    - every rollout is additive; `check` reports extras, which the operator removes by hand;
     - the Apply upgrade note keeps its confirmation step.
   - The spec delta lands in this PR.
 - Prerequisites: task 4.
-- Acceptance: the spec requirements "Deployment provisions every named runtime login", "Revocation is explicit, approved and recorded" and "Upgrading replaces per-migration grant refreshes"; the design rows for the entry point, rollback and Compose.
+- Acceptance: the spec requirements "Deployment provisions every named runtime login" and "Upgrading replaces per-migration grant refreshes"; the design rows for the entry point and Compose.
 - TDD approach:
   - RED, in a PG test driving the entry functions:
     - an invalid manifest, and a `check` run, each leave the ledger, the `intake_api` password hash and every ACL unchanged;
     - a declared service login missing from the manifest, or a stale manifest naming a different login, refuses with `access_service_login_unprovisioned` before migrating;
     - an Apply-only rollout requires the runner, writer and scheduler logins;
+    - different coordinator and Apply scheduler logins refuse `access_scheduler_login_conflict` before migrating;
     - a manifest coordinator login, and a hand-managed one after `provision settings`, each read both settings on a fresh connection;
     - a manifest of four logins grants each its kind.
-  - RED, for rollback: a hand-granted privilege on the coordinator login survives `provision`, is recorded and removed by `revoke`, and returns with `restore`.
-  - RED, fast: each service entry refuses `database_connection_undeclared` when its URL's username, host, port or database differs from the declared login and `INTAKE_PROVISION_DATABASE`.
+  - RED: a hand-granted privilege on the coordinator login survives `provision` and is reported by `check`.
+  - RED, fast: each service entry, the API's included, refuses `database_connection_undeclared` when its URL carries a query parameter or its username, host, port or database differs from the declared login and `INTAKE_PROVISION_DATABASE`.
   - All fail before the entry changes. GREEN with them.
 - Verification:
   - the PG tier, and `docker compose config` with each overlay;
@@ -198,13 +196,14 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
     - the manifest path;
     - an Apply-only rollout;
     - no manifest, and a stale manifest, each refusing the overlays;
+    - a non-default database name in `INTAKE_PROVISION_DATABASE`, carried end to end through `provision`, the API, every overlay service and `apply-upgrade`;
     - naming the logins as hand-managed;
     - a one-shot `provision` rerun after a simulated migration and before the workers restart;
   - `npx remark tooling/deployment/README.md --frail --no-stdout`.
 - Risks and decisions: the entry point is a one-shot container. Keep its output and refusal codes free of secrets, as today (`deployment_provision_failed`).
 
 - [ ] 5.1 Confirm how each overlay's runtime login is named and documented today, and that every overlay service waits on `provision`.
-- [ ] 5.2 RED: add the entry-point and rollback tests and confirm they fail.
+- [ ] 5.2 RED: add the entry-point tests and confirm they fail.
 - [ ] 5.3 GREEN: change the entry point, add the subcommands, and change the Compose files.
 - [ ] 5.4 Update the README's provisioning and upgrade sections, and check every changed claim against the code.
 - [ ] 5.5 Run the tiers and the disposable Compose check, and record them.
@@ -214,7 +213,7 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - PR delivery: PR-3.
 - Outcome: a restored database regains the function privileges its migrations set and its scheduler's ownership of `dbos`, through one trusted step, and the archive round trip is qualified with restricted roles.
 - Scope and approach:
-  - `provision post-restore` runs as the migration role on a database with a current ledger, and sets every `public` function's `PUBLIC` EXECUTE state to the matrix's. With `--scheduler <login>` it transfers ownership of schema `dbos` and its objects to that scheduler login, as a fresh DBOS launch would create them; with a `dbos` schema and no `--scheduler` it refuses `access_scheduler_state_unowned`. It changes no activation, claim or witness.
+  - `provision post-restore` runs as the migration role on a database with a current ledger, and sets every `public` function's `PUBLIC` EXECUTE state to the matrix's. With `--scheduler <login>`, which must be the database's one scheduler login, it transfers ownership of schema `dbos` and its objects to that scheduler login, as a fresh DBOS launch would create them; with a `dbos` schema and no `--scheduler` it refuses `access_scheduler_state_unowned`. It changes no activation, claim or witness.
   - `check` reports `access_function_privileges_drift` until it has run.
   - The operations README section on restore names the step, before `provision`.
 - Prerequisites: task 2 merged.
@@ -222,7 +221,8 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - TDD approach: RED with a PG test using the real `operations backup` and `operations restore` into `intake_restore_*`.
   - After restore and before the step, `check` reports the drift.
   - After the step and provisioning of restricted logins of every kind, the catalogue equals the matrix including `PUBLIC` function state.
-  - The restricted scheduler login opens a DBOS client and reads and updates the retained workflow state.
+  - The coordinator and the Apply runner each launch DBOS as the one restricted scheduler login against the same restored `dbos` state, and read and update its retained workflows.
+  - A `--scheduler` naming a login other than the database's scheduler refuses `access_scheduler_login_conflict`.
   - Starting apply against it still fails with `apply_disabled`.
 - Verification: the PG and process tiers.
 - Risks and decisions: the restore runs as the migration role with `--no-owner`, so the restored objects belong to it; the test asserts that, since provisioning needs ownership.
