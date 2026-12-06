@@ -113,7 +113,7 @@ export class AgentChild {
         // A waiting read ends once the output drains or the drain time passes, whichever is
         // first; 'close' may wait on a descendant until the app reaps it.
         this.memoryDrainDeadline = performance.now() + MEMORY_EXIT_DRAIN_MS
-        setTimeout(() => this.wake?.(), MEMORY_EXIT_DRAIN_MS).unref()
+        this.wakeAfterMemoryDrain()
       }
     })
     this.child.once('error', () => this.reject('agent_process_unavailable'))
@@ -137,6 +137,19 @@ export class AgentChild {
    */
   get killedForMemory() {
     return this.exitedForMemory
+  }
+
+  /**
+   * Wakes a waiting read once the drain time has passed. Timers run on a coarser clock and can
+   * fire just before the deadline, so an early one waits again for the rest.
+   */
+  private wakeAfterMemoryDrain() {
+    const remaining = (this.memoryDrainDeadline ?? 0) - performance.now()
+    if (remaining <= 0 || this.ended) {
+      this.wake?.()
+      return
+    }
+    setTimeout(() => this.wakeAfterMemoryDrain(), Math.ceil(remaining)).unref()
   }
 
   /**
