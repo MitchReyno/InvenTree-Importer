@@ -7,7 +7,15 @@ import re
 import subprocess
 
 
-CHECKS = ("backend", "backend_lint", "frontend", "markdown", "workflow_sync", "intake")
+CHECKS = (
+    "backend",
+    "backend_lint",
+    "frontend",
+    "markdown",
+    "workflow_sync",
+    "intake",
+    "formatting",
+)
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mkdown"}
 WORKSPACE_INPUTS = {
     "package.json",
@@ -16,6 +24,21 @@ WORKSPACE_INPUTS = {
     ".node-version",
 }
 CONTRACT_INPUT_ROOTS = ("contracts/", "tooling/openapi-generator/")
+# The extensions .prettierignore opts into Prettier, and the files that configure it.
+PRETTIER_SUFFIXES = {
+    ".js",
+    ".jsx",
+    ".cjs",
+    ".mjs",
+    ".ts",
+    ".tsx",
+    ".cts",
+    ".mts",
+    ".json",
+    ".jsonc",
+    ".css",
+}
+PRETTIER_CONFIG = {".prettierrc.json", ".prettierignore"}
 SHARED_WORKFLOWS = (
     ".agents/skills/",
     ".claude/skills/",
@@ -104,6 +127,12 @@ def select_checks(paths: list[str] | None) -> dict[str, bool]:
                 # Backend crop/logo tests execute skill scripts; mirror equality alone is insufficient.
                 if path.startswith((".agents/skills/", ".claude/skills/")):
                     selected["backend"] = True
+        if (
+            suffix in PRETTIER_SUFFIXES
+            or path in PRETTIER_CONFIG
+            or path in WORKSPACE_INPUTS
+        ):
+            selected["formatting"] = True
         # This targeted backend test also validates the root/frontend command surface.
         if path in WORKSPACE_INPUTS or path == "frontend/package.json":
             selected["workflow_sync"] = True
