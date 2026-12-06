@@ -18,10 +18,12 @@ interface Observation {
   /** The batch revision it was recorded at. */
   revision: string
   evidenceId: string
+  /** The note text its item was read from; a reading under a note edited since is not cited. */
+  readFrom?: string
   lotId?: string
   /** Set when forming its lot was refused outright; it joins no lot. */
   unformed?: boolean
-  /** Set once an identity of its lot cited it. */
+  /** Set once its lot is settled: an identity cited it, or it is left for the operator. */
   published?: boolean
 }
 
@@ -40,12 +42,15 @@ interface Memory {
   /** Lots whose identity is still to publish. */
   pending?: string[]
   /**
-   * `/6` identities published while their estimate is still to publish, as `lot@set version`; a
-   * lot whose set has moved on since needs its identity stated again.
+   * `/6` identities published while their estimate is still to publish, keyed by lot, set version,
+   * cited observations and note sources; any change means the identity is stated again, as does a
+   * key from an earlier release, which has the set version only.
    */
   identityPublished?: string[]
   /** Each photo version's items as first read, so a note edited meanwhile cannot shift them. */
   items?: Record<string, Item[]>
+  /** The text each photo version's items were read from. */
+  itemTexts?: Record<string, string>
 }
 
 interface Item {
@@ -65,11 +70,37 @@ export function scriptedItems(text: string): Item[] {
     })
 }
 
+/** The text a photo's items are read from: its note, else what its label says after any prefix. */
+function textOf(fetched: Record<string, unknown>) {
+  const label = String(fetched.evidence_label ?? '')
+  return (
+    (fetched.evidence_note as string | undefined) ??
+    (label.includes(':') ? label.slice(label.indexOf(':') + 1) : label)
+  )
+}
+
 const keyOf = (marking: string) => marking.toLowerCase().replace(/\s+/g, ' ')
+
+interface BatchLot {
+  id: string
+  /** Empty when the read gave none. */
+  observation_set_version: string
+  /** The lot's active members; an observation only suggested for it is not one. */
+  observation_ids: string[]
+  retired: boolean
+}
 
 interface BatchLots {
   revision?: string
-  lots: { id: string; observation_set_version: string }[]
+  lots: BatchLot[]
+  /** `/7` only: each observation's current revision, which an identity must cite. */
+  observationRevisions?: Map<string, string>
+  /** `/7` only: each photo's current note, as `note id:text digest`. */
+  evidenceNotes?: Map<string, string>
+  /** Observations the read lists; one on a removed photo is not listed. */
+  observed: Set<string>
+  /** Observations the operator has edited, whose count the lead no longer owns. */
+  operatorEdited: Set<string>
 }
 
 /** Tries of a batch read the server failed, as a model would retry, and the pause between them. */
@@ -99,11 +130,30 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
     if (read.ok !== true) {
       throw new Error('synthetic_batch_read_failed')
     }
-    const view = read.batch as BatchLots
-    return { revision: view.revision, lots: view.lots }
+    const view = read.batch as {
+      revision?: string
+      lots: Partial<BatchLot>[]
+      observations?: { id: string; operator_edited?: boolean }[]
+    }
+    const edited = (view.observations ?? []).filter((observation) => observation.operator_edited)
+    return {
+      revision: view.revision,
+      observed: new Set((view.observations ?? []).map((observation) => observation.id)),
+      operatorEdited: new Set(edited.map((observation) => observation.id)),
+      lots: view.lots.map((lot) => ({
+        id: String(lot.id),
+        observation_set_version: lot.observation_set_version ?? '',
+        observation_ids: lot.observation_ids ?? [],
+        retired: lot.retired === true,
+      })),
+    }
   }
   let lots: BatchLots['lots'] = []
   let revision: string | undefined
+  let observationRevisions = new Map<string, string>()
+  let operatorEdited = new Set<string>()
+  let observed = new Set<string>()
+  let evidenceNotes = new Map<string, string>()
   let args: Record<string, unknown> = {}
   let restarts = 0
   for (;;) {
@@ -113,6 +163,10 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
       restarts += 1
       lots = []
       revision = undefined
+      observationRevisions = new Map()
+      operatorEdited = new Set()
+      observed = new Set()
+      evidenceNotes = new Map()
       args = {}
       continue
     }
@@ -121,20 +175,51 @@ async function readBatchLots(call: Call, manifest: SessionInputDto): Promise<Bat
     }
     const brief = read.brief as {
       revision: string
-      entries: { kind: string; lot_id?: string; observation_set_version?: string }[]
+      entries: {
+        kind: string
+        lot_id?: string
+        observation_set_version?: string | null
+        observation_ids?: string[]
+        retired?: boolean
+        observation?: { id: string; revision: string; operator_edited?: boolean }
+        note_id?: string
+        evidence_id?: string | null
+        text_sha256?: string
+      }[]
       next_page_token: string | null
     }
     revision ??= brief.revision
     for (const entry of brief.entries) {
-      if (entry.kind === 'lot' && entry.lot_id && entry.observation_set_version) {
-        lots.push({ id: entry.lot_id, observation_set_version: entry.observation_set_version })
+      if (entry.kind === 'lot' && entry.lot_id) {
+        lots.push({
+          id: entry.lot_id,
+          observation_set_version: entry.observation_set_version ?? '',
+          observation_ids: entry.observation_ids ?? [],
+          retired: entry.retired === true,
+        })
+      }
+      if (entry.kind === 'note' && entry.evidence_id && entry.note_id) {
+        evidenceNotes.set(entry.evidence_id, `${entry.note_id}:${entry.text_sha256}`)
+      }
+      if (entry.kind === 'observation' && entry.observation) {
+        observationRevisions.set(entry.observation.id, entry.observation.revision)
+        observed.add(entry.observation.id)
+        if (entry.observation.operator_edited) {
+          operatorEdited.add(entry.observation.id)
+        }
       }
     }
     if (!brief.next_page_token) {
-      return { revision, lots }
+      return { revision, lots, observationRevisions, observed, operatorEdited, evidenceNotes }
     }
     args = { page_token: brief.next_page_token }
   }
+}
+
+/** Whether a read leaves the lead the count it took from an observation: still listed, so its
+ * photo was not removed, and not edited by the operator. */
+function ownsCount(read: BatchLots, counted: { id: string }) {
+  return read.observed.has(counted.id) && !read.operatorEdited.has(counted.id)
 }
 
 /**
@@ -147,7 +232,7 @@ function examineIdentity(
   marking: string,
   observationIds: readonly string[],
   readAs: ReadonlyMap<string, string>,
-  source: Record<string, unknown>,
+  noteSources: readonly Record<string, unknown>[],
   lotSources: readonly Record<string, unknown>[],
   estimate: { quantity?: string; basis?: string },
 ) {
@@ -155,8 +240,8 @@ function examineIdentity(
     schema_version: 'examine-identity/1',
     subject_id: lotId,
     summary: `Identity from the label: ${marking}.`,
-    sources: [source],
-    relies_on: { fields: ['markings', 'identity'], sources: [source, ...lotSources] },
+    sources: [...noteSources],
+    relies_on: { fields: ['markings', 'identity'], sources: [...noteSources, ...lotSources] },
     markings: observationIds.map((id) => ({
       observation_id: id,
       text: [readAs.get(id) ?? marking],
@@ -216,15 +301,32 @@ export async function syntheticLeadTurn(
   memory.pending ??= []
   memory.identityPublished ??= []
   memory.items ??= {}
+  memory.itemTexts ??= {}
   const itemsRead = memory.items
-  // Set when a server failure left work for a later turn; the turn then fails once it has
-  // published what it could, so its notices are delivered again.
+  // Set when a server failure left work undone; the turn then fails once it has published what it
+  // could, leaving its notices unacknowledged for a replacement attempt.
   let incomplete = false
   const observations = memory.observations
   const pending = memory.pending
 
   // The batch as it is now: other writers may have moved it on since the last turn.
   const view = await readBatchLots(call, manifest)
+  // The latest read, and observations recorded since it: together, what the lead knows is live.
+  let latest = view
+  const recordedSince = new Set<string>()
+
+  // Photo versions refused as removed this turn: none of their observations is placed.
+  const removedNow = new Set<string>()
+
+  const listed = (observation: Observation) =>
+    !removedNow.has(versionOf(observation) ?? '') &&
+    (recordedSince.has(observation.id) || latest.observed.has(observation.id))
+
+  const adopt = (read: BatchLots) => {
+    latest = read
+    recordedSince.clear()
+  }
+
   memory.revision = String(view.revision ?? memory.revision)
   // Sealed photos and photos sent as notices, each once, that are not yet examined; a turn woken
   // by an answer or a revision finds none.
@@ -241,8 +343,63 @@ export async function syntheticLeadTurn(
       all.findIndex((other) => other.versionId === item.versionId) === index,
   )
   const noteOf = new Map(
-    (media.context?.evidenceNotes ?? []).map((entry) => [entry.evidenceId, entry.note]),
+    (media.context?.evidenceNotes ?? [])
+      .filter((entry) => entry.note.text.trim())
+      .map((entry) => [entry.evidenceId, entry.note]),
   )
+
+  // A reading relies on its photo's sealed note, so it must have been read from that text, as
+  // fetch_evidence gives it (trimmed). A reading from before readings kept their text is taken as
+  // read from it.
+  // The photo version each recorded observation is on, from its checkpoint key.
+  const versionOf = (observation: Observation) =>
+    Object.entries(observations)
+      .find(([, recorded]) => recorded === observation)?.[0]
+      .split('#')[0]
+
+  // Review can correct a note at any time, so a count is given only if its photo's note, read
+  // now, is still the text the count was read from.
+  // Readings whose note Review is known to have changed this turn. A note that still holds is
+  // checked again before each write, since Review can change it at any time.
+  const changedNotes = new Set<string>()
+
+  type NoteState = 'holds' | 'changed' | 'removed' | 'unread'
+
+  const noteState = async (observation: Observation): Promise<NoteState> => {
+    const versionId = versionOf(observation)
+    if (!versionId || observation.readFrom === undefined) {
+      return noteHolds(observation) ? 'holds' : 'changed'
+    }
+    if (changedNotes.has(observation.id)) {
+      return 'changed'
+    }
+    const current = await call('fetch_evidence', {
+      evidence_id: observation.evidenceId,
+      version_id: versionId,
+    })
+    if (!current.ok) {
+      if (current.error === 'media_evidence_removed') {
+        removedNow.add(versionId)
+        return 'removed'
+      }
+      return current.error === 'tool_failed' || current.error === 'outcome_uncertain'
+        ? 'unread'
+        : 'changed'
+    }
+    if (textOf(current).trim() === observation.readFrom.trim()) {
+      return 'holds'
+    }
+    changedNotes.add(observation.id)
+    return 'changed'
+  }
+
+  const noteHolds = (observation: Observation) => {
+    const sealed = noteOf.get(observation.evidenceId)
+    if (observation.readFrom === undefined || !sealed) {
+      return true
+    }
+    return sealed.text.trim() === observation.readFrom.trim()
+  }
 
   // Items read on each photo, so a photo counts as examined once each is placed in a lot.
   const itemsOn = new Map<string, number>()
@@ -255,20 +412,21 @@ export async function syntheticLeadTurn(
       fetched.pages as { page: number; width: number; height: number }[] | undefined
     )?.[0]
     if (!fetched.ok || !page) {
-      // A server failure may pass, so the photo is tried again; any other answer is final.
-      if (fetched.error === 'tool_failed') {
+      // A server failure may pass, so the photo is tried again. A removed photo is left unexamined,
+      // so it is read if Undo restores it; any other answer is final.
+      if (fetched.error === 'tool_failed' || fetched.error === 'outcome_uncertain') {
         incomplete = true
+      } else if (fetched.error === 'media_evidence_removed') {
+        removedNow.add(item.versionId)
       } else {
         examined.add(item.versionId)
       }
       continue
     }
-    const label = String(fetched.evidence_label ?? '')
-    const text =
-      (fetched.evidence_note as string | undefined) ??
-      (label.includes(':') ? label.slice(label.indexOf(':') + 1) : label)
+    const text = textOf(fetched)
     if (!itemsRead[item.versionId]) {
       itemsRead[item.versionId] = scriptedItems(text)
+      memory.itemTexts![item.versionId] = text
       await checkpoint()
     }
     const items = itemsRead[item.versionId]
@@ -296,15 +454,19 @@ export async function syntheticLeadTurn(
       })
       memory.revision = String(recorded.revision ?? memory.revision)
       if (!recorded.ok) {
-        // As for the photo: only a server failure is tried again.
+        // As for the photo: a server failure is tried again, and a removed photo's item is left
+        // unrecorded.
         if (recorded.error === 'tool_failed') {
           incomplete = true
+        } else if (recorded.error === 'media_evidence_removed') {
+          removedNow.add(item.versionId)
         } else {
           observations[at] = null
           await checkpoint()
         }
         continue
       }
+      recordedSince.add(String(recorded.id))
       observations[at] = {
         id: String(recorded.id),
         marking: entry.marking,
@@ -312,6 +474,7 @@ export async function syntheticLeadTurn(
         quantity: entry.quantity,
         revision: memory.revision,
         evidenceId: item.evidenceId,
+        readFrom: memory.itemTexts![item.versionId],
       }
       await checkpoint()
     }
@@ -331,21 +494,95 @@ export async function syntheticLeadTurn(
     `label · ${group.length > 1 ? `same item in ${group.length} photos` : 'one photo'}`
 
   const formedThisTurn = new Set<string>()
-  for (const [key, group] of groups) {
+  for (const [key, recordedGroup] of groups) {
     const existing = memory.lots[key]
+    let group = recordedGroup
+
+    // An observation the latest read no longer lists is on a photo Review removed. It stays
+    // unplaced rather than refused, so it joins a lot if Undo brings the photo back.
+    const keepListed = () => {
+      group = group.filter(listed)
+    }
+
     // The same items seen again are one count, never a sum.
-    const quantity = group.find((observation) => observation.quantity)?.quantity
-    const formed = await call('propose_lot', {
-      base_revision: memory.revision,
-      ...(existing ? { lot_id: existing } : { label: key }),
-      observation_ids: group.map((observation) => observation.id),
-      ...(quantity && !existing && !stageInput
-        ? { estimated_quantity: quantity, quantity_basis: basisOf(group) }
-        : {}),
-    })
+    const countedOf = () =>
+      group.find((observation) => observation.quantity && noteHolds(observation))
+
+    // Whether the group's count may go to a new lot: the operator owns the count of an observation
+    // they have edited, or whose note they have changed. A removed photo leaves the group.
+    const countGiven = async (read: BatchLots): Promise<boolean> => {
+      const counted = countedOf()
+      if (!counted) {
+        return true
+      }
+      if (!ownsCount(read, counted)) {
+        return false
+      }
+      const state = await noteState(counted)
+      if (state === 'removed') {
+        keepListed()
+        return countGiven(read)
+      }
+      return state === 'holds'
+    }
+
+    keepListed()
+    // The operator owns the count of an observation they have edited, so the lot is given none. A
+    // `/6` lot proposed with a count is planned from a read just before it, so a newer revision of
+    // a row the call checks makes it stale; each re-read after a stale reply is checked again.
+    let countOwned = true
+    if (countedOf() && !existing && !stageInput) {
+      const before = await readBatchLots(call, manifest)
+      adopt(before)
+      memory.revision = String(before.revision ?? memory.revision)
+      keepListed()
+      countOwned = await countGiven(before)
+    }
+    if (!group.length) {
+      continue
+    }
+
+    const proposeLot = (lotId: string | undefined) => {
+      const quantity = countedOf()?.quantity
+      return call('propose_lot', {
+        base_revision: memory.revision,
+        ...(lotId ? { lot_id: lotId } : { label: key }),
+        observation_ids: group.map((observation) => observation.id),
+        ...(quantity && countOwned && !lotId && !stageInput
+          ? { estimated_quantity: quantity, quantity_basis: basisOf(group) }
+          : {}),
+      })
+    }
+
+    let formed = await proposeLot(existing)
+    // Rows changed since the revision it planned from: read the batch again, forget a lot Review
+    // has retired, leave out observations it removed, and plan again.
+    for (let tries = 1; formed.error === 'stale' && tries < BATCH_READ_TRIES; tries += 1) {
+      const fresh = await readBatchLots(call, manifest)
+      adopt(fresh)
+      memory.revision = String(fresh.revision ?? formed.revision ?? memory.revision)
+      const cached = memory.lots[key]
+      const cachedLive = fresh.lots.some((lot) => lot.id === cached && !lot.retired)
+      if (cached && !cachedLive) {
+        delete memory.lots[key]
+      }
+      keepListed()
+      if (!group.length) {
+        break
+      }
+      countOwned = await countGiven(fresh)
+      if (!group.length) {
+        break
+      }
+      formed = await proposeLot(memory.lots[key])
+    }
+    if (!group.length) {
+      continue
+    }
     memory.revision = String(formed.revision ?? memory.revision)
     if (!formed.ok) {
-      if (formed.error === 'tool_failed') {
+      // A server failure, or rows still changing, may pass: a later turn plans the group again.
+      if (formed.error === 'tool_failed' || formed.error === 'stale') {
         incomplete = true
       } else {
         group.forEach((observation) => (observation.unformed = true))
@@ -405,12 +642,22 @@ export async function syntheticLeadTurn(
   const note =
     evidence.map((item) => noteOf.get(item.evidenceId)).find(Boolean) ?? [...noteOf.values()][0]
   if (!note) {
-    // With no note to cite, no identity is published, now or on a later turn.
+    // With no note to cite, no identity is published, now or on a later turn. A lot this turn
+    // formed must still be in the batch.
+    if (pending.some((lotId) => formedThisTurn.has(lotId))) {
+      const { lots } = await readBatchLots(call, manifest)
+      if (
+        pending.some((lotId) => formedThisTurn.has(lotId) && !lots.some((lot) => lot.id === lotId))
+      ) {
+        throw new Error('synthetic_lot_version_unread')
+      }
+    }
     for (const lotId of [...pending]) {
       await settle(lotId)
     }
   } else if (pending.length) {
-    const { lots } = await readBatchLots(call, manifest)
+    let publicationRead = await readBatchLots(call, manifest)
+    const { observationRevisions, evidenceNotes } = publicationRead
 
     const sourceOf = (cited: { id: string; text: string }) => ({
       kind: 'note',
@@ -418,34 +665,178 @@ export async function syntheticLeadTurn(
       text_sha256: sha256(Buffer.from(cited.text, 'utf8')).toString('hex'),
     })
 
+    // `/7` lists each photo's current note: a sealed note counts only while it is that note, by id
+    // and text; an edit saves a new note, and a cleared one is not listed. `/6` lists none.
+    const briefConfirms = (sealed: { id: string; text: string }) => {
+      if (!evidenceNotes) {
+        return true
+      }
+      const evidenceId = [...noteOf].find(([, candidate]) => candidate === sealed)?.[0]
+      const current = evidenceId ? evidenceNotes.get(evidenceId) : undefined
+      return current === `${sealed.id}:${sourceOf(sealed).text_sha256}`
+    }
+
     // A lot carried from an earlier turn that has since gone, or whose identity the server refuses
     // outright, is dropped: Review changed it, and it must not block the turn's other lots. A
-    // server failure (`tool_failed`) may pass, so the lot stays pending and fails the turn, as does
-    // anything wrong with a lot this turn formed.
+    // server failure (`tool_failed`) may pass, and a stale reply means rows changed under the
+    // citations, which a replacement attempt reads again; either keeps the lot pending and fails
+    // the turn, as does anything wrong with a lot this turn formed.
+    const retryable = (reply?: Record<string, unknown>) =>
+      reply?.error === 'tool_failed' ||
+      reply?.error === 'stale' ||
+      reply?.error === 'media_evidence_removed'
+
     const unpublishable = async (lotId: string, code: string, reply?: Record<string, unknown>) => {
-      if (formedThisTurn.has(lotId) || reply?.error === 'tool_failed') {
+      if (formedThisTurn.has(lotId) || retryable(reply)) {
         throw new Error(code)
       }
       await settle(lotId)
     }
 
-    const source = sourceOf(note)
-    for (const lotId of [...pending]) {
-      const cited = unpublished(lotId)
+    // The note a lot cites when none of its photos has a sealed one: the first sealed note whose
+    // photo is still there.
+    type Sealed = NonNullable<typeof note>
+    // Fallback notes found removed or changed this turn.
+    const rejectedFallbacks = new Set<Sealed>()
+
+    // Whether a sealed note's photo is still there with the text it was sealed with.
+    const sealedNoteState = async (sealed: Sealed): Promise<NoteState> => {
+      const evidenceId = [...noteOf].find(([, candidate]) => candidate === sealed)?.[0]
+      const version = originals.find((original) => original.evidenceId === evidenceId)
+      if (!version) {
+        return 'changed'
+      }
+      const fetched = await call('fetch_evidence', {
+        evidence_id: version.evidenceId,
+        version_id: version.versionId,
+      })
+      if (!fetched.ok) {
+        if (fetched.error === 'media_evidence_removed') {
+          return 'removed'
+        }
+        return fetched.error === 'tool_failed' || fetched.error === 'outcome_uncertain'
+          ? 'unread'
+          : 'changed'
+      }
+      return textOf(fetched).trim() === sealed.text.trim() ? 'holds' : 'changed'
+    }
+
+    // Checked for each lot, since Review can change a note between publications.
+    const liveFallback = async () => {
+      for (const candidate of noteOf.values()) {
+        if (rejectedFallbacks.has(candidate)) {
+          continue
+        }
+        if (!briefConfirms(candidate)) {
+          rejectedFallbacks.add(candidate)
+          continue
+        }
+        const state = await sealedNoteState(candidate)
+        if (state === 'holds') {
+          return candidate
+        }
+        if (state === 'unread') {
+          return 'unread'
+        }
+        rejectedFallbacks.add(candidate)
+      }
+      return null
+    }
+
+    const publishLot = async (lotId: string, attempt = 0): Promise<void> => {
+      if (attempt > unpublished(lotId).length + noteOf.size) {
+        throw new Error('synthetic_note_unsettled')
+      }
+      if (!unpublished(lotId).length) {
+        await settle(lotId)
+        return
+      }
+      const { lots, operatorEdited } = publicationRead
+      const read = lots.find((lot) => lot.id === lotId)
+      if (!read) {
+        await unpublishable(lotId, 'synthetic_lot_version_unread')
+        return
+      }
+      // Only active members, as the lead recorded them, are cited. An observation only suggested
+      // for the lot, placed elsewhere or changed since by the operator is theirs to decide, and a
+      // retired lot takes no identity.
+      const members = new Set(read.retired ? [] : read.observation_ids)
+
+      // `/7` refuses an identity citing an old revision. `/6` checks none, so an observation the
+      // operator has edited is left out there, its count included.
+      const asRecorded = (observation: Observation) =>
+        observationRevisions
+          ? observationRevisions.get(observation.id) === observation.revision
+          : !operatorEdited.has(observation.id)
+
+      // The brief lists each photo's note as it is now; one replaced since it was sealed no longer
+      // vouches for its reading. An edit after the read is refused by the server as stale.
+      const sealedCurrent = (observation: Observation) => {
+        const sealed = noteOf.get(observation.evidenceId)
+        return !sealed || briefConfirms(sealed)
+      }
+
+      const candidates = unpublished(lotId).filter(
+        (observation) =>
+          members.has(observation.id) &&
+          asRecorded(observation) &&
+          noteHolds(observation) &&
+          sealedCurrent(observation),
+      )
+      // `/7` refuses a reading under a replaced note it cites; `/6` does not, and a photo with no
+      // sealed note cites none of its own, so those notes are checked as they are now.
+      const cited: Observation[] = []
+      let unread = false
+      for (const observation of candidates) {
+        const state =
+          observationRevisions && noteOf.has(observation.evidenceId)
+            ? 'holds'
+            : await noteState(observation)
+        if (state === 'holds') {
+          cited.push(observation)
+        }
+        unread ||= state === 'unread'
+      }
+      // A note that could not be read may pass: the lot stays pending for a replacement attempt.
+      if (unread) {
+        await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
+        return
+      }
       if (!cited.length) {
         await settle(lotId)
-        continue
+        return
       }
+      const version = read.observation_set_version
+      // A lot with members has a set. Without it, a `/7` identity is refused and a `/6` one
+      // publishes but starts no successors.
+      if (!version) {
+        await unpublishable(lotId, 'synthetic_lot_version_unread')
+        return
+      }
+      // The sealed notes of the photos cited, each once; a lot whose photos arrived after the
+      // input was sealed has none yet, and cites the batch's first note as before.
+      const citedNotes = [
+        ...new Map(
+          cited.flatMap((observation) => {
+            const sealed = noteOf.get(observation.evidenceId)
+            return sealed ? [[sealed.id, sealed] as const] : []
+          }),
+        ).values(),
+      ]
+      const fallback = citedNotes.length ? undefined : await liveFallback()
+      if (fallback === 'unread') {
+        await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
+        return
+      }
+      if (!citedNotes.length && !fallback) {
+        // No note is left to cite: as for a batch with none.
+        await settle(lotId)
+        return
+      }
+      const noteSources = (citedNotes.length ? citedNotes : [fallback!]).map(sourceOf)
       const marking = cited[0].key
       const quantity = cited.find((observation) => observation.quantity)?.quantity
       const basis = quantity ? basisOf(cited) : undefined
-      const version = lots.find((lot) => lot.id === lotId)?.observation_set_version
-      // A lot formed from observations has a set. Without it, a `/7` identity is refused and a `/6`
-      // one publishes but starts no successors.
-      if (!version) {
-        await unpublishable(lotId, 'synthetic_lot_version_unread')
-        continue
-      }
       const lotSources = [
         { kind: 'observation_set', lot_id: lotId, version },
         // The observations the identity reads; moving one out makes these stale.
@@ -463,9 +854,7 @@ export async function syntheticLeadTurn(
             marking,
             cited.map((observation) => observation.id),
             new Map(cited.map((observation) => [observation.id, observation.marking])),
-            sourceOf(
-              cited.map((observation) => noteOf.get(observation.evidenceId)).find(Boolean) ?? note,
-            ),
+            noteSources,
             lotSources,
             { quantity, basis },
           ),
@@ -473,47 +862,98 @@ export async function syntheticLeadTurn(
         // A refused identity fails the turn rather than leaving the lot without one unseen.
         if (!published.ok) {
           await unpublishable(lotId, 'synthetic_identity_refused', published)
-          continue
+          return
         }
         await settle(lotId)
-        continue
+        return
       }
-      if (!memory.identityPublished.includes(`${lotId}@${version}`)) {
+      // Keyed by the set version and the observations cited, since a removed photo can hide one
+      // without moving the version.
+      const published = [
+        `${lotId}@${version}`,
+        cited
+          .map((observation) => observation.id)
+          .sort()
+          .join(','),
+        noteSources
+          .map((source) => `${source.note_id}:${source.text_sha256}`)
+          .sort()
+          .join(','),
+      ].join('@')
+      if (!memory.identityPublished!.includes(published)) {
         const identity = await call('propose', {
           proposal: {
             schema_version: 'bench-intake-proposal/5',
             subject_id: lotId,
             summary: `Identity from the label: ${marking}.`,
-            sources: [source],
-            relies_on: { fields: ['identity'], sources: [source, ...lotSources] },
+            sources: noteSources,
+            relies_on: { fields: ['identity'], sources: [...noteSources, ...lotSources] },
           },
         })
         if (!identity.ok) {
           await unpublishable(lotId, 'synthetic_identity_refused', identity)
-          continue
+          return
         }
         // Kept, so retrying a failed estimate never publishes the identity again.
-        memory.identityPublished.push(`${lotId}@${version}`)
+        memory.identityPublished!.push(published)
         await checkpoint()
       }
-      // The estimate is its own proposal, so a quantity answer leaves the identity current.
+      // The estimate is its own proposal, so a quantity answer leaves the identity current. Review
+      // may have changed a note since the identity; then the lot is published again from the
+      // readings that still hold, each pass leaving out at least one more.
+      if (quantity) {
+        const states = await Promise.all(cited.map((observation) => noteState(observation)))
+        if (states.includes('unread')) {
+          await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
+          return
+        }
+        // A fallback note is checked again too; a changed one is passed over for the next.
+        const fallbackState = fallback ? await sealedNoteState(fallback) : 'holds'
+        if (fallbackState === 'unread') {
+          await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
+          return
+        }
+        if (fallback && fallbackState !== 'holds') {
+          rejectedFallbacks.add(fallback)
+        }
+        // Review may also have edited or moved a cited observation since the identity.
+        publicationRead = await readBatchLots(call, manifest)
+        const now = publicationRead.lots.find((lot) => lot.id === lotId)
+        const unchanged =
+          now !== undefined &&
+          !now.retired &&
+          now.observation_set_version === version &&
+          cited.every(
+            (observation) =>
+              now.observation_ids.includes(observation.id) &&
+              !publicationRead.operatorEdited.has(observation.id),
+          )
+        if (!unchanged || fallbackState !== 'holds' || states.some((state) => state !== 'holds')) {
+          await publishLot(lotId, attempt + 1)
+          return
+        }
+      }
       if (quantity) {
         const estimate = await call('propose', {
           proposal: {
             schema_version: 'bench-intake-proposal/5',
             subject_id: lotId,
             summary: `Estimated ${quantity} from the label.`,
-            sources: [source],
+            sources: noteSources,
             quantity: { value: quantity, status: 'estimated' },
-            relies_on: { fields: ['quantity'], sources: [source, ...lotSources] },
+            relies_on: { fields: ['quantity'], sources: [...noteSources, ...lotSources] },
           },
         })
         if (!estimate.ok) {
           await unpublishable(lotId, 'synthetic_estimate_refused', estimate)
-          continue
+          return
         }
       }
       await settle(lotId)
+    }
+
+    for (const lotId of [...pending]) {
+      await publishLot(lotId)
     }
   }
   if (incomplete) {
