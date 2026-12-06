@@ -1658,24 +1658,12 @@ test('the batch is shown paused from its own read, whatever the account-wide lis
   expect(await screen.findByRole('button', { name: 'Resume' })).toBeVisible()
 })
 
-test('a failed session whose lots wait for another claim opens its page, having no drawer', async () => {
-  const client = {
-    ...clientFixture(),
-    read: vi.fn().mockResolvedValue({
-      ...snapshot,
-      jobs: [
-        {
-          id: jobId,
-          subject_id: subjectId,
-          stage: 'images',
-          revision: '3',
-          state: 'unclaimed',
-          proposals: [],
-          questions: [],
-        },
-      ],
-    }),
-  }
+/** Renders Overview with one Agents-list row for the job, then clicks it. */
+async function openListedRow(jobs: ProcessingSnapshotDto['jobs'], row: { attempt_id: string }) {
+  onTestFinished(() => {
+    location.hash = ''
+  })
+  const client = { ...clientFixture(), read: vi.fn().mockResolvedValue({ ...snapshot, jobs }) }
   render(
     <ServerStateProvider scope={scope} client={createServerQueryClient()}>
       <ApiClientsProvider
@@ -1686,6 +1674,7 @@ test('a failed session whose lots wait for another claim opens its page, having 
                 sessions: [
                   sessionRow({
                     job_id: jobId,
+                    attempt_id: row.attempt_id,
                     batch_id: batchId,
                     subject_id: subjectId,
                     stage: 'images',
@@ -1711,13 +1700,40 @@ test('a failed session whose lots wait for another claim opens its page, having 
       </ApiClientsProvider>
     </ServerStateProvider>,
   )
-  try {
-    await userEvent.click(await screen.findByRole('button', { name: /^Open session: Images/ }))
-    expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId))
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  } finally {
-    location.hash = ''
-  }
+  await userEvent.click(await screen.findByRole('button', { name: /^Open session: Images/ }))
+}
+
+test('a failed session whose lots wait for another claim opens its page, having no drawer', async () => {
+  await openListedRow(
+    [
+      {
+        id: jobId,
+        subject_id: subjectId,
+        stage: 'images',
+        revision: '3',
+        state: 'unclaimed',
+        proposals: [],
+        questions: [],
+      },
+    ],
+    { attempt_id: attemptId },
+  )
+  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a listed session whose lot has left the read opens its page', async () => {
+  await openListedRow([], { attempt_id: attemptId })
+  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a listed session older than the lot’s live one opens its page, not the newer drawer', async () => {
+  await openListedRow([{ ...snapshot.jobs[0], stage: 'images', session_state: 'running' }], {
+    attempt_id: '40000000-0000-4000-8000-000000000099',
+  })
+  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 test('a question URL pins its first read without ever showing the question as unavailable', async () => {

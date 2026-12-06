@@ -15,7 +15,7 @@ import {
 } from '#/components/ui'
 import { Card, CardTitle, Muted, QuestionRows } from './ProcessingParts'
 import { SessionRows } from './SessionRows'
-import type { RowRecovery } from './SessionRowItem'
+import type { OpenSession, RowRecovery } from './SessionRowItem'
 import type { MoreSessions } from '#/components/agents/LoadMore'
 
 type Props = {
@@ -30,7 +30,7 @@ type Props = {
   summary: StepSummary
   /** The lot the address asks to focus, with its state at this step. */
   focus?: { label: string; state: WorkState; hasOutput: boolean }
-  onOpenSession: (jobId: string) => void
+  onOpenSession: OpenSession
   /** How the step works, behind a help button beside its heading. */
   help?: string
   /** A warning about the model the step's new sessions run, beside its heading. */

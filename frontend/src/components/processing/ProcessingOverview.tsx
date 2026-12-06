@@ -18,7 +18,7 @@ import { PauseButton } from '#/components/agents/PauseButton'
 import { stageSegment } from '#/header/workSegments'
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
 import { SessionRows } from './SessionRows'
-import type { RowRecovery } from './SessionRowItem'
+import type { OpenSession, RowRecovery } from './SessionRowItem'
 import type { MoreSessions } from '#/components/agents/LoadMore'
 import { LotTable } from './LotTable'
 import { NeedsYouCard } from './NeedsYouCard'
@@ -61,7 +61,7 @@ type Props = {
   paused?: boolean
   /** The bars stay still while the read they come from is not current. */
   still?: boolean
-  onOpenSession: (jobId: string) => void
+  onOpenSession: OpenSession
   /** A `/7` batch's Match step, with its open questions, in place of Inventory. */
   matchStep?: { questions: number }
 }

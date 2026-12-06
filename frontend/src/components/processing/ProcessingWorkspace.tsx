@@ -75,7 +75,7 @@ import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batc
 import { lotsFormed } from '#/processing/lots-formed'
 import { lotSteps, stepSummary, type LotStage } from '#/processing/lot-steps'
 import { listedSessions, retainedJobsSource, type SourceSession } from '#/processing/source'
-import type { RowRecovery } from './SessionRowItem'
+import type { OpenSession, RowRecovery } from './SessionRowItem'
 import { useSessionList } from '#/agents/useSessionList'
 import type { SessionListRead } from '#/agents/session-list'
 import { startFreshReason, startFreshRefusal } from '#/processing/start-fresh'
@@ -780,13 +780,18 @@ export function ProcessingWorkspace({
   const liveSessionJob = snapshot?.jobs.find((job) => job.id === sessionJobId && job.session_state)
 
   /**
-   * Opens a session row: its drawer while the job has a live session, else its page, as for a
-   * failed group whose lots wait for another claim.
+   * Opens a job's session in the drawer while this read holds it live, and the row's attempt if it
+   * names one; otherwise its page, as for a failed group whose lots wait for another claim.
    */
-  function openSession(jobId: string) {
+  const openSession: OpenSession = (jobId, row) => {
     const job = snapshot?.jobs.find((item) => item.id === jobId)
-    if (job && !job.session_state) {
-      location.hash = sessionPageHref(batch.id, processingStepFor(job.stage), jobId)
+    const live =
+      Boolean(job?.session_state) &&
+      (row?.attemptId === undefined || row.attemptId === job?.attempt_id)
+    const page =
+      row?.href ?? (job && sessionPageHref(batch.id, processingStepFor(job.stage), jobId))
+    if (!live && page) {
+      location.hash = page
       return
     }
     setSessionJobId(jobId)

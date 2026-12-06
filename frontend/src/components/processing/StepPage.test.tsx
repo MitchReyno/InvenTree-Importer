@@ -113,7 +113,10 @@ describe('StepPage', () => {
       }),
     ).toHaveAttribute('href', `#${b}/processing/examine/q1`)
     await userEvent.click(screen.getByRole('button', { name: 'Open session: Examine · Packet B' }))
-    expect(onOpenSession).toHaveBeenCalledWith('j2')
+    expect(onOpenSession).toHaveBeenCalledWith(
+      'j2',
+      expect.objectContaining({ href: expect.stringContaining('/sessions/j2') }),
+    )
     expect(
       within(screen.getByRole('region', { name: 'Outputs' })).getByText('Output cards'),
     ).toBeVisible()

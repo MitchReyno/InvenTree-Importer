@@ -31,10 +31,13 @@ export type RowRecovery = {
   loadFailure?: FailureLoader
 }
 
+/** Opens a job's session; a row also names its attempt and its page, for when it has no drawer. */
+export type OpenSession = (jobId: string, row?: { attemptId?: string; href?: string }) => void
+
 type Props = {
   session: SourceSession
   paused: boolean
-  onOpen: (jobId: string) => void
+  onOpen: OpenSession
   pageHref?: string
   recovery?: RowRecovery
 }
@@ -60,7 +63,7 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
         aria-describedby={`session-${session.jobId}-state${
           line ? ` session-${session.jobId}-status` : ''
         }`}
-        onClick={() => onOpen(session.jobId)}
+        onClick={() => onOpen(session.jobId, { attemptId: session.attemptId, href: pageHref })}
       >
         <SessionLabel>
           <Pill tone="neutral" glyph="">

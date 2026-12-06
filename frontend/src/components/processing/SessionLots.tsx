@@ -1,40 +1,13 @@
 import styled from 'styled-components'
-import type { SessionLot, SessionLotStatus } from '#/processing/source'
-import { StatePill, type WorkState } from '#/components/ui'
-import { workState } from '#/header/workSegments'
+import type { SessionLot } from '#/processing/source'
 import { color, space, type } from '#/theme/generated/tokens'
+import { LotStatusPill } from './LotStatusPill'
 
 type Props = {
   lots: readonly SessionLot[]
   paused: boolean
   /** Names the list for assistive technology, as in "Lots in Research · 3 lots". */
   label: string
-}
-
-/** How a lot that has left the session reads: its outcome there, not its job's state now. */
-const LEFT: Record<
-  Extract<SessionLotStatus, { kind: 'left' }>['how'],
-  { state: WorkState; label: string }
-> = {
-  released: { state: 'not_started', label: 'Moved to another session' },
-  finished: { state: 'done', label: 'Done' },
-  cancelled: { state: 'not_started', label: 'Cancelled' },
-  failed: { state: 'failed', label: 'Failed' },
-}
-
-function LotStatusPill({ status, paused }: { status: SessionLotStatus; paused: boolean }) {
-  switch (status.kind) {
-    case 'job':
-      return status.state === 'unclaimed' ? (
-        <StatePill state={workState(status.state, { paused })} label="Waiting for a session" />
-      ) : (
-        <StatePill state={workState(status.state, { paused })} />
-      )
-    case 'held':
-      return <StatePill state="queued" label="Waiting on Match" />
-    case 'left':
-      return <StatePill state={LEFT[status.how].state} label={LEFT[status.how].label} />
-  }
 }
 
 /** The lots a group's session serves, each with where it stands in that session. */
