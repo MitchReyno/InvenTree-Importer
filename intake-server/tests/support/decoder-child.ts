@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { MEDIA_DECODER_HEADER_MAX_BYTES } from '@invimport/contracts/media'
 import {
@@ -48,6 +49,8 @@ export const HOST_DECODER_LIMITS: DecoderChildLimits = Object.freeze({
 const SUPERVISOR_GRACE_MS = 5_000
 /** How long the pipes may stay open after the supervisor exits, before the caller stops waiting. */
 const PIPE_CLOSE_GRACE_MS = 2_000
+/** How long a supervisor asked to end a late decode may take to reap it before it is killed. */
+const SUPERVISOR_REAP_MS = 2_000
 
 /** The two process groups a host decode runs in: its supervisor's and its decoder's. */
 export interface DecoderGroups {
@@ -118,14 +121,42 @@ async function closed(supervisor: ChildProcess, deadlineMs: number) {
   }
 }
 
+/** Settles once the supervisor has exited and been reaped, or never started. */
+function supervisorExit(supervisor: ChildProcess) {
+  return new Promise<void>((resolve) => {
+    supervisor.once('exit', () => resolve())
+    supervisor.once('error', () => resolve())
+  })
+}
+
+/**
+ * Ends a decode whose pipes did not close within the runner's bounds. The decoder's group is
+ * killed first, then the supervisor is asked to end anything left and exit; one that has not
+ * exited within the reap window is killed. Returns only once the supervisor has exited.
+ */
+async function endLateDecode(
+  supervisor: ChildProcess,
+  exited: Promise<void>,
+  decoderGroup: number | undefined,
+) {
+  endProcessGroup(decoderGroup)
+  supervisor.kill('SIGTERM')
+  const reaped = await Promise.race([exited.then(() => true), delay(SUPERVISOR_REAP_MS, false)])
+  if (!reaped) {
+    endProcessGroup(supervisor.pid)
+    await exited
+  }
+}
+
 /**
  * Runs one framed packet through the decoder program as a plain host child under its supervisor
  * and returns its stdout. Follows `launchDecoder`: the container's Node flags, its output bound
  * and a 25-second deadline, and `decoder_interrupted` for a non-zero exit, output past the bound
  * or the deadline. It also fails on a stdin write error, which `launchDecoder` leaves to the exit,
  * on a decoder that leaves a descendant running, and when `signal` aborts. The decoder gets only
- * `PATH`. The runner waits, within a bound, for the pipes to close, and kills both process groups
- * before it returns or throws, so no decoder outlives its request.
+ * `PATH`. The runner waits, within a bound, for the pipes to close. If they do not, it ends the
+ * decoder's group and waits for the supervisor to exit, killing it if it must, before it returns or
+ * throws, so no decoder or supervisor outlives its request.
  */
 export async function runDecoderChild(
   packet: Buffer,
@@ -141,6 +172,7 @@ export async function runDecoderChild(
     [SUPERVISOR, String(limits.deadlineMs), String(process.pid), ...command],
     { detached: true, env: { PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'pipe'] },
   )
+  const exited = supervisorExit(supervisor)
   let decoderGroup: number | undefined
   const reported = decoderPid(supervisor).then((decoder) => {
     decoderGroup = decoder
@@ -172,19 +204,23 @@ export async function runDecoderChild(
   options.signal?.addEventListener('abort', stop, { once: true })
   supervisor.stdin.end(packet)
 
+  let outcome: { code: number | null } | undefined
   try {
-    const outcome = await closed(supervisor, limits.deadlineMs)
+    outcome = await closed(supervisor, limits.deadlineMs)
     if (outcome === undefined || outcome.code !== 0 || stopped || stdinFailed) {
       throw new Error('decoder_interrupted')
     }
     return Buffer.concat(chunks)
   } finally {
     options.signal?.removeEventListener('abort', stop)
+    if (outcome === undefined) {
+      await endLateDecode(supervisor, exited, decoderGroup)
+    }
     supervisor.stdout.destroy()
     supervisor.stderr.destroy()
     await reported
+    // The supervisor has exited; a decoder it reported late, or failed to end, is ended here.
     endProcessGroup(decoderGroup)
-    endProcessGroup(supervisor.pid)
   }
 }
 

@@ -39,3 +39,8 @@
 - **The rendezvous waits 10 seconds,** not the two minutes of Task 4. With the 25-second decode deadline, a refused request stays inside the dispatcher client's 40-second request budget. The contention check now waits for both killed runs to close before it removes the rendezvous directory.
 - **Parity requires complete results.** Both routes must give a ready decode with at least one page, ready renditions and a ready view (`completeSummary`) before their summaries are compared.
 - **The reservation cases hold the dispatcher's other slot,** so a request that skipped its reservation would be refused.
+
+## 2026-12-07T02:56+11:00 — Review round 2
+
+- **The supervisor reports the decoder last.** It installs its deadline, parent check and exit handler before it writes the decoder's process ID. If that write fails because the caller has gone, it ends the decoder's group, and exits non-zero once it has reaped the decoder.
+- **A late decode settles only after its supervisor exits.** When the runner's bounds run out, it kills the decoder's group and asks the supervisor to exit with SIGTERM. It kills the supervisor only if it has not exited within 2 seconds, then waits for that exit before the launch settles. The dispatcher's slot and `restore()` therefore wait for the process, not for signal delivery. This supersedes round 1's "kill both groups in `finally`".

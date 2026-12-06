@@ -64,10 +64,6 @@ function stopWatching() {
   process.off('SIGTERM', stop)
 }
 
-if (decoder.pid !== undefined) {
-  // Written directly: with stderr a pipe, writing through `process.stderr` aborted this process.
-  writeSync(2, `${decoder.pid}\n`)
-}
 const deadline = setTimeout(stop, deadlineMs)
 const parentCheck = setInterval(() => {
   // A process whose parent exits is adopted by another, so a changed parent means it is gone.
@@ -86,3 +82,14 @@ decoder.once('exit', (code) => {
   const descendantLeft = endDecoderGroup()
   process.exitCode = stopped || descendantLeft || code !== 0 ? 1 : 0
 })
+
+// Reported only once the watchdogs and exit handler are in place. A caller that cannot read the
+// report has gone, so the decoder is ended and reaped through the exit handler.
+if (decoder.pid !== undefined) {
+  try {
+    // Written directly: with stderr a pipe, writing through `process.stderr` aborted this process.
+    writeSync(2, `${decoder.pid}\n`)
+  } catch {
+    stop()
+  }
+}

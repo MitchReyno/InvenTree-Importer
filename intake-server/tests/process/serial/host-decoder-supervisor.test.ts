@@ -18,7 +18,9 @@ const DECODE_DEADLINE_MS = 60_000
 const PARENT_LOSS_WINDOW_MS = 3_000
 /** Bounds the case's own work, so its cleanup runs before the runner's timeout. */
 const OUTER_BOUND_MS = 20_000
-/** The runner's timeout for the case, past the outer bound. */
+/** How long cleanup waits for the killed stand-in to exit. */
+const CLEANUP_BOUND_MS = 5_000
+/** The runner's timeout for the case, past the outer bound and cleanup. */
 const CASE_TIMEOUT_MS = 30_000
 
 function processGroupAlive(group: number) {
@@ -50,14 +52,14 @@ async function firstLine(stream: NodeJS.ReadableStream) {
   throw new Error('stand_in_ended_without_groups')
 }
 
-/** Waits for the decoder to record that it is running; the outer bound ends a decoder that never does. */
-async function decoderRunning(marker: string) {
+/** Waits for the decoder to record that it is running, until `signal` aborts. */
+async function decoderRunning(marker: string, signal: AbortSignal) {
   for (;;) {
     const written = await readFile(marker, 'utf8').catch(() => '')
     if (written !== '') {
       return Number(written)
     }
-    await delay(50)
+    await delay(50, undefined, { signal })
   }
 }
 
@@ -72,25 +74,25 @@ test(
       ['--import', 'tsx', PARENT, String(DECODE_DEADLINE_MS), marker],
       { cwd: PACKAGE, stdio: ['ignore', 'pipe', 'inherit'] },
     )
+    const parentExited = once(parent, 'exit')
     let groups: DecoderGroups | undefined
-    const outerBound = new AbortController()
-    const expired = delay(OUTER_BOUND_MS, undefined, { signal: outerBound.signal }).then(() => {
+    // Aborted when either branch of the race settles, so the other stops and can be awaited.
+    const settled = new AbortController()
+    const expired = delay(OUTER_BOUND_MS, undefined, { signal: settled.signal }).then(() => {
       throw new Error('outer_bound_expired')
     })
-    expired.catch(() => undefined)
 
     const killAndWatch = async () => {
       groups = JSON.parse(await firstLine(parent.stdout)) as DecoderGroups
-      const decoder = await decoderRunning(marker)
+      const decoder = await decoderRunning(marker, settled.signal)
       assert.equal(decoder, groups.decoder, 'the decoder leads its own process group')
       assert.ok(
         processGroupAlive(groups.decoder),
         'the decoder runs before its test process is killed',
       )
 
-      const exited = once(parent, 'exit')
       parent.kill('SIGKILL')
-      await exited
+      await parentExited
       const killedAt = performance.now()
       while (anyAlive(groups) && performance.now() - killedAt < PARENT_LOSS_WINDOW_MS) {
         await delay(50)
@@ -107,19 +109,27 @@ test(
       )
     }
 
+    const watching = killAndWatch()
     try {
-      await Promise.race([killAndWatch(), expired])
+      await Promise.race([watching, expired])
     } finally {
-      outerBound.abort()
+      settled.abort()
+      // Killed before awaiting the race, since a branch still reading its output ends only then.
       if (parent.exitCode === null && parent.signalCode === null) {
         parent.kill('SIGKILL')
       }
+      await Promise.allSettled([watching, expired])
+      const parentGone = await Promise.race([
+        parentExited.then(() => true),
+        delay(CLEANUP_BOUND_MS, false),
+      ])
       for (const group of groups ? [groups.decoder, groups.supervisor] : []) {
         if (processGroupAlive(group)) {
           process.kill(-group, 'SIGKILL')
         }
       }
       await rm(directory, { recursive: true, force: true })
+      assert.ok(parentGone, 'the stand-in exited after cleanup killed it')
     }
   },
 )

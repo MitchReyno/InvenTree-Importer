@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import { access, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { after, before, describe, test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { decodeIsolated } from '#/media/decoder-runner.ts'
@@ -51,6 +54,8 @@ const REQUESTS_PER_SAMPLE = 3
 const CHILD_WATCHDOG_MS = 10_000
 /** How long a killed group's members may take to be reaped before the group counts as left behind. */
 const REAP_WINDOW_MS = 2_000
+
+const SUPERVISOR = fileURLToPath(new URL('./support/host-decoder-supervisor.ts', import.meta.url))
 /**
  * How soon a supervisor that ends its decoder itself is done: well inside the runner's own bounds,
  * two seconds after the supervisor exits and five past the deadline, which would otherwise end it.
@@ -267,6 +272,90 @@ describe('the host decoder behind a test file dispatcher', () => {
       }
     })
   }
+})
+
+describe('the host decoder supervisor', () => {
+  test('ends its decoder when it cannot report the decoder', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'unreported-decoder-'))
+    const marker = join(directory, 'running.pid')
+    const deadlineMs = 500
+    const supervisor = spawn(
+      process.execPath,
+      [
+        SUPERVISOR,
+        String(deadlineMs),
+        String(process.pid),
+        process.execPath,
+        '-e',
+        RUNNING_DECODER,
+        marker,
+      ],
+      { detached: true, stdio: ['ignore', 'ignore', 'pipe'] },
+    )
+    const exited = once(supervisor, 'exit')
+    // Closed before the supervisor has started, so its report of the decoder fails.
+    supervisor.stderr.destroy()
+    let decoder = 0
+    try {
+      const [code] = await Promise.race([
+        exited,
+        delay(CHILD_WATCHDOG_MS).then(() => {
+          throw new Error('supervisor_did_not_exit')
+        }),
+      ])
+      assert.notEqual(code, 0, 'the supervisor reports the failure')
+      // Long enough for a surviving decoder to have started and recorded itself.
+      await delay(deadlineMs + 1_000)
+      decoder = Number(await readFile(marker, 'utf8').catch(() => '0'))
+      if (decoder > 1) {
+        assert.equal(await processGone(decoder), true, 'the decoder outlived its supervisor')
+      }
+    } finally {
+      if (decoder > 1) {
+        killGroup(decoder)
+      }
+      killGroup(supervisor.pid ?? 0)
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  test('is reaped before a launch whose supervisor stops responding is released', async () => {
+    let groups: DecoderGroups | undefined
+    let watchdog: NodeJS.Timeout | undefined
+    const overrun = new Promise<never>((_resolve, reject) => {
+      watchdog = setTimeout(() => reject(new Error('child_watchdog_expired')), CHILD_WATCHDOG_MS)
+    })
+    try {
+      const run = runDecoderChild(
+        Buffer.from('{}\n'),
+        { ...HOST_DECODER_LIMITS, deadlineMs: 500, program: ['-e', 'setInterval(() => {}, 1000)'] },
+        {
+          onStart: (started) => {
+            groups = started
+            // A stopped supervisor can neither keep its deadline nor exit by itself.
+            process.kill(started.supervisor, 'SIGSTOP')
+          },
+        },
+      )
+      const error = await Promise.race([
+        run.then(
+          () => undefined,
+          (failure: Error) => failure.message,
+        ),
+        overrun,
+      ])
+      assert.equal(error, 'decoder_interrupted')
+      assert.ok(groups !== undefined, 'the child started')
+      assert.equal(processGroupGone(groups.supervisor), true, 'the supervisor was reaped first')
+      assert.equal(await groupsGone(groups), true)
+    } finally {
+      clearTimeout(watchdog)
+      if (groups !== undefined) {
+        killGroup(groups.decoder)
+        killGroup(groups.supervisor)
+      }
+    }
+  })
 })
 
 describe('the host launcher', () => {
