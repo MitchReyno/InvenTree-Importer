@@ -309,18 +309,29 @@ test('output is cut off once the drain time has passed, even before its timer ru
 
 test('a drain timer that fires before its deadline still ends the read', async (t) => {
   // Timers run on a coarser clock than performance.now(), so the drain timer can fire just
-  // before the deadline. Holding the clock still for the first second makes that certain. A
-  // descendant holds the output open, so nothing else would wake the read.
+  // before the deadline. Here the clock stays still until the drain timer has fired, then moves
+  // on. A descendant holds the output open, so nothing else would wake the read.
   const child = ending(
     "require('node:child_process').spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"], { stdio: 'inherit' }); process.stdout.write(JSON.stringify({ ready: true }) + '\\n'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50)",
     [0, 1],
   )
   const realNow = performance.now.bind(performance)
   const start = realNow()
-  t.mock.method(performance, 'now', () => (realNow() - start < 1000 ? start : realNow()))
+  let frozen = true
+  t.mock.method(performance, 'now', () => (frozen ? start : realNow()))
   try {
     assert.deepEqual(await within(child.next()), { ready: true })
-    await assert.rejects(within(child.next()), /agent_memory_exhausted/)
+    const pending = within(child.next())
+    pending.catch(() => undefined)
+    const deadline = Date.now() + 3000
+    while (!child.killedForMemory) {
+      assert.ok(Date.now() < deadline, 'the memory exit was never marked')
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    // Scheduled after the 200 ms drain timer and due later, so it runs after it.
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    frozen = false
+    await assert.rejects(pending, /agent_memory_exhausted/)
   } finally {
     t.mock.restoreAll()
     await child.close()
