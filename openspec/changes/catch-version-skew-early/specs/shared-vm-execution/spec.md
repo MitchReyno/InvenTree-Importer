@@ -113,3 +113,45 @@ Probes of a recorded command SHALL keep going to any guest with the needed probe
 - **GIVEN** the same recorded command and only a guest whose image cannot read its manifest
 - **WHEN** the coordinator sends the probe
 - **THEN** the guest refuses it before any effect, and the turn takes the existing path for an unconfirmed outcome
+
+## MODIFIED Requirements
+
+### Requirement: Relays start guests only on demand
+
+A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, without starting a guest, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only while a turn or terminal probe of its route waits with no idle or starting connection that can serve it: for a turn, one whose manifest revision reads the turn's manifest; for a probe, one with the needed probe capabilities. The relay SHALL then start the guest and open its next offer. A connection that starts with TLS (an older relay) SHALL be admitted as before.
+
+#### Scenario: Unclaimed started guest
+
+- **GIVEN** a guest the coordinator asked for whose waiter has gone
+- **WHEN** no turn or probe takes its connection within 30 s
+- **THEN** the coordinator closes it and the guest's containers are removed
+
+#### Scenario: Full relay
+
+- **GIVEN** a relay at its turn capacity with every lane busy
+- **WHEN** a turn of its route waits out its connection wait
+- **THEN** the turn goes back to the queue, as for busy connections
+
+#### Scenario: Idle relay
+
+- **GIVEN** a relay with no turns
+- **WHEN** it has connected to the coordinator
+- **THEN** it holds one open offer and no guest containers
+
+#### Scenario: A turn needs a connection
+
+- **GIVEN** an idle relay with one open offer
+- **WHEN** a turn of its route starts
+- **THEN** the coordinator asks that offer for a guest, the relay starts one and opens another offer, and the turn runs on the new guest
+
+#### Scenario: Startup reap check
+
+- **GIVEN** a worker starting with a held slot whose VM turn needs a removal proof
+- **WHEN** it checks held capacity
+- **THEN** it asks a relay of the turn's route for a guest and asks that guest for the proof
+
+#### Scenario: Only an incompatible connection is idle
+
+- **GIVEN** a relay with a free lane and an idle connection of its route that advertises revision 1
+- **WHEN** a turn needing revision 2 waits
+- **THEN** the coordinator asks the offer for a guest, and the idle connection stays available for other turns

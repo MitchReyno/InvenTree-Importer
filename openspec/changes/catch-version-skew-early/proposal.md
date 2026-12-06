@@ -95,8 +95,8 @@ None.
 
 ### Modified capabilities
 
-- `shared-vm-execution`: added requirements "Turn greetings carry a capability map", "The coordinator reads turn greetings through one parser", "Guests advertise a cumulative manifest revision", "A manifest schema no revision reads is refused as invalid input", "A manifest the guest can't read is refused before dispatch" and "Probes keep reaching guests that can answer them".
-- `processing-agent-sessions`: added requirements "An outdated agent VM is its own failure", "Write tools report what is known about their outcome" and "The synthetic lead reconciles uncertain writes".
+- `shared-vm-execution`: added requirements "Turn greetings carry a capability map", "The coordinator reads turn greetings through one parser", "Guests advertise a cumulative manifest revision", "A manifest schema no revision reads is refused as invalid input", "A manifest the guest can't read is refused before dispatch" and "Probes keep reaching guests that can answer them"; modified "Relays start guests only on demand".
+- `processing-agent-sessions`: added requirements "An outdated agent VM is its own failure", "Write tools report what is known about their outcome", "Only capable sessions receive uncertain outcomes" and "The synthetic lead reconciles uncertain writes"; modified "A turn without a free VM connection goes back to the queue".
 
 The browser-write test changes no runtime behaviour, so it has no delta; BI-028's `live-updates` delta owns the client-level requirement. The optional `/6` currentness slice would add its own delta once the user chooses an option.
 
@@ -110,7 +110,7 @@ The browser-write test changes no runtime behaviour, so it has no delta; BI-028'
 - **BI-029** (`capture-agent-raw-output`, #329): `raw_output` goes in the map under the same name, meaning "absent sends the legacy packet". Whichever lands second adapts, as the design describes.
 - **BI-028** (`push-agent-activity-live`): the client-level test should land before or with PR-B2, the first real bump. It keeps `CLIENT_LEVEL` and the header names.
 - **BI-022** (`agent-stage-inputs-outputs`) PR-G2: accepting `/7` and `shared-vm-agent/4` in the guest is the first bump after this change (manifest revision 3). PR-G2 is not scheduled and is gated on the user.
-- **BI-032** (`name-agent-failure-causes`, #339) adds a table test over every failure code's category and text; `agent_vm_outdated` joins it, whichever lands second.
+- **BI-032** (`name-agent-failure-causes`, #339) adds a table test over every failure code's category and text; `agent_vm_outdated` joins it, whichever lands second. Both changes also modify "A turn without a free VM connection goes back to the queue": `pnpm openspec:overlap` reports a sync conflict when BI-032's change is present (checked against `origin/docs/name-agent-failure-causes` at 25714b57). Whichever change syncs second must rewrite its MODIFIED block on top of the other's text.
 - **BI-031** (`explicit-agent-turn-state`, #337) restructures `coordinator.ts` and the synthetic lead; the claim and the lead's reconciliation rebase onto whichever lands first.
 
 ## Open decisions and assumptions

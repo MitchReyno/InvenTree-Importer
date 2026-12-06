@@ -21,8 +21,8 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | 3. Characterize write outcomes | Characterization | None | Pins today's behaviour for task 7 |
 | 4. Greeting module and capability map | Behaviour (additive) | None | "Turn greetings carry a capability map"; "The coordinator reads turn greetings through one parser" |
 | 5. Cumulative manifest revision, frozen schemas and corpus | Behaviour (additive) | Tasks 1 (history check), 4 | "Guests advertise a cumulative manifest revision" |
-| 6. Claim a compatible guest; `agent_vm_outdated` | Behaviour | Tasks 2, 4, 5 | "A manifest schema no revision reads is refused as invalid input"; "A manifest the guest can't read is refused before dispatch"; "Probes keep reaching guests that can answer them"; "An outdated agent VM is its own failure" |
-| 7. Outcome classification and the lead's reconciliation | Behaviour | Task 3 | "Write tools report what is known about their outcome"; "The synthetic lead reconciles uncertain writes" |
+| 6. Claim a compatible guest; `agent_vm_outdated` | Behaviour | Tasks 2, 4, 5 | "A manifest schema no revision reads is refused as invalid input"; "A manifest the guest can't read is refused before dispatch"; "Probes keep reaching guests that can answer them"; "An outdated agent VM is its own failure"; modified "Relays start guests only on demand" and "A turn without a free VM connection goes back to the queue" |
+| 7. Outcome classification and the lead's reconciliation | Behaviour | Task 3 | "Write tools report what is known about their outcome"; "Only capable sessions receive uncertain outcomes"; "The synthetic lead reconciles uncertain writes" |
 | 8. `/6` proposal currentness (optional) | Behaviour | The user's choice of option | Design "`/6` proposal currentness options" |
 
 ## PR delivery map
@@ -79,7 +79,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 ## 3. Characterize write outcomes
 
 - PR delivery: PR-B.
-- Outcome: PG-tier tests that pin today's answers: a committed `record_observation` and `propose` whose acknowledgement is lost answer `tool_failed` "changed nothing" while the row exists; an `ask` with `preview: true` whose render returns `failed`, and one whose delivery throws, each answer `tool_failed` while the render requests are committed and no question row exists; `preview_not_ready` stays its own result; the synthetic lead given an unfamiliar error on `record_observation` checkpoints the observation as unrecorded.
+- Outcome: PG-tier tests that pin today's answers: a committed `record_observation` and `propose` whose acknowledgement is lost answer `tool_failed` "changed nothing" while the row exists; an `ask` with `preview: true` whose outcome after the render enqueue is a returned refusal (a failed render, and an oversized image after a successful render) or a thrown delivery error answers that refusal or `tool_failed` while the render requests are committed and no question row exists; `preview_not_ready` stays its own result; the synthetic lead given an unfamiliar error on `record_observation` checkpoints the observation as unrecorded.
 - Scope and approach: `intake-server/tests/pg/` with `tests/fixtures/commit-ack-proxy.ts`, as `pg/session-photo-views.test.ts` uses it, and the session fixtures in `tests/support/sessions.ts`; the lead case in its existing test file.
 - Prerequisites: None.
 - Acceptance: pins the "before" for "Write tools report what is known about their outcome".
@@ -88,7 +88,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Risks and decisions: None.
 
 - [ ] 3.1 Pin the lost-acknowledgement answers for `record_observation` and `propose`, counting rows independently.
-- [ ] 3.2 Pin the post-commit preview failures for `ask`: a returned render failure and a thrown delivery failure, each with committed render requests and zero question rows, and `preview_not_ready` as a distinct result.
+- [ ] 3.2 Pin the post-commit preview failures for `ask`: a returned render failure, a typed refusal after a successful render, and a thrown delivery failure, each with committed render requests and zero question rows, and `preview_not_ready` as a distinct result.
 - [ ] 3.3 Pin the lead's checkpoint after an unfamiliar error.
 - [ ] 3.4 Run both tiers and record the results.
 
@@ -116,7 +116,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - PR delivery: PR-C1.
 - Outcome: `contracts/src/guest-manifest.ts` with `GUEST_MANIFEST_REVISION = 2`, `GUEST_MANIFEST_SCHEMAS`, frozen validator schemas for revisions 1 and 2, and `requiredManifestRevision` returning the lowest revision whose frozen schema accepts the manifest, or `unsupported`; the guest's acceptance extracted into `acceptManifest` and its advertised `capabilities.manifest`; the retained-manifest corpus and the frozen schemas, both added to the history check by content.
-- Scope and approach: as the design's "A cumulative manifest revision". The extraction from `guest-turn.ts:99-127` is behaviour-preserving: same schema, same profile and route gates, same error codes. Corpus manifests are sealed through the real input builders where they exist, covering each route and profile the guest serves, at revisions 1 and 2.
+- Scope and approach: as the design's "A cumulative manifest revision". The extraction from `guest-turn.ts:99-127` keeps the profile and route gates and error codes; its schema check accepts a manifest that any frozen schema up to the guest's revision accepts. Corpus manifests are sealed through the real input builders where they exist, covering each route and profile the guest serves, at revisions 1 and 2.
 - Prerequisites: Task 4; task 1's history script.
 - Acceptance: spec "Guests advertise a cumulative manifest revision", all scenarios.
 - TDD approach: RED with the corpus test against the extracted function, required-revision tests (including `unsupported` for `/7`) and the frozen-schema test with no frozen copy yet; GREEN with the module; negative controls adding an optional field to a temporary schema copy, and tightening a constraint so a corpus manifest is refused.
@@ -129,6 +129,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - [ ] 5.4 GREEN: the module, the guest's validation through the schema list, and the advertised revision.
 - [ ] 5.5 Negative controls on temporary copies; record them for the PR.
   - [ ] 5.5.1 Two new optional fields, a bumped revision and a frozen schema with only one of them: the test fails.
+  - [ ] 5.5.2 The latest schema narrowed where no corpus manifest reaches: a manifest revision 1's frozen schema accepts is still accepted, and the test fails if `acceptManifest` checks only the latest schema.
 - [ ] 5.6 Add the frozen schema and corpus paths to the history check.
 - [ ] 5.7 Run the checks above and record results.
 
@@ -137,7 +138,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - PR delivery: PR-C2.
 - Outcome: the coordinator claims only a connection whose revision reads the turn's manifest, keeps starting guests on demand, refuses an unsupported schema with `agent_input_invalid` before claiming, and fails with `agent_vm_outdated` only when a guest greeted during the turn's wait with a lower revision; probes keep today's eligibility; the failure code, texts and docs.
 - Scope and approach: `coordinator.ts` (`runTurn`, `turnConnection`, `idlePeer`, `demand`, the per-wait greeting record; `probeConnections` unchanged), `contracts/src/session-failures.ts` and `session-failure-text.ts`, `agents/failure-model.ts`, regenerated contracts, `tooling/deployment/README.md` (replace the two per-field paragraphs with the revision rule), `agents/ARCHITECTURE.md`. Log `vm_manifest_outdated` with the route key and both revisions.
-- Prerequisites: Tasks 2, 4 and 5. BI-032's category table if merged.
+- Prerequisites: Tasks 2, 4 and 5. BI-032's category table if merged. If BI-032 has synced first, rebase this change's MODIFIED "A turn without a free VM connection goes back to the queue" onto its text and rerun `pnpm openspec:overlap`.
 - Acceptance: spec "A manifest schema no revision reads is refused as invalid input", "A manifest the guest can't read is refused before dispatch", "Probes keep reaching guests that can answer them" and "An outdated agent VM is its own failure", all scenarios.
 - TDD approach: flip task 2's characterization to expect `agent_vm_outdated` with `recordChild` never called (RED); add the cases below; GREEN by implementing the claim.
 - Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm typecheck`, lint and format; `pnpm test:frontend`, `pnpm lint:frontend` and `pnpm build` for the failure text; `pnpm db:intake test:process` for shared-VM process tests. Optional, with Mitch's go-ahead: one real-VM turn after an image refresh showing the advertised revision, as PR evidence.
@@ -162,24 +163,26 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - PR delivery: PR-D.
 - Outcome: write tools answer `tool_failed` for a known rollback, `outcome_uncertain` for an unknown commit with advice to read state before retrying, and the committed result with an `incomplete` note for a known commit whose later step failed; the synthetic lead never replays an uncertain write: it adopts an uncertain `record_observation` only from an observation its own attempt stored for that region, and keeps uncertain `propose_lot` and `propose` pending.
-- Scope and approach: a wrapper around `transaction()` that reports whether the work returned and whether `COMMIT` was answered, used by `withSession` and `withLeadSession`; `ask` with `preview: true` reporting its committed render requests when image delivery fails; `queueSuccessors` kept inside `publish`'s transaction; the `incomplete` result field in the tool result contract; `synthetic-lead.ts` with unresolved-write markers in its lineage checkpoint; the attempt ID passed to the synthetic turn from `guest-turn.ts`; a mode of `commit-ack-proxy.ts` that drops `COMMIT` before PostgreSQL receives it.
+- Scope and approach: a wrapper around `transaction()` that reports whether the work returned and whether `COMMIT` was answered, used by `withSession` and `withLeadSession`; `ask` with `preview: true` reporting its committed render requests for every outcome after the enqueue, with the original reason; the `uncertain_outcomes` greeting capability, carried from the claimed connection to the turn's tool capability, gating the new answers; `agent_session_id` added to `leadBatchView` and the lead's `/6` batch view; `queueSuccessors` kept inside `publish`'s transaction; the `incomplete` result field in the tool result contract; `synthetic-lead.ts` with unresolved-write markers in its lineage checkpoint; the attempt ID passed to the synthetic turn from `guest-turn.ts`; a mode of `commit-ack-proxy.ts` that drops `COMMIT` before PostgreSQL receives it.
 - Prerequisites: Task 3.
 - Acceptance: spec "Write tools report what is known about their outcome" and "The synthetic lead reconciles uncertain writes", all scenarios.
 - TDD approach: flip task 3's expectations (RED); add the uncommitted case, the `COMMIT`-answered-with-error case and the lead's two outcomes; GREEN with the wrapper, the post-commit reporting and the lead's handling.
 - Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
-- Risks and decisions: if `readBatchLots` does not expose an observation's writing attempt, adopting needs a read that does, or the observation stays pending too; decide in 7.1 and record it in `notes.md`. Pending items wait for an operator edit in Review or the operation ID follow-up; a rerun never resends them.
+- Risks and decisions: old images keep `tool_failed` until refreshed. Pending items wait for an operator edit in Review or the operation ID follow-up; a rerun never resends them.
 
-- [ ] 7.1 Confirm which steps in each write tool run after the commit, what `readBatchLots` returns about each observation and lot, and that a rerun of the step reads the lineage checkpoint.
+- [ ] 7.1 Confirm which steps in each write tool run after the commit, where per-turn tool policy is carried, and that a rerun of the step reads the lineage checkpoint.
 - [ ] 7.2 RED: classification cases.
   - [ ] 7.2.1 Committed, acknowledgement lost: `outcome_uncertain`.
   - [ ] 7.2.2 `COMMIT` dropped before PostgreSQL: `outcome_uncertain`, and no row.
   - [ ] 7.2.3 Work error, and `COMMIT` answered with an error: `tool_failed`, no row.
-  - [ ] 7.2.4 `ask` with `preview: true`: a returned render failure and a thrown delivery failure each report the stored render requests and `incomplete`, with zero question rows; `preview_not_ready` unchanged.
+  - [ ] 7.2.4 `ask` with `preview: true`: removed evidence, an oversized image, lost delivery authority, an exhausted image budget, a failed render and a thrown delivery error each report the stored render requests and `incomplete` with the original reason, with zero question rows; a typed refusal after a successful render among them; `preview_not_ready` unchanged.
   - [ ] 7.2.5 `publish` whose `queueSuccessors` fails: `tool_failed` and no proposal.
+  - [ ] 7.2.6 A turn whose guest did not advertise `uncertain_outcomes` (a new server with an old image): `tool_failed` as today; a host-driver turn: `outcome_uncertain`.
 - [ ] 7.3 RED: the lead with uncertain writes; nothing sent again and nothing checkpointed as unrecorded or unformed.
-  - [ ] 7.3.1 `record_observation` committed: adopted from its own attempt's stored observation; not committed: pending.
+  - [ ] 7.3.1 `record_observation` committed: adopted from its own attempt's stored observation through the real `/6` `read_batch` path; not committed: pending.
   - [ ] 7.3.2 `propose_lot` committed onto an existing lot with other members, and as suggestions only for a new lot: pending, with no second lot.
   - [ ] 7.3.3 A replacement attempt started after the acknowledgement is lost for a suggestion-only new lot: it finds the marker, sends no `propose_lot` and no second lot exists.
+  - [ ] 7.3.4 A server rolled back to today's answers with a marker already present: the lead sends nothing for the marked write.
 - [ ] 7.4 GREEN: the wrapper, the post-commit reporting, the contract field and the lead's reconciliation.
 - [ ] 7.5 Update `intake-server/src/agents/ARCHITECTURE.md` for the outcome answers.
 - [ ] 7.6 Run the checks above and record results.

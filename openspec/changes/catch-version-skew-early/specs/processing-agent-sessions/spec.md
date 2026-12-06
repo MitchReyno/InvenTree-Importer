@@ -40,15 +40,31 @@ A write tool SHALL answer `tool_failed` only when its transaction is known to ha
 
 #### Scenario: A step after the commit fails
 
-- **GIVEN** an `ask` with `preview: true` whose render requests have committed and whose image delivery then fails
+- **GIVEN** an `ask` with `preview: true` whose render requests have committed and whose render succeeds, but whose image is then refused as too large, or whose delivery throws
 - **WHEN** the tool answers
-- **THEN** it reports that the render requests were stored, that no question was created and that the images could not be delivered, not `tool_failed`
+- **THEN** it reports that the render requests were stored and no question was created, with the original reason (`validation_failed`) or the delivery failure, not a bare refusal; `preview_not_ready` stays its own result
 
 #### Scenario: A step inside the transaction fails
 
 - **GIVEN** a `publish` whose queueing of the lot's successors fails
 - **WHEN** the tool answers
 - **THEN** the answer is `tool_failed` and no proposal is stored
+
+### Requirement: Only capable sessions receive uncertain outcomes
+
+The tool server SHALL send `outcome_uncertain` and known-commit results only for a turn whose guest advertised `uncertain_outcomes`, or a host-driver turn; other turns SHALL keep today's `tool_failed`.
+
+#### Scenario: A new server with an old image
+
+- **GIVEN** a guest that does not advertise `uncertain_outcomes`, and a `record_observation` whose commit acknowledgement is lost
+- **WHEN** the tool answers
+- **THEN** the answer is `tool_failed`, as today
+
+#### Scenario: Server rollback with a marker present
+
+- **GIVEN** a lead holding an unresolved-write marker, and a server rolled back to today's answers
+- **WHEN** the lead runs its next turn
+- **THEN** it sends nothing for the marked write
 
 ### Requirement: The synthetic lead reconciles uncertain writes
 
@@ -58,7 +74,7 @@ The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refus
 
 - **GIVEN** a synthetic Examine lead whose `record_observation` answers `outcome_uncertain`, once where the write committed and once where it did not
 - **WHEN** the lead continues
-- **THEN** it adopts the observation its own attempt stored for that region in the first case, keeps the item pending in the second, and sends neither again
+- **THEN** it adopts the observation its own attempt stored for that region in the first case, found through `read_batch`'s `agent_session_id`, keeps the item pending in the second, and sends neither again
 
 #### Scenario: A replacement attempt finds an unresolved write
 
@@ -71,3 +87,51 @@ The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refus
 - **GIVEN** a lead whose `propose_lot` answers `outcome_uncertain` after it committed, once adding to an existing lot with other members and once writing only suggested memberships for a new lot
 - **WHEN** the lead continues
 - **THEN** the lot stays pending, no second `propose_lot` is sent, no second lot exists, and nothing is checkpointed as unformed
+
+## MODIFIED Requirements
+
+### Requirement: A turn without a free VM connection goes back to the queue
+
+A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free compatible connection SHALL go back to the queue (slot and capability released, turn not counted, no diagnostic, turn child `none`, at the back) when a compatible connection of its route is busy. Otherwise it SHALL fail with `agent_vm_outdated` if a guest of the route greeted during the wait with a lower revision, requeue if another route connection is busy, and fail as before if the route had none.
+
+#### Scenario: All of a provider's connections are busy
+
+- **GIVEN** a relay with turn capacity 1 running one Claude tool turn, and a session limit of 2
+- **WHEN** a second Claude tool session claims a slot and its wait ends with no free connection
+- **THEN** the second session is `queued` again with its turn count unchanged, holds no slot, has no new failure diagnostic, and later runs once a connection is free
+
+#### Scenario: Another route's session is not held back
+
+- **GIVEN** a session limit of 1, an older Claude session requeued because Claude's connections were busy, and a younger queued Codex session
+- **WHEN** the slot is free
+- **THEN** the Codex session claims it first
+
+#### Scenario: No relay for the route
+
+- **GIVEN** no Claude relay connected to the coordinator
+- **WHEN** a Claude tool turn's wait ends
+- **THEN** the session fails with `agent_vm_unavailable`, and its summary and recovery name the agent VM connection rather than the session configuration
+
+#### Scenario: Cancelled while waiting
+
+- **GIVEN** a turn waiting for a free connection
+- **WHEN** its attempt is cancelled
+- **THEN** it settles as cancellation does, sends nothing to any guest and releases its slot
+
+#### Scenario: Supervisor lock lost while waiting
+
+- **GIVEN** a turn waiting for a free connection whose worker has lost its supervisor lock to a replacement
+- **WHEN** the wait ends
+- **THEN** the requeue's settlement is refused by the fence and changes nothing
+
+#### Scenario: A busy compatible connection beside a fresh older guest
+
+- **GIVEN** a busy connection advertising revision 2, and a revision-1 guest that greets during a revision-2 turn's wait
+- **WHEN** the wait ends
+- **THEN** the session is `queued` again with its turn count unchanged, not failed with `agent_vm_outdated`
+
+#### Scenario: No relay for the route, whatever the manifest
+
+- **GIVEN** no Claude relay connected, and a tool turn whose manifest needs revision 2
+- **WHEN** its wait ends
+- **THEN** the session fails with `agent_vm_unavailable`, as before; a subscription turn without tools fails with `agent_login_required`
