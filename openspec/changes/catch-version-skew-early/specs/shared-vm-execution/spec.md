@@ -13,12 +13,12 @@ A guest's turn greeting SHALL carry a `capabilities` object that maps each capab
 #### Scenario: An older coordinator meets a newer guest
 
 - **GIVEN** a coordinator from before the map and a guest that sends one
-- **WHEN** the guest greets
-- **THEN** the coordinator admits it from its flat fields as before, and status and catalogue peers are admitted with their two-key greetings
+- **WHEN** the guest greets and a turn is claimed on it
+- **THEN** the coordinator admits it from its flat fields as before, sends the exact legacy command, and the guest runs it; status and catalogue peers are admitted with their two-key greetings
 
 ### Requirement: The coordinator reads turn greetings through one parser
 
-The coordinator SHALL read every turn greeting through one parser. It SHALL ignore capability names it does not know, and SHALL refuse at admission a map that is not an object of positive safe integers.
+The coordinator SHALL read every turn greeting through one parser. It SHALL ignore capability names it does not know, and SHALL refuse at admission a map that is not an object of positive safe integers. When a capability is sent both as a legacy flat field and in the map, the map's value SHALL win.
 
 #### Scenario: A capability the coordinator doesn't know
 
@@ -32,9 +32,15 @@ The coordinator SHALL read every turn greeting through one parser. It SHALL igno
 - **WHEN** it greets
 - **THEN** the coordinator refuses the connection at admission and no turn is matched to it
 
-### Requirement: Guests advertise the manifest revision they accept
+#### Scenario: Both forms present
 
-A guest SHALL advertise in its capability map the highest manifest revision it accepts. Every sealed manifest SHALL need a revision fixed by the fields and schema version it carries: revision 1 for a `/6` manifest with no agent effort and no step instructions, and revision 2 when it carries either. A guest SHALL still refuse a manifest it cannot validate before any effect.
+- **GIVEN** a guest that sends a flat `raw_output: 1` and a map without `raw_output`, or with a different value
+- **WHEN** the coordinator parses the greeting
+- **THEN** the map's value, or its absence, decides
+
+### Requirement: Guests advertise a cumulative manifest revision
+
+A guest SHALL advertise in its capability map the highest manifest revision it accepts, and SHALL accept every manifest that any lower revision accepts. Every sealed manifest SHALL need a revision fixed by its schema version and the fields it carries: revision 1 for a `/6` manifest with no agent effort and no step instructions, and revision 2 when it carries either. A guest SHALL still refuse a manifest it cannot validate before any effect.
 
 #### Scenario: Required revisions
 
@@ -42,20 +48,30 @@ A guest SHALL advertise in its capability map the highest manifest revision it a
 - **WHEN** their required revisions are computed
 - **THEN** they are 1, 2 and 2
 
-#### Scenario: A guest built from this change
+#### Scenario: Retained manifests stay readable
 
-- **GIVEN** a runner image built from this change
-- **WHEN** its guest greets
-- **THEN** its map carries `manifest: 2`
+- **GIVEN** the retained manifest of each revision so far, for each route and profile the guest serves
+- **WHEN** the guest of the current revision checks them as it would a command
+- **THEN** it accepts each one
+
+### Requirement: A manifest schema no revision reads is refused as invalid input
+
+A VM turn whose manifest schema no manifest revision reads SHALL fail with `agent_input_invalid` before any guest connection is claimed, not as an outdated guest.
+
+#### Scenario: A schema no guest reads
+
+- **GIVEN** a `/7` manifest before any revision accepts `/7`
+- **WHEN** a VM turn is started with it
+- **THEN** the turn fails with `agent_input_invalid` before any connection is claimed
 
 ### Requirement: A manifest the guest can't read is refused before dispatch
 
-The coordinator SHALL check a turn's required manifest revision against the guest connection it claims, before it records or sends the command. A turn whose route's guests advertise a lower revision SHALL fail with `agent_vm_outdated`, with no command recorded and no provider started.
+The coordinator SHALL claim for a turn only a guest connection whose advertised manifest revision reads the turn's manifest, still starting guests on demand within the turn's connection wait. It SHALL fail the turn with `agent_vm_outdated`, with no command recorded and no provider started, only when a guest of the route that greeted during that wait advertised a lower revision and no eligible connection was found.
 
 #### Scenario: An older guest with the same input identifier
 
-- **GIVEN** a guest that sends no map, and so reads as manifest revision 1, and an attempt whose `bench-intake-input/6` manifest carries step instructions
-- **WHEN** the session worker runs the turn
+- **GIVEN** a route whose relay runs an image that sends no map, and an attempt whose `bench-intake-input/6` manifest carries step instructions
+- **WHEN** the session worker runs the turn and the relay starts a guest for it
 - **THEN** the turn fails with `agent_vm_outdated` before any command is recorded or sent, the guest connection stays available for other turns, and the slot is released
 
 #### Scenario: A manifest within the guest's revision
@@ -64,20 +80,30 @@ The coordinator SHALL check a turn's required manifest revision against the gues
 - **WHEN** the session worker runs the turn
 - **THEN** the turn runs as today
 
-#### Scenario: A current guest
+#### Scenario: Image refreshed while the coordinator runs
 
-- **GIVEN** a guest that advertises `manifest: 2`
-- **WHEN** a turn whose manifest carries an effort and step instructions claims it
-- **THEN** the command is recorded and sent as today
+- **GIVEN** a coordinator that has admitted revision-1 guests, and a relay restarted on an image that advertises revision 2
+- **WHEN** a turn needing revision 2 waits for a connection
+- **THEN** a guest is started on demand, greets with revision 2 and serves the turn, without restarting the coordinator
 
-#### Scenario: A route whose guest hasn't greeted yet
+#### Scenario: A pool with mixed revisions
 
-- **GIVEN** a turn on a route with no admitted guest
-- **WHEN** a guest of that route greets during the turn's wait with a lower manifest revision than the turn needs
-- **THEN** the turn fails with `agent_vm_outdated` when it claims that connection, still before recording the command
+- **GIVEN** an idle revision-1 connection and an idle revision-2 connection of the same route
+- **WHEN** a turn needing revision 2 claims a connection
+- **THEN** it takes the revision-2 connection, and the revision-1 connection stays idle
 
-#### Scenario: A journal probe after an image rollback
+### Requirement: Probes keep reaching guests that can answer them
 
-- **GIVEN** a recorded command whose manifest needs revision 2, and only guests that advertise revision 1
+Probes of a recorded command SHALL keep going to any guest with the needed probe and removal-proof capabilities, whatever manifest revision it advertises. A guest that cannot read the recorded manifest SHALL refuse the probe before any effect.
+
+#### Scenario: Probe answered by a capable guest without a map
+
+- **GIVEN** a recorded command whose manifest needs revision 2, and only guests that send no map but whose image reads that manifest
 - **WHEN** the coordinator needs a terminal probe or a removal proof for that command
-- **THEN** it does not send the probe to those guests, and the turn takes the existing path for an unconfirmed outcome
+- **THEN** it sends the bounded read-only probe and accepts the guest's answer
+
+#### Scenario: Probe refused by an incompatible guest
+
+- **GIVEN** the same recorded command and only a guest whose image cannot read its manifest
+- **WHEN** the coordinator sends the probe
+- **THEN** the guest refuses it before any effect, and the turn takes the existing path for an unconfirmed outcome

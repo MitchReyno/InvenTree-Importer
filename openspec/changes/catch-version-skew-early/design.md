@@ -6,20 +6,20 @@ The change touches four boundaries, each with its own owner:
 
 | Part | Boundary | Owner today | Evidence |
 | --- | --- | --- | --- |
-| Guest manifests | Coordinator ↔ paired guest, over `bench-vm-turn/1` frames | `agents/shared-vm/coordinator.ts` (admission and claim), `guest-turn.ts` (greeting and validation), `frames.ts` | Greeting `guest-turn.ts:69-85`; admission `coordinator.ts:244-301`; record and send `coordinator.ts:881-888`; disconnect path `coordinator.ts:1032-1072` |
+| Guest manifests | Coordinator ↔ paired guest, over `bench-vm-turn/1` frames | `agents/shared-vm/coordinator.ts` (admission and claim), `guest-turn.ts` (greeting and validation), `frames.ts` | Greeting `guest-turn.ts:69-85`; validation and profile gates `guest-turn.ts:99-127`; admission `coordinator.ts:244-301`; on-demand starts `coordinator.ts:643-650`, `754-799`; record and send `coordinator.ts:881-888`; disconnect path `coordinator.ts:1032-1072` |
 | Browser writes | Browser build ↔ API | `contracts/src/client-level.ts`, `intake-server/src/api/client-level.ts`, `frontend/src/lifecycle/write-gate.ts` (BI-028) | `api/server.ts:136`; `contracts/generated/openapi.json` from `contracts/scripts/generate.cjs` |
 | Proposal currentness | Session tool ↔ Capture and Processing state | `agents/tools/handlers.ts` (`publish`, `requireCurrentReliance`) | `handlers.ts:1746-1821`, `2899-2990` |
-| Retries | Agent ↔ tool server, one transaction per call | `agents/tools/handlers.ts` (`withSession`, `withLeadSession`), `server.ts` | `server.ts:278-300`; the existing uncertainty pattern in `finishEvidenceFetch`, `handlers.ts:628-688` |
+| Write outcomes | Agent ↔ tool server, one transaction per call | `db/database.ts` (`transaction`), `agents/tools/handlers.ts` (`withSession`, `withLeadSession`), `server.ts`, `agents/session/synthetic-lead.ts` | `server.ts:278-300`; `finishEvidenceFetch`, `handlers.ts:628-688`; lead's error handling `synthetic-lead.ts:455-466`, `582-589` |
 
-Complexity: moderate. Each part reuses an existing seam, and no part needs a new process, protocol identifier or dependency. One migration (the operation ledger) is new.
+Complexity: moderate. Each part reuses an existing seam, and no part needs a new process, protocol identifier, dependency or migration.
 
 ## Goals and constraints
 
 Goals, from the [proposal](proposal.md):
 
-- A guest that cannot read a turn's manifest is found when the coordinator claims its connection, before anything is recorded or sent ([shared-vm-execution delta](specs/shared-vm-execution/spec.md)).
-- Changing a browser write's request contract without a new client level fails a test.
-- A retried agent write that carries its operation ID does not repeat its effect, and a lost commit acknowledgement is reported as uncertain ([processing-agent-sessions delta](specs/processing-agent-sessions/spec.md)).
+- A guest that cannot read a turn's manifest is never sent it; a route whose guests are outdated is reported before anything is recorded or sent ([shared-vm-execution delta](specs/shared-vm-execution/spec.md)).
+- Changing a browser write's contract without a new client level fails a test, and an earlier ledger entry cannot be rewritten.
+- A write tool reports what is known about its outcome, and the synthetic lead reconciles uncertainty by reading state ([processing-agent-sessions delta](specs/processing-agent-sessions/spec.md)).
 - The user decides whether `/6` sessions get the `/7` source checks.
 
 Constraints:
@@ -27,7 +27,8 @@ Constraints:
 - Older coordinators and the status and catalogue peers keep working: flat greeting fields stay, and two-key status and catalogue greetings stay unchanged.
 - BI-029 needs a structure where an absent capability means the legacy form, with integer revisions.
 - BI-028 keeps one client level, its constant and header names, and no overlap window.
-- Never blindly replay unknown writes ([shared guidelines](../../../CODE_GUIDELINES.md#contracts-effects-and-failures)); the server deduplicates, the caller decides to retry.
+- Recovery that works today keeps working: an image refresh takes effect without a coordinator restart, and journal probes still reach any guest that can answer them.
+- Never blindly replay unknown writes ([shared guidelines](../../../CODE_GUIDELINES.md#contracts-effects-and-failures)).
 
 ## Decisions and alternatives
 
@@ -58,8 +59,9 @@ Rules:
 - **Values are revisions.** A boolean capability is revision `1`. A capability absent from the map, or a greeting with no map, means the legacy form: for `manifest` that is revision 1, for `raw_output` the legacy packet. Absence is never a refusal on its own.
 - **Unknown names are ignored**, so a newer guest can advertise more than this coordinator reads.
 - **A malformed map is refused at admission**, like the two existing refusals. The guest builds its map from the same module as the coordinator's parser, so a malformed one means a broken image.
-- **The flat fields stay.** The guest keeps sending them unchanged, and the parser keeps reading them. Existing capabilities are not copied into the map, so there is one source for each. New capabilities go only in the map.
-- **Status and catalogue greetings are unchanged.** Older coordinators refuse them unless they have exactly two keys (`coordinator.ts:339-365`).
+- **The flat fields stay.** The guest keeps sending them unchanged, and the parser keeps reading them. Existing capabilities are not copied into the map. New capabilities go only in the map, with one exception below for `raw_output`.
+- **Precedence.** When a capability arrives both flat and in the map, the map decides, including by leaving it out.
+- **Status and catalogue greetings are unchanged.** Older coordinators refuse them unless they have exactly two keys (`coordinator.ts:339-365`), and those tests stay as they are.
 
 Names registered by this change: `manifest`. BI-029 registers `raw_output`.
 
@@ -72,15 +74,26 @@ Alternatives rejected:
 - **Copying the legacy fields into the map.** Two places could then disagree, and older coordinators would still read only the flat ones.
 - **Per-field manifest capabilities**, a list of the optional fields a guest accepts. The coordinator would need the set of optional fields each manifest uses, and the list grows with every field. BI-022's view, that per-field capabilities pay off only with several optional fields in flight at once, holds: fields arrive one per image build.
 
-### A manifest revision with a ledger
+### BI-029's `raw_output` lives in the map
+
+`raw_output` is registered under that name, with revision `1` meaning "send the envelope `{ command, capture_ms }`", and absence meaning "send the exact legacy packet".
+
+- **This change lands first.** BI-029 adds `raw_output` to the map only.
+- **BI-029 lands first,** with a flat `raw_output: 1`. This change's greeting PR puts it in the map and keeps sending the flat field too, because a coordinator from between the two reads only the flat one. The parser reads both, and the map decides. Once no such coordinator can be deployed, a later change may drop the flat field.
+
+Either way the guest still accepts the exact legacy packet and legacy probe, so a coordinator that does not negotiate `raw_output` keeps working, without raw capture, which is BI-029's own design for that pairing.
+
+Wire cases, at the frame level with real `Frames`: a flat-only greeting, a map-only greeting, both agreeing and both disagreeing into the new parser; the interim coordinator's reading rule (`raw_output === 1` on the flat field) against the new guest's greeting; the new guest serving the exact legacy command and legacy probe bytes; and the existing two-key status and catalogue tests unchanged.
+
+### A cumulative manifest revision
 
 `contracts/src/guest-manifest.ts` holds:
 
 - `GUEST_MANIFEST_REVISION`, the revision a guest built from this source advertises (`2` in this change);
-- `GUEST_MANIFEST_SCHEMAS`, the schema names the guest validates (`['ProcessingInputV6']`); `guest-turn.ts` validates against this list instead of the literal;
-- `requiredManifestRevision(manifest)`, the lowest revision that reads a sealed manifest.
+- `GUEST_MANIFEST_SCHEMAS`, the schema names the guest validates (`['ProcessingInputV6']`);
+- `requiredManifestRevision(manifest)`, which returns `{ kind: 'revision', revision }` for a manifest some revision reads, or `{ kind: 'unsupported', schema }` for one no revision reads.
 
-The revisions:
+**Revisions are cumulative:** a guest at revision N accepts every manifest that any revision up to N accepts. This is what lets the coordinator compare one number. A change that would make a guest refuse a manifest an earlier revision accepted (a tightened constraint, a dropped profile) is not a revision bump; it needs a new schema identifier, which `requiredManifestRevision` then classifies on its own.
 
 | Revision | A guest at this revision accepts | How a manifest needs it |
 | --- | --- | --- |
@@ -88,40 +101,43 @@ The revisions:
 | 2 | Revision 1 plus `agent.effort` (#291) and `stage_instructions` (#296) | a `/6` manifest carrying either field |
 | 3 (BI-022 PR-G2) | Revision 2 plus `/7` and `shared-vm-agent/4` | any `/7` manifest |
 
-Until PR-G2 adds revision 3, `requiredManifestRevision` gives a `/7` manifest a revision no guest advertises (`GUEST_MANIFEST_REVISION + 1`), so a `/7` manifest routed to the VM by mistake is refused at claim rather than mid-turn. Today no configuration sends one there.
+Until PR-G2 adds revision 3, `/7` is `unsupported`. The coordinator refuses such a turn with `agent_input_invalid` before claiming any connection: no guest version would help, so `agent_vm_outdated` would point at the wrong fix. Today no configuration sends `/7` to the VM.
 
 Guests already deployed send no map and read as revision 1. They do accept effort and step instructions, but nothing in their greeting proves it: `memoryBytes` (#303, after #296) is absent whenever the guest could not read its memory, and inferring revisions from unrelated fields is the ad hoc reading this change removes. Because the deployment guide pairs each server with its runner image, the one cost is that effort and step-instruction turns are refused, with a clear code, until the image is refreshed.
 
-**Enforcement.** A contracts test computes a SHA-256 over the canonical JSON of the schemas in `GUEST_MANIFEST_SCHEMAS` (keys sorted; `description`, `title`, `$comment` and `examples` removed) and compares it with a ledger, `contracts/tests/fixtures/guest-manifest-revisions.json`, of `{ revision, digest, rule }` entries. The test requires:
+**Testing at the reader.** The guest's manifest acceptance (`validate` against `GUEST_MANIFEST_SCHEMAS`, then the profile and route gates at `guest-turn.ts:99-127`) moves into an exported pure function, `acceptManifest(manifest, { isolated, provider })`, which `serveGuestTurn` calls unchanged. A retained-manifest corpus, `contracts/tests/fixtures/guest-manifests/`, holds sealed manifests for each revision, each route (plain, subscription, tool worker) and each profile the guest serves. A fast test runs the whole corpus through `acceptManifest` and requires every entry with a revision up to `GUEST_MANIFEST_REVISION` to be accepted, and `requiredManifestRevision` to give each its recorded revision. The corpus only grows; removing or editing an entry is caught by the ledger check below.
 
-- the last entry's revision to equal `GUEST_MANIFEST_REVISION`, and its digest to equal the computed one;
-- revisions to rise by one, starting at 2, the first with a digest;
-- each entry to name the rule it added, and a fixture manifest exercising that rule to need exactly that revision from `requiredManifestRevision`.
-
-A new optional field, a loosened constraint, or a schema added to the guest's list changes the digest, so the test fails until the author bumps the revision, appends an entry and adds a rule. A change to what the guest accepts in code alone, such as its profile check, is not seen; the module's comment says such a change bumps the revision too, and PR-G2 changes the schema list as well. The ledger is append-only by review.
+**Enforcement of bumps.** A contracts test computes a SHA-256 over the canonical JSON of the schemas in `GUEST_MANIFEST_SCHEMAS` (keys sorted; `description`, `title`, `$comment` and `examples` removed) and compares it with a ledger, `contracts/tests/fixtures/guest-manifest-revisions.json`, of `{ revision, digest, rule }` entries. The last entry's revision must equal `GUEST_MANIFEST_REVISION` and its digest the computed one; revisions rise by one from 2; each entry names its rule and has corpus entries that need exactly that revision. A schema change fails the test until the author bumps the revision, appends an entry, adds a rule and adds corpus manifests. A change in the guest's code-only acceptance, such as its profile gate, is caught by the corpus instead, when it refuses a retained manifest.
 
 Alternatives rejected:
 
 - **Bump the schema identifier for every field** (`/6` → `/8` for step instructions). Each identifier change spreads through queueing, claim and the stage pipeline (`processing/stage-policy.ts`), while the guest is the only reader that cares.
-- **A field inventory without a digest**, listing each property path with its revision. It misses constraint changes such as a longer `maxLength`, which an older guest also refuses.
+- **Negotiate a list of supported revisions** instead of a cumulative maximum. It would allow a guest to drop old revisions, but nothing needs that: retained attempts keep their manifests, and the corpus proves the cumulative rule. A schema identifier change covers a deliberate break.
+- **A sentinel revision for unsupported schemas** (`GUEST_MANIFEST_REVISION + 1`). It reports the wrong cause and would collide with the next real bump.
 
-### The check happens when the coordinator claims a connection
+### Claiming a compatible guest
 
-Admission happens before the coordinator knows which turn a connection will carry, and the session worker does not know a guest's revision. The coordinator checks in `runTurn`:
+Admission happens before the coordinator knows which turn a connection will carry, and the session worker does not know a guest's revision. The check lives in the coordinator's claim:
 
-1. **Before waiting.** It keeps, per route, the manifest revision of the latest admitted turn greeting, as it already does for the status and catalogue flags (`coordinator.ts:268-277`). If the route has one and it is below the turn's need, the turn fails at once.
-2. **At claim.** `turnConnection` returns an idle connection of the route as today. If that connection's revision is below the need, the connection goes back to the idle pool for other turns and the turn fails.
+1. `runTurn` computes the turn's required revision. `unsupported` fails at once with `agent_input_invalid`.
+2. `turnConnection` waits as today, but `idlePeer` returns only a connection of the route whose advertised revision reads the manifest, preferring none over another. A mixed pool therefore serves the turn from its compatible connection and leaves the older one idle for other turns.
+3. While no compatible connection is idle, the wait keeps asking the relay for a guest (`demand`), so a relay restarted on a refreshed image produces a guest that greets with the new revision and serves the turn. Nothing is cached across turns: no revision decides a turn before its own wait.
+4. `demand` counts only compatible idle connections as satisfying the waiter. An incompatible idle connection the relay launched for an earlier turn already closes after `startedIdleMs` (30 s) if unclaimed; when the relay has no free lane, the waiting turn closes one incompatible idle connection of its route so a new guest can start.
+5. The turn fails with `NativeSessionError('agent_vm_outdated')` only when its wait ends with no compatible connection and a guest of the route **greeted during this wait** with a lower revision. That greeting is current evidence of the relay's image. Without it, the existing outcomes apply: requeue when the route is busy, `agent_vm_unavailable` when no relay is running.
+6. The failure is thrown before `recordChild`, so no command is recorded or sent and the existing pre-dispatch failure handling releases the slot, as for `agent_vm_unavailable`. The coordinator writes one `vm_manifest_outdated` event to stderr with the route key and both revisions, and no manifest content.
 
-Both failures are `NativeSessionError('agent_vm_outdated')`, thrown before `recordChild`, so no command is recorded or sent and the existing pre-dispatch failure handling releases the slot, as for `agent_vm_unavailable`. The coordinator writes one `vm_manifest_outdated` event to stderr with the route key and both revisions, and no manifest content.
+A route whose image is outdated therefore costs a turn its connection wait (15 s, or 45 s for tool workers) before the failure, which is the price of not trusting a greeting older than the wait.
 
-Journal probes and removal proofs (`probeConnections`) only choose connections whose revision reads the recorded command's manifest. Otherwise the guest would refuse the probe's manifest; without an eligible connection the existing unconfirmed path applies.
+**Probes are unchanged.** Executing a command and answering a probe about it are different questions. A probe is bounded and read-only, and today's no-map images can read effort and step-instruction manifests and return the digest-bound proof. `probeConnections` keeps choosing peers by `terminalProbe` and `reapProof` only. A guest that cannot read the recorded manifest refuses the probe before any effect, which today's code already treats as an unconfirmed outcome.
 
 The guest keeps validating every manifest before any effect.
 
 Alternatives rejected:
 
+- **Cache the route's latest greeting revision and fail before waiting.** After an image refresh the cached revision 1 would keep refusing turns before any new guest is started, so the refresh would need a coordinator restart (first plan review, finding 1).
 - **Refuse at admission.** A guest at revision 1 still serves every manifest without effort or step instructions.
-- **Check at the session worker's slot claim.** The worker would need the coordinator's latest revision per route, which is unknown until a guest greets; guests start on demand. The slot is held for at most the connection wait (15 s, or 45 s for tool workers) before the claim check fails the turn.
+- **Check at the session worker's slot claim.** The worker would need a revision that is unknown until a guest greets; guests start on demand.
+- **Filter probes by revision.** It would strand capacity that a capable no-map guest could release (first plan review, finding 3).
 - **A typed refusal frame from the guest.** It comes after `recordChild` and the send, and older guests cannot send it.
 - **Requeue instead of failing.** Refreshing the image is an operator action; a requeue would loop. A terminal failure matches `agent_profile_retired`.
 
@@ -131,91 +147,81 @@ Category `configuration`. Text, following `session-failure-text.ts`: "{Provider}
 
 Reusing `agent_vm_unavailable` was rejected: its guidance says the VM connection is missing, and the operator's action is different.
 
-### BI-029's `raw_output` lives in the map
+### The client level is tied to a ledger of effective write contracts
 
-`raw_output` is registered under that name, with revision `1` meaning "send the envelope `{ command, capture_ms }`", and absence meaning "send the exact legacy packet". Either order works:
+A contracts test, `contracts/tests/client-level.test.ts`, reads `contracts/generated/openapi.json` and computes a SHA-256 over a canonical projection of every operation whose method is not GET, HEAD or OPTIONS. For each operation the projection holds:
 
-- **This change lands first.** BI-029 adds `raw_output` to the map through `turnGreeting` and reads it through `parseTurnGreeting`.
-- **BI-029 lands first,** with a flat `raw_output: 1`. This change's greeting PR moves it into the map and has the parser read the flat field as a legacy alias, so an image from between the two still negotiates.
+- the method and path template;
+- the effective parameters: the path item's parameters merged with the operation's, an operation parameter replacing a path-item one with the same `name` and `in`, each with `required` and its schema;
+- `requestBody.required`, and for each media type its schema with every `$ref` resolved and every `x-intake-*` constraint on the media entry (such as `x-intake-max-bytes`);
+- if the user agrees (see [Risks and open decisions](#risks-and-open-decisions)), the success status and success response schema.
 
-### The client level is tied to a ledger of write contracts
-
-A contracts test, `contracts/tests/client-level.test.ts`, reads `contracts/generated/openapi.json` and computes a SHA-256 over the canonical JSON of every operation whose method is not GET, HEAD or OPTIONS. For each it covers the method, the path template, its parameters, the request media type and request schema with every `$ref` resolved, and, if the user agrees (see [Risks and open decisions](#risks-and-open-decisions)), the success status and success response schema. It strips `description`, `title`, `$comment`, `examples` and the `x-intake-client` timeout policy, and leaves out error responses, which are shared by reads.
+It strips `description`, `title`, `$comment`, `examples` and the operation's `x-intake-client` timeout policy, and leaves out error responses, which are shared by reads. Keys are sorted; arrays keep their order.
 
 The ledger, `contracts/tests/fixtures/client-write-levels.json`, holds `{ level, digest }` entries. The test requires the last entry's level to equal `CLIENT_LEVEL`, its digest to equal the computed one, and levels to rise by one. Equal digests at two levels are allowed: BI-028 PR-B2 bumps the level for a header-carried history identity that the document does not describe. Its failure message names the fix: bump `CLIENT_LEVEL` and append an entry.
 
 The two level-exempt routes (the inbox receipt replay and the Records lookup) are included. Their exemption is a server rule; leaving them out would need the server's patterns in contracts, and including them costs at most an unneeded bump.
 
+**Append-only history is enforced in CI.** The local test alone is a drift detector: it cannot tell a new entry from an edited current one. A small script, `tooling/ci/check-ledgers.cjs`, run in the existing contracts job on pull requests, fetches the base branch's copies of both ledgers (client levels and guest manifest revisions, plus the manifest corpus file list) and requires the base entries to be an unchanged prefix of the head's. An edit to an existing entry or a removed corpus manifest fails the PR. This was chosen over calling the test a drift detector with a review gate because the point of the ledger, from BI-028's ask, is that a write change cannot merge without a bump; a review gate is the failure mode the register describes. Limits: the check compares with the base as fetched when the run started, so two open PRs that each append the same next level both pass until one merges and the other is rebased, as the [migration name checks](../../../docs/tech-debt.md#migration-name-checks) already accept; and direct pushes to trunk do not run it.
+
 Alternatives rejected:
 
-- **Compare the ledger with the base branch in CI**, so an in-place edit of the current entry fails. It needs Git history in the contracts test and breaks on shallow checkouts. Review sees an edited entry as a changed line.
 - **A per-operation level.** BI-028 chose one level and one latch.
 - **A runtime digest exchanged between browser and server.** The level already does this job at runtime; the gap is only that nothing forces a bump.
 
 Timing: land before or with BI-028 PR-B2, its first real bump, so that bump is the first one the test checks.
 
-### Which writes get an operation ID
+### Write tools report what is known about their outcome
 
-| Tool | A replay after a lost acknowledgement | Guard today | Plan |
-| --- | --- | --- | --- |
-| `record_observation`, new | A second observation | None | Operation ID |
-| `record_observation`, revising | `stale`: the row's revision is above `base_revision` | `base_revision` | Operation ID (same argument schema), so the caller gets its own result instead of `stale` |
-| `propose_lot` | `stale`: its observations changed after `base_revision` | `base_revision` on observations and lots | None |
-| `regroup` | `stale` | `base_revision` | None |
-| `propose` | A second proposal, session message and outbox item | None | Operation ID |
-| `propose_images` | A second proposal with its stored images | None | Operation ID |
-| `ask` | A second question; for `/7`, a repeat an earlier question covered is refused | Partial, `/7` only | Operation ID |
-| `reply` | Nothing: an earlier reply to the same item is found and kept | Inbox item ID | None |
-| `status` | One more status line, inside its rate limit | Rate limit | None |
-| `read_inbox` | The same items acknowledged again | Read token or `after_seq` | None |
-| `fetch_evidence` | Already answers `outcome_uncertain` | Existing | None |
+`withSession` and `withLeadSession` classify a failure by when it happened, using a small wrapper around `transaction()` that records whether the work returned and whether `COMMIT` was answered:
 
-Every write tool can be retried: provider agents may call any tool again after `tool_failed`, and the synthetic lead retries `record_observation`, `propose_lot` and its lot publications in a later attempt. Only the four without a guard can duplicate. `propose_lot` and `regroup` replays answer `stale`, which the synthetic lead already treats as "plan again" (`synthetic-lead.ts:585`, and `synthetic-lead-review-edits`). Adding IDs there would only replace a `stale` with the original answer.
+| Case | How it is known | Answer |
+| --- | --- | --- |
+| Known rollback | The work threw before `COMMIT`, or PostgreSQL answered `COMMIT` with an error (a `DatabaseError` carrying a SQLSTATE) | `tool_failed`, as today; "changed nothing" stays true |
+| Unknown commit | `COMMIT` was sent and the connection failed or ended with no answer | `outcome_uncertain`: "The change may have been made. Read the current state before trying again." |
+| Known commit, later step failed | `COMMIT` succeeded, then a step outside the transaction failed: `ask`'s preview rendering and recheck (`handlers.ts:3445-3448`, `2396-2479`), or queueing a lead's successors (`queueSuccessors`, `handlers.ts:988`) | The committed result (`ok: true` with its IDs) and an `incomplete` note naming the failed step, such as "previews unavailable"; never `tool_failed` |
 
-### The operation ledger commits with the effect
+The tool server's catch-all (`server.ts:278-300`) then only sees known rollbacks, so its "changed nothing" message becomes accurate. `outcome_uncertain` is already in the tool error list; `incomplete` is a new optional result field in the tool result contract. Advice never mentions a same-ID retry, because tools take no ID in this change.
 
-A migration adds `agent_tool_operation`:
+### The synthetic lead reconciles uncertain writes
 
-| Column | Meaning |
-| --- | --- |
-| `lineage_id` | The capability's own session lineage, before a lot group's session picks the lot it acts as; foreign key to the job, cascading on delete |
-| `operation_id` | The caller's UUID |
-| `tool` | The tool name |
-| `request_digest` | SHA-256 of the canonical validated arguments without `operation_id` |
-| `result` | The tool's result object, as returned |
-| `attempt_id`, `created_at` | Which attempt wrote it, and when |
+The lead today retries after `tool_failed` and treats every other error as a refusal: the observation becomes unrecorded, or the lot unformed, and the checkpoint keeps that (`synthetic-lead.ts:455-466`, `582-589`). An uncertain write must not take that path, so the lead's handling ships in the same PR as the answer:
 
-Primary key `(lineage_id, operation_id)`. Inside `withSession` and `withLeadSession`, after `requireRunningSession` has taken the job, attempt and session row locks:
+- **`record_observation`.** On `outcome_uncertain` the lead reads the batch again (`readBatchLots`) and looks for an active observation on the same evidence version and page, with the same region and readings, that is not already in its checkpoint. If it finds one it adopts its ID as recorded; otherwise it marks the turn incomplete and leaves the item for a later turn, as it does for `tool_failed`.
+- **`propose_lot`.** It reads again and adopts a lot that now holds exactly the observations it proposed; otherwise it marks the turn incomplete. The existing `stale` handling and the re-planning from `synthetic-lead-review-edits` cover a lot that changed meanwhile.
+- **`propose`** for a lot's identity or estimate: the lot stays pending and the turn incomplete. A later turn publishes again, which may add a second proposal if the first committed; this is the duplicate the operation ID follow-up removes, and the uncertain answer makes it rarer, not worse than today's `tool_failed` retry.
 
-1. Look up the operation. Same tool and digest: return the stored result with `replayed: true` and the current `pending_inbox`, and run no work. Different tool or digest: refuse `operation_conflict`.
-2. Otherwise run the work, then insert the operation row with the result in the same transaction.
-
-Calls of one session serialize on those row locks, so two calls with one ID cannot both miss the lookup. A refusal rolls back and records nothing, so a corrected call may reuse the ID. Rows go with their job; each tool's existing room checks bound how many a lineage can hold. The coordinator's runner role and the Examine writer role need `SELECT, INSERT` on the table.
-
-Scoping by lineage, not attempt, lets a replacement or resumed attempt replay its predecessor's operation. Scoping by batch was rejected: two sessions could choose the same ID.
-
-Agents learn the field from its schema description, which the tool server passes to the provider (`server.ts:190-200`): "A new UUID for each distinct write. Reuse it only to retry the same call after `tool_failed` or `outcome_uncertain`." The sealed instruction packs are unchanged, so no profile revision is needed.
-
-The synthetic lead writes each planned operation's ID into its checkpoint before the call, using the existing write-then-rename, and reuses it until the call is confirmed. This closes the open item in `harden-validation-follow-ups`.
+`ask` with previews is not used by the lead.
 
 Alternatives rejected:
 
-- **Server-derived IDs from the arguments.** Two deliberate identical writes, such as two observations of identical items in one photo, would merge.
-- **An HTTP idempotency layer.** It would sit outside the tool's transaction and locks, so the record could not commit with the effect.
+- **Ship `outcome_uncertain` alone and the lead's handling later.** Between the two, uncertain observations would be checkpointed as unrecorded (first plan review, finding 8).
+- **Treat `outcome_uncertain` like `tool_failed` in the lead.** A committed observation would be recorded again on retry.
 
-### A lost commit acknowledgement answers `outcome_uncertain`
+### Operation IDs move to a follow-up
 
-`withSession` and `withLeadSession` note when the transaction's work has returned, as `finishEvidenceFetch` does. An error after that point comes from `COMMIT`: the tool answers `outcome_uncertain` ("The change may have been made. Call again with the same operation_id to find out.") instead of throwing to the tool server's `tool_failed`, which says nothing changed. An error before it still throws, and `tool_failed` stays accurate. This applies to every write tool, with or without an operation ID; `outcome_uncertain` is already in the tool error list.
+The first plan added optional operation IDs, an `agent_tool_operation` table and idempotent replay. Round 1 of its review found that the design needed more than this change should carry, so it moved to a follow-up, recorded in the register's [other findings](../../../docs/tech-debt.md#other-findings) with the lessons: `propose_lot` can create a duplicate lot when its observations are operator-edited, so it needs an ID too; group lineages live in `agent_session_lineage`, not `processing_job`; `ask` with previews commits before rendering, so a stored result cannot replay its images; the migration makes a server rollback a database restore; and a lead must checkpoint each exact request, not only its ID, because a replacement attempt rebuilds requests against a newer revision.
 
 ### `/6` proposal currentness options
 
 The user chooses one. The slice is independent of the rest.
 
+The checks `/7` runs and `/6` skips are the six in `requireCurrentReliance` (`handlers.ts:1746-1821`):
+
+1. a relied-on proposal that is not current, at any depth (`notCurrent`);
+2. a relied-on proposal published under a Match outcome, identity or binding its lot has moved on from (`reliesOnMovedOutcome`);
+3. a cited observation not active at the cited revision;
+4. a lot whose observation set is not at the cited version;
+5. a replaced note, relied on or cited anywhere in the value;
+6. a retired relied-on lot.
+
+`/6` batches have no Match stage, so check 2 can only matter for a `/6` proposal relying on a proposal recorded under a Match outcome, such as on a batch upgraded at PR-G2's cutover; it is carried over all the same, so the two versions share one rule.
+
 | Option | What `/6` sessions get | Benefit | Cost and risk |
 | --- | --- | --- | --- |
-| A. Leave `/6` as it is | Only the removed-source refusal | No work; PR-G2 moves new leads to `/7` | Until PR-G2, every deployed session can publish a proposal resting on a replaced note, a changed observation, a moved observation set or a stale proposal. It looks current until a later change marks it stale, and nothing may |
-| B. Refuse as `/7` does | `requireCurrentReliance` for `/6` | One rule for both versions | `/6` instructions are sealed and do not describe these refusals, and lot sessions have no brief to re-read, so an agent may loop on `stale` until its turn ends. New refusal texts would be needed for `/6`. Instructions cannot change without a new profile revision |
-| C. Accept and mark stale | The proposal is stored, then marked stale with reason `source_superseded` in the same transaction, and the session receives the usual revision notice | It never reaches Review or approval as current; agents see the same notice they already handle; no refusal loop | Needs a check that the stale marker and notice path accept a proposal marked in its own publishing transaction (`processing/currentness.ts`) |
+| A. Leave `/6` as it is | Only the removed-source refusal | No work; PR-G2 moves new leads to `/7` | Until PR-G2, every deployed session can publish a proposal resting on any of the six. It looks current until a later change marks it stale, and nothing may |
+| B. Refuse as `/7` does | All six as refusals | One rule for both versions | `/6` instructions are sealed and do not describe these refusals, and lot sessions have no brief to re-read, so an agent may loop on `stale` until its turn ends. New refusal texts would be needed for `/6`. Instructions cannot change without a new profile revision |
+| C. Accept and mark stale | The proposal is stored, then marked stale with reason `source_superseded` in the same transaction when any of the six holds, and the session receives the usual revision notice | It never reaches Review or approval as current; agents see the same notice they already handle; no refusal loop | Needs a check that the stale marker and notice path accept a proposal marked in its own publishing transaction (`processing/currentness.ts`) |
 
 After PR-G2, the `/6` population is retained attempts, sessions draining at the cutover (whose Start and replacement are refused after the switch) and the paired synthetic bridge route. The recommendation therefore depends on PR-G2's timing: if it is near, A; if it is far off, C. B is not recommended.
 
@@ -225,59 +231,61 @@ After PR-G2, the `/6` population is retained attempts, sessions draining at the 
 
 ```text
 session worker ── driver(turn) ──▶ coordinator.runTurn
-                                    │ route revision known and too low? ─▶ agent_vm_outdated (nothing recorded)
+                                    │ schema unsupported? ─▶ agent_input_invalid (nothing claimed)
                                     ▼
-                               turnConnection ─▶ idle connection
-                                    │ its revision too low? ─▶ back to idle; agent_vm_outdated (nothing recorded)
+                               turnConnection (bounded wait)
+                                    │ compatible idle connection? ─▶ claim it
+                                    │ otherwise demand a guest; close one incompatible idle one if lanes are full
+                                    │ wait ends: a guest greeted during it with a lower revision? ─▶ agent_vm_outdated
+                                    │            otherwise ─▶ requeue / agent_vm_unavailable, as today
                                     ▼
                                recordChild(command) ─▶ send ─▶ guest validates (unchanged)
 ```
 
-- The revision is read only from an admitted greeting; a refused greeting changes no route revision, as for `memoryBytes`.
-- A guest image rollback below a recorded command's need leaves that command's probes without an eligible connection; the existing unconfirmed path keeps the slot until a proof arrives or the bounded wait ends.
+- A revision is read only from an admitted greeting; a refused greeting is not evidence.
+- Probes go to any peer with the needed proof capabilities; a peer that cannot read the recorded manifest refuses before any effect, which is today's unconfirmed path.
 - A server rollback to a coordinator without the parser ignores the map; the image's flat fields keep it working.
 
-### Operation ledger
+### Write outcomes
 
-- Authority: the capability resolves the session; the operation is looked up under the same locks as the write. A replay changes nothing and appends no live event.
-- Identity: `(lineage_id, operation_id)`; the argument digest binds the payload; a mismatch is a conflict, never an overwrite.
-- Uncertainty: an `outcome_uncertain` call with an ID is resolved by repeating it; without an ID the agent can only re-read state, as today.
+- No state is added. The classification reads the transaction's own progress; a known commit's result is returned from data the transaction already produced.
+- The synthetic lead's reconciliation uses reads it already makes and the checkpoint it already writes with write-then-rename.
 
-### Client level
+### Client level and manifest ledgers
 
-No runtime change. The test reads the generated document; `pnpm contracts:check` already proves the document matches the source.
+No runtime change. The tests read generated and source files; `pnpm contracts:check` already proves the document matches the source.
 
 ## Verification strategy
 
 | Outcome | Check | Boundary it establishes |
 | --- | --- | --- |
 | Today's late failure is pinned first | Fast tier: a fake guest that greets with flat fields only and refuses the manifest as an old image would; a turn whose manifest carries step instructions records its command and ends in the reap-pending path | The behaviour the change replaces, through the real coordinator and frames |
-| Greeting parse and build agree | Fast tier: `turnGreeting` round-trips through `parseTurnGreeting`; flat-only, unknown-name and malformed maps; status and catalogue greetings still need exactly two keys | The greeting contract |
-| Old guest with the same `/6` identifier | Fast tier with the real bridge and a fake guest: a no-map guest is refused a step-instruction turn with `agent_vm_outdated`, `recordChild` never called, the connection still idle and usable by a plain `/6` turn; a `manifest: 2` guest runs it; a route whose first guest greets during the wait | The claim check and its ordering against record and send |
-| Probes after a rollback | Fast tier: a recorded revision-2 command and only revision-1 guests: no probe sent, unconfirmed path taken | Probe selection |
-| Manifest ledger | Contracts test: digest, revision sequence, rule fixtures; a deliberate extra optional field fails it (negative control, recorded on the PR) | The bump rule |
-| Client-level ledger | Contracts test: digest equals the ledger at `CLIENT_LEVEL`; a changed write request schema fails it (negative control) | The bump rule |
-| Duplicate write after a lost acknowledgement | PG tier with `tests/fixtures/commit-ack-proxy.ts`: today a `record_observation` replay adds a second observation (characterization); after, the same ID returns the first result and one row exists; changed arguments give `operation_conflict`; a replacement attempt of the lineage replays | The ledger committing with the effect, against real PostgreSQL |
-| Uncertain answer | PG tier with the same proxy: `propose` answers `outcome_uncertain`; a failure before the work answers `tool_failed` with nothing recorded | Commit-acknowledgement classification |
-| Synthetic lead | Fast or PG tier: a lost acknowledgement on `record_observation` followed by a replacement attempt yields one observation | The checkpointed ID |
+| Today's write answers are pinned first | PG tier with `commit-ack-proxy`: a committed `record_observation` whose acknowledgement is lost answers `tool_failed` "changed nothing"; the synthetic lead marks such an observation unrecorded | The behaviour the change replaces |
+| Greeting parse, build and mixed builds | Fast tier with real `Frames`: round trip; flat-only, map-only, both agreeing and disagreeing; unknown names; each malformed map; the interim coordinator's flat `raw_output` rule against the new greeting; the exact legacy command and probe still served; two-key status and catalogue tests unchanged | The greeting contract in both directions |
+| Claim | Fast tier with the real bridge and fake guests: a no-map relay and a step-instruction turn fail with `agent_vm_outdated`, `recordChild` never called; a plain `/6` turn runs on the same guest; a mixed pool picks the compatible connection; a relay switched to a revision-2 image mid-run serves the next turn without restarting the bridge; a full relay whose only idle connection is incompatible gets a new guest; no greeting during the wait gives today's outcomes | Peer selection, on-demand starts and ordering against record and send |
+| Probes | Fast tier: a recorded revision-2 command; a no-map peer that reads it returns the removal proof; a peer that refuses the manifest leaves the outcome unconfirmed | Probe eligibility unchanged |
+| Cumulative acceptance | Fast tier: the retained-manifest corpus through `acceptManifest` | Compatibility at the guest's reader |
+| Ledgers | Contracts tests: digests, sequences, rules; negative controls on temporary copies for a new optional manifest field, a changed write request schema, a changed path-item parameter, a flipped `requestBody.required` and a changed `x-intake-max-bytes`; CI script tests for an appended entry (pass), an edited entry (fail) and a removed corpus file (fail) | The bump rules and their history |
+| Outcome classification | PG tier with `commit-ack-proxy`, extended with a mode that drops `COMMIT` before PostgreSQL receives it: committed and uncommitted unknown commits answer `outcome_uncertain`; a work error and a `COMMIT` answered with an error answer `tool_failed`; an `ask` whose preview rendering fails after the commit reports the question's ID and `incomplete` | Each row of the classification table |
+| Synthetic lead | PG tier, same proxy: `record_observation` and `propose_lot` uncertain once committed and once not; the batch ends with one observation or lot either way, and nothing is checkpointed as unrecorded or unformed | The lead's reconciliation |
 | Failure text | Contracts and frontend tests: the code's category, summary and recovery render | API and UI text |
 
-Limits: the fake guest stands in for an old image; no real older runner image is run. A real-VM check that a refreshed image advertises `manifest: 2` belongs on the greeting PR as manual evidence, if Mitch wants one; the smoke suite (`tooling/deployment/tests/dispatch/smoke.sh`) can carry it.
+Limits: fake guests stand in for old and refreshed images; no real older runner image is run. A real-VM check that a refreshed image advertises `manifest: 2` belongs on the greeting PR as manual evidence, if Mitch wants one; the smoke suite (`tooling/deployment/tests/dispatch/smoke.sh`) can carry it.
 
 ## Migration, rollout and recovery
 
-- **Greeting and claim check.** Deploy the server and the runner image together, as the deployment guide asks. A server deployed before its image is refreshed refuses effort and step-instruction turns with `agent_vm_outdated`; refreshing the image and running the step again recovers. The deployment guide's two per-field paragraphs (effort, step instructions) become one rule: a turn the image can't read fails with `agent_vm_outdated` before it starts.
-- **Operation ledger.** One migration, numbered when the PR is written; its grants refresh as each migration's do today, or through BI-033's matrix if that has merged. Rolling back the server leaves the table unused. The older tools' argument schemas refuse the unknown `operation_id` field, so an agent mid-session across a rollback sees `validation_failed` and has to call again without it.
-- **Client-level ledger.** Test only.
-- No live operation is authorized by this plan.
+- **Greeting and claim.** Deploy the server and the runner image together, as the deployment guide asks. A server deployed before its image is refreshed refuses effort and step-instruction turns with `agent_vm_outdated`; refreshing the image and running the step again recovers, with no coordinator restart. The deployment guide's two per-field paragraphs (effort, step instructions) become one rule.
+- **Write outcomes.** No state; a server rollback returns to today's answers.
+- **Ledgers and CI.** Test and CI only.
+- No migration. No live operation is authorized by this plan.
 
 ## Risks and open decisions
 
 Risks:
 
 - Treating every pre-map guest as revision 1 refuses turns that today's images would run, until the image is refreshed. Mitigated by the clear code and the existing refresh step; managed `pnpm dev` rebuilds the image.
-- The two ledgers are append-only by review only.
-- Provider agents may ignore `operation_id`; then they get the honest `outcome_uncertain` but no deduplication.
+- An outdated route costs each affected turn its connection wait before failing.
+- The lead's reconciliation matches observations by evidence, region and readings; two identical observations of one region would be ambiguous. The lead records each region once, so the match is unique in practice; the test pins that.
 - Coordinator and synthetic lead changes collide with BI-031's restructuring; whichever lands second rebases.
 
 Decisions for the user:
