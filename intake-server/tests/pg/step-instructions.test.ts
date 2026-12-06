@@ -30,6 +30,7 @@ import { queueLotWork } from '#/processing/lot-work.ts'
 import { claimSessionSlot, releaseSessionSlot } from '#/agents/session/slots.ts'
 import { cancelProcessing, startProcessing } from '#/processing/commands.ts'
 import { replaceSession } from '#/processing/session-replacement.ts'
+import { setBatchPause } from '#/agents/pause.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 
@@ -646,4 +647,49 @@ test('Start and Start fresh queue a lot with the text saved when they run, not a
   )!
   assert.ok(restarted.attemptId && restarted.attemptId !== held.attempt_id)
   assert.equal(restarted.manifest?.stage_instructions, RESEARCH_B)
+})
+
+test('lots Match queued before an edit open their group session with the text they were queued with', async (t) => {
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    profileId: 'shared-vm-agent/4',
+    note: THREE_LOTS,
+    lotsPerSession: { research: 5, images: 8 },
+    beforeExamine: async (fixture) => {
+      await saveInstructions(fixture, { research: RESEARCH_A }, 8)
+    },
+    // Paused, so Match queues the lots on the API role and no claim takes them yet.
+    beforeMatch: async (fixture, batchId) => {
+      await setBatchPause(fixture.api.pool, fixture.config, batchId, true)
+    },
+  })
+  const { fixture, batchId } = batch
+  const queued = await researchLots(fixture, batchId)
+  assert.equal(queued.length, 3)
+  assert.ok(queued.every((lot) => lot.attemptId === null))
+  await saveInstructions(fixture, { research: RESEARCH_B }, 8)
+  await setBatchPause(fixture.api.pool, fixture.config, batchId, false)
+
+  await claimLotGroups(fixture.writer.pool, fixture.config)
+
+  const lots = await researchLots(fixture, batchId)
+  const attemptId = lots[0].attemptId!
+  assert.ok(lots.every((lot) => lot.attemptId === attemptId))
+  const openings: string[] = []
+  const deps = {
+    ...batch.deps,
+    drivers: {
+      'shared-vm-agent/4': async (turn: { text: string }) => {
+        openings.push(turn.text)
+        throw new Error('stop after the opening turn')
+      },
+    },
+  }
+  await runSessionTurn(deps, attemptId, new AbortController().signal)
+  assert.equal(openings.length, 1)
+  const opening = JSON.parse(openings[0]) as { lots: string[]; instructions: string }
+  assert.equal(opening.lots.length, 3)
+  assert.ok(openings[0].includes(JSON.stringify(RESEARCH_A)))
+  assert.equal(openings[0].includes(RESEARCH_B), false)
+  assert.match(opening.instructions, /the step_guidance entry in your brief’s human section/)
 })

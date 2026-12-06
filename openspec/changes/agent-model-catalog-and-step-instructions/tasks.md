@@ -196,7 +196,7 @@
 - [x] 7.1 Read BI-022's merged multi-lot claim and its design, and confirm where a queued lot's record is written.
 - [x] 7.2 RED: the A, edit, B, claim regression; two lots queued with the same text grouping as before; a lot queued before this task (no captured text) grouping only with lots that have none and sealed with no step text, as a retained input is.
 - [x] 7.3 GREEN: capture the text at queue time and filter groups by it.
-- [ ] 7.4 Update `agents/ARCHITECTURE.md` and run the intake tiers.
+- [x] 7.4 Update `agents/ARCHITECTURE.md` and run the intake tiers.
 
 ## 8. Claude's list for a setup token
 
