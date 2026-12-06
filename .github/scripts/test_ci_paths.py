@@ -43,6 +43,10 @@ class SelectionTests(unittest.TestCase):
             "frontend/.prettierrc",
             "frontend/.prettierrc.yaml",
             "contracts/prettier.config.mjs",
+            ".editorconfig",
+            "frontend/.editorconfig",
+            "package.yaml",
+            "intake-server/package.yaml",
             "package.json",
             "pnpm-lock.yaml",
         ):

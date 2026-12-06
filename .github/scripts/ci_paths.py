@@ -41,11 +41,14 @@ PRETTIER_SUFFIXES = {
 
 
 def configures_prettier(path: str) -> bool:
-    """Prettier config at any depth, its ignore file, and the .gitignore it also honours."""
+    """Prettier config at any depth, including package and editor settings it reads."""
     name = PurePosixPath(path).name
     return name.startswith((".prettierrc", "prettier.config.")) or name in (
         ".prettierignore",
         ".gitignore",
+        ".editorconfig",
+        "package.json",
+        "package.yaml",
     )
 
 
