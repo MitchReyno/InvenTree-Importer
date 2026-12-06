@@ -1,4 +1,5 @@
-import { sessionList } from '#/test/agent-sessions'
+import { sessionList, sessionRow } from '#/test/agent-sessions'
+import { sessionPageHref } from '#/navigation/batch-route'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import userEvent from '@testing-library/user-event'
@@ -1655,6 +1656,68 @@ test('the batch is shown paused from its own read, whatever the account-wide lis
     </ServerStateProvider>,
   )
   expect(await screen.findByRole('button', { name: 'Resume' })).toBeVisible()
+})
+
+test('a failed session whose lots wait for another claim opens its page, having no drawer', async () => {
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue({
+      ...snapshot,
+      jobs: [
+        {
+          id: jobId,
+          subject_id: subjectId,
+          stage: 'images',
+          revision: '3',
+          state: 'unclaimed',
+          proposals: [],
+          questions: [],
+        },
+      ],
+    }),
+  }
+  render(
+    <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+      <ApiClientsProvider
+        value={{
+          agents: {
+            sessions: vi.fn(async () =>
+              sessionList({
+                sessions: [
+                  sessionRow({
+                    job_id: jobId,
+                    batch_id: batchId,
+                    subject_id: subjectId,
+                    stage: 'images',
+                    state: 'failed',
+                    session_state: 'failed',
+                  }),
+                ],
+              }),
+            ),
+            settings: vi.fn(async () => agentSettings('1', null, { session_concurrency: 1 })),
+            pause: vi.fn(async () => undefined),
+          },
+        }}
+      >
+        <ProcessingWorkspace
+          batch={batch}
+          client={client as ProcessingClient}
+          view="overview"
+          navigate={vi.fn()}
+          onDirtyChange={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </ApiClientsProvider>
+    </ServerStateProvider>,
+  )
+  try {
+    await userEvent.click(await screen.findByRole('button', { name: /^Open session: Images/ }))
+    expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  } finally {
+    location.hash = ''
+  }
 })
 
 test('a question URL pins its first read without ever showing the question as unavailable', async () => {

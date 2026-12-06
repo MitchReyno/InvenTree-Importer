@@ -71,7 +71,7 @@ import { modelName, notOffered, stepModel } from '#/agents/model-catalog'
 import { ExamineView, type SharperRequestStore } from './ExamineView'
 import { InstructionField } from './InstructionField'
 import { STEP_LABEL } from './ProcessingParts'
-import { batchHref, processingStepFor } from '#/navigation/batch-route'
+import { batchHref, processingStepFor, sessionPageHref } from '#/navigation/batch-route'
 import { lotsFormed } from '#/processing/lots-formed'
 import { lotSteps, stepSummary, type LotStage } from '#/processing/lot-steps'
 import { listedSessions, retainedJobsSource, type SourceSession } from '#/processing/source'
@@ -779,6 +779,19 @@ export function ProcessingWorkspace({
   }, [focusKey, loaded])
   const liveSessionJob = snapshot?.jobs.find((job) => job.id === sessionJobId && job.session_state)
 
+  /**
+   * Opens a session row: its drawer while the job has a live session, else its page, as for a
+   * failed group whose lots wait for another claim.
+   */
+  function openSession(jobId: string) {
+    const job = snapshot?.jobs.find((item) => item.id === jobId)
+    if (job && !job.session_state) {
+      location.hash = sessionPageHref(batch.id, processingStepFor(job.stage), jobId)
+      return
+    }
+    setSessionJobId(jobId)
+  }
+
   // The page's answer has folded; focus follows once its target has rendered, even after a
   // failed read or a remount, as the drawer's restore does.
   const workspace = useRef<HTMLElement>(null)
@@ -1275,7 +1288,7 @@ export function ProcessingWorkspace({
                         ? { questions: attention?.processing.match?.questions ?? 0 }
                         : undefined
                     }
-                    onOpenSession={setSessionJobId}
+                    onOpenSession={openSession}
                     sessionList={sessionList}
                     sessionRecovery={sessionRecovery}
                     instructions={
@@ -1345,7 +1358,7 @@ export function ProcessingWorkspace({
                             }
                           : undefined
                       }
-                      onOpenSession={setSessionJobId}
+                      onOpenSession={openSession}
                       sessionList={sessionList}
                       sessionRecovery={sessionRecovery}
                       help={STEP_HELP[view]}
@@ -1370,7 +1383,7 @@ export function ProcessingWorkspace({
                             <ProcessingInventory
                               batch={batch}
                               jobs={jobs}
-                              onOpenSession={setSessionJobId}
+                              onOpenSession={openSession}
                             />
                           )}
                           {view === 'examine' && (
