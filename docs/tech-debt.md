@@ -102,7 +102,7 @@ The fix is a shared authorized-headers helper in `intake-server/tests/support`, 
   - Proposal currentness: The `/7` sessions' extra source checks for proposals from `/6` sessions.
   - Retries: Operation IDs where retries are possible.
 - **Size:** L.
-- **Status:** Proposed.
+- **Status:** Planned as BI-034 ([`catch-version-skew-early`](../openspec/changes/catch-version-skew-early/)).
 
 ## Other findings
 

@@ -357,6 +357,16 @@ PG and process tests that only need decoded media as setup decode through the ho
 
 ### Normal
 
+#### BI-034 — Catch version skew between components early
+
+Separately deployed parts disagree late: a server that seals a manifest field an older agent VM image doesn't know sends the turn anyway, so it fails mid-turn as an interruption; nothing makes a browser write change bump the client level; and a retried agent write after a lost commit acknowledgement can duplicate its effect. The guest's turn greeting gains a named capability map with a manifest revision, and the coordinator refuses a turn the guest can't read when it claims a connection, before anything is sent, with its own failure code. A contracts test ties the client level to the write contracts, and four agent write tools take an optional operation ID with idempotent replay, with lost acknowledgements reported as uncertain. Whether `/6` sessions get the `/7` proposal source checks is a separate optional slice for the user to decide.
+
+- Change: `catch-version-skew-early`
+- Status: Planned
+- Size: L — a client-level ledger test, characterization tests, the greeting map and manifest revision, the claim-time refusal with a new failure code, an operation ledger migration and the synthetic lead's IDs, in six PRs plus one optional PR.
+- Prerequisites: None for the plan or PR-A, PR-B and PR-C1. PR-A should land before or with BI-028 (`push-agent-activity-live`) PR-B2. PR-C1 coordinates with BI-029 (`capture-agent-raw-output`) on `raw_output` and should precede BI-022 (`agent-stage-inputs-outputs`) PR-G2, which takes manifest revision 3. PR-C2 coordinates with BI-032 (`name-agent-failure-causes`) and BI-031 (`explicit-agent-turn-state`); PR-D2 with BI-033 (`provision-grants-once`) and BI-031. None of these are hard prerequisites; whichever lands second adapts.
+- OpenSpec: [catch-version-skew-early](../openspec/changes/catch-version-skew-early/)
+
 #### BI-011 — Remove unused legacy code
 
 Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. The app has essentially one user, so backwards compatibility is not a goal in itself. Keep a legacy path only where a database migration cannot preserve data records that continuing functionality needs; otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
