@@ -14,8 +14,9 @@ Evidence used throughout:
 ## Goals and constraints
 
 - Every role keeps exactly today's privileges until a separate change decides otherwise ([proposal: non-goals](proposal.md#scope-and-non-goals)).
-- One function provisions every runtime login; development setup, deployment provisioning, the Apply upgrade step and the test fixtures call it ([spec: one matrix](specs/runtime-access-provisioning/spec.md)).
-- A rerun is safe and converges on the matrix.
+- One function provisions every runtime login; development setup, the two development scripts, deployment provisioning, the Apply upgrade step and the test fixtures call it ([spec: one matrix](specs/runtime-access-provisioning/spec.md)).
+- A rerun is safe. It only adds by default; removing privileges the matrix does not allow is a separate, explicitly approved step that keeps a restorable record.
+- Deployment `check` reads only, and an invalid manifest changes nothing.
 - Web startup and workers never provision (`openspec/specs/operations-backup-restore/spec.md`, "Operations explicit migration step").
 - The Apply upgrade's confirmation that the earlier writer has exited keeps its meaning (`execution/ARCHITECTURE.md`, "Switch"; `execution/cutover-bind.ts:66`).
 - The PG tier creates many databases, so provisioning a fixture must cost no more than today.
@@ -161,6 +162,8 @@ Inconsistencies:
 - **Explicit `USAGE ON SCHEMA public` grants change nothing**, because `PUBLIC` already holds USAGE. The coordinator receives it only through `media-processing-reader`.
 - **`grantMedia`'s `apply` purpose has no caller.**
 - **The grant functions never revoke.** Rerunning development setup keeps whatever older code granted.
+- **Two development scripts also grant.** `scripts/dev-services.cjs:215-220` grants `foundation` to `intake_dev_app` as the non-superuser `intake_dev_migrator`, and `scripts/capture-setup.cjs:11-36` grants `foundation` and `capture` inside its own transaction on a `max: 1` pool.
+- **A restored database loses the migrations' function revokes.** Archives are dumped and restored with `--no-acl` (`operations/pg-tools.ts:86,95`), so all 14 definer functions become executable by `PUBLIC`, and the restored ledger stops the migrations that revoked them from running again.
 
 Roles with more than they may need (unverified; this change keeps them):
 
@@ -176,11 +179,14 @@ Corrections to the BI-022 session's account (checked against the code at `086e8d
 - `UPDATE(created_at)` on the lineage and `UPDATE(state, ended_at)` on attempt lots are in the shared block, so both the API and the coordinator have them.
 - Its other points hold: SELECT on the lot-group objects for both purposes; the control cursor grants; the API's `processing_lot_restart` INSERT; the `to_regclass`-guarded cutover SELECTs with INSERT on `executor_target_claim` for `apply` only; no runtime grant on the fence, switch, retirement or retained-deployment tables; `processing_lot_group` immutable by trigger; the runner's inbox INSERT without `actor_id`; the two `0062` functions revoked from `PUBLIC`; #338 touches no migration, grant file, `deployment-provision.ts` or `dev/setup.ts`.
 
+
 ## Decisions and alternatives
 
 ### Code, held as data
 
 The matrix is TypeScript data under `intake-server/src/operations/access/`, one file per area (`foundation.ts`, `capture.ts`, `execution.ts`, `manual.ts`, `media.ts`, `processing.ts`, `agents.ts`), with `kinds.ts` composing sets into role kinds. `provision.ts` renders and applies it. Per-area files keep concurrent plans that add tables in different areas from editing the same file.
+
+The module stays erasable TypeScript (no enums, namespaces or parameter properties), because `scripts/dev-services.cjs` and `scripts/capture-setup.cjs` load it through Node's native type stripping (`intake-server/README.md:34`).
 
 Rejected:
 
@@ -209,76 +215,118 @@ Each object appears once. A row names the object, its type, the privileges each 
 
 The columns in that example are illustrative; BI-029 fixes them. The rules:
 
-- **Exactness.** A set holds exactly the privileges its rows grant. Anything absent is denied, so `denials` adds no enforcement: it records intent, the reason, and what a reviewer must not "fix".
+- **Exactness.** A set holds exactly the privileges its rows grant, never with grant option. Anything absent is denied, so `denials` adds no enforcement: it records intent, the reason, and what a reviewer must not "fix".
 - **Column scope.** A grant is `'table'` (every column, including columns added later) or a column list. A table that any set grants by column lists all its columns in `columns`, so a migration that adds a column fails the classification test until the row is updated and each column-scoped set's decision is made. That is how BI-028 PR-B4's three new `agent_session_inbox` columns stay out of the coordinator's and writer's INSERT: the row must list them, and the catalogue test proves the column grants exclude them.
 - **Owner-only objects.** `grants: {}` with an `ownerOnly` reason, for objects like `executor_origin_target`.
-- **Functions.** EXECUTE grants by set, and the expected `PUBLIC` EXECUTE state (`revoked` or `default`), which migrations own; provisioning checks it but doesn't change it.
+- **Functions.** EXECUTE grants by set, and the expected `PUBLIC` EXECUTE state (`revoked` or `default`). Migrations set that state; provisioning checks it, and only the trusted [post-restore step](#restoring-migration-owned-function-privileges) writes it.
 - **Write guards.** An optional `writeGuard` naming the trigger that refuses writes whatever the grants. The test checks the trigger exists; provisioning does not depend on it.
 - **Schema and database.** USAGE on `public` for the sets that grant it today; CREATE on the database for `scheduler`; the expected `PUBLIC` privileges, checked only.
-- **Memberships.** `capture-agent-writes` grants membership in `intake_agent_writer_marker`, which provisioning creates NOLOGIN if missing (as `capture/grants.ts:58-63` does).
-- **Role settings.** Rows such as `{ kind: 'agent-runner', parameter: 'log_parameter_max_length', value: '0' }`, applied with `ALTER ROLE <login> IN DATABASE <db> SET`. Scoping to the database keeps a shared server's other databases unaffected, and PostgreSQL applies it at the session start of that login there, so BI-029's `current_setting` check reads it.
+- **Memberships.** `capture-agent-writes` grants membership in `intake_agent_writer_marker` with its options: INHERIT TRUE, which `is_agent_writer()` needs because it tests inherited USAGE (`migrations/0019_evidence_observations.sql:103-113`); SET and ADMIN as the PR-1 snapshot records today's grant (PostgreSQL 17's defaults are SET TRUE and ADMIN FALSE). Provisioning creates the marker NOLOGIN if missing.
+- **Role settings.** Rows such as `{ kind: 'agent-runner', parameter: 'log_parameter_max_length', value: '0' }`, applied with `ALTER ROLE <login> IN DATABASE <db> SET`. Scoping to the database keeps a shared server's other databases unaffected. PostgreSQL applies it when that login starts a session in that database, so BI-029's `current_setting` check reads it on a fresh connection; `SET ROLE` does not apply it.
+- **The development fake's namespace.** Development's fake target creates `fake_*` tables and sequences that no migration creates (`dev/setup.ts:78-100`). Classification skips objects matching `^fake_[a-z_]+$` only when the database's `target.profile` is `owned-disposable` and the request includes the development `fake` login. Their grants stay with that existing dev-only code. A PG test asserts no migration creates a `fake_*` object, so the exception cannot hide a real table.
 
-A new table therefore lands as one row in its area file. Sets stay the unit of composition because about ten tests deliberately use a narrower role than any production kind (for example `tests/pg/capture.test.ts:27-28` with `foundation` and `capture` only) to prove a refusal.
+A new table therefore lands as one row in its area file. Sets stay the unit of composition because about ten tests deliberately use a narrower role than any production kind (for example `tests/pg/capture.test.ts:27-28` with `foundation` and `capture` only) to prove a refusal, and the two development scripts keep their narrow authority the same way.
 
 ### One provisioning function
 
-`provisionAccess(pool, request)`:
+`provisionAccess(db, request)`:
 
-- **Input.** A list of `{ login, kind }`. A test-only entry in `tests/support` also accepts `{ login, sets }`; production entry points accept kinds only.
+- **Connection.** `db` is a pool or a client. Given a pool, provisioning runs its own transaction. Given a client, it joins the caller's open transaction and neither begins nor commits; `capture-setup.cjs` needs that, because it grants inside its own transaction on a `max: 1` pool.
+- **Input.** A list of `{ login, kind }` for application entry points. Tests and the two development scripts may instead request `{ login, sets }`.
 - **Modes.**
-  - `apply` grants what is missing and revokes what the matrix does not allow, within the managed scope below.
-  - `check` reports both lists and changes nothing.
-  - `grant-only` grants missing privileges and revokes nothing. It exists only so PR-2's transitional wrappers keep today's additive behaviour; PR-4 removes it with them.
-- **Schema.** `current`, the default, refuses with `access_schema_not_current` unless the applied migrations equal the binary's (`operations/compatibility.ts`). `present-objects` applies rows only for objects that exist, generalizing today's `to_regclass` checks; only fixtures on deliberately old schemas use it (`tests/support/manual.ts:106`, `tests/pg/dev-retained-grants.test.ts:17`).
-- **Transaction.** One transaction holding `pg_advisory_xact_lock` on a fixed provisioning key, because concurrent GRANTs on one object can fail with "tuple concurrently updated". Either every login converges or nothing changes.
-- **Round trips.** One catalogue read for all requested logins, one batched statement rendering every GRANT and REVOKE, and one statement for settings. Identifiers are validated as today (`^intake_[a-z0-9_]{1,55}$`) and quoted.
-- **Login checks.** Each login must exist and be NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION and NOBYPASSRLS, as `dev/agent-writer.ts:80-83` already checks for the writer; a login may appear under one kind per call. Refusals: `access_login_missing`, `access_login_privileged`, `access_login_kind_conflict`.
-- **Report.** The privileges granted, revoked and settings changed per login, as stable codes and object names, never connection details.
+  - `grant`, the default everywhere, grants what is missing and revokes nothing.
+  - `check` reads only. It reports missing privileges, privileges the matrix does not allow, grant options, unclassified objects and drift in migration-owned function privileges.
+  - `revoke` is a separate, explicitly approved operator step. Its request names a record file, written and flushed before any change. That file holds the GRANT statements, memberships and setting values that restore everything the run removes. The run then revokes everything `check` reported in the managed scope.
+  - `restore` replays a record file in `grant` mode.
+- **Schema.**
+  - `current`, the default, refuses with `access_schema_not_current` unless the applied migrations equal the binary's (`operations/compatibility.ts`).
+  - `present-objects` serves only fixtures on deliberately old schemas (`tests/support/manual.ts:106`, `tests/pg/dev-retained-grants.test.ts:17`) and the transitional wrappers. It applies a table row only if the table exists, and projects column grants onto the columns that exist. For example, `processing_job.step_instructions` is skipped on a schema before `0066`. Classification never runs in this mode.
+- **Locks.** In its transaction, provisioning first takes `migrate()`'s own lock, `pg_advisory_xact_lock(hashtextextended('bench-intake-migrations',0))` (`operations/migrate.ts:10-12`), and only then reads the migration ledger. A migration in flight finishes before the ledger is read, and two provisioning calls on one database serialize. Concurrent GRANTs on one object could otherwise fail with "tuple concurrently updated". Advisory locks are per database, so they cannot serialize the cluster-wide marker. Its creation therefore stays a `DO` block that treats `duplicate_object` and `unique_violation` as success, as `capture/grants.ts:58-63` does today.
+- **Round trips.** One catalogue read for all requested logins, one batched statement rendering every GRANT (and, in `revoke`, every REVOKE first), and one statement for settings. Revokes run before grants, so a row that changes from a table grant to column grants first revokes the table privilege, which also removes column grants of that privilege, and then grants the columns. Identifiers are validated as today (`^intake_[a-z0-9_]{1,55}$`) and quoted.
+- **Report.** The privileges granted, reported or revoked, per login, as stable codes and object names, never connection details.
 
-Managed scope, which `apply` converges and `check` compares:
+The managed scope is what `revoke` may remove and `check` compares:
 
-- the requested logins' privileges on every table, view, sequence, column and function in `public`;
+- the requested logins' direct privileges on every table, view, sequence, column and function in `public`, including grant options;
 - USAGE and CREATE on schema `public`, and CREATE, CONNECT and TEMP on the current database, granted to the login itself;
-- membership in `intake_agent_writer_marker`;
+- membership in `intake_agent_writer_marker`, with its options;
 - the database-scoped values of the parameters the matrix names.
 
 Outside it: `PUBLIC`'s privileges, other schemas (DBOS's own `dbos` schema, which the scheduler creates and owns), other databases, role attributes, connection limits, passwords and ownership.
+
+### Direct privileges and effective access are checked separately
+
+A login's direct ACL entries can match the matrix while it still has more access through ownership, another role's membership or `PUBLIC`. Provisioning therefore checks two things:
+
+- **Unsupported access paths are refused before any change.** Each login must exist and be NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION and NOBYPASSRLS, as `dev/agent-writer.ts:80-83` already checks for the writer. It must own no object in `public`, the schema or the database. It must be a member of no role except the marker, and have no members.
+  - Refusals: `access_login_missing`, `access_login_privileged`, `access_login_owns_objects`, `access_login_membership_unsupported`, `access_login_kind_conflict` (one kind per login per call).
+  - These are refused rather than repaired, because fixing them means dropping ownership or memberships the matrix knows nothing about.
+- **Effective access is tested, not inferred.** The PG tests compute each kind's expected effective privileges from the matrix plus `PUBLIC`'s recorded privileges, and compare them with `has_table_privilege`, `has_column_privilege`, `has_sequence_privilege`, `has_function_privilege`, `has_schema_privilege` and `has_database_privilege` for a real login of that kind.
+  - They also connect as real logins and run representative denied and allowed statements, expecting SQLSTATE `42501` for each denial: the coordinator inserting an inbox row with `actor_id`, the API inserting into `executor_target_claim`, and the coordinator updating a capture lot's label.
+  - They check `is_agent_writer()` returns true for the writer and false for every other kind.
 
 ### Where it runs, and with what permissions
 
 It runs only in explicit provisioning steps, never in `migrate` and never in the web process or a worker:
 
-| Environment | Step | Runs as |
-| --- | --- | --- |
-| Deployment | `provision` service: migrate, ensure `intake_api`, then `apply` for `intake_api` and every login in the manifest | `postgres` (`tooling/deployment/host.compose.yaml:28-38`) |
-| Deployment, Apply upgrade | `apply-upgrade`: `apply` for the runner and writer logins from the runner configuration, then the trusted bind | `postgres` |
-| Development | `dev/setup.ts`: migrate, then `apply` for every login in `app.json` and the writer; `dev/readonly-setup.ts` at creation | the development admin |
-| Tests | fixtures after creating their logins | `postgres` (`tests/support/database.ts`) |
+| Environment | Step | Request | Runs as |
+| --- | --- | --- | --- |
+| Deployment | `provision` service: validate the manifest, migrate, ensure `intake_api`, then `grant` | `intake_api` and every manifest login, by kind | `postgres` (`tooling/deployment/host.compose.yaml:28-38`) |
+| Deployment, preview | `provision check`: validate the manifest, then `check`; no migration, login creation or password change | the same | `postgres` |
+| Deployment, revocation | `provision revoke --record <file>` after an approved `check`; `provision restore <file>` to undo | the same | `postgres` |
+| Deployment, after a restore | `provision restore-function-privileges`, then `provision` | — | `postgres` |
+| Deployment, Apply upgrade | `apply-upgrade`: `grant` for its two logins, then the trusted bind | runner and writer, by kind | `postgres` |
+| Development | `dev/setup.ts`: migrate, then `grant`; prints any `check` differences | every login in `app.json` and the writer, by kind | the development admin |
+| Development services | `scripts/dev-services.cjs migrate`: `grant` | `intake_dev_app`, sets `foundation` | `intake_dev_migrator`, a non-superuser owner (`scripts/dev-services.cjs:183-196,215-220`) |
+| Capture feature database | `scripts/capture-setup.cjs`: `grant` on its transaction client | `INTAKE_CAPTURE_ROLE`, sets `foundation` and `capture` | the database's migration role (`scripts/capture-setup.cjs:11-36`) |
+| Tests | fixtures after creating their logins | by kind, or by sets | `postgres` (`tests/support/database.ts`) |
 
-Provisioning connects as the role that ran the migrations, which owns every object in `public` (`relowner` was `postgres` for all 172 relations in the characterization run). It needs:
+Provisioning connects as the role that ran the migrations, which owns every object in `public`. `relowner` was `postgres` for all 172 relations in the characterization run. What it needs depends on the request:
 
-- ownership of, or grant option on, every object, to GRANT and REVOKE;
-- CREATEROLE, to create the marker role;
-- superuser, or `SET` on `log_parameter_max_length` and `log_parameter_max_length_on_error` granted with `GRANT SET ON PARAMETER` (PostgreSQL 15 and later), because the first is a superuser parameter.
+- ownership of, or grant option on, every object it grants, always;
+- CREATEROLE, only when a request includes the marker membership;
+- superuser, or `SET` on `log_parameter_max_length` and `log_parameter_max_length_on_error` granted with `GRANT SET ON PARAMETER` (PostgreSQL 15 and later), only when a request includes those settings, because the first is a superuser parameter.
 
-Every current environment provisions as a superuser. Provisioning checks these up front and refuses with `access_provisioner_insufficient`, rather than failing midway.
+So `intake_dev_migrator` can still grant `foundation` without being a superuser. Provisioning checks the needed rights up front and refuses with `access_provisioner_insufficient`, rather than failing midway.
 
 Rejected:
 
 - Provisioning inside `migrate`. `migrate` has no runtime login names, the test template is migrated once and cloned, and the spec keeps migration a separate step.
 - Provisioning at web or worker startup. The spec forbids it, and a runtime login cannot grant itself.
 
-### Deployment logins come from a manifest
+### Deployment logins come from a manifest, and overlays require theirs
 
-The `provision` service reads an optional manifest, `INTAKE_PROVISION_ROLES_FILE`, mounted read-only. It is a JSON list of `{ login, kind }` holding role names only, no secrets. `intake_api` is always included and is still created with its password by `provision`. Without a manifest, `provision` behaves as today: the API login only.
+The `provision` service reads an optional manifest, `INTAKE_PROVISION_ROLES_FILE`, mounted read-only. It is a JSON list of `{ login, kind }` holding role names only, no secrets.
 
-The operator still creates the other logins and their passwords, as the README describes now. Provisioning grants them and checks their attributes. Creating them in `provision` would mean handing every login's password to the one-shot container, and is left as an open question.
+- **Validation.** `provision` validates the manifest (known kinds, one kind per login, valid names) before it migrates or touches a login. An invalid manifest refuses with no change to the ledger, `intake_api`'s password or any ACL.
+- **`intake_api`.** It is always included, and is still created with its password by `provision`.
+- **Other logins.** The operator still creates them and their passwords, as the README describes now; provisioning grants them and checks their access paths. Creating them in `provision` would mean handing every login's password to the one-shot container (open decision 1).
+- **Overlays require their kinds.** Each overlay adds a distinct variable to the `provision` service naming the kinds it needs. Distinct keys survive Compose's merge of several overlay files.
+  - `host-runner.compose.yaml` adds `INTAKE_PROVISION_REQUIRE_RUNNER=agent-runner,agent-writer,scheduler`.
+  - `host-media.compose.yaml` adds `INTAKE_PROVISION_REQUIRE_MEDIA=media-worker`.
+  - `host-apply.compose.yaml` adds `INTAKE_PROVISION_REQUIRE_APPLY=manual-runner,apply`.
+
+  A required kind with no manifest login refuses with `access_manifest_kind_missing`. The overlay services all wait on `provision` completing successfully (`host-runner.compose.yaml:15-16`, `host-media.compose.yaml:39,64`, `host-apply.compose.yaml:10,35`), so they do not start with stale grants.
+- **Hand-managed installations.** An installation that keeps hand-managed grants sets `INTAKE_PROVISION_HAND_MANAGED=<kinds>` to acknowledge them. For those kinds the README keeps the legacy per-migration refresh instructions, marked as applying only to hand-managed kinds.
+
+### Restoring migration-owned function privileges
+
+Backup and restore use `--no-acl` (`operations/pg-tools.ts:86,95`), so a restored database has default function privileges: every function is executable by `PUBLIC`, and the 13 `REVOKE ALL ... FROM PUBLIC` statements are lost. The restored ledger stops their migrations from running again, so nothing would ever restore them.
+
+The trusted step `provision restore-function-privileges` fixes that:
+
+- It runs as the migration role, after `operations restore` and before any login is provisioned.
+- It requires a current ledger, and applies the matrix's `PUBLIC` EXECUTE state to every function in `public`. Only this step writes `PUBLIC` privileges.
+- It leaves activation, claims and witnesses alone, so the restore stays quarantined.
+- `check` reports `access_function_privileges_drift` on a restored database until it has run.
+
+`operations restore` itself does not change.
 
 ### The Apply upgrade keeps its gate
 
-`upgradeRetainedApply` (`operations/retained-apply.ts:25-43`) changes only its first step: `refreshApplyGrants` becomes `provisionAccess` in `apply` mode for its two logins. The bind that follows, with its `earlierWriterExited` confirmation (`execution/cutover-bind.ts:66`) and the `earlier_writer_still_claimed` refusal, does not change. Development setup keeps `bindRetainedRunner` after provisioning (`dev/setup.ts:187`).
+`upgradeRetainedApply` (`operations/retained-apply.ts:25-43`) changes only its first step: `refreshApplyGrants` becomes `provisionAccess` in `grant` mode for its two logins. The bind that follows, with its `earlierWriterExited` confirmation (`execution/cutover-bind.ts:66`) and the `earlier_writer_still_claimed` refusal, does not change. Development setup keeps `bindRetainedRunner` after provisioning (`dev/setup.ts:187`).
 
-Provisioning the Apply logins in the general `provision` step, when the manifest names them, doesn't weaken that gate. Grants are not what stops a writer: a retained deployment's writer refuses with `claim_location_unbound` until the trusted bind names its gate (`execution/ARCHITECTURE.md`, "Switch"), and only the confirmed bind can do that. The PR-3 tests prove it: after `provision` grants the Apply logins on a database migrated before `0065`, the writer still refuses, and `apply-upgrade` without `INTAKE_EARLIER_WRITER_EXITED=1` still refuses with `earlier_writer_exit_unconfirmed`.
+Provisioning the Apply logins in the general `provision` step doesn't weaken that gate. Grants are not what stops a writer: a retained deployment's writer refuses with `claim_location_unbound` until the trusted bind names its gate (`execution/ARCHITECTURE.md`, "Switch"), and only the confirmed bind can do that. The PR-3 tests prove it: after `provision` grants the Apply logins on a database migrated before `0065`, the writer still refuses, and `apply-upgrade` without `INTAKE_EARLIER_WRITER_EXITED=1` still refuses with `earlier_writer_exit_unconfirmed`.
 
 ### Direct grants to each login
 
@@ -300,7 +348,14 @@ Accepted trade-off: the processing fixture's API login gains the `manual-api` an
 
 Today's measured cost: 25-29 ms to grant the deployed API composition and 4-12 ms for each other kind, on an idle server with one connection. The API composition alone is about 45 round trips, most of them `to_regclass` checks and single GRANT statements. A processing fixture (API, coordinator, scheduler and writer) therefore spends about 45-55 ms granting, and a manual fixture with every option about 70 ms.
 
-The new path uses about three round trips per fixture whatever its size, so it should be faster; the plan does not rely on that. PR-1 records the baseline with a timing script over the fixture compositions, PR-2 and PR-4 repeat it, and both record PG tier wall time before and after. The gate: per-fixture provisioning time no worse than the baseline, and no tier slowdown beyond run-to-run noise.
+The two delivery states cost differently:
+
+- **PR-2 (wrappers).** Each wrapper call is one transaction with one catalogue read, the lock and one batched statement. The deployed API composition calls five wrappers, so about 20 round trips against today's 45.
+  - PR-2 measures this path itself.
+  - If it misses the gate, task 3 batches the fixtures in `tests/support/` into one sets request per login, in PR-2, before it merges.
+- **PR-4 (kinds).** One call per fixture: about three round trips whatever its size.
+
+PR-1 records the baseline with a timing script over the fixture compositions, and PR-2 and PR-4 each repeat it with PG tier wall time. The gate is per-fixture provisioning time no worse than the baseline, and no tier slowdown beyond run-to-run noise.
 
 ## Coordination with plans adding grants
 
@@ -314,10 +369,20 @@ Its design ("Grants") and tasks 3.2.6 and 5.3 at `656239c2` define the table `ag
 - **Role settings** for `agent-runner`: `log_parameter_max_length = 0` and `log_parameter_max_length_on_error = 0`.
 - Not in `processing-shared`'s SELECT list (`processing/grants.ts:13`), which would give the coordinator full SELECT.
 
+Settings belong to kinds, and kinds reach deployed logins only from PR-3. Until PR-3 ships, the transitional wrappers grant sets, so they do not apply the settings. So in either order, BI-029 keeps its own trusted settings step, run by the grants step as its design says, until BI-033 PR-3 has merged. After that, BI-029's settings are matrix rows and its step is removed.
+
 How it lands:
 
-- **BI-033 PR-2 merged first:** BI-029 PR-B adds the row and the two settings to `access/processing.ts`. It does not touch `grantProcessing`, which by then wraps the matrix. Its task 3.2.6 test runs against the provisioned coordinator login.
-- **BI-029 PR-B merged first:** it edits `grantProcessing` as its plan says, and its grants step sets the two parameters. If BI-033 PR-1 has merged, BI-029 regenerates the characterization snapshot in the same PR. BI-033 PR-2 then moves those statements and settings into the matrix, and the equivalence test proves nothing changed.
+- **BI-033 PR-2 merged first:**
+  - BI-029 PR-B adds the table row to `access/processing.ts`, and updates the PR-1 snapshot too, since the snapshot is checked until PR-4.
+  - It does not touch `grantProcessing`, which by then wraps the matrix.
+  - It keeps its settings step until PR-3, as above.
+- **BI-029 PR-B merged first:**
+  - It edits `grantProcessing` and adds its settings step, as its plan says.
+  - If BI-033 PR-1 has merged, BI-029 regenerates the snapshot in the same PR.
+  - BI-033 PR-2 then moves the grants into the matrix, and the equivalence test proves nothing changed. PR-3 adds the settings rows and removes BI-029's step.
+
+Both orders test the settings on a fresh connection by a newly provisioned coordinator login reading `current_setting`, not through `SET ROLE`, which does not apply role settings.
 
 Recommendation: no hard ordering. If both are ready together, merge BI-033 PR-2 first, so BI-029 writes rows instead of code and its denials are checked by the catalogue test.
 
@@ -328,10 +393,13 @@ PR-A (#321) and PR-B1 (#336) are merged without grant changes. Coming:
 - **PR-B2:** a single-row `history_id` table, one migration. The API gets SELECT in the `foundation` set (today the allowlist at `operations/grants.ts:21`). INSERT, UPDATE and DELETE are denied: only the restore authority, as owner, rotates it, which needs no grant. Other sets are not decided yet; until they are, the row grants them nothing, and the classification test requires the row to exist.
 - **PR-B4:** three nullable columns on `agent_session_inbox` (`expected_attempt_id`, `source_record_id`, `source_capture_revision`). The API's table-level INSERT covers them. The row's `columns` list gains the three, and the coordinator's and writer's column-scoped INSERT stays at its six columns, with a denial note.
 
+The snapshot records a column inventory for every column-scoped table separately from the column grants. PR-B4's change then shows up as three new inventory lines with no new grant lines, so the snapshot proves the denial before the matrix exists.
+
 How it lands:
 
-- **Before BI-033 PR-2:** PR-B2 edits `grantFoundation`, and PR-B4 needs no grant change. Either regenerates the PR-1 snapshot if that has merged; PR-B4's snapshot change shows the three columns absent from the column grants.
-- **After BI-033 PR-2:** PR-B2 adds one row to `access/foundation.ts`; PR-B4 extends the inbox row's `columns` and adds the denial. Neither edits a grant function.
+- **Before BI-033 PR-2:** PR-B2 edits `grantFoundation`, and PR-B4 needs no grant change. Either regenerates the PR-1 snapshot if that has merged.
+- **Between BI-033 PR-2 and PR-4:** both the matrix and the snapshot are checked. PR-B2 adds its row to `access/foundation.ts` and regenerates the snapshot. PR-B4 extends the inbox row's `columns`, adds the denial and regenerates the snapshot.
+- **After BI-033 PR-4:** the matrix alone.
 
 ### BI-022 (`agent-stage-inputs-outputs`)
 
@@ -339,68 +407,80 @@ Open PR #338 touches no migration or grant code. Merged migrations `0062`-`0066`
 
 ### Which plan lands first in `grants.ts`
 
-BI-033 PR-1 adds only a test and a snapshot, so it conflicts with nothing. PR-2 rewrites every `*/grants.ts`. A plan that edits `grantProcessing` or `grantFoundation` after PR-2 has merged edits the matrix instead, and one merged before it is absorbed by PR-2.
+BI-033 PR-1 adds only a test and a snapshot, so it conflicts with nothing. PR-2 rewrites every `*/grants.ts`. A plan that edits `grantProcessing` or `grantFoundation` after PR-2 has merged edits the matrix instead, and one merged before it is absorbed by PR-2. From PR-2 until PR-4 merges, a grant change updates both the matrix and the snapshot.
 
 ## State, authority and failure behavior
 
 - **Authority.** Only the provisioning steps above grant or revoke, as the migration role. Runtime logins never provision. The matrix grants nothing beyond today's privileges, and the characterization test enforces that.
-- **Atomicity.** One transaction per call. A refused login, an insufficient provisioner, a stale schema or a failing statement leaves every login as it was. Development setup and `provision` report the refusal code and stop, as they do now.
-- **Concurrency.** The advisory lock serializes provisioning per database. Fixtures in different databases do not contend.
-- **Idempotence.** A second `apply` with the same matrix reports no changes.
-- **Revocation.** `apply` revokes privileges in the managed scope that the matrix does not allow. On a database provisioned by today's code it revokes nothing, because the matrix equals today's grants. On a retained deployment it also removes privileges an older build or an operator granted by hand; `check` lists them first.
-- **Observability.** `provision` prints a summary line per login (granted, revoked and settings counts) and the revoked privileges by name. Neither the report nor a refusal includes connection strings or passwords.
+- **Atomicity.** One transaction per call, or the caller's transaction for a client. A refused login, an insufficient provisioner, a stale schema or a failing statement leaves every login as it was. The deployment entry validates its manifest before migrating, so an invalid manifest changes nothing at all. Development setup and `provision` report the refusal code and stop, as they do now.
+- **Concurrency.** Provisioning shares `migrate()`'s lock per database, so it never reads a ledger a migration is about to change. Fixtures in different databases do not contend, except on the marker's creation, which tolerates a concurrent creator.
+- **Idempotence.** A second `grant` with the same matrix reports no changes.
+- **Revocation.** No entry point revokes by default. On a database provisioned by today's code, `check` reports nothing extra, because the matrix equals today's grants. On a retained deployment it may report privileges an older build or an operator granted by hand.
+  - Those stay until the operator approves them and runs `revoke` with a record file.
+  - The record holds every removed grant, grant option, membership and setting as statements `restore` replays.
+  - The record is flushed before the transaction starts. If the transaction fails, the record describes nothing removed, and `restore` from it changes nothing.
+- **Observability.** `provision` prints a summary line per login (granted, extra and settings counts) and, in `check` and `revoke`, the privileges by name. Neither the report nor a refusal includes connection strings or passwords.
 
 ## Verification strategy
 
 | Check | Boundary | Tier | PR |
 | --- | --- | --- | --- |
-| Characterization: today's eight compositions granted to fresh logins equal the snapshot `tests/fixtures/access/current-grants.tsv`, which also lists every `public` object, `PUBLIC`'s privileges, memberships and role settings | real catalogue | PG | PR-1 |
+| Characterization: today's eight compositions granted to fresh logins equal the snapshot `tests/fixtures/access/current-grants.tsv`, which also lists every `public` object, the column inventory of column-scoped tables, `PUBLIC`'s privileges, memberships with their options, and role settings | real catalogue | PG | PR-1 |
 | Negative control: removing one grant from a function makes the characterization test fail with that entry; restored afterwards | the test discriminates | PG, recorded on the PR | PR-1 |
 | Matrix provisioning equals the snapshot for every kind, through the transitional wrappers | behaviour preserved | PG | PR-2 |
-| Every relation, sequence and function in `public`, and every column of a column-scoped table, is classified; a scratch table created in the test fails it, naming the table | new objects can't be missed | PG | PR-2 |
+| Every relation, sequence and function in `public`, and every column of a column-scoped table, is classified; a scratch table, sequence, definer function and column each fail by name; no migration creates a `fake_*` object | new objects can't be missed | PG | PR-2 |
 | `SECURITY DEFINER` functions' `PUBLIC` EXECUTE and the write-guard triggers match the matrix | migration-owned rules | PG | PR-2 |
-| Rerun reports no changes; a stray table, column, sequence, function or schema grant, a marker membership and a setting are revoked by `apply` and reported by `check` | convergence | PG | PR-2 |
-| Refusals: missing, privileged and double-kind logins; non-superuser provisioner without the needed rights; `current` on an old schema; `present-objects` on a database before `0065` grants only the existing objects | inputs and compatibility | PG | PR-2 |
-| A failure partway leaves earlier grants unchanged; two concurrent calls on one database both succeed | transaction and lock | PG | PR-2 |
-| SQL rendering: identifier validation, grouping, column lists, quoting | pure | fast | PR-2 |
-| Deployment `provision` with a manifest grants every listed login; without one only `intake_api`; refuses an unknown kind | entry point | PG | PR-3 |
+| Effective access: `has_*_privilege` for a real login of each kind equals the matrix plus `PUBLIC`; real-login denials return `42501`; `is_agent_writer()` true only for the writer | effective access | PG | PR-2 |
+| `grant` reruns report no changes and leave a stray privilege in place; `check` reports stray table, column, sequence, function, schema and database grants, a grant option, a marker membership and a setting; `revoke` writes the record first and removes them; `restore` brings them back | additive default, explicit revocation | PG | PR-2 |
+| A row changed from a table grant to column grants: `revoke` then `grant` leaves exactly the column grants | REVOKE cascade order | PG | PR-2 |
+| Refusals: missing, privileged, owning, member-of-another-role and double-kind logins; a provisioner lacking the rights a request needs, while a non-superuser owner can still grant `foundation`; `current` on an old schema | inputs and authority | PG | PR-2 |
+| `present-objects` before `0065` and before `0066` grants exactly the snapshot's entries for existing tables and columns, skipping `processing_job.step_instructions`, and runs no classification | historical fixtures | PG | PR-2 |
+| Locks: provisioning started while another session holds the migration lock waits (`pg_blocking_pids`) and then reads the committed ledger; two databases provisioning the marker for the first time at once both succeed, using a random role name through the same creation helper | lock ordering and the cluster-wide role | PG | PR-2 |
+| A failure partway leaves earlier grants unchanged; a client-joined call inside a caller's transaction rolls back with it | transaction | PG | PR-2 |
+| `scripts/capture-setup.cjs` and `scripts/dev-services.cjs migrate` run through their documented commands on a disposable database and grant exactly their sets | the two scripts | PG, recorded on the PR | PR-2, PR-4 |
+| SQL rendering: identifier validation, grouping, column lists, revoke-before-grant order, quoting | pure | fast | PR-2 |
+| Deployment entry: an invalid manifest and `check` leave the ledger, `intake_api`'s password hash and every ACL unchanged; `provision` grants every listed login; a required overlay kind missing from the manifest refuses before any change | entry point | PG | PR-3 |
+| Rollback: a hand-granted privilege on the coordinator login survives `provision`; `revoke` removes it and records it; `restore` from the record brings it back | recovery | PG | PR-3 |
+| Archive round trip: back up, restore into `intake_restore_*`, run `restore-function-privileges` and `provision` for restricted logins of every kind; the catalogue equals the matrix, `PUBLIC` function state included; apply still starts as `apply_disabled` | restore | PG | PR-3 |
 | `apply-upgrade` still refuses without the confirmation and with a held claim; after `provision` grants Apply logins on a pre-`0065` database, the writer still refuses `claim_location_unbound` | the gate | PG and process | PR-3 |
-| Development setup reruns converge; the existing `dev-retained-grants` and `dev-agent-writer` tests pass | entry point | PG | PR-3 |
+| A disposable Compose project: `provision` with a manifest and the runner and media overlays; without a manifest the overlays refuse to start; acknowledging hand-managed kinds starts them; a rerun of the one-shot `provision` after a simulated migration grants the new table before the workers restart | integration and rollout ordering | manual, recorded on the PR | PR-3 |
+| Development setup reruns grant and report differences; the existing `dev-retained-grants` and `dev-agent-writer` tests pass | entry point | PG | PR-3 |
 | Fixture provisioning time and PG tier wall time against the PR-1 baseline | cost | recorded on the PR | PR-2, PR-4 |
 | Full fast, PG, process and serial process tiers | regressions | all | every PR |
 
-Limits: the tests run on the test server's PostgreSQL 17, as deployment does. They do not exercise a real deployment upgrade; PR-3 records a manual rerun of `provision` against a retained development database migrated with today's build.
+Limits: the tests run on the test server's PostgreSQL 17, as deployment does. The Compose check uses a disposable project with a synthetic database, not a real retained deployment.
 
 ## Migration, rollout and recovery
 
 No database migration. Rollout follows the PRs:
 
-- **PR-1 and PR-2** change no privileges: callers keep calling the same functions, which now render the matrix.
+- **PR-1 and PR-2** change no privileges. Callers keep calling the same functions, which now render the matrix additively.
 - **PR-3** changes the deployment upgrade procedure:
-  - The README's per-migration grant notes (lines 162, 164, 166, 260 and 262) become "rerun `provision`".
-  - It runs on every `docker compose up` before the API starts. The existing order stays: drain and stop every old-build process, let `provision` migrate and provision, then start the new build.
-  - For a retained deployment, the README asks the operator to write the manifest and run `provision` in `check` mode once, to see what the first `apply` will revoke.
+  - The README's per-migration grant notes (lines 162, 164, 166, 260 and 262) become "rerun `provision`" for kinds named in the manifest. Kinds acknowledged as hand-managed keep the legacy notes.
+  - `provision` runs on every `docker compose up` before any service. The existing order stays: drain and stop every old-build process, let `provision` migrate and grant, then start the new build.
+  - The first rollout on a retained deployment is additive only. The README then describes `provision check`, and an optional, separately approved `provision revoke --record <file>` that keeps a restorable record.
 - **PR-4** changes tests only.
 
-Rollback to an older binary:
+Rollback:
 
-- The older API and workers refuse a database whose migrations differ from theirs. Rolling back across a migration still needs the backup taken before it (README line 225). A restored database has no grants (`--no-acl`), so the older build's own provisioning must run against it, as it does today.
-- Without a migration in between, the older build's grant functions only add. Its rerun re-grants anything the newer matrix removed, and leaves anything the newer matrix added until the newer build's next `provision` revokes it. The older build therefore works after a rollback.
-- Rolling back PR-3 itself restores the hand-refresh procedure; the manifest file is then ignored.
+- **To an older binary.** The older API and workers refuse a database whose migrations differ from theirs, so rolling back across a migration still needs the backup taken before it (README line 225). After that restore, `restore-function-privileges` does not exist in the older build. The older build's provisioning grants as it does today, and the 13 functions keep default `PUBLIC` EXECUTE, as any restore does today; the README notes it.
+- **Without a migration in between.** Nothing was revoked unless the operator ran `revoke`, so the older build works with the newer grants, which are a superset of its own. If `revoke` ran, `provision restore <file>` from the newer build, run before switching back, restores everything it removed, including hand grants on non-API logins that the older build never encoded.
+- **Rolling back PR-3 itself** restores the hand-refresh procedure; the manifest file and the overlay variables are then ignored.
 
 ## Risks and open decisions
 
 Risks:
 
 - **Fixture API roles widen** to the production composition, which could hide a test that relied on a missing grant. PR-4 lists every test that requested a narrower set and runs the full tiers.
-- **The first convergent run on a retained deployment** removes hand-granted privileges an operator relied on. `check` mode and the README step mitigate it.
-- **Concurrent plans** may add grants between PR-1 and PR-2. The snapshot catches each one, and PR-2 absorbs them.
+- **Drift stays on retained deployments** until an operator runs `revoke`. `check` makes it visible on every development setup run, and in deployment when asked.
+- **Concurrent plans** may add grants between PR-1 and PR-4. The snapshot catches each one, and the coordination rules say what each updates.
+
+Decided by the coordinator: the first rollout on a retained deployment is additive. Revocation is a later, explicit operator step with a restorable record.
 
 Decisions for the user:
 
 1. **Deployment logins.** Should `provision` keep granting operator-created logins named in a manifest (recommended), or also create them and take their passwords as secrets?
-2. **First convergent run.** Is revoking unlisted privileges on a retained deployment acceptable after a `check` preview (recommended), or should deployments stay `grant-only` for a release?
-3. **Broader grants found.** Keep the API's whole-row `outbox` UPDATE and its lineage and attempt-lot UPDATEs unchanged here and record them in the register (recommended), or narrow them in this change?
-4. **`executor_deployment_origin_target()` and `PUBLIC`.** Revoke its `PUBLIC` EXECUTE in a small new migration outside this change (recommended), or leave it?
-5. **`PUBLIC` CONNECT and TEMP** on intake databases. Leave as is (recommended for this change), or revoke them and grant CONNECT per login?
-6. **Role settings scope.** `ALTER ROLE ... IN DATABASE` (recommended) rather than BI-029's role-wide `ALTER ROLE ... SET`. BI-029's runtime check works with either.
+2. **Broader grants found.** Keep the API's whole-row `outbox` UPDATE and its lineage and attempt-lot UPDATEs unchanged here and record them in the register (recommended), or narrow them in this change?
+3. **`executor_deployment_origin_target()` and `PUBLIC`.** Revoke its `PUBLIC` EXECUTE in a small new migration outside this change (recommended), or leave it? The matrix records today's state either way.
+4. **`PUBLIC` CONNECT and TEMP** on intake databases. Leave as is (recommended for this change), or revoke them and grant CONNECT per login?
+5. **Role settings scope.** `ALTER ROLE ... IN DATABASE` (recommended) rather than BI-029's role-wide `ALTER ROLE ... SET`. BI-029's runtime check works with either.

@@ -359,12 +359,12 @@ PG and process tests that only need decoded media as setup decode through the ho
 
 #### BI-033 — Provision database grants from one matrix
 
-Each runtime database login gets its privileges from per-area grant functions that development setup, deployment provisioning and the test fixtures compose in their own order, and a retained deployment picks up a migration's grants only through hand-written refresh steps. One role-to-privilege matrix, held as data, and one provisioning function that is safe to rerun replace them, with a PG test that fails when a migration adds an object the matrix doesn't classify. Deployment provisioning covers every runtime login named in a manifest. No role's privileges change.
+Each runtime database login gets its privileges from per-area grant functions that development setup, deployment provisioning and the test fixtures compose in their own order, and a retained deployment picks up a migration's grants only through hand-written refresh steps. One role-to-privilege matrix, held as data, and one provisioning function that is safe to rerun replace them, with a PG test that fails when a migration adds an object the matrix doesn't classify. Deployment provisioning covers every runtime login named in a manifest. The matrix encodes today's grants exactly, so logins provisioned by the current code keep their privileges; a hand-provisioned deployment login gains any privilege its kind has and it lacked. Nothing is revoked unless an operator approves an explicit revoke step, which records what it removes so it can be restored.
 
 - Change: `provision-grants-once`
 - Status: Planned
-- Size: M — a catalogue characterization test, the matrix and provisioning module, the development, Apply and deployment entry points, and moving about 40 test files onto it, in four PRs.
-- Prerequisites: None for the plan or PR-1. Coordinates with BI-029 (`capture-agent-raw-output`) PR-B and BI-028 (`push-agent-activity-live`) PR-B2 and PR-B4, which add grants; whichever merges second adapts, as the design describes.
+- Size: M — a catalogue characterization test, the matrix and provisioning module, the development, Apply, deployment and post-restore entry points, and moving about 40 test files and two development scripts onto it, in four PRs.
+- Prerequisites: None for the plan or PR-1. Coordinates with BI-029 (`capture-agent-raw-output`) PR-B and BI-028 (`push-agent-activity-live`) PR-B2 and PR-B4, which add grants; whichever merges second adapts, as the design describes. BI-029 keeps its own role-settings step until this change's PR-3 has merged.
 - OpenSpec: [provision-grants-once](../openspec/changes/provision-grants-once/)
 
 #### BI-011 — Remove unused legacy code

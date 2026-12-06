@@ -8,13 +8,19 @@ Give every intake runtime database login exactly the privileges its role needs, 
 
 ### Requirement: One matrix defines every runtime login's privileges
 
-Every runtime database login SHALL be provisioned as one role kind from one role-to-privilege matrix that classifies every object in the intake schema. After provisioning, a login MUST hold exactly its kind's privileges, memberships and role settings in that schema and database. An object or column the matrix does not classify MUST fail the access check.
+Every runtime database login SHALL be provisioned as one role kind from one role-to-privilege matrix that classifies every object in the intake schema. A login provisioned from the matrix MUST have exactly its kind's privileges, memberships and role settings in that schema and database, and its effective access MUST equal the matrix plus the privileges recorded for `PUBLIC`. An object or column the matrix does not classify MUST fail the access check.
 
 #### Scenario: A login matches its kind
 
 - **GIVEN** a database migrated to the current build and a new login provisioned as `agent-runner`
-- **WHEN** the access check compares the catalogue with the matrix
-- **THEN** the login holds exactly the `agent-runner` privileges, including column-scoped INSERT on `agent_session_inbox` without `actor_id`, and nothing else in the managed scope
+- **WHEN** the access check compares the catalogue and the login's effective privileges with the matrix, and the login inserts an inbox row naming an actor
+- **THEN** the login holds exactly the `agent-runner` privileges, and the insert is refused with SQLSTATE `42501`
+
+#### Scenario: The Examine writer's marker
+
+- **GIVEN** logins provisioned as `agent-writer` and as every other kind
+- **WHEN** each calls `is_agent_writer()`
+- **THEN** it returns true for the writer only
 
 #### Scenario: A migration adds an unclassified table
 
@@ -28,9 +34,9 @@ Every runtime database login SHALL be provisioned as one role kind from one role
 - **WHEN** the access check runs
 - **THEN** it fails naming the column, and once the row lists it, kinds granted by column hold no privilege on it unless the row grants one
 
-### Requirement: Provisioning is explicit, transactional and convergent
+### Requirement: Provisioning adds by default and refuses unsupported access paths
 
-Provisioning SHALL run only through an explicit provisioning step, as the role that runs migrations, never from web startup or a worker. Each run MUST be one transaction: it grants missing privileges, revokes privileges in the managed scope that the matrix does not allow, and sets the matrix's role settings, or changes nothing. A rerun with the same matrix MUST change nothing. A check mode SHALL report what a run would grant and revoke without changing anything.
+Provisioning SHALL run only in an explicit step as the role that runs migrations, after any migration in progress. Each run MUST be one transaction that grants what is missing and sets role settings, or changes nothing; it MUST NOT revoke, and a rerun MUST change nothing. It MUST refuse, before any change, a login whose attributes, ownership or memberships could exceed the matrix.
 
 #### Scenario: Rerun after a migration
 
@@ -38,17 +44,17 @@ Provisioning SHALL run only through an explicit provisioning step, as the role t
 - **WHEN** the operator stops the old build's processes and reruns provisioning
 - **THEN** the coordinator login can write the new table, no other login gains access to it, and a second rerun reports no changes
 
-#### Scenario: A privilege outside the matrix
+#### Scenario: Provisioning during a migration
 
-- **GIVEN** a login holding a privilege its kind does not allow, granted by hand
-- **WHEN** provisioning runs in check mode, then in apply mode
-- **THEN** the check reports the privilege and changes nothing, and the apply run revokes it and reports the revocation
+- **GIVEN** a migration in progress on the database
+- **WHEN** provisioning starts
+- **THEN** it waits for the migration to finish and then reads the committed ledger
 
 #### Scenario: A refused login
 
-- **GIVEN** a requested login that is missing, is a superuser or can create roles or databases, or is named under two kinds
+- **GIVEN** a requested login that is missing, is a superuser or can create roles or databases, owns an object in the schema, is a member of a role other than the agent-writer marker, or is named under two kinds
 - **WHEN** provisioning runs
-- **THEN** it refuses with `access_login_missing`, `access_login_privileged` or `access_login_kind_conflict` and no login's privileges change
+- **THEN** it refuses with `access_login_missing`, `access_login_privileged`, `access_login_owns_objects`, `access_login_membership_unsupported` or `access_login_kind_conflict`, and no login's privileges change
 
 #### Scenario: A schema from another build
 
@@ -58,29 +64,45 @@ Provisioning SHALL run only through an explicit provisioning step, as the role t
 
 #### Scenario: A provisioner without enough rights
 
-- **GIVEN** a provisioning connection that does not own the schema's objects, cannot create roles, or cannot set the matrix's superuser parameters
+- **GIVEN** a request that needs the agent-writer marker or a superuser parameter setting, and a provisioning connection that cannot create roles or set that parameter
 - **WHEN** provisioning runs
 - **THEN** it refuses with `access_provisioner_insufficient` before changing anything
 
+### Requirement: Revocation is explicit, approved and recorded
+
+A check SHALL report, without changing anything, what provisioning would grant and every privilege, grant option, membership and setting in the managed scope that the matrix does not allow. Removing them SHALL be a separate operator step that writes a record of everything it removes before changing anything. Replaying that record MUST restore them.
+
+#### Scenario: A hand-granted privilege on a non-API login
+
+- **GIVEN** a coordinator login holding a privilege its kind does not allow, granted by hand
+- **WHEN** provisioning runs, then a check, then the revoke step with a record file, then a restore from that record
+- **THEN** provisioning leaves the privilege in place, the check reports it, the revoke step records it and removes it, and the restore grants it again
+
 ### Requirement: Deployment provisions every named runtime login
 
-The deployment's `provision` step SHALL migrate, ensure the `intake_api` login, and provision `intake_api` and every login named with its kind in the optional provisioning manifest. The manifest MUST hold login names and kinds only, no credentials. Without a manifest, `provision` SHALL provision `intake_api` alone. An unknown kind in the manifest MUST refuse provisioning before any change.
+The deployment's `provision` step SHALL validate its manifest of login names and kinds before any effect, then migrate and provision `intake_api` and every manifest login. A deployment check SHALL change nothing. `provision` MUST refuse when an enabled overlay requires a kind the manifest does not name and the operator has not acknowledged as hand-managed.
 
 #### Scenario: Personal installation with the overlays
 
-- **GIVEN** a manifest naming the coordinator, Examine writer, media worker and scheduler logins the operator created
+- **GIVEN** a manifest naming the coordinator, Examine writer, media worker and scheduler logins the operator created, with the runner and media overlays enabled
 - **WHEN** `provision` runs
-- **THEN** each named login holds exactly its kind's privileges, and `provision` reports each login's granted and revoked counts
+- **THEN** each named login holds its kind's privileges, `provision` reports each login's granted and extra counts, and the overlay services start
 
-#### Scenario: Manifest with an unknown kind
+#### Scenario: An overlay's kind is missing from the manifest
 
-- **GIVEN** a manifest naming a login as kind `superuser`
+- **GIVEN** the media overlay enabled and no manifest login of kind `media-worker`, not acknowledged as hand-managed
 - **WHEN** `provision` runs
-- **THEN** it refuses naming the entry, and no privileges change
+- **THEN** it refuses with `access_manifest_kind_missing` before migrating, and the media services do not start
+
+#### Scenario: An invalid manifest or a check
+
+- **GIVEN** a manifest naming a login as kind `superuser`, or a valid manifest run as a check
+- **WHEN** `provision` runs
+- **THEN** the migration ledger, the `intake_api` password and every privilege are unchanged afterwards
 
 ### Requirement: Upgrading replaces per-migration grant refreshes
 
-Upgrading a retained deployment to a build with a migration SHALL need no grant step beyond rerunning `provision` after the old build's processes have stopped and before the new build's processes start. The Apply upgrade step SHALL provision its runner and writer logins through the same matrix, and MUST still require the operator's confirmation that the earlier writer has exited before it binds the claim location.
+Upgrading a retained deployment to a build with a migration SHALL need no grant step for the kinds the manifest names beyond rerunning `provision` after the old build's processes have stopped and before the new build's processes start. The Apply upgrade step SHALL provision its runner and writer logins through the same matrix, and MUST still require the operator's confirmation that the earlier writer has exited before it binds the claim location.
 
 #### Scenario: Upgrade with a migration that adds media tables
 
@@ -93,3 +115,13 @@ Upgrading a retained deployment to a build with a migration SHALL need no grant 
 - **GIVEN** a deployment retained from before migration `0065` whose manifest names the Apply runner and writer logins
 - **WHEN** `provision` grants them and the Apply writer starts before the Apply upgrade step has run
 - **THEN** the writer refuses with `claim_location_unbound`, and the Apply upgrade step without `INTAKE_EARLIER_WRITER_EXITED=1` refuses with `earlier_writer_exit_unconfirmed`
+
+### Requirement: A restored database regains migration-owned function privileges
+
+After an archive is restored, a trusted step SHALL set every function's `PUBLIC` EXECUTE state to the matrix's before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
+
+#### Scenario: Archive round trip
+
+- **GIVEN** an archive of a provisioned database restored into a fresh `intake_restore_*` database
+- **WHEN** the trusted step runs and restricted logins of every kind are provisioned
+- **THEN** the catalogue equals the matrix including `PUBLIC` function state, and starting apply still fails with `apply_disabled`

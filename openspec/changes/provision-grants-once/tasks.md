@@ -15,15 +15,16 @@ Check off an action only after it is done and verified, and stage that `tasks.md
 
 | Task | Type | Prerequisites | Acceptance |
 | --- | --- | --- | --- |
-| 1. Pin today's grants in a catalogue test | Test-only | Plan merged | Design: [verification](design.md#verification-strategy) rows 1-2 |
-| 2. The matrix and the provisioning function | Refactor with new module | Task 1 merged | Spec: one matrix, convergent provisioning; design rows 3-8 |
-| 3. Grant functions render the matrix | Behaviour-preserving refactor | Task 2 | Characterization test unchanged; design row 3 |
-| 4. Development and Apply entry points converge | Behaviour change | Tasks 2-3 merged | Spec: convergent provisioning, Apply gate; design rows 10-11 |
-| 5. Deployment provisions every named login | Behaviour change and docs | Task 4 | Spec: deployment provisioning, upgrade; design row 9 |
-| 6. Fixtures and tests use kinds | Test-only | Tasks 4-5 merged | Design: fixtures, fixture cost; design rows 12-13 |
-| 7. Documentation and the register | Docs | Task 6 | Proposal scope |
+| 1. Pin today's grants in a catalogue test | Test-only | Plan merged | Design: [verification](design.md#verification-strategy), characterization and negative control |
+| 2. The matrix and the provisioning function | New module | Task 1 merged | Spec: one matrix; adds by default; explicit revocation. Design verification rows for PR-2 |
+| 3. Grant functions render the matrix | Behaviour-preserving refactor | Task 2 | Characterization test unchanged; both development scripts unchanged in effect; cost gate |
+| 4. Development and Apply entry points | Behaviour change | Tasks 2-3 merged | Spec: upgrade, Apply gate; design rows for development setup and the gate |
+| 5. Deployment provisions every named login | Behaviour change and docs | Task 4 | Spec: deployment provisioning, revocation, upgrade; design rows for the entry point, rollback and Compose |
+| 6. Restore migration-owned function privileges | Behaviour change | Task 2 merged | Spec: restored database; design archive round-trip row |
+| 7. Fixtures, tests and development scripts use kinds or sets | Test and tooling | Tasks 4-6 merged | Design: fixtures, fixture cost; the two scripts' rows |
+| 8. Documentation and the register | Docs | Task 7 | Proposal scope |
 
-Tasks 2 and 3 ship together because the wrappers are what proves the matrix equals today's grants on every existing caller.
+Tasks 2 and 3 ship together because the wrappers are what proves the matrix equals today's grants on every existing caller. Tasks 4, 5 and 6 ship together as the operator-visible change.
 
 ## PR delivery map
 
@@ -31,26 +32,32 @@ Tasks 2 and 3 ship together because the wrappers are what proves the matrix equa
 | --- | --- | --- | --- | --- | --- | --- |
 | Plan | This plan, BI-033 and the register's item 4 status | None | Planning is reviewed before implementation | None | `interactive-app`, `docs/provision-grants-once`, `docs(provision-grants-once): plan one grant matrix` | Independent plan review; Markdown lint; OpenSpec strict validation; overlap check |
 | PR-1 | The characterization test and snapshot, and the fixture-cost baseline | 1 | Pins behaviour before anything moves; conflicts with no other plan | Plan merged | `interactive-app`, `test/provision-grants-once-characterize`, `test(provision-grants-once): pin today's grants in a catalogue test` | Independent exact-head review; the negative control recorded on the PR; PG tier; CI green |
-| PR-2 | The matrix, `provisionAccess`, its tests, and every grant function rendering the matrix | 2, 3 | Equivalence is proven on every current caller in one review | PR-1 merged; absorbs any grants merged since | `interactive-app`, `refactor/provision-grants-once-matrix`, `refactor(provision-grants-once): grant from one matrix` | Characterization test unchanged; fast, PG, process and serial tiers; cost against the baseline; CI green |
-| PR-3 | Development setup, the Apply upgrade and deployment `provision` converge on the matrix, with the manifest, the README upgrade steps and the spec | 4, 5 | The operator-visible change and its documentation ship together | PR-2 merged | `interactive-app`, `feat/provision-grants-once-entry-points`, `feat(provision-grants-once): provision every runtime login on each upgrade` | Fast, PG, process and serial tiers; manual rerun on a retained development database recorded; CI green |
-| PR-4 | Fixtures and tests on kinds, the wrappers and the snapshot removed, and the documentation | 6, 7 | Test-only churn across about 40 files, separate from the behaviour change | PR-3 merged | `interactive-app`, `test/provision-grants-once-fixtures`, `test(provision-grants-once): provision fixtures by kind` | All tiers; cost against the baseline; CI green |
+| PR-2 | The matrix, `provisionAccess`, its tests, every grant function rendering the matrix, and `capture-setup.cjs` passing its transaction client | 2, 3 | Equivalence is proven on every current caller in one review | PR-1 merged; absorbs any grants merged since | `interactive-app`, `refactor/provision-grants-once-matrix`, `refactor(provision-grants-once): grant from one matrix` | Characterization test unchanged; fast, PG, process and serial tiers; both scripts run through their documented commands; cost gate met on the wrapper path; CI green |
+| PR-3 | Development setup, the Apply upgrade and deployment `provision` on kinds; the manifest, overlay requirements, `check`, `revoke` and `restore`; the post-restore step; the README and the spec | 4, 5, 6 | The operator-visible change, its recovery steps and its documentation ship together | PR-2 merged | `interactive-app`, `feat/provision-grants-once-entry-points`, `feat(provision-grants-once): provision every runtime login on each upgrade` | Fast, PG, process and serial tiers; disposable Compose check recorded; manual rerun on a retained development database recorded; CI green |
+| PR-4 | Fixtures, tests and both development scripts on kinds or sets; the wrappers and the snapshot removed; the documentation | 7, 8 | Test and tooling churn across about 40 files, separate from the behaviour change | PR-3 merged | `interactive-app`, `test/provision-grants-once-fixtures`, `test(provision-grants-once): provision fixtures by kind` | All tiers; cost against the baseline; both scripts run through their documented commands; CI green |
 | Done | BI-033 Done, register item 4 Done, archive if authorized | Lifecycle follow-up | Status changes only after PR-4 merges | PR-4 merged | `interactive-app`, `docs/provision-grants-once-done`, `docs(provision-grants-once): mark one grant matrix done` | Markdown lint; links checked |
 
-Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coordination](design.md#coordination-with-plans-adding-grants) section. A plan that merges between PR-1 and PR-2 regenerates the snapshot; PR-2 absorbs its grants.
+Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coordination](design.md#coordination-with-plans-adding-grants) section. From PR-1 until PR-2, a plan that adds grants regenerates the snapshot; from PR-2 until PR-4, it updates both the matrix and the snapshot. BI-029 keeps its own settings step until PR-3 has merged.
 
 ## 1. Pin today's grants in a catalogue test
 
 - PR delivery: PR-1.
-- Outcome: a PG test fails whenever any role kind's privileges change, or an object appears in `public`, so the refactor can't change behaviour unseen.
+- Outcome: a PG test fails whenever any role kind's privileges change, or an object or column-scoped column appears in `public`, so the refactor can't change behaviour unseen.
 - Scope and approach:
   - `intake-server/tests/pg/access-characterization.test.ts` creates eight fresh logins in one migrated database and grants each today's composition from the design's [role kinds](design.md#role-kinds) table, calling the existing functions exactly as their production callers do.
-  - It reads the catalogue with `aclexplode` (tables, views, sequences, columns, functions, schema `public`, the database), `pg_auth_members` and `pg_db_role_setting`, replaces login names with kind names, and compares the sorted result with `tests/fixtures/access/current-grants.tsv`.
-  - The snapshot also lists every relation, sequence and function in `public` with its owner-only state, and `PUBLIC`'s privileges on the schema, database and `SECURITY DEFINER` functions.
+  - It reads the catalogue with `aclexplode` (tables, views, sequences, columns with grant options, functions, schema `public`, the database), `pg_auth_members` with its `inherit_option`, `set_option` and `admin_option`, and `pg_db_role_setting`. It replaces login names with kind names and compares the sorted result with `tests/fixtures/access/current-grants.tsv`.
+  - The snapshot also lists, separately from the grants:
+    - every relation, sequence and function in `public`, with its owner-only state;
+    - the full column inventory of every table that some kind is granted by column;
+    - `PUBLIC`'s privileges on the schema, the database and every function.
   - On a mismatch the failure prints the added and missing lines. `INTAKE_ACCESS_SNAPSHOT=update` rewrites the snapshot for a developer; the diff is reviewed like code.
   - A timing script outside the test tree, kept out of the repository, measures each fixture composition's grant time on an idle server; its output goes on the PR.
 - Prerequisites: the plan merged.
-- Acceptance: design verification rows 1-2.
-- TDD approach: characterization. Write the test against an empty snapshot and watch it fail listing every entry; generate the snapshot; check its counts against the plan (1,012 entries over eight kinds at `0066`, plus any grants merged since); then run the negative control.
+- Acceptance: the design's characterization and negative-control rows.
+- TDD approach: characterization.
+  - Write the test against an empty snapshot and watch it fail listing every entry.
+  - Generate the snapshot and check its counts against the plan: 1,012 grant entries over eight kinds at `0066`, plus any grants merged since.
+  - Then run the negative control.
 - Verification: `pnpm --filter @invimport/intake-server test:pg` for the new file, then `pnpm db:intake test`; `pnpm typecheck:intake`; `pnpm lint:readability`; `pnpm format:check`.
 - Risks and decisions: test-database role names are random, so normalizing them to kinds must not hide a privilege granted to the wrong login. Each login receives one kind, and the test asserts each normalized name comes from exactly one login.
 
@@ -64,128 +71,194 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 ## 2. The matrix and the provisioning function
 
 - PR delivery: PR-2.
-- Outcome: one matrix holds every role's privileges as data, and `provisionAccess` applies, checks or (transitionally) only grants them in one transaction.
+- Outcome: one matrix holds every role's privileges as data, and `provisionAccess` grants, checks, revokes with a record, and restores from a record, in one transaction or the caller's.
 - Scope and approach:
-  - New `intake-server/src/operations/access/`: one matrix file per area, `kinds.ts`, `provision.ts` (catalogue read, diff, SQL rendering, login and provisioner checks), and a test-support entry in `tests/support/` that accepts sets.
-  - Rows follow the design's [matrix shape](design.md#matrix-shape): object rows with column lists for column-scoped tables, denials with reasons, owner-only objects, function rows with their `PUBLIC` state, write guards, the schema and database rows, the marker membership and role settings.
-  - Translate the [current matrix](design.md#current-matrix) row by row, citing nothing in code comments beyond the reason a denial exists.
-  - Modes `apply`, `check` and `grant-only`; schemas `current` and `present-objects`; one advisory transaction lock; refusals as the spec names them.
+  - New `intake-server/src/operations/access/`, in erasable TypeScript:
+    - one matrix file per area, and `kinds.ts`;
+    - `provision.ts`: login and provisioner checks, catalogue read, diff, SQL rendering, and the record file;
+    - a sets request for tests and the two development scripts.
+  - Rows follow the design's [matrix shape](design.md#matrix-shape):
+    - object rows, with column lists for column-scoped tables;
+    - denials with reasons, and owner-only objects;
+    - function rows with their `PUBLIC` state, and write guards;
+    - the schema and database rows;
+    - the marker membership with its options, and role settings;
+    - the `fake_*` exception.
+  - Translate the [current matrix](design.md#current-matrix) row by row.
+  - Modes `grant`, `check`, `revoke` and `restore`; schemas `current` and `present-objects`, with column projection; pool or joined client; `migrate()`'s lock taken before the ledger read; race-tolerant marker creation; revokes before grants; the refusals the spec names.
 - Prerequisites: task 1 merged.
-- Acceptance: spec requirements "One matrix defines every runtime login's privileges" and "Provisioning is explicit, transactional and convergent"; design verification rows 3-8.
+- Acceptance: the spec requirements "One matrix defines every runtime login's privileges", "Provisioning adds by default and refuses unsupported access paths" and "Revocation is explicit, approved and recorded"; the design's verification rows for PR-2.
 - TDD approach:
-  - RED first for each behaviour in the PG file `tests/pg/access-provisioning.test.ts`: the classification test with a scratch table and a scratch column; the convergence cases; the refusals; the partial-failure and concurrency cases.
+  - RED first for each behaviour in `tests/pg/access-provisioning.test.ts`, as listed below.
   - Fast tests for SQL rendering in `tests/access-render.test.ts`.
   - The equivalence case provisions each kind through `provisionAccess` and compares with the PR-1 snapshot; it fails until every row is translated.
 - Verification: the new files, then `pnpm test:intake`, `pnpm db:intake test`; `pnpm typecheck:intake`; `pnpm lint:readability`; `pnpm format:check`.
-- Risks and decisions: the classification test must read the same catalogue a migration produces, so it runs against a cloned template, not hand-made tables, except for the scratch table it creates on purpose.
+- Risks and decisions:
+  - The classification test must read the same catalogue a migration produces. It runs against a cloned template, not hand-made tables, except for the scratch objects it creates on purpose.
+  - The marker race test must not drop the real marker on the shared server. It calls the same creation helper with a random role name and drops that.
 
 - [ ] 2.1 Confirm the snapshot on the current trunk, and list grants merged since PR-1 to translate.
-- [ ] 2.2 RED: add the PG and fast tests listed above and confirm each fails for the stated reason.
-  - [ ] 2.2.1 classification: a scratch table, a scratch sequence, a scratch `SECURITY DEFINER` function and a scratch column on a column-scoped table each fail by name;
-  - [ ] 2.2.2 convergence: a stray table, column, sequence, function, schema and database grant, a marker membership and a role setting are reported by `check` and revoked by `apply`; a rerun reports nothing;
-  - [ ] 2.2.3 refusals: missing, privileged and double-kind logins; a non-superuser provisioner lacking ownership, CREATEROLE or parameter SET; `current` on a database before `0065`; an unknown set;
-  - [ ] 2.2.4 `present-objects` on a database before `0065` grants exactly the snapshot's entries for objects that exist there;
-  - [ ] 2.2.5 a forced failure partway (an invalid row injected through the test entry) leaves earlier grants unchanged; two concurrent calls on one database both succeed;
-  - [ ] 2.2.6 equivalence with the snapshot for all eight kinds.
+- [ ] 2.2 RED: add the PG and fast tests and confirm each fails for the stated reason.
+  - [ ] 2.2.1 classification: a scratch table, sequence, `SECURITY DEFINER` function and a scratch column on a column-scoped table each fail by name; no migration creates a `fake_*` object;
+  - [ ] 2.2.2 effective access: `has_*_privilege` for a real login of each kind equals the matrix plus `PUBLIC`; the coordinator's inbox insert with `actor_id`, the API's insert into `executor_target_claim` and the coordinator's capture-lot label update return `42501`; `is_agent_writer()` is true only for the writer;
+  - [ ] 2.2.3 additive and explicit revocation: `grant` reruns report nothing and leave a stray privilege; `check` reports stray table, column, sequence, function, schema and database grants, a grant option, a marker membership and a setting; `revoke` writes the record before changing anything and removes them; `restore` brings them back;
+  - [ ] 2.2.4 a row changed from a table grant to column grants: `revoke` then `grant` leaves exactly the column grants;
+  - [ ] 2.2.5 refusals: missing, privileged, object-owning, member-of-another-role and double-kind logins; a provisioner lacking CREATEROLE or the parameter SET when the request needs them; a non-superuser owner granting `foundation` succeeds; `current` on a database before `0065`; an unknown set;
+  - [ ] 2.2.6 `present-objects` on databases before `0065` and before `0066` grants exactly the snapshot's entries for the tables and columns that exist, skipping `processing_job.step_instructions`, with no classification;
+  - [ ] 2.2.7 locks: provisioning started while another session holds the migration lock waits, shown by `pg_blocking_pids`, then reads the committed ledger; two databases creating the same new cluster role at once both succeed;
+  - [ ] 2.2.8 a forced failure partway leaves earlier grants unchanged; a call joined to a caller's transaction rolls back with it;
+  - [ ] 2.2.9 role settings: a fresh connection by a newly provisioned `agent-runner` login reads both parameter values from `current_setting`;
+  - [ ] 2.2.10 equivalence with the snapshot for all eight kinds.
 - [ ] 2.3 GREEN: add the matrix, kinds and `provisionAccess`, and make every test pass.
 - [ ] 2.4 Refactor within the module, and check that every matrix file stays readable as a table a reviewer can compare with migrations.
 
 ## 3. Grant functions render the matrix
 
 - PR delivery: PR-2.
-- Outcome: every existing caller gets its grants from the matrix with no change in privileges, so a new grant is a matrix row from this PR on.
-- Scope and approach: each `grant*` function in `operations/`, `capture/`, `execution/`, `review/`, `media/`, `research/` and `processing/` becomes a thin wrapper that calls `provisionAccess` in `grant-only` mode, `present-objects` schema, with its sets. The ad hoc `UPDATE(revision) ON media_batch` and `CREATE ON DATABASE` statements in `dev/setup.ts`, `dev/readonly-setup.ts` and the fixtures call the `media-worker` and `scheduler` sets instead.
+- Outcome: every existing caller, including the two development scripts, gets its grants from the matrix with no change in privileges, so a new grant is a matrix row from this PR on.
+- Scope and approach:
+  - Each `grant*` function in `operations/`, `capture/`, `execution/`, `review/`, `media/`, `research/` and `processing/` becomes a thin wrapper. It calls `provisionAccess` in `grant` mode with the `present-objects` schema and its sets, keeping its signature, and accepts a pool or a client.
+  - The ad hoc `UPDATE(revision) ON media_batch` and `CREATE ON DATABASE` statements in `dev/setup.ts`, `dev/readonly-setup.ts` and the fixtures call the `media-worker` and `scheduler` sets instead.
+  - `scripts/capture-setup.cjs` moves its work into an explicit transaction on one client and passes that client to the wrappers, so provisioning joins its transaction rather than committing it early. `scripts/dev-services.cjs` is unchanged: its wrapper call runs as the non-superuser owner, which `foundation` allows.
+  - Fixture batching, if the gate needs it, is part of this task.
 - Prerequisites: task 2.
-- Acceptance: the PR-1 characterization test passes unchanged.
-- TDD approach: behaviour-preserving refactor; the characterization test and the full tiers are the regression. No new RED step.
-- Verification: `pnpm db:intake test`, `pnpm db:intake test:process` (including serial); `pnpm test:intake`; typecheck, lint and format checks; the fixture-cost measurement against the baseline.
-- Risks and decisions: wrappers run a catalogue read per call where the old functions ran several `to_regclass` queries; the measurement must show no slowdown, and fixtures that call several wrappers may batch them if it does.
+- Acceptance: the PR-1 characterization test passes unchanged; both scripts grant exactly what they did; the cost gate holds on the wrapper path.
+- TDD approach:
+  - Behaviour-preserving refactor; the characterization test and the full tiers are the regression.
+  - For `capture-setup.cjs`, first run it against a disposable database on the current code and record its grants, then compare after the change.
+- Verification: `pnpm db:intake test`, `pnpm db:intake test:process` (including serial); `pnpm test:intake`; typecheck, lint and format checks; both scripts through their documented commands (`intake-server/README.md:34`, `pnpm --filter @invimport/intake-server db:dev migrate`) against disposable databases; the fixture-cost measurement.
+- Risks and decisions: each wrapper call is its own transaction and catalogue read. The measurement decides whether batching is needed.
 
 - [ ] 3.1 Replace each function's body with its sets, keeping signatures, and move the ad hoc statements onto sets.
-- [ ] 3.2 Confirm the characterization test passes without a snapshot change.
-- [ ] 3.3 Run the fast, PG, process and serial tiers, and record the results.
-- [ ] 3.4 Measure fixture cost and PG tier wall time against the PR-1 baseline and record both.
+- [ ] 3.2 Move `capture-setup.cjs` onto one transaction client, and confirm both scripts' grants are unchanged.
+- [ ] 3.3 Confirm the characterization test passes without a snapshot change.
+- [ ] 3.4 Run the fast, PG, process and serial tiers, and record the results.
+- [ ] 3.5 Measure the wrapper path's fixture cost and PG tier wall time against the PR-1 baseline. If it misses the gate, batch the composite fixtures in `tests/support/` into one sets request per login, then measure again. PR-2 does not merge until the gate holds; record the final figures.
 
-## 4. Development and Apply entry points converge
+## 4. Development and Apply entry points
 
 - PR delivery: PR-3.
-- Outcome: development setup and the Apply upgrade provision their logins by kind, in `apply` mode, with the claim-location bind unchanged.
+- Outcome: development setup and the Apply upgrade provision their logins by kind in `grant` mode, development setup reports any extra privileges, and the claim-location bind is unchanged.
 - Scope and approach:
-  - `dev/setup.ts` provisions the API, coordinator, media and writer logins and, for the fake target, the Apply runner and writer, in one call after `migrate`, replacing the grant calls at lines 175-185 and `grantRetainedRunner`. `bindRetainedRunner` stays after it.
+  - `dev/setup.ts` provisions the API, coordinator, media and writer logins and, for the fake target, the Apply runner and writer, in one call after `migrate`. This replaces the grant calls at lines 175-185 and `grantRetainedRunner`. It then runs `check` and prints any extra privileges. `bindRetainedRunner` stays after it.
   - `dev/readonly-setup.ts` and `dev/agent-writer.ts` provision by kind.
   - `operations/retained-apply.ts` replaces `refreshApplyGrants` with `provisionAccess` for its two logins, then binds as before.
-  - Setup prints the per-login summary and the names of any revoked privileges.
+  - Role settings now reach the coordinator login through its kind. Record on the PR that BI-029's own settings step can be removed once this merges.
 - Prerequisites: tasks 2-3 merged.
-- Acceptance: spec "Provisioning is explicit, transactional and convergent" and "Upgrading replaces per-migration grant refreshes" (Apply scenario); design rows 10-11.
+- Acceptance: the spec requirement "Upgrading replaces per-migration grant refreshes" (Apply scenario); the design rows for development setup and the gate.
 - TDD approach:
-  - RED: a PG test that grants a stray privilege to a development login and reruns setup's provisioning expects it revoked; it fails because today's functions only add.
-  - RED: an Apply upgrade test on a database before `0065` asserts the writer still refuses `claim_location_unbound` after provisioning, and the upgrade refuses without the confirmation; it fails until the upgrade calls `provisionAccess`.
-  - GREEN with the entry-point changes; `dev-retained-grants` and `dev-agent-writer` are updated to the new calls and keep their assertions.
-- Verification: the PG and process tiers including `tests/process/serial/`; a manual rerun of development setup against a retained development database created with today's build, recorded on the PR.
-- Risks and decisions: an existing retained development database may hold privileges older code granted. The first rerun revokes them and prints them; record what it removed on the PR.
+  - RED: a PG test provisions a development login with a stray privilege and expects setup's report to name it and leave it in place. It fails because setup reports nothing today.
+  - RED: an Apply upgrade test on a database before `0065` asserts the writer still refuses `claim_location_unbound` after provisioning, and the upgrade refuses without the confirmation. It fails until the upgrade calls `provisionAccess`.
+  - GREEN with the entry-point changes. `dev-retained-grants` and `dev-agent-writer` move to the new calls and keep their assertions.
+- Verification: the PG and process tiers including `tests/process/serial/`; a manual rerun of development setup against a retained development database created with today's build, recorded on the PR with what `check` reported.
+- Risks and decisions: none beyond the design's.
 
 - [ ] 4.1 Confirm the Apply gate's current refusals and the setup order at the trunk head.
-- [ ] 4.2 RED: add the convergence and Apply-gate tests and confirm they fail for the stated reasons.
+- [ ] 4.2 RED: add the report and Apply-gate tests and confirm they fail for the stated reasons.
 - [ ] 4.3 GREEN: change `dev/setup.ts`, `dev/readonly-setup.ts`, `dev/agent-writer.ts` and `operations/retained-apply.ts`, and remove `dev/retained-grants.ts`'s grant function.
-- [ ] 4.4 Run the tiers and the manual retained-database rerun, and record what the first rerun revoked.
+- [ ] 4.4 Run the tiers and the manual retained-database rerun, and record the results.
 
 ## 5. Deployment provisions every named login
 
 - PR delivery: PR-3.
-- Outcome: `provision` provisions `intake_api` and every login in the optional manifest on each start, and the README's upgrade procedure needs no per-migration grant step.
+- Outcome: `provision` validates its manifest first, then migrates and grants `intake_api` and every manifest login. It refuses when an enabled overlay's kinds are unprovisioned, and it offers a read-only `check`, an explicit `revoke` with a record, and `restore`. The README's upgrade procedure needs no per-migration grant step for manifest kinds.
 - Scope and approach:
-  - `operations/deployment-provision.ts` reads `INTAKE_PROVISION_ROLES_FILE` when set, validates it (logins, known kinds, one kind per login), and calls `provisionAccess` once after `migrate` and the `intake_api` creation. It supports a `check` run that prints the differences and exits nonzero when there are any.
-  - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when the variable is set.
-  - `tooling/deployment/README.md`: the provisioning section names the manifest and kinds; the notes for migrations `0038`, `0041`, `0042`, `0045` and `0049`, and the overlay prerequisites at line 96, replace "refresh the grants the way they were provisioned" with rerunning `provision`; a retained deployment's first upgrade runs `check` first; the Apply upgrade note keeps its confirmation step.
+  - `operations/deployment-provision.ts` gains subcommands:
+    - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`) and the overlay requirements (`INTAKE_PROVISION_REQUIRE_*`, minus `INTAKE_PROVISION_HAND_MANAGED`) before any effect, then migrates, ensures `intake_api` and grants.
+    - `check` validates and reports without migrating, creating a login or setting a password, and exits nonzero when there are differences.
+    - `revoke --record <file>` requires the record path, writes and flushes the record, then revokes in one transaction.
+    - `restore <file>` replays a record.
+  - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when set. Each overlay adds its own `INTAKE_PROVISION_REQUIRE_*` variable to `provision`.
+  - `tooling/deployment/README.md`:
+    - the provisioning section names the manifest, the kinds and the overlay requirements;
+    - the notes for migrations `0038`, `0041`, `0042`, `0045` and `0049`, and the overlay prerequisites at line 96, say to rerun `provision`, keeping the legacy refresh wording for kinds acknowledged as hand-managed;
+    - a retained deployment's first rollout is additive, with `check` and an optional, separately approved `revoke` that keeps its record somewhere outside the container;
+    - the Apply upgrade note keeps its confirmation step.
   - The spec delta lands in this PR.
 - Prerequisites: task 4.
-- Acceptance: spec "Deployment provisions every named runtime login" and "Upgrading replaces per-migration grant refreshes"; design row 9.
-- TDD approach: RED with a PG test that runs the provisioning entry against a manifest naming four logins and expects each to match its kind, and one with an unknown kind expecting a refusal with no change; both fail before the manifest exists. GREEN with the entry change.
-- Verification: the PG tier; `docker compose config` on `host.compose.yaml` with and without the manifest variable; Markdown lint on the README. No existing deployment smoke test runs `provision`, so a live `provision` run against a disposable Compose project is recorded on the PR if one is done, and its absence is stated otherwise.
-- Risks and decisions: the entry point is a one-shot container. Keep it free of secrets in its output and refusal codes, as today (`deployment_provision_failed`).
+- Acceptance: the spec requirements "Deployment provisions every named runtime login", "Revocation is explicit, approved and recorded" and "Upgrading replaces per-migration grant refreshes"; the design rows for the entry point, rollback and Compose.
+- TDD approach:
+  - RED, in a PG test driving the entry functions:
+    - an invalid manifest, and a `check` run, each leave the ledger, the `intake_api` password hash and every ACL unchanged;
+    - a missing required overlay kind refuses before migrating;
+    - a manifest of four logins grants each its kind.
+  - RED, for rollback: a hand-granted privilege on the coordinator login survives `provision`, is recorded and removed by `revoke`, and returns with `restore`.
+  - All fail before the entry changes. GREEN with them.
+- Verification:
+  - the PG tier, and `docker compose config` with each overlay;
+  - a disposable Compose project, recorded on the PR, covering:
+    - the manifest path;
+    - the API-only fallback refusing the overlays;
+    - the hand-managed acknowledgement;
+    - a one-shot `provision` rerun after a simulated migration and before the workers restart;
+  - `npx remark tooling/deployment/README.md --frail --no-stdout`.
+- Risks and decisions: the entry point is a one-shot container. Keep its output and refusal codes free of secrets, as today (`deployment_provision_failed`).
 
-- [ ] 5.1 Confirm how each overlay's runtime login is named and documented today.
-- [ ] 5.2 RED: add the manifest tests and confirm they fail.
-- [ ] 5.3 GREEN: change the entry point and the Compose file, and add the `check` run.
+- [ ] 5.1 Confirm how each overlay's runtime login is named and documented today, and that every overlay service waits on `provision`.
+- [ ] 5.2 RED: add the entry-point and rollback tests and confirm they fail.
+- [ ] 5.3 GREEN: change the entry point, add the subcommands, and change the Compose files.
 - [ ] 5.4 Update the README's provisioning and upgrade sections, and check every changed claim against the code.
-- [ ] 5.5 Run the tiers and `npx remark tooling/deployment/README.md --frail --no-stdout`.
+- [ ] 5.5 Run the tiers and the disposable Compose check, and record them.
 
-## 6. Fixtures and tests use kinds
+## 6. Restore migration-owned function privileges
+
+- PR delivery: PR-3.
+- Outcome: a restored database regains the function privileges its migrations set, through one trusted step, and the archive round trip is qualified with restricted roles.
+- Scope and approach:
+  - `provision restore-function-privileges` runs as the migration role on a database with a current ledger, and sets every `public` function's `PUBLIC` EXECUTE state to the matrix's. It changes no activation, claim or witness.
+  - `check` reports `access_function_privileges_drift` until it has run.
+  - The operations README section on restore names the step, before `provision`.
+- Prerequisites: task 2 merged.
+- Acceptance: the spec requirement "A restored database regains migration-owned function privileges".
+- TDD approach: RED with a PG test using the real `operations backup` and `operations restore` into `intake_restore_*`.
+  - After restore and before the step, `check` reports the drift.
+  - After the step and provisioning of restricted logins of every kind, the catalogue equals the matrix including `PUBLIC` function state.
+  - Starting apply against it still fails with `apply_disabled`.
+- Verification: the PG and process tiers.
+- Risks and decisions: the restore runs as the migration role with `--no-owner`, so the restored objects belong to it; the test asserts that, since provisioning needs ownership.
+
+- [ ] 6.1 RED: add the archive round-trip test and confirm it fails at the drift check.
+- [ ] 6.2 GREEN: add the step and its report code.
+- [ ] 6.3 Document the step in the deployment README's restore guidance, and run the tiers.
+
+## 7. Fixtures, tests and development scripts use kinds or sets
 
 - PR delivery: PR-4.
-- Outcome: every fixture provisions its logins by kind in one call, tests that need a narrower role ask for sets, and the transitional wrappers, `grant-only` mode and the snapshot are gone.
+- Outcome: every fixture provisions its logins by kind in one call, tests that need a narrower role ask for sets, both development scripts call `provisionAccess` directly with their sets, and the transitional wrappers and the snapshot are gone.
 - Scope and approach:
   - Fixtures: `tests/support/processing.ts`, `manual.ts`, `manual-process.ts`, `capture-process.ts`, `question-figures.ts`, `media-input-scopes.ts`, `dev-legacy.ts`, and `tests/qualification/media-load.ts`.
-  - Tests that call `grant*` directly (listed in the design's [fixtures](design.md#test-fixtures-use-production-kinds) section and found with `grep -rn "grant[A-Z]" tests`): drop the hand-written `grantMedia`/`grantManual` patches the widened API kind now covers; move deliberate narrow roles onto sets.
-  - Remove every `*/grants.ts` wrapper and `grant-only` mode; replace the snapshot comparison with the matrix-versus-catalogue test from task 2, keeping the classification test.
-- Prerequisites: tasks 4-5 merged.
-- Acceptance: design rows 12-13; the fixture-cost gate.
-- TDD approach: test-only change. The full tiers are the regression; any test that fails because the API kind widened is either moved to sets, with the reason in the PR description, or shows a real gap to raise.
-- Verification: `pnpm test:intake`, `pnpm db:intake test`, `pnpm db:intake test:process` with serial; fixture cost and PG tier wall time against the PR-1 baseline.
+  - Tests that call `grant*` directly (listed in the design's [fixtures](design.md#test-fixtures-use-production-kinds) section and found with `grep -rn "grant[A-Z]" tests`): drop the hand-written `grantMedia`/`grantManual` patches the widened API kind now covers, and move deliberate narrow roles onto sets.
+  - `scripts/dev-services.cjs` requests `foundation` for `intake_dev_app` as `intake_dev_migrator`. `scripts/capture-setup.cjs` requests `foundation` and `capture` on its transaction client. Neither gains a wider kind.
+  - Remove every `*/grants.ts` wrapper. Replace the snapshot comparison with the matrix-versus-catalogue and effective-access tests from task 2, keeping the classification test.
+- Prerequisites: tasks 4-6 merged.
+- Acceptance: the design's fixture and cost rows, and the two scripts' rows.
+- TDD approach: test and tooling change. The full tiers are the regression. A test that fails because the API kind widened is either moved to sets, with the reason in the PR description, or shows a real gap to raise.
+- Verification: `pnpm test:intake`, `pnpm db:intake test`, `pnpm db:intake test:process` with serial; both scripts through their documented commands against disposable databases; fixture cost and PG tier wall time against the PR-1 baseline.
 - Risks and decisions: widening the fixture API role can hide a refusal a test meant to prove; list each test moved to sets.
 
-- [ ] 6.1 List every direct grant call in `tests/` and decide kind or sets for each.
-- [ ] 6.2 Move the fixtures, then the tests, running the affected files as each moves.
-- [ ] 6.3 Remove the wrappers, `grant-only` mode and the snapshot, and confirm nothing imports them.
-- [ ] 6.4 Run every tier and the cost measurement, and record them.
+- [ ] 7.1 List every direct grant call in `tests/` and `scripts/` and decide kind or sets for each.
+- [ ] 7.2 Move the fixtures, then the tests, running the affected files as each moves.
+- [ ] 7.3 Move both development scripts and run them through their documented commands.
+- [ ] 7.4 Remove the wrappers and the snapshot, and confirm nothing imports them.
+- [ ] 7.5 Run every tier and the cost measurement, and record them.
 
-## 7. Documentation and the register
+## 8. Documentation and the register
 
 - PR delivery: PR-4.
 - Outcome: the documents describe one matrix and how to add a grant.
 - Scope and approach:
   - `intake-server/ARCHITECTURE.md`: the access module, kinds and sets, and where provisioning runs.
   - `intake-server/TESTING.md`: fixtures provision by kind; how to ask for sets; the classification test's failure and how to add a row.
-  - `src/agents/ARCHITECTURE.md` and other references to `grantAgentWriter` or `grantProcessing` point to the matrix.
+  - `intake-server/README.md:34`, `src/agents/ARCHITECTURE.md` and other references to the grant functions point to the matrix.
   - `docs/tech-debt.md` item 4: Status updated to Done after merge, in the Done bundle.
-- Prerequisites: task 6.
+- Prerequisites: task 7.
 - Acceptance: proposal scope.
 - TDD approach: documentation; check each claim against the code and run reference checks.
 - Verification: `npx remark <changed .md files> --frail --no-stdout`; `grep -rn "grantProcessing\|grantFoundation\|grantMedia\|grantManual\|grantExecutor\|grantCapture\|grantResearch\|grantProjection\|grantAgentWriter" --include=*.md .` finds no stale reference.
 
-- [ ] 7.1 Update the architecture and testing documents.
-- [ ] 7.2 Remove stale references to the grant functions.
-- [ ] 7.3 Run Markdown lint and the reference search.
+- [ ] 8.1 Update the architecture, testing and README documents.
+- [ ] 8.2 Remove stale references to the grant functions.
+- [ ] 8.3 Run Markdown lint and the reference search.
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -193,9 +266,9 @@ For each PR, record the reviewed commit, check results and merged state after th
 
 - [ ] Plan: independent review clean; OpenSpec strict validation and Markdown lint pass; merged.
 - [ ] PR-1: independent exact-head review clean; negative control and baseline on the PR; CI green; merged.
-- [ ] PR-2: independent exact-head review clean; tier results and cost comparison on the PR; CI green; merged.
-- [ ] PR-3: independent exact-head review clean; tier results and the retained-database rerun on the PR; CI green; merged.
-- [ ] PR-4: independent exact-head review clean; tier results and cost comparison on the PR; CI green; merged.
+- [ ] PR-2: independent exact-head review clean; tier results, script runs and the cost comparison on the PR; CI green; merged.
+- [ ] PR-3: independent exact-head review clean; tier results, the Compose check and the retained-database rerun on the PR; CI green; merged.
+- [ ] PR-4: independent exact-head review clean; tier results, script runs and the cost comparison on the PR; CI green; merged.
 - [ ] Done: BI-033 set to Done and register item 4 updated after PR-4 merges; change synced and archived only when authorized.
 
 Before each publication, update `notes.md` with departures from this plan, attach evidence to the PR description rather than committing it, and re-check the docs and the PR body against the code.
