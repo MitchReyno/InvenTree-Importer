@@ -74,11 +74,8 @@ function restoreEnvironment(name: string, saved: string | undefined) {
     process.env[name] = saved
   }
 }
-/**
- * How soon a supervisor that ends its decoder itself is done: well inside the runner's own bounds,
- * two seconds after the supervisor exits and five past the deadline, which would otherwise end it.
- */
-const SUPERVISOR_PROMPT_MS = 1_500
+/** A decode deadline well past the child watchdog, so only an early end can finish inside it. */
+const IN_FLIGHT_DEADLINE_MS = 6 * CHILD_WATCHDOG_MS
 
 /** A decoder that starts a descendant sharing its output, then exits cleanly. */
 const SHARED_OUTPUT_DESCENDANT = [
@@ -137,6 +134,25 @@ async function processGone(pid: number) {
     }
     await delay(50)
   }
+}
+
+/**
+ * Kills the decoder recorded in `marker`, if one started, and reports whether it is gone within the
+ * reap window. The decoder records its own process ID, not its group's, so it is signalled directly.
+ */
+async function endRecordedDecoder(marker: string) {
+  const decoder = Number(await readFile(marker, 'utf8').catch(() => ''))
+  if (!Number.isSafeInteger(decoder) || decoder <= 1) {
+    return true
+  }
+  try {
+    process.kill(decoder, 'SIGKILL')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+      throw error
+    }
+  }
+  return processGone(decoder)
 }
 
 /** Sends a raw decode request to a dispatcher socket and returns its status. */
@@ -212,12 +228,16 @@ async function runControlled(packet: Buffer, limits: Partial<DecoderChildLimits>
     watchdog = setTimeout(() => reject(new Error('child_watchdog_expired')), CHILD_WATCHDOG_MS)
   })
   try {
+    let boundRanOut = false
     const run = runDecoderChild(
       packet,
       { ...HOST_DECODER_LIMITS, ...limits },
       {
         onStart: (started) => {
           groups = started
+        },
+        onBoundRanOut: () => {
+          boundRanOut = true
         },
       },
     )
@@ -229,7 +249,7 @@ async function runControlled(packet: Buffer, limits: Partial<DecoderChildLimits>
       overrun,
     ])
     assert.ok(groups !== undefined, 'the child started')
-    return { ...outcome, gone: await groupsGone(groups) }
+    return { ...outcome, gone: await groupsGone(groups), boundRanOut }
   } finally {
     clearTimeout(watchdog)
     if (groups !== undefined) {
@@ -372,7 +392,6 @@ describe('the host decoder supervisor', () => {
     const exited = once(supervisor, 'exit')
     // Closed before the supervisor has started, so its report of the decoder fails.
     supervisor.stderr.destroy()
-    let decoder = 0
     try {
       const [code] = await Promise.race([
         exited,
@@ -383,16 +402,18 @@ describe('the host decoder supervisor', () => {
       assert.equal(code, 1, 'the supervisor reports the failure itself')
       // Long enough for a surviving decoder to have started and recorded itself.
       await delay(deadlineMs + 1_000)
-      decoder = Number(await readFile(marker, 'utf8').catch(() => '0'))
-      assert.equal(decoder, 0, 'a decoder its supervisor could not report was started')
+      assert.equal(
+        await pathExists(marker),
+        false,
+        'a decoder its supervisor could not report was started',
+      )
     } finally {
-      if (decoder > 1) {
-        killProcessGroup(decoder)
-      }
       if (supervisor.pid !== undefined) {
         killProcessGroup(supervisor.pid)
       }
+      const stopped = await endRecordedDecoder(marker)
       await rm(directory, { recursive: true, force: true })
+      assert.ok(stopped, 'a started decoder was still running after cleanup')
     }
   })
 
@@ -446,12 +467,12 @@ describe('the host launcher', () => {
 
   test('fails a malformed packet and leaves no child', async () => {
     const outcome = await runControlled(Buffer.from('not a header\n'), {})
-    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
+    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true, boundRanOut: false })
   })
 
   test('fails a child that exits early and leaves no child', async () => {
     const outcome = await runControlled(Buffer.from('{}\n'), { program: ['-e', 'process.exit(3)'] })
-    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
+    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true, boundRanOut: false })
   })
 
   test('fails when the packet cannot be written and leaves no child', async () => {
@@ -459,7 +480,7 @@ describe('the host launcher', () => {
     const outcome = await runControlled(Buffer.alloc(8 * 1024 * 1024), {
       program: ['-e', 'process.stdin.destroy()'],
     })
-    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
+    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true, boundRanOut: false })
   })
 
   test('fails output past the bound and leaves no child', async () => {
@@ -468,16 +489,15 @@ describe('the host launcher', () => {
       outputLimitBytes: 1024,
       program: ['-e', 'process.stdout.write(Buffer.alloc(4096), () => process.exit(0))'],
     })
-    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
+    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true, boundRanOut: false })
   })
 
   test('fails a decoder that leaves a descendant holding its output, and leaves no child', async () => {
-    const started = performance.now()
     const outcome = await runControlled(Buffer.from('{}\n'), {
       program: ['-e', SHARED_OUTPUT_DESCENDANT],
     })
-    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
-    assert.ok(performance.now() - started < SUPERVISOR_PROMPT_MS, 'the supervisor ended the group')
+    // The supervisor ended the group, so the runner's bounds never ran out.
+    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true, boundRanOut: false })
   })
 
   test('stops waiting for output a descendant outside its group holds open', async () => {
@@ -488,7 +508,8 @@ describe('the host launcher', () => {
       const outcome = await runControlled(Buffer.from('{}\n'), {
         program: ['-e', ESCAPED_DESCENDANT, marker],
       })
-      assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
+      // The supervisor has exited; only the runner's pipe bound can end the wait.
+      assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true, boundRanOut: true })
       assert.ok(performance.now() - started < HOST_DECODER_LIMITS.deadlineMs)
     } finally {
       const escaped = Number(await readFile(marker, 'utf8').catch(() => ''))
@@ -500,18 +521,12 @@ describe('the host launcher', () => {
   })
 
   test('ends a child at its deadline and leaves no child', async () => {
-    const deadlineMs = 500
-    const started = performance.now()
     const outcome = await runControlled(Buffer.from('{}\n'), {
-      deadlineMs,
+      deadlineMs: 500,
       program: ['-e', 'setInterval(() => {}, 1000)'],
     })
-    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true })
-    const elapsed = performance.now() - started
-    assert.ok(
-      elapsed < deadlineMs + SUPERVISOR_PROMPT_MS,
-      'the supervisor ended it at the deadline',
-    )
+    // The supervisor ended it at the deadline, before the runner's own bound.
+    assert.deepEqual(outcome, { error: 'decoder_interrupted', gone: true, boundRanOut: false })
   })
 })
 
@@ -558,7 +573,11 @@ describe('installing and restoring a host decoder', () => {
     const marker = join(directory, 'running.pid')
     process.env.INTAKE_MEDIA_DISPATCH_SOCKET = previous
     let launchSettled = false
-    const running = hostLauncher({ program: ['-e', RUNNING_DECODER, marker] })
+    // A deadline past the watchdog, so a restore that finishes inside it ended the launch itself.
+    const running = hostLauncher({
+      deadlineMs: IN_FLIGHT_DEADLINE_MS,
+      program: ['-e', RUNNING_DECODER, marker],
+    })
     try {
       const installed = await installHostDecoder(async (image, packet, signal) => {
         try {
@@ -571,18 +590,17 @@ describe('installing and restoring a host decoder', () => {
         () => undefined,
       )
       const decoder = await runningPid(marker)
-      const restoring = performance.now()
-      await installed.restore()
+      await exitWithin(installed.restore())
       assert.equal(launchSettled, true, 'restore waited for the launch')
-      const restoreMs = performance.now() - restoring
-      assert.ok(restoreMs < SUPERVISOR_PROMPT_MS, 'restore ended the launch, not its deadline')
       assert.equal(await processGone(decoder), true, 'restore ended the decoder')
       assert.equal(process.env.INTAKE_MEDIA_DISPATCH_SOCKET, previous)
       assert.equal(await pathExists(installed.socket), false)
       await answered
     } finally {
       restoreEnvironment('INTAKE_MEDIA_DISPATCH_SOCKET', saved)
+      const stopped = await endRecordedDecoder(marker)
       await rm(directory, { recursive: true, force: true })
+      assert.ok(stopped, 'the in-flight decoder was still running after cleanup')
     }
   })
 })

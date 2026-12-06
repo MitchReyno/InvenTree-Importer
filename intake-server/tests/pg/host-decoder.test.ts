@@ -15,20 +15,25 @@ import {
 /** Uploads a known-good PNG, decodes it with `launch` behind a host dispatcher, and reads it back. */
 async function decodeUpload(launch?: DecoderLaunch) {
   const fixture = await manualFixture({ media: true })
-  const hostDecoder = await installHostDecoder(launch)
   try {
-    const seeded = await fixture.seedCapture()
-    assert.ok(fixture.store)
-    const repository = mediaRepository(fixture.db.pool, fixture.config, fixture.store)
-    const png = await sharp({ create: { width: 4, height: 3, channels: 3, background: '#3a7bd5' } })
-      .png()
-      .toBuffer()
-    await repository.upload(seeded.batch.id, randomUUID(), '1', 'Known-good packet', png)
-    await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, hostDecoder.image)
-    const snapshot = await repository.snapshot(seeded.batch.id)
-    return snapshot.evidence[0].versions[0]
+    const hostDecoder = await installHostDecoder(launch)
+    try {
+      const seeded = await fixture.seedCapture()
+      assert.ok(fixture.store)
+      const repository = mediaRepository(fixture.db.pool, fixture.config, fixture.store)
+      const png = await sharp({
+        create: { width: 4, height: 3, channels: 3, background: '#3a7bd5' },
+      })
+        .png()
+        .toBuffer()
+      await repository.upload(seeded.batch.id, randomUUID(), '1', 'Known-good packet', png)
+      await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, hostDecoder.image)
+      const snapshot = await repository.snapshot(seeded.batch.id)
+      return snapshot.evidence[0].versions[0]
+    } finally {
+      await hostDecoder.restore()
+    }
   } finally {
-    await hostDecoder.restore()
     await fixture.dispose()
   }
 }

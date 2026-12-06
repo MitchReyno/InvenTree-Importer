@@ -64,6 +64,8 @@ export interface DecoderChildOptions {
   onStart?: (groups: DecoderGroups) => void
   /** Ends the decode early; it then fails as interrupted. */
   signal?: AbortSignal
+  /** Called when the runner's own bounds end the decode because the supervisor did not. */
+  onBoundRanOut?: () => void
 }
 
 /** Kills a process group that may already have ended, if it is known. */
@@ -204,6 +206,7 @@ export async function runDecoderChild(
   } finally {
     options.signal?.removeEventListener('abort', stop)
     if (outcome === undefined) {
+      options.onBoundRanOut?.()
       await endLateDecode(supervisor, exited, decoderGroup)
     }
     supervisor.stdout.destroy()
