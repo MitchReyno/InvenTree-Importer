@@ -39,7 +39,7 @@ Included:
   - the session capability and secret-named environment values, by exact value in plain and JSON-escaped form;
   - common credential patterns;
   - long base64 strings such as image echoes;
-  - reasoning text (Claude `thinking`, Codex reasoning items).
+  - structured reasoning (Claude `thinking` blocks, Codex reasoning items, and the same shapes inside tool output); plain-text transcript excerpts in tool output are a stated limit.
 - Text is kept only on the Claude VM subscription route (best effort: the stored token is read at start and at the end, and every `sk-ant-` token is matched by pattern) and on host API-key routes. Codex VM subscription, host subscription and unknown routes keep only totals (withheld), because their credentials can change in ways the app can't see, or aren't visible to it at all.
 - Transport on the VM path, handed off at every return and error boundary from the adapter through the tool worker, supervisor and guest to the coordinator. Each receiver checks the record again. VM turns recovered from the journal or cancelled after a disconnect have no record.
 - A new table holding one row per attempt and turn:

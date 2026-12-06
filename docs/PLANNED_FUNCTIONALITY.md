@@ -342,7 +342,7 @@ While agents work, the browser polls the session list, Settings session totals, 
 
 #### BI-029 — Show raw agent output
 
-Today the app throws away what the provider CLI prints, so a failed or surprising turn can only be explained by reproducing it by hand. Each turn will keep the start and end of its stdout and the end of its stderr, with secrets, image data and reasoning text redacted where the CLI runs, for 14 days. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
+Today the app throws away what the provider CLI prints, so a failed or surprising turn can only be explained by reproducing it by hand. Each turn will keep the start and end of its stdout and the end of its stderr, with secrets, image data and structured reasoning redacted where the CLI runs, for 14 days. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
 
 - Change: `capture-agent-raw-output`
 - Status: Proposed — plan written and reviewed; not started.

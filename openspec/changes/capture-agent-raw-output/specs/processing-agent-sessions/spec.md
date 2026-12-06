@@ -66,7 +66,13 @@ Before a raw output record leaves the process that ran the CLI, the app SHALL re
 
 - **GIVEN** a Claude VM tool turn whose stdout has a 1.7 MB image echo line and then an accepted frame with more than 100,000 values, and two other turns that each end on a line the parser refuses, one nested too deep and one not valid JSON
 - **WHEN** they are captured
-- **THEN** the image line is kept with its base64 replaced by a placeholder, and the wide frame and each refused line are kept only as a marker giving their size.
+- **THEN** the image line, being over the 1 MiB step limit, the wide frame and each refused line are kept only as a marker giving their size.
+
+#### Scenario: A small image echo
+
+- **GIVEN** a Claude VM tool turn whose stdout ends with a recognized frame carrying a 200 KiB base64 image
+- **WHEN** it is captured
+- **THEN** the frame is kept with its other fields and the base64 replaced by a placeholder.
 
 #### Scenario: An unrecognized frame layout
 
@@ -110,7 +116,7 @@ The app SHALL keep text only on these routes: Claude VM subscription and host AP
 
 #### Scenario: The credential store can't be read at the end
 
-- **GIVEN** a Claude VM tool turn whose credential store read throws when the record is finalized
+- **GIVEN** a Claude VM tool turn whose credential store read throws, and another whose read stalls, when the record is finalized
 - **WHEN** the turn finishes, and in a second case fails
 - **THEN** each turn settles as it would have, and its record is redacted with the tokens already known and the patterns, and marked incomplete.
 
