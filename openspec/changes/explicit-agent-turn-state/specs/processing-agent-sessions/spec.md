@@ -2,31 +2,37 @@
 
 ### Requirement: An in-turn message the exiting CLI refuses keeps the turn's output
 
-When a Claude session's CLI refuses an operator message written during a turn, the turn SHALL keep reading the CLI's output and SHALL end with the result, state and cause it would have had without the write. The message SHALL stay pending. If the CLI hasn't exited within a bounded wait, the turn SHALL fail as a delivery failure, as before.
+When a Claude session's CLI refuses an operator message written during a turn, the turn SHALL keep reading the CLI's output and SHALL end with the result, state and cause it would have had without the write. The refused write SHALL NOT acknowledge the message. If the CLI hasn't exited within a bounded wait, the turn SHALL fail as a delivery failure, as before.
 
 #### Scenario: The CLI finishes as a message is written
 
 - **GIVEN** a running Claude session whose CLI has written a successful result and exits normally while the app is writing an operator message to it
 - **WHEN** the write is refused and the turn settles
-- **THEN** the turn ends successfully, not as a delivery failure, no failure is retained, and because the message is still pending the session is stored as queued for another turn.
+- **THEN** the turn ends successfully, not as a delivery failure, no failure is retained, the message is not acknowledged, and while the attempt is still live the session is stored as queued for another turn to deliver it.
+
+#### Scenario: The agent read the message itself
+
+- **GIVEN** the same turn, but the agent had already acknowledged the message by reading its inbox, and no other input is waiting
+- **WHEN** the write is refused and the turn settles
+- **THEN** the turn ends successfully and the session is stored as finished, not queued.
 
 #### Scenario: Output completed before a memory kill names another failure
 
 - **GIVEN** a Claude VM tool session on a subscription route whose CLI writes an authentication error and is then killed for memory while the app is writing an operator message to it
 - **WHEN** the write is refused and the turn settles
-- **THEN** the session waits for a login, as it would with no write in flight, and the message stays pending.
+- **THEN** the session waits for a login, as it would with no write in flight, and the refused write doesn't acknowledge the message.
 
 #### Scenario: The CLI fails as a message is written
 
-- **GIVEN** a running Claude session whose CLI exits with a non-zero code, not for memory, while the app is writing an operator message to it
+- **GIVEN** a running Claude session with no earlier terminal error and no cancellation, whose CLI exits with a non-zero code, not for memory, while the app is writing an operator message to it
 - **WHEN** the write is refused and the turn settles
-- **THEN** the turn keeps the state and cause a process failure has on its route with no write in flight (on a host session, interrupted with `agent_process_failed`; on a VM session, a failed turn caused by `agent_process_failed`), and the message stays pending.
+- **THEN** the turn keeps the state and cause a process failure has on its route with no write in flight (on a host session, interrupted with `agent_process_failed`; on a VM session, a failed turn caused by `agent_process_failed`), and the refused write doesn't acknowledge the message.
 
 #### Scenario: The CLI stays running after refusing input
 
 - **GIVEN** a running Claude session whose CLI closes its input but doesn't exit
 - **WHEN** an operator message write is refused and the bounded wait passes
-- **THEN** the turn ends as a delivery failure, with the state and cause that has today on its route, and the message stays pending.
+- **THEN** the turn ends as a delivery failure, with the state and cause that has today on its route, and the refused write doesn't acknowledge the message.
 
 #### Scenario: An opening write is refused
 
