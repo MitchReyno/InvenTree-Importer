@@ -1,0 +1,729 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { performance } from 'node:perf_hooks'
+import type { RawOutputCaptureDto } from '@invimport/contracts'
+import {
+  RAW_OUTPUT_LIMITS,
+  RawOutputRecorder,
+  RawOutputSink,
+  type RawOutputRecorderOptions,
+  type RawOutputRoute,
+} from '#/agents/raw-output.ts'
+import { environmentSecrets } from '#/agents/raw-output-redaction.ts'
+import {
+  CANARY,
+  HOME,
+  claude,
+  codex,
+  stderr,
+  transcriptLine,
+} from './fixtures/raw-output-frames.ts'
+
+const KIB = 1024
+
+function recorder(options: Partial<RawOutputRecorderOptions> = {}) {
+  const rec = new RawOutputRecorder({
+    provider: 'claude',
+    route: { kind: 'text' },
+    secrets: [
+      { value: CANARY.capability, label: 'INTAKE_TOOL_CAPABILITY' },
+      { value: CANARY.apiKey, label: 'ANTHROPIC_API_KEY' },
+    ],
+    home: HOME,
+    ...options,
+  })
+  rec.providerStarted()
+  return rec
+}
+
+/** Feeds one accepted line, as `AgentChild` reports it. */
+function line(rec: RawOutputRecorder, frame: unknown) {
+  const raw = Buffer.from(JSON.stringify(frame))
+  rec.stdoutChunk(raw.length + 1)
+  rec.stdoutLine(raw, JSON.parse(raw.toString()))
+}
+
+function err(rec: RawOutputRecorder, text: string) {
+  rec.stderrChunk(Buffer.from(text), true)
+}
+
+async function finish(rec: RawOutputRecorder, cutoff = performance.now() + 60_000) {
+  const record = await rec.finalize(new AbortController().signal, cutoff)
+  assert.ok(record, 'expected a record')
+  return record
+}
+
+function lines(record: RawOutputCaptureDto) {
+  return record.stdout.text.split('\n')
+}
+
+function noCanary(record: RawOutputCaptureDto, ...values: string[]) {
+  const text = JSON.stringify(record)
+  for (const value of values) {
+    assert.ok(!text.includes(value), `canary ${value.slice(0, 12)}… leaked`)
+    for (let size = 12; size < value.length; size += 6) {
+      assert.ok(!text.includes(value.slice(0, size)), `a prefix of ${value.slice(0, 12)}… leaked`)
+    }
+  }
+}
+
+/** A recognized Claude frame whose serialized line is exactly `bytes` long. */
+function sized(bytes: number, seq: number) {
+  const base = JSON.stringify({ type: 'system', subtype: 'status', seq, text: '' })
+  return {
+    type: 'system',
+    subtype: 'status',
+    seq,
+    text: 'a '.repeat(bytes).slice(0, bytes - base.length),
+  }
+}
+
+// 1.2.1 Head, tail, gap and totals.
+
+test('the head keeps whole lines up to exactly 32 KiB', async () => {
+  const rec = recorder()
+  // 32 lines of 1023 bytes plus their newlines are exactly 32 KiB.
+  for (let n = 0; n < 32; n += 1) {
+    line(rec, sized(1023, n))
+  }
+  const record = await finish(rec)
+  assert.equal(lines(record).length, 32)
+  assert.equal(record.stdout.bytes_omitted, 0)
+  assert.equal(record.stdout.lines_read, 32)
+  assert.equal(record.stdout.bytes_read, 32 * 1024)
+  assert.equal(record.stdout.bytes_kept, 32 * 1024 - 1)
+})
+
+test('a line one byte over the head goes to the tail', async () => {
+  const rec = recorder()
+  for (let n = 0; n < 31; n += 1) {
+    line(rec, sized(1023, n))
+  }
+  line(rec, sized(1024, 31))
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.equal(kept.length, 32)
+  assert.equal(JSON.parse(kept[31]!).seq, 31)
+  assert.equal(record.stdout.bytes_omitted, 0)
+})
+
+test('a long turn keeps its start and end with a gap marker and totals', async () => {
+  const rec = recorder()
+  const count = 4000
+  const size = 780
+  for (let n = 0; n < count; n += 1) {
+    line(rec, sized(size, n))
+  }
+  const record = await finish(rec)
+  const kept = lines(record)
+  const head = kept.filter((text) => text.startsWith('{')).map((text) => JSON.parse(text).seq)
+  assert.equal(head[0], 0)
+  assert.equal(head.at(-1), count - 1)
+  const gap = kept.find((text) => text.startsWith('[raw-output:'))!
+  const headLines = Math.floor((32 * KIB) / (size + 1))
+  const tailLines = kept.length - headLines - 1
+  assert.match(
+    gap,
+    new RegExp(`^\\[raw-output: ${count - headLines - tailLines} lines, \\d+ bytes omitted\\]$`),
+  )
+  assert.equal(record.stdout.lines_read, count)
+  assert.equal(record.stdout.bytes_read, count * (size + 1))
+  assert.equal(record.stdout.lines_omitted, count - headLines - tailLines)
+  assert.equal(record.stdout.bytes_omitted, record.stdout.lines_omitted * size)
+  assert.ok(record.stdout.bytes_kept <= 256 * KIB)
+  // The tail is contiguous and ends on the last line.
+  const tail = head.slice(headLines)
+  assert.deepEqual(
+    tail,
+    tail.map((_, index) => count - tail.length + index),
+  )
+})
+
+test('a first line longer than the head is cut with a marker', async () => {
+  const rec = recorder()
+  line(rec, { type: 'system', subtype: 'status', text: 'b '.repeat(20 * KIB) })
+  const record = await finish(rec)
+  assert.ok(record.stdout.bytes_kept <= 32 * KIB)
+  assert.match(record.stdout.text, /\[raw-output: line cut, \d+ bytes before the cut\]$/)
+})
+
+// 1.2.2 Stderr.
+
+test('the stderr tail is cut on a UTF-8 boundary with an omission marker', async () => {
+  const rec = recorder()
+  err(rec, '€'.repeat(30 * KIB))
+  const record = await finish(rec)
+  assert.ok(record.stderr.bytes_kept <= 64 * KIB)
+  assert.ok(!record.stderr.text.includes('�'))
+  assert.match(record.stderr.text, /^\[raw-output: \d+ bytes omitted\]\n€/)
+  assert.equal(record.stderr.bytes_read, 90 * KIB)
+})
+
+for (const ending of ['a stdout refusal', 'cancellation'] as const) {
+  test(`half an opaque canary on stderr before ${ending} is cut, not kept`, async () => {
+    const rec = recorder({
+      secrets: [{ value: CANARY.opaque, label: 'PROVIDER_TOKEN' }],
+    })
+    err(rec, `request failed, token=${CANARY.opaque.slice(0, 20)}`)
+    if (ending === 'a stdout refusal') {
+      rec.stdoutRefused(300 * KIB, 'frame limit')
+    }
+    rec.endedEarly()
+    const record = await finish(rec)
+    assert.match(record.stderr.text, /^request failed, \[raw-output: cut: \d+ bytes\]$/)
+    noCanary(record, CANARY.opaque)
+  })
+}
+
+test('a pattern-only canary split across stderr chunks is redacted whole', async () => {
+  const rec = recorder()
+  const unseen = 'sk-ant-oat01-unseenByEitherRead0123456789'
+  err(rec, `token ${unseen.slice(0, 15)}`)
+  err(rec, `${unseen.slice(15)} rejected\n`)
+  err(rec, 'Authorization: Bearer abcdefgh')
+  err(rec, 'ijklmnop1234\n')
+  const record = await finish(rec)
+  assert.equal(
+    record.stderr.text,
+    'token [redacted: anthropic key] rejected\nAuthorization: Bearer [redacted: bearer]\n',
+  )
+  noCanary(record, unseen, 'abcdefghijklmnop1234')
+})
+
+test('an opaque canary across the tail cut leaves no part of itself', async () => {
+  const rec = recorder({ secrets: [{ value: CANARY.opaque, label: 'PROVIDER_TOKEN' }] })
+  // The canary straddles the point 64 KiB from the end.
+  const after = 'z'.repeat(64 * KIB - 70) + '\n'
+  err(rec, 'x'.repeat(10 * KIB) + CANARY.opaque.slice(0, 16))
+  err(rec, CANARY.opaque.slice(16) + after)
+  const record = await finish(rec)
+  noCanary(record, CANARY.opaque)
+})
+
+test('an opaque canary across the stderr refusal boundary leaves only a cut marker', async () => {
+  const rec = recorder({ secrets: [{ value: CANARY.opaque, label: 'PROVIDER_TOKEN' }] })
+  err(rec, `line one\n${CANARY.opaque.slice(0, 18)}`)
+  rec.stderrChunk(Buffer.from(CANARY.opaque.slice(18)), false)
+  rec.endedEarly()
+  const record = await finish(rec)
+  assert.match(record.stderr.text, /^line one\n\[raw-output: cut: 18 bytes\]$/)
+  assert.equal(record.stderr.bytes_refused, CANARY.opaque.length - 18)
+  noCanary(record, CANARY.opaque)
+})
+
+// 1.2.3 Exact values, environment values and patterns.
+
+test('known values are redacted plain and JSON-escaped, also split across stderr chunks', async () => {
+  const quoted = 'pa"ss\\word-canary-123'
+  const rec = recorder({ secrets: [{ value: quoted, label: 'DB_PASSWORD' }] })
+  line(rec, { type: 'system', subtype: 'status', text: `value ${quoted} here` })
+  err(rec, `escaped ${JSON.stringify(quoted).slice(1, 12)}`)
+  err(rec, `${JSON.stringify(quoted).slice(12, -1)} and plain ${quoted}\n`)
+  const record = await finish(rec)
+  assert.equal(JSON.parse(lines(record)[0]!).text, 'value [redacted: DB_PASSWORD] here')
+  assert.equal(
+    record.stderr.text,
+    'escaped [redacted: DB_PASSWORD] and plain [redacted: DB_PASSWORD]\n',
+  )
+  assert.equal(record.redactions, 3)
+})
+
+test('a capability used as a property name is redacted', async () => {
+  const rec = recorder()
+  line(rec, { type: 'system', subtype: 'status', headers: { [CANARY.capability]: 'x' } })
+  const record = await finish(rec)
+  assert.deepEqual(JSON.parse(lines(record)[0]!).headers, {
+    '[redacted: INTAKE_TOOL_CAPABILITY]': 'x',
+  })
+  noCanary(record, CANARY.capability)
+})
+
+test('property names that collide after redaction keep only a size marker', async () => {
+  const rec = recorder()
+  line(rec, {
+    type: 'system',
+    subtype: 'status',
+    names: { [CANARY.capability]: 1, '[redacted: INTAKE_TOOL_CAPABILITY]': 2 },
+  })
+  line(rec, {
+    type: 'system',
+    subtype: 'status',
+    names: { 'sk-ant-api03-firstCollidingKey': 1, 'sk-ant-api03-otherCollidingKey': 2 },
+  })
+  const record = await finish(rec)
+  assert.deepEqual(
+    lines(record).map((text) => text.replace(/\d+ bytes/, 'N bytes')),
+    ['[raw-output: frame not inspected, N bytes]', '[raw-output: frame not inspected, N bytes]'],
+  )
+  noCanary(record, CANARY.capability, 'firstCollidingKey')
+})
+
+test('secret-named environment values of 8 characters or more are known, named by variable', () => {
+  const secrets = environmentSecrets({
+    GITHUB_TOKEN: 'ghp_canary12345',
+    SHORT_KEY: 'abc',
+    DB_PASSWORD: 'hunter2-canary',
+    PATH: '/usr/bin:/bin',
+    MY_CREDENTIALS: 'cred-canary-0001',
+  })
+  assert.deepEqual(secrets.map((secret) => secret.label).sort(), [
+    'DB_PASSWORD',
+    'GITHUB_TOKEN',
+    'MY_CREDENTIALS',
+  ])
+})
+
+test('API key, Bearer and JWT patterns are redacted on stdout and stderr', async () => {
+  const rec = recorder({ secrets: [] })
+  line(rec, {
+    type: 'system',
+    subtype: 'status',
+    text: `key sk-proj-canary0123456789abcdef jwt ${CANARY.jwt} header Bearer canary-bearer-value`,
+  })
+  err(rec, `sk-ant-api03-patternOnlyCanary0123 and ${CANARY.jwt}\n`)
+  const record = await finish(rec)
+  assert.equal(
+    JSON.parse(lines(record)[0]!).text,
+    'key [redacted: api key] jwt [redacted: jwt] header Bearer [redacted: bearer]',
+  )
+  assert.equal(record.stderr.text, '[redacted: anthropic key] and [redacted: jwt]\n')
+})
+
+// 1.2.4 Base64.
+
+test('base64 of 2 KiB or more becomes a placeholder; shorter base64 is kept', async () => {
+  const rec = recorder()
+  const image = Buffer.alloc(3 * KIB, 7).toString('base64')
+  const short = Buffer.alloc(300, 7).toString('base64')
+  line(
+    rec,
+    claude.toolResult([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: image } },
+      { type: 'text', text: short },
+    ]),
+  )
+  const record = await finish(rec)
+  const content = JSON.parse(lines(record)[0]!).message.content[0].content
+  assert.equal(content[0].source.data, `[base64: ${image.length} bytes]`)
+  assert.equal(content[0].source.media_type, 'image/png')
+  assert.equal(content[1].text, short)
+})
+
+// 1.2.5 Reasoning.
+
+test('Claude thinking and redacted thinking keep their type and lose their text', async () => {
+  const rec = recorder()
+  line(rec, claude.thinking)
+  line(rec, claude.thinkingDelta)
+  line(rec, claude.signatureDelta)
+  const record = await finish(rec)
+  const [assistant, delta, signature] = lines(record).map((text) => JSON.parse(text))
+  assert.deepEqual(assistant.message.content.slice(0, 2), [
+    { type: 'thinking', thinking: '[reasoning: 25 bytes]', signature: '[reasoning: 15 bytes]' },
+    { type: 'redacted_thinking', data: '[reasoning: 19 bytes]' },
+  ])
+  assert.equal(assistant.message.content[2].text, 'Reading the label now.')
+  assert.deepEqual(delta.event.delta, { type: 'thinking_delta', thinking: '[reasoning: 22 bytes]' })
+  assert.deepEqual(signature.event.delta, {
+    type: 'signature_delta',
+    signature: '[reasoning: 12 bytes]',
+  })
+  assert.ok(!record.stdout.text.includes('Private chain'))
+})
+
+test('Codex reasoning items and deltas keep their type and ID and lose their text', async () => {
+  const rec = recorder({ provider: 'codex' })
+  for (const frame of [
+    codex.initialized,
+    codex.reasoningStarted,
+    codex.summaryDelta,
+    codex.textDelta,
+    codex.partAdded,
+    codex.reasoningCompleted,
+    codex.agentDelta,
+    codex.turnCompleted,
+  ]) {
+    line(rec, frame)
+  }
+  const record = await finish(rec)
+  const kept = lines(record).map((text) => JSON.parse(text))
+  assert.equal(kept[0].result.userAgent, codex.initialized.result.userAgent)
+  assert.deepEqual(kept[1].params.item, { type: 'reasoning', id: 'rs_1', summary: [], content: [] })
+  assert.equal(kept[2].params.delta, '[reasoning: 17 bytes]')
+  assert.equal(kept[2].params.itemId, 'rs_1')
+  assert.equal(kept[3].params.delta, '[reasoning: 3 bytes]')
+  assert.deepEqual(kept[4].params, codex.partAdded.params)
+  assert.deepEqual(kept[5].params.item, {
+    type: 'reasoning',
+    id: 'rs_1',
+    summary: ['[reasoning: 17 bytes]'],
+    content: ['[reasoning: 18 bytes]'],
+  })
+  assert.equal(kept[6].params.delta, 'Hello')
+  assert.deepEqual(kept[7].params.turn.items[0].summary, ['[reasoning: 12 bytes]'])
+  assert.ok(!/Summary reasoning|Raw reasoning|Turn summary/.test(record.stdout.text))
+})
+
+// 1.2.6 Walk limits and layouts.
+
+test('frames past the walk limits, and lines that never parsed, keep only their size', async () => {
+  const rec = recorder()
+  let deep: unknown = 'leaf'
+  for (let n = 0; n < 70; n += 1) {
+    deep = { inner: deep }
+  }
+  line(rec, { type: 'system', subtype: 'status', deep })
+  line(rec, { type: 'system', subtype: 'status', wide: Array.from({ length: 100_001 }, () => 0) })
+  rec.stdoutChunk(20)
+  rec.stdoutInvalidLine(19)
+  const record = await finish(rec)
+  const kept = lines(record)
+  assert.match(kept[0]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
+  assert.match(kept[1]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
+  assert.equal(kept[2], '[raw-output: line not valid JSON, 19 bytes]')
+})
+
+test('an unrecognized layout keeps a fixed marker and nothing of its type or method', async () => {
+  const rec = recorder({ provider: 'codex' })
+  line(rec, codex.unknownMethod)
+  line(rec, { method: 'secretMethodCanary/x', params: {} })
+  const record = await finish(rec)
+  assert.equal(lines(record).length, 2)
+  for (const text of lines(record)) {
+    assert.match(text, /^\[raw-output: unrecognized frame, \d+ bytes\]$/)
+  }
+  assert.ok(!record.stdout.text.includes('secretMethodCanary'))
+})
+
+test('a tool result naming a deferred tool, with a caller on the call, is recognized', async () => {
+  const rec = recorder()
+  line(rec, {
+    type: 'assistant',
+    message: {
+      content: [
+        {
+          type: 'tool_use',
+          id: 'toolu_02',
+          name: 'ToolSearch',
+          input: {},
+          caller: { type: 'direct' },
+        },
+      ],
+    },
+  })
+  line(rec, claude.toolResult([{ type: 'tool_reference', tool_name: 'reply' }]))
+  const record = await finish(rec)
+  assert.equal(JSON.parse(lines(record)[0]!).message.content[0].caller.type, 'direct')
+  assert.equal(JSON.parse(lines(record)[1]!).message.content[0].content[0].tool_name, 'reply')
+})
+
+test('a Claude frame with an unknown content block or type is unrecognized', async () => {
+  const rec = recorder()
+  line(rec, { type: 'assistant', message: { content: [{ type: 'mystery_block', text: 'x' }] } })
+  line(rec, { type: 'canaryType', text: 'x' })
+  const record = await finish(rec)
+  assert.ok(lines(record).every((text) => text.startsWith('[raw-output: unrecognized frame')))
+  assert.ok(!record.stdout.text.includes('canaryType'))
+})
+
+test('control replies keep only the fields admission reviews', async () => {
+  const rec = recorder()
+  line(rec, claude.initializeReply)
+  line(rec, claude.mcpStatusReply)
+  const record = await finish(rec)
+  const [initialize, status] = lines(record).map((text) => JSON.parse(text))
+  assert.deepEqual(initialize.response.response, {
+    claude_code_version: '2.1.319',
+    current_permission_mode: 'default',
+    output_style: 'default',
+    session_state: 'idle',
+    commands: 0,
+    agents: ['claude'],
+  })
+  assert.deepEqual(status.response.response.mcpServers, [
+    { name: 'intake', status: 'connected', tools: [{ name: 'status' }] },
+  ])
+  assert.ok(!record.stdout.text.includes('person@example.test'))
+})
+
+test('reasoning shapes inside tool output are found with whitespace and escaping variants', async () => {
+  const rec = recorder()
+  const pretty = JSON.stringify(JSON.parse(transcriptLine), null, 2)
+  const spaced = transcriptLine.replace(/":/g, '" : ')
+  const nested = JSON.stringify({ type: 'tool_output', body: transcriptLine })
+  line(rec, claude.toolResult(pretty))
+  line(rec, claude.toolResult(spaced))
+  line(rec, claude.toolResult(nested))
+  line(rec, claude.toolResult(`some text\n${pretty}\nmore text`))
+  const record = await finish(rec)
+  assert.ok(!record.stdout.text.includes('transcript reasoning'))
+  const contents = lines(record).map((text) => JSON.parse(text).message.content[0].content)
+  assert.match(contents[0], /\[reasoning: 20 bytes\]/)
+  assert.match(contents[1], /\[reasoning: 20 bytes\]/)
+  assert.match(contents[2], /\[reasoning: 20 bytes\]/)
+  // A pretty-printed block inside prose can't be parsed out, so the whole string is withheld.
+  assert.match(contents[3], /^\[tool output: \d+ bytes, reasoning not separable\]$/)
+})
+
+// 1.2.7 Credential routes.
+
+test('withheld routes keep totals only and read no store', async () => {
+  let reads = 0
+  const rec = recorder({ route: { kind: 'withheld' } })
+  line(rec, { type: 'system', subtype: 'status', text: CANARY.opaque })
+  err(rec, `${CANARY.opaque}\n`)
+  const record = await finish(rec)
+  assert.equal(reads, 0)
+  assert.equal(record.withheld, 'credentials_unestablished')
+  assert.equal(record.stdout.text, '')
+  assert.equal(record.stderr.text, '')
+  assert.ok(record.stdout.bytes_read > 0)
+  assert.equal(record.stderr.bytes_read, CANARY.opaque.length + 1)
+  noCanary(record, CANARY.opaque)
+})
+
+function claudeVmRoute(
+  readStore: (timeoutMs: number) => Promise<string | undefined>,
+): RawOutputRoute {
+  return { kind: 'claude_vm_subscription', readStore }
+}
+
+for (const outcome of ['finished', 'failed'] as const) {
+  test(`the Claude VM route redacts both store reads and the pattern on a ${outcome} turn`, async () => {
+    const saved = 'sk-ant-oat01-savedDuringTurn0123456789'
+    const unseen = 'sk-ant-oat01-savedAndReplaced0123456789'
+    const rec = recorder({
+      route: claudeVmRoute(async () => saved),
+      secrets: [{ value: CANARY.oauth, label: 'CLAUDE_CODE_OAUTH_TOKEN' }],
+    })
+    line(rec, { type: 'system', subtype: 'status', text: `${CANARY.oauth} ${saved} ${unseen}` })
+    err(rec, `${CANARY.oauth} ${saved} ${unseen}\n`)
+    if (outcome === 'failed') {
+      rec.endedEarly()
+    }
+    const record = await finish(rec)
+    noCanary(record, CANARY.oauth, saved, unseen)
+    assert.equal(record.incomplete, false)
+  })
+}
+
+test('a final store read that throws or stalls leaves a redacted, incomplete record', async () => {
+  for (const readStore of [
+    async () => {
+      throw new Error('claude_store_read_failed')
+    },
+    () =>
+      new Promise<string | undefined>((_, reject) =>
+        setTimeout(() => reject(new Error('abandoned')), 50),
+      ),
+  ]) {
+    const rec = recorder({
+      route: claudeVmRoute(readStore),
+      secrets: [{ value: CANARY.oauth, label: 'CLAUDE_CODE_OAUTH_TOKEN' }],
+    })
+    err(rec, `${CANARY.oauth} and sk-ant-oat01-neverRead0123456789\n`)
+    const record = await finish(rec)
+    assert.equal(record.incomplete, true)
+    assert.equal(
+      record.stderr.text,
+      '[redacted: CLAUDE_CODE_OAUTH_TOKEN] and [redacted: anthropic key]\n',
+    )
+  }
+})
+
+test('the final store read is given at most 200 ms', async () => {
+  let given = -1
+  const rec = recorder({
+    route: claudeVmRoute(async (timeoutMs) => {
+      given = timeoutMs
+      return undefined
+    }),
+  })
+  await finish(rec)
+  assert.ok(given > 0 && given <= RAW_OUTPUT_LIMITS.storeReadMs)
+})
+
+// 1.2.8 Home.
+
+test('the home directory prefix becomes ~', async () => {
+  const rec = recorder()
+  line(rec, claude.init)
+  err(rec, `open ${HOME}/sessions/x failed; ${HOME}-other kept\n`)
+  const record = await finish(rec)
+  assert.equal(JSON.parse(lines(record)[0]!).cwd, '~/sessions/provider/sessions/job-1')
+  assert.equal(record.stderr.text, `open ~/sessions/x failed; ${HOME}-other kept\n`)
+})
+
+// 1.2.9 Capture failure.
+
+test('an exception partway keeps what was captured and marks the record incomplete', async () => {
+  const rec = recorder()
+  line(rec, claude.result)
+  const hostile = new Proxy(
+    { type: 'system' },
+    {
+      get() {
+        throw new Error('boom')
+      },
+      ownKeys() {
+        throw new Error('boom')
+      },
+    },
+  )
+  rec.stdoutLine(Buffer.from('{"type":"system"}'), hostile)
+  line(rec, claude.result)
+  const record = await finish(rec)
+  assert.equal(record.incomplete, true)
+  assert.equal(JSON.parse(lines(record)[0]!).subtype, 'success')
+  assert.equal(record.stdout.lines_read, 3)
+})
+
+// 1.2.10 Tool output.
+
+test('transcript lines and reasoning-shaped files in tool output lose their reasoning', async () => {
+  const rec = recorder()
+  const file = JSON.stringify(
+    { notes: 'kept', block: { type: 'reasoning', id: 'r1', summary: ['file reasoning'] } },
+    null,
+    2,
+  )
+  line(rec, claude.toolResult(`${transcriptLine}\n${transcriptLine}`))
+  line(rec, claude.toolResult([{ type: 'text', text: file }]))
+  line(rec, claude.toolResult('plain output: 42 parts counted'))
+  const record = await finish(rec)
+  const [transcript, reasoningFile, plain] = lines(record).map(
+    (text) => JSON.parse(text).message.content[0].content,
+  )
+  assert.equal(transcript.split('\n').length, 2)
+  assert.ok(transcript.split('\n').every((text: string) => text.includes('[reasoning: 20 bytes]')))
+  const parsedFile = JSON.parse(reasoningFile[0].text)
+  assert.equal(parsedFile.notes, 'kept')
+  assert.deepEqual(parsedFile.block, {
+    type: 'reasoning',
+    id: 'r1',
+    summary: ['[reasoning: 14 bytes]'],
+  })
+  assert.equal(plain, 'plain output: 42 parts counted')
+})
+
+test('Codex command output is scanned as tool output', async () => {
+  const rec = recorder({ provider: 'codex' })
+  line(rec, codex.command(transcriptLine))
+  line(rec, codex.outputDelta(transcriptLine))
+  const record = await finish(rec)
+  assert.ok(!record.stdout.text.includes('transcript reasoning'))
+  assert.equal(lines(record).length, 2)
+})
+
+test('a plain-text transcript excerpt in tool output is kept, as the documented limit', async () => {
+  const rec = recorder()
+  const excerpt = 'I should check the label first, then compare the datasheet.'
+  line(rec, claude.toolResult(excerpt))
+  const record = await finish(rec)
+  assert.equal(JSON.parse(lines(record)[0]!).message.content[0].content, excerpt)
+})
+
+// Budgets and the sink.
+
+test('tool output packed with JSON fragments is bounded by attempts, budget and time', async () => {
+  const rec = recorder()
+  // 200 KiB of short JSON-looking lines, each a parse attempt.
+  const fragments = Array.from({ length: 12_000 }, (_, n) => `{"n":${n}}`).join('\n')
+  line(rec, claude.toolResult(fragments.slice(0, 200 * KIB)))
+  line(rec, claude.toolResult('q'.repeat(4 * KIB * KIB)))
+  const started = performance.now()
+  const record = await finish(rec)
+  assert.ok(performance.now() - started < RAW_OUTPUT_LIMITS.finalizeMs)
+  assert.ok(record.stdout.bytes_kept <= 256 * KIB)
+})
+
+test('ring entries own an allocation of exactly their length', () => {
+  const rec = recorder()
+  for (let n = 0; n < 40; n += 1) {
+    line(rec, sized(1023, n))
+  }
+  const one = Buffer.from('{"a":1}')
+  rec.stdoutLine(one.subarray(0, 1), { type: 'system' })
+  const ring = rec['ring'] as { kind: string; raw?: Buffer }[]
+  for (const entry of ring.filter((item) => item.raw)) {
+    assert.equal(entry.raw!.buffer.byteLength, entry.raw!.length)
+    assert.equal(entry.raw!.byteOffset, 0)
+  }
+})
+
+test('no record when the provider never started or the cutoff has passed', async () => {
+  const unstarted = new RawOutputRecorder({
+    provider: 'claude',
+    route: { kind: 'text' },
+    secrets: [],
+  })
+  assert.equal(
+    await unstarted.finalize(new AbortController().signal, performance.now() + 1000),
+    undefined,
+  )
+  const late = recorder()
+  line(late, claude.result)
+  assert.equal(await late.finalize(new AbortController().signal, performance.now() - 1), undefined)
+})
+
+test('a slow finalizer past its backstop keeps size markers and is incomplete', async () => {
+  let clock = 0
+  const rec = recorder({ now: () => clock })
+  for (let n = 0; n < 200; n += 1) {
+    line(rec, sized(1023, n))
+  }
+  const original = rec['closeEntryText'].bind(rec)
+  rec['closeEntryText'] = (...args: Parameters<typeof original>) => {
+    clock += 20
+    return original(...args)
+  }
+  const record = await rec.finalize(new AbortController().signal, Number.MAX_SAFE_INTEGER)
+  assert.ok(record)
+  assert.equal(record.incomplete, true)
+  assert.ok(lines(record).some((text) => /^\[raw-output: frame not inspected/.test(text)))
+})
+
+test('the sink starts finalization only after the current task, and take is bounded', async () => {
+  const sink = new RawOutputSink(performance.now() + 60_000)
+  const rec = recorder()
+  line(rec, claude.result)
+  let finalized = false
+  const original = rec.finalize.bind(rec)
+  rec.finalize = async (...args) => {
+    finalized = true
+    return original(...args)
+  }
+  sink.collect(rec)
+  assert.equal(finalized, false)
+  const record = await sink.take()
+  assert.equal(finalized, true)
+  assert.equal(JSON.parse(record!.stdout.text).type, 'result')
+})
+
+test('a stalled capture is given up after the wait, and discard drops it', async () => {
+  const sink = new RawOutputSink(performance.now() + 60_000)
+  const rec = recorder({ route: claudeVmRoute(() => new Promise(() => {})) })
+  line(rec, claude.result)
+  sink.collect(rec)
+  const started = performance.now()
+  assert.equal(await sink.take(100), undefined)
+  assert.ok(performance.now() - started < 400)
+  const dropped = new RawOutputSink(performance.now() + 60_000)
+  const other = recorder()
+  line(other, claude.result)
+  dropped.collect(other)
+  dropped.discard()
+  assert.equal(await dropped.take(), undefined)
+})
+
+test('fixture stderr of both CLIs is kept as written', async () => {
+  for (const [provider, text] of [
+    ['claude', stderr.claude],
+    ['codex', stderr.codex],
+  ] as const) {
+    const rec = recorder({ provider })
+    err(rec, text)
+    const record = await finish(rec)
+    assert.equal(record.stderr.text, text)
+  }
+})

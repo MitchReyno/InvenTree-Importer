@@ -1,6 +1,11 @@
 import { failureCauseCode, NativeSessionError, sessionFailure } from '#/agents/failure-model.ts'
 import { retainSessionFailure } from '#/agents/failures.ts'
-import type { AgentSelectionDto, SessionFailureDto } from '@invimport/contracts'
+import type {
+  AgentSelectionDto,
+  RawOutputCaptureDto,
+  SessionFailureDto,
+} from '@invimport/contracts'
+import { RawOutputSink } from '#/agents/raw-output.ts'
 import { claimPinnedIdentity, lotRetired, successorsCurrent } from '#/processing/stable-identity.ts'
 import { matchGate } from '#/processing/match/gate.ts'
 import { markModesContinued, owedModes } from '#/processing/match/modes.ts'
@@ -201,6 +206,8 @@ export interface SessionDriverContext {
   releaseView?: (viewSeq: string) => Promise<void>
   /** A lot group's lots, each with its own sealed input, in membership order; absent otherwise. */
   lots?: readonly MemberWork[]
+  /** Where the turn's raw output record goes; absent when nothing keeps it. */
+  rawOutput?: RawOutputSink
 }
 export type SessionDriver = (turn: SessionTurn, context: SessionDriverContext) => Promise<void>
 
@@ -221,7 +228,22 @@ export interface SessionRunnerDeps {
   onCliVersion?: (selection: AgentSelectionDto, version: string) => void
   /** How many turns the agent VM holds, read at each claim; absent without a VM bridge. */
   turnCapacity?: () => number
+  /**
+   * Given each turn's raw output record once its outcome is classified, or undefined when the
+   * turn has none. Without it no capture runs.
+   */
+  onRawOutput?: (capture: RawOutputCaptureDto | undefined, turn: RawOutputTurn) => void
 }
+
+/** The turn a raw output record belongs to, and how it settled. */
+export interface RawOutputTurn {
+  attemptId: string
+  turn: bigint
+  next: SessionStateDto
+}
+
+/** Capture stops this long before the turn's deadline, so settlement never waits on it. */
+const RAW_OUTPUT_CUTOFF_RESERVE_MS = 2_000
 
 /** A turn longer than this is stopped and reaped; the session fails rather than resuming a stall. */
 export const SESSION_TURN_DEADLINE_MS = 15 * 60 * 1000
@@ -1387,10 +1409,19 @@ export async function runSessionTurn(
   const stopTurn = () => turnControl.abort()
 
   let expired = false
+  const turnDeadlineMs = deps.turnDeadlineMs ?? SESSION_TURN_DEADLINE_MS
   const deadline = setTimeout(() => {
     expired = true
     turnControl.abort()
-  }, deps.turnDeadlineMs ?? SESSION_TURN_DEADLINE_MS)
+  }, turnDeadlineMs)
+  const rawOutput = deps.onRawOutput
+    ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
+    : undefined
+
+  // A shutdown drops the capture; it never waits on it.
+  const discardRawOutput = () => rawOutput?.discard()
+
+  signal.addEventListener('abort', discardRawOutput, { once: true })
 
   signal.addEventListener('abort', stopTurn, { once: true })
   // A shutdown during the claim already fired; the turn ends before any child starts.
@@ -1439,12 +1470,16 @@ export async function runSessionTurn(
       recordChild,
       releaseView: (viewSeq) => recordPhotoRelease(pool, attemptId, viewSeq),
       ...(current.lots ? { lots: current.lots } : {}),
+      ...(rawOutput ? { rawOutput } : {}),
     })
     next = 'finished'
   } catch (error) {
     if (error instanceof ResearchReapPendingError) {
       clearTimeout(deadline)
       signal.removeEventListener('abort', stopTurn)
+      // A turn whose child isn't confirmed gone keeps no record.
+      signal.removeEventListener('abort', discardRawOutput)
+      rawOutput?.discard()
       turnControl.abort()
       await watching
       const pendingFailure = captureFailure(new NativeSessionError('agent_reap_pending'), 'reap')
@@ -1509,6 +1544,12 @@ export async function runSessionTurn(
   signal.removeEventListener('abort', stopTurn)
   turnControl.abort()
   await watching
+  // The outcome is classified above; the capture can only be kept or lost, never change it.
+  if (rawOutput) {
+    const capture = signal.aborted ? undefined : await rawOutput.take()
+    signal.removeEventListener('abort', discardRawOutput)
+    deps.onRawOutput?.(capture, { attemptId, turn: current.turnCount + 1n, next })
+  }
 
   const settle = () =>
     transaction(pool, async (client) => {
@@ -1731,9 +1772,25 @@ export function nativeDriver(
     const env = agentEnvironment(host, selection, context.cwd)
     if (selection.provider === 'codex') {
       await privateDirectory(env.CODEX_HOME!)
-      return runCodexSession(host, selection, turn, context.cwd, env, context.signal)
+      return runCodexSession(
+        host,
+        selection,
+        turn,
+        context.cwd,
+        env,
+        context.signal,
+        context.rawOutput,
+      )
     }
-    return runClaudeSession(host, selection, turn, context.cwd, env, context.signal)
+    return runClaudeSession(
+      host,
+      selection,
+      turn,
+      context.cwd,
+      env,
+      context.signal,
+      context.rawOutput,
+    )
   }
 }
 

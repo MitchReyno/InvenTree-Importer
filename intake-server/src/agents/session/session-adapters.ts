@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
 import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
+import type { RawOutputSink } from '#/agents/raw-output.ts'
+import { sessionRawOutputRecorder } from './session-raw-output.ts'
 import { admitClaudeSession } from './claude-session-admission.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import {
@@ -121,6 +123,7 @@ export async function runClaudeSession(
   cwd: string,
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
+  rawOutput?: RawOutputSink,
 ) {
   if (turn.resume && !(await hasAdmission(cwd, selection, turn.resume))) {
     throw new SessionResumeUnavailable()
@@ -186,15 +189,18 @@ export async function runClaudeSession(
   const turnSignal = AbortSignal.any([signal, local.signal])
   let failed = false
   let turnError: unknown
+  const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
+  const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
   const child = new AgentChild(
     host.claudeExecutable,
     args,
     cwd,
-    { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability },
+    childEnv,
     turnSignal,
     'lines',
     host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
     host.containerOomKills,
+    recorder && { tap: recorder, providerIsChild: true },
   )
   const expectedTools = [
     ...builtins,
@@ -328,9 +334,25 @@ export async function runClaudeSession(
     await stopDelivery?.()
     await child.close()
   }
+  // Only once the child is reaped; the record is finished after the caller has the result.
+  if (recorder) {
+    rawOutput?.collect(recorder)
+  }
   if (failed) {
     throw memoryKillOr(turnError, deliveryWriteFailed, child)
   }
+}
+
+function turnRecorder(
+  host: NativeAgentHost,
+  selection: AgentSelectionDto,
+  childEnv: NodeJS.ProcessEnv,
+  capability: string,
+) {
+  return sessionRawOutputRecorder(host, selection, childEnv, {
+    variable: SESSION_CAPABILITY_VARIABLE,
+    value: capability,
+  })
 }
 
 /**
@@ -368,6 +390,7 @@ export async function runCodexSession(
   cwd: string,
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
+  rawOutput?: RawOutputSink,
 ) {
   if (turn.resume && !(await hasAdmission(cwd, selection, turn.resume))) {
     throw new SessionResumeUnavailable()
@@ -417,14 +440,22 @@ export async function runCodexSession(
   }
 
   const turnSignal = AbortSignal.any([signal, local.signal])
+  const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
+  const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
+  // The subscription route launches through `flock`, whose spawn doesn't prove Codex started.
+  const launchedByWrapper = host.guestCodexSubscription === true
   const child = new AgentChild(
-    host.guestCodexSubscription ? 'flock' : host.codexExecutable,
-    host.guestCodexSubscription
+    launchedByWrapper ? 'flock' : host.codexExecutable,
+    launchedByWrapper
       ? ['-s', '-n', '-F', '/run/codex-state/use.lock', host.codexExecutable, ...args]
       : args,
     cwd,
-    { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability },
+    childEnv,
     turnSignal,
+    'lines',
+    DEFAULT_LIMITS,
+    undefined,
+    recorder && { tap: recorder, providerIsChild: !launchedByWrapper },
   )
   let sequence = 0
   const pending = new Map<number, (message: Record<string, unknown>) => void>()
@@ -621,6 +652,10 @@ export async function runCodexSession(
     await stopDelivery?.()
     child.endInput()
     await child.close()
+    // Only once the child is reaped; the record is finished after the caller has the result.
+    if (recorder) {
+      rawOutput?.collect(recorder)
+    }
   }
 }
 

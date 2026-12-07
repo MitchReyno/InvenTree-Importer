@@ -50,20 +50,20 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - `pnpm typecheck:intake` and `pnpm lint:readability`.
 - Risks and decisions: re-serializing JSON lines changes escaping only. The tests pin that key order is kept.
 
-- [ ] 1.1 Read the shared and intake-server code guidelines. Collect fixture lines from a real Claude stream-json turn and a Codex app-server turn, with synthetic values in place of every secret. Include every reasoning shape each CLI emits and the stderr each writes on failure.
-- [ ] 1.2 RED: add tests for:
-  - [ ] 1.2.1 head and tail limits, the gap marker and totals, at exact budget edges and with one line over budget;
-  - [ ] 1.2.2 the stderr tail cut on a UTF-8 boundary; the first half of an opaque canary written to stderr just before a stdout refusal, and just before cancellation, masked by a `[cut]` marker although the stderr cap is never reached; a pattern-only canary (an `sk-ant-oat01-` token seen by neither credential-store read, and a `Bearer` value) split across stderr chunks, redacted whole; an opaque canary that crosses the tail cut, and one that crosses the stderr refusal boundary, leaving only a `[cut]` marker and no part of the canary;
-  - [ ] 1.2.3 exact-value redaction in plain and JSON-escaped form, including a value split across stderr chunks and a capability used as a nested property name (and two names that would collide, once through exact-value and once through pattern redaction, each giving a size marker); secret-named environment values; API key, `Bearer` and JWT patterns;
-  - [ ] 1.2.4 base64 placeholders, with a shorter base64 string left alone;
-  - [ ] 1.2.5 Claude and Codex reasoning placeholders that keep type and ID;
-  - [ ] 1.2.6 the walk limits (depth 64, 100,000 nodes), and frames that hit them or never parsed kept only as size markers; reasoning shapes with whitespace and escaping variants;
-  - [ ] 1.2.7 the credential route table: text kept on the Claude VM subscription and host API-key routes; withheld, with no text collected, on Codex VM subscription, host subscription and unknown routes; on the Claude VM route, tokens from the store at start and at finalization redacted, and an `sk-ant-oat01-` token seen by neither read caught by the pattern; a store reader that throws, and one that stalls, at finalization, on a finished and a failed turn (the stalled worker is terminated without being awaited and unref'd again afterwards; the process exits with termination still pending; a late worker error after abandonment is discarded, not unhandled), leaving the outcome unchanged and a record that is fully redacted and marked incomplete;
-  - [ ] 1.2.8 the home directory prefix;
-  - [ ] 1.2.9 an exception partway through leaves the record `incomplete` with what was already kept;
-  - [ ] 1.2.10 reasoning blocks inside tool-result text: transcript lines from a real Claude session and an ordinary file with reasoning-shaped JSON both get placeholders, and plain tool output is kept.
-- [ ] 1.3 GREEN: implement the recorder and the contract schema.
-- [ ] 1.4 Refactor so budgets, patterns and limits are named constants in one place. Run the checks.
+- [x] 1.1 Read the shared and intake-server code guidelines. Collect fixture lines from a real Claude stream-json turn and a Codex app-server turn, with synthetic values in place of every secret. Include every reasoning shape each CLI emits and the stderr each writes on failure. Done with synthetic fixtures checked against local session shapes; see `notes.md`.
+- [x] 1.2 RED: add tests for:
+  - [x] 1.2.1 head and tail limits, the gap marker and totals, at exact budget edges and with one line over budget;
+  - [x] 1.2.2 the stderr tail cut on a UTF-8 boundary; the first half of an opaque canary written to stderr just before a stdout refusal, and just before cancellation, masked by a `[cut]` marker although the stderr cap is never reached; a pattern-only canary (an `sk-ant-oat01-` token seen by neither credential-store read, and a `Bearer` value) split across stderr chunks, redacted whole; an opaque canary that crosses the tail cut, and one that crosses the stderr refusal boundary, leaving only a `[cut]` marker and no part of the canary;
+  - [x] 1.2.3 exact-value redaction in plain and JSON-escaped form, including a value split across stderr chunks and a capability used as a nested property name (and two names that would collide, once through exact-value and once through pattern redaction, each giving a size marker); secret-named environment values; API key, `Bearer` and JWT patterns;
+  - [x] 1.2.4 base64 placeholders, with a shorter base64 string left alone;
+  - [x] 1.2.5 Claude and Codex reasoning placeholders that keep type and ID;
+  - [x] 1.2.6 the walk limits (depth 64, 100,000 nodes), and frames that hit them or never parsed kept only as size markers; reasoning shapes with whitespace and escaping variants;
+  - [x] 1.2.7 the credential route table: text kept on the Claude VM subscription and host API-key routes; withheld, with no text collected, on Codex VM subscription, host subscription and unknown routes; on the Claude VM route, tokens from the store at start and at finalization redacted, and an `sk-ant-oat01-` token seen by neither read caught by the pattern; a store reader that throws, and one that stalls, at finalization, on a finished and a failed turn (the stalled worker is terminated without being awaited and unref'd again afterwards; the process exits with termination still pending; a late worker error after abandonment is discarded, not unhandled), leaving the outcome unchanged and a record that is fully redacted and marked incomplete;
+  - [x] 1.2.8 the home directory prefix;
+  - [x] 1.2.9 an exception partway through leaves the record `incomplete` with what was already kept;
+  - [x] 1.2.10 reasoning blocks inside tool-result text: transcript lines from a real Claude session and an ordinary file with reasoning-shaped JSON both get placeholders, and plain tool output is kept.
+- [x] 1.3 GREEN: implement the recorder and the contract schema.
+- [x] 1.4 Refactor so budgets, patterns and limits are named constants in one place. Run the checks.
 
 ## 2. Capture in `AgentChild` and the session adapters
 
@@ -83,26 +83,26 @@ Task 5 needs only Task 3, but its PR also waits for Task 4 so the dialog can be 
   - typecheck and lint.
 - Risks and decisions: the recorder must not keep a reference to the buffers `AgentChild` releases on failure.
 
-- [ ] 2.1 Baseline: run the existing `child`, `session-adapters` and `failure-model` tests and record the counts.
-- [ ] 2.2 RED: add tests for:
-  - [ ] 2.2.1 success with a record;
-  - [ ] 2.2.2 the output-limit, frame-limit (inside and after the loop) and 128 KiB stderr refusals under the default limits, and the queued-byte refusal under the tool-session limits with a consumer that leaves frames queued, each with its marker and the rest of its chunk counted as refused; a buffered partial line counted before the buffer is cleared, including on cancellation; a refusal that spans chunks; an unterminated last line marked, with the outcome unchanged; output after a failure counted and not kept; a long turn under the tool-session limits;
-  - [ ] 2.2.3 a line that is not valid JSON kept only as a size marker; an adapter refusal of a well-formed frame with that frame kept; memory exhaustion;
-  - [ ] 2.2.4 a recorder that throws, while the outcome stays the same;
-  - [ ] 2.2.5 a probe `AgentChild` built without a recorder;
-  - [ ] 2.2.6 a missing executable: Codex gives `agent_process_unavailable` and Claude gives `agent_version_unavailable` from its version probe; neither returns a snapshot;
-  - [ ] 2.2.6.1 a Claude tool turn sending 512 MiB in valid frames, some with multi-megabyte strings, with capture on: the turn drains within its existing deadline, answers cancellation, and frames past the capture budget are size markers, and a small error frame at the end is still kept with its text; a 1.7 MB image echo near the end becomes a size marker, and a 200 KiB image echo near the end is kept with its other fields and its base64 replaced; a dense-frame stress turn (4 MiB frames of small objects) measuring peak extra heap during capture and close, which stays within a fixed bound because over-budget lines are never parsed and ring entries are owned copies;
-  - [ ] 2.2.7 an unrecognized frame layout kept only as a fixed size marker, with a canary in its `type` or `method` absent from the snapshot;
-  - [ ] 2.2.8 Claude `control_response` replies to `initialize` and `mcp_status` kept with their reviewed fields;
-  - [ ] 2.2.9 the Codex VM `flock` wrapper: a held account lock, a missing Codex executable, and a Codex that exits after writing only stderr each keep their existing outcome and return no snapshot;
-  - [ ] 2.2.10 a host callback rejection after the CLI has written output, where the original error still wins and the sink holds the snapshot;
-  - [ ] 2.2.11 a deliberately slow finalizer: past its 500 ms budget the remaining lines become size markers and the record is `incomplete`; a host turn that completes past its capture cutoff sends its unchanged outcome with no record;
-  - [ ] 2.2.12 a 200 KiB tool-result string packed with candidate JSON fragments: at most 1,000 attempts are made, the byte budget holds, and finalization ends within 500 ms; a 4 MiB string becomes a size marker with no attempt;
-  - [ ] 2.2.13 ring entries of 1 byte use an allocation of their own length, checked against Node's pool, not just their logical length;
-  - [ ] 2.2.14 a plain-text transcript excerpt in tool output kept, pinning the documented limit;
-  - [ ] 2.2.15 worker shutdown during a stalled finalization (a blocked final credential read) on a host turn that failed: the turn settles `failed`, not `interrupted`, with no record.
-- [ ] 2.3 GREEN: wire the recorder through `AgentChild`, both adapters, the `RawOutputSink` and the host driver result.
-- [ ] 2.4 Run the full intake unit suite. Confirm no log line or error text changed.
+- [x] 2.1 Baseline: run the existing `child`, `session-adapters` and `failure-model` tests and record the counts.
+- [x] 2.2 RED: add tests for:
+  - [x] 2.2.1 success with a record;
+  - [x] 2.2.2 the output-limit, frame-limit (inside and after the loop) and 128 KiB stderr refusals under the default limits, and the queued-byte refusal under the tool-session limits with a consumer that leaves frames queued, each with its marker and the rest of its chunk counted as refused; a buffered partial line counted before the buffer is cleared, including on cancellation; a refusal that spans chunks; an unterminated last line marked, with the outcome unchanged; output after a failure counted and not kept; a long turn under the tool-session limits;
+  - [x] 2.2.3 a line that is not valid JSON kept only as a size marker; an adapter refusal of a well-formed frame with that frame kept; memory exhaustion;
+  - [x] 2.2.4 a recorder that throws, while the outcome stays the same;
+  - [x] 2.2.5 a probe `AgentChild` built without a recorder;
+  - [x] 2.2.6 a missing executable: Codex gives `agent_process_unavailable` and Claude gives `agent_version_unavailable` from its version probe; neither returns a snapshot;
+  - [x] 2.2.6.1 a Claude tool turn sending 512 MiB in valid frames, some with multi-megabyte strings, with capture on: the turn drains within its existing deadline, answers cancellation, and frames past the capture budget are size markers, and a small error frame at the end is still kept with its text; a 1.7 MB image echo near the end becomes a size marker, and a 200 KiB image echo near the end is kept with its other fields and its base64 replaced; a dense-frame stress turn (4 MiB frames of small objects) measuring peak extra heap during capture and close, which stays within a fixed bound because over-budget lines are never parsed and ring entries are owned copies;
+  - [x] 2.2.7 an unrecognized frame layout kept only as a fixed size marker, with a canary in its `type` or `method` absent from the snapshot;
+  - [x] 2.2.8 Claude `control_response` replies to `initialize` and `mcp_status` kept with their reviewed fields;
+  - [x] 2.2.9 the Codex VM `flock` wrapper: a held account lock, a missing Codex executable, and a Codex that exits after writing only stderr each keep their existing outcome and return no snapshot;
+  - [x] 2.2.10 a host callback rejection after the CLI has written output, where the original error still wins and the sink holds the snapshot;
+  - [x] 2.2.11 a deliberately slow finalizer: past its 500 ms budget the remaining lines become size markers and the record is `incomplete`; a host turn that completes past its capture cutoff sends its unchanged outcome with no record;
+  - [x] 2.2.12 a 200 KiB tool-result string packed with candidate JSON fragments: at most 1,000 attempts are made, the byte budget holds, and finalization ends within 500 ms; a 4 MiB string becomes a size marker with no attempt;
+  - [x] 2.2.13 ring entries of 1 byte use an allocation of their own length, checked against Node's pool, not just their logical length;
+  - [x] 2.2.14 a plain-text transcript excerpt in tool output kept, pinning the documented limit;
+  - [x] 2.2.15 worker shutdown during a stalled finalization (a blocked final credential read) on a host turn that failed: the turn settles `failed`, not `interrupted`, with no record.
+- [x] 2.3 GREEN: wire the recorder through `AgentChild`, both adapters, the `RawOutputSink` and the host driver result.
+- [x] 2.4 Run the full intake unit suite. Confirm no log line or error text changed.
 
 ## 3. Storage at settlement, retention, archive exclusion and docs
 

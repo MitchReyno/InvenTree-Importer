@@ -1,0 +1,49 @@
+import type { AgentSelectionDto } from '@invimport/contracts'
+import type { NativeAgentHost } from '#/agents/environment.ts'
+import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
+import { environmentSecrets } from '#/agents/raw-output-redaction.ts'
+import { claudeStoreReader } from '#/agents/shared-vm/claude-store-reader.ts'
+
+/**
+ * Where a turn's raw output may keep text. Only routes whose credentials the recorder can know
+ * keep it: an API key from the environment, and the Claude VM subscription token with its store
+ * read again at the end. Every other route, the Codex and host subscriptions included, keeps
+ * totals only.
+ */
+export function rawOutputRoute(
+  host: NativeAgentHost,
+  selection: AgentSelectionDto,
+): RawOutputRoute {
+  if (selection.authentication === 'api_key') {
+    return { kind: 'text' }
+  }
+  const claudeVmSubscription =
+    selection.provider === 'claude' &&
+    host.guestClaudeToken !== undefined &&
+    host.claudeStoreDirectory !== undefined
+  if (claudeVmSubscription) {
+    return {
+      kind: 'claude_vm_subscription',
+      readStore: claudeStoreReader(host.claudeStoreDirectory!),
+    }
+  }
+  return { kind: 'withheld' }
+}
+
+/**
+ * The recorder for one session turn. `env` is the CLI's own environment, the capability variable
+ * included, so every secret-named value the CLI can see is known.
+ */
+export function sessionRawOutputRecorder(
+  host: NativeAgentHost,
+  selection: AgentSelectionDto,
+  env: NodeJS.ProcessEnv,
+  capability: { variable: string; value: string },
+) {
+  return new RawOutputRecorder({
+    provider: selection.provider,
+    route: rawOutputRoute(host, selection),
+    secrets: [{ value: capability.value, label: capability.variable }, ...environmentSecrets(env)],
+    home: env.HOME,
+  })
+}

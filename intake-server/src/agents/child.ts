@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { performance } from 'node:perf_hooks'
 import { strictJson } from '@invimport/contracts/json'
 import { ResearchReapPendingError } from '#/research/errors.ts'
+import type { ChildOutputTap, StdoutRefusal } from './raw-output.ts'
 
 /** Per-line and per-turn ceilings on what a provider CLI may print. */
 export interface ChildLimits {
@@ -43,6 +44,16 @@ const MAX_STDERR_BYTES = 128 * 1024
 const MEMORY_EXIT_DRAIN_MS = 200
 const REAP_DEADLINE_MS = 2000
 
+/** A session turn's raw output capture: where `AgentChild` reports what it reads and refuses. */
+export interface ChildCapture {
+  tap: ChildOutputTap
+  /**
+   * Whether the executable is the provider CLI itself, so its spawn proves the provider started.
+   * A launch wrapper (`flock`) can spawn and then fail, so then only stdout proves it.
+   */
+  providerIsChild: boolean
+}
+
 /** Bounded JSON-lines transport. Raw stdout/stderr never reaches application logs or public errors. */
 export class AgentChild {
   private readonly child: ChildProcessWithoutNullStreams
@@ -74,10 +85,14 @@ export class AgentChild {
     private readonly limits: ChildLimits = DEFAULT_LIMITS,
     /** The container's out-of-memory kill count, for a child that runs inside a memory cgroup. */
     private readonly oomKills?: () => number | undefined,
+    private readonly capture?: ChildCapture,
   ) {
     signal.throwIfAborted()
     this.oomKillsAtStart = oomKills?.()
     this.child = spawn(executable, args, { cwd, env, shell: false, detached: true, stdio: 'pipe' })
+    if (capture?.providerIsChild) {
+      this.child.once('spawn', () => this.tap((tap) => tap.providerStarted()))
+    }
 
     const abort = () => this.reject('agent_cancelled')
 
@@ -98,6 +113,10 @@ export class AgentChild {
             this.failure = new NativeSessionError('agent_protocol_invalid')
           }
         }
+        if (this.framing === 'lines' && this.buffer.length && !this.failure) {
+          const unterminated = this.buffer.length
+          this.tap((tap) => tap.stdoutUnterminated(unterminated))
+        }
         this.ended = true
         this.recordExitFailure(code)
         this.wake?.()
@@ -110,6 +129,7 @@ export class AgentChild {
       this.exitSeen = true
       this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
       if (this.exitedForMemory) {
+        this.tap((tap) => tap.endedEarly())
         // A waiting read ends once the output drains or the drain time passes, whichever is
         // first; 'close' may wait on a descendant until the app reaps it.
         this.memoryDrainDeadline = performance.now() + MEMORY_EXIT_DRAIN_MS
@@ -121,12 +141,17 @@ export class AgentChild {
     this.child.stdout.on('data', (bytes: Buffer) => this.receive(bytes))
     this.child.stderr.on('data', (bytes: Buffer) => {
       if (this.memoryDrainOver()) {
+        this.tap((tap) => tap.stderrChunk(bytes, false))
         return
       }
       this.errorBytes += bytes.length
       if (this.errorBytes > MAX_STDERR_BYTES) {
+        this.tap((tap) => tap.stderrChunk(bytes, false))
         this.reject('agent_output_capacity')
+        return
       }
+      const accepted = !this.failure
+      this.tap((tap) => tap.stderrChunk(bytes, accepted))
     })
   }
 
@@ -196,7 +221,39 @@ export class AgentChild {
     }
   }
 
+  /**
+   * Reports to the capture, if there is one. The recorder guards its own work; nothing it throws
+   * may reach the turn.
+   */
+  private tap(report: (tap: ChildOutputTap) => void) {
+    if (!this.capture) {
+      return
+    }
+    try {
+      report(this.capture.tap)
+    } catch {
+      /* Capture never changes the turn. */
+    }
+  }
+
+  /** Refuses stdout: the refused bytes and the rest of the buffered chunk are reported first. */
+  private refuseOutput(code: string, refusedBytes: number, reason: StdoutRefusal) {
+    this.tap((tap) => tap.stdoutRefused(refusedBytes, reason))
+    this.buffer = Buffer.alloc(0)
+    this.reject(code)
+  }
+
+  private refuseInvalidLine(bytes: number) {
+    this.tap((tap) => tap.stdoutInvalidLine(bytes))
+    this.reject('agent_protocol_invalid')
+  }
+
   private reject(code: string) {
+    if (this.buffer.length) {
+      const partial = this.buffer.length
+      this.tap((tap) => tap.stdoutPartialLine(partial))
+    }
+    this.tap((tap) => tap.endedEarly())
     this.failure ??= new NativeSessionError(code)
     // Nothing more is read after a failure, so release what is held now.
     this.buffer = Buffer.alloc(0)
@@ -222,10 +279,13 @@ export class AgentChild {
     // A failed child is being stopped, and a drained memory exit has its result; whatever
     // either still prints is discarded.
     if (this.failure || this.memoryDrainOver()) {
+      this.tap((tap) => tap.stdoutDiscarded(bytes.length))
       return
     }
+    this.tap((tap) => tap.stdoutChunk(bytes.length))
     this.outputBytes += bytes.length
     if (this.outputBytes > this.limits.outputBytes) {
+      this.tap((tap) => tap.stdoutRefused(bytes.length, 'output limit'))
       this.reject('agent_output_capacity')
       return
     }
@@ -238,28 +298,46 @@ export class AgentChild {
       const frame = this.buffer.subarray(0, newline)
       this.buffer = this.buffer.subarray(newline + 1)
       if (frame.length > this.limits.frameBytes) {
-        this.reject('agent_frame_capacity')
+        this.refuseOutput(
+          'agent_frame_capacity',
+          frame.length + 1 + this.buffer.length,
+          'frame limit',
+        )
         return
       }
       if (!frame.length) {
         continue
       }
+      // Decoding, the queue check and parsing keep their order, so each refusal keeps its code.
+      let text: string
       try {
-        const text = new TextDecoder('utf-8', { fatal: true }).decode(frame)
-        if (this.queuedBytes + frame.length > this.limits.queuedBytes) {
-          this.reject('agent_output_capacity')
-          return
-        }
-        this.frames.push(strictJson(text, this.limits.frameBytes))
-        this.frameSizes.push(frame.length)
-        this.queuedBytes += frame.length
+        text = new TextDecoder('utf-8', { fatal: true }).decode(frame)
       } catch {
-        this.reject('agent_protocol_invalid')
+        this.refuseInvalidLine(frame.length)
         return
       }
+      if (this.queuedBytes + frame.length > this.limits.queuedBytes) {
+        this.refuseOutput(
+          'agent_output_capacity',
+          frame.length + 1 + this.buffer.length,
+          'queue limit',
+        )
+        return
+      }
+      let parsed: unknown
+      try {
+        parsed = strictJson(text, this.limits.frameBytes)
+      } catch {
+        this.refuseInvalidLine(frame.length)
+        return
+      }
+      this.tap((tap) => tap.stdoutLine(frame, parsed))
+      this.frames.push(parsed)
+      this.frameSizes.push(frame.length)
+      this.queuedBytes += frame.length
     }
     if (this.buffer.length > this.limits.frameBytes) {
-      this.reject('agent_frame_capacity')
+      this.refuseOutput('agent_frame_capacity', this.buffer.length, 'frame limit')
     }
     this.wake?.()
   }

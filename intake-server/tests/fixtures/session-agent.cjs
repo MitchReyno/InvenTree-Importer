@@ -46,6 +46,16 @@ const log = (entry) => {
   }
 }
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n')
+/** Every credential the CLI's environment holds, as a tool could print them. */
+const canarySecrets = () =>
+  [
+    process.env.INTAKE_TOOL_CAPABILITY,
+    process.env.ANTHROPIC_API_KEY,
+    process.env.OPENAI_API_KEY,
+    process.env.CLAUDE_CODE_OAUTH_TOKEN,
+  ]
+    .filter(Boolean)
+    .join(' ')
 const sessionsDir = path.join(process.cwd(), 'fake-sessions')
 const TOOLS = settings.tools ?? [
   'ask',
@@ -426,6 +436,22 @@ if (args[0] === 'app-server') {
           },
         })
       }
+      // Reasoning and the credentials the CLI can see, for raw output capture.
+      if (mode === 'raw-output-canary') {
+        send({
+          method: 'item/completed',
+          params: {
+            threadId,
+            turnId,
+            item: { type: 'reasoning', id: 'rs_1', summary: ['canary reasoning'], content: [] },
+          },
+        })
+        send({
+          method: 'item/agentMessage/delta',
+          params: { threadId, turnId, itemId: 'm1', delta: `printed ${canarySecrets()}` },
+        })
+        process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+      }
       await work(() => deliveries.next(), frame.params.input[0].text)
       send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } })
     }
@@ -537,6 +563,19 @@ if (args[0] === 'app-server') {
     log({ event: 'opening', text })
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
     log({ event: 'claude-args', model: flag('--model'), effort: flag('--effort'), resume })
+    // Reasoning and the credentials the CLI can see, for raw output capture.
+    if (mode === 'raw-output-canary') {
+      send({
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'thinking', thinking: 'canary reasoning', signature: 'sig' },
+            { type: 'text', text: `printed ${canarySecrets()}` },
+          ],
+        },
+      })
+      process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+    }
     // Claude echoes each tool result, an image included, as one stream-json line.
     if (mode === 'image-echo' || mode === 'guest-image-echo') {
       for (let n = 0; n < 2; n++) {
