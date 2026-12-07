@@ -650,6 +650,8 @@ export async function recordLotLabel(
 }
 
 /** `propose_lot`: a new draft lot, or an extension of an AI lot. Edited targets get suggestions. */
+// TODO(KI-002): the estimate is written before membership is decided, and can come from a removed
+// photo or a note corrected since the agent read it.
 export async function proposeLot(
   client: PoolClient,
   writer: LeadWriter,

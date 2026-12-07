@@ -118,6 +118,17 @@ In both branches, never create the root as a side effect: do not run `openspec i
 
    **If `totalTasks` is zero:** Proceed without a task-related warning.
 
+   **Then reconcile known issues**, when the project keeps
+   `docs/KNOWN_ISSUES.md`:
+
+   - Every open item in the change's `notes.md` that the change did not
+     resolve has a register entry, cited by its `KI-###` ID. Add any that are
+     missing, with a priority from the register's scale.
+   - Every entry the change fixed is marked Fixed with the change named, and
+     its `TODO(KI-###)` comments are gone; run `pnpm test:known-issues`.
+   - Report what was added or closed. A failing check stops the archive until
+     it is fixed or the user decides otherwise.
+
 4. **Assess delta spec sync state**
 
    Use `artifactPaths.specs.existingOutputPaths` from status JSON as the only

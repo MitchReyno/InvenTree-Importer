@@ -88,6 +88,9 @@ None yet.
 
 ## Open items
 
-- **Lead proposals made stale without a notice:** removal notices name the lead's proposals they made stale, and the lead acts on them. A cause of staleness that does not notify the lead leaves its stated identity in place until something new arrives. Closing it needs a read of the lead's proposal currentness.
-- Delivering later notes to a session, so an identity can cite a note that was not sealed. Needs a contract and server change.
-- The server-side gaps recorded in `openspec/changes/synthetic-lead-review-edits/notes.md` remain open.
+Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
+
+- KI-008 (Low): the lead keeps an identity made stale by anything other than a removal notice.
+- KI-004 (Medium): notes delivered after sealing cannot be cited.
+- KI-001 and KI-002 (High): the server-side gaps from `synthetic-lead-review-edits`.
+- KI-006 and KI-007 (Medium): unrelated intermittent tests seen during this change.

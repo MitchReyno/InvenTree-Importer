@@ -742,6 +742,7 @@ export async function syntheticLeadTurn(
 
   // The identity the lead last stated for a lot, as `lot@version@cited ids@note sources`. It is
   // kept once the lot settles, so a later call that changes nothing states nothing.
+  // TODO(KI-008): only removal notices tell the lead its identity is stale; other causes leave it.
   const statedFor = (lotId: string) =>
     memory.identityPublished!.filter((published) => published.startsWith(`${lotId}@`)).at(-1)
 
