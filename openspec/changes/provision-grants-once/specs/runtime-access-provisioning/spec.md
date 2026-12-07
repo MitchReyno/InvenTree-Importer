@@ -80,7 +80,7 @@ A check SHALL report, without changing anything, every privilege, grant option, 
 
 ### Requirement: Writer logins are dedicated across the cluster
 
-A login holding the agent-writer marker MUST NOT be provisioned as another kind in any database, and every path that grants the marker, by kind or by set, MUST refuse a login with privileges or owned objects in another database. These checks MUST also hold against a provisioning request for the same login that is still in progress in another database: every granting request, by kind or by set, MUST refuse before any change while another database's request for that login is in progress.
+A login holding the agent-writer marker MUST NOT be provisioned as another kind in any database. Every path that grants the marker, by kind or by set, MUST refuse a login with privileges or owned objects in another database, directly or through a role it is a member of. Every granting request MUST refuse before any change while another database's request for the same login is in progress.
 
 #### Scenario: A writer requested as another kind
 
@@ -178,13 +178,19 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 
 ### Requirement: Deployment logins have one kind across every source
 
-Before any migration or password change, `provision` MUST refuse a login named under two kinds anywhere across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login MUST be named with its kind. It MUST be refused if it holds the agent-writer marker but is declared as another kind, or is declared `agent-writer` but has privileges or owned objects in another database. No other login check and no grant applies to it.
+Before any migration or password change, `provision` MUST refuse a login named under two kinds across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login is named with its kind and gets no grant. It MUST be refused if it holds the marker but is declared as another kind, or is declared `agent-writer` with privileges or owned objects in another database, directly or through a role it is a member of; no other login check applies.
 
 #### Scenario: A retained writer redeclared as a hand-managed coordinator
 
 - **GIVEN** a login holding the agent-writer marker, declared by the runner overlay only as the coordinator's runner and named hand-managed as `agent-runner`
 - **WHEN** `provision` runs
 - **THEN** it refuses with `access_login_marked_non_writer`, and the migration ledger, the `intake_api` password and every privilege are unchanged
+
+#### Scenario: A hand-managed writer reaching another database through a group
+
+- **GIVEN** a hand-managed `agent-writer` login that inherits a group role holding a privilege in a second database
+- **WHEN** `provision` runs
+- **THEN** it refuses with `access_writer_login_shared`, and the migration ledger, the `intake_api` password and every privilege are unchanged
 
 #### Scenario: A coordinator sharing its writer's login
 
@@ -220,7 +226,7 @@ After an archive is restored, a trusted step SHALL, once it has verified the res
 
 ### Requirement: The post-restore step verifies that the restore completed
 
-Before any change, the post-restore step SHALL verify a quarantined `intake_restore_*` destination with the gate disabled, an archive bound to that gate, the destination's store identity bound to that archive, and a completion record that restore wrote last, naming this destination, its blob root and this exact archive. It MUST refuse any other database without changing it.
+Before any change, the post-restore step SHALL verify a quarantined `intake_restore_*` destination with the gate disabled, an archive bound to that gate and to the destination's store identity, and restore's completion record naming this archive, its blob root and a restore identifier the destination holds. It SHALL recheck the same disabled gate binding just before its changes and before commit. It MUST refuse any other database or a changed gate without changing it.
 
 #### Scenario: Pointed at the live source
 
@@ -239,3 +245,15 @@ Before any change, the post-restore step SHALL verify a quarantined `intake_rest
 - **GIVEN** two archives of one store with the same blobs but different database rows, and a database restored from the first
 - **WHEN** the trusted step runs against it with the second archive
 - **THEN** it refuses with `access_restore_unverified` before any change, and that database's function privileges and owners are unchanged
+
+#### Scenario: Another database with this restore's evidence
+
+- **GIVEN** one archive restored into two databases, and the step pointed at the second with the first restore's archive and blob root
+- **WHEN** the trusted step runs
+- **THEN** it refuses with `access_restore_unverified` before any change, and the second database's function privileges and owners are unchanged
+
+#### Scenario: The gate changes during inspection
+
+- **GIVEN** a verified restore destination whose gate is enabled or rebound while the step inspects the archive
+- **WHEN** the step reaches its changes
+- **THEN** it refuses with `external_activation_changed`, and that database's function privileges and owners are unchanged
