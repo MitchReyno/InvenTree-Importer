@@ -31,6 +31,9 @@ jobs:
           persist-credentials: false
       - name: Test path selection
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+      # Runs on every change, since a register entry or a TODO can be added in any path.
+      - name: Check known-issue TODOs against the register
+        run: node --test tooling/tests/known-issues.test.cjs
       - name: Select checks
         id: paths
         run: python3 .github/scripts/ci_paths.py

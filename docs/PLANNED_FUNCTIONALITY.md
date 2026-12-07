@@ -12,7 +12,7 @@ Every OpenSpec change has one short descriptive kebab-case name, such as `add-bu
 
 ## Item format and grouping
 
-Group items by type below, then by **Critical**, **High**, **Normal**, **Low**, **Unassessed** priority. Add priority subheadings only where populated. Priority expresses importance, not a delivery date.
+Group items by type below, then by **Critical**, **High**, **Medium**, **Low**, **Unassessed** priority. Add priority subheadings only where populated. Priority expresses importance, not a delivery date.
 
 ```markdown
 ### High
@@ -31,7 +31,7 @@ A two-to-five sentence description of the problem and intended outcome. Explain 
 | Field         | Values and meaning                                                                                                                                                                                                                                                                     |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Type          | Feature: new capability; Fix: incorrect behavior; Improvement: better existing behavior; Maintenance: technical upkeep. Choose one primary type.                                                                                                                                       |
-| Priority      | Critical: blocks essential use or risks data integrity; High: major impact; Normal: useful standard work; Low: limited impact or polish; Unassessed: importance not yet assessed.                                                                                                      |
+| Priority      | Critical: blocks essential use or risks data integrity; High: major impact; Medium: useful standard work; Low: limited impact or polish; Unassessed: importance not yet assessed.                                                                                                      |
 | Status        | Proposed: captured, not committed; Planned: accepted for future work; In progress: implementation underway; Blocked: cannot proceed, with a current blocker; In review: implementation awaiting review/checks; Done: accepted and merged with evidence; Cancelled: no longer intended. |
 | Size          | XS: localized change; S: small change within one area; M: several related changes; L: substantial cross-area work; XL: broad work needing decomposition; Unknown: not assessed. These are relative estimates, not time commitments.                                                    |
 | Prerequisites | Link prerequisite BI items or OpenSpec changes and describe specific external requirements. Use None only after assessment, or Unknown when unassessed. State whether known prerequisites are satisfied.                                                                               |
@@ -217,7 +217,7 @@ Carry the refined design and design system into the app: a calmer masthead and b
 - Prerequisites: BI-008 (`redesign-batch-workspace`) is Done and archived.
 - OpenSpec: [apply-design-refresh](../openspec/changes/archive/2026-11-18-apply-design-refresh/)
 
-### Normal
+### Medium
 
 #### BI-009 — Local development InvenTree
 
@@ -355,7 +355,7 @@ PG and process tests that only need decoded media as setup decode through the ho
 - Prerequisites: The technical debt register (#326), merged.
 - OpenSpec: [run-test-decodes-on-host](../openspec/changes/run-test-decodes-on-host/)
 
-### Normal
+### Medium
 
 #### BI-011 — Remove unused legacy code
 
