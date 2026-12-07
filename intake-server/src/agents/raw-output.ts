@@ -45,7 +45,11 @@ const TAIL_MARKER_RESERVE_BYTES = 256
 /** Room kept in stderr's tail for its omission marker. */
 const STDERR_MARKER_RESERVE_BYTES = 64
 /** Close-time lines processed between yields, so an abort or a timer can run. */
-const LINES_PER_YIELD = 16
+/**
+ * The longest finalization runs before it yields, so the capture wait's timer and a discard
+ * are seen within this much of their time, plus at most one line's walk.
+ */
+const SLICE_MS = 4
 
 export type StdoutRefusal = 'output limit' | 'frame limit' | 'queue limit'
 
@@ -119,6 +123,20 @@ class TurnBudget implements WorkBudget {
     }
     this.spent += bytes
     return true
+  }
+}
+
+/** Yields when a slice of work has run; false once the capture is lost. */
+type Slicer = () => Promise<boolean>
+
+function slicer(lost: () => boolean): Slicer {
+  let since = performance.now()
+  return async () => {
+    if (performance.now() - since >= SLICE_MS) {
+      await nextTask()
+      since = performance.now()
+    }
+    return !lost()
   }
 }
 
@@ -373,14 +391,21 @@ export class RawOutputRecorder implements ChildOutputTap {
 
     const overBackstop = () => this.now() - started > RAW_OUTPUT_LIMITS.finalizeMs
 
-    const tail = await this.buildTail(overBackstop, lost)
-    if (tail === undefined) {
+    const slice = slicer(lost)
+
+    const tail = await this.buildTail(overBackstop, slice)
+    const head = tail && learned ? await this.rescannedHead(slice) : this.head
+    const checkedStdout = head && tail && (await this.checked([...head, ...tail], slice))
+    if (!checkedStdout || !(await slice())) {
       return undefined
     }
-    const head = learned ? this.rescannedHead() : this.head
-    const stdoutText = this.checked([...head, ...tail]).join('\n')
+    const stdoutText = checkedStdout.join('\n')
     const stderr = this.stderrText()
-    stderr.text = this.checked(stderr.text.split('\n')).join('\n')
+    const checkedStderr = await this.checked(stderr.text.split('\n'), slice)
+    if (!checkedStderr) {
+      return undefined
+    }
+    stderr.text = checkedStderr.join('\n')
     const record: RawOutputCaptureDto = {
       stdout: {
         text: stdoutText,
@@ -459,26 +484,30 @@ export class RawOutputRecorder implements ChildOutputTap {
    * The head, walked before the final token was known, redacted again for it. Past the budget
    * its lines keep only their size.
    */
-  private rescannedHead() {
+  private async rescannedHead(slice: Slicer) {
     if (!this.budget.charge(this.headBytes)) {
       this.incomplete = true
       return this.head.map((line) => `[raw-output: line not rescanned, ${utf8Bytes(line)} bytes]`)
     }
-    return this.head.map((line) => this.redactor.redactValues(line))
+    const lines: string[] = []
+    for (const line of this.head) {
+      if (!(await slice())) {
+        return undefined
+      }
+      lines.push(this.redactor.redactValues(line))
+    }
+    return lines
   }
 
   /** The tail, newest line first, then put back in order with the gap marker before it. */
-  private async buildTail(overBackstop: () => boolean, lost: () => boolean) {
+  private async buildTail(overBackstop: () => boolean, slice: Slicer) {
     const budget = RAW_OUTPUT_LIMITS.tailBytes - TAIL_MARKER_RESERVE_BYTES
     const kept: string[] = []
     let keptBytes = 0
     let walked = 0
     let index = this.ring.length - 1
     for (; index >= 0; index -= 1) {
-      if ((this.ring.length - 1 - index) % LINES_PER_YIELD === 0) {
-        await nextTask()
-      }
-      if (lost()) {
+      if (!(await slice())) {
         return undefined
       }
       const entry = this.ring[index]!
@@ -562,13 +591,16 @@ export class RawOutputRecorder implements ChildOutputTap {
    * value and no credential pattern. A line that does keeps only its size. Bounded by the
    * record's own size, so it runs outside the work budget.
    */
-  private checked(lines: string[]) {
-    return lines.map((line) => {
-      if (!line || !this.leaksIn(line)) {
-        return line
+  private async checked(lines: string[], slice: Slicer) {
+    const result: string[] = []
+    for (const line of lines) {
+      if (!(await slice())) {
+        return undefined
       }
-      return `[raw-output: line withheld, ${utf8Bytes(line)} bytes]`
-    })
+      const leaks = line && this.leaksIn(line)
+      result.push(leaks ? `[raw-output: line withheld, ${utf8Bytes(line)} bytes]` : line)
+    }
+    return result
   }
 
   private leaksIn(line: string) {

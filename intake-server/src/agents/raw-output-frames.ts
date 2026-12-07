@@ -1,5 +1,5 @@
 import { strictJson } from '@invimport/contracts/json'
-import type { Redactor } from './raw-output-redaction.ts'
+import { unescapeJson, type Redactor } from './raw-output-redaction.ts'
 
 export type RawOutputProvider = 'claude' | 'codex'
 
@@ -113,12 +113,31 @@ const CODEX_TOOL_DELTAS = new Set([
 ])
 
 /** A reasoning block's text fields, replaced wherever the block appears. */
-const REASONING_FIELDS: Record<string, readonly string[]> = {
-  thinking: ['thinking', 'signature'],
-  redacted_thinking: ['data'],
-  thinking_delta: ['thinking'],
-  signature_delta: ['signature'],
-  reasoning: ['summary', 'content', 'text', 'encrypted_content'],
+const REASONING_FIELDS = new Map<string, readonly string[]>([
+  ['thinking', ['thinking', 'signature']],
+  ['redacted_thinking', ['data']],
+  ['thinking_delta', ['thinking']],
+  ['signature_delta', ['signature']],
+  ['reasoning', ['summary', 'content', 'text', 'encrypted_content']],
+])
+
+/**
+ * The property names of an object that hold reasoning, read from its `type` and `method` with
+ * escapes undone, so an object is classified as its redacted copy will read. A Codex reasoning
+ * notification's `params` holds its text in `delta`.
+ */
+function reasoningKeys(value: Record<string, unknown>) {
+  const type = typeof value.type === 'string' ? unescapeJson(value.type) : ''
+  const method = typeof value.method === 'string' ? unescapeJson(value.method) : ''
+  return {
+    fields: REASONING_FIELDS.get(type) ?? [],
+    notification: CODEX_REASONING_DELTAS.has(method),
+  }
+}
+
+/** Whether a property name, with escapes undone, is one of `names`. */
+function named(key: string, names: readonly string[]) {
+  return names.includes(unescapeJson(key))
 }
 
 /**
@@ -462,27 +481,30 @@ class FrameWalk {
     return value
   }
 
-  private object(value: Record<string, unknown>, depth: number, context: Context, level: number) {
-    const reasoning = REASONING_FIELDS[String(value.type)] ?? []
-    // A Codex reasoning notification anywhere, such as inside a tool's structured result.
-    const delta = CODEX_REASONING_DELTAS.has(String(value.method))
+  private object(
+    value: Record<string, unknown>,
+    depth: number,
+    context: Context,
+    level: number,
+    held: readonly string[] = [],
+  ) {
+    // Includes a Codex reasoning notification anywhere, such as in a tool's structured result.
+    const { fields, notification } = reasoningKeys(value)
+    const reasoning = [...fields, ...held]
     const result: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value)) {
       const name = this.key(key)
       if (Object.hasOwn(result, name)) {
         throw new WalkRefused('property_collision')
       }
-      if (reasoning.includes(key)) {
+      if (named(key, reasoning)) {
         this.count(depth + 1)
         result[name] = this.reasoningValue(item)
         continue
       }
-      if (delta && key === 'params' && isRecord(item) && 'delta' in item) {
-        const rest = this.value({ ...item, delta: '' }, depth + 1, context, level)
-        result[name] = {
-          ...(rest as Record<string, unknown>),
-          delta: this.reasoningValue(item.delta),
-        }
+      if (notification && named(key, ['params']) && isRecord(item)) {
+        this.count(depth + 1)
+        result[name] = this.object(item, depth + 1, context, level, ['delta'])
         continue
       }
       const child =
@@ -683,7 +705,7 @@ class EmbeddedScrub {
     private readonly level: number,
   ) {}
 
-  value(value: unknown, depth = 0): unknown {
+  value(value: unknown, depth = 0, held: readonly string[] = []): unknown {
     this.walk.embeddedNode(depth)
     if (typeof value === 'string') {
       const scanned = this.walk.embeddedString(value, this.level)
@@ -698,8 +720,8 @@ class EmbeddedScrub {
     if (!isRecord(value)) {
       return value
     }
-    const reasoning = REASONING_FIELDS[String(value.type)] ?? []
-    const delta = CODEX_REASONING_DELTAS.has(String(value.method))
+    const { fields, notification } = reasoningKeys(value)
+    const reasoning = [...fields, ...held]
     const result: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value)) {
       const name = this.walk.embeddedKey(key)
@@ -709,12 +731,12 @@ class EmbeddedScrub {
       if (Object.hasOwn(result, name)) {
         throw new WalkRefused('property_collision')
       }
-      if (reasoning.includes(key)) {
+      if (named(key, reasoning)) {
         result[name] = this.walk.reasoningValue(item)
-      } else if (delta && key === 'params' && isRecord(item) && 'delta' in item) {
+      } else if (notification && named(key, ['params']) && isRecord(item)) {
         // A Codex reasoning notification printed by a tool: its text is reasoning too.
-        const params = this.value({ ...item, delta: '' }, depth + 1) as Record<string, unknown>
-        result[name] = { ...params, delta: this.walk.reasoningValue(item.delta) }
+        this.walk.embeddedNode(depth + 1)
+        result[name] = this.value(item, depth + 1, ['delta'])
       } else {
         result[name] = this.value(item, depth + 1)
       }

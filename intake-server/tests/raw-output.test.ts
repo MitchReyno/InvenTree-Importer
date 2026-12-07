@@ -1084,3 +1084,51 @@ test('an embedded key holding a reasoning block keeps no text from the frame', a
   assert.ok(!record.stdout.text.includes('KEYREASONING'))
   assert.equal(lines(record).filter((text) => text.includes('frame not inspected')).length, 2)
 })
+
+test('reasoning is found when its type, key or notification is written with escapes', async () => {
+  const rec = recorder()
+  const printed = [
+    { type: '\\u0074hinking', thinking: 'ESCAPEDTYPE', signature: 's' },
+    { type: 'thinking', '\\u0074hinking': 'ESCAPEDKEY', signature: 's' },
+    { method: 'item/reasoning/text\\u0044elta', params: { itemId: 'r', delta: 'ESCAPEDMETHOD' } },
+    { method: 'item/reasoning/textDelta', '\\u0070arams': { '\\u0064elta': 'ESCAPEDPARAMS' } },
+  ]
+  for (const value of printed) {
+    line(rec, toolResult(JSON.stringify(value)))
+  }
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  for (const canary of ['ESCAPEDTYPE', 'ESCAPEDKEY', 'ESCAPEDMETHOD', 'ESCAPEDPARAMS']) {
+    assert.ok(!record.stdout.text.includes(canary), canary)
+  }
+})
+
+test('a type naming an inherited property leaves capture running', async () => {
+  const rec = recorder()
+  line(rec, toolResult(JSON.stringify({ type: 'constructor', message: 'public diagnostic' })))
+  line(rec, { type: 'assistant', message: { content: [{ type: 'constructor', text: 'x' }] } })
+  line(rec, claude.result)
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(record.stdout.text.includes('public diagnostic'))
+  assert.ok(record.stdout.text.includes('"type":"result"'))
+})
+
+test('finalizing dense frames yields to the capture wait within a slice', async () => {
+  const sink = new RawOutputSink(performance.now() + 60_000)
+  const rec = recorder()
+  const dense = JSON.stringify(
+    Array.from({ length: 900 }, (_, i) => ({ k: i, v: `value ${i}`, n: [i, { m: 'x' }] })),
+  )
+  for (let n = 0; n < 60; n += 1) {
+    line(rec, toolResult(dense))
+  }
+  line(rec, claude.result)
+  // Finalizing these frames takes far longer than the wait, so a finalization that yields sees
+  // the wait end and stops; one that holds the thread finishes its record first.
+  let built: RawOutputCaptureDto | undefined
+  const original = rec.finalize.bind(rec)
+  rec.finalize = async (...args) => (built = await original(...args))
+  sink.collect(rec)
+  assert.equal(await sink.take(30), undefined)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(built, undefined, 'finalization ran to the end past the wait')
+})
