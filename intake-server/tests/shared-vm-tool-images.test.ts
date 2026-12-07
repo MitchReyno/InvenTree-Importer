@@ -277,6 +277,8 @@ function fetchReply(id: number, image: Buffer) {
   const digest = sha(image)
   const structured = {
     ok: true,
+    id: 'v1',
+    pages: [{ page: 1, width: 8160, height: 6144 }],
     pending_inbox: 0,
     source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256: digest },
     delivered: {

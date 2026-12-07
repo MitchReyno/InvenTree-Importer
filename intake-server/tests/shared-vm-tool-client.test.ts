@@ -95,12 +95,32 @@ test('a montage reply over the normal frame limit reaches an image tool call in 
 
 test('a fetched original larger than the preview limit reaches the worker', async () => {
   // The coordinator sends a reply this size only with INTAKE_VM_EVIDENCE_IMAGE=original.
-  const body = 'o'.repeat(evidenceReplyLimit + 1024 * 1024)
+  const image = Buffer.alloc(Math.ceil((evidenceReplyLimit * 3) / 4) + 1024, 31)
+  const result = {
+    ok: true,
+    id: 'v1',
+    pages: [{ page: 1, width: 8160, height: 6144 }],
+    pending_inbox: 0,
+    source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256: 'a'.repeat(64) },
+  }
+  const body = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      content: [
+        { type: 'text', text: JSON.stringify(result) },
+        { type: 'image', mimeType: 'image/jpeg', data: image.toString('base64') },
+      ],
+      structuredContent: result,
+      isError: false,
+    },
+  })
+  assert.ok(body.length > evidenceReplyLimit)
   const fetch = JSON.stringify({
     jsonrpc: '2.0',
     id: 1,
     method: 'tools/call',
-    params: { name: 'fetch_evidence' },
+    params: { name: 'fetch_evidence', arguments: { evidence_id: 'e1' } },
   })
   const { received } = await relay([{ mcp: fetch }], () => ({ status: 200, body }))
   assert.equal(received[0]?.body, body)
