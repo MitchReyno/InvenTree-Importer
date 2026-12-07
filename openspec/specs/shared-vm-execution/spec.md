@@ -357,6 +357,7 @@ Before dispatching a tool-capable VM turn, the coordinator and guest SHALL negot
 - **WHEN** the producing coordinator explicitly identifies its response format as legacy and the guest receives a legacy preview without a rendition digest
 - **THEN** it stages the preview under the earlier digest rules and confirms only after writing the provider-facing response.
 
+
 #### Scenario: Missing rendition metadata cannot downgrade a current image
 
 - **GIVEN** the coordinator producing a current-format image labels the private delivery envelope as current using its producer version

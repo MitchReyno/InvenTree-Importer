@@ -386,6 +386,7 @@ When a provider's most recently queued session, in either sign-in mode, used its
 - **WHEN** the card renders
 - **THEN** the pill still says "Token saved", and a separate line says "Last session couldn't sign in" with its time.
 
+
 #### Scenario: Missing token or unreachable guest
 
 - **GIVEN** the latest Claude session failed because no token was stored, or the guest couldn't be reached

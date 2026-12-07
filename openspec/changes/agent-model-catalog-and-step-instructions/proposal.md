@@ -76,7 +76,7 @@ None.
 
 ### Modified capabilities
 
-- `app-settings`: added requirements for step instructions, the provider model lists and their states, a saved model no longer offered, and the Effort select. "One searchable model picker" and "Model picker limits and exact IDs", which `polish-ui-styling-and-loading` adds and which are not yet synced, are left as they are; the new requirements add to them.
+- `app-settings`: added requirements for step instructions, the provider model lists and their states, a saved model no longer offered, and the Effort select. "One searchable model picker" and "Model picker limits and exact IDs", which `polish-ui-styling-and-loading` added and which are synced to the main spec, are left as they are; the new requirements add to them.
 - `processing-agent-sessions`: step instructions sealed into each attempt and given as operator guidance; the sealed effort passed to the provider.
 - `shared-vm-execution`: the guest reads each provider's model list without a provider turn.
 - `processing-workspace`: the step header warns while a step uses a model its provider no longer offers.

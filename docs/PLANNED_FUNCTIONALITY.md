@@ -134,7 +134,7 @@ Each step in Settings › Agents gets optional instructions of up to 1,000 chara
     - PR-E (the live check) in #297;
     - PR-G (Claude's setup-token list state) in #300;
     - PR-F (each queued lot keeps its step text, and a lot group takes only lots queued with the same text) in #331.
-  - Remaining, with no implementation PR left: marking R3, R4 and R5 Built in the design log, syncing the specs (after `polish-ui-styling-and-loading`'s app-settings sync) and the archive.
+  - Remaining, with no implementation PR left: marking R3, R4 and R5 Built in the design log, syncing the specs (`polish-ui-styling-and-loading`'s app-settings sync, which had to come first, is done) and the archive.
 - Size: L — settings and sealed-input fields, effort passed by both session adapters, a model catalogue read in the guest with its own connection, table, schedule and API, the pickers and their states, and the step instruction editor, in six PRs after the plan (PR-A to PR-D, PR-F and the setup-token fix PR-G) plus a live check (PR-E); the multi-lot part followed BI-022 PR-I1 (#320).
 - Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only.
 - OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/agent-model-catalog-and-step-instructions/)
