@@ -2910,13 +2910,35 @@ test('a superseded malformed bootstrap landing after a newer generation does not
     const baseServe = vi.mocked(fetch).getMockImplementation()!
     const historyC = '70000000-0000-4000-8000-0000000000cc'
     let activeHistory = restoredHistory
-    const heldMalformed = deferred<Response>()
-    let holdFirstBootstrap = true
+    const decodeInspection = deferred<unknown>()
+    const inspectionStarted = deferred<void>()
+    let interceptFirstBootstrap = true
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const path = new URL(String(input)).pathname
-      if (path.endsWith('/bootstrap') && holdFirstBootstrap) {
-        holdFirstBootstrap = false
-        return heldMalformed.promise
+      if (path.endsWith('/bootstrap') && interceptFirstBootstrap) {
+        interceptFirstBootstrap = false
+        const baseBootstrap = await (await baseServe(input, init)).json()
+        const malformedBody = { ...baseBootstrap, history_id: 'not-a-uuid' }
+        const response = new Response(JSON.stringify(malformedBody), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-intake-history': restoredHistory },
+        })
+        const originalClone = response.clone.bind(response)
+        let cloneCalls = 0
+        response.clone = () => {
+          cloneCalls += 1
+          const copy = originalClone()
+          // First clone is App's hasInvalidConfiguredHistory inspection (held across the generation
+          // advance to C); second clone is client-policy's decoder (throws on invalid UUID).
+          if (cloneCalls === 1) {
+            copy.json = () => {
+              inspectionStarted.resolve()
+              return decodeInspection.promise
+            }
+          }
+          return copy
+        }
+        return response
       }
       const original = await baseServe(input, init)
       let body = await original.text()
@@ -2937,7 +2959,7 @@ test('a superseded malformed bootstrap landing after a newer generation does not
       return new Response(body, { status: original.status, headers })
     })
 
-    // Start boundary B whose bootstrap is held, then advance to C via health probe.
+    // Start boundary B and wait until B enters await hasInvalidConfiguredHistory(rawOkResponse).
     const readyB = JSON.stringify({
       type: 'ready',
       protocol: LIVE_PROTOCOL,
@@ -2946,8 +2968,9 @@ test('a superseded malformed bootstrap landing after a newer generation does not
       history_id: restoredHistory,
     })
     act(() => HandSocket.opened.at(-1)!.onmessage?.({ data: readyB }))
-    await waitFor(() => expect(holdFirstBootstrap).toBe(false))
+    await inspectionStarted.promise
 
+    // While B's malformed-body inspection is awaiting, advance generation to C via health probe.
     activeHistory = historyC
     act(() => {
       window.dispatchEvent(new Event('focus'))
@@ -2957,15 +2980,10 @@ test('a superseded malformed bootstrap landing after a newer generation does not
     })
     await waitFor(() => expect(load).toBeEnabled(), { timeout: 8000 })
 
-    // Now the superseded B bootstrap resolves with an invalid history_id; it must not latch update_required.
+    // Now B's delayed inspection resolves; because it is superseded it must not latch update_required.
     const baseBootstrap = await (await baseServe('http://127.0.0.1/api/v1/bootstrap')).json()
     await act(async () => {
-      heldMalformed.resolve(
-        new Response(JSON.stringify({ ...baseBootstrap, history_id: 'not-a-uuid' }), {
-          status: 200,
-          headers: { 'content-type': 'application/json', 'x-intake-history': restoredHistory },
-        }),
-      )
+      decodeInspection.resolve({ ...baseBootstrap, history_id: 'not-a-uuid' })
     })
     await pastSaveDebounce()
     expect(screen.queryByText(/This app needs an update/)).toBeNull()

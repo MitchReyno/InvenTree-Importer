@@ -1425,15 +1425,19 @@ export function ProcessingWorkspace({
                           tone="warn"
                           action={
                             <Button size="sm" variant="ghost" onClick={closeDrawer}>
-                              {unsavedInDrawer
-                                ? 'Discard answer and close'
-                                : 'Discard message and close'}
+                              {unsavedInDrawer && hasChatDraft
+                                ? 'Discard answer and message and close'
+                                : unsavedInDrawer
+                                  ? 'Discard answer and close'
+                                  : 'Discard message and close'}
                             </Button>
                           }
                         >
-                          {unsavedInDrawer
-                            ? 'Save or discard your answer before closing this session.'
-                            : 'Send or discard your unsaved message before closing this session.'}
+                          {unsavedInDrawer && hasChatDraft
+                            ? 'Save or discard your answer and unsaved message before closing this session.'
+                            : unsavedInDrawer
+                              ? 'Save or discard your answer before closing this session.'
+                              : 'Send or discard your unsaved message before closing this session.'}
                         </Banner>
                       </div>
                     )}

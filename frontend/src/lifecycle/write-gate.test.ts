@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
+import { processingClient } from '@invimport/contracts/client'
 import { classifyFailure } from '#/operator/command-failure'
 import { createWriteGate, HistoryChanged, readsOnly, WritesBlocked } from './write-gate'
 
@@ -475,4 +476,52 @@ test('a same-origin personal-runner body still arriving when a boundary begins n
   gate.markBoundary()
   finish()
   await expect(runnerCall).rejects.toBeInstanceOf(HistoryChanged)
+})
+
+test('a boundary arriving while a contract client decodes a buffered response throws HistoryChanged instead of returning the receipt', async () => {
+  const receipt = { item_id: 'b0000000-0000-4000-8000-00000000000b', seq: '9' }
+  const transport = vi.fn<typeof fetch>(
+    async () =>
+      new Response(JSON.stringify(receipt), {
+        headers: {
+          'content-type': 'application/json',
+          [HISTORY_HEADER]: HISTORY_A,
+        },
+      }),
+  )
+  const gate = createWriteGate(transport)
+  gate.observeHistory(HISTORY_A)
+  const client = processingClient(location.origin, 'a'.repeat(64), gate.bound())
+  const spy = vi.spyOn(Response.prototype, 'text').mockImplementationOnce(async () => {
+    gate.observeHistory(HISTORY_B)
+    return JSON.stringify(receipt)
+  })
+  try {
+    await expect(
+      client.chat(
+        '10000000-0000-4000-8000-000000000001',
+        '30000000-0000-4000-8000-000000000003',
+        { idempotency_key: 'c0000000-0000-4000-8000-00000000000c', text: 'Held message' },
+        'c0000000-0000-4000-8000-00000000000c',
+      ),
+    ).rejects.toBeInstanceOf(HistoryChanged)
+    expect(spy).toHaveBeenCalledOnce()
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+test('an ordinary Intake GET saying none after a configured history starts a boundary and blocks runner writes', async () => {
+  const transport = vi.fn<typeof fetch>(async () => named('none'))
+  const gate = createWriteGate(transport)
+  gate.observeHistory(HISTORY_A)
+
+  await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
+  expect(gate.boundary()).toBe(true)
+  expect(gate.blocked()).toBe('history_changed')
+
+  await expect(gate.fetch('/personal-runner/claude', { method: 'POST' })).rejects.toBeInstanceOf(
+    HistoryChanged,
+  )
+  expect(transport).toHaveBeenCalledOnce()
 })

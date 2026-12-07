@@ -894,6 +894,29 @@ test('closing the drawer with an unsaved chat message asks first, and discards o
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
+test('closing the drawer with both an unsaved answer and an unsaved chat message names both before discarding', async () => {
+  const user = userEvent.setup()
+  const { dirty } = mountInventoryDrawer(inventorySnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
+  await user.type(answerBox('Is Packet A already in InvenTree?'), 'Different tube')
+  const composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  await user.type(composer, 'Also keep this message')
+
+  await user.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(within(drawer).getByRole('alert')).toHaveTextContent(
+    'Save or discard your answer and unsaved message before closing this session.',
+  )
+  expect(answerBox('Is Packet A already in InvenTree?')).toHaveValue('Different tube')
+  expect(composer).toHaveValue('Also keep this message')
+
+  await user.click(
+    within(drawer).getByRole('button', { name: 'Discard answer and message and close' }),
+  )
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
 // The dimmed page beside the drawer is its backdrop, rendered just before it. Radix starts
 // listening for outside presses a tick after the drawer opens.
 async function clickBesideDrawer(user: ReturnType<typeof userEvent.setup>, drawer: HTMLElement) {

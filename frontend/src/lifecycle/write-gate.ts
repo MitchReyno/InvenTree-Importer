@@ -155,7 +155,52 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     notify()
   }
 
-  const gatedFetch: typeof fetch = async (input, init) => {
+  const fenceResponse = (
+    target: Response,
+    dispatched: number,
+    status: number,
+    owner?: number,
+  ): Response => {
+    const check = () => {
+      if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
+        throw new HistoryChanged(status)
+      }
+    }
+
+    const baseClone = target.clone.bind(target)
+    const baseJson = target.json.bind(target)
+    const baseText = target.text.bind(target)
+    const baseBuffer = target.arrayBuffer.bind(target)
+    target.clone = () => fenceResponse(baseClone(), dispatched, status, owner)
+    target.json = async () => {
+      check()
+      const decoded: unknown = await baseJson()
+      check()
+      return decoded
+    }
+    target.text = async () => {
+      check()
+      const text = await baseText()
+      check()
+      return text
+    }
+    target.arrayBuffer = async () => {
+      check()
+      const buffer = await baseBuffer()
+      check()
+      return buffer
+    }
+    return target
+  }
+
+  const sendGated = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+    owner?: number,
+  ): Promise<Response> => {
+    if (owner !== undefined && owner !== epoch) {
+      throw new HistoryChanged()
+    }
     const request = requestOf(input, init)
     if (blocked !== null && !readsOnly(request.method, request.url, blocked)) {
       throw new WritesBlocked(blocked)
@@ -180,14 +225,16 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     }
     // Sent under an earlier history: neither its body, its refusal nor its history header
     // describes this one, and a history it names must not start another boundary.
-    if (generation !== dispatched) {
+    if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
       throw new HistoryChanged(response.status)
     }
     const named = intake ? response.headers.get(HISTORY_HEADER) : null
-    if (named !== null && named !== 'none') {
+    if (named === 'none') {
+      observeNoDatabase()
+    } else if (named !== null) {
       observeHistory(named)
     }
-    if (generation !== dispatched) {
+    if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
       throw new HistoryChanged(response.status)
     }
     // The server refused this build's write contract before changing anything.
@@ -201,35 +248,32 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
       return response
     }
 
-    // The body is read here, so one that arrives after a boundary never reaches its caller.
+    // The body is read here, and decoding is fenced, so nothing decoded after a boundary returns.
     const body = NULL_BODY_STATUS.has(response.status) ? null : await response.arrayBuffer()
-    if (generation !== dispatched) {
+    if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
       throw new HistoryChanged(response.status)
     }
 
-    return new Response(body, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers,
-    })
+    return fenceResponse(
+      new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      }),
+      dispatched,
+      response.status,
+      owner,
+    )
   }
+
+  const gatedFetch: typeof fetch = (input, init) => sendGated(input, init)
 
   /**
    * A fetch for one server-state mount: once the page adopts another history it refuses to
    * send, so a continuation left from the earlier mount can't write to the new history.
    */
   const bound = (owner = epoch): typeof fetch => {
-    return async (input, init) => {
-      if (owner !== epoch) {
-        throw new HistoryChanged()
-      }
-      const response = await gatedFetch(input, init)
-      if (owner !== epoch) {
-        throw new HistoryChanged(response.status)
-      }
-
-      return response
-    }
+    return (input, init) => sendGated(input, init, owner)
   }
 
   return {
