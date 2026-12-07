@@ -109,9 +109,9 @@ async function serveLaunches(socket: string, launch: DecoderLaunch) {
  * Starts a dispatcher for this test file that decodes with the real decoder program on the host,
  * and points `INTAKE_MEDIA_DISPATCH_SOCKET` at it. Install it in a `before` hook and call
  * `restore` in `after`; each test file runs in its own process, so it affects only that file.
- * `restore` ends any decode still running before it returns. `launch` replaces the host launcher,
- * for a test that observes or fails requests. With `INTAKE_TEST_DECODER_RENDEZVOUS` set, requests
- * wait at that rendezvous directory first.
+ * `restore` ends any decode still running before it returns, and may be called again. `launch`
+ * replaces the host launcher, for a test that observes or fails requests. With
+ * `INTAKE_TEST_DECODER_RENDEZVOUS` set, requests wait at that rendezvous directory first.
  */
 export async function installHostDecoder(launch: DecoderLaunch = hostLaunch) {
   const root = await mkdtemp(join(tmpdir(), 'host-decoder-'))
@@ -127,16 +127,21 @@ export async function installHostDecoder(launch: DecoderLaunch = hostLaunch) {
   }
   const previous = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
   process.env.INTAKE_MEDIA_DISPATCH_SOCKET = socket
+  let stopping: Promise<void> | undefined
   return {
     image: HOST_TEST_DECODER_IMAGE,
     socket,
+    /** Safe to call again, for example from cleanup after a restore that failed or was tested. */
     async restore() {
-      if (previous === undefined) {
-        delete process.env.INTAKE_MEDIA_DISPATCH_SOCKET
-      } else {
-        process.env.INTAKE_MEDIA_DISPATCH_SOCKET = previous
+      if (stopping === undefined) {
+        if (previous === undefined) {
+          delete process.env.INTAKE_MEDIA_DISPATCH_SOCKET
+        } else {
+          process.env.INTAKE_MEDIA_DISPATCH_SOCKET = previous
+        }
+        stopping = stop()
       }
-      await stop()
+      await stopping
       await rm(root, { recursive: true, force: true })
     },
   }

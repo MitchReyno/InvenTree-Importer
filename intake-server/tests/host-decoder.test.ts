@@ -4,8 +4,9 @@ import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { access, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { request } from 'node:http'
+import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { after, before, describe, test } from 'node:test'
@@ -530,6 +531,69 @@ describe('the host launcher', () => {
   })
 })
 
+type InstalledHostDecoder = Awaited<ReturnType<typeof installHostDecoder>>
+
+/** Connects to a Unix socket and closes the connection; rejects if nothing is listening. */
+function connectTo(socket: string) {
+  return new Promise<void>((resolve, reject) => {
+    const connection = createConnection(socket, () => {
+      connection.end()
+      resolve()
+    })
+    connection.once('error', reject)
+  })
+}
+
+/** The dispatcher socket a test sets before installing, which restoring must put back. */
+const PREVIOUS_SOCKET = join(tmpdir(), 'previous-dispatcher.sock')
+
+/**
+ * Installs a host decoder, records its socket in `seen`, sends it a request whose decoder never
+ * ends, waits for that decoder with `waitForDecoder`, then runs `act`. Whatever happens, the
+ * dispatcher is restored, the environment put back and the decoder ended before it returns or throws.
+ */
+async function restoreInFlight(
+  seen: { socket?: string },
+  waitForDecoder: (marker: string) => Promise<number>,
+  act: (installed: InstalledHostDecoder) => Promise<void>,
+) {
+  const saved = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
+  const directory = await mkdtemp(join(tmpdir(), 'in-flight-launch-'))
+  const marker = join(directory, 'running.pid')
+  let settled = false
+  // A deadline past the watchdog, so a restore that finishes inside it ended the launch itself.
+  const running = hostLauncher({
+    deadlineMs: IN_FLIGHT_DEADLINE_MS,
+    program: ['-e', RUNNING_DECODER, marker],
+  })
+  let installed: InstalledHostDecoder | undefined
+  try {
+    process.env.INTAKE_MEDIA_DISPATCH_SOCKET = PREVIOUS_SOCKET
+    installed = await installHostDecoder(async (image, packet, signal) => {
+      try {
+        return await running(image, packet, signal)
+      } finally {
+        settled = true
+      }
+    })
+    seen.socket = installed.socket
+    const answered = postDecode(installed.socket, installed.image, Buffer.from('{}\n')).catch(
+      () => undefined,
+    )
+    const decoder = await waitForDecoder(marker)
+    await act(installed)
+    await answered
+    return { decoder, launchSettled: () => settled }
+  } finally {
+    // A second restore after the one under test does nothing.
+    await installed?.restore()
+    restoreEnvironment('INTAKE_MEDIA_DISPATCH_SOCKET', saved)
+    const stopped = await endRecordedDecoder(marker)
+    await rm(directory, { recursive: true, force: true })
+    assert.ok(stopped, 'the in-flight decoder was still running after cleanup')
+  }
+}
+
 /** Installs a host decoder whose socket path is too long to listen on, and checks it cleans up. */
 async function listenFailureLeavesNoDirectory() {
   const owned = await mkdtemp(join(tmpdir(), 'host-decoder-install-'))
@@ -567,41 +631,53 @@ describe('installing and restoring a host decoder', () => {
   }
 
   test('ends an in-flight launch before restoring the previous socket', async () => {
+    const seen: { socket?: string } = {}
+    const { decoder, launchSettled } = await restoreInFlight(
+      seen,
+      runningPid,
+      async (installed) => {
+        await exitWithin(installed.restore())
+        assert.equal(process.env.INTAKE_MEDIA_DISPATCH_SOCKET, PREVIOUS_SOCKET)
+      },
+    )
+    assert.equal(launchSettled(), true, 'restore waited for the launch')
+    assert.equal(await processGone(decoder), true, 'restore ended the decoder')
+    assert.ok(seen.socket)
+    assert.equal(await pathExists(dirname(seen.socket)), false)
+  })
+
+  test('restores only once', async () => {
     const saved = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
-    const previous = join(tmpdir(), 'previous-dispatcher.sock')
-    const directory = await mkdtemp(join(tmpdir(), 'in-flight-launch-'))
-    const marker = join(directory, 'running.pid')
-    process.env.INTAKE_MEDIA_DISPATCH_SOCKET = previous
-    let launchSettled = false
-    // A deadline past the watchdog, so a restore that finishes inside it ended the launch itself.
-    const running = hostLauncher({
-      deadlineMs: IN_FLIGHT_DEADLINE_MS,
-      program: ['-e', RUNNING_DECODER, marker],
-    })
     try {
-      const installed = await installHostDecoder(async (image, packet, signal) => {
-        try {
-          return await running(image, packet, signal)
-        } finally {
-          launchSettled = true
-        }
-      })
-      const answered = postDecode(installed.socket, installed.image, Buffer.from('{}\n')).catch(
-        () => undefined,
+      const installed = await installHostDecoder()
+      await installed.restore()
+      const later = join(tmpdir(), 'later-dispatcher.sock')
+      process.env.INTAKE_MEDIA_DISPATCH_SOCKET = later
+      await installed.restore()
+      assert.equal(
+        process.env.INTAKE_MEDIA_DISPATCH_SOCKET,
+        later,
+        'a second restore changed the environment',
       )
-      const decoder = await runningPid(marker)
-      await exitWithin(installed.restore())
-      assert.equal(launchSettled, true, 'restore waited for the launch')
-      assert.equal(await processGone(decoder), true, 'restore ended the decoder')
-      assert.equal(process.env.INTAKE_MEDIA_DISPATCH_SOCKET, previous)
-      assert.equal(await pathExists(installed.socket), false)
-      await answered
     } finally {
       restoreEnvironment('INTAKE_MEDIA_DISPATCH_SOCKET', saved)
-      const stopped = await endRecordedDecoder(marker)
-      await rm(directory, { recursive: true, force: true })
-      assert.ok(stopped, 'the in-flight decoder was still running after cleanup')
     }
+  })
+
+  test('closes its dispatcher when the test fails before restoring it', async () => {
+    const seen: { socket?: string } = {}
+    const waitFails = async () => {
+      throw new Error('decoder_wait_failed')
+    }
+    await assert.rejects(
+      restoreInFlight(seen, waitFails, async () => undefined),
+      {
+        message: 'decoder_wait_failed',
+      },
+    )
+    assert.ok(seen.socket, 'the dispatcher was installed')
+    assert.equal(await pathExists(dirname(seen.socket)), false, 'the socket directory was left')
+    await assert.rejects(connectTo(seen.socket), 'the dispatcher still accepts connections')
   })
 })
 
@@ -629,13 +705,14 @@ describe('a host decoder waiting at a rendezvous', () => {
     async () => {
       const directory = await mkdtemp(join(tmpdir(), 'decoder-rendezvous-'))
       const saved = process.env.INTAKE_TEST_DECODER_RENDEZVOUS
-      process.env.INTAKE_TEST_DECODER_RENDEZVOUS = directory
       let launched = false
-      const installed = await installHostDecoder(async (image, packet, signal) => {
-        launched = true
-        return hostLaunch(image, packet, signal)
-      })
+      let installed: InstalledHostDecoder | undefined
       try {
+        process.env.INTAKE_TEST_DECODER_RENDEZVOUS = directory
+        installed = await installHostDecoder(async (image, packet, signal) => {
+          launched = true
+          return hostLaunch(image, packet, signal)
+        })
         const samples = await decoderSamples()
         const digest = createHash('sha256').update(samples.photo).digest('hex')
         await assert.rejects(
@@ -649,7 +726,7 @@ describe('a host decoder waiting at a rendezvous', () => {
         assert.equal(launched, false, 'a request alone at the rendezvous is not decoded')
         assert.deepEqual(await readdir(directory), [`${process.pid}.arrived`])
       } finally {
-        await installed.restore()
+        await installed?.restore()
         restoreEnvironment('INTAKE_TEST_DECODER_RENDEZVOUS', saved)
         await rm(directory, { recursive: true, force: true })
       }
