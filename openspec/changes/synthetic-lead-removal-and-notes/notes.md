@@ -60,6 +60,10 @@ None yet.
   - A `/6` estimate refused as removed forgets its identity before the replan, so Undo before the fresh read restates both.
   - `estimateDue` now records the reading the estimate is due from, so a count from another photo standing in during a removal does not clear it; Undo sends the removed photo's count.
   - An unchanged lot keeps the selection its identity was stated from (`selectedFrom`), so settling a capped lot cannot change what the next unchanged turn cites.
+- **2026-12-08T01:30+11:00, review round 12:** two important findings and one minor, all fixed.
+  - The reading a due `/6` estimate needs is selected first, so a capped lot sends it after Undo.
+  - A note that cannot be read fails the lot only when its reading would be cited.
+  - The capped-lot fixtures put long markings in labels the tool contract caps at 256 characters; they now use sealed notes across several photos. The round 5 unchanged-turn test runs under `/6`, which fetches each cited note, so it still fails on the commit before its fix.
 
 ## Open items
 

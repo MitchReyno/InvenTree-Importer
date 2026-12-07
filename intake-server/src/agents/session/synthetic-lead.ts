@@ -1097,21 +1097,26 @@ export async function syntheticLeadTurn(
         const earlier = readings.filter((observation) => observation.published)
         const newer = readings.filter((observation) => !observation.published)
         const kept = earlier.filter((observation) => statedIds.includes(observation.id))
+        // The reading a due estimate needs is cited first, else the newest new count.
+        const due = readings.find((observation) => observation.id === dueFrom(lotId))
         if (
           !newer.length &&
+          (!due || kept.includes(due)) &&
           kept.length &&
           kept.length === statedIds.length &&
           memory.selectedFrom![lotId] === idsOf(readings)
         ) {
           return kept
         }
-        const counted = newer.findLast(counts)
+        const counted = due ?? newer.findLast(counts)
         return withinLimits(
           [
             ...(counted ? [counted] : []),
             ...newer.filter((observation) => observation !== counted),
-            ...earlier.filter((observation) => statedIds.includes(observation.id)),
-            ...earlier.filter((observation) => !statedIds.includes(observation.id)),
+            ...kept.filter((observation) => observation !== counted),
+            ...earlier.filter(
+              (observation) => !statedIds.includes(observation.id) && observation !== counted,
+            ),
           ],
           noteOf,
         )
@@ -1130,7 +1135,7 @@ export async function syntheticLeadTurn(
       // `/7` refuses a reading under a replaced note it cites; `/6` does not, and a photo with no
       // sealed note cites none of its own, so those notes are checked as they are now.
       const cited: Observation[] = []
-      let unread = false
+      const unread: Observation[] = []
       for (const observation of candidates) {
         const state =
           publicationRead.observationRevisions && noteOf.has(observation.evidenceId)
@@ -1139,10 +1144,16 @@ export async function syntheticLeadTurn(
         if (state === 'holds') {
           cited.push(observation)
         }
-        unread ||= state === 'unread'
+        if (state === 'unread') {
+          unread.push(observation)
+        }
       }
       // A note that could not be read may pass: the lot stays pending for a replacement attempt.
-      if (unread) {
+      // One the citation limits would leave out anyway changes nothing.
+      const unreadCited = selected([...cited, ...unread]).some((observation) =>
+        unread.includes(observation),
+      )
+      if (unreadCited) {
         await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
         return
       }

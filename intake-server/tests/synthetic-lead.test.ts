@@ -2773,32 +2773,57 @@ test('a /6 lot extended without a count states its identity but no estimate agai
   })
 })
 
+const LONG_MARKING = `LED 0603 red ${'x'.repeat(226)}`
+
+/**
+ * Photos with sealed notes holding `markings`, as many to a note as its 8192 characters take, one
+ * photo per digit of `digits`.
+ */
+function notedPhotos(markings: string[], digits: string): Photo[] {
+  const notes: string[][] = [[]]
+  for (const marking of markings) {
+    if ([...notes.at(-1)!, marking].join('; ').length > 8192) {
+      notes.push([])
+    }
+    notes.at(-1)!.push(marking)
+  }
+  assert.ok(notes.length <= digits.length)
+  return notes.map((items, index) => pinned(digits[index], items.join('; ')))
+}
+
+const notesOf = (photos: Photo[]) =>
+  Object.fromEntries(photos.map((photo) => [photo.versionId, photo.note]))
+
+/** Takes a removed photo's reading out of what the server lists. */
+function withdraw(server: ServerState, id: string) {
+  server.observations.delete(id)
+  for (const [lot, members] of server.members) {
+    server.members.set(
+      lot,
+      members.filter((member) => member !== id),
+    )
+  }
+}
+
 test('a lot too large for one identity cites its readings within the envelope limit', async () => {
   await withCwd(async (cwd) => {
-    // A hundred long markings, each its own reading in one lot, read from the photo's label; the
-    // other photo's sealed note is the one the identity relies on.
-    const marking = `LED 0603 red ${'x'.repeat(226)}`
-    const labelled = pinned('1', '')
-    const sealed = pinned('2', 'Resistor 10k')
-    const otherLot = randomUUID()
-    const both = page('5', [
-      { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
-      { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
-    ])
-    const { call, proposals } = scripted([both], [EMPTY_BATCH], [], {
-      lotReplies: [
-        { ok: true, id: lotId, revision: '3' },
-        { ok: true, id: otherLot, revision: '3' },
-      ],
-      notes: { [sealed.versionId]: sealed.note },
-      labels: {
-        [labelled.versionId]: `Photo 1: ${Array.from({ length: 100 }, () => marking).join('; ')}`,
-      },
+    // A hundred long markings, each its own reading in one lot, from sealed notes.
+    const photos = notedPhotos(
+      Array.from({ length: 100 }, () => LONG_MARKING),
+      'abcd',
+    )
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [EMPTY_BATCH], [], {
+      notes: notesOf(photos),
     })
+    const call = viewing(scripts, server, () => LOT_PAGE)
 
-    await syntheticLeadTurn(call, leadInput([labelled, sealed]), cwd, [])
+    await syntheticLeadTurn(call, leadInput(photos), cwd, [])
 
-    const large = proposals.find((proposal) => proposal.subject_id === lotId)!
+    const large = proposals[0]
     const cited = citedIn(large)
     assert.ok(cited.length > 0 && cited.length < 100)
     // The proposal leaves room for the sealed envelope around it.
@@ -2837,56 +2862,57 @@ test('a /7 member the brief withholds is left uncited without waiting for Undo',
   })
 })
 
-test('a capped lot waiting for Undo states nothing and fetches nothing on an unchanged turn', async () => {
+test('a capped /6 lot waiting for Undo states nothing and fetches nothing on an unchanged turn', async () => {
   await withCwd(async (cwd) => {
-    const marking = `LED 0603 red ${'x'.repeat(226)}`
-    const [first, second] = [pinned('1', ''), pinned('2', '')]
-    const sealed = pinned('3', 'Resistor 10k')
-    const otherLot = randomUUID()
-    const ids = Array.from({ length: 100 }, () => randomUUID())
-    const resistor = randomUUID()
-    // The second photo's one reading is removed before publication, and stays removed.
-    const shown = ids.slice(0, 99)
-    const partial = page('5', [
-      { kind: 'lot', lot_id: lotId, observation_set_version: '1', observation_ids: shown },
-      { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
-      ...[...shown, resistor].map((id) => ({
-        kind: 'observation',
-        observation: { id, revision: '2' },
-      })),
-    ])
-    const { call: scripts, proposals } = scripted([partial, partial, partial], [EMPTY_BATCH], [], {
-      recordReplies: [...ids, resistor].map((id) => ({ ok: true, id, revision: '2' })),
-      lotReplies: [
-        { ok: true, id: lotId, revision: '3' },
-        { ok: true, id: otherLot, revision: '3' },
-      ],
-      notes: { [sealed.versionId]: sealed.note },
-      labels: {
-        [first.versionId]: `Photo 1: ${Array.from({ length: 99 }, () => marking).join('; ')}`,
-        [second.versionId]: `Photo 2: ${marking}`,
-      },
-    })
-    let fetchFails = false
+    const photos = notedPhotos(
+      Array.from({ length: 99 }, () => LONG_MARKING),
+      'abcd',
+    )
+    const second = pinned('2', '')
+    // The second photo's one reading is removed before publication, and stays removed. `/6`
+    // fetches each cited note, so a turn that selected differently would fetch.
     let removed = false
+    let fetchFails = false
+    let removedReading = ''
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      notes: notesOf(photos),
+      labels: { [second.versionId]: `Photo 2: ${LONG_MARKING}` },
+    })
     const call = removing(
-      async (tool, args) => {
-        if (fetchFails && tool === 'fetch_evidence') {
-          return TOOL_FAILED
-        }
-        const reply = await scripts(tool, args)
-        removed ||= tool === 'propose_lot'
-        return reply
-      },
+      viewing(
+        async (tool, args) => {
+          if (fetchFails && tool === 'fetch_evidence') {
+            return TOOL_FAILED
+          }
+          const reply = await scripts(tool, args)
+          if (tool === 'record_observation' && args.evidence_version_id === second.versionId) {
+            removedReading = String(reply.id)
+          }
+          removed ||= tool === 'propose_lot'
+          return reply
+        },
+        server,
+        () => {
+          if (removed) {
+            withdraw(server, removedReading)
+          }
+          return batchView('1')
+        },
+      ),
       second.versionId,
       () => removed && !fetchFails,
     )
-    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+    await syntheticLeadTurn(call, leadInput([...photos, second], 6), cwd, [])
     const stated = proposals.length
+    assert.equal(stated, 1)
     assert.deepEqual((await saved(cwd)).pending, [lotId])
 
     fetchFails = true
-    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+    await syntheticLeadTurn(call, leadInput([...photos, second], 6), cwd, [])
 
     assert.equal(proposals.length, stated)
     assert.deepEqual((await saved(cwd)).pending, [lotId])
@@ -3378,35 +3404,24 @@ test('a /7 reading moved to another lot and withheld is not kept waiting for Und
 
 test('a capped /7 lot whose only count is on its newest reading states that count', async () => {
   await withCwd(async (cwd) => {
-    const marking = `LED 0603 red ${'x'.repeat(226)}`
-    const [first, second] = [pinned('1', ''), pinned('2', '')]
-    const sealed = pinned('3', 'Resistor 10k')
-    const otherLot = randomUUID()
+    const photos = notedPhotos(
+      Array.from({ length: 99 }, () => LONG_MARKING),
+      'abcd',
+    )
+    const counted = pinned('e', '')
     const {
       call: scripts,
       proposals,
       server,
     } = scripted([], [EMPTY_BATCH], [], {
-      lotReplies: [
-        { ok: true, id: lotId, revision: '3' },
-        { ok: true, id: otherLot, revision: '3' },
-      ],
-      notes: { [sealed.versionId]: sealed.note },
-      labels: {
-        [first.versionId]: `Photo 1: ${Array.from({ length: 99 }, () => marking).join('; ')}`,
-        [second.versionId]: `Photo 2: ${marking} ×9`,
-      },
+      notes: notesOf(photos),
+      labels: { [counted.versionId]: `Photo 5: ${LONG_MARKING} ×9` },
     })
-    const call = viewing(scripts, server, () =>
-      page('5', [
-        { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
-        { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
-      ]),
-    )
+    const call = viewing(scripts, server, () => LOT_PAGE)
 
-    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+    await syntheticLeadTurn(call, leadInput([...photos, counted]), cwd, [])
 
-    const identity = proposals.find((proposal) => proposal.subject_id === lotId)!
+    const identity = proposals[0]
     assert.ok(citedIn(identity).length < 100)
     assert.equal((identity.quantity as { value: string }).value, '9')
   })
@@ -3766,61 +3781,172 @@ test('a capped lot waiting for Undo keeps what it cites on an unchanged turn', a
     const long = `LED${' '.repeat(3000)}0603 red`
     const [first, second] = [pinned('1', ''), pinned('2', '')]
     const sealed = pinned('3', 'Resistor 10k')
-    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const longPhotos = notedPhotos(
+      Array.from({ length: 10 }, () => long),
+      '56789',
+    )
+    const photos = [first, second, sealed, ...longPhotos]
     const otherLot = randomUUID()
-    const [kept, removedReading, resistor] = [randomUUID(), randomUUID(), randomUUID()]
+    let unreadable = true
     let removed = false
+    let removedReading = ''
     let version = '1'
     const {
       call: scripts,
       proposals,
       server,
     } = scripted([], [EMPTY_BATCH], [], {
-      recordReplies: [
-        { ok: true, id: kept, revision: '2' },
-        { ok: true, id: removedReading, revision: '2' },
-        { ok: true, id: resistor, revision: '2' },
-      ],
       lotReplies: [
         { ok: true, id: lotId, revision: '3' },
         { ok: true, id: otherLot, revision: '3' },
       ],
-      notes: { [sealed.versionId]: sealed.note },
+      notes: { [sealed.versionId]: sealed.note, ...notesOf(longPhotos) },
       labels: {
         [first.versionId]: 'Photo 1: LED 0603 red',
         [second.versionId]: 'Photo 2: LED 0603 red',
-        [later.versionId]: `Photo 4: ${Array.from({ length: 10 }, () => long).join('; ')}`,
       },
     })
     const call = removing(
-      viewing(scripts, server, () => {
-        if (removed) {
-          server.observations.delete(removedReading)
-          server.members.set(
-            lotId,
-            (server.members.get(lotId) ?? []).filter((id) => id !== removedReading),
-          )
-        }
-        return page('5', [
-          { kind: 'lot', lot_id: lotId, observation_set_version: version },
-          { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
-        ])
-      }),
+      viewing(
+        async (tool, args) => {
+          // The long photos cannot be read at first, so their readings are new on a later turn.
+          const isLong = longPhotos.some((photo) => photo.versionId === args.version_id)
+          if (unreadable && tool === 'fetch_evidence' && isLong) {
+            return TOOL_FAILED
+          }
+          const reply = await scripts(tool, args)
+          if (tool === 'record_observation' && args.evidence_version_id === second.versionId) {
+            removedReading = String(reply.id)
+          }
+          return reply
+        },
+        server,
+        () => {
+          if (removed) {
+            withdraw(server, removedReading)
+          }
+          return page('5', [
+            { kind: 'lot', lot_id: lotId, observation_set_version: version },
+            { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
+          ])
+        },
+      ),
       second.versionId,
       () => removed,
     )
-    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+    await assert.rejects(syntheticLeadTurn(call, leadInput(photos), cwd, []))
+    assert.equal(proposals.filter((proposal) => proposal.subject_id === lotId).length, 1)
 
-    // The second photo is removed as ten long readings extend the lot past the citation budget.
+    // The long readings extend the lot past the citation budget as the second photo is removed.
+    unreadable = false
     removed = true
     version = '2'
-    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [deliveredNotice(later)])
+    await syntheticLeadTurn(call, leadInput(photos), cwd, [])
     assert.deepEqual((await saved(cwd)).pending, [lotId])
     const stated = proposals.length
 
-    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+    await syntheticLeadTurn(call, leadInput(photos), cwd, [])
 
     assert.equal(proposals.length, stated)
     assert.deepEqual((await saved(cwd)).pending, [lotId])
+  })
+})
+
+test('a capped /6 lot sends its due estimate after Undo restores the counted photo', async () => {
+  await withCwd(async (cwd) => {
+    const photos = notedPhotos(
+      Array.from({ length: 99 }, () => LONG_MARKING),
+      'abcd',
+    )
+    const counted = pinned('e', '')
+    let removed = false
+    let countedReading = ''
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      notes: notesOf(photos),
+      labels: { [counted.versionId]: `Photo 5: ${LONG_MARKING} ×7` },
+    })
+    const call = removing(
+      viewing(
+        async (tool, args) => {
+          const reply = await scripts(tool, args)
+          if (tool === 'record_observation' && args.evidence_version_id === counted.versionId) {
+            countedReading = String(reply.id)
+          }
+          return reply
+        },
+        server,
+        () => {
+          if (!removed) {
+            return batchView('1')
+          }
+          const ids = [...server.observations.keys()].filter((id) => id !== countedReading)
+          return {
+            ok: true,
+            batch: {
+              revision: '6',
+              lots: [{ id: lotId, observation_set_version: '2', observation_ids: ids }],
+              observations: ids.map((id) => ({ id, operator_edited: false })),
+            },
+          }
+        },
+      ),
+      counted.versionId,
+      () => removed,
+    )
+    const quantities = () =>
+      proposals.flatMap((proposal) =>
+        'quantity' in proposal ? [(proposal.quantity as { value: string }).value] : [],
+      )
+    await syntheticLeadTurn(call, leadInput([...photos, counted], 6), cwd, [])
+    assert.deepEqual(quantities(), ['7'])
+
+    removed = true
+    await syntheticLeadTurn(call, leadInput([...photos, counted], 6), cwd, [legacyNotice()])
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+
+    removed = false
+    await syntheticLeadTurn(call, leadInput([...photos, counted], 6), cwd, [])
+
+    assert.deepEqual(quantities(), ['7', '7'])
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a /6 note that cannot be read for a reading the limits leave out does not stop the lot', async () => {
+  await withCwd(async (cwd) => {
+    const photos = notedPhotos(
+      Array.from({ length: 100 }, () => LONG_MARKING),
+      'abcd',
+    )
+    const tail = photos.at(-1)!
+    let formed = false
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      notes: notesOf(photos),
+    })
+    const call = viewing(
+      async (tool, args) => {
+        if (formed && tool === 'fetch_evidence' && args.version_id === tail.versionId) {
+          return TOOL_FAILED
+        }
+        const reply = await scripts(tool, args)
+        formed ||= tool === 'propose_lot'
+        return reply
+      },
+      server,
+      () => batchView('1'),
+    )
+
+    await syntheticLeadTurn(call, leadInput(photos, 6), cwd, [])
+
+    assert.equal(proposals.length, 1)
+    assert.deepEqual((await saved(cwd)).pending, [])
   })
 })
