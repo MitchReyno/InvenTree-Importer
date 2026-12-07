@@ -6,7 +6,7 @@ When an agent turn fails, the operator sees a cause sentence and recovery advice
 
 The intended outcome, from ranked item 3 of the [technical debt register](../../../docs/tech-debt.md#3-failure-causes-are-lost-or-reported-generically):
 
-- One codec owns the fields a VM turn's outcome carries (outcome, provider error, cause) at every hop, so a field one hop misses can't be dropped silently, and raw output from BI-029 joins it as one more field.
+- One codec owns the fields a VM turn's outcome carries (outcome, provider error, cause) at every hop, so a field one hop misses can't be dropped silently, and BI-029's raw-output trailer joins it as a separate frame type after the terminal frame.
 - The guest journals a failed turn's cause and provider error beside its outcome, so a turn recovered by the journal probe keeps its cause.
 - A session adapter decides its turn's error in one place, where a delivery failure no longer replaces a result the provider or the CLI process reached first.
 - A failed VM turn takes its category and guidance from its cause, as a host turn does; a handful of causes move to the category that matches where they come from; and the two untyped "no VM connection" errors get the existing `agent_vm_unavailable` code.
@@ -20,7 +20,7 @@ Linked item: [BI-032](../../../docs/PLANNED_FUNCTIONALITY.md#bi-032--name-the-ca
 
 Related items:
 
-- BI-029 (`capture-agent-raw-output`, plan in open PR #329) adds a `raw_output` field to the same three VM frames and its own check at each receiver. This change's codec is where that field should live; see [Impact and dependencies](#impact-and-dependencies).
+- BI-029 (`capture-agent-raw-output`, plan merged at `58f07a32`) sends a VM turn's raw output as a separately negotiated, bounded `{ raw_output }` trailer after the unchanged terminal frame, with its own checks at each receiver. This change's codec is where that trailer should live, as its own frame type; see [Impact and dependencies](#impact-and-dependencies).
 - BI-031 (`explicit-agent-turn-state`, plan in open PR #337) owns `AgentChild`'s state machine, the settlement path list and retention table, and the refused-write fix. It assigns two gaps to this change: the `deliveryFailure` precedence and the cause lost in journal recovery.
 
 ## Current behavior and evidence
@@ -65,7 +65,7 @@ Not included:
 
 - **`AgentChild`'s own failure precedence.** First failure wins and the memory exit replacing only `agent_input_closed` stay in `child.ts`, and BI-031 moves them into its transition function. This change reads the child's result and never re-decides it.
 - **Settlement.** The runner's timeout, worker-restart and cancellation overrides (`session-runner.ts:1476–1484`) and what a settled turn retains belong to BI-031's `classifyTurnEnd` and retention table.
-- **Raw output.** Capture, redaction, transport and storage are BI-029's. This change gives its field a place in the codec and keeps BI-029's rule that a journal-recovered turn has no raw output.
+- **Raw output.** Capture, redaction, transport and storage are BI-029's. This change gives its trailer a place in the codec, unchanged, and keeps BI-029's rule that a journal-recovered turn has no raw output.
 - **The settled state for a VM failure.** A host `agent_process_failed` or `agent_delivery_failed` settles `interrupted` and the same cause on a VM settles `failed` (`session-runner.ts:1494–1500`). Changing which states resume is a separate decision; see [open decisions](#open-decisions-and-assumptions).
 - **New categories or codes.** Every remap uses an existing category, so an older build still validates stored failures (the memory change's rollback problem, archived design "Migration, rollout and recovery").
 - **Rewriting stored failures.** Failures already retained keep the category they were stored with.
@@ -78,7 +78,7 @@ Everything needed exists: the frame transport (`shared-vm/frames.ts`), the allow
 
 | Option and relevant version | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |
-| Keep a codec per hop, fix each copy | Smallest diff | The copies are what drift; BI-029 would add a fourth field to three of them | Current code, read 2026-12-07 | None |
+| Keep a codec per hop, fix each copy | Smallest diff | The copies are what drift; BI-029 would add its trailer at each hop | Current code, read 2026-12-07 | None |
 | A TypeBox schema for the turn-end fields in `contracts`, checked with `validate()` | One schema, already a dependency, the pattern BI-029 uses for its record | `validate()` refuses a whole value; these fields must be normalized one by one (an unlisted provider kind becomes `unknown`, an unregistered cause is dropped while the outcome stands), which the normalizers already do. A refused frame would change settlement | `contracts/src/index.ts:375`, `failure-model.ts:104–143`, 2026-12-07 | None; rejected on fit |
 | A schema-driven serialization library (protocol buffers or similar) | Typed messages, field numbering | A wire format change on a JSON length-prefixed protocol shared by mixed versions (`frames.ts`), with a new dependency on both sides | `frames.ts:1–60`, 2026-12-07 | Rejected |
 | A custom codec module in `shared-vm/` reusing the existing normalizers (recommended) | One encoder and decoder per field, the same bytes on the wire, the normalizers unchanged | Our code; the envelope key differs per hop (`outcome`, `failure`/`done`, `terminalOutcome`) and must stay, for mixed versions | Current code, 2026-12-07 | Frames equal, field for field, to today's encoders' output are checked in task 4 |
@@ -106,7 +106,7 @@ The codec and the decoder summary change no requirement: the codec is behaviour-
 - **Intake server:** `agents/failure-model.ts`; `agents/session/session-adapters.ts` and a new `session/turn-error.ts`; `agents/shared-vm/` `worker-outcome.ts`, `native-outcome.ts`, `guest-turn.ts`, `journal.ts`, `tool-worker.ts`, `tool-client.ts`, `coordinator.ts` and a new `turn-end.ts`; `dev/media-main.ts` and `media/stop-report.ts`. Tests beside each.
 - **Contracts and frontend:** no schema change. The frontend shows the new categories and guidance through the existing fields; its tests are unaffected unless a fixture asserts one of the remapped categories.
 - **Runner image:** the adapters, guest and tool worker run in the guest, so the precedence, codec and journal PRs each need the runner image rebuilt (`pnpm dev` does this when its stages change). Mixed versions keep working.
-- **BI-029 order:** either order; BI-029's task 4 already supports both. Codec first is preferred, so `raw_output` is added in one place; if BI-029 PR-C merges first, the codec PR moves its field and checks into the codec. The precedence PR and BI-029 PR-A both edit the adapters, textually only. See the [design](design.md#order-against-bi-029-and-bi-031).
+- **BI-029 order:** either order; BI-029's task 4 already supports both. Codec first is preferred, so the trailer is added in one place; if BI-029 PR-C merges first, the codec PR moves its trailer and checks into the codec. The precedence PR and BI-029 PR-A both edit the adapters, textually only. See the [design](design.md#order-against-bi-029-and-bi-031).
 - **BI-031 order:** none of this change's PRs waits for BI-031, and none blocks it. The precedence PR and BI-031 PR-D can merge in either order: PR-D's non-aborting refusal is a separate fact in the turn-error mapping, and its expired wait is one row; whichever merges second runs the refused-write cases. BI-031 PR-D and this change's journal PR both modify "Memory exhaustion is its own failure"; whichever syncs second merges the two blocks.
 
 ## Open decisions and assumptions
