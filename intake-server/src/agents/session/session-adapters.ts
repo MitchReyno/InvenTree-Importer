@@ -53,6 +53,19 @@ export class SessionResumeUnavailable extends NativeSessionError {
 }
 
 /**
+ * Whether a turn's error shows the Claude CLI stopped before init. A resumed CLI that has no
+ * transcript stops there: CLI 2.1.319 sends a result frame during admission and exits, so the
+ * turn sees that frame, the exit or, when the exit beats a write, its closed input.
+ */
+export function cliEndedBeforeInit(error: unknown) {
+  if (error instanceof ClaudeEndedBeforeAdmission) {
+    return true
+  }
+  const code = error instanceof NativeSessionError ? error.code : undefined
+  return code === 'agent_process_failed' || code === 'agent_input_closed'
+}
+
+/**
  * The turn found no free runner connection although its route has one: it sent nothing, so the
  * session goes back to the queue. Not a `NativeSessionError`, so it is never retained as a failure.
  */
@@ -189,6 +202,7 @@ export async function runClaudeSession(
   const turnSignal = AbortSignal.any([signal, local.signal])
   let failed = false
   let turnError: unknown
+  let resumeEndedEarly = false
   const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
   const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
   const child = new AgentChild(
@@ -325,14 +339,8 @@ export async function runClaudeSession(
     if (deliveryFailure) {
       turnError = new NativeSessionError('agent_delivery_failed')
     }
-    // A resume the CLI cannot honour ends before init, for example with a missing transcript,
-    // which CLI 2.1.319 reports during admission.
-    const exitedBeforeInit =
-      error instanceof ClaudeEndedBeforeAdmission ||
-      (error instanceof Error && error.message === 'agent_process_failed')
-    if (!deliveryFailure && !initialized && turn.resume && exitedBeforeInit) {
-      turnError = new SessionResumeUnavailable()
-    }
+    resumeEndedEarly =
+      !deliveryFailure && !initialized && Boolean(turn.resume) && cliEndedBeforeInit(error)
   } finally {
     await stopDelivery?.()
     await child.close()
@@ -342,6 +350,10 @@ export async function runClaudeSession(
     rawOutput?.collect(recorder)
   }
   if (failed) {
+    // Read once the child is reaped, so a memory kill keeps its own cause.
+    if (resumeEndedEarly && !child.killedForMemory) {
+      throw new SessionResumeUnavailable()
+    }
     throw memoryKillOr(turnError, deliveryWriteFailed, child)
   }
 }
