@@ -46,9 +46,9 @@ Provisioning SHALL run only in an explicit step as the role that runs migrations
 
 #### Scenario: Provisioning during a migration
 
-- **GIVEN** a migration in progress on the database
+- **GIVEN** a migration in progress on the database, running longer than the connection's ordinary statement timeout
 - **WHEN** provisioning starts
-- **THEN** it waits for the migration to finish and then reads the committed ledger
+- **THEN** it waits for the migration to finish, within its lock wait budget, reads the committed ledger, and runs its later statements under the ordinary timeout
 
 #### Scenario: A refused login
 
@@ -164,6 +164,12 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 - **WHEN** `provision` runs
 - **THEN** it refuses with `access_scheduler_login_conflict` before any effect
 
+#### Scenario: A check before replacing the scheduler login
+
+- **GIVEN** a retained database whose `dbos` schema scheduler login A owns, replacement login B prepared, and a manifest and overlays naming B only
+- **WHEN** the operator runs `provision check`
+- **THEN** it reports `access_scheduler_login_conflict` and exits nonzero, as `provision` would refuse
+
 #### Scenario: A declared login on another database
 
 - **GIVEN** a service whose database URL names the declared login but a database other than the provisioned endpoint
@@ -247,6 +253,12 @@ After an archive is restored, a trusted step SHALL, once it has verified the res
 - **GIVEN** an archive of a provisioned database restored into a fresh `intake_restore_*` database
 - **WHEN** the trusted step runs and restricted logins of every kind are provisioned
 - **THEN** the catalogue equals the matrix including `PUBLIC` function state, the coordinator and the Apply runner, both connecting as that restricted scheduler login, read and update the same retained workflow state, and starting apply still fails with `apply_disabled`
+
+#### Scenario: The source writer login reused after a restore
+
+- **GIVEN** a source database kept on the cluster with its Examine writer's grants, and a restored database after the trusted step
+- **WHEN** `provision` runs with declarations still naming the source writer login, and again after a fresh writer login replaces it in the manifest, overlay and writer URL
+- **THEN** the first refuses with `access_writer_login_shared` and changes nothing, and the second provisions the fresh login as the writer
 
 #### Scenario: A supplied scheduler other than the declared one
 
