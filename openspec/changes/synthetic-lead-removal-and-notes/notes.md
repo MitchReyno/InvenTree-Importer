@@ -9,6 +9,7 @@ None yet.
 ## Unexpected challenges
 
 - **2026-12-07T09:30+11:00, task 2:** three existing tests cited readings from photos delivered by notice. The scripted server gives those photos notes, so under the new rule their readings were no longer cited. The tests check redelivery, failed recordings and retired lots, so their delivered photos are now read from labels.
+- **2026-12-07T15:20+11:00, review round 4:** one fast-suite run failed `session-effort.test.ts` ("a failure the turn already had is kept when the kernel then kills the CLI": `agent_memory_exhausted` instead of `agent_frame_capacity`). It passed three reruns alone. It is a timing-dependent memory-kill test this change does not touch, like the intermittent `agent-child.test.ts` hang recorded in `synthetic-lead-review-edits`.
 
 ## Decisions made during implementation
 
@@ -26,6 +27,10 @@ None yet.
 - **2026-12-07T13:30+11:00, review round 3:** four important and two minor findings.
   - Fixed: a lot keeps its stated identity after it settles, so a suggestion-only extension states nothing new. Removals found by note checks forget a stale stated identity and drop already-checked readings of that photo. The newest key per lot is used and all of a lot's keys are cleared together. The design says what an unlisted observation proves.
   - Open: the server can stale an identity in ways the key does not show, such as removing the photo of its fallback note. Closing it needs a read that reports whether the lead's own proposals are stale.
+- **2026-12-07T15:00+11:00, review round 4:** four important and one minor finding.
+  - Fixed: the estimate comes from a reading new since the last identity, and `/7` keeps the last count only when nothing newer gives one. Identities cite within the server's limits, new readings first. The checkpoint comment describes the key's lifetime.
+  - Not a defect: the claim that the `/7` brief withholds observations whose text names removed evidence. `deliverable` drops an observation only for a removed version; that filter applies to pinned identities. The design's round 3 caveat said otherwise and was corrected.
+  - Accepted: a checkpoint from the previous release has no key for a settled lot, so a suggestion-only extension after the upgrade states its identity once more.
 
 ## Open items
 

@@ -44,9 +44,10 @@ interface Memory {
   /** Lots whose identity is still to publish. */
   pending?: string[]
   /**
-   * The identity last stated for each pending lot, keyed by lot, set version, cited observations
-   * and note sources; any change means the identity is stated again, as does a key from an earlier
-   * release, which has the set version only.
+   * The identity last stated for each lot, kept after the lot settles and dropped when it is gone,
+   * retired or refused outright. Keyed by lot, set version, cited observations and note sources;
+   * any change means the identity is stated again, as does a key from an earlier release, which
+   * has the set version only.
    */
   identityPublished?: string[]
   /** Each photo version's items as first read, so a note edited meanwhile cannot shift them. */
@@ -81,6 +82,50 @@ function textOf(fetched: Record<string, unknown>) {
     (fetched.evidence_note as string | undefined) ??
     (label.includes(':') ? label.slice(label.indexOf(':') + 1) : label)
   )
+}
+
+/**
+ * Readings one identity cites, within the server's limits: 100 markings, 200 reliances and a
+ * 32 KiB sealed envelope, of which this leaves room for the rest of the proposal. Readings are
+ * taken in the order given.
+ */
+const MAX_CITED = 99
+const CITATION_BUDGET_BYTES = 24 * 1024
+
+function withinLimits<
+  T extends { id: string; marking: string; revision: string; evidenceId: string },
+>(readings: T[], noteOf: ReadonlyMap<string, { id: string }>) {
+  const noteBytes = Buffer.byteLength(
+    JSON.stringify({ kind: 'note', note_id: '0'.repeat(36), text_sha256: '0'.repeat(64) }),
+  )
+  const kept: T[] = []
+  const notes = new Set<string>()
+  let bytes = 0
+  for (const reading of readings) {
+    const note = noteOf.get(reading.evidenceId)
+    const cost =
+      Buffer.byteLength(
+        JSON.stringify([
+          { observation_id: reading.id, text: [reading.marking] },
+          {
+            kind: 'evidence_observation',
+            evidence_observation_id: reading.id,
+            revision: reading.revision,
+          },
+        ]),
+      ) +
+      // A new note is both a source and a reliance.
+      (note && !notes.has(note.id) ? 2 * noteBytes : 0)
+    if (kept.length >= MAX_CITED || bytes + cost > CITATION_BUDGET_BYTES) {
+      break
+    }
+    kept.push(reading)
+    bytes += cost
+    if (note) {
+      notes.add(note.id)
+    }
+  }
+  return kept
 }
 
 const keyOf = (marking: string) => marking.toLowerCase().replace(/\s+/g, ' ')
@@ -883,8 +928,20 @@ export async function syntheticLeadTurn(
         await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
         return
       }
-      // A later check can find the photo of a reading already checked removed.
-      cited.splice(0, cited.length, ...cited.filter((observation) => !isHidden(observation)))
+      // A later check can find the photo of a reading already checked removed. New readings are
+      // cited first, so a lot too large for one identity still states its latest.
+      const live = cited.filter((observation) => !isHidden(observation))
+      cited.splice(
+        0,
+        cited.length,
+        ...withinLimits(
+          [
+            ...live.filter((observation) => !observation.published),
+            ...live.filter((observation) => observation.published),
+          ],
+          noteOf,
+        ),
+      )
       await forgetIfHidden()
       if (!cited.length) {
         await settle(lotId, hiddenNow())
@@ -919,7 +976,13 @@ export async function syntheticLeadTurn(
       }
       const noteSources = (citedNotes.length ? citedNotes : [fallback!]).map(sourceOf)
       const marking = cited[0].key
-      const quantity = cited.find((observation) => observation.quantity)?.quantity
+      // A count read since the last identity is the estimate. A `/7` identity replaces its last,
+      // so it keeps the last count when nothing newer gives one; a `/6` estimate is its own
+      // proposal, which stands.
+      const fresh = cited.find((observation) => !observation.published && observation.quantity)
+      const quantity =
+        fresh?.quantity ??
+        (stageInput ? cited.find((observation) => observation.quantity)?.quantity : undefined)
       const basis = quantity ? basisOf(cited) : undefined
       const lotSources = [
         { kind: 'observation_set', lot_id: lotId, version },

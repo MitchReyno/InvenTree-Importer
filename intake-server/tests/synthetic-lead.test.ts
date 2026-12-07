@@ -2677,3 +2677,72 @@ test('a /6 photo found removed on its second reading leaves its first uncited', 
     assert.deepEqual((await saved(cwd)).pending, [lotId])
   })
 })
+
+test('a /7 identity extended by a newer count states that count', async () => {
+  await withCwd(async (cwd) => {
+    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const extended = page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: '2' }])
+    const { call, proposals } = scripted([LOT_PAGE, LOT_PAGE, extended], [EMPTY_BATCH], [], {
+      labels: { [later.versionId]: 'Photo 2: LED 0603 red ×7' },
+    })
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+    assert.equal((proposals[0].quantity as { value: string }).value, '5')
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
+
+    assert.equal(proposals.length, 2)
+    assert.equal((proposals[1].quantity as { value: string }).value, '7')
+  })
+})
+
+test('a /6 lot extended without a count states its identity but no estimate again', async () => {
+  await withCwd(async (cwd) => {
+    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const { call, proposals } = scripted(
+      [batchView('1'), batchView('1'), batchView('2'), batchView('2')],
+      [batchView(), batchView()],
+      [],
+      { labels: { [later.versionId]: 'Photo 2: LED 0603 red' } },
+    )
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+    assert.equal(proposals.length, 2)
+
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [deliveredNotice(later)])
+
+    assert.equal(proposals.length, 3)
+    assert.equal('quantity' in proposals[2], false)
+  })
+})
+
+test('a lot too large for one identity cites its readings within the envelope limit', async () => {
+  await withCwd(async (cwd) => {
+    // A hundred long markings, each its own reading in one lot, read from the photo's label; the
+    // other photo's sealed note is the one the identity relies on.
+    const marking = `LED 0603 red ${'x'.repeat(226)}`
+    const labelled = pinned('1', '')
+    const sealed = pinned('2', 'Resistor 10k')
+    const otherLot = randomUUID()
+    const both = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
+      { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
+    ])
+    const { call, proposals } = scripted([both], [EMPTY_BATCH], [], {
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: otherLot, revision: '3' },
+      ],
+      notes: { [sealed.versionId]: sealed.note },
+      labels: {
+        [labelled.versionId]: `Photo 1: ${Array.from({ length: 100 }, () => marking).join('; ')}`,
+      },
+    })
+
+    await syntheticLeadTurn(call, leadInput([labelled, sealed]), cwd, [])
+
+    const large = proposals.find((proposal) => proposal.subject_id === lotId)!
+    const cited = citedIn(large)
+    assert.ok(cited.length > 0 && cited.length < 100)
+    // The proposal leaves room for the sealed envelope around it.
+    assert.ok(Buffer.byteLength(JSON.stringify(large)) < 30 * 1024)
+  })
+})
