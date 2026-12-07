@@ -7,7 +7,7 @@ import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agent
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import type { RawOutputSink } from '#/agents/raw-output.ts'
 import { sessionRawOutputRecorder } from './session-raw-output.ts'
-import { admitClaudeSession } from './claude-session-admission.ts'
+import { admitClaudeSession, ClaudeEndedBeforeAdmission } from './claude-session-admission.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import {
   hasAdmission,
@@ -325,8 +325,11 @@ export async function runClaudeSession(
     if (deliveryFailure) {
       turnError = new NativeSessionError('agent_delivery_failed')
     }
-    // A resume the CLI cannot honour exits before init, for example with a missing transcript.
-    const exitedBeforeInit = error instanceof Error && error.message === 'agent_process_failed'
+    // A resume the CLI cannot honour ends before init, for example with a missing transcript,
+    // which CLI 2.1.319 reports during admission.
+    const exitedBeforeInit =
+      error instanceof ClaudeEndedBeforeAdmission ||
+      (error instanceof Error && error.message === 'agent_process_failed')
     if (!deliveryFailure && !initialized && turn.resume && exitedBeforeInit) {
       turnError = new SessionResumeUnavailable()
     }
