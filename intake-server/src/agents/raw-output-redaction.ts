@@ -106,13 +106,19 @@ export function environmentSecrets(env: NodeJS.ProcessEnv): KnownSecret[] {
 
 /** Undoes `\uXXXX` and `\/` escapes in text kept as written, so redaction sees the characters. */
 /**
- * Text with each JSON whitespace escape (`\t`, `\n`, `\r`, `\b`, `\f`) read as two spaces: the
- * same length, so a pattern match in it has the same position in the text, and a credential
- * written just after an escaped tab still starts at a word boundary.
+ * Text with each JSON whitespace escape (`\t`, `\n`, `\r`, `\b`, `\f`) and each ANSI control
+ * sequence read as spaces of the same length, so a pattern match in it has the same position in
+ * the text, and a credential written just after an escaped tab or a colour code still starts at
+ * a word boundary.
  */
 function boundaryView(text: string) {
-  return text.replace(/\\[tnrbf]/g, '  ')
+  return text
+    .replace(/\\[tnrbf]/g, '  ')
+    .replace(ANSI_SEQUENCE, (sequence) => ' '.repeat(sequence.length))
 }
+
+/** An ANSI control sequence, such as a colour code: escape, `[`, parameters, a final letter. */
+const ANSI_SEQUENCE = /\u001b\[[0-9;?]*[A-Za-z]/g
 
 /** The most layers of escapes undone before text counts as too deeply escaped to inspect. */
 export const ESCAPE_LAYERS = 4

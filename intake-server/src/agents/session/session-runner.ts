@@ -1418,10 +1418,13 @@ export async function runSessionTurn(
     ? new RawOutputSink(performance.now() + turnDeadlineMs - RAW_OUTPUT_CUTOFF_RESERVE_MS)
     : undefined
 
-  // A shutdown drops the capture; it never waits on it.
+  // A shutdown drops the capture; it never waits on it. Registered only with a capture, and
+  // removed on every way out, as the worker's shutdown signal outlives its turns.
   const discardRawOutput = () => rawOutput?.discard()
 
-  signal.addEventListener('abort', discardRawOutput, { once: true })
+  if (rawOutput) {
+    signal.addEventListener('abort', discardRawOutput, { once: true })
+  }
 
   signal.addEventListener('abort', stopTurn, { once: true })
   // A shutdown during the claim already fired; the turn ends before any child starts.
@@ -1542,10 +1545,6 @@ export async function runSessionTurn(
 
   clearTimeout(deadline)
   signal.removeEventListener('abort', stopTurn)
-  // The outcome is classified above; the capture can only be kept or lost, never change it. Its
-  // wait starts now and runs alongside the watcher's shutdown and settlement, which never wait
-  // on it, so capture can't move when settlement runs.
-  const capturing = rawOutput?.take()
   turnControl.abort()
   await watching
 
@@ -1667,11 +1666,14 @@ export async function runSessionTurn(
       deps.settlementFenceRetryMs ?? SETTLEMENT_FENCE_RETRY_MS,
     )
   } catch (error) {
+    signal.removeEventListener('abort', discardRawOutput)
     rawOutput?.discard()
     throw error
   }
   if (rawOutput) {
-    const capture = signal.aborted ? undefined : await capturing
+    // The outcome is settled; the capture can only be kept or lost, never change it. Its work
+    // starts only now, so nothing it does can move when settlement runs.
+    const capture = signal.aborted ? undefined : await rawOutput.take()
     signal.removeEventListener('abort', discardRawOutput)
     try {
       // The observer sees the state settlement committed, not the one classified.

@@ -1283,3 +1283,30 @@ test('a credential written just after an escaped whitespace character is redacte
   assert.ok(!kept.stdout.text.includes('hhhhhhhh'))
   assert.ok(!kept.stdout.text.includes('bbbbbbbb'))
 })
+
+test('a credential written just after a colour code is redacted, but not one inside a word', async () => {
+  const key = `sk-${'C'.repeat(24)}`
+  const rec = recorder()
+  line(rec, toolResult(`\u001b[31m${key}\u001b[0m and risk-${'d'.repeat(20)}`))
+  const kept = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!kept.stdout.text.includes('CCCCCCCC'))
+  // A word ending in "sk" before a hyphen is ordinary prose, not a key.
+  assert.ok(kept.stdout.text.includes(`risk-${'d'.repeat(20)}`))
+})
+
+test('collecting a recorder starts no work until the record is taken', async () => {
+  const sink = new RawOutputSink(performance.now() + 60_000)
+  const rec = recorder()
+  line(rec, claude.result)
+  let finalized = false
+  const original = rec.finalize.bind(rec)
+  rec.finalize = async (...args) => {
+    finalized = true
+    return original(...args)
+  }
+  sink.collect(rec)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(finalized, false)
+  assert.ok(await sink.take())
+  assert.equal(finalized, true)
+})

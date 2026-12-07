@@ -181,6 +181,7 @@ function named(key: string, names: readonly string[]) {
  * Reasoning-shaped JSON left in tool output that no parse covered, checked once escapes are
  * undone: a reasoning block's type, or a Codex reasoning notification.
  */
+// TODO(KI-045): the bare `item/reasoning/` substring also replaces a notification's own method.
 const REASONING_RESIDUE =
   /"type"\s*:\s*"(?:thinking|redacted_thinking|reasoning|thinking_delta|signature_delta)"|item\/reasoning\//
 

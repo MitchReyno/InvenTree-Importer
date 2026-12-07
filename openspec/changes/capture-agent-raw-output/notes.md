@@ -138,3 +138,16 @@ Check of what the round-8 fixes could break, before round 9:
 - Settlement's thrown paths (fence refusal past its bound, a database error) now discard the capture before rethrowing, where before the capture had already been handed over.
 - The boundary view is used by `spans` and `patternRemains`, and so by the per-frame check and the record's last check; known values and base64 still match the text itself.
 - Fragment markers apply to the main frame walk only; a delta-shaped object printed inside tool output is scanned as tool output.
+
+Round 9, the confirming round (on `1d51b31f`), found two more blocking cases, both of classes already seen, and two follow-ups. Mitch had chosen one confirming round before opening the PR, so these were fixed without a further round:
+
+- An unconfigured `sk-` key written just after an ANSI colour code, which ends in `m`, missed the word boundary. The boundary view now also reads each ANSI control sequence as spaces of the same length. The leading boundary stays, so a word such as `risk-` followed by a long hyphenated tail isn't redacted as a key.
+- `collect()` scheduled finalization on the next tick, so a dense tail walk could run during the watcher's hand-off and delay settlement by a slice. `collect()` now only holds the recorder; `take()` starts finalization, and the runner takes the record only after settlement commits. No capture work runs before settlement.
+- Fixed with it: the runner added its shutdown listener on every turn but removed it only when capture was on, so with capture off the worker's long-lived shutdown signal gathered one listener per turn. It is now added only with a capture, and removed on the settlement error path too.
+- Follow-up KI-045, Low: a Codex reasoning notification's own `method` is replaced by the residue check, since the bare `item/reasoning/` substring counts as residue. Display only.
+
+Check of what the round-9 fixes could break:
+
+- Readers of `RawOutputSink`: the two session adapters call `collect()`, and the runner calls `take()` once, after settlement. A record now costs up to the 500 ms wait after settlement rather than overlapping it, so the worker's turn function returns that much later when capture is on; the slot is already released by settlement. The VM hand-off in PR-C must take the record the same way.
+- `take()` with no recorder, past the cutoff or after a discard returns no record without starting work, as before.
+- The boundary view's ANSI rule changes only pattern matching; kept text keeps its colour codes, as before.

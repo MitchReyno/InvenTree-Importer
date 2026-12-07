@@ -661,10 +661,11 @@ export class RawOutputRecorder implements ChildOutputTap {
 
 /**
  * One turn's hand-off point for its record, owned by the outermost caller in the process.
- * Finalization starts only after the caller has the turn's result, and `take` bounds the wait.
+ * Finalization starts only when the caller takes the record, after it has settled the turn, and
+ * `take` bounds the wait.
  */
 export class RawOutputSink {
-  private pending: Promise<RawOutputCaptureDto | undefined> | undefined
+  private recorder: RawOutputRecorder | undefined
   private readonly stop = new AbortController()
 
   constructor(
@@ -673,24 +674,26 @@ export class RawOutputSink {
     private readonly now: () => number = () => performance.now(),
   ) {}
 
-  /** Starts the recorder's finalization after the current task, once the result is latched. */
+  /** Holds the turn's recorder; nothing runs until `take`. */
   collect(recorder: RawOutputRecorder) {
-    if (this.pending || this.stop.signal.aborted) {
+    if (this.recorder || this.stop.signal.aborted) {
       return
     }
-    this.pending = nextTask()
-      .then(() => recorder.finalize(this.stop.signal, this.cutoff))
-      .catch(() => undefined)
+    this.recorder = recorder
   }
 
   /** The finished record, waiting at most `waitMs` and never past the cutoff. */
   async take(waitMs: number = RAW_OUTPUT_LIMITS.waitMs): Promise<RawOutputCaptureDto | undefined> {
-    const pending = this.pending
+    const recorder = this.recorder
     const limit = Math.min(waitMs, this.cutoff - this.now())
-    if (!pending || limit <= 0) {
+    if (!recorder || limit <= 0 || this.stop.signal.aborted) {
       this.discard()
       return undefined
     }
+    this.recorder = undefined
+    const pending = nextTask()
+      .then(() => recorder.finalize(this.stop.signal, this.cutoff))
+      .catch(() => undefined)
     const until = this.now() + limit
     let timer: ReturnType<typeof setTimeout> | undefined
     let onDiscard: (() => void) | undefined
