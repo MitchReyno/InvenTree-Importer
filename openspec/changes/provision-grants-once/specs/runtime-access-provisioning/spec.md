@@ -108,7 +108,7 @@ A login holding the agent-writer marker MUST NOT be provisioned as another kind 
 
 ### Requirement: Deployment provisions every named runtime login
 
-The deployment's `provision` step SHALL validate its manifest of login names and kinds before any effect, then migrate and provision `intake_api` and every manifest login. A deployment check SHALL change nothing. `provision` MUST refuse when a login an enabled overlay declares for a service is neither in the manifest nor named as hand-managed with that kind.
+The deployment's `provision` step SHALL validate its manifest of login names and kinds before any effect, then migrate and provision `intake_api` and every manifest login in one transaction, so a refused login leaves the ledger, the password and every privilege unchanged. A deployment check SHALL change nothing. `provision` MUST refuse when a login an enabled overlay declares for a service is neither in the manifest nor named as hand-managed with that kind.
 
 #### Scenario: Personal installation with the overlays
 
@@ -170,6 +170,12 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 - **WHEN** the service starts
 - **THEN** it refuses with `database_connection_undeclared` before connecting
 
+#### Scenario: A manifest login not yet created
+
+- **GIVEN** a pending migration and a manifest naming a replacement coordinator login the operator has not created
+- **WHEN** `provision` runs
+- **THEN** it refuses with `access_login_missing`, and the migration ledger, the `intake_api` password and every privilege are unchanged
+
 #### Scenario: An invalid manifest or a check
 
 - **GIVEN** a manifest naming a login as kind `superuser`, or a valid manifest run as a check
@@ -178,7 +184,7 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 
 ### Requirement: Deployment logins have one kind across every source
 
-Before any migration or password change, `provision` MUST refuse a login named under two kinds across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login is named with its kind and gets no grant. It MUST be refused if it holds the marker but is declared as another kind, or is declared `agent-writer` with access in another database, directly or through a role it reaches, predefined roles included; no other login check applies.
+Before any migration or password change, `provision` MUST refuse a login named under two kinds across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. A hand-managed login, named with its kind, gets no `provision` grant. It MUST be refused if it holds the marker but is declared as another kind, or is declared `agent-writer` with access in another database, directly or through a role it reaches, predefined roles included; no other login check applies.
 
 #### Scenario: A retained writer redeclared as a hand-managed coordinator
 
@@ -206,7 +212,7 @@ Before any migration or password change, `provision` MUST refuse a login named u
 
 ### Requirement: Upgrading replaces per-migration grant refreshes
 
-Upgrading a retained deployment to a build with a migration SHALL need no grant step for the kinds the manifest names beyond rerunning `provision` after the old build's processes have stopped and before the new build's processes start. The Apply upgrade step SHALL provision its runner and writer logins through the same matrix, and MUST still require the operator's confirmation that the earlier writer has exited before it binds the claim location.
+Upgrading a retained deployment to a build with a migration SHALL need no grant step for manifest kinds beyond rerunning `provision` after the old build's processes stop and before the new build's start. The Apply upgrade step SHALL provision its runner and writer logins from the matrix in one call, managed or hand-managed as declared, and MUST still require the operator's confirmation that the earlier writer has exited before it binds the claim location.
 
 #### Scenario: Upgrade with a migration that adds media tables
 
@@ -220,15 +226,33 @@ Upgrading a retained deployment to a build with a migration SHALL need no grant 
 - **WHEN** `provision` grants them and the Apply writer starts before the Apply upgrade step has run
 - **THEN** the writer refuses with `claim_location_unbound`, and the Apply upgrade step without `INTAKE_EARLIER_WRITER_EXITED=1` refuses with `earlier_writer_exit_unconfirmed`
 
+#### Scenario: Apply logins provisioned together
+
+- **GIVEN** Apply runner and writer logins holding none of their grants, the writer login holding the agent-writer marker
+- **WHEN** the Apply upgrade step runs
+- **THEN** it refuses with `access_login_marked_non_writer`, and neither login gains a privilege
+
+#### Scenario: A hand-managed Apply runner in a group
+
+- **GIVEN** an Apply runner login that inherits a group role
+- **WHEN** the Apply upgrade step runs with the login named hand-managed as `manual-runner`, and again with it in the manifest
+- **THEN** the first refreshes its grants and binds after confirmation, and the second refuses with `access_login_membership_unsupported` with neither login changed
+
 ### Requirement: A restored database regains migration-owned function privileges and scheduler state
 
-After an archive is restored, a trusted step SHALL, once it has verified the restore as the next requirement states, set every function's `PUBLIC` EXECUTE state to the matrix's and give the database's one scheduler login ownership of the restored `dbos` objects, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
+After an archive is restored, a trusted step SHALL, once it has verified the restore as the next requirement states, set every function's `PUBLIC` EXECUTE state to the matrix's and give the one scheduler login the deployment declares for that database ownership of the restored `dbos` objects, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
 
 #### Scenario: Archive round trip
 
 - **GIVEN** an archive of a provisioned database restored into a fresh `intake_restore_*` database
 - **WHEN** the trusted step runs and restricted logins of every kind are provisioned
 - **THEN** the catalogue equals the matrix including `PUBLIC` function state, the coordinator and the Apply runner, both connecting as that restricted scheduler login, read and update the same retained workflow state, and starting apply still fails with `apply_disabled`
+
+#### Scenario: A supplied scheduler other than the declared one
+
+- **GIVEN** a verified restore destination, scheduler logins A and B both existing, and declarations naming A
+- **WHEN** the trusted step runs with `--scheduler B`
+- **THEN** it refuses with `access_scheduler_login_conflict` before any change, and the `dbos` owners are unchanged
 
 ### Requirement: The post-restore step verifies that the restore completed
 

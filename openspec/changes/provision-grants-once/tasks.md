@@ -23,6 +23,7 @@ Check off an action only after it is done and verified, and stage that `tasks.md
 | 6. Restore migration-owned function privileges and scheduler state | Behaviour change | Task 2 merged | Spec: restored database; design archive round-trip row |
 | 7. Fixtures, tests and development scripts use kinds or sets | Test and tooling | Tasks 4-6 merged | Design: fixtures, fixture cost; the two scripts' rows |
 | 8. Documentation and the register | Docs | Task 7 | Proposal scope |
+| 9. Sync specs and archive | Lifecycle | Every other task's PR merged | `docs/openspec.md`, "Final step: sync and archive" |
 
 Tasks 2 and 3 ship together because the wrappers are what proves the matrix equals today's grants on every existing caller. Tasks 4, 5 and 6 ship together as the operator-visible change.
 
@@ -35,7 +36,8 @@ Tasks 2 and 3 ship together because the wrappers are what proves the matrix equa
 | PR-2 | The matrix, `provisionAccess`, its tests, every grant function rendering the matrix, and `capture-setup.cjs` passing its transaction client | 2, 3 | Equivalence is proven on every current caller in one review | PR-1 merged; absorbs any grants merged since | `interactive-app`, `refactor/provision-grants-once-matrix`, `refactor(provision-grants-once): grant from one matrix` | Characterization test unchanged; fast, PG, process and serial tiers; both scripts run through their documented commands; cost gate met on the wrapper path; CI green |
 | PR-3 | Development setup, the Apply upgrade and deployment `provision` on kinds; the manifest, overlay requirements and `check`; the post-restore step; the README and the spec | 4, 5, 6 | The operator-visible change, its recovery steps and its documentation ship together | PR-2 merged | `interactive-app`, `feat/provision-grants-once-entry-points`, `feat(provision-grants-once): provision every runtime login on each upgrade` | Fast, PG, process and serial tiers; disposable Compose check recorded; manual rerun on a retained development database recorded; CI green |
 | PR-4 | Fixtures, tests and both development scripts on kinds or sets; the wrappers and the snapshot removed; the documentation | 7, 8 | Test and tooling churn across about 40 files, separate from the behaviour change | PR-3 merged | `interactive-app`, `test/provision-grants-once-fixtures`, `test(provision-grants-once): provision fixtures by kind` | All tiers; cost against the baseline; both scripts run through their documented commands; CI green |
-| Done | BI-033 Done, register item 4 Done, archive if authorized | Lifecycle follow-up | Status changes only after PR-4 merges | PR-4 merged | `interactive-app`, `docs/provision-grants-once-done`, `docs(provision-grants-once): mark one grant matrix done` | Markdown lint; links checked |
+| Done | BI-033 Done and register item 4 Done | Lifecycle follow-up | Status changes only after PR-4 merges | PR-4 merged | `interactive-app`, `docs/provision-grants-once-done`, `docs(provision-grants-once): mark one grant matrix done` | Markdown lint; links checked |
+| Final | Reconcile `tasks.md`, run the overlap check, sync the delta specs, record the final open items and archive | 9 | The repository's final step for every change, after all other work has merged | Done merged; obeys any hold the user places on it | `interactive-app`, `docs/provision-grants-once-archive`, `docs(provision-grants-once): sync specs and archive` | `pnpm openspec:overlap --change provision-grants-once`; OpenSpec strict validation; Markdown lint; `pnpm test:known-issues` |
 
 Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coordination](design.md#coordination-with-plans-adding-grants) section. From PR-1 until PR-2, a plan that adds grants regenerates the snapshot; from PR-2 until PR-4, it updates both the matrix and the snapshot. BI-029 keeps its own settings step until PR-3 has merged.
 
@@ -144,13 +146,14 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - Scope and approach:
   - `dev/setup.ts` provisions the API, coordinator, media and writer logins and, for the fake target, the Apply runner and writer, in one call after `migrate`. This replaces the grant calls at lines 175-185 and `grantRetainedRunner`. It then runs `check` and prints any extra privileges. `bindRetainedRunner` stays after it.
   - `dev/readonly-setup.ts` and `dev/agent-writer.ts` provision by kind.
-  - `operations/retained-apply.ts` replaces `refreshApplyGrants` with `provisionAccess` for its two logins, then binds as before.
+  - `operations/retained-apply.ts` replaces `refreshApplyGrants` with one `provisionAccess` call for its two logins, both marked hand-managed until task 5 resolves their mode, then binds as before.
   - Role settings now reach the coordinator login through its kind. BI-029's own settings step can be removed once this PR and task 5's `provision settings` command have merged; record that on the PR.
 - Prerequisites: tasks 2-3 merged.
 - Acceptance: the spec requirement "Upgrading replaces per-migration grant refreshes" (Apply scenario); the design rows for development setup and the gate.
 - TDD approach:
   - RED: a PG test provisions a development login with a stray privilege and expects setup's report to name it and leave it in place. It fails because setup reports nothing today.
-  - RED: an Apply upgrade test on a database before `0065` asserts the writer still refuses `claim_location_unbound` after provisioning, and the upgrade refuses without the confirmation. It fails until the upgrade calls `provisionAccess`.
+  - RED: an Apply upgrade test starts from Apply runner and writer logins holding none of their grants. The upgrade gives each its kind, and the catalogue equals the matrix for both. With the writer login also holding the agent-writer marker, the upgrade refuses `access_login_marked_non_writer` and the runner login gains nothing. It fails today because `refreshApplyGrants` refuses nothing and commits the runner's grants first.
+  - Preservation regressions, passing before and after: on a deployment retained from before `0065` and migrated through it, the writer still refuses `claim_location_unbound` after provisioning, and the upgrade refuses without the confirmation (as `tests/pg/effects-cutover.test.ts:1526-1543` already checks).
   - GREEN with the entry-point changes. `dev-retained-grants` and `dev-agent-writer` move to the new calls and keep their assertions.
 - Verification: the PG and process tiers including `tests/process/serial/`; a manual rerun of development setup against a retained development database created with today's build, recorded on the PR with what `check` reported.
 - Risks and decisions: none beyond the design's.
@@ -163,12 +166,14 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 ## 5. Deployment provisions every named login
 
 - PR delivery: PR-3.
-- Outcome: `provision` validates its manifest first, then migrates and grants `intake_api` and every manifest login. It refuses when a login an enabled overlay's service uses is unprovisioned. It offers a read-only `check` and `settings` for hand-managed logins. The README's upgrade procedure needs no per-migration grant step for manifest kinds.
+- Outcome: `provision` validates its manifest first, then migrates and grants `intake_api` and every manifest login in one transaction. It refuses when a login an enabled overlay's service uses is unprovisioned. It offers a read-only `check` and `settings` for hand-managed logins. The README's upgrade procedure needs no per-migration grant step for manifest kinds.
 - Scope and approach:
+  - One declaration reader resolves each login's kind and management mode from the manifest, the hand-managed entries, the overlay declarations and `INTAKE_PROVISION_DATABASE`; `provision`, `check`, `settings`, `apply-upgrade` and `post-restore` all use it. A login named in both the manifest and the hand-managed entries refuses `access_login_kind_conflict`.
   - `operations/deployment-provision.ts` gains subcommands:
-    - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`) and the hand-managed entries (`INTAKE_PROVISION_HAND_MANAGED=<kind>:<login>,...`); one kind per login across `intake_api`, the manifest, the hand-managed entries and the overlay declarations (`access_login_kind_conflict`); for every hand-managed login, only the marker check (`access_login_marked_non_writer`) and, for a declared `agent-writer`, the cross-database check (`access_writer_login_shared`), granting it nothing; one scheduler login per database, and, under the provisioning lock, that an existing `dbos` schema is owned by that login (both `access_scheduler_login_conflict`); and every overlay-declared `<kind>:<login>` against a manifest or hand-managed entry with that login and kind. All of this happens before any effect. It then migrates, ensures `intake_api`, grants, and applies each manifest login's role settings.
+    - The default validates the manifest (`INTAKE_PROVISION_ROLES_FILE`) and the hand-managed entries (`INTAKE_PROVISION_HAND_MANAGED=<kind>:<login>,...`); one kind per login across `intake_api`, the manifest, the hand-managed entries and the overlay declarations (`access_login_kind_conflict`); for every hand-managed login, only the marker check (`access_login_marked_non_writer`) and, for a declared `agent-writer`, the cross-database check (`access_writer_login_shared`), granting it nothing; one scheduler login per database, and, under the provisioning lock, that an existing `dbos` schema is owned by that login (both `access_scheduler_login_conflict`); and every overlay-declared `<kind>:<login>` against a manifest or hand-managed entry with that login and kind. The declaration checks read only the environment and the manifest. Then, in one `READ COMMITTED` transaction on one client, it takes the migration lock, runs the login checks for every manifest login's kind and the hand-managed checks, checks the `dbos` owner, migrates on that client (`migrate()` gains a client parameter), ensures `intake_api` and sets its password, and calls `provisionAccess` joined to the transaction, which grants and applies each manifest login's role settings. Any refusal rolls all of it back.
     - `check` validates and reports without migrating, creating a login or setting a password, and exits nonzero when there are differences.
-    - `settings --login <name> --kind <kind>` applies only that kind's role settings to a login hand-managed under that kind, and refuses `access_login_kind_conflict` otherwise.
+    - `settings --login <name> --kind <kind>` runs the same declaration checks, then in one transaction the hand-managed checks and that kind's role settings, for a login hand-managed under that kind; it refuses `access_login_kind_conflict` otherwise.
+  - `operations/retained-apply.ts` resolves its two logins through the declaration reader after checking its configuration URLs: a manifest login as managed, a hand-managed one as hand-managed, and a login in neither refuses `access_service_login_unprovisioned`. The `apply-upgrade` service receives the manifest, `INTAKE_PROVISION_HAND_MANAGED` and the Apply login variables.
   - `tooling/deployment/host.compose.yaml` mounts the manifest read-only when set, and defines `INTAKE_PROVISION_DATABASE`. The `database` service's `POSTGRES_DB`, `provision`, the base API's `INTAKE_DATABASE_URL` and the `apply-upgrade` admin connection (`operations/retained-apply-main.ts:10`) all use it in place of the hard-coded `/intake`, and every overlay service receives it. Each overlay requires the non-secret login variables in the design's [overlay table](design.md#deployment-logins-come-from-a-manifest-and-overlays-require-theirs), passes them to `provision` under distinct keys and to its services. The Apply overlay includes its scheduler login.
   - The API entry (`main.ts`) and each overlay service's entry point (`agents/session/session-worker-main.ts`, `media/runtime-config.ts` for both media entries, `review/runner-main.ts`, `operations/retained-apply-main.ts`) check each managed database URL before connecting: any query string or fragment, or a missing explicit port, refuses; then the host, port, database and user resolved by `new Client({ connectionString })` (as `agents/session/database-urls.ts:28` does) must equal `INTAKE_PROVISION_DATABASE`, which also needs an explicit port, and the declared login, or it refuses `database_connection_undeclared`.
   - `tooling/deployment/README.md`:
@@ -191,7 +196,10 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
     - different coordinator and Apply scheduler logins refuse `access_scheduler_login_conflict` before migrating;
     - two successive single-scheduler manifests against one retained database: the first provisions login A and DBOS creates `dbos` as A; the second, naming B, refuses `access_scheduler_login_conflict` with no change;
     - a manifest coordinator login, and a hand-managed one after `provision settings`, each read both settings on a fresh connection;
-    - a manifest of four logins grants each its kind.
+    - a manifest of four logins grants each its kind;
+    - with a migration pending, a manifest naming a replacement coordinator login the operator has not created refuses `access_login_missing`, and the ledger, the `intake_api` password hash and every ACL are unchanged;
+    - one login named in both the manifest and the hand-managed entries refuses `access_login_kind_conflict` with the same nothing-changed assertions.
+  - RED, through the `apply-upgrade` entry: an Apply runner login that inherits a group role, in the manifest, refuses `access_login_membership_unsupported` with neither login changed; named hand-managed as `manual-runner` instead, it is refreshed and, with the confirmation, bound; a runner login in neither refuses `access_service_login_unprovisioned`.
   - RED: a hand-granted privilege on the coordinator login survives `provision` and is reported by `check`.
   - RED, fast: each service entry, the API's included, refuses `database_connection_undeclared` when its URL carries a query parameter, omits its port while `PGPORT` names another, or its username, host, port or database differs from the declared login and `INTAKE_PROVISION_DATABASE`.
   - All fail before the entry changes. GREEN with them.
@@ -218,16 +226,16 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - PR delivery: PR-3.
 - Outcome: a restored database regains the function privileges its migrations set and its scheduler's ownership of `dbos`, through one trusted step, and the archive round trip is qualified with restricted roles.
 - Scope and approach:
-  - `provision post-restore` runs as the migration role with the operations configuration of the restore it follows (database, gate root, archive and blob root). Before any ACL or ownership change it verifies the restore completed there, from evidence restore already checks or leaves, as the design's [restoring](design.md#restoring-migration-owned-function-privileges-and-scheduler-state) section lists: `restoreArchive`'s destination checks (`operations/archive.ts:244-254`); the archive's inspection; its `external_binding_sha256` equal to the disabled gate's binding (`archive_external_binding_mismatch`); the database's media store identity equal to the manifest's `store_id` (`restore_identity_mismatch`, as `archive.ts:270-275`); and restore's completion record in the blob root, only read, naming the restore identifier in this database's comment, read on the transaction's own connection, the blob root and this archive's manifest SHA-256 (`access_restore_unverified`). `operations/archive.ts` gains that record: `restoreArchive` checks its role owns the destination database or is a superuser, before creating the blob root or running `pg_restore` (`restore_database_owner_required`), and after blob publication and its final gate check writes a fresh random identifier as the database comment, then `restore-receipt.json` exclusively into its new blob root. Nothing else in restore changes. It requires a current ledger, and sets every `public` function's `PUBLIC` EXECUTE state to the matrix's. With `--scheduler <login>`, which must be the database's one scheduler login, it transfers ownership of schema `dbos` and its objects to that scheduler login, as a fresh DBOS launch would create them; with a `dbos` schema and no `--scheduler` it refuses `access_scheduler_state_unowned`. It changes no activation, claim or witness.
+  - `provision post-restore` runs as the migration role with the operations configuration of the restore it follows (database, gate root, archive and blob root), and with the deployment declarations, refusing `database_connection_undeclared` unless `INTAKE_PROVISION_DATABASE` names the restore destination. Before any ACL or ownership change it verifies the restore completed there, from evidence restore already checks or leaves, as the design's [restoring](design.md#restoring-migration-owned-function-privileges-and-scheduler-state) section lists: `restoreArchive`'s destination checks (`operations/archive.ts:244-254`); the archive's inspection; its `external_binding_sha256` equal to the disabled gate's binding (`archive_external_binding_mismatch`); the database's media store identity equal to the manifest's `store_id` (`restore_identity_mismatch`, as `archive.ts:270-275`); and restore's completion record in the blob root, only read, naming the restore identifier in this database's comment, read on the transaction's own connection, the blob root and this archive's manifest SHA-256 (`access_restore_unverified`). `operations/archive.ts` gains that record: `restoreArchive` checks its role owns the destination database or is a superuser, before creating the blob root or running `pg_restore` (`restore_database_owner_required`), and after blob publication and its final gate check writes a fresh random identifier as the database comment, then `restore-receipt.json` exclusively into its new blob root. Nothing else in restore changes. It requires a current ledger, and sets every `public` function's `PUBLIC` EXECUTE state to the matrix's. With `--scheduler <login>`, which must equal the one scheduler login the declarations name (`access_scheduler_login_conflict` otherwise, also when they name none or two), exist and pass that kind's checks for its management mode, all before the first change, it transfers ownership of schema `dbos` and its objects to that scheduler login, as a fresh DBOS launch would create them; with a `dbos` schema and no `--scheduler` it refuses `access_scheduler_state_unowned`. It changes no activation, claim or witness.
   - `check` reports `access_function_privileges_drift` until it has run.
-  - The operations README section on restore names the step, before `provision`.
+  - The operations README section on restore names the step, before `provision`, and says `INTAKE_PROVISION_DATABASE` must name the restore destination when it runs.
 - Prerequisites: task 2 merged.
 - Acceptance: the spec requirements "A restored database regains migration-owned function privileges and scheduler state" "The post-restore step verifies that the restore completed", and the `operations-backup-restore` delta's "Operations quarantined restore".
 - TDD approach: RED with a PG test using the real `operations backup` and `operations restore` into `intake_restore_*`.
   - After restore and before the step, `check` reports the drift.
   - After the step and provisioning of restricted logins of every kind, the catalogue equals the matrix including `PUBLIC` function state.
   - The coordinator and the Apply runner each launch DBOS as the one restricted scheduler login against the same restored `dbos` state, and read and update its retained workflows.
-  - A `--scheduler` naming a login other than the database's scheduler refuses `access_scheduler_login_conflict`.
+  - With scheduler logins A and B both existing and the declarations naming A, `--scheduler B` refuses `access_scheduler_login_conflict` before any change, with the `dbos` owners unchanged; `INTAKE_PROVISION_DATABASE` naming another database refuses `database_connection_undeclared` the same way.
   - Starting apply against it still fails with `apply_disabled`.
   - Negative, each refusing before any change with that database's function ACLs and `dbos` owners unchanged:
     - the step pointed at a current, unrestored source database, or run with the gate enabled;
@@ -285,6 +293,21 @@ Coordination with BI-029 PR-B and BI-028 PR-B2 and PR-B4 is in the design's [coo
 - [ ] 8.2 Remove stale references to the grant functions.
 - [ ] 8.3 Run Markdown lint and the reference search.
 
+## 9. Sync specs and archive
+
+- PR delivery: Final.
+- Outcome: the delta specs are synced into the main specs and the change is archived, with its index links updated.
+- Scope and approach: follow `docs/openspec.md`, "Final step: sync and archive", in its order. Check any box outside this task whose action has already been done, and never one whose action has not; finish it first or ask the user.
+- Prerequisites: every other task's PR, and the Done bundle, merged.
+- Acceptance: no unchecked box in `tasks.md`; no pending delta; each open item in `notes.md` has a `docs/KNOWN_ISSUES.md` entry.
+- TDD approach: none; lifecycle work.
+- Verification: `pnpm openspec:overlap --change provision-grants-once` before syncing; `openspec validate --strict` on the synced specs; `npx remark <changed .md files> --frail --no-stdout`; `pnpm test:known-issues`.
+
+- [ ] 9.1 Reconcile `tasks.md` against the merged PRs.
+- [ ] 9.2 Run the overlap check and resolve anything it reports.
+- [ ] 9.3 Sync the delta specs and confirm none is left pending.
+- [ ] 9.4 Record the final open items in `notes.md`, archive the change and update its index links.
+
 ## Delivery evidence and lifecycle follow-up
 
 For each PR, record the reviewed commit, check results and merged state after they exist.
@@ -294,6 +317,7 @@ For each PR, record the reviewed commit, check results and merged state after th
 - [ ] PR-2: independent exact-head review clean; tier results, script runs and the cost comparison on the PR; CI green; merged.
 - [ ] PR-3: independent exact-head review clean; tier results, the Compose check and the retained-database rerun on the PR; CI green; merged.
 - [ ] PR-4: independent exact-head review clean; tier results, script runs and the cost comparison on the PR; CI green; merged.
-- [ ] Done: BI-033 set to Done and register item 4 updated after PR-4 merges; change synced and archived only when authorized.
+- [ ] Done: BI-033 set to Done and register item 4 updated after PR-4 merges; merged.
+- [ ] Final: task 9 complete; CI green; merged.
 
 Before each publication, update `notes.md` with departures from this plan, attach evidence to the PR description rather than committing it, and re-check the docs and the PR body against the code.
