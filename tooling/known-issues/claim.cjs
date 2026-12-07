@@ -164,6 +164,7 @@ function holderRunning(holder) {
     return true
   }
   // `ps` rounds the age down to a second; one more second covers clock granularity.
+  // TODO(KI-055): a wall-clock step while the lock is held makes a live holder look reused.
   const earliestStart = now - (age + PID_START_SLACK_S) * 1000
   return earliestStart <= holder.writtenAt
 }
