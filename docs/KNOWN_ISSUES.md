@@ -222,6 +222,24 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** add a test that observes the report before the decoder starts.
 - **Found in:** `run-test-decodes-on-host`.
 
+#### KI-041 — A Codex turn loses its completed output when its CLI refuses an operator message
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/child.ts` and the Codex adapter in `intake-server/src/agents/session/session-adapters.ts`; [processing-agent-sessions](../openspec/specs/processing-agent-sessions/spec.md).
+- **Reached by:** a Codex session's CLI exits, after writing its result, while the app is writing an operator message to it.
+- **Impact:** `AgentChild` records `agent_input_closed` from the stdin error and discards the queued output, so a turn the CLI completed is stored as a delivery failure and resumed. BI-031 fixes this for the Claude adapter only.
+- **Direction:** once the Codex adapter guards its delivery on the CLI's exit, pass `onRefusal: 'awaitExit'` on its operator-message write, as BI-031 PR-D does for Claude.
+- **Found in:** `explicit-agent-turn-state` plan review.
+
+#### KI-042 — The out-of-memory kill is not exercised on the real VM
+
+- **Status:** Open
+- **Area:** `tooling/deployment/tests/dispatch/smoke.sh`, the VM tool worker and `intake-server/src/agents/child.ts`; [processing-agent-sessions](../openspec/specs/processing-agent-sessions/spec.md), "Memory exhaustion is its own failure".
+- **Reached by:** a change that breaks reading the worker container's out-of-memory count or recognizing the kernel's `SIGKILL` inside the guest.
+- **Impact:** only unit tests, a fake guest and a manual memory measurement cover it, so a guest-side regression would reach real batches as a generic process failure. The smoke modes BI-031 adds use controlled workers and fake CLIs without memory pressure.
+- **Direction:** add a controlled tool-worker target that runs a fake Claude CLI on the subscription route and exceeds its memory limit, and a smoke mode that checks the stored cause.
+- **Found in:** `explicit-agent-turn-state` plan review.
+
 ### Low
 
 #### KI-008 — The synthetic lead keeps an identity made stale without a notice
