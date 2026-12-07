@@ -61,6 +61,8 @@ const REQUESTS_PER_SAMPLE = 3
 const CHILD_WATCHDOG_MS = 10_000
 /** How long a killed group's members may take to be reaped before the group counts as left behind. */
 const REAP_WINDOW_MS = 2_000
+/** How long cleanup waits for a dispatcher to shut down once its decoders have been ended. */
+const CLEANUP_BOUND_MS = 5_000
 
 const SUPERVISOR = fileURLToPath(new URL('./support/host-decoder-supervisor.ts', import.meta.url))
 const BOOTSTRAP = fileURLToPath(new URL('./support/host-decoder-bootstrap.ts', import.meta.url))
@@ -272,7 +274,7 @@ describe('the host decoder behind a test file dispatcher', () => {
   })
 
   after(async () => {
-    await installed.restore()
+    assert.ok(await within(installed.restore(), CHILD_WATCHDOG_MS), 'the dispatcher shut down')
   })
 
   const requests: [string, DecoderRequest | undefined][] = [
@@ -549,13 +551,18 @@ const PREVIOUS_SOCKET = join(tmpdir(), 'previous-dispatcher.sock')
 
 /**
  * Installs a host decoder, records its socket in `seen`, sends it a request whose decoder never
- * ends, waits for that decoder with `waitForDecoder`, then runs `act`. Whatever happens, the
- * dispatcher is restored, the environment put back and the decoder ended before it returns or throws.
+ * ends, waits for that decoder with `waitForDecoder`, then runs `act` with the decoder's process ID
+ * and whether the launch has settled. Whatever happens, the decoder is ended, then the dispatcher
+ * restored and the environment put back, each within a bound, before it returns or throws.
  */
 async function restoreInFlight(
   seen: { socket?: string },
   waitForDecoder: (marker: string) => Promise<number>,
-  act: (installed: InstalledHostDecoder) => Promise<void>,
+  act: (
+    installed: InstalledHostDecoder,
+    decoder: number,
+    launchSettled: () => boolean,
+  ) => Promise<void>,
 ) {
   const saved = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
   const directory = await mkdtemp(join(tmpdir(), 'in-flight-launch-'))
@@ -581,16 +588,39 @@ async function restoreInFlight(
       () => undefined,
     )
     const decoder = await waitForDecoder(marker)
-    await act(installed)
+    await act(installed, decoder, () => settled)
     await answered
-    return { decoder, launchSettled: () => settled }
   } finally {
-    // A second restore after the one under test does nothing.
-    await installed?.restore()
-    restoreEnvironment('INTAKE_MEDIA_DISPATCH_SOCKET', saved)
+    // The owned decoder is ended first, so a restore that stalled on it can still finish.
     const stopped = await endRecordedDecoder(marker)
+    // A second restore after the one under test waits for the first, so it is bounded too.
+    const restored =
+      installed === undefined || (await within(installed.restore(), CLEANUP_BOUND_MS))
+    restoreEnvironment('INTAKE_MEDIA_DISPATCH_SOCKET', saved)
     await rm(directory, { recursive: true, force: true })
     assert.ok(stopped, 'the in-flight decoder was still running after cleanup')
+    assert.ok(restored, 'the dispatcher did not shut down within the cleanup bound')
+  }
+}
+
+/**
+ * Whether `work` settles within `ms`. A rejection counts as settled; the caller checks the outcome
+ * it needs separately. The timer is cleared either way, so it does not hold the test process open.
+ */
+async function within(work: Promise<unknown>, ms: number) {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([
+      work.then(
+        () => true,
+        () => true,
+      ),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), ms)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -632,16 +662,13 @@ describe('installing and restoring a host decoder', () => {
 
   test('ends an in-flight launch before restoring the previous socket', async () => {
     const seen: { socket?: string } = {}
-    const { decoder, launchSettled } = await restoreInFlight(
-      seen,
-      runningPid,
-      async (installed) => {
-        await exitWithin(installed.restore())
-        assert.equal(process.env.INTAKE_MEDIA_DISPATCH_SOCKET, PREVIOUS_SOCKET)
-      },
-    )
-    assert.equal(launchSettled(), true, 'restore waited for the launch')
-    assert.equal(await processGone(decoder), true, 'restore ended the decoder')
+    await restoreInFlight(seen, runningPid, async (installed, decoder, launchSettled) => {
+      await exitWithin(installed.restore())
+      // Checked before cleanup, which would end the decoder and settle the launch itself.
+      assert.equal(launchSettled(), true, 'restore waited for the launch')
+      assert.equal(await processGone(decoder), true, 'restore ended the decoder')
+      assert.equal(process.env.INTAKE_MEDIA_DISPATCH_SOCKET, PREVIOUS_SOCKET)
+    })
     assert.ok(seen.socket)
     assert.equal(await pathExists(dirname(seen.socket)), false)
   })
@@ -726,9 +753,11 @@ describe('a host decoder waiting at a rendezvous', () => {
         assert.equal(launched, false, 'a request alone at the rendezvous is not decoded')
         assert.deepEqual(await readdir(directory), [`${process.pid}.arrived`])
       } finally {
-        await installed?.restore()
+        const restored =
+          installed === undefined || (await within(installed.restore(), CHILD_WATCHDOG_MS))
         restoreEnvironment('INTAKE_TEST_DECODER_RENDEZVOUS', saved)
         await rm(directory, { recursive: true, force: true })
+        assert.ok(restored, 'the dispatcher did not shut down within the child watchdog')
       }
     },
   )
@@ -742,7 +771,7 @@ describe('a failing host launch at the dispatcher socket', () => {
   })
 
   after(async () => {
-    await installed.restore()
+    assert.ok(await within(installed.restore(), CHILD_WATCHDOG_MS), 'the dispatcher shut down')
   })
 
   test('is a 502 at the socket', async () => {

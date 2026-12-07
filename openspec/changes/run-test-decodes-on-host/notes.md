@@ -63,3 +63,7 @@
 
 - **`restore()` may be called more than once.** The first call puts the environment back and stops the dispatcher; later calls wait for that stop and remove the directory again, without touching the environment. Cleanup can therefore always call it, even after a test called it as the action under test.
 - **Tests clean up a dispatcher from the moment it is installed.** The in-flight restore cases share a helper whose `finally` restores the dispatcher, puts the environment back and ends the decoder, whichever step failed. A new case makes the wait for the decoder fail and checks the socket directory is gone and nothing accepts connections. The rendezvous case now sets its environment and installs inside its `try`. The other installs and supervisor spawns in the change already had their cleanup in place before any later await.
+
+## 2026-12-07T13:20+11:00 — Review round 6
+
+- **Cleanup no longer waits on a stalled restore without a bound.** The in-flight restore helper ends the recorded decoder first, then waits at most 5 seconds for the dispatcher to shut down, and fails if it did not. The test checks that the launch settled and the decoder ended straight after the `restore()` under test, before cleanup could do either. The other cases that restore a dispatcher in `finally` or `after` also bound the wait, at the 10-second child watchdog, and fail if it runs out.
