@@ -207,12 +207,14 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   const inFlightOps = useRef(new Set<number>())
   const unconfirmedOps = useRef(new Set<number>())
   const [hasPending, setHasPending] = useState(false)
+  const [hasUnconfirmed, setHasUnconfirmed] = useState(false)
   const generation = useRef<Generation>({ ended: false, key: '', transport })
 
   const syncPending = () => {
     const pending = inFlightOps.current.size > 0 || unconfirmedOps.current.size > 0
     draft.set(pending)
     setHasPending(pending)
+    setHasUnconfirmed(unconfirmedOps.current.size > 0)
   }
 
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -521,6 +523,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     listNotMarked,
     recording,
     hasPending,
+    hasUnconfirmed,
     busy,
     blocked,
     shown,

@@ -102,7 +102,10 @@ const inboxWorkflow = {
 }
 
 const response = (value: unknown, status = 200) =>
-  new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
+  new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json', 'x-intake-history': fixtureHistory },
+  })
 
 function headerRead(path: string) {
   if (path.endsWith('/health')) {
@@ -1802,9 +1805,6 @@ test('a server without a database is named in the page, and the page sends no wr
   const serve = vi.mocked(fetch).getMockImplementation()!
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const response = await serve(input, init)
-    if (!new URL(String(input)).pathname.endsWith('/bootstrap')) {
-      return response
-    }
     const headers = new Headers(response.headers)
     headers.set('x-intake-history', 'none')
     return new Response(await response.text(), { status: response.status, headers })
@@ -2436,20 +2436,27 @@ test('a boundary whose replacement is no-database keeps discard controls availab
     await user.clear(title)
     await user.type(title, 'UNSAVED before no-database')
     const baseServe = vi.mocked(fetch).getMockImplementation()!
+    let switchedToNone = false
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const path = new URL(String(input)).pathname
       const original = await baseServe(input, init)
-      if (!path.endsWith('/bootstrap')) {
+      if (path.endsWith('/bootstrap')) {
+        switchedToNone = true
+        const headers = new Headers(original.headers)
+        headers.set('x-intake-history', 'none')
+        const value = await original.json()
+        const { history_id: _omitted, ...withoutHistory } = value
+        return new Response(
+          JSON.stringify({ ...withoutHistory, status: 'setup_required', csrf_token: null }),
+          { status: 200, headers },
+        )
+      }
+      if (!switchedToNone) {
         return original
       }
       const headers = new Headers(original.headers)
       headers.set('x-intake-history', 'none')
-      const value = await original.json()
-      const { history_id: _omitted, ...withoutHistory } = value
-      return new Response(
-        JSON.stringify({ ...withoutHistory, status: 'setup_required', csrf_token: null }),
-        { status: 200, headers },
-      )
+      return new Response(await original.text(), { status: original.status, headers })
     })
 
     // Announce another history first to start the boundary.
@@ -3063,24 +3070,31 @@ test('a bootstrap refresh returning setup_required for a new history holds a dir
     await user.clear(title)
     await user.type(title, 'UNSAVED before setup_required')
     const baseServe = vi.mocked(fetch).getMockImplementation()!
+    let switchedToSetup = false
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const path = new URL(String(input)).pathname
       const original = await baseServe(input, init)
-      if (!path.endsWith('/bootstrap')) {
+      if (path.endsWith('/bootstrap')) {
+        switchedToSetup = true
+        const value = await original.json()
+        const headers = new Headers(original.headers)
+        headers.set('x-intake-history', restoredHistory)
+        return new Response(
+          JSON.stringify({
+            ...value,
+            status: 'setup_required',
+            csrf_token: null,
+            history_id: restoredHistory,
+          }),
+          { status: 200, headers },
+        )
+      }
+      if (!switchedToSetup) {
         return original
       }
-      const value = await original.json()
       const headers = new Headers(original.headers)
       headers.set('x-intake-history', restoredHistory)
-      return new Response(
-        JSON.stringify({
-          ...value,
-          status: 'setup_required',
-          csrf_token: null,
-          history_id: restoredHistory,
-        }),
-        { status: 200, headers },
-      )
+      return new Response(await original.text(), { status: original.status, headers })
     })
 
     act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1006 }))
@@ -3395,6 +3409,149 @@ test('a health-probe boundary while the first bootstrap is pending starts a fres
   } finally {
     releaseFirst()
     releaseSecond()
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('an unmarked rollback 404 arriving before legacy bootstrap resolves keeps an unsent session draft copyable', async () => {
+  const user = userEvent.setup()
+  history.replaceState(null, '', `#${batchId}/processing/research/sessions/${H.job}`)
+  navigationServer()
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  let rolledBack = false
+  let releaseLegacyBootstrap!: () => void
+  const legacyBootstrapGate = new Promise<void>((resolve) => {
+    releaseLegacyBootstrap = resolve
+  })
+  let bootstrapWaiting = false
+  let markHistory404!: () => void
+  const sawHistory404 = new Promise<void>((resolve) => {
+    markHistory404 = resolve
+  })
+
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (!rolledBack) {
+      if (path.endsWith(`/batches/${batchId}/processing`)) {
+        return response({
+          batch_id: batchId,
+          capture_revision: fixture.revision,
+          runner_status: 'native_unverified',
+          cursor: fixture.cursor,
+          jobs: [
+            {
+              id: H.job,
+              subject_id: lotId,
+              stage: 'research',
+              revision: '2',
+              state: 'running',
+              session_state: 'running',
+              attempt_id: H.attempt,
+              input_sha256: 'a'.repeat(64),
+              attempt_number: '1',
+              qualification: 'native_unverified',
+              proposals: [],
+              questions: [],
+            },
+          ],
+        })
+      }
+      if (path.endsWith(`/batches/${batchId}/processing/${H.job}/history`)) {
+        return response(sessionHistoryDto([sessionStatusEntry(1, 1, 'Working')]))
+      }
+      if (path.endsWith(`/batches/${batchId}/attention`)) {
+        return response({
+          batch_id: batchId,
+          revision: fixture.revision,
+          processing: {
+            questions: 0,
+            failed: 0,
+            running: 1,
+            lots: 1,
+            paused: false,
+            steps: {
+              examine: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+              research: { jobs: 1, running: 1, failed: 0, questions: 0, ready_lots: 0 },
+              images: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+              match: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+            },
+          },
+        })
+      }
+      return baseServe(input, init)
+    }
+    if (path.endsWith('/bootstrap')) {
+      bootstrapWaiting = true
+      await legacyBootstrapGate
+      const original = await baseServe(input, init)
+      const { history_id: _omitted, ...legacy } = await original.json()
+      return new Response(JSON.stringify(legacy), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    if (path.endsWith(`/batches/${batchId}/processing/${H.job}/history`)) {
+      markHistory404()
+      return new Response(
+        JSON.stringify({
+          code: 'session_not_found',
+          message: 'Session not found.',
+          recovery: 'none',
+          correlation_id: 'r-rollback-404',
+        }),
+        { status: 404, headers: { 'content-type': 'application/json' } },
+      )
+    }
+    if (path.endsWith('/health')) {
+      return new Response(JSON.stringify({ status: 'ok', api_version: 'bench-intake-app/1' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    const original = await baseServe(input, init)
+    const headers = new Headers(original.headers)
+    headers.delete('x-intake-history')
+    return new Response(await original.text(), { status: original.status, headers })
+  })
+
+  const view = render(<App />)
+  try {
+    const composer = await screen.findByRole('textbox', { name: 'Message Research' })
+    await user.type(composer, 'Unsaved draft across rollback 404')
+    await waitFor(() => expect(HandSocket.opened.length).toBeGreaterThanOrEqual(1))
+
+    // Roll back to pre-PR-B2: socket closes, unmarked 404 arrives BEFORE legacy bootstrap resolves.
+    rolledBack = true
+    act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1006 }))
+    await sawHistory404
+    await waitFor(() => expect(bootstrapWaiting).toBe(true))
+
+    expect(screen.queryByText(/This session was not found/)).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Message Research' })).toBe(composer)
+    expect(composer).toHaveValue('Unsaved draft across rollback 404')
+
+    releaseLegacyBootstrap()
+    expect(
+      await screen.findByText(/This app needs an update/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    expect(screen.queryByText(/This session was not found/)).toBeNull()
+    expect(composer).toHaveValue('Unsaved draft across rollback 404')
+
+    // Even after update_required latches, another unmarked 404 GET still cannot unmount the draft.
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    })
+    expect(screen.queryByText(/This session was not found/)).toBeNull()
+    expect(composer).toHaveValue('Unsaved draft across rollback 404')
+  } finally {
+    releaseLegacyBootstrap()
     view.unmount()
     vi.unstubAllGlobals()
   }

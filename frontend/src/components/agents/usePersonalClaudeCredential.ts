@@ -130,6 +130,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   const inFlightOps = useRef(new Set<number>())
   const unconfirmedOps = useRef(new Set<number>())
   const [hasUnsaved, setHasUnsaved] = useState(false)
+  const [hasUnconfirmed, setHasUnconfirmed] = useState(false)
   const generation = useRef(0)
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
   // A save or remove that was sent, whose answer a closing dialog won't wait for.
@@ -140,6 +141,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       tokenPresent.current || inFlightOps.current.size > 0 || unconfirmedOps.current.size > 0
     draft.set(present)
     setHasUnsaved(present)
+    setHasUnconfirmed(unconfirmedOps.current.size > 0)
   }
 
   const notify = useRef(onChanged)
@@ -403,6 +405,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     status,
     phase,
     hasUnsaved,
+    hasUnconfirmed,
     message,
     notice,
     readError,

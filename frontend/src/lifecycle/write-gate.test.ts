@@ -2,7 +2,13 @@ import { expect, test, vi } from 'vitest'
 import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
 import { processingClient } from '@invimport/contracts/client'
 import { classifyFailure } from '#/operator/command-failure'
-import { createWriteGate, HistoryChanged, readsOnly, WritesBlocked } from './write-gate'
+import {
+  createWriteGate,
+  HistoryChanged,
+  readsOnly,
+  UnqualifiedHistory,
+  WritesBlocked,
+} from './write-gate'
 
 const url = (path: string) => new URL(path, 'http://intake.test')
 
@@ -581,4 +587,51 @@ test('a post-dispatch transport rejection across a boundary throws HistoryChange
     status: null,
     dispatched: false,
   })
+})
+
+test('after a history is observed, unmarked Intake responses throw UnqualifiedHistory without latching', async () => {
+  let calls = 0
+  const transport = vi.fn<typeof fetch>(async () => {
+    calls += 1
+    if (calls === 1) {
+      return new Response(JSON.stringify({ code: 'session_not_found' }), { status: 404 })
+    }
+    if (calls === 2) {
+      return new Response('{}', { status: 200 })
+    }
+    return new Response('Bad Gateway', { status: 502 })
+  })
+  const onUnqualified = vi.fn()
+  const gate = createWriteGate(transport, onUnqualified)
+  gate.observeHistory(HISTORY_A)
+
+  await expect(gate.fetch('/api/v1/batches/b/processing/s/history')).rejects.toMatchObject({
+    status: 404,
+  })
+  await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(UnqualifiedHistory)
+  await expect(gate.fetch('/api/v1/batches/b/processing/s/history')).rejects.toMatchObject({
+    status: 502,
+  })
+  expect(onUnqualified).toHaveBeenCalledTimes(3)
+  expect(gate.blocked()).toBeNull()
+  expect(gate.boundary()).toBe(false)
+
+  // Once update_required is latched, an unmarked Intake GET fails closed as WritesBlocked.
+  gate.latch('update_required')
+  await expect(gate.fetch('/api/v1/batches/b/processing/s/history')).rejects.toEqual(
+    new WritesBlocked('update_required'),
+  )
+  // Unmarked personal-runner responses still pass through when allowed.
+  await expect(
+    gate.fetch('/personal-runner/claude', {
+      method: 'POST',
+    }),
+  ).rejects.toEqual(new WritesBlocked('update_required'))
+
+  const openGate = createWriteGate(
+    vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ configured: true }))),
+  )
+  openGate.observeHistory(HISTORY_A)
+  const runnerRes = await openGate.fetch('/personal-runner/claude', { method: 'POST' })
+  expect(runnerRes.status).toBe(200)
 })

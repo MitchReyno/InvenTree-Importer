@@ -9,6 +9,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,7 +34,12 @@ import {
 } from '@invimport/contracts/client'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { BoundaryHandoffContext, IntakeConnectionProvider, WriteGateContext } from '#/context'
-import { createWriteGate, HistoryChanged, NO_DATABASE_HEADER } from './lifecycle/write-gate'
+import {
+  createWriteGate,
+  HistoryChanged,
+  isValidHistoryUuid,
+  NO_DATABASE_HEADER,
+} from './lifecycle/write-gate'
 import {
   clearUnsavedDrafts,
   hasUnsavedDrafts,
@@ -91,8 +97,6 @@ function createRouteChunks() {
 
 const initialRouteChunks = createRouteChunks()
 
-const HISTORY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 type BootstrapRead = Awaited<ReturnType<ReturnType<typeof intakeClient>['bootstrap']>>
 
 type PreparedBootstrap =
@@ -104,10 +108,6 @@ type PreparedBootstrap =
       noDatabase: boolean
     }
   | { generation: number; state: 'failed' }
-
-function isValidHistoryUuid(value: unknown): value is string {
-  return typeof value === 'string' && HISTORY_UUID.test(value)
-}
 
 async function hasInvalidConfiguredHistory(response: Response | undefined) {
   if (!response) {
@@ -139,7 +139,10 @@ export default function App() {
   } = useNavigationGuard()
   const { enabled: debug } = useDebugMode()
   // One latch for the page's lifetime, above every scope, so batch navigation never resets it.
-  const [writeGate] = useState(() => createWriteGate())
+  const refetchBootstrapRef = useRef<() => void>(() => {})
+  const [writeGate] = useState(() =>
+    createWriteGate(undefined, () => refetchBootstrapRef.current()),
+  )
   const writesBlocked = useSyncExternalStore(writeGate.subscribe, writeGate.blocked)
   const history = useSyncExternalStore(writeGate.subscribe, writeGate.history)
   const historyEpoch = useSyncExternalStore(writeGate.subscribe, writeGate.epoch)
@@ -251,6 +254,13 @@ export default function App() {
     refetchOnMount: false,
   })
   const refetchBootstrap = bootstrapQuery.refetch
+  useLayoutEffect(() => {
+    refetchBootstrapRef.current = () => {
+      if (writeGate.blocked() !== 'update_required') {
+        void refetchBootstrap()
+      }
+    }
+  }, [refetchBootstrap, writeGate])
 
   // The bootstrap the page's server state is built on. During a boundary (or once update-required
   // latches) it stays the earlier one, so a refetched token, scope or history replaces nothing
@@ -372,6 +382,12 @@ export default function App() {
         } else {
           writeGate.latch('update_required')
         }
+      } else if (
+        response.ok &&
+        writeGate.hasObserved() &&
+        writeGate.blocked() !== 'update_required'
+      ) {
+        refetchBootstrapRef.current()
       }
       return response
     }).health()

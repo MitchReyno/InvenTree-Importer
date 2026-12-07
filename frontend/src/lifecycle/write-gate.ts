@@ -32,8 +32,24 @@ export class HistoryChanged extends WritesBlocked {
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const INTAKE_API = /^\/api\/v1\//
+const HISTORY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** Statuses whose responses can't carry a body. */
 const NULL_BODY_STATUS = new Set([101, 204, 205, 304])
+
+/** Whether a string is a canonical database history UUID. */
+export function isValidHistoryUuid(value: unknown): value is string {
+  return typeof value === 'string' && HISTORY_UUID.test(value)
+}
+
+/**
+ * Thrown when an Intake API response carries no history header after the page already observed
+ * a history, keeping unmarked rollback or proxy responses out of history-owned views.
+ */
+export class UnqualifiedHistory extends Error {
+  constructor(readonly status: number) {
+    super('unqualified_history')
+  }
+}
 
 /** The audited POSTs that only read: the Records existing-record lookup. */
 const READ_ONLY_POSTS = [/^\/api\/v1\/batches\/[^/]+\/records\/existing\/lookup$/]
@@ -70,8 +86,14 @@ type ObservedHistory = { kind: 'unobserved' } | { kind: 'none' } | { kind: 'hist
  * navigation and token rotation, and its `fetch` refuses every mutating request at dispatch:
  * queued saves, retries and the runner's direct calls included.
  */
-export function createWriteGate(transport: typeof fetch = (...args) => fetch(...args)) {
+export function createWriteGate(
+  transport: typeof fetch = (...args) => fetch(...args),
+  onUnqualified?: () => void,
+) {
   let blocked: WriteBlock | null = null
+
+  const isUpdateRequired = () => blocked === 'update_required'
+
   const listeners = new Set<() => void>()
   // Whether this page has observed no history yet, explicit `none` (no DB), or a history UUID.
   let observed: ObservedHistory = { kind: 'unobserved' }
@@ -268,7 +290,12 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     if (named === 'none') {
       observeNoDatabase()
     } else if (named !== null) {
-      observeHistory(named)
+      if (isValidHistoryUuid(named)) {
+        observeHistory(named)
+      } else {
+        latch('update_required')
+        throw new WritesBlocked('update_required')
+      }
     }
     if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
       throw new HistoryChanged(response.status)
@@ -277,6 +304,15 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     if (response.headers.get(UPDATE_REQUIRED_HEADER) !== null) {
       latch('update_required')
       throw new WritesBlocked('update_required')
+    }
+    // Once history is observed, unmarked Intake responses cannot enter history-owned views;
+    // ask bootstrap to distinguish a rollback from a transient proxy failure.
+    if (intake && observed.kind !== 'unobserved' && named === null) {
+      onUnqualified?.()
+      if (isUpdateRequired()) {
+        throw new WritesBlocked('update_required')
+      }
+      throw new UnqualifiedHistory(response.status)
     }
     const sameOriginRunner =
       request.url.origin === location.origin && request.url.pathname.startsWith('/personal-runner/')

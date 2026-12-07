@@ -19,6 +19,7 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
     status,
     phase,
     hasUnsaved,
+    hasUnconfirmed,
     message,
     notice,
     readError,
@@ -67,6 +68,12 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
           help="From claude setup-token; it starts sk-ant-oat01-."
           onChange={(event) => editToken(event.target.value)}
         />
+        {hasUnconfirmed && !message.includes('didn’t confirm') && (
+          <Alert role="alert">
+            An earlier token change didn’t confirm before the restore; discard to load the restored
+            data and check its status.
+          </Alert>
+        )}
         {message && <Alert role="alert">{message}</Alert>}
         {notice && <p role="status">{notice}</p>}
         {readError && <Alert role="alert">{readError}</Alert>}

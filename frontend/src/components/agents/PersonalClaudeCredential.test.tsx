@@ -659,6 +659,9 @@ it('holds lock across boundary when management key was edited while remove was a
     await act(() => vi.advanceTimersByTimeAsync(0))
 
     expect(await screen.findByText(/database was restored/)).toBeVisible()
+    expect(
+      screen.getByText(/An earlier token change didn’t confirm before the restore/),
+    ).toBeVisible()
     expect(hasUnsavedDrafts()).toBe(true)
     expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
 
