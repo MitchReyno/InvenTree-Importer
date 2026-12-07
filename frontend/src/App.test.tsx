@@ -3301,3 +3301,101 @@ test('an open dirty tab rolled back to a legacy setup_required server latches up
     vi.unstubAllGlobals()
   }
 }, 30_000)
+
+test('a health-probe boundary while the first bootstrap is pending starts a fresh bootstrap and drops the stale one without poisoning state', async () => {
+  history.replaceState(null, '', `#${batchId}/batch`)
+  navigationServer()
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  let currentHistory = fixtureHistory
+  let bootstrapCalls = 0
+  let releaseFirst!: () => void
+  const firstPending = new Promise<void>((resolve) => {
+    releaseFirst = resolve
+  })
+  let firstStarted!: () => void
+  const firstSawRequest = new Promise<void>((resolve) => {
+    firstStarted = resolve
+  })
+  let releaseSecond!: () => void
+  const secondPending = new Promise<void>((resolve) => {
+    releaseSecond = resolve
+  })
+  let secondStarted!: () => void
+  const secondSawRequest = new Promise<void>((resolve) => {
+    secondStarted = resolve
+  })
+
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname
+    const active = currentHistory
+    const headers = { 'content-type': 'application/json', 'x-intake-history': active }
+    if (path.endsWith('/health')) {
+      return new Response(JSON.stringify({ status: 'ok', api_version: 'bench-intake-app/1' }), {
+        status: 200,
+        headers,
+      })
+    }
+    const original = await baseServe(input, init)
+    if (!path.endsWith('/bootstrap')) {
+      return new Response(await original.text(), { status: original.status, headers })
+    }
+    bootstrapCalls += 1
+    if (bootstrapCalls === 1) {
+      firstStarted()
+      await firstPending
+      return new Response(await original.text(), {
+        status: original.status,
+        headers: { 'content-type': 'application/json', 'x-intake-history': fixtureHistory },
+      })
+    }
+    secondStarted()
+    await secondPending
+    const payload = await original.json()
+    return new Response(JSON.stringify({ ...payload, history_id: restoredHistory }), {
+      status: original.status,
+      headers: { 'content-type': 'application/json', 'x-intake-history': restoredHistory },
+    })
+  })
+
+  const view = render(<App />)
+  try {
+    await firstSawRequest
+    // Observe the initial history via focus probe, then cross a boundary while the first bootstrap is still pending.
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.some(([input]) => new URL(String(input)).pathname.endsWith('/health')),
+      ).toBe(true),
+    )
+
+    currentHistory = restoredHistory
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await secondSawRequest
+
+    // Release the stale initial bootstrap first: it must not commit or poison cache/writeGate.
+    releaseFirst()
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    releaseSecond()
+
+    const title = await screen.findByLabelText('Batch title')
+    expect(title).toHaveValue(fixture.title)
+    expect(screen.queryByText(/This app needs an update/)).toBeNull()
+    expect(bootstrapCalls).toBe(2)
+  } finally {
+    releaseFirst()
+    releaseSecond()
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)

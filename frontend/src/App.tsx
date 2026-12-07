@@ -33,7 +33,7 @@ import {
 } from '@invimport/contracts/client'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { BoundaryHandoffContext, IntakeConnectionProvider, WriteGateContext } from '#/context'
-import { createWriteGate, NO_DATABASE_HEADER } from './lifecycle/write-gate'
+import { createWriteGate, HistoryChanged, NO_DATABASE_HEADER } from './lifecycle/write-gate'
 import {
   clearUnsavedDrafts,
   hasUnsavedDrafts,
@@ -150,7 +150,7 @@ export default function App() {
   const bootstrapSeq = useRef(0)
   const [prepared, setPrepared] = useState<PreparedBootstrap | null>(null)
   const bootstrapQuery = useQuery({
-    queryKey: ['bootstrap', location.origin],
+    queryKey: ['bootstrap', location.origin, historyGeneration],
     queryFn: async ({ signal }) => {
       bootstrapSeq.current += 1
       const seq = bootstrapSeq.current
@@ -201,7 +201,7 @@ export default function App() {
       }
 
       if (!canCommit()) {
-        return value
+        throw new HistoryChanged()
       }
       if (
         headerHistory?.kind === 'invalid' ||
@@ -259,22 +259,20 @@ export default function App() {
   useEffect(() => {
     if (
       bootstrapQuery.data &&
-      (!adopted || (!historyBoundary && writesBlocked !== 'update_required'))
+      !historyBoundary &&
+      (!adopted || writesBlocked !== 'update_required')
     ) {
       setAdopted(bootstrapQuery.data)
     }
   }, [adopted, historyBoundary, bootstrapQuery.data, writesBlocked])
 
-  // After a restore (or a head moving backwards) the page reads bootstrap again. Only a read that
-  // succeeds for the current boundary generation is adopted; the page then remounts on it, at once
-  // unless input or an in-flight chat send is unsaved.
+  // Clear prepared replacement whenever no boundary is active; changing `historyGeneration` in the
+  // queryKey starts an independent bootstrap fetch automatically without coalescing.
   useEffect(() => {
-    if (historyBoundary) {
-      void refetchBootstrap()
-    } else {
+    if (!historyBoundary) {
       setPrepared(null)
     }
-  }, [historyBoundary, historyGeneration, refetchBootstrap])
+  }, [historyBoundary])
   const readRestored = useCallback(() => {
     void refetchBootstrap()
   }, [refetchBootstrap])

@@ -126,8 +126,9 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   const draft = useDraftHandle()
   const token = useRef<HTMLInputElement>(null)
   const tokenPresent = useRef(false)
-  const inFlight = useRef(false)
-  const unconfirmed = useRef(false)
+  const nextOpId = useRef(0)
+  const inFlightOps = useRef(new Set<number>())
+  const unconfirmedOps = useRef(new Set<number>())
   const [hasUnsaved, setHasUnsaved] = useState(false)
   const generation = useRef(0)
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -135,7 +136,8 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   const changing = useRef(false)
 
   const updateDraft = () => {
-    const present = tokenPresent.current || inFlight.current || unconfirmed.current
+    const present =
+      tokenPresent.current || inFlightOps.current.size > 0 || unconfirmedOps.current.size > 0
     draft.set(present)
     setHasUnsaved(present)
   }
@@ -250,14 +252,10 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   function editKey(value: string) {
     generation.current += 1
     const mine = generation.current
-    const boundaryActive = Boolean(gate?.boundary())
     key.current = value
-    if (boundaryActive && inFlight.current) {
-      unconfirmed.current = true
-    } else if (!boundaryActive) {
-      unconfirmed.current = false
+    if (!gate?.boundary()) {
+      unconfirmedOps.current.clear()
     }
-    inFlight.current = false
     updateDraft()
     clearTimeout(pause.current)
     setStatus(undefined)
@@ -290,13 +288,16 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       return
     }
     const mine = generation.current
+    const opId = ++nextOpId.current
     const opDraft = draft.capture()
     setPhase(action === 'save' ? 'saving' : 'removing')
     setMessage('')
     setNotice('')
     changing.current = true
-    inFlight.current = true
-    unconfirmed.current = false
+    inFlightOps.current.add(opId)
+    if (!gate?.boundary()) {
+      unconfirmedOps.current.clear()
+    }
     updateDraft()
     try {
       const next = await request(action, status.revision, value)
@@ -306,8 +307,11 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
         }
         return
       }
+      inFlightOps.current.delete(opId)
       if (mine !== generation.current) {
-        inFlight.current = false
+        if (gate?.boundary() || (gate !== undefined && gate.epoch() !== ownerEpoch)) {
+          unconfirmedOps.current.add(opId)
+        }
         updateDraft()
         // Closed or rekeyed meanwhile: the change is done now, so the card reads the VM again.
         if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
@@ -328,11 +332,9 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       }
       // A dialog closed or rekeyed meanwhile has moved on; this confirmation doesn't close it.
       if (mine !== generation.current) {
-        inFlight.current = false
         updateDraft()
         return
       }
-      inFlight.current = false
       updateDraft()
       if (marked === false) {
         // The change is done, but the server couldn't mark the model list; the dialog says so.
@@ -349,22 +351,21 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
         }
         return
       }
+      inFlightOps.current.delete(opId)
       if (mine !== generation.current) {
         if (
-          error instanceof CredentialRequestError &&
-          error.status === 'unconfirmed_boundary' &&
-          gate?.boundary()
+          (error instanceof CredentialRequestError && error.status === 'unconfirmed_boundary') ||
+          (!blockedHere(error) && gate?.boundary()) ||
+          (gate !== undefined && gate.epoch() !== ownerEpoch)
         ) {
-          unconfirmed.current = true
+          unconfirmedOps.current.add(opId)
         }
-        inFlight.current = false
         updateDraft()
         if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
           void notify.current(undefined, true)
         }
         return
       }
-      inFlight.current = false
       if (blockedHere(error)) {
         updateDraft()
         // Refused before sending: nothing changed, so the status stands and isn't read again.
@@ -377,7 +378,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       // Whatever happened, the stored token is read again before another change can be sent.
       setStatus(undefined)
       if (error instanceof CredentialRequestError && error.status === 'unconfirmed_boundary') {
-        unconfirmed.current = true
+        unconfirmedOps.current.add(opId)
         updateDraft()
         setPhase('idle')
         setMessage(UNCONFIRMED)

@@ -203,13 +203,14 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
   const transport = useMemo(() => (gate ? gate.bound(ownerEpoch) : fetch), [gate, ownerEpoch])
   const draft = useDraftHandle()
-  const inFlight = useRef(false)
-  const unconfirmedBoundary = useRef(false)
+  const nextOpId = useRef(0)
+  const inFlightOps = useRef(new Set<number>())
+  const unconfirmedOps = useRef(new Set<number>())
   const [hasPending, setHasPending] = useState(false)
   const generation = useRef<Generation>({ ended: false, key: '', transport })
 
   const syncPending = () => {
-    const pending = inFlight.current || unconfirmedBoundary.current
+    const pending = inFlightOps.current.size > 0 || unconfirmedOps.current.size > 0
     draft.set(pending)
     setHasPending(pending)
   }
@@ -371,10 +372,13 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     const mine = generation.current
     const opDraft = draft.capture()
     const tracksMutation = action !== 'status'
+    const opId = tracksMutation ? ++nextOpId.current : 0
     setBusy(true)
     if (tracksMutation) {
-      inFlight.current = true
-      unconfirmedBoundary.current = false
+      inFlightOps.current.add(opId)
+      if (!ownerRef.current.gate?.boundary()) {
+        unconfirmedOps.current.clear()
+      }
       syncPending()
     }
     try {
@@ -392,7 +396,11 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       }
       if (mine.ended) {
         if (tracksMutation) {
-          inFlight.current = false
+          inFlightOps.current.delete(opId)
+          const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
+          if (latestGate && (latestGate.boundary() || latestGate.epoch() !== mountEpoch)) {
+            unconfirmedOps.current.add(opId)
+          }
           syncPending()
         }
         return
@@ -417,7 +425,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         void callbacks.current.onChanged()
       }
       if (tracksMutation) {
-        inFlight.current = false
+        inFlightOps.current.delete(opId)
         syncPending()
       }
     } catch (error) {
@@ -425,7 +433,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         return
       }
       if (tracksMutation) {
-        inFlight.current = false
+        inFlightOps.current.delete(opId)
       }
       if (
         error instanceof WritesBlocked &&
@@ -446,7 +454,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
           startUnconfirmed.current = true
         }
         if (dispatchedBoundary && tracksMutation) {
-          unconfirmedBoundary.current = true
+          unconfirmedOps.current.add(opId)
         }
         syncPending()
         if (action !== 'status' && sent && !answered && !dispatchedBoundary) {
@@ -456,8 +464,16 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         setAccount(undefined)
         setMessage(FAILED)
       } else {
-        if (dispatchedBoundary && tracksMutation && ownerRef.current.gate?.boundary()) {
-          unconfirmedBoundary.current = true
+        const sent = !(error instanceof DroppedCall)
+        const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
+        if (
+          tracksMutation &&
+          sent &&
+          (dispatchedBoundary ||
+            (latestGate !== undefined &&
+              (latestGate.boundary() || latestGate.epoch() !== mountEpoch)))
+        ) {
+          unconfirmedOps.current.add(opId)
         }
         syncPending()
       }
@@ -474,13 +490,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    */
   function editKey(value: string) {
     retire()
-    const boundaryActive = Boolean(ownerRef.current.gate?.boundary())
-    if (boundaryActive && inFlight.current) {
-      unconfirmedBoundary.current = true
-    } else if (!boundaryActive) {
-      unconfirmedBoundary.current = false
+    if (!ownerRef.current.gate?.boundary()) {
+      unconfirmedOps.current.clear()
     }
-    inFlight.current = false
     syncPending()
     const next: Generation = { ended: false, key: value, transport }
     generation.current = next

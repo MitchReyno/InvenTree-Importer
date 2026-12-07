@@ -226,24 +226,30 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       app = undefined
     }
 
-    /** `level` stands in for another browser build's client-level header; `{}` sends none. */
+    /** `level` stands in for another browser build's client-level header; `undefined` omits a header. */
     async function http(
       path: string,
       body?: unknown,
       key = randomUUID(),
-      level: Record<string, string> = clientLevel,
+      level: Record<string, string | undefined> = clientLevel,
     ) {
+      const headers: Record<string, string> = {
+        origin: config.origin,
+        [HISTORY_HEADER]: historyId,
+        'x-intake-csrf': csrfToken,
+        'idempotency-key': key,
+        'content-type': 'application/json',
+      }
+      for (const [name, value] of Object.entries(level)) {
+        if (value === undefined) {
+          delete headers[name]
+        } else {
+          headers[name] = value
+        }
+      }
       const response = await requestProcessingFixtureJson(config.origin, path, {
         method: body === undefined ? 'GET' : 'POST',
-        headers: {
-          origin: config.origin,
-          [HISTORY_HEADER]: historyId,
-          // Last, so a test can name another level or history.
-          ...level,
-          'x-intake-csrf': csrfToken,
-          'idempotency-key': key,
-          'content-type': 'application/json',
-        },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       })
       // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which

@@ -523,10 +523,50 @@ test('answers and chat reach the running session once, through the inbox', async
     )
     assert.deepEqual(resent.value, sent.value)
     const chatPath = `/batches/${capture.batch.id}/processing/${a.job}/inbox`
-    // A tab of an unsupported build still gets its committed receipt back, and nothing else.
-    const replayed = await fixture.http(chatPath, chat, undefined, {})
-    assert.equal(replayed.status, 200, JSON.stringify(replayed.value))
-    assert.deepEqual(replayed.value, sent.value)
+    const countInbox = async () =>
+      (
+        await fixture.db.pool.query<{ count: string }>(
+          'SELECT count(*) FROM agent_session_inbox WHERE session_lineage_id=$1',
+          [a.job],
+        )
+      ).rows[0].count
+    const countEvents = async () =>
+      (
+        await fixture.db.pool.query<{ count: string }>(
+          'SELECT count(*) FROM ui_event e JOIN capture_batch b ON b.stream_id=e.stream_id WHERE b.id=$1',
+          [capture.batch.id],
+        )
+      ).rows[0].count
+    const inboxBefore = await countInbox()
+    const eventsBefore = await countEvents()
+    // A tab of an unsupported build still gets its committed receipt back, and nothing else,
+    // whether it omits only the history header or also the client-level header.
+    const legacyNoHistoryLevels: Record<string, string | undefined>[] = [
+      { [HISTORY_HEADER]: undefined },
+      { ...clientLevel, [HISTORY_HEADER]: undefined },
+    ]
+    for (const legacyLevel of legacyNoHistoryLevels) {
+      const replayed = await fixture.http(chatPath, chat, undefined, legacyLevel)
+      assert.equal(replayed.status, 200, JSON.stringify(replayed.value))
+      assert.deepEqual(replayed.value, sent.value)
+      const freshLegacy = await fixture.http(
+        chatPath,
+        { idempotency_key: randomUUID(), text: 'Sent without history header.' },
+        undefined,
+        legacyLevel,
+      )
+      assert.equal(freshLegacy.status, 409)
+      assert.equal((freshLegacy.value as { code: string }).code, 'update_required')
+      assert.equal((freshLegacy.value as { recovery: string }).recovery, 'refresh')
+      const changedLegacy = await fixture.http(
+        chatPath,
+        { ...chat, text: 'Changed text.' },
+        undefined,
+        legacyLevel,
+      )
+      assert.equal(changedLegacy.status, 409)
+      assert.equal((changedLegacy.value as { code: string }).code, 'update_required')
+    }
     for (const level of outdatedLevels) {
       const fresh = { idempotency_key: randomUUID(), text: 'Sent from an outdated tab.' }
       const refused = await fixture.http(chatPath, fresh, undefined, level)
@@ -573,11 +613,9 @@ test('answers and chat reach the running session once, through the inbox', async
     )
     assert.equal(wrongOutdated.status, 409)
     assert.equal((wrongOutdated.value as { code: string }).code, 'update_required')
-    const count = await fixture.db.pool.query<{ count: string }>(
-      'SELECT count(*) FROM agent_session_inbox WHERE session_lineage_id=$1',
-      [a.job],
-    )
-    assert.equal(count.rows[0].count, '2')
+    assert.equal(await countInbox(), inboxBefore)
+    assert.equal(await countInbox(), '2')
+    assert.equal(await countEvents(), eventsBefore)
   })
 })
 

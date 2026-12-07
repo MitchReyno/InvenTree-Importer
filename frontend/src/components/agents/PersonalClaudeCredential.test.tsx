@@ -623,3 +623,50 @@ it('keeps lock when a dispatched remove hits a network drop across boundary and 
     clearUnsavedDrafts()
   }
 })
+
+it('holds lock across boundary when management key was edited while remove was already in flight', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removed = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removed.promise)
+    .mockResolvedValue(Response.json({ configured: true, revision: 'one' }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    expect(send).toHaveBeenCalledTimes(2)
+
+    // Editing the key before the boundary cannot drop the active in-flight op's tracking.
+    await enterKey('rotated-before-boundary')
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => {
+      gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+      removed.reject(new TypeError('network_failed'))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(await screen.findByText(/database was restored/)).toBeVisible()
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    await enterKey('rotated-after-boundary')
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})

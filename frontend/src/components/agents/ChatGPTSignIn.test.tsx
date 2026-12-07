@@ -642,3 +642,49 @@ it('retains unconfirmed lock on a post-dispatch network drop across boundary and
     clearUnsavedDrafts()
   }
 })
+
+it('holds lock across boundary when management key was edited while disconnect was already in flight', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const disconnected = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ state: 'connected' }))
+    .mockReturnValueOnce(disconnected.promise)
+    .mockResolvedValue(Response.json({ state: 'connected' }))
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }}>
+        <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    await enterKey()
+    onChanged.mockClear()
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect ChatGPT' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+
+    // Editing the key before the boundary cannot drop the active in-flight op's tracking.
+    await enterKey('rotated-before-boundary')
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => {
+      gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+      disconnected.reject(new TypeError('network_failed'))
+    })
+    await wait()
+
+    expect(await screen.findByText(/database was restored from a backup/)).toBeVisible()
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    await enterKey('rotated-after-boundary')
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
