@@ -47,7 +47,7 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - Risks and decisions: host and container output could differ for unusual inputs; the fixtures are the decoder package's own.
 
-- [x] 1.1 From a separate checkout at the base commit, before any change, record the baseline: every moved PG and process file's pass and skip counts and durations, and the full PG and process tier durations at default concurrency. Then confirm the fixtures the decoder package's tests decode on the host, including an image and the Research PDF, and which exercise decode, renditions and a view.
+- [x] 1.1 From a separate checkout at the base commit, record the baseline: every moved PG and process file's pass and skip counts and durations, and the full PG and process tier durations at default concurrency. The recorded evidence (#342) is the full-tier baseline at `9f02c8c7` and paired per-file runs of base against branch; a separate per-file record taken before any change is not recorded. Then confirm the fixtures the decoder package's tests decode on the host, including an image and the Research PDF, and which exercise decode, renditions and a view.
 
 - [x] 1.2 RED: add `tests/host-decoder.test.ts`. It landed with the helper in one commit, and no run against a missing helper is recorded; the recorded RED evidence is the per-check mutations in 1.2.5.
   - [x] 1.2.1 Decode, rendition and view, once unreserved and once under each of the `decode`, `backfill` and `figure` reservations, with the launcher recording every request it serves.

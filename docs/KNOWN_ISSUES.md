@@ -209,7 +209,7 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Status:** Open
 - **Area:** `intake-server/tests/host-decoder.test.ts` (`runControlled`), `tests/process/serial/host-decoder-supervisor.test.ts`, `tests/qualification/host-decoder-contention.ts`
 - **Reached by:** a host decoder test fails or its watchdog wins while a decoder is running.
-- **Impact:** each failure path signals the groups but waits only for something else (the launch, the watcher and stand-in, or the direct children), so a decoder could outlive a failed run unnoticed.
+- **Impact:** a decoder could outlive a failed run unnoticed. When the fast test's watchdog wins, `runControlled` signals the known groups but does not await the launch. The serial supervisor test signals the decoder and supervisor groups and waits for the watcher and the stand-in. The contention check signals only its two test runs' groups, waits for those children, and leaves the detached decoder groups to the supervisor's cleanup. None checks that the decoder's groups have gone.
 - **Direction:** add a bounded check on each path that the groups are gone, and fail if they remain.
 - **Found in:** `run-test-decodes-on-host`.
 
