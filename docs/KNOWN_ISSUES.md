@@ -63,7 +63,7 @@ IDs only go up. The file keeps the highest ID it has issued for each repository,
 
 Claims only cover this machine: work on other machines can still take the same ID, which the add/add conflict above catches.
 
-The lock beside the file holds the pid of the process that holds it. A waiting command gives up after 10 seconds while that process runs. A lock whose process has exited is never taken over automatically: commands stop and say so, and `pnpm known-issues:claim unlock` removes it after checking that its process has exited.
+The lock beside the file holds the pid of the process that holds it. A waiting command gives up after 10 seconds while that process runs. A lock whose process has exited is never taken over automatically: commands stop and say so, and `pnpm known-issues:claim unlock` removes it after checking that its process has exited. A process that started after the lock was written has only reused the pid, so its lock counts as left by a process that has exited.
 
 ## Updating and closing an entry
 

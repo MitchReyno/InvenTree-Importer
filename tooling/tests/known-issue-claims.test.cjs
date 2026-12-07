@@ -9,6 +9,7 @@ const {
   readFileSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -268,6 +269,17 @@ test('reclaim asks the remote, not the remote-tracking refs, whether a pushed br
   assert.equal(reclaim(other, 'KI-002', 'Taken over'), 'KI-002')
 })
 
+test("reclaim asks the remote even once the claimant's clone is gone", (t) => {
+  const { clone } = world(t)
+  const owner = clone('owner', 'fix/pushed')
+  const other = clone('other', 'fix/other')
+  claim(owner, 'Pushed, then the clone deleted')
+  git(owner, 'push', '--quiet', 'origin', 'fix/pushed')
+  rmSync(owner, { recursive: true, force: true })
+
+  assert.throws(() => reclaim(other, 'KI-002', 'x'), /KI-002 is live/)
+})
+
 test('a claim on a renamed branch stays live while its worktree has the entry', (t) => {
   const { clone } = world(t)
   const dir = clone('renamed', 'fix/old-name')
@@ -381,6 +393,20 @@ test('a lock left by a process that has exited is refused until unlock removes i
     () => claim(dir, 'Blocked'),
     /known_issue_claims_lock_abandoned: .* run `pnpm known-issues:claim unlock`/,
   )
+  assert.match(run(['unlock'], dir), /Removed the lock left by pid \d+/)
+  assert.equal(claim(dir, 'Unblocked'), 'KI-002')
+})
+
+test('a lock whose pid now belongs to a later process is refused until unlock removes it', (t) => {
+  const { clone, claims } = world(t)
+  const dir = clone('reused', 'fix/reused')
+  mkdirSync(join(claims, '..'), { recursive: true })
+  // This process is running, but started long after the lock was written.
+  writeFileSync(`${claims}.lock`, `${process.pid} old-token\n`)
+  const written = new Date('2000-01-01T00:00:00Z')
+  utimesSync(`${claims}.lock`, written, written)
+
+  assert.throws(() => claim(dir, 'Blocked'), /known_issue_claims_lock_abandoned/)
   assert.match(run(['unlock'], dir), /Removed the lock left by pid \d+/)
   assert.equal(claim(dir, 'Unblocked'), 'KI-002')
 })
