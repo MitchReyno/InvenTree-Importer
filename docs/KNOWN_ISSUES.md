@@ -37,7 +37,7 @@ Add an entry when the defect exists in the branch you will merge into, or arrive
 
 1. Take the next free ID: one above the highest entry on the branch you will merge into. Fetch it first, since other branches add entries too.
 2. Create `docs/known-issues/KI-###.md` in the format above, with a priority from the scale.
-3. Mark a defect that sits at one code site with `TODO(KI-###): <what is wrong here>`, and list the ID in the change's `notes.md` open items and in the PR body.
+3. Mark a defect that sits at one code site with `TODO(KI-###): <what is wrong here>`, and list the ID in the PR body and, for an OpenSpec change, in its `notes.md` open items.
 
 If git reports an add/add conflict on your entry's file when you rebase or merge, another branch took that ID first. Keep their file, move yours to the next free ID, and update your `TODO(KI-###)` comments, notes and PR body to match.
 

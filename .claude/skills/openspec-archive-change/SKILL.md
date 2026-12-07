@@ -126,8 +126,11 @@ In both branches, never create the root as a side effect: do not run `openspec i
      resolve and that is a defect in merged behaviour has a register entry,
      cited by its `KI-###` ID. Add any that are missing as new entry files
      with the next free ID, with a priority from the register's scale.
-   - An open item about behaviour still unbuilt is not registered: check that
-     the final notes link the follow-up plan or backlog item that owns it.
+   - An open item about behaviour still unbuilt is not registered. Collect
+     these from the final notes and from the deferred limits in `design.md`'s
+     "Risks and open decisions" and the plan PR's body; each one the change
+     did not build or register must have the follow-up plan or backlog item
+     that owns it linked from the final notes. Add any missing links.
    - Every entry the change fixed is marked Fixed in its file with the change
      named, and its `TODO(KI-###)` comments are gone; run
      `pnpm test:known-issues`.
