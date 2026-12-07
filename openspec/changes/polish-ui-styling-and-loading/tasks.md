@@ -330,7 +330,7 @@
   - [x] 12.2.4 The route, with the last-session line (shown only for the provider's latest queued session in either mode, a VM subscription failure produced through the real session runner, when it used the subscription and its provider error is `authentication_failed`, `unauthorized` or HTTP 401, read from the scoped diagnostic projection; a tie with an API-key session hiding it; not for a missing token, an unreachable guest or unavailable credentials; hidden after a newer session that didn't fail sign-in), and an unreachable VM.
   - [x] 12.2.5 The contract.
 - [x] 12.3 GREEN: implement the status-only endpoint, the `credential_meta` side table, the worker request, the route and the contract.
-- [ ] 12.4 Update the deployment README and `intake-server/src/agents/ARCHITECTURE.md`. Run the tiers, and ask Mitch before the live VM check.
+- [x] 12.4 Update the deployment README and `intake-server/src/agents/ARCHITECTURE.md`. Run the tiers, and ask Mitch before the live VM check. Both documents describe the merged path; the tiers and the live check (approved by Mitch) ran in #343 (see `notes.md`).
 
 ## 13. Provider cards, switches, model picker and sign-in dialogs
 
@@ -437,14 +437,14 @@
 - **TDD approach:** a `SettingsNav` test reading the generated rules under `[data-masthead='window']` (as task 1's test reads the injected style sheet) fails first: today the nav itself has the ground background and the links' words have none. A contrast test computes each state's ratio from the generated tokens in both themes and fails below 4.5:1.
 - **Verification:**
   - the frontend typecheck, lint, tests and build;
-  - before and after captures of Settings with the whole-window masthead at 1440 and 390 px, light and dark, plus the In the bar style unchanged;
+  - before and after captures of Settings with the whole-window masthead at 1440 and 390 px, light and dark, plus the In the bar style unchanged. Changed on 2026-12-07: the before and after are PR-K's fixture captures, and the running app is captured after only, since the code before #289 can't be served beside the running app's origin (see `notes.md`);
   - the contrast table in the PR description.
-- **Risks and decisions:** the parts move behind the column, so the captures are of the running dev app, not a fixture.
+- **Risks and decisions:** the parts move behind the column, so the captures are of the running dev app, not a fixture. Changed on 2026-12-07: PR-K's fixture captures give the before and after, and the running app's captures the after, with the parts moving.
 
 - [x] 17.1 Read the guidelines, `frontend/ARCHITECTURE.md`'s masthead field section and the board with its contrast table.
 - [x] 17.2 RED: the style-sheet test for the idle, hover and current states on the whole-window field and in the bar, and the token contrast test for every state in both themes.
 - [x] 17.3 GREEN: implement the transparent nav, the word backing, the list rule and the unchanged states.
-- [ ] 17.4 Capture both themes and styles, put the contrast table in the PR description, and run the frontend checks.
+- [x] 17.4 Capture both themes and styles, put the contrast table in the PR description, and run the frontend checks. The running-app captures (after only; see `notes.md`) and the table are in #343.
 
 ## Delivery evidence and lifecycle follow-up
 
@@ -456,12 +456,12 @@
 - [x] PR-D: implement tasks 6 and 7, review the exact head, publish with captures and the demo, CI green, merge. Merged as #255 at `5adffa9a`.
 - [ ] PR-E: implement task 9, review the exact head, publish with the phone and desktop checks and the demo, CI green, merge. Merged as #253 at `9e0891ed`; task 9.4's real-device checks stay open.
 - [x] PR-F: implement task 11, review the exact head, publish with the demo, CI green, merge. Merged as #256 at `ec974af1`.
-- [ ] PR-G: implement task 12, review the exact head, publish, CI green, run the live VM check with Mitch's go-ahead, merge. Merged as #264 at `dcc10495`; the live VM check stays open.
-- [x] PR-H: implement task 13, review the exact head, publish with the demo, CI green, merge. Merged as #267 at `3000b14d`; its real-VM Settings check stays open (see `notes.md`).
+- [x] PR-G: implement task 12, review the exact head, publish, CI green, run the live VM check with Mitch's go-ahead, merge. Merged as #264 at `dcc10495`; the live VM check ran in #343.
+- [x] PR-H: implement task 13, review the exact head, publish with the demo, CI green, merge. Merged as #267 at `3000b14d`; its real-VM Settings check ran in #343 (see `notes.md`).
 - [x] PR-I: implement task 14, review the exact head, publish with the audit, captures and the demo, CI green, merge. Merged as #270 at `2636a105`.
 - [x] PR-J: implement task 15, review the exact head, publish with the demo, CI green, merge. Merged as #271 at `14c71673`.
-- [ ] PR-K: implement tasks 16 and 17, review the exact head, publish with the captures, contrast table and demo, CI green, merge. The running-app captures of task 17.4 follow after merge (see `notes.md`).
+- [x] PR-K: implement tasks 16 and 17, review the exact head, publish with the captures, contrast table and demo, CI green, merge. Merged as #289 at `90caeb1a`; the running-app captures of task 17.4 are in #343.
 - [ ] Update BI-020 as PRs merge. It is Done only after every implementation PR (PR-A to PR-K) merges and its acceptance is evidenced.
-- [ ] Mark this change's "Fixes: before and after" entries (S5, S7, O1–O5, O7–O11, R1 and R2) in the design log as Built, with their PRs.
+- [x] Mark this change's "Fixes: before and after" entries (S5, S7, O1–O5, O7–O11, R1 and R2) in the design log as Built, with their PRs. Done in the design log outside the repository: S5, S7, O1–O5 and O7–O11 as they merged, and R1 and R2 with #289 on 2026-12-07.
 - [ ] Before syncing: re-run strict validation and `pnpm openspec:overlap --change polish-ui-styling-and-loading`. If another change has synced an edit to "Agent settings section" or "Masthead and electronics current in both themes" first, rebase this change's MODIFIED block onto the synced text, in full.
 - [ ] Before archiving, run `pnpm openspec:overlap --change polish-ui-styling-and-loading`, sync the specs and record open items in `notes.md`.
