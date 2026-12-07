@@ -58,18 +58,18 @@ A write tool SHALL answer `tool_failed`, marked `rolled_back`, only on affirmati
 
 ### Requirement: The synthetic lead does not resend an uncertain write
 
-The synthetic Examine lead SHALL NOT send again, in any turn or attempt, a `record_observation`, `propose_lot` or lot `propose` answered `outcome_uncertain`. It SHALL treat the item as final, as it treats a refusal.
+A synthetic Examine lead built with this change SHALL NOT send again a `record_observation`, `propose_lot` or lot `propose` answered `outcome_uncertain`, in a later turn or attempt that reuses its saved checkpoint; it SHALL treat the item as final. Older images and a lost checkpoint can still resend, until operation IDs.
 
 #### Scenario: Uncertain observation and lot
 
 - **GIVEN** a synthetic Examine lead whose `record_observation`, and separately whose `propose_lot`, answers `outcome_uncertain`
-- **WHEN** later turns and a replacement attempt run
+- **WHEN** later turns and a replacement attempt run from the saved checkpoint
 - **THEN** neither call is sent again
 
 #### Scenario: Uncertain publication of a lot formed this turn
 
 - **GIVEN** a lead whose identity `propose` for a lot formed this turn answers `outcome_uncertain`
-- **WHEN** a replacement attempt runs
+- **WHEN** a replacement attempt runs from the saved checkpoint
 - **THEN** the lot is not published again
 
 ## MODIFIED Requirements

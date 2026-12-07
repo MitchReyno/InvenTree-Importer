@@ -79,7 +79,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 ## 3. Characterize write outcomes
 
 - PR delivery: PR-B.
-- Outcome: PG-tier tests that pin today's answers: a committed `record_observation` and `propose` whose acknowledgement is lost answer `tool_failed` "changed nothing" while the row exists; an `ask` with `preview: true` whose outcome after the render enqueue is a returned refusal (a failed render, and an oversized image after a successful render) or a thrown delivery error answers that refusal or `tool_failed` while the render requests are committed and no question row exists; `preview_not_ready` stays its own result; the synthetic lead given `outcome_uncertain` does not resend a `record_observation` or `propose_lot` in later turns or a replacement attempt, and does republish a lot `propose` from a replacement attempt.
+- Outcome: PG-tier tests that pin today's answers: a committed `record_observation` and `propose` whose acknowledgement is lost answer `tool_failed` "changed nothing" while the row exists; an `ask` with `preview: true` whose outcome after the render enqueue is a returned refusal (a failed render, and an oversized image after a successful render) or a thrown delivery error answers that refusal or `tool_failed` while the render requests are committed and no question row exists; `preview_not_ready` stays its own result; the synthetic lead after a lost acknowledgement answered `tool_failed` resends the observation in a later turn; given `outcome_uncertain` and reusing its checkpoint, it does not resend a `record_observation` or `propose_lot` in later turns or a replacement attempt, and does republish a lot `propose` from a replacement attempt.
 - Scope and approach: `intake-server/tests/pg/` with `tests/fixtures/commit-ack-proxy.ts`, as `pg/session-photo-views.test.ts` uses it, and the session fixtures in `tests/support/sessions.ts`; the lead case in its existing test file.
 - Prerequisites: None.
 - Acceptance: pins the "before" for "Write tools report what is known about their outcome".
@@ -89,7 +89,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - [ ] 3.1 Pin the lost-acknowledgement answers for `record_observation` and `propose`, counting rows independently.
 - [ ] 3.2 Pin the post-commit preview failures for `ask`: a returned render failure, a typed refusal after a successful render, and a thrown delivery failure, each with committed render requests and zero question rows, and `preview_not_ready` as a distinct result.
-- [ ] 3.3 Pin the lead after `outcome_uncertain`: `record_observation` and `propose_lot` are not resent; a lot `propose` formed this turn is published again by a replacement attempt.
+- [ ] 3.3 Pin the lead: after a lost acknowledgement answered `tool_failed`, a later turn resends the observation; after `outcome_uncertain`, reusing the checkpoint, `record_observation` and `propose_lot` are not resent; a lot `propose` formed this turn is published again by a replacement attempt.
 - [ ] 3.4 Run both tiers and record the results.
 
 ## 4. Greeting module and capability map
@@ -150,12 +150,13 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 6.2.1 A no-map relay and a step-instruction turn: refused, nothing recorded, the connection reusable by a plain `/6` turn.
   - [ ] 6.2.2 A relay switched to a revision-2 image while the bridge runs: the next revision-2 turn is served without restarting the bridge.
   - [ ] 6.2.3 A mixed pool: the compatible connection is claimed and the older one stays idle.
-  - [ ] 6.2.4 A full relay whose only idle connection is incompatible: one is closed and a new guest starts.
+  - [ ] 6.2.4 A full relay whose only idle connection is incompatible and was admitted before the wait: it is closed and a new guest starts.
   - [ ] 6.2.9 One `eligible` rule, by manifest revision, used by claim, demand, idle eviction and timeout classification.
   - [ ] 6.2.5 No greeting during the wait: today's requeue and `agent_vm_unavailable` outcomes.
   - [ ] 6.2.8 A busy revision-2 connection and a fresh revision-1 greeting: the capacity requeue, not `agent_vm_outdated`.
   - [ ] 6.2.6 A `/7` manifest: `agent_input_invalid` before any claim.
   - [ ] 6.2.7 Probes: a capable no-map peer returns the removal proof for a recorded revision-2 command; an incompatible peer refuses and the outcome stays unconfirmed.
+  - [ ] 6.2.10 A one-lane relay still on an old image: count starts; at most one per wait, the freshly greeted older guest is kept, and the turn fails with `agent_vm_outdated`.
 - [ ] 6.3 GREEN: the claim, `demand`'s eligibility, the per-wait evidence and the failure code.
 - [ ] 6.4 Failure text in contracts and its frontend rendering test.
 - [ ] 6.5 Update the deployment guide and the agents architecture.
@@ -170,17 +171,17 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Acceptance: spec "Write tools report what is known about their outcome" and "The synthetic lead does not resend an uncertain write", all scenarios.
 - TDD approach: flip task 3's expectations (RED); add the uncommitted case, the constraint rejection, `08007` and connection-class cases, and the publication guard; GREEN with the wrapper, the post-commit reporting and the guard.
 - Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
-- Risks and decisions: a write that landed while the lead treated it as final stays in Review as an extra observation, an unused lot or an unfollowed proposal until the operation ID follow-up.
+- Risks and decisions: a write that landed while the lead treated it as final stays in Review as an extra observation, an unused lot or an unfollowed proposal. The guard reaches VM routes only with a refreshed image, older images and lost checkpoints can still resend, and guest-side preview staging failures still reach the agent without the committed result; the operation ID follow-up and the register cover these.
 
 - [ ] 7.1 Confirm which steps in each write tool run after the commit, and the lead's handling of each write's errors against the design.
 - [ ] 7.2 RED: classification cases.
   - [ ] 7.2.1 Committed, acknowledgement lost: `outcome_uncertain`, with its message asserted as text.
   - [ ] 7.2.2 `COMMIT` dropped before PostgreSQL: `outcome_uncertain`, and no row.
   - [ ] 7.2.3 Work error, and a commit-time constraint rejection: `tool_failed` with `rolled_back: true`, no row.
-  - [ ] 7.2.4 `ask` with `preview: true`: removed evidence, an oversized image, lost delivery authority, an exhausted image budget, a failed render and a thrown delivery error each report the stored render requests and `incomplete` with the original reason, with zero question rows; a typed refusal after a successful render among them; `preview_not_ready` unchanged.
+  - [ ] 7.2.4 `ask` with `preview: true`: removed evidence, an oversized image, lost delivery authority, an exhausted image budget, a failed render and a thrown delivery error each report, in the host MCP response, the stored render requests and `incomplete` with the original reason, with zero question rows; a typed refusal after a successful render among them; `preview_not_ready` unchanged.
   - [ ] 7.2.5 `publish` whose `queueSuccessors` fails: `tool_failed` and no proposal.
   - [ ] 7.2.6 `08007`, and a connection-class error during `COMMIT`: `outcome_uncertain`.
-- [ ] 7.3 RED: the lead's publication guard: a lot `propose` formed this turn answering `outcome_uncertain` is settled, and a replacement attempt does not publish it again; task 3's `record_observation` and `propose_lot` cases still pass.
+- [ ] 7.3 RED: the lead's publication guard: a lot `propose` formed this turn answering `outcome_uncertain` is settled, and a replacement attempt that reuses the checkpoint does not publish it again; task 3's `record_observation` and `propose_lot` cases still pass.
 - [ ] 7.4 GREEN: the wrapper, the post-commit reporting, the contract field and the guard.
 - [ ] 7.5 Update `intake-server/src/agents/ARCHITECTURE.md` for the outcome answers.
 - [ ] 7.6 Run the checks above and record results.
