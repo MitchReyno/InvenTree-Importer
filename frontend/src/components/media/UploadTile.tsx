@@ -6,9 +6,9 @@ import type { UploadItem, UploadQueue } from '#/media/useUploadQueue'
 
 type Props = {
   item: UploadItem
-  /** Retry and Read again wait for a current read; Dismiss never sends anything. */
+  /** Retry, Resume and Read again wait for a current read; Dismiss and Discard never send anything. */
   disabled: boolean
-  queue: Pick<UploadQueue, 'retry' | 'readAgain' | 'dismiss'>
+  queue: Pick<UploadQueue, 'retry' | 'resume' | 'readAgain' | 'dismiss'>
 }
 
 function statusText(item: UploadItem) {
@@ -18,6 +18,8 @@ function statusText(item: UploadItem) {
       return 'Uploading…'
     case 'preparing':
       return 'Preparing…'
+    case 'paused':
+      return 'Upload paused. Resume once the connection is ready, or discard it.'
     case 'not_added':
       return `Not added. ${item.reason ?? ''}`.trim()
     case 'unconfirmed':
@@ -70,6 +72,11 @@ export function UploadTile({ item, disabled, queue }: Props) {
     queue.retry(item.id)
   }
 
+  function resume() {
+    tile.current?.focus()
+    queue.resume(item.id)
+  }
+
   function readAgain() {
     tile.current?.focus()
     queue.readAgain(item.id)
@@ -95,6 +102,21 @@ export function UploadTile({ item, disabled, queue }: Props) {
         >
           {statusText(item)}
         </Status>
+        {item.status === 'paused' && (
+          <>
+            <Button
+              size="sm"
+              disabled={disabled}
+              aria-label={`Resume ${item.name}`}
+              onClick={resume}
+            >
+              Resume
+            </Button>
+            <Button size="sm" variant="ghost" aria-label={`Discard ${item.name}`} onClick={dismiss}>
+              Discard
+            </Button>
+          </>
+        )}
         {item.status === 'unconfirmed' && (
           <Button size="sm" disabled={disabled} aria-label={`Retry ${item.name}`} onClick={retry}>
             Retry

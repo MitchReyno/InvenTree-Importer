@@ -59,7 +59,7 @@ type Props = {
   uploads?: UploadItem[]
   /** Shown in the header as "Uploading 2 of 3". */
   uploadProgress?: UploadProgress | null
-  uploadQueue?: Pick<UploadQueue, 'retry' | 'readAgain' | 'dismiss'>
+  uploadQueue?: Pick<UploadQueue, 'retry' | 'resume' | 'readAgain' | 'dismiss'>
   /** Retry and Read again wait while media commands are frozen. */
   uploadActionsDisabled?: boolean
   crop: (version: MediaVersionDto, page: number) => void

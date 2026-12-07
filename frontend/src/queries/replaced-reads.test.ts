@@ -1,7 +1,7 @@
 import { onlineManager, QueryObserver, type QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
-import { HistoryChanged } from '#/lifecycle/write-gate'
+import { HistoryChanged, UnqualifiedHistory, WritesBlocked } from '#/lifecycle/write-gate'
 import { createServerQueryClient } from './client'
 import { cancelVerified, freshReads, readReplacingCancels } from './fresh-reads'
 import {
@@ -373,4 +373,20 @@ test('a cancelled read whose replacement hits HistoryChanged rejects with Histor
   await reconcile()
   pending[2].reject(boundary)
   await expect(awaited).rejects.toBe(boundary)
+})
+
+test('a cancelled read whose replacement hits UnqualifiedHistory or WritesBlocked forwards it unwrapped', async () => {
+  for (const gateError of [new UnqualifiedHistory(404), new WritesBlocked('update_required')]) {
+    const { read, pending } = scriptedReads()
+    const { observer, unsubscribe } = observe(read)
+    pending[0].resolve({ value: 'first' })
+    await vi.advanceTimersByTimeAsync(0)
+
+    const awaited = awaitedRead(observer)
+    await reconcile()
+    pending[2].reject(gateError)
+    await expect(awaited).rejects.toBe(gateError)
+    unsubscribe()
+    client.clear()
+  }
 })

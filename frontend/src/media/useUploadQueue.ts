@@ -1,7 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { isMediaLabel, isMediaSourceSize, type MediaReceiptDto } from '@invimport/contracts'
 import { useWriteGate } from '#/context'
-import { HistoryChanged, UnqualifiedHistory, WritesBlocked } from '#/lifecycle/write-gate'
+import {
+  HistoryChanged,
+  isWriteGateError,
+  UnqualifiedHistory,
+  WritesBlocked,
+} from '#/lifecycle/write-gate'
 import { classifyFailure } from '#/operator/command-failure'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 
@@ -9,11 +14,19 @@ export type UploadKind = 'photos' | 'document'
 
 /**
  * waiting and uploading show "Uploading…"; preparing reads the result and moves it into its group.
+ * paused stopped after a history-gate or unqualified failure and waits for Resume or Discard.
  * not_added and ungrouped are settled and only need dismissing; unconfirmed and unread are unsaved
  * work: an exact Retry, or a fresh read of a file the server already kept.
  */
 export type UploadStatus =
-  'waiting' | 'uploading' | 'preparing' | 'not_added' | 'unconfirmed' | 'unread' | 'ungrouped'
+  | 'waiting'
+  | 'uploading'
+  | 'preparing'
+  | 'paused'
+  | 'not_added'
+  | 'unconfirmed'
+  | 'unread'
+  | 'ungrouped'
 
 export interface UploadItem {
   /** Transient UI identity; file names are not unique. */
@@ -62,6 +75,7 @@ export interface UploadQueue {
   /** Files of any kind, such as a drop or a paste, typed one by one and counted as one run. */
   addMixed: (files: File[], groupId?: string) => void
   retry: (id: string) => void
+  resume: (id: string) => void
   readAgain: (id: string) => void
   dismiss: (id: string) => void
   /** Drops "Added to Ungrouped" notices for files a read now shows in a group. */
@@ -79,7 +93,7 @@ function kindOf(file: File): UploadKind {
 }
 
 const ACTIVE: UploadStatus[] = ['waiting', 'uploading', 'preparing']
-const UNSAVED: UploadStatus[] = [...ACTIVE, 'unconfirmed', 'unread']
+const UNSAVED: UploadStatus[] = [...ACTIVE, 'paused', 'unconfirmed', 'unread']
 
 /**
  * "Uploading 2 of 3" for the files shown in one group, counting every file picked with those still
@@ -192,8 +206,7 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
 
   const haltsQueue = (error: unknown, dispatchedGen?: number) =>
     hitBoundary(error, dispatchedGen) ||
-    error instanceof UnqualifiedHistory ||
-    error instanceof WritesBlocked ||
+    isWriteGateError(error) ||
     Boolean(gate && gate.blocked() !== null)
 
   async function sendOnce(file: File, request: UploadRequest): Promise<SendOutcome> {
@@ -322,7 +335,7 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
         entry.id,
         outcome.unconfirmed && outcome.request
           ? { status: 'unconfirmed', request: outcome.request }
-          : { status: 'waiting', request: undefined },
+          : { status: 'paused', request: outcome.request ?? entry.request },
       )
       return false
     }
@@ -344,6 +357,16 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     return finishEntry(entry.id, outcome.receipt, entry.groupId)
   }
 
+  function pauseWaiting() {
+    if (!entries.current.some((entry) => entry.status === 'waiting')) {
+      return
+    }
+    entries.current = entries.current.map((entry) =>
+      entry.status === 'waiting' ? { ...entry, status: 'paused' } : entry,
+    )
+    publish()
+  }
+
   async function drain() {
     if (running.current) {
       return
@@ -353,6 +376,9 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       let next = entries.current.find((entry) => entry.status === 'waiting')
       while (next && mounted.current) {
         if (!(await process(next))) {
+          if (mounted.current) {
+            pauseWaiting()
+          }
           break
         }
         next = entries.current.find((entry) => entry.status === 'waiting')
@@ -403,6 +429,15 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     void drain()
   }
 
+  function resume(id: string) {
+    const entry = entries.current.find((item) => item.id === id)
+    if (entry?.status !== 'paused') {
+      return
+    }
+    update(id, { status: 'waiting' })
+    void drain()
+  }
+
   function readAgain(id: string) {
     const entry = entries.current.find((item) => item.id === id)
     if (entry?.status !== 'unread') {
@@ -414,7 +449,11 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
 
   function dismiss(id: string) {
     const entry = entries.current.find((item) => item.id === id)
-    if (entry?.status !== 'not_added' && entry?.status !== 'ungrouped') {
+    if (
+      entry?.status !== 'not_added' &&
+      entry?.status !== 'ungrouped' &&
+      entry?.status !== 'paused'
+    ) {
       return
     }
     remove(id)
@@ -434,5 +473,5 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     publish()
   }
 
-  return { items, add, addMixed, retry, readAgain, dismiss, forgetPlaced }
+  return { items, add, addMixed, retry, resume, readAgain, dismiss, forgetPlaced }
 }

@@ -3700,3 +3700,88 @@ test('a superseded health probe from history A after a boundary to B is dropped 
     vi.unstubAllGlobals()
   }
 }, 30_000)
+
+test('a health response whose body finishes decoding after a boundary is still dropped and re-probed', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+
+  let finishHealthBody = () => undefined
+
+  try {
+    await user.clear(title)
+    await user.type(title, 'Keep draft while stale health body drops')
+
+    const baseServe = vi.mocked(fetch).getMockImplementation()!
+    let healthCalls = 0
+    let headersSent!: () => void
+    const sawHealthHeaders = new Promise<void>((resolve) => {
+      headersSent = resolve
+    })
+    let historyOnHealth = fixtureHistory
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path.endsWith('/health')) {
+        healthCalls += 1
+        if (healthCalls === 1) {
+          let closed = false
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"status":"ok",'))
+              finishHealthBody = () => {
+                if (closed) {
+                  return
+                }
+                closed = true
+                controller.enqueue(new TextEncoder().encode('"api_version":"bench-intake-app/1"}'))
+                controller.close()
+              }
+            },
+          })
+          headersSent()
+          return new Response(stream, {
+            status: 200,
+            headers: { 'content-type': 'application/json', 'x-intake-history': fixtureHistory },
+          })
+        }
+        return new Response(JSON.stringify({ status: 'ok', api_version: 'bench-intake-app/1' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-intake-history': historyOnHealth },
+        })
+      }
+      const original = await baseServe(input, init)
+      const headers = new Headers(original.headers)
+      headers.set('x-intake-history', historyOnHealth)
+      return new Response(await original.text(), { status: original.status, headers })
+    })
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await sawHealthHeaders
+
+    // Headers already arrived with fixtureHistory; boundary lands while body decode is still pending.
+    historyOnHealth = restoredHistory
+    act(() =>
+      HandSocket.opened.at(-1)!.onmessage?.({
+        data: JSON.stringify({
+          type: 'ready',
+          protocol: LIVE_PROTOCOL,
+          cursors: [{ stream_id: fixture.cursor.stream_id, sequence: '3', batch_id: batchId }],
+          truncated: false,
+          history_id: restoredHistory,
+        }),
+      }),
+    )
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+
+    finishHealthBody()
+    await waitFor(() => expect(healthCalls).toBeGreaterThanOrEqual(2), { timeout: 5000 })
+    expect(title).toHaveValue('Keep draft while stale health body drops')
+  } finally {
+    finishHealthBody()
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)

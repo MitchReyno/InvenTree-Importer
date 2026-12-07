@@ -363,34 +363,52 @@ export default function App() {
     adoptRestored,
   ])
 
-  // Recovery probes aren't blocked by a boundary, but one that sees another history reports it
-  // only if the page is still on the generation and epoch that started the probe.
-  const readHealth = useCallback(() => {
+  // Recovery probes aren't blocked by a boundary, but one that sees another history (or is
+  // superseded at any point before its body settles) reports nothing to IntakeConnection.
+  const readHealth = useCallback(async () => {
     const dispatchedGen = writeGate.generation()
     const dispatchedEpoch = writeGate.epoch()
-    return intakeClient(location.origin, async (input, init) => {
-      const response = await fetch(input, init)
-      if (writeGate.generation() !== dispatchedGen || writeGate.epoch() !== dispatchedEpoch) {
-        throw new HistoryChanged(response.status)
-      }
-      const named = response.headers.get(NO_DATABASE_HEADER)
-      if (named === 'none') {
-        writeGate.observeNoDatabase()
-      } else if (named !== null) {
-        if (isValidHistoryUuid(named)) {
-          writeGate.observeHistory(named)
-        } else {
-          writeGate.latch('update_required')
+
+    const superseded = () =>
+      writeGate.generation() !== dispatchedGen || writeGate.epoch() !== dispatchedEpoch
+
+    try {
+      const health = await intakeClient(location.origin, async (input, init) => {
+        const response = await fetch(input, init)
+        if (superseded()) {
+          throw new HistoryChanged(response.status)
         }
-      } else if (
-        response.ok &&
-        writeGate.hasObserved() &&
-        writeGate.blocked() !== 'update_required'
-      ) {
-        refetchBootstrapRef.current()
+        const named = response.headers.get(NO_DATABASE_HEADER)
+        if (named === 'none') {
+          writeGate.observeNoDatabase()
+        } else if (named !== null) {
+          if (isValidHistoryUuid(named)) {
+            writeGate.observeHistory(named)
+          } else {
+            writeGate.latch('update_required')
+          }
+        } else if (
+          response.ok &&
+          writeGate.hasObserved() &&
+          writeGate.blocked() !== 'update_required'
+        ) {
+          refetchBootstrapRef.current()
+        }
+        return response
+      }).health()
+      if (superseded()) {
+        throw new HistoryChanged(200)
       }
-      return response
-    }).health()
+      return health
+    } catch (error) {
+      if (error instanceof HistoryChanged) {
+        throw error
+      }
+      if (superseded()) {
+        throw new HistoryChanged(null, true)
+      }
+      throw error
+    }
   }, [writeGate])
 
   const refreshBootstrap = useCallback(() => {

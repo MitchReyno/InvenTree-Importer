@@ -51,6 +51,11 @@ export class UnqualifiedHistory extends Error {
   }
 }
 
+/** Whether an error came from the history/write gate and must not be treated as an ordinary failure. */
+export function isWriteGateError(error: unknown): error is WritesBlocked | UnqualifiedHistory {
+  return error instanceof WritesBlocked || error instanceof UnqualifiedHistory
+}
+
 /** The audited POSTs that only read: the Records existing-record lookup. */
 const READ_ONLY_POSTS = [/^\/api\/v1\/batches\/[^/]+\/records\/existing\/lookup$/]
 
