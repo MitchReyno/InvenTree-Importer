@@ -159,6 +159,42 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** add a `Batch`-level harness with a revision change and cover them.
 - **Found in:** `polish-ui-styling-and-loading`, PR-B and PR-D.
 
+#### KI-025 — A later synthetic lot publishes from a batch read taken before an operator edit
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/session/synthetic-lead.ts` (`publishLot`, the publication read shared by pending lots)
+- **Reached by:** two lots are pending. After the last read used to publish lot A, Review edits lot B's only observation. Lot B is planned from the read lot A left behind.
+- **Impact:** under `/6`, B's note fetch still succeeds because only the observation changed, and the server accepts an identity citing the pre-edit reading. The estimate check sees the edit, but the replan has nothing left to cite and does not undo the identity. Under `/7`, the server refuses the stale observation revision and the lead fails the turn instead of replanning. It takes a Review edit landing between two lots' publication in a multi-lot run.
+- **Direction:** take a fresh read for each lot before planning its identity, so the identity cites readings that still hold, and handle a `/7` `stale` refusal with a bounded fresh-read replan for that lot. A further case of the "check the whole plan before a write" class from review rounds 19 to 22 of `synthetic-lead-removal-and-notes`.
+- **Found in:** post-merge review of `synthetic-lead-removal-and-notes` (#349).
+
+#### KI-026 — A `/6` note correction can slip through the synthetic lead's last estimate check
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/session/synthetic-lead.ts` (`publishLot`, the `/6` estimate's last read)
+- **Reached by:** in a `/6` session the lead publishes an identity and fetches its counted reading's note again, and Review corrects that note before the final `read_batch`.
+- **Impact:** a `/6` batch read carries no note revisions, so the membership and count checks still agree with the old plan, and the lead publishes the estimate from the superseded note. This is the separate `propose` estimate, not the `propose_lot` write of KI-002.
+- **Direction:** compare note revisions as well as observation state in the last check, from a fresh view that includes both, and make the estimate write conditional on the cited revisions so the guarantee holds through acceptance. Reordering the existing calls only moves the gap. A further case of the "check the whole plan before a write" class from review rounds 19 to 22 of `synthetic-lead-removal-and-notes`.
+- **Found in:** post-merge review of `synthetic-lead-removal-and-notes` (#349).
+
+#### KI-027 — A removal the synthetic lead saw is lost if Undo lands before the lot is revisited
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/session/synthetic-lead.ts` (`observe`, revision notice requeue, `forgetIfHidden`, the pending-lot loop)
+- **Reached by:** lot C is settled in a `/6` session. While the lead publishes an estimate for unrelated lot A, Review removes C's photo. A's final batch read sees C's observation disappear and records it in `seenRemoved`, but C is not pending and the removal notice belongs to the next turn. Review clicks Undo before that turn, so the notice requeues C with its photo already live again and `seenRemoved` gone.
+- **Impact:** the lead takes the no-write shortcut for C, leaving its identity and estimate stale, against the `estimateSent` invariant that a removal the lead has seen must not leave the estimate recorded as current. Unlike KI-008, the lead did read the batch while the photo was absent.
+- **Direction:** when a read confirms a removal, invalidate and checkpoint every affected saved identity and estimate and queue their lots even if settled, applying it only to the proposals that existed when the removal was observed so it cannot wipe out a replacement written after Undo.
+- **Found in:** post-merge review of `synthetic-lead-removal-and-notes` (#349).
+
+#### KI-028 — Closing KI-001 fails the known-issues check on its own test fixtures
+
+- **Status:** Open
+- **Area:** `tooling/tests/known-issues.test.cjs`, `tooling/known-issues/check.cjs`
+- **Reached by:** marking KI-001 Fixed and removing its source TODO, as [AGENTS.md](../AGENTS.md#known-issues) directs. Other real IDs are embedded in the same test, so closing those fails the same way.
+- **Impact:** the repository scan reads the test's literal `TODO(KI-…)` fixture strings as live references, so `pnpm test:known-issues` fails until an unrelated fixture edit. Development and CI only.
+- **Direction:** build the fixture tokens at runtime from separate strings, so the scanner still checks the test file without mistaking its test data for live TODOs.
+- **Found in:** post-merge review of `synthetic-lead-removal-and-notes` (#349).
+
 ### Low
 
 #### KI-008 — The synthetic lead keeps an identity made stale without a notice

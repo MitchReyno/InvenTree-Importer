@@ -155,6 +155,11 @@ None yet.
     - Searched `identityPublished`: `citedBefore` reads the cited ids from its keys at the start of the turn; it only adds readings `observe` may count as removed, and `forgetIfHidden` only forgets.
     - Searched `removing(`: 16 callers, all in scenario tests; each passes on the faithful view.
 
+- **2026-12-07, post-merge review** (of the squash commit `a2c3fb4e` on `interactive-app`): three important lead findings and one minor tooling finding. Mitch chose to record them for follow-up rather than fix them.
+  - KI-025 and KI-026 are further cases of "Check the whole plan before a write" from rounds 19 to 22: a later lot planned from a read taken before an operator edit, and a `/6` note correction landing before the estimate's last read.
+  - KI-027 is a different class: a removal one read saw is not carried forward, so Undo before the lot is revisited leaves its identity and estimate stale.
+  - KI-028: the known-issues check reads its own test fixtures as live TODOs, so closing KI-001 fails it.
+
 ## Open items
 
 Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
@@ -171,3 +176,7 @@ Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
 - KI-012 (Low): a note corrected back to its sealed text does not bring a settled lot back.
 - KI-010 (Medium): a frontend test that fails at this branch's base, unrelated to the change.
 - KI-006 and KI-007 (Medium): unrelated intermittent tests seen during this change.
+- KI-025 (Medium): a later lot publishes from a batch read taken before an operator edit.
+- KI-026 (Medium): a `/6` note correction can slip through the estimate's last check.
+- KI-027 (Medium): a removal the lead saw is lost if Undo lands before its lot is revisited.
+- KI-028 (Medium): closing KI-001 fails the known-issues check on its own test fixtures.
