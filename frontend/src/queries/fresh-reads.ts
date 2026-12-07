@@ -134,6 +134,9 @@ export class FreshReadRegistry {
   revokeAllVerification() {
     let changed = false
     for (const entry of this.#entries.values()) {
+      if (entry.newest !== undefined) {
+        entry.cancelled.add(entry.newest.generation)
+      }
       if (
         entry.adopted !== undefined ||
         entry.adoptedData !== undefined ||

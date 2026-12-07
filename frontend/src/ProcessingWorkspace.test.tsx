@@ -877,6 +877,23 @@ test('closing the drawer with an unsaved answer asks first, and discards only on
   expect(dirty).toHaveBeenLastCalledWith(false)
 })
 
+test('closing the drawer with an unsaved chat message asks first, and discards only on request', async () => {
+  const user = userEvent.setup()
+  mountInventoryDrawer(inventorySnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  await user.type(composer, 'Keep this chat draft')
+
+  await user.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(within(drawer).getByRole('alert')).toHaveTextContent(
+    'Send or discard your unsaved message before closing this session.',
+  )
+  expect(composer).toHaveValue('Keep this chat draft')
+
+  await user.click(within(drawer).getByRole('button', { name: 'Discard message and close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
 // The dimmed page beside the drawer is its backdrop, rendered just before it. Radix starts
 // listening for outside presses a tick after the drawer opens.
 async function clickBesideDrawer(user: ReturnType<typeof userEvent.setup>, drawer: HTMLElement) {

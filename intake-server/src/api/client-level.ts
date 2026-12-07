@@ -31,6 +31,15 @@ export function writeCurrent(headers: IncomingHttpHeaders, historyId: string | u
   )
 }
 
+/**
+ * Whether the request explicitly named a different database history than the server serves.
+ * Only legacy requests with no history header may replay a committed chat receipt.
+ */
+export function hasMismatchedHistory(headers: IncomingHttpHeaders, historyId: string | undefined) {
+  const named = headers[HISTORY_HEADER]
+  return historyId !== undefined && named !== undefined && named !== historyId
+}
+
 /** Outdated writes let through to their route, which may only replay an exact receipt. */
 const outdatedWrites = new WeakSet<FastifyRequest['raw']>()
 

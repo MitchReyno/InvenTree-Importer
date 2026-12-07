@@ -2669,3 +2669,309 @@ test('a restored-history boundary revokes FreshReadRegistry verification synchro
     registry.detach()
   })()
 })
+
+test('an in-flight tracked read finishing after revokeAllVerification never restores command proof', async () => {
+  const client = createServerQueryClient()
+  const registry = freshReads(client)
+  registry.attach()
+  const key = serverQueryKey(fixtureScope, 'capture', batchId)
+  const observer = Symbol('observer')
+  const mountOrder = registry.nextOrder()
+  registry.observe(key, observer, mountOrder)
+
+  const read = deferred<CaptureSnapshotDto>()
+  const tracked = registry.track(key, () => read.promise)
+  const inflight = client.fetchQuery({ queryKey: key, queryFn: tracked })
+
+  registry.revokeAllVerification()
+  read.resolve(fixture)
+  await inflight
+  expect(registry.verified(key, mountOrder)).toBe(false)
+  registry.detach()
+})
+
+test('transitions between UUID and no-database during a dirty handoff invalidate the prepared bootstrap in both directions', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+  try {
+    await user.clear(title)
+    await user.type(title, 'UNSAVED across B and none')
+    const baseServe = vi.mocked(fetch).getMockImplementation()!
+    let mode: 'b' | 'none' = 'b'
+    let holdBootstrap: ReturnType<typeof deferred<Response>> | undefined
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (holdBootstrap && path.endsWith('/bootstrap')) {
+        const pending = holdBootstrap
+        holdBootstrap = undefined
+        return pending.promise
+      }
+      const original = await baseServe(input, init)
+      const headers = new Headers(original.headers)
+      if (mode === 'none') {
+        headers.set('x-intake-history', 'none')
+        if (path.endsWith('/bootstrap')) {
+          const { history_id: _omitted, ...withoutHistory } = await original.json()
+          return new Response(
+            JSON.stringify({ ...withoutHistory, status: 'setup_required', csrf_token: null }),
+            { status: 200, headers },
+          )
+        }
+        return new Response(await original.text(), { status: original.status, headers })
+      }
+      headers.set('x-intake-history', restoredHistory)
+      let body = await original.text()
+      try {
+        const value = JSON.parse(body)
+        if (value.history_id) {
+          value.history_id = restoredHistory
+        }
+        if (value.id === batchId && typeof value.title === 'string') {
+          value.title = 'Restored title'
+        }
+        body = JSON.stringify(value)
+      } catch {
+        // Not JSON: served as it is.
+      }
+      return new Response(body, { status: original.status, headers })
+    })
+
+    // 1. Announce B, wait until B's bootstrap is prepared.
+    const readyB = JSON.stringify({
+      type: 'ready',
+      protocol: LIVE_PROTOCOL,
+      cursors: [{ stream_id: fixture.cursor.stream_id, sequence: '3', batch_id: batchId }],
+      truncated: false,
+      history_id: restoredHistory,
+    })
+    act(() => HandSocket.opened.at(-1)!.onmessage?.({ data: readyB }))
+    const load = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled())
+
+    // 2. Server switches to no-database; health probe sees `none` and invalidates prepared B.
+    mode = 'none'
+    const noDbBootstrap = deferred<Response>()
+    holdBootstrap = noDbBootstrap
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => expect(load).toBeDisabled(), { timeout: 8000 })
+
+    // Release the no-database bootstrap so `none` becomes the prepared replacement.
+    const baseBootstrap = await (await baseServe('http://127.0.0.1/api/v1/bootstrap')).json()
+    const { history_id: _omitted, ...noDbBody } = baseBootstrap
+    noDbBootstrap.resolve(
+      new Response(JSON.stringify({ ...noDbBody, status: 'setup_required', csrf_token: null }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'x-intake-history': 'none' },
+      }),
+    )
+    await waitFor(() => expect(load).toBeEnabled(), { timeout: 8000 })
+
+    // 3. Server comes back on B with the same UUID; health probe sees B and invalidates prepared `none`.
+    mode = 'b'
+    const bAgainBootstrap = deferred<Response>()
+    holdBootstrap = bAgainBootstrap
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => expect(load).toBeDisabled(), { timeout: 8000 })
+
+    bAgainBootstrap.resolve(
+      new Response(JSON.stringify({ ...baseBootstrap, history_id: restoredHistory }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'x-intake-history': restoredHistory },
+      }),
+    )
+    await waitFor(() => expect(load).toBeEnabled(), { timeout: 8000 })
+    await user.click(load)
+    expect(await screen.findByDisplayValue('Restored title', undefined, { timeout: 8000 })).toBe(
+      screen.getByLabelText('Batch title'),
+    )
+    expect(screen.queryByText(/running without its database/)).toBeNull()
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('navigating away from the session page while holding a chat draft across a restore is blocked and keeps the draft', async () => {
+  const user = userEvent.setup()
+  history.replaceState(null, '', `#${batchId}/processing/research/sessions/${H.job}`)
+  navigationServer()
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  let restored = false
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname
+    const historyId = restored ? restoredHistory : fixtureHistory
+    const headers = { 'content-type': 'application/json', 'x-intake-history': historyId }
+    if (path.endsWith(`/batches/${batchId}/processing`)) {
+      return new Response(
+        JSON.stringify({
+          batch_id: batchId,
+          capture_revision: fixture.revision,
+          runner_status: 'native_unverified',
+          cursor: fixture.cursor,
+          jobs: [
+            {
+              id: H.job,
+              subject_id: lotId,
+              stage: 'research',
+              revision: '2',
+              state: 'running',
+              session_state: 'running',
+              attempt_id: H.attempt,
+              input_sha256: 'a'.repeat(64),
+              attempt_number: '1',
+              qualification: 'native_unverified',
+              proposals: [],
+              questions: [],
+            },
+          ],
+        }),
+        { status: 200, headers },
+      )
+    }
+    if (path.endsWith(`/batches/${batchId}/processing/${H.job}/history`)) {
+      return new Response(
+        JSON.stringify(sessionHistoryDto([sessionStatusEntry(1, 1, 'Working')])),
+        { status: 200, headers },
+      )
+    }
+    if (path.endsWith(`/batches/${batchId}/attention`)) {
+      return new Response(
+        JSON.stringify({
+          batch_id: batchId,
+          revision: fixture.revision,
+          processing: {
+            questions: 0,
+            failed: 0,
+            running: 1,
+            lots: 1,
+            paused: false,
+            steps: {
+              examine: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+              research: { jobs: 1, running: 1, failed: 0, questions: 0, ready_lots: 0 },
+              images: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+              match: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+            },
+          },
+        }),
+        { status: 200, headers },
+      )
+    }
+    const original = await baseServe(input, init)
+    if (!restored) {
+      return original
+    }
+    const nextHeaders = new Headers(original.headers)
+    nextHeaders.set('x-intake-history', restoredHistory)
+    return new Response(await original.text(), { status: original.status, headers: nextHeaders })
+  })
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+  const view = render(<App />)
+  try {
+    const composer = await screen.findByRole('textbox', { name: 'Message Research' })
+    await user.type(composer, 'Keep this draft across Back to Research')
+
+    restored = true
+    const readyRestored = JSON.stringify({
+      type: 'ready',
+      protocol: LIVE_PROTOCOL,
+      cursors: [{ stream_id: fixture.cursor.stream_id, sequence: '3', batch_id: batchId }],
+      truncated: false,
+      history_id: restoredHistory,
+    })
+    act(() => HandSocket.opened.at(-1)!.onmessage?.({ data: readyRestored }))
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+
+    // Clicking Back to Research cannot silently unmount the composer and drop the draft.
+    await user.click(screen.getByRole('link', { name: 'Back to Research' }))
+    expect(await screen.findByText(/Your unsaved input is preserved/)).toBeVisible()
+    expect(composer).toHaveValue('Keep this draft across Back to Research')
+    expect(location.hash).toBe(`#${batchId}/processing/research/sessions/${H.job}`)
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a superseded malformed bootstrap landing after a newer generation does not latch update-required', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+  try {
+    await user.clear(title)
+    await user.type(title, 'UNSAVED across superseded malformed bootstrap')
+    const baseServe = vi.mocked(fetch).getMockImplementation()!
+    const historyC = '70000000-0000-4000-8000-0000000000cc'
+    let activeHistory = restoredHistory
+    const heldMalformed = deferred<Response>()
+    let holdFirstBootstrap = true
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path.endsWith('/bootstrap') && holdFirstBootstrap) {
+        holdFirstBootstrap = false
+        return heldMalformed.promise
+      }
+      const original = await baseServe(input, init)
+      let body = await original.text()
+      try {
+        const value = JSON.parse(body)
+        if (value.history_id) {
+          value.history_id = activeHistory
+        }
+        if (value.id === batchId && typeof value.title === 'string') {
+          value.title = activeHistory === historyC ? 'History C title' : 'Restored title'
+        }
+        body = JSON.stringify(value)
+      } catch {
+        // Not JSON: served as it is.
+      }
+      const headers = new Headers(original.headers)
+      headers.set('x-intake-history', activeHistory)
+      return new Response(body, { status: original.status, headers })
+    })
+
+    // Start boundary B whose bootstrap is held, then advance to C via health probe.
+    const readyB = JSON.stringify({
+      type: 'ready',
+      protocol: LIVE_PROTOCOL,
+      cursors: [{ stream_id: fixture.cursor.stream_id, sequence: '3', batch_id: batchId }],
+      truncated: false,
+      history_id: restoredHistory,
+    })
+    act(() => HandSocket.opened.at(-1)!.onmessage?.({ data: readyB }))
+    await waitFor(() => expect(holdFirstBootstrap).toBe(false))
+
+    activeHistory = historyC
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    const load = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled(), { timeout: 8000 })
+
+    // Now the superseded B bootstrap resolves with an invalid history_id; it must not latch update_required.
+    const baseBootstrap = await (await baseServe('http://127.0.0.1/api/v1/bootstrap')).json()
+    await act(async () => {
+      heldMalformed.resolve(
+        new Response(JSON.stringify({ ...baseBootstrap, history_id: 'not-a-uuid' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-intake-history': restoredHistory },
+        }),
+      )
+    })
+    await pastSaveDebounce()
+    expect(screen.queryByText(/This app needs an update/)).toBeNull()
+    expect(load).toBeEnabled()
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)

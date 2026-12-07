@@ -34,7 +34,11 @@ import {
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { IntakeConnectionProvider, WriteGateContext } from '#/context'
 import { createWriteGate, NO_DATABASE_HEADER } from './lifecycle/write-gate'
-import { clearUnsavedDrafts, hasUnsavedDrafts } from './lifecycle/unsaved-drafts'
+import {
+  clearUnsavedDrafts,
+  hasUnsavedDrafts,
+  subscribeUnsavedDrafts,
+} from './lifecycle/unsaved-drafts'
 import { clearPending, hasPendingMessages } from './processing/pending-messages'
 import {
   clearPendingSends,
@@ -141,6 +145,7 @@ export default function App() {
   const historyBoundary = useSyncExternalStore(writeGate.subscribe, writeGate.boundary)
   const historyGeneration = useSyncExternalStore(writeGate.subscribe, writeGate.generation)
   const pendingSendActive = useSyncExternalStore(subscribePendingSends, hasAnyPendingSend)
+  const unsavedDraftActive = useSyncExternalStore(subscribeUnsavedDrafts, hasUnsavedDrafts)
   const bootstrapSeq = useRef(0)
   const [prepared, setPrepared] = useState<PreparedBootstrap | null>(null)
   const bootstrapQuery = useQuery({
@@ -152,8 +157,11 @@ export default function App() {
       const startEpoch = writeGate.epoch()
       const wasBoundary = writeGate.boundary()
 
-      const isCurrent = () =>
-        !signal.aborted && seq === bootstrapSeq.current && writeGate.epoch() === startEpoch
+      const canCommit = () =>
+        !signal.aborted &&
+        seq === bootstrapSeq.current &&
+        writeGate.epoch() === startEpoch &&
+        writeGate.generation() === startGen
 
       let noDatabase = false
       let invalidHistory = false
@@ -177,17 +185,18 @@ export default function App() {
           return response
         }).bootstrap()
       } catch (error) {
-        if (isCurrent()) {
-          if (invalidHistory || (await hasInvalidConfiguredHistory(rawOkResponse))) {
+        const malformed = invalidHistory || (await hasInvalidConfiguredHistory(rawOkResponse))
+        if (canCommit()) {
+          if (malformed) {
             writeGate.latch('update_required')
-          } else if (wasBoundary && writeGate.generation() === startGen) {
+          } else if (wasBoundary) {
             setPrepared({ generation: startGen, state: 'failed' })
           }
         }
         throw error
       }
 
-      if (!isCurrent()) {
+      if (!canCommit()) {
         return value
       }
       if (invalidHistory) {
@@ -195,11 +204,8 @@ export default function App() {
         return value
       }
       if (!wasBoundary) {
-        if (writeGate.generation() !== startGen) {
-          return value
-        }
         if (noDatabase) {
-          writeGate.latch('no_database')
+          writeGate.observeNoDatabase()
         } else if (value.status === 'configured') {
           // A configured server names its history; one that doesn't is from another build, and
           // this tab must not adopt its token for writes.
@@ -212,11 +218,11 @@ export default function App() {
         return value
       }
 
-      if (writeGate.generation() !== startGen) {
-        return value
-      }
       if (noDatabase) {
-        setPrepared({ generation: startGen, state: 'read', value, noDatabase: true })
+        writeGate.observeNoDatabase()
+        if (writeGate.generation() === startGen) {
+          setPrepared({ generation: startGen, state: 'read', value, noDatabase: true })
+        }
         return value
       }
       if (value.status === 'configured') {
@@ -264,7 +270,7 @@ export default function App() {
   const restored = useMemo<
     | { state: 'reading' }
     | { state: 'failed' }
-    | { state: 'read'; value: BootstrapRead; noDatabase: boolean }
+    | { generation: number; state: 'read'; value: BootstrapRead; noDatabase: boolean }
   >(
     () =>
       !historyBoundary ||
@@ -276,7 +282,10 @@ export default function App() {
     [historyBoundary, bootstrapQuery.isFetching, prepared, historyGeneration],
   )
   const adoptRestored = useCallback(
-    (value: BootstrapRead, noDatabase: boolean) => {
+    (expectedGeneration: number, value: BootstrapRead, noDatabase: boolean) => {
+      if (writeGate.generation() !== expectedGeneration) {
+        return
+      }
       setAdopted(value)
       if (noDatabase) {
         writeGate.latch('no_database')
@@ -286,28 +295,36 @@ export default function App() {
     [writeGate],
   )
   const loadRestored = useCallback(() => {
-    if (restored.state === 'read') {
+    if (restored.state === 'read' && restored.generation === writeGate.generation()) {
       // The remount discards the unsaved input the operator chose to leave, kept drafts and sends included.
       onDirtyChange(false)
       clearUnsavedDrafts()
       clearPending('')
       clearPendingSends()
-      adoptRestored(restored.value, restored.noDatabase)
+      adoptRestored(restored.generation, restored.value, restored.noDatabase)
     }
-  }, [restored, onDirtyChange, adoptRestored])
+  }, [restored, writeGate, onDirtyChange, adoptRestored])
   useEffect(() => {
     if (
       historyBoundary &&
       restored.state === 'read' &&
       writesBlocked !== 'update_required' &&
       !hasUnsavedInput() &&
-      !hasUnsavedDrafts() &&
+      !unsavedDraftActive &&
       !hasPendingMessages() &&
       !pendingSendActive
     ) {
-      adoptRestored(restored.value, restored.noDatabase)
+      adoptRestored(restored.generation, restored.value, restored.noDatabase)
     }
-  }, [historyBoundary, restored, writesBlocked, hasUnsavedInput, pendingSendActive, adoptRestored])
+  }, [
+    historyBoundary,
+    restored,
+    writesBlocked,
+    hasUnsavedInput,
+    unsavedDraftActive,
+    pendingSendActive,
+    adoptRestored,
+  ])
 
   // Recovery probes aren't blocked by a boundary, but one that sees another history reports it
   // only if the page is still on the generation and epoch that started the probe.
@@ -320,7 +337,9 @@ export default function App() {
         return response
       }
       const named = response.headers.get(NO_DATABASE_HEADER)
-      if (named !== null && named !== 'none') {
+      if (named === 'none') {
+        writeGate.observeNoDatabase()
+      } else if (named !== null) {
         if (isValidHistoryUuid(named)) {
           writeGate.observeHistory(named)
         } else {

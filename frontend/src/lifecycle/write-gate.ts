@@ -70,8 +70,8 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
   const listeners = new Set<() => void>()
   // The database history this page's state was built on, sent with every Intake API request.
   let history: string | undefined
-  // The replacement history observed during a pending boundary, or undefined for a same-id head regression.
-  let pendingHistory: string | undefined
+  // The replacement target observed during a pending boundary, or undefined for a same-id head regression.
+  let pendingCandidate: { kind: 'history'; id: string } | { kind: 'none' } | undefined
   // Set from the moment another history (or a head moving backwards) is seen until it is adopted.
   let boundary = false
   // Bumped at each boundary; a response to a request sent under an earlier one is never used.
@@ -86,10 +86,10 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
   }
 
   /** Earlier reads, queued writes and waiters belong to the history before this point. */
-  const markBoundary = (candidate?: string) => {
+  const markBoundary = (candidate?: { kind: 'history'; id: string } | { kind: 'none' }) => {
     generation += 1
     boundary = true
-    pendingHistory = candidate
+    pendingCandidate = candidate
     notify()
   }
 
@@ -102,20 +102,35 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
         return
       }
       if (id !== history) {
-        markBoundary(id)
+        markBoundary({ kind: 'history', id })
       }
       return
     }
-    if (pendingHistory === undefined) {
+    if (pendingCandidate === undefined) {
       if (id !== history) {
-        markBoundary(id)
+        markBoundary({ kind: 'history', id })
       } else {
-        pendingHistory = id
+        pendingCandidate = { kind: 'history', id }
       }
       return
     }
-    if (id !== pendingHistory) {
-      markBoundary(id)
+    if (pendingCandidate.kind !== 'history' || pendingCandidate.id !== id) {
+      markBoundary({ kind: 'history', id })
+    }
+  }
+
+  /** Records an explicit no-database header; after a configured history this starts a boundary to none. */
+  const observeNoDatabase = () => {
+    if (!boundary) {
+      if (history !== undefined) {
+        markBoundary({ kind: 'none' })
+      } else {
+        latch('no_database')
+      }
+      return
+    }
+    if (pendingCandidate?.kind !== 'none') {
+      markBoundary({ kind: 'none' })
     }
   }
 
@@ -125,7 +140,7 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
    */
   const adoptHistory = (id: string | undefined) => {
     history = id
-    pendingHistory = undefined
+    pendingCandidate = undefined
     boundary = false
     epoch += 1
     notify()
@@ -180,7 +195,9 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
       latch('update_required')
       throw new WritesBlocked('update_required')
     }
-    if (!intake) {
+    const sameOriginRunner =
+      request.url.origin === location.origin && request.url.pathname.startsWith('/personal-runner/')
+    if (!intake && !sameOriginRunner) {
       return response
     }
 
@@ -225,6 +242,7 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     generation: () => generation,
     bound,
     observeHistory,
+    observeNoDatabase,
     markBoundary,
     adoptHistory,
     subscribe(listener: () => void) {

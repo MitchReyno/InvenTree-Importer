@@ -4,6 +4,7 @@ import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
 import {
+  hasMismatchedHistory,
   markOutdatedWrite,
   readsOnly,
   refuseOutdatedClient,
@@ -133,9 +134,10 @@ export function createServer(
           correlation_id: req.id,
         })
       }
-      // Operator chat goes on only to replay an exact receipt; its route refuses anything else.
+      // Legacy operator chat with no history header replays an exact receipt; an explicit history
+      // mismatch is always refused here.
       if (!writeCurrent(req.headers, features.historyId) && !readsOnly(req.url)) {
-        if (!replaysReceipts(req.url)) {
+        if (hasMismatchedHistory(req.headers, features.historyId) || !replaysReceipts(req.url)) {
           return refuseOutdatedClient(reply, req.id)
         }
         markOutdatedWrite(req)

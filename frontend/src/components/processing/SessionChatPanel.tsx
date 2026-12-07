@@ -2,6 +2,8 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
 import type { SessionStateDto } from '@invimport/contracts'
+import { useWriteGate } from '#/context'
+import type { WriteGate } from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
 import {
   dropPendingSend,
@@ -41,11 +43,19 @@ async function deliver(
   item: Pick<PendingSend, 'text' | 'key' | 'after'>,
   send: Props['send'],
   refresh: Props['refresh'],
+  gate: WriteGate | undefined,
 ): Promise<boolean> {
   const { text, key, after } = item
+  const dispatchedGen = gate?.generation()
   startPendingSend(session, { text, key, after, status: 'sending' })
   try {
     const receipt = await send(text, key)
+    // A boundary may begin after the transport fence while the response decodes; never mark the
+    // earlier history's send saved or trigger a post-boundary refresh from it.
+    if (gate !== undefined && (gate.generation() !== dispatchedGen || gate.boundary())) {
+      settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
+      return false
+    }
     // Kept until the history reads cover the saved row, so it neither vanishes nor shows twice.
     settlePendingSend(session.storeKey, {
       text,
@@ -95,6 +105,7 @@ export function SessionChatPanel({
   label = 'Message this session',
   sendUnavailable,
 }: Props) {
+  const gate = useWriteGate()
   const [message, setMessage] = useState('')
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
   const pending = usePendingSends(storeKey).find((send) => send.status === 'unconfirmed')
@@ -131,6 +142,7 @@ export function SessionChatPanel({
       { text, key: crypto.randomUUID(), after: newestInboxSeq },
       send,
       refresh,
+      gate,
     ).then((ok) => ok && confirmed())
   }
 
@@ -157,7 +169,7 @@ export function SessionChatPanel({
               type="button"
               disabled={sendUnavailable !== undefined}
               onClick={() =>
-                void deliver(session, pending, send, refresh).then((ok) => ok && confirmed())
+                void deliver(session, pending, send, refresh, gate).then((ok) => ok && confirmed())
               }
             >
               Retry this message

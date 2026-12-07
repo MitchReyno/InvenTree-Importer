@@ -1,6 +1,9 @@
-import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
+import { WriteGateContext } from '#/context'
+import { createWriteGate } from '#/lifecycle/write-gate'
+import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { SessionChatPanel as SessionChat } from './SessionChatPanel'
 
@@ -253,4 +256,38 @@ test('a retry waits while sending is unavailable, then reuses the original messa
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   await screen.findByText(/Queued/)
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+})
+
+test('a decoded receipt arriving after a boundary begins stays unconfirmed and triggers no refresh', async () => {
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const decode = deferred<{ seq: string }>()
+  const send = vi.fn().mockReturnValue(decode.promise)
+  const refresh = vi.fn()
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <SessionChat
+        storeKey="batch:post-fence-boundary"
+        batchId="batch"
+        jobId="job"
+        state="running"
+        send={send}
+        refresh={refresh}
+        startFresh={vi.fn()}
+      />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.change(screen.getByLabelText('Message this session'), {
+    target: { value: 'Arrives during decode' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+  act(() => {
+    gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+  })
+  await act(async () => {
+    decode.resolve({ seq: '9' })
+  })
+  expect(await screen.findByText(/was not confirmed/)).toBeVisible()
+  expect(refresh).not.toHaveBeenCalled()
 })

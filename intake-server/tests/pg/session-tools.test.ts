@@ -543,11 +543,11 @@ test('answers and chat reach the running session once, through the inbox', async
       assert.equal(changed.status, 409)
       assert.equal((changed.value as { code: string }).code, 'update_required')
     }
-    // A tab of this build but another history is outdated too: its receipt, and nothing else.
+    // A tab naming another history is refused before receipt replay, both for a matching key and a new one.
     const otherHistory = { ...clientLevel, [HISTORY_HEADER]: randomUUID() }
     const fromOtherHistory = await fixture.http(chatPath, chat, undefined, otherHistory)
-    assert.equal(fromOtherHistory.status, 200, JSON.stringify(fromOtherHistory.value))
-    assert.deepEqual(fromOtherHistory.value, sent.value)
+    assert.equal(fromOtherHistory.status, 409, JSON.stringify(fromOtherHistory.value))
+    assert.equal((fromOtherHistory.value as { code: string }).code, 'update_required')
     const freshElsewhere = await fixture.http(
       chatPath,
       { idempotency_key: randomUUID(), text: 'Sent from another history.' },

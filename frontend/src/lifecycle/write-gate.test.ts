@@ -333,12 +333,13 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
   let expectedNoDatabase = false
   let expectedBoundary = false
   let expectedHistory: string | undefined
+  let pendingCandidate: { kind: 'history'; id: string } | { kind: 'none' } | undefined
   let expectedEpoch = 0
   let staleBound = gate.bound(0)
 
   try {
-    for (let step = 0; step < 100; step += 1) {
-      const action = nextInt(6)
+    for (let step = 0; step < 120; step += 1) {
+      const action = nextInt(7)
       if (action === 0) {
         const id = histories[nextInt(histories.length)]!
         log.push(`observe:${id.slice(-1)}`)
@@ -349,30 +350,67 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
             expectedHistory = id
           } else if (id !== expectedHistory) {
             expectedBoundary = true
+            pendingCandidate = { kind: 'history', id }
             expect(gate.generation()).toBe(prevGen + 1)
           }
+        } else if (pendingCandidate === undefined) {
+          if (id !== expectedHistory) {
+            pendingCandidate = { kind: 'history', id }
+            expect(gate.generation()).toBe(prevGen + 1)
+          } else {
+            pendingCandidate = { kind: 'history', id }
+            expect(gate.generation()).toBe(prevGen)
+          }
+        } else if (pendingCandidate.kind !== 'history' || pendingCandidate.id !== id) {
+          pendingCandidate = { kind: 'history', id }
+          expect(gate.generation()).toBe(prevGen + 1)
+        } else {
+          expect(gate.generation()).toBe(prevGen)
         }
       } else if (action === 1) {
+        log.push('observe:none')
+        const prevGen = gate.generation()
+        gate.observeNoDatabase()
+        if (!expectedBoundary) {
+          if (expectedHistory !== undefined) {
+            expectedBoundary = true
+            pendingCandidate = { kind: 'none' }
+            expect(gate.generation()).toBe(prevGen + 1)
+          } else {
+            if (!expectedUpdateRequired) {
+              expectedNoDatabase = true
+            }
+            expect(gate.generation()).toBe(prevGen)
+          }
+        } else if (pendingCandidate?.kind !== 'none') {
+          pendingCandidate = { kind: 'none' }
+          expect(gate.generation()).toBe(prevGen + 1)
+        } else {
+          expect(gate.generation()).toBe(prevGen)
+        }
+      } else if (action === 2) {
         log.push('markBoundary')
         const prevGen = gate.generation()
         gate.markBoundary()
         expectedBoundary = true
+        pendingCandidate = undefined
         expect(gate.generation()).toBe(prevGen + 1)
-      } else if (action === 2) {
+      } else if (action === 3) {
         const id = nextInt(4) === 3 ? undefined : histories[nextInt(histories.length)]!
         log.push(`adopt:${id ? id.slice(-1) : 'none'}`)
         gate.adoptHistory(id)
         expectedHistory = id
         expectedBoundary = false
+        pendingCandidate = undefined
         expectedEpoch += 1
         staleBound = gate.bound(expectedEpoch - 1)
-      } else if (action === 3) {
+      } else if (action === 4) {
         log.push('latch:no_database')
         gate.latch('no_database')
         if (!expectedUpdateRequired) {
           expectedNoDatabase = true
         }
-      } else if (action === 4) {
+      } else if (action === 5) {
         log.push('latch:update_required')
         gate.latch('update_required')
         expectedUpdateRequired = true
@@ -385,6 +423,11 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
         }
         if (expectedBoundary) {
           await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
+          if (!expectedUpdateRequired && !expectedNoDatabase) {
+            await expect(
+              gate.fetch('/personal-runner/claude', { method: 'POST' }),
+            ).rejects.toBeInstanceOf(HistoryChanged)
+          }
           expect(transport).toHaveBeenCalledTimes(callsBefore)
         }
         if (expectedUpdateRequired || expectedNoDatabase || expectedBoundary) {
@@ -410,4 +453,26 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
       cause: error,
     })
   }
+})
+
+test('a same-origin personal-runner body still arriving when a boundary begins never reaches its caller', async () => {
+  let finish: () => void = () => undefined
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"configured":'))
+      finish = () => {
+        controller.enqueue(new TextEncoder().encode('true}'))
+        controller.close()
+      }
+    },
+  })
+  const transport = vi.fn<typeof fetch>().mockResolvedValue(new Response(body))
+  const gate = createWriteGate(transport)
+  gate.observeHistory(HISTORY_A)
+  const runnerCall = gate.fetch('/personal-runner/claude', { method: 'POST' })
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
+  gate.markBoundary()
+  finish()
+  await expect(runnerCall).rejects.toBeInstanceOf(HistoryChanged)
 })
