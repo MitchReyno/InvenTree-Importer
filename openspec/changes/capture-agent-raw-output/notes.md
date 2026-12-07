@@ -104,3 +104,19 @@ Check of what the round-6 fixes could break, before round 7:
 - A real CLI frame has no literal `\u` sequences in its strings, so its classification and kept text are unchanged. Text a tool prints with literal `\u` sequences is now kept decoded to the fixed point rather than one layer.
 - `reasoningKeys` now reads every property name and throws on one too deeply escaped, before the per-key loop's collision check; either way the frame keeps only its size.
 - The windows change adds pieces that start inside a public prefix; a kept line holding only the prefix itself is still exempt, so `sk-ant-oat01-` in prose is not withheld.
+
+Round 7 (on `4736b1ae`; the first run was refused by the reviewing provider partway through, and the output file then read was a stale plan review, as was the first round-6 file; reviews now write to fresh, uniquely named files) found two blocking cases and two follow-ups, all fixed:
+
+- A reasoning block serialized as a JSON string with an escaped tab after a colon passed the residue check, which dropped the backslash and read `t`. The residue check now reads text both ways, backslashes dropped and whitespace escapes as whitespace; a doubly escaped discriminator needs the first reading and the escaped tab the second.
+- A block quoted in an assistant's text or the turn's result was kept, because only tool-output fields were scanned. The rule shared with rounds 5 and 6: what is withheld depends on the kept text, not the field that carried it. Every string the walker keeps now gets the same scan and the same 256 KiB size limit.
+- The early-stderr cut tested shorter prefixes of each known value in turn, quadratic in the value's length. `partialEnding` finds the same length with the prefix function, linearly; a seeded test checks it against the old loop. The cut now also runs on the decoded stderr, so a partial value written with escapes is cut, which the one-form rule of round 6 required.
+- A withheld line's marker wasn't itself checked; a marker that would match now keeps nothing.
+
+Scanning every string reached a path that kept working after a refused charge: the span search's refusal was treated like its restart cap. A refused charge there now ends the walk, as every other charge does.
+
+Check of what the round-7 fixes could break, before round 8:
+
+- Readers of `string()`: every string in a recognized frame, at every depth. Frame words such as `type` values and tool names are short and hold no brackets, so the scan finds no spans and keeps them as before; each scan is charged. Assistant text or a result over 256 KiB now keeps only its size, as tool output already did.
+- Text in any field that looks like a reasoning block, or holds residue the scan can't separate, is now withheld with the tool-output marker; that marker's wording names tool output wherever it appears, a display-only difference.
+- The residue check's second reading can only add matches, so nothing withheld before is kept now.
+- `stderrText` decodes before the cut; a stderr too deeply escaped to decode keeps only its size and marks the record incomplete.

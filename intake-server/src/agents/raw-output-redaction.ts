@@ -353,7 +353,7 @@ export class Redactor {
   /**
    * Where text that ended early is cut: before its last unbroken token, a `Bearer` prefix just
    * before that, or the longest ending that begins a known value, and before any complete secret
-   * the cut would split. Linear in the text, apart from the short known values.
+   * the cut would split. Linear in the text and the known values.
    */
   cutStart(text: string): number {
     let start = text.length
@@ -365,17 +365,41 @@ export class Redactor {
       start -= bearer[0].length
     }
     for (const form of this.labels.keys()) {
-      for (let size = Math.min(form.length - 1, text.length); size > text.length - start; size--) {
-        if (text.endsWith(form.slice(0, size))) {
-          start = text.length - size
-          break
-        }
+      const size = partialEnding(form, text)
+      if (size > text.length - start) {
+        start = text.length - size
       }
     }
     // Merged spans don't overlap, so moving back to the start of the one split is enough.
     const split = this.spans(text).find((span) => span.start < start && span.end > start)
     return split ? split.start : start
   }
+}
+
+/**
+ * The length of the longest ending of `text` that begins `form` without completing it, found
+ * with the prefix function in time linear in both.
+ */
+export function partialEnding(form: string, text: string) {
+  if (form.length < 2) {
+    return 0
+  }
+  const fallback = new Array<number>(form.length).fill(0)
+  for (let index = 1, matched = 0; index < form.length; index += 1) {
+    while (matched > 0 && form[index] !== form[matched]) {
+      matched = fallback[matched - 1]!
+    }
+    matched += form[index] === form[matched] ? 1 : 0
+    fallback[index] = matched
+  }
+  let matched = 0
+  for (let index = Math.max(0, text.length - form.length + 1); index < text.length; index += 1) {
+    while (matched > 0 && (matched === form.length || text[index] !== form[matched])) {
+      matched = fallback[matched - 1]!
+    }
+    matched += text[index] === form[matched] ? 1 : 0
+  }
+  return matched === form.length ? fallback[matched - 1]! : matched
 }
 
 /** Each home directory, as printed and JSON-escaped, matched only as a whole path prefix. */

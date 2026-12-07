@@ -11,7 +11,12 @@ import {
   type RawOutputRecorderOptions,
   type RawOutputRoute,
 } from '#/agents/raw-output.ts'
-import { environmentSecrets, jwtSpans, Redactor } from '#/agents/raw-output-redaction.ts'
+import {
+  environmentSecrets,
+  jwtSpans,
+  partialEnding,
+  Redactor,
+} from '#/agents/raw-output-redaction.ts'
 import { sessionRawOutputRecorder } from '#/agents/session/session-raw-output.ts'
 import {
   CANARY,
@@ -1180,4 +1185,69 @@ test('a property name that decodes to __proto__ refuses its frame', async () => 
   const record = (await finish(rec)) as RawOutputCaptureDto
   assert.ok(!record.stdout.text.includes('sibling'))
   assert.match(record.stdout.text, /frame not inspected/)
+})
+
+test('a reasoning block serialized as a JSON string with escaped whitespace is withheld', async () => {
+  const record = JSON.stringify('{"type":\t"thinking","thinking":"TABTHOUGHT","signature":"s"}')
+  const rec = recorder()
+  line(rec, toolResult(`exported ${record}`))
+  const kept = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!kept.stdout.text.includes('TABTHOUGHT'))
+})
+
+test('a reasoning block quoted in assistant text or the result is withheld there too', async () => {
+  const block = JSON.stringify({ type: 'thinking', thinking: 'QUOTEDTHOUGHT', signature: 's' })
+  const rec = recorder()
+  line(rec, {
+    type: 'assistant',
+    message: { content: [{ type: 'text', text: `I read ${block}` }] },
+  })
+  line(rec, { ...claude.result, result: `found ${block}` })
+  const kept = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!kept.stdout.text.includes('QUOTEDTHOUGHT'))
+  assert.match(kept.stdout.text, /\[reasoning: \d+ bytes\]/)
+})
+
+test('the longest partial ending of a known value is found in one pass', () => {
+  const naive = (form: string, text: string) => {
+    for (let size = Math.min(form.length - 1, text.length); size > 0; size -= 1) {
+      if (text.endsWith(form.slice(0, size))) {
+        return size
+      }
+    }
+    return 0
+  }
+  let state = 11
+  const next = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648
+  const word = (length: number) =>
+    Array.from({ length }, () => 'aab'[Math.floor(next() * 3)]).join('')
+  for (let round = 0; round < 3000; round += 1) {
+    const form = word(1 + Math.floor(next() * 12))
+    const text = word(Math.floor(next() * 20))
+    assert.equal(partialEnding(form, text), naive(form, text), JSON.stringify([form, text]))
+  }
+  const long = 'a'.repeat(200_000)
+  const started = performance.now()
+  assert.equal(partialEnding(`${long}b`, long), long.length)
+  assert.ok(performance.now() - started < 200)
+})
+
+test('a line whose withheld marker would itself match keeps nothing', async () => {
+  const rec = recorder({ secrets: [{ value: 'output: line withheld', label: 'ODD' }] })
+  line(rec, toolResult('say output: line withheld'))
+  const kept = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!kept.stdout.text.includes('line withheld'))
+})
+
+test('an escaped partial value at an early stderr end is cut', async () => {
+  const secret = 'opaque-early-escaped-value'
+  const rec = recorder({ secrets: [{ value: secret, label: 'SECRET' }] })
+  const partial = [...secret.slice(0, 12)]
+    .map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+    .join('')
+  rec.stderrChunk(Buffer.from(`failed ${partial}`), true)
+  rec.endedEarly()
+  const kept = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!kept.stderr.text.includes('opaque-'))
+  assert.match(kept.stderr.text, /cut: \d+ bytes/)
 })

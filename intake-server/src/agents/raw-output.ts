@@ -11,7 +11,12 @@ import {
   type RawOutputProvider,
   type WorkBudget,
 } from './raw-output-frames.ts'
-import { decodedFully, Redactor, type KnownSecret } from './raw-output-redaction.ts'
+import {
+  decodedFully,
+  Redactor,
+  tooDeeplyEscaped,
+  type KnownSecret,
+} from './raw-output-redaction.ts'
 
 export type { RawOutputProvider } from './raw-output-frames.ts'
 
@@ -600,8 +605,13 @@ export class RawOutputRecorder implements ChildOutputTap {
       if (!(await slice())) {
         return undefined
       }
-      const leaks = line && this.leaksIn(line)
-      result.push(leaks ? `[raw-output: line withheld, ${utf8Bytes(line)} bytes]` : line)
+      if (!line || !this.leaksIn(line)) {
+        result.push(line)
+        continue
+      }
+      // The marker is checked too; one that would itself match keeps nothing.
+      const marker = `[raw-output: line withheld, ${utf8Bytes(line)} bytes]`
+      result.push(this.leaksIn(marker) ? '' : marker)
     }
     return result
   }
@@ -617,8 +627,14 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   private stderrText() {
-    // Escapes undone first, so redaction sees the characters a `\uXXXX` run spells.
-    let text = Buffer.concat(this.stderr).toString('utf8')
+    // Decoded first, so the cut and redaction read the one form the record keeps.
+    const raw = Buffer.concat(this.stderr).toString('utf8')
+    const decoded = decodedFully(raw)
+    if (decoded === undefined) {
+      this.incomplete = true
+      return { text: tooDeeplyEscaped(raw), omitted: utf8Bytes(raw) }
+    }
+    let text = decoded
     // Charged once for the suffix scan and once for redaction, before either runs.
     if (!this.budget.charge(Math.min(2 * utf8Bytes(text), STEP_MAX_BYTES))) {
       this.incomplete = true

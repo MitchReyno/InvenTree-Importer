@@ -168,11 +168,16 @@ const REASONING_RESIDUE =
   /"type"\s*:\s*"(?:thinking|redacted_thinking|reasoning|thinking_delta|signature_delta)"|item\/reasoning\//
 
 /**
- * Text decoded as the record keeps it, with other backslashes dropped, for the residue check.
- * Text escaped too deeply to decode counts as residue.
+ * The readings of text the residue check tests, decoded as the record keeps it: with every
+ * backslash dropped, and with JSON whitespace escapes read as whitespace first. A backslash can
+ * be an escape or text, so either reading counts. Undefined when escaped too deeply to decode.
  */
-function unescaped(text: string) {
-  return decodedFully(text)?.replace(/\\/g, '')
+function readings(text: string) {
+  const decoded = decodedFully(text)
+  if (decoded === undefined) {
+    return undefined
+  }
+  return [decoded.replace(/\\/g, ''), decoded.replace(/\\[tnrbf]/g, ' ').replace(/\\/g, '')]
 }
 
 /** How many times a span search may start again after a bracket that never closed. */
@@ -244,8 +249,8 @@ function bracketSpans(text: string, from: number, spans: [number, number][]) {
 }
 
 function hasReasoningResidue(text: string) {
-  const decoded = unescaped(text)
-  return decoded === undefined || REASONING_RESIDUE.test(decoded)
+  const read = readings(text)
+  return read === undefined || read.some((reading) => REASONING_RESIDUE.test(reading))
 }
 
 /**
@@ -548,13 +553,14 @@ class FrameWalk {
     return result
   }
 
+  /**
+   * Every string is scanned for embedded reasoning, whichever field carries it, so a block a
+   * tool printed and the model then quoted is withheld in both. The context names the marker.
+   */
   private string(text: string, context: Context, level: number) {
-    if (context === 'plain') {
-      return this.redacted(text)
-    }
     const bytes = utf8Bytes(text)
     if (bytes > TOOL_STRING_MAX_BYTES) {
-      return `[tool output: ${bytes} bytes]`
+      return context === 'tool' ? `[tool output: ${bytes} bytes]` : `[text: ${bytes} bytes]`
     }
     return this.redacted(this.toolText(text, level))
   }
@@ -569,7 +575,11 @@ class FrameWalk {
     if (level >= EMBEDDED_MAX_LEVELS) {
       return hasReasoningResidue(text) ? withheldToolText(text, 'reasoning') : text
     }
-    const spans = jsonSpans(text, (units) => this.budget.charge(units))
+    // A refused charge ends the walk here too, as every other charge does.
+    const spans = jsonSpans(text, (units) => {
+      this.charge(units)
+      return true
+    })
     if (!spans) {
       return withheldToolText(text, 'uninspected')
     }
