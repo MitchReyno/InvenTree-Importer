@@ -41,20 +41,6 @@ function attemptText(attempt: EarlierAttempt) {
   return WORK_STATE[workState(own)].word
 }
 
-function AttemptLine({ attempt }: { attempt: EarlierAttempt }) {
-  const name = `Attempt ${attempt.number}`
-  return (
-    <li>
-      {attempt.pageHref ? <Link href={attempt.pageHref}>{name}</Link> : <span>{name}</span>}
-      <EventTime at={attempt.at} />
-      <span>
-        {attemptText(attempt)}
-        {attempt.occupiesSlot && ' · still holds its slot'}
-      </span>
-    </li>
-  )
-}
-
 function olderText(older: number, group: boolean) {
   const noun = older === 1 ? 'attempt is' : 'attempts are'
   return `${older} older ${noun} on ${group ? 'the session pages of its lots' : 'the session page'}.`
@@ -97,7 +83,18 @@ export function EarlierAttempts({
       {attempts && attempts.length > 0 && (
         <Attempts aria-label="Earlier attempts">
           {attempts.map((attempt) => (
-            <AttemptLine key={attempt.id} attempt={attempt} />
+            <li key={attempt.id}>
+              {attempt.pageHref ? (
+                <Link href={attempt.pageHref}>Attempt {attempt.number}</Link>
+              ) : (
+                <span>Attempt {attempt.number}</span>
+              )}
+              <EventTime at={attempt.at} />
+              <span>
+                {attemptText(attempt)}
+                {attempt.occupiesSlot && ' · still holds its slot'}
+              </span>
+            </li>
           ))}
         </Attempts>
       )}

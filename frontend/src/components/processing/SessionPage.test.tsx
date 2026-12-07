@@ -271,6 +271,22 @@ test('a lot group’s page names the lots its session serves and where each stan
   ).toEqual(['ATmega328P⟳Working', expect.stringMatching(/…Waiting on Match$/)])
 })
 
+test('a one-lot group’s page keeps its lot’s title and says when Match holds the lot', async () => {
+  const lots = [
+    {
+      job_id: H.job,
+      lot_id: H.lot,
+      state: 'running' as const,
+      membership: 'active' as const,
+      held: true,
+    },
+  ]
+  mount(client(history([status(1, 5, 'Waiting')], { attempts: [attemptHeader({ lots })] })))
+
+  const list = await screen.findByRole('list', { name: 'Lots in Research · ATmega328P' })
+  expect(within(list).getByRole('listitem')).toHaveTextContent(/Waiting on Match$/)
+})
+
 test('one conversation in time order, with a divider for each attempt', async () => {
   const first = attemptHeader({
     state: 'failed',

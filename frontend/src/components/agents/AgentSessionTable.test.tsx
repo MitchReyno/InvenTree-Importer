@@ -85,6 +85,34 @@ test('a session of one lot keeps its lot as its title and lists no lots', () => 
   expect(screen.queryByRole('list', { name: /^Lots in/ })).not.toBeInTheDocument()
 })
 
+test('a one-lot group keeps its lot as its title and says when Match holds the lot', () => {
+  render(
+    <AgentSessionTable
+      caption="Resistor batch"
+      names={names}
+      rows={[
+        sessionRow({
+          state: 'running',
+          session_state: 'running',
+          lots: [
+            {
+              job_id: S.job(1),
+              lot_id: S.lot(1),
+              state: 'running',
+              membership: 'active',
+              held: true,
+            },
+          ],
+        }),
+      ]}
+    />,
+  )
+
+  expect(screen.getByRole('link', { name: 'Open session: Research · Crystal' })).toBeVisible()
+  const lots = within(screen.getByRole('list', { name: 'Lots in Research · Crystal' }))
+  expect(lots.getByRole('listitem')).toHaveTextContent('Crystal…Waiting on Match')
+})
+
 test('a group’s folded attempts link to the lot page that shows them, and name a held slot', () => {
   const earlier = (n: number, job: number, occupies = false) => ({
     attempt_id: S.attempt(n),

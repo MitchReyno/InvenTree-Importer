@@ -484,8 +484,22 @@ test('a job whose current attempt is no session lists and opens its newest sessi
     native,
     a,
   ])
+  await fixture.db.pool.query(
+    `INSERT INTO processing_transition(attempt_id,previous_state,state,created_at)
+     VALUES($1,'queued','running',now()-interval '1 day')`,
+    [native],
+  )
 
   const list = await sessionList(fixture)
+  // Its start, the batch's earliest, stays the batch's first start.
+  const started = await fixture.db.pool.query<{ at: Date }>(
+    "SELECT min(created_at) AS at FROM processing_transition WHERE attempt_id=$1 AND state='running'",
+    [native],
+  )
+  assert.equal(
+    list.batches.find((batch) => batch.batch_id === batchId)!.first_started_at,
+    started.rows[0].at.toISOString(),
+  )
   assert.ok(!list.sessions.some((row) => row.attempt_id === native))
   assert.ok(list.sessions.some((row) => row.attempt_id === g1))
   assert.ok(
@@ -496,6 +510,21 @@ test('a job whose current attempt is no session lists and opens its newest sessi
   ).session
   assert.equal(history.current_attempt_id, g1)
   await assertPagesShowRows(fixture, batchId, list)
+
+  // Still holding the lane, it folds under the row that counts it.
+  await fixture.db.pool.query('INSERT INTO processing_lane(actor_id,attempt_id) VALUES($1,$2)', [
+    fixture.identity.actor,
+    native,
+  ])
+  const held = await sessionList(fixture)
+  const row = held.sessions.find((session) => session.attempt_id === g1)!
+  assert.deepEqual(
+    row.earlier_attempts
+      .filter((e) => e.attempt_id === native)
+      .map((e) => [e.job_id, e.occupies_slot]),
+    [[a, true]],
+  )
+  assert.equal(held.totals.slots_in_use, list.totals.slots_in_use + 1)
 })
 
 test('a group that every lot left folds under the next session its anchor lot anchors', async (t) => {

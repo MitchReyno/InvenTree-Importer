@@ -91,6 +91,13 @@ export type SessionLotStatus =
   | { kind: 'held' }
   | { kind: 'left'; how: 'released' | 'finished' | 'cancelled' | 'failed' }
 
+/** The lots a row lists: a group's, or a lone lot's while Match holds it, which its title can't say. */
+export function shownLots(lots: readonly SessionLot[] | undefined) {
+  return lots && (lots.length > 1 || lots.some((lot) => lot.status.kind === 'held'))
+    ? lots
+    : undefined
+}
+
 /** A session row's subject: its one lot, or how many lots its group serves. */
 export function sessionSubject(lots: readonly SessionLot[] | undefined, own: string) {
   return lots && lots.length > 1 ? `${lots.length} lots` : own
@@ -337,7 +344,7 @@ export function listedSessions(
       attemptId: row.attempt_id,
       step: step === 'overview' ? 'examine' : step,
       subject: sessionSubject(lots, own),
-      ...(lots && lots.length > 1 ? { lots } : {}),
+      ...(shownLots(lots) ? { lots } : {}),
       lotId: row.subject_id !== null && activeLotIds.has(row.subject_id) ? row.subject_id : null,
       state: row.session_state,
       status: row.latest_status?.text ?? null,

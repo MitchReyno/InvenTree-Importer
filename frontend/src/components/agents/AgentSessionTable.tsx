@@ -11,7 +11,7 @@ import {
 } from '#/components/ui'
 import { STEP_LABEL } from '#/components/processing/ProcessingParts'
 import { workState } from '#/header/workSegments'
-import { listedLots, sessionSubject } from '#/processing/source'
+import { listedLots, sessionSubject, shownLots } from '#/processing/source'
 import type { FailureLoader } from './SessionFailureDetails'
 import { AgentSessionCell, ENDED } from './AgentSessionCell'
 import type { BatchNames } from './AgentSessions'
@@ -71,7 +71,7 @@ export function AgentSessionTable({
                     session={session}
                     title={title}
                     subject={subject}
-                    lots={lots && lots.length > 1 ? lots : undefined}
+                    lots={shownLots(lots)}
                     names={names}
                     loadFailure={loadFailure}
                   />

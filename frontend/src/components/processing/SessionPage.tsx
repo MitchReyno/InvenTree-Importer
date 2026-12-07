@@ -11,7 +11,7 @@ import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
 import { space } from '#/theme/generated/tokens'
 import { startFreshReason } from '#/processing/start-fresh'
-import { lotStatus, sessionSubject, type SessionLot } from '#/processing/source'
+import { lotStatus, sessionSubject, shownLots, type SessionLot } from '#/processing/source'
 import { SessionChatPanel } from './SessionChatPanel'
 import {
   newestInboxSeq,
@@ -133,6 +133,7 @@ export function SessionPage(props: Props) {
   const current = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
   const lots = groupLots(current, props.subjectLabel)
   const title = `${stepLabel} · ${sessionSubject(lots, props.subjectLabel(session.subject_id))}`
+  const shown = shownLots(lots)
   const sessionState = current?.session_state ?? props.job?.session_state ?? 'queued'
   const shownPending = unreadPendingSends(pending, held)
   const freshReason = props.freshReason ?? startFreshReason(session.start_fresh)
@@ -147,8 +148,8 @@ export function SessionPage(props: Props) {
             : undefined
         }
       />
-      {lots && lots.length > 1 && (
-        <SessionLots lots={lots} paused={props.paused === true} label={`Lots in ${title}`} />
+      {shown && (
+        <SessionLots lots={shown} paused={props.paused === true} label={`Lots in ${title}`} />
       )}
       {(query.isRefetchError || query.fetchStatus === 'paused') && (
         <Small role="status">Session history could not be refreshed; showing the last copy.</Small>

@@ -116,10 +116,12 @@ const CLASSIFIED_SESSIONS = `
        AND ($4::uuid IS NULL OR a.batch_id=$4::uuid)
   ),
   -- The earlier native runner's record has no session state, and the session history never reads
-  -- it; it is listed only for a job that has no session, so a job's row is its page's session.
+  -- it. Beside a job's session it shows only while it holds a slot or the lane, folded.
   scoped AS (
     SELECT * FROM accounted x
      WHERE x.session_state IS NOT NULL
+        OR EXISTS (SELECT 1 FROM public.agent_slot slot WHERE slot.attempt_id=x.attempt_id)
+        OR EXISTS (SELECT 1 FROM public.processing_lane lane WHERE lane.attempt_id=x.attempt_id)
         OR NOT EXISTS (
           SELECT 1 FROM public.processing_attempt_lot m
             JOIN accounted y ON y.attempt_id=m.attempt_id
@@ -132,7 +134,8 @@ const CLASSIFIED_SESSIONS = `
       FROM scoped
       JOIN public.processing_attempt_lot m ON m.attempt_id=scoped.attempt_id
       JOIN public.processing_job j ON j.id=m.job_id
-     ORDER BY m.job_id, COALESCE(j.current_attempt_id=scoped.attempt_id, false) DESC,
+     ORDER BY m.job_id, (scoped.session_state IS NOT NULL) DESC,
+              COALESCE(j.current_attempt_id=scoped.attempt_id, false) DESC,
               m.joined_at DESC, scoped.number DESC, scoped.attempt_id DESC
   ),
   -- One row per newest session, keyed by its anchor job while it is the anchor's newest, else by
@@ -307,7 +310,7 @@ async function batchSummaries(client: PoolClient, scope: ListScope) {
     `${CLASSIFIED_SESSIONS}
      SELECT g.batch_id, g.archived, g.sessions::text, g.matching::text,
             (SELECT min(t.created_at) FROM public.processing_transition t
-               JOIN scoped started ON started.attempt_id=t.attempt_id
+               JOIN accounted started ON started.attempt_id=t.attempt_id
               WHERE started.batch_id=g.batch_id AND t.state='running') AS first_started_at
        FROM (
          SELECT batch_id, archived, count(*) AS sessions,
