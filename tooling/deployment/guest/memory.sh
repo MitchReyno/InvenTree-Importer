@@ -6,8 +6,13 @@ set -eu
 # --- zram swap: half of RAM (uncompressed), lz4, at priority 100, set up at every boot.
 cat > /etc/local.d/zram.start <<'EOF'
 #!/bin/sh
+set -eu
 grep -q '^/dev/zram0 ' /proc/swaps && exit 0
 modprobe zram num_devices=1
+# A device an earlier failed start left sized but not swapped on is reset before reuse.
+if [ "$(cat /sys/block/zram0/disksize)" != 0 ]; then
+  echo 1 > /sys/block/zram0/reset
+fi
 echo lz4 > /sys/block/zram0/comp_algorithm
 awk '/^MemTotal:/ { print int($2 / 2) "K" }' /proc/meminfo > /sys/block/zram0/disksize
 mkswap /dev/zram0 >/dev/null

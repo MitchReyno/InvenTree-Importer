@@ -6,11 +6,18 @@ vm=${1:?VM name}
 [[ $vm =~ ^[a-z0-9][a-z0-9-]*$ ]]
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
 installed=/usr/local/sbin/bench-guest-memory
-# Each run stages its own copy, so two overlapping runs never run or publish each other's.
+# Each run stages its own copy. Overlapping runs (pnpm vm:setup beside pnpm dev) take turns under
+# a guest lock, and one that finds the same script already installed changes nothing.
 staged="$installed.new.$$"
 guest install -D -m 0755 /dev/stdin "$staged" < "$(dirname "$0")/../guest/memory.sh"
-if ! guest sh "$staged"; then
-  guest rm -f "$staged"
-  exit 1
-fi
-guest mv "$staged" "$installed"
+guest timeout 300 flock /run/bench-guest-memory.lock sh -c '
+  if cmp -s "$1" "$2"; then
+    rm -f "$1"
+    exit 0
+  fi
+  if ! sh "$1"; then
+    rm -f "$1"
+    exit 1
+  fi
+  mv "$1" "$2"
+' sh "$staged" "$installed"

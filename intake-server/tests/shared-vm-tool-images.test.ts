@@ -269,26 +269,35 @@ const CLAUDE_TOOL_GUEST = {
   modelCatalog: true,
 }
 
-/** A fetch_evidence reply delivering `image` whole, as original mode sends a JPEG original. */
+/**
+ * A fetch_evidence reply delivering `image` whole, as original mode sends a JPEG original, in the
+ * tool server's shape (`tools/server.ts` `toolResult`, `tools/handlers.ts` fetch result).
+ */
 function fetchReply(id: number, image: Buffer) {
   const digest = sha(image)
+  const structured = {
+    ok: true,
+    pending_inbox: 0,
+    source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256: digest },
+    delivered: {
+      page: 1,
+      width: 8160,
+      height: 6144,
+      scale: 1,
+      media_type: 'image/jpeg',
+      sha256: digest,
+    },
+  }
   return JSON.stringify({
     jsonrpc: '2.0',
     id,
     result: {
-      content: [{ type: 'image', mimeType: 'image/jpeg', data: image.toString('base64') }],
-      structuredContent: {
-        ok: true,
-        source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256: digest },
-        delivered: {
-          page: 1,
-          width: 8160,
-          height: 6144,
-          scale: 1,
-          media_type: 'image/jpeg',
-          sha256: digest,
-        },
-      },
+      content: [
+        { type: 'text', text: JSON.stringify(structured) },
+        { type: 'image', mimeType: 'image/jpeg', data: image.toString('base64') },
+      ],
+      structuredContent: structured,
+      isError: false,
     },
   })
 }
@@ -389,7 +398,7 @@ test('the coordinator carries a montage over the normal frame limit and prepares
   assert.equal(montageReply.releaseId, undefined)
   assert.equal(montageReply.evidenceFormat, undefined)
   // A fetched image in the same turn still gets its release envelope.
-  await frames.send({ mcp: toolCall(12, 'fetch_evidence') })
+  await frames.send({ mcp: toolCall(12, 'fetch_evidence', { evidence_id: 'e1' }) })
   const fetchedReply = await frames.read(guestEvidenceReplyLimit)
   assert.equal(typeof fetchedReply.releaseId, 'string')
   await frames.send({ done: true })
@@ -405,7 +414,7 @@ test('in original mode the coordinator carries a fetched original over the previ
   assert.ok(Buffer.byteLength(fetchBody) > evidenceReplyLimit)
   const { frames, running } = await bridgeTurn(t, { fetchBody }, { evidenceImage: 'original' })
 
-  await frames.send({ mcp: toolCall(13, 'fetch_evidence') })
+  await frames.send({ mcp: toolCall(13, 'fetch_evidence', { evidence_id: 'e1' }) })
   const reply = await frames.read(guestEvidenceReplyLimit)
   assert.equal(reply.status, 200)
   assert.equal(reply.body, fetchBody)
@@ -427,7 +436,7 @@ test('in preview mode the coordinator refuses a fetched reply over the evidence 
   // TODO(KI-056): the turn should fail with the frame limit as its cause, not an unconfirmed reap.
   const refused = assert.rejects(running, /research_reap_unconfirmed/)
 
-  await frames.send({ mcp: toolCall(14, 'fetch_evidence') })
+  await frames.send({ mcp: toolCall(14, 'fetch_evidence', { evidence_id: 'e1' }) })
   await assert.rejects(frames.read(guestEvidenceReplyLimit), /runner_disconnected/)
   await refused
 })
