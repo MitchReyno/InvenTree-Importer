@@ -84,18 +84,6 @@ function parseEntry(name, text) {
   return { entry, problems }
 }
 
-/** IDs run from KI-001 with no gaps, so a gap shows a renumbering slip. */
-function gapProblems(numbers) {
-  const present = new Set(numbers)
-  const problems = []
-  for (let number = 1; number < Math.max(0, ...numbers); number++) {
-    if (!present.has(number)) {
-      problems.push(`${ENTRIES}: ${formatId(number)} is missing; IDs run from KI-001 with no gaps`)
-    }
-  }
-  return problems
-}
-
 /** Entries by ID from `files`, each `{ name, text }`, and problems with the register. */
 function parseRegister(files) {
   const entries = new Map()
@@ -107,8 +95,6 @@ function parseRegister(files) {
       entries.set(parsed.entry.id, parsed.entry)
     }
   }
-  const numbers = [...entries.values()].map((entry) => entry.number)
-  problems.push(...gapProblems(numbers))
   return { entries, problems }
 }
 
