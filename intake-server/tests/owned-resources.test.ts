@@ -44,22 +44,29 @@ test('a stop ends a running child and returns once it has exited', async () => {
 })
 
 test('a stop escalates to SIGKILL when the child ignores SIGTERM', async () => {
-  const child = spawn(process.execPath, [
-    '-e',
-    "process.on('SIGTERM', () => {}); process.stdout.write('ready'); setInterval(() => {}, 1000)",
-  ])
-  const stop = stoppable(child, 200)
-  await new Promise((resolve) => child.stdout.once('data', resolve))
+  // A stand-in that ignores SIGTERM and exits on SIGKILL, so no timing on a real child matters.
+  const child = new ChildProcess()
+  Object.defineProperty(child, 'pid', { value: 4243 })
+  const sent: string[] = []
+  child.kill = (signal) => {
+    sent.push(String(signal))
+    if (signal === 'SIGKILL') {
+      setImmediate(() => child.emit('exit', null, 'SIGKILL'))
+    }
+    return true
+  }
+  const stop = stoppable(child, 50)
 
   await stop()
 
-  assert.equal(child.signalCode, 'SIGKILL')
+  assert.deepEqual(sent, ['SIGTERM', 'SIGKILL'])
 })
 
 test('a child that failed to spawn counts as stopped', async () => {
   const child = spawn('/nonexistent/owned-resources-test-binary')
+  // The helper's listener is the only one, so without it the spawn error would be uncaught.
   const stop = stoppable(child)
-  await new Promise((resolve) => child.once('error', resolve))
+  await new Promise((resolve) => child.once('close', resolve))
 
   await stop()
 
