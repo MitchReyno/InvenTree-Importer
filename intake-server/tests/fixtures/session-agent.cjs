@@ -478,6 +478,21 @@ if (args[0] === 'app-server') {
   const deliveries = inbox()
   const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : undefined
   const sessionId = resume ?? args[args.indexOf('--session-id') + 1]
+  // As Claude Code 2.1.319 does with no transcript for --resume: it answers no control request,
+  // reports the error in a result frame and exits.
+  if (resume && (mode === 'resume-missing' || !persisted(resume))) {
+    log({ event: 'resume', id: resume })
+    process.stderr.write(`No conversation found with session ID: ${resume}\n`)
+    send({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      num_turns: 0,
+      session_id: resume,
+    })
+    process.stdout.write('', () => process.exit(1))
+    return
+  }
   let started = false
   const lines = readline.createInterface({ input: process.stdin })
   lines.on('line', async (line) => {
@@ -527,10 +542,6 @@ if (args[0] === 'app-server') {
     started = true
     if (resume) {
       log({ event: 'resume', id: resume })
-      if (mode === 'resume-missing' || !persisted(resume)) {
-        process.stderr.write('No conversation found with session ID\n')
-        process.exit(1)
-      }
     }
     persist(sessionId)
     // A guest tool session reports the built-in tools it was started with, as the real CLI does,

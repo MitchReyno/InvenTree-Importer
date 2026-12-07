@@ -1,10 +1,12 @@
 import { stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { NativeSessionError } from '#/agents/failure-model.ts'
 import { containerOomKills } from '#/agents/container-memory.ts'
 import { nativeAgentHost } from '#/agents/environment.ts'
 import { nativeDriver, type SessionDriverContext } from '#/agents/session/session-runner.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
 import { readClaudeToken } from './claude-credential.ts'
+import { keepClaudeTranscripts } from './claude-transcripts.ts'
 import { startMcpProxy } from './mcp-proxy.ts'
 import type { EvidenceDelivery } from './stage-evidence.ts'
 
@@ -55,6 +57,9 @@ export async function nativeTurn(
     host.containerOomKills = guestTools ? containerOomKills : undefined
     host.guestCodexSubscription = guestCodexSubscription
     host.guestClaudeToken = guestClaudeToken
+    if (guestClaudeToken) {
+      await keepClaudeTranscripts(host.stateRoot, homedir())
+    }
     await nativeDriver(host, selection)(
       {
         ...opening,
