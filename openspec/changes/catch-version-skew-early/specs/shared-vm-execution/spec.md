@@ -72,7 +72,7 @@ A VM turn whose manifest schema no manifest revision reads SHALL fail with `agen
 
 ### Requirement: A manifest the guest can't read is refused before dispatch
 
-The coordinator SHALL claim only a guest connection whose advertised manifest revision reads the turn's manifest, still starting guests on demand within the turn's connection wait. It SHALL fail the turn with `agent_vm_outdated` before recording any command only when no compatible connection of the route is admitted, idle or busy, and a guest of the route greeted during that wait without meeting a claim requirement. A busy compatible connection SHALL keep today's capacity requeue.
+The coordinator SHALL claim only a guest connection whose advertised manifest revision reads the turn's manifest, still starting guests on demand within the turn's connection wait. It SHALL fail the turn with `agent_vm_outdated` before recording any command only when no compatible connection of the route is admitted, idle or busy, and a guest of the route greeted during that wait with a lower manifest revision. A busy compatible connection SHALL keep today's capacity requeue.
 
 #### Scenario: An older guest with the same input identifier
 
@@ -104,22 +104,6 @@ The coordinator SHALL claim only a guest connection whose advertised manifest re
 - **WHEN** a turn needing revision 2 claims a connection
 - **THEN** it takes the revision-2 connection, and the revision-1 connection stays idle
 
-### Requirement: Synthetic lead turns claim only guests that handle uncertain outcomes
-
-A synthetic lead turn SHALL be claimed only by a guest connection that advertises `uncertain_outcomes` as well as a manifest revision that reads its manifest. Without one, the turn SHALL requeue or fail with `agent_vm_outdated` as for any incompatible claim, before any command is sent.
-
-#### Scenario: A replacement turn meets only an older guest
-
-- **GIVEN** a synthetic lead whose `propose_lot` committed but was not acknowledged, and a replacement turn when only a guest without `uncertain_outcomes` is available
-- **WHEN** the replacement turn claims a connection
-- **THEN** no command is dispatched to that guest and no second lot exists
-
-#### Scenario: A fresh guest with the manifest but not the capability
-
-- **GIVEN** a synthetic lead turn and only a guest that greets during its wait with `manifest: 2` and no `uncertain_outcomes`, with no compatible connection busy
-- **WHEN** the wait ends
-- **THEN** the turn fails with `agent_vm_outdated`
-
 ### Requirement: Probes keep reaching guests that can answer them
 
 Probes of a recorded command SHALL keep going to any guest with the needed probe and removal-proof capabilities, whatever manifest revision it advertises. A guest that cannot read the recorded manifest SHALL refuse the probe before any effect.
@@ -140,7 +124,7 @@ Probes of a recorded command SHALL keep going to any guest with the needed probe
 
 ### Requirement: Relays start guests only on demand
 
-A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, without starting a guest, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only while a turn or terminal probe of its route waits with no idle or starting connection that can serve it: for a turn, one eligible for it (its manifest revision reads the turn's manifest and, for a synthetic lead turn, it advertises `uncertain_outcomes`), the same rule claim, idle eviction and timeout classification use; for a probe, one with the needed probe capabilities. The relay SHALL then start the guest and open its next offer. A connection that starts with TLS (an older relay) SHALL be admitted as before.
+A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, without starting a guest, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only while a turn or terminal probe of its route waits with no idle or starting connection that can serve it: for a turn, one eligible for it (its manifest revision reads the turn's manifest), the same rule claim, idle eviction and timeout classification use; for a probe, one with the needed probe capabilities. The relay SHALL then start the guest and open its next offer. A connection that starts with TLS (an older relay) SHALL be admitted as before.
 
 #### Scenario: Unclaimed started guest
 
@@ -171,12 +155,6 @@ A relay lane SHALL offer itself to the coordinator with a plaintext line naming 
 - **GIVEN** a worker starting with a held slot whose VM turn needs a removal proof
 - **WHEN** it checks held capacity
 - **THEN** it asks a relay of the turn's route for a guest and asks that guest for the proof
-
-#### Scenario: A full relay whose idle guest lacks a capability
-
-- **GIVEN** a full relay whose only idle guest advertises `manifest: 2` but no `uncertain_outcomes`, a synthetic lead turn waiting, and a relay image since refreshed
-- **WHEN** the turn waits
-- **THEN** the idle guest is closed, a refreshed guest starts and takes the turn
 
 #### Scenario: Only an incompatible connection is idle
 
