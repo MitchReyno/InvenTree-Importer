@@ -50,9 +50,10 @@ When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn 
 #### Scenario: The CLI is killed for memory
 
 - **GIVEN** a Claude VM tool session whose worker container reaches its memory limit, and the kernel kills the CLI
+- **AND** no output the CLI completed before the kill names another failure
 - **WHEN** the turn's failure is retained
 - **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, and its summary and recovery speak of memory rather than provider availability.
-- **AND** a coordinator from before this change stores it as a generic failed turn and still frees its slot.
+- **AND** a coordinator built before memory-exhaustion support, which doesn't recognize `agent_memory_exhausted` as a cause, stores it as a generic failed turn and still frees its slot.
 
 #### Scenario: The final report is lost
 
