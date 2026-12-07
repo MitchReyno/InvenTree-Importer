@@ -97,7 +97,7 @@ None yet.
   - Impact check: the mark's readers (`selected`, `estimateDueAmong`, `carried`, the `counted` gate) now stop preferring a reading only after a newer count was accepted, which is what they would choose anyway; the end-of-publication rule runs only after an accepted estimate, since a refused one returns first; `estimatePending` already ends on acceptance, so no sibling rule was needed; `estimateFrom` is read by `carried` and `forgetRemoved`, and neither should use an edited count.
   - The known-issues check moved from the TypeScript lint job, which skips changes outside `frontend/` and tooling scripts, to the always-run "Changed paths" job, so a register edit or a TODO anywhere is checked.
 - **Review scope from round 18:** single-photo removal and Undo, note edits, and failed or refused writes, on lots within the citation limits. Combinations involving capped lots are recorded in `docs/KNOWN_ISSUES.md` rather than fixed in the loop.
-- **2026-12-08T13:00+11:00, review round 18:** two important findings, both in scope, and one out-of-scope minor.
+- **2026-12-07, review round 18:** two important findings, both in scope, and one out-of-scope minor.
   - A `/6` label-only lot settled by the no-write shortcut without checking the fallback note its identity cites, so removing that note's photo and undoing it never stated the identity or estimate again.
   - Under `/7`, Undo restored a reading but kept the stand-in count, since the restored reading was already marked published and so was not taken as new.
   - Out of scope: the known-issues check silently skipped any tracked file it could not read. Fixed in this change, as a few lines in a tool the change adds: only a missing file or a link to a directory is skipped.
