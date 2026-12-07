@@ -143,6 +143,7 @@ function headerRead(path: string) {
   return undefined
 }
 
+// TODO(KI-033): five mocks below still copy this body, and one the 404 body, instead of these helpers.
 function bootstrapRead() {
   return response({
     mode: 'development-key',
