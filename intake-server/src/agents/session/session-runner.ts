@@ -1543,19 +1543,11 @@ export async function runSessionTurn(
   clearTimeout(deadline)
   signal.removeEventListener('abort', stopTurn)
   // The outcome is classified above; the capture can only be kept or lost, never change it. Its
-  // wait starts now and runs alongside the watcher's shutdown.
+  // wait starts now and runs alongside the watcher's shutdown and settlement, which never wait
+  // on it, so capture can't move when settlement runs.
   const capturing = rawOutput?.take()
   turnControl.abort()
   await watching
-  if (rawOutput) {
-    const capture = signal.aborted ? undefined : await capturing
-    signal.removeEventListener('abort', discardRawOutput)
-    try {
-      deps.onRawOutput?.(capture, { attemptId, turn: current.turnCount + 1n, next })
-    } catch {
-      // A failing observer loses only the record; the turn still settles.
-    }
-  }
 
   const settle = () =>
     transaction(pool, async (client) => {
@@ -1667,11 +1659,28 @@ export async function runSessionTurn(
       return settled
     })
 
-  return retryFenceRefusal(
-    settle,
-    attemptId,
-    deps.settlementFenceRetryMs ?? SETTLEMENT_FENCE_RETRY_MS,
-  )
+  let settled: SessionStateDto
+  try {
+    settled = await retryFenceRefusal(
+      settle,
+      attemptId,
+      deps.settlementFenceRetryMs ?? SETTLEMENT_FENCE_RETRY_MS,
+    )
+  } catch (error) {
+    rawOutput?.discard()
+    throw error
+  }
+  if (rawOutput) {
+    const capture = signal.aborted ? undefined : await capturing
+    signal.removeEventListener('abort', discardRawOutput)
+    try {
+      // The observer sees the state settlement committed, not the one classified.
+      deps.onRawOutput?.(capture, { attemptId, turn: current.turnCount + 1n, next: settled })
+    } catch {
+      // A failing observer loses only the record; the turn has settled.
+    }
+  }
+  return settled
 }
 
 /** Whether Match no longer allows a claimed `/7` lot stage's turn, checked just before it is sent. */

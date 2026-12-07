@@ -450,6 +450,15 @@ if (args[0] === 'app-server') {
           method: 'item/agentMessage/delta',
           params: { threadId, turnId, itemId: 'm1', delta: `printed ${canarySecrets()}` },
         })
+        // As the real CLI does, the completed item carries the whole message after its deltas.
+        send({
+          method: 'item/completed',
+          params: {
+            threadId,
+            turnId,
+            item: { type: 'agentMessage', id: 'm1', text: `printed ${canarySecrets()}` },
+          },
+        })
         process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
       }
       await work(() => deliveries.next(), frame.params.input[0].text)

@@ -367,7 +367,8 @@ test('Codex reasoning items and deltas keep their type and ID and lose their tex
     summary: ['[reasoning: 17 bytes]'],
     content: ['[reasoning: 18 bytes]'],
   })
-  assert.equal(kept[6].params.delta, 'Hello')
+  // A message delta is a fragment; the completed item carries the text.
+  assert.equal(kept[6].params.delta, '[text: 5 bytes]')
   assert.deepEqual(kept[7].params.turn.items[0].summary, ['[reasoning: 12 bytes]'])
   assert.ok(!/Summary reasoning|Raw reasoning|Turn summary/.test(record.stdout.text))
 })
@@ -1250,4 +1251,35 @@ test('an escaped partial value at an early stderr end is cut', async () => {
   const kept = (await finish(rec)) as RawOutputCaptureDto
   assert.ok(!kept.stderr.text.includes('opaque-'))
   assert.match(kept.stderr.text, /cut: \d+ bytes/)
+})
+
+test('streamed message fragments keep only their size', async () => {
+  const halves = ['{"type":"thinking","thinking":"', 'SPLITTHOUGHT","signature":"s"}']
+  const codex = recorder({ provider: 'codex' })
+  for (const delta of halves) {
+    line(codex, { method: 'item/agentMessage/delta', params: { itemId: 'm', delta } })
+  }
+  const claudeRec = recorder()
+  for (const text of halves) {
+    line(claudeRec, {
+      type: 'stream_event',
+      event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    })
+  }
+  for (const rec of [codex, claudeRec]) {
+    const kept = (await finish(rec)) as RawOutputCaptureDto
+    assert.ok(!kept.stdout.text.includes('SPLITTHOUGHT'))
+    assert.match(kept.stdout.text, /\[text: \d+ bytes\]/)
+  }
+})
+
+test('a credential written just after an escaped whitespace character is redacted', async () => {
+  const key = `sk-${'Q'.repeat(24)}`
+  const jwt = `eyJ${'h'.repeat(12)}.${'p'.repeat(12)}.${'s'.repeat(12)}`
+  const rec = recorder()
+  line(rec, toolResult(JSON.stringify(`\t${key}\n${jwt}\rBearer ${'b'.repeat(20)}`)))
+  const kept = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!kept.stdout.text.includes('QQQQQQQQ'))
+  assert.ok(!kept.stdout.text.includes('hhhhhhhh'))
+  assert.ok(!kept.stdout.text.includes('bbbbbbbb'))
 })

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import type { Pool } from 'pg'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { processingFixture } from '../support/processing.ts'
 import { lotSession } from '../support/sessions.ts'
@@ -30,8 +31,13 @@ function failingDriver(route: RawOutputRoute): SessionDriver {
 async function runOnce(
   driver: SessionDriver,
   signal: AbortSignal,
-  observe: (capture: RawOutputCaptureDto | undefined, turn: RawOutputTurn) => void,
+  observe: (
+    capture: RawOutputCaptureDto | undefined,
+    turn: RawOutputTurn,
+    pool: Pool,
+  ) => Promise<unknown> | void,
 ) {
+  const observed: Promise<unknown>[] = []
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   const root = await mkdtemp(join(tmpdir(), 'raw-output-runner-'))
   try {
@@ -43,9 +49,15 @@ async function runOnce(
       host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot: root, env: {} },
       toolUrl: 'http://127.0.0.1:1/unused',
       drivers: { 'synthetic-session/1': driver },
-      onRawOutput: observe,
+      onRawOutput: (capture: RawOutputCaptureDto | undefined, turn: RawOutputTurn) => {
+        const pending = observe(capture, turn, fixture.db.pool)
+        if (pending) {
+          observed.push(pending)
+        }
+      },
     }
     const state = await runSessionTurn(deps, session.attempt, signal)
+    await Promise.all(observed)
     const held = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
       session.attempt,
     ])
@@ -61,7 +73,9 @@ test('the runner is handed a failed turn its record after classifying the outcom
   const { state, attempt } = await runOnce(
     failingDriver({ kind: 'text' }),
     new AbortController().signal,
-    (capture, turn) => seen.push({ capture, turn }),
+    (capture, turn) => {
+      seen.push({ capture, turn })
+    },
   )
   assert.equal(state, 'failed')
   assert.equal(seen.length, 1)
@@ -88,9 +102,9 @@ test('a shutdown during a stalled finalization keeps the failure and drops only 
       return stalled.readStore(...args)
     },
   }
-  const { state } = await runOnce(failingDriver(counted), shutdown.signal, (capture) =>
-    seen.push(capture),
-  )
+  const { state } = await runOnce(failingDriver(counted), shutdown.signal, (capture) => {
+    seen.push(capture)
+  })
   assert.equal(reads, 1)
   assert.equal(state, 'failed')
   assert.deepEqual(seen, [undefined])
@@ -106,4 +120,22 @@ test('a failing capture observer loses only the record; the turn still settles',
   )
   assert.equal(state, 'failed')
   assert.equal(slots, 0)
+})
+
+test('the capture observer runs once settlement has committed', async () => {
+  // A query the observer starts sees the turn's slot only if settlement hasn't released it.
+  let slotsSeen: number | null | undefined
+  const { state, attempt } = await runOnce(
+    failingDriver({ kind: 'text' }),
+    new AbortController().signal,
+    async (_capture, turn, pool) => {
+      const held = await pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
+        turn.attemptId,
+      ])
+      slotsSeen = held.rowCount
+    },
+  )
+  assert.equal(state, 'failed')
+  assert.ok(attempt)
+  assert.equal(slotsSeen, 0)
 })

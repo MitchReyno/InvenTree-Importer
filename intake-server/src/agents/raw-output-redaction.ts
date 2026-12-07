@@ -105,6 +105,15 @@ export function environmentSecrets(env: NodeJS.ProcessEnv): KnownSecret[] {
 }
 
 /** Undoes `\uXXXX` and `\/` escapes in text kept as written, so redaction sees the characters. */
+/**
+ * Text with each JSON whitespace escape (`\t`, `\n`, `\r`, `\b`, `\f`) read as two spaces: the
+ * same length, so a pattern match in it has the same position in the text, and a credential
+ * written just after an escaped tab still starts at a word boundary.
+ */
+function boundaryView(text: string) {
+  return text.replace(/\\[tnrbf]/g, '  ')
+}
+
 /** The most layers of escapes undone before text counts as too deeply escaped to inspect. */
 export const ESCAPE_LAYERS = 4
 
@@ -284,12 +293,14 @@ export class Redactor {
     if (valuesOnly) {
       return mergeSpans(found)
     }
+    // Patterns run on the boundary view, whose positions are the text's own.
+    const view = boundaryView(text)
     for (const { pattern, label, bearer } of PATTERNS) {
-      for (const match of text.matchAll(pattern)) {
+      for (const match of view.matchAll(pattern)) {
         add(match, 1, label, bearer ? 'Bearer'.length : 0)
       }
     }
-    for (const [start, end] of jwtSpans(text)) {
+    for (const [start, end] of jwtSpans(view)) {
       found.push({ start, end, rank: 1, label: 'jwt', bearerWord: 0 })
     }
     for (const [start, end] of base64Runs(text)) {
@@ -340,9 +351,10 @@ export class Redactor {
 
   /** Whether any credential pattern still matches, as a check over a serialized frame. */
   patternRemains(text: string): boolean {
+    const view = boundaryView(text)
     return (
-      PATTERNS.some(({ pattern }) => new RegExp(pattern.source, pattern.flags).test(text)) ||
-      jwtSpans(text).length > 0
+      PATTERNS.some(({ pattern }) => new RegExp(pattern.source, pattern.flags).test(view)) ||
+      jwtSpans(view).length > 0
     )
   }
 

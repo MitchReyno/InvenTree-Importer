@@ -111,6 +111,12 @@ const CODEX_TOOL_DELTAS = new Set([
   'item/commandExecution/outputDelta',
   'item/fileChange/outputDelta',
 ])
+const CODEX_TEXT_DELTAS = new Set(['item/agentMessage/delta', 'item/plan/delta'])
+/** A Claude stream delta's fragment field, kept as its size like a Codex delta. */
+const CLAUDE_FRAGMENT_FIELDS = new Map<string, string>([
+  ['text_delta', 'text'],
+  ['input_json_delta', 'partial_json'],
+])
 
 /** A reasoning block's text fields, replaced wherever the block appears. */
 const REASONING_FIELDS = new Map<string, readonly string[]>([
@@ -153,6 +159,17 @@ function decodedName(text: string) {
     throw new WalkRefused('escape_depth')
   }
   return decoded
+}
+
+/** A Claude stream delta's fragment field, read from its decoded `type`. */
+function fragmentField(value: Record<string, unknown>) {
+  const type = Object.entries(value).find(([key]) => decodedName(key) === 'type')?.[1]
+  return typeof type === 'string' ? CLAUDE_FRAGMENT_FIELDS.get(decodedName(type)) : undefined
+}
+
+/** A streamed fragment kept as its size; the completed item carries its text. */
+function fragmentMarker(text: string, kind: 'text' | 'tool output') {
+  return `[${kind}: ${utf8Bytes(text)} bytes]`
 }
 
 /** Whether a property name, decoded, is one of `names`. */
@@ -464,7 +481,8 @@ class FrameWalk {
   ) {}
 
   frame(value: Record<string, unknown>, method: string | undefined): unknown {
-    if (method && (CODEX_REASONING_DELTAS.has(method) || CODEX_TOOL_DELTAS.has(method))) {
+    const fragment = CODEX_TOOL_DELTAS.has(method ?? '') || CODEX_TEXT_DELTAS.has(method ?? '')
+    if (method && (CODEX_REASONING_DELTAS.has(method) || fragment)) {
       return this.codexDelta(value, method)
     }
     return this.value(value, 0, 'plain', 0)
@@ -476,11 +494,11 @@ class FrameWalk {
     const rest = this.value({ ...frame, params: { ...params, delta: '' } }, 0, 'plain', 0)
     const walkedParams = (rest as Record<string, unknown>).params as Record<string, unknown>
     if (typeof delta === 'string') {
-      // A tool-output delta is a fragment that can split any JSON inside it, so it is kept as
-      // its size; the completed item carries the whole output, which is scanned.
+      // A delta is a fragment that can split any JSON or value inside it, so it is kept as its
+      // size; the completed item carries the whole text, which is scanned.
       walkedParams.delta = CODEX_REASONING_DELTAS.has(method)
         ? this.reasoningPlaceholder(delta)
-        : `[tool output: ${utf8Bytes(delta)} bytes]`
+        : fragmentMarker(delta, CODEX_TOOL_DELTAS.has(method) ? 'tool output' : 'text')
     }
     return rest
   }
@@ -518,6 +536,7 @@ class FrameWalk {
     // Includes a Codex reasoning notification anywhere, such as in a tool's structured result.
     const { fields, notification } = reasoningKeys(value)
     const reasoning = [...fields, ...held]
+    const fragment = level === 0 ? fragmentField(value) : undefined
     const result: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value)) {
       const name = this.key(key)
@@ -527,6 +546,11 @@ class FrameWalk {
       if (named(key, reasoning)) {
         this.count(depth + 1)
         result[name] = this.reasoningValue(item)
+        continue
+      }
+      if (fragment && named(key, [fragment]) && typeof item === 'string') {
+        this.count(depth + 1)
+        result[name] = fragmentMarker(item, 'text')
         continue
       }
       if (notification && named(key, ['params']) && isRecord(item)) {

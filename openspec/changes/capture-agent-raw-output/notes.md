@@ -121,10 +121,23 @@ Check of what the round-7 fixes could break, before round 8:
 - The residue check's second reading can only add matches, so nothing withheld before is kept now.
 - `stderrText` decodes before the cut; a stderr too deeply escaped to decode keeps only its size and marks the record incomplete.
 
-Round 8 (on `eada6dba`) found three blocking cases and two follow-ups, not yet fixed; the review loop paused here for a decision on how to continue:
+Round 8 (on `eada6dba`) found three blocking cases and two follow-ups. The loop paused here; Mitch chose to fix the three, run one confirming round, and leave the full PostgreSQL and process tiers to CI. The branch was rebased onto the latest `interactive-app` first.
 
 - Codex `item/agentMessage/delta` notifications are kept as text, so a quoted reasoning block split between its discriminator and its text passes each fragment's scan. Proposed fix: keep message deltas as size markers, as command-output deltas already are, and rely on the completed item.
 - An unconfigured `sk-` key directly after an escaped tab (`\tsk-…` in kept spelling) misses the `\b` in the API-key pattern, and the last check doesn't decode a JSON-quoted scalar inside a string. Proposed fix: drop the leading word boundary from the `sk-` rule, as the `sk-ant-` rule has none, and decode quoted scalars in the last check.
 - Awaiting the capture before the settlement transaction widens the window in which an operator cancellation commits first, so capture can change a finished turn into a cancelled one. A new class: an outcome change. Proposed fix: settle at the existing point without awaiting the capture, and hand the observer the committed state.
 - Follow-up, Medium: the known-value search restarts at `at + 1` after each hit, so a long self-overlapping value in repetitive output recompares the same text.
 - Follow-up, Medium: reasoning placeholders for a large array of empty strings can expand a span past the 1 MiB step before serialization is charged.
+
+Round 8 fixes:
+
+- Every streamed fragment keeps only its size: Codex message and plan deltas join command-output deltas, and a Claude `text_delta` or `input_json_delta` keeps its fragment as `[text: N bytes]`. The completed item or message carries the whole text, which is scanned. The fake Codex agent now sends the completed `agentMessage`, as the real CLI does, so the capture test still checks its redaction.
+- Credential patterns and the token scanner run on a same-length view of the text in which each JSON whitespace escape reads as two spaces, so a key written just after `\t` starts at a word boundary and its match keeps its position in the kept text.
+- Settlement no longer waits on the capture. The capture's wait starts where it did and runs alongside the watcher's shutdown and settlement; once settlement commits, the observer gets the capture and the state settlement committed, rather than the classified one. A settlement that throws discards the capture. For PR-B, which stores the record inside settlement: insert a capture only if it is already ready when the insert runs, and drop one that isn't, so storage can't move settlement either.
+
+Check of what the round-8 fixes could break, before round 9:
+
+- Readers of `onRawOutput`'s `next`: only the PG runner tests in PR-A; it now carries the committed state. Readers of the settlement order: the watcher's shutdown still comes first; the capture's own wait is unchanged, so a capture still ready within its wait is kept, and the observer runs after settlement instead of before.
+- Settlement's thrown paths (fence refusal past its bound, a database error) now discard the capture before rethrowing, where before the capture had already been handed over.
+- The boundary view is used by `spans` and `patternRemains`, and so by the per-frame check and the record's last check; known values and base64 still match the text itself.
+- Fragment markers apply to the main frame walk only; a delta-shaped object printed inside tool output is scanned as tool output.
