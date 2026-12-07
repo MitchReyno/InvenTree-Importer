@@ -387,6 +387,15 @@ export async function syntheticLeadTurn(
   memory.itemFromNote ??= {}
   memory.estimateFrom ??= {}
   memory.proposalLots ??= {}
+  // An earlier release kept counts the quantity contract refuses; they are dropped on load.
+  for (const item of [
+    ...Object.values(memory.items).flat(),
+    ...Object.values(memory.observations),
+  ]) {
+    if (item?.quantity && !COUNT.test(item.quantity)) {
+      delete item.quantity
+    }
+  }
   const itemsRead = memory.items
   // Set when a server failure left work undone; the turn then fails once it has published what it
   // could, leaving its notices unacknowledged for a replacement attempt.
@@ -820,7 +829,6 @@ export async function syntheticLeadTurn(
     }
   } else if (pending.length) {
     let publicationRead = await readBatchLots(call, manifest)
-    const { observationRevisions, evidenceNotes } = publicationRead
 
     const sourceOf = (cited: { id: string; text: string }) => ({
       kind: 'note',
@@ -831,11 +839,11 @@ export async function syntheticLeadTurn(
     // `/7` lists each photo's current note: a sealed note counts only while it is that note, by id
     // and text; an edit saves a new note, and a cleared one is not listed. `/6` lists none.
     const briefConfirms = (sealed: { id: string; text: string }) => {
-      if (!evidenceNotes) {
+      if (!publicationRead.evidenceNotes) {
         return true
       }
       const evidenceId = [...noteOf].find(([, candidate]) => candidate === sealed)?.[0]
-      const current = evidenceId ? evidenceNotes.get(evidenceId) : undefined
+      const current = evidenceId ? publicationRead.evidenceNotes.get(evidenceId) : undefined
       return current === `${sealed.id}:${sourceOf(sealed).text_sha256}`
     }
 
@@ -859,6 +867,8 @@ export async function syntheticLeadTurn(
     // The note a lot cites when none of its photos has a sealed one: the first sealed note whose
     // photo is still there.
     type Sealed = NonNullable<typeof note>
+    // Photo versions a fetch this turn found still there.
+    const liveVersions = new Set<string>()
     // Fallback notes found removed or changed this turn.
     const rejectedFallbacks = new Set<Sealed>()
 
@@ -899,7 +909,7 @@ export async function syntheticLeadTurn(
         // them apart. A note the brief lists as replaced is passed over.
         const evidenceId = [...noteOf].find(([, sealed]) => sealed === candidate)?.[0] ?? ''
         const confirmed = briefConfirms(candidate)
-        if (!confirmed && evidenceNotes?.has(evidenceId) !== false) {
+        if (!confirmed && publicationRead.evidenceNotes?.has(evidenceId) !== false) {
           rejectedFallbacks.add(candidate)
           continue
         }
@@ -917,9 +927,8 @@ export async function syntheticLeadTurn(
       return null
     }
 
-    // Zero is not an estimate the contract takes; a checkpoint from before counts were checked may
-    // hold one.
-    const counts = (observation: Observation) => /[1-9]/.test(observation.quantity ?? '')
+    // Whether a reading has a count the quantity contract takes.
+    const counts = (observation: Observation) => COUNT.test(observation.quantity ?? '')
 
     const publishLot = async (lotId: string, attempt = 0): Promise<void> => {
       // Each pass leaves out at least one more reading or fallback note.
@@ -945,14 +954,38 @@ export async function syntheticLeadTurn(
       // the brief can withhold a live member whose text names removed evidence, which is left
       // uncited without waiting.
       // Any lot listing a reading, as a member or a suggestion, shows its photo is live.
+      const unlisted = (observation: Observation) =>
+        !publicationRead.observed.has(observation.id) &&
+        !publicationRead.lots.some(
+          (lot) =>
+            lot.observation_ids.includes(observation.id) ||
+            lot.suggested_observation_ids.includes(observation.id),
+        )
+
+      // The `/7` brief also withholds a live reading in no lot whose text names removed evidence,
+      // so its photo is fetched: only a refusal as removed makes the lot wait. A failed fetch
+      // leaves it waiting, as before.
+      if (stageInput) {
+        for (const observation of lotReadings(lotId).filter(unlisted)) {
+          const versionId = versionOf(observation) ?? ''
+          if (removedNow.has(versionId) || liveVersions.has(versionId)) {
+            continue
+          }
+          const fetched = await call('fetch_evidence', {
+            evidence_id: observation.evidenceId,
+            version_id: versionId,
+          })
+          if (fetched.ok) {
+            liveVersions.add(versionId)
+          } else if (fetched.error === 'media_evidence_removed') {
+            removedNow.add(versionId)
+          }
+        }
+      }
+
       const isHidden = (observation: Observation) =>
         removedNow.has(versionOf(observation) ?? '') ||
-        (!publicationRead.observed.has(observation.id) &&
-          !publicationRead.lots.some(
-            (lot) =>
-              lot.observation_ids.includes(observation.id) ||
-              lot.suggested_observation_ids.includes(observation.id),
-          ))
+        (unlisted(observation) && !liveVersions.has(versionOf(observation) ?? ''))
 
       const hiddenNow = () => new Set(lotReadings(lotId).filter(isHidden))
 
@@ -985,8 +1018,8 @@ export async function syntheticLeadTurn(
       // `/7` refuses an identity citing an old revision. `/6` checks none, so an observation the
       // operator has edited is left out there, its count included.
       const asRecorded = (observation: Observation) =>
-        observationRevisions
-          ? observationRevisions.get(observation.id) === observation.revision
+        publicationRead.observationRevisions
+          ? publicationRead.observationRevisions.get(observation.id) === observation.revision
           : !operatorEdited.has(observation.id)
 
       // The brief lists each photo's note as it is now; one replaced since it was sealed no longer
@@ -1056,7 +1089,7 @@ export async function syntheticLeadTurn(
       let unread = false
       for (const observation of candidates) {
         const state =
-          observationRevisions && noteOf.has(observation.evidenceId)
+          publicationRead.observationRevisions && noteOf.has(observation.evidenceId)
             ? 'holds'
             : await noteState(observation)
         if (state === 'holds') {
@@ -1127,7 +1160,9 @@ export async function syntheticLeadTurn(
         cited.find(
           (observation) => observation.id === memory.estimateFrom![lotId] && counts(observation),
         ) ?? cited.find(counts)
-      const counted = fresh ?? (stageInput ? carried : undefined)
+      // A `/6` estimate stands until the identity is forgotten, as a removal does; restating it then
+      // sends the estimate again.
+      const counted = fresh ?? (stageInput || !stated() ? carried : undefined)
       const quantity = counted?.quantity
       const basis = quantity ? basisOf(cited) : undefined
       const lotSources = [
@@ -1264,6 +1299,7 @@ export async function syntheticLeadTurn(
           }
           return
         }
+        memory.estimateFrom![lotId] = counted!.id
       }
       await settle(lotId, hiddenNow())
     }

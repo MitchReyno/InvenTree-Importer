@@ -50,6 +50,11 @@ None yet.
   - A write refused with `media_evidence_removed` is planned again from a fresh read in the same turn; the test that expected the turn to fail now expects recovery.
   - The newest new counted reading is selected first, so the citation cap cannot drop the lot's only new count.
 - **2026-12-07T21:45+11:00, unrelated flaky test:** `shared-vm-codex-catalog.test.ts` "a sign-in change waits for a running catalogue read to stop and reap" failed once in the fast suite and passed three reruns alone.
+- **2026-12-07T22:30+11:00, review round 9:** four important findings, all fixed.
+  - A replan takes observation revisions and notes from its own read, not the turn's first.
+  - A removal that makes the lead forget a `/6` identity also makes its estimate due again, from the reading the last estimate used.
+  - Under `/7`, a reading no read lists is hidden only once a fetch of its photo is refused as removed, or fails; a live reading in no lot no longer holds its lot. The removal tests now refuse the removed photo's fetch, as the server does.
+  - Counts in a checkpoint from an earlier release are checked against the quantity contract on load.
 
 ## Open items
 

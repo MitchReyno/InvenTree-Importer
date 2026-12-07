@@ -2131,6 +2131,18 @@ test('a page token for a view no longer kept starts the batch read over', async 
 const citedIn = (proposal: Record<string, unknown>) =>
   (proposal.markings as { observation_id: string }[]).map((marking) => marking.observation_id)
 
+/** Refuses fetches of `versionId` as removed while `removed()` holds, as Review's Remove does. */
+function removing(
+  scripts: (name: string, args: Record<string, unknown>) => Promise<Reply>,
+  versionId: string,
+  removed: () => boolean,
+) {
+  return async (name: string, args: Record<string, unknown>): Promise<Reply> =>
+    removed() && name === 'fetch_evidence' && args.version_id === versionId
+      ? { ok: false, error: 'media_evidence_removed' }
+      : scripts(name, args)
+}
+
 test('a lot whose only photo is removed before its identity waits, and is published after Undo', async () => {
   await withCwd(async (cwd) => {
     // The photo is removed once its lot forms, so the publication read lists no observation.
@@ -2145,14 +2157,25 @@ test('a lot whose only photo is removed before its identity waits, and is publis
         next_page_token: null,
       },
     }
-    const { call, proposals, tools } = scripted([removedView, LOT_PAGE, LOT_PAGE])
+    const { call: scripts, proposals, tools } = scripted([removedView, LOT_PAGE, LOT_PAGE])
     const recorded = () => tools.filter((tool) => tool === 'record_observation').length
+    let removed = false
+    const call = removing(
+      async (tool, args) => {
+        const reply = await scripts(tool, args)
+        removed ||= tool === 'propose_lot'
+        return reply
+      },
+      PHOTO.versionId,
+      () => removed,
+    )
 
     await syntheticLeadTurn(call, leadInput(), cwd, [])
     assert.equal(proposals.length, 0)
     assert.deepEqual((await saved(cwd)).pending, [lotId])
 
     // Undo restored the photo, so the next read lists its observation in the lot again.
+    removed = false
     await syntheticLeadTurn(call, leadInput(), cwd, [])
 
     assert.equal(recorded(), 1)
@@ -2172,18 +2195,34 @@ test('a lot with one photo removed publishes the rest, then all of it after Undo
       { kind: 'lot', lot_id: lotId, observation_set_version: '1', observation_ids: [kept] },
       { kind: 'observation', observation: { id: kept, revision: '2' } },
     ])
-    const { call, proposals } = scripted([partial, LOT_PAGE, LOT_PAGE], [EMPTY_BATCH], [], {
-      recordReplies: [
-        { ok: true, id: kept, revision: '2' },
-        { ok: true, id: hidden, revision: '2' },
-      ],
-      notes: { [first.versionId]: first.note, [second.versionId]: second.note },
-    })
+    const { call: scripts, proposals } = scripted(
+      [partial, LOT_PAGE, LOT_PAGE],
+      [EMPTY_BATCH],
+      [],
+      {
+        recordReplies: [
+          { ok: true, id: kept, revision: '2' },
+          { ok: true, id: hidden, revision: '2' },
+        ],
+        notes: { [first.versionId]: first.note, [second.versionId]: second.note },
+      },
+    )
+    let removed = false
+    const call = removing(
+      async (tool, args) => {
+        const reply = await scripts(tool, args)
+        removed ||= tool === 'propose_lot'
+        return reply
+      },
+      second.versionId,
+      () => removed,
+    )
 
     await syntheticLeadTurn(call, leadInput([first, second]), cwd, [])
     assert.deepEqual(citedIn(proposals[0]), [kept])
     assert.deepEqual((await saved(cwd)).pending, [lotId])
 
+    removed = false
     await syntheticLeadTurn(call, leadInput([first, second]), cwd, [])
 
     // The new identity replaces the first, so it keeps the kept photo's reading, note and count.
@@ -2829,8 +2868,19 @@ test('a capped lot waiting for Undo states nothing and fetches nothing on an unc
       },
     })
     let fetchFails = false
-    const call: typeof scripts = async (tool, args) =>
-      fetchFails && tool === 'fetch_evidence' ? TOOL_FAILED : scripts(tool, args)
+    let removed = false
+    const call = removing(
+      async (tool, args) => {
+        if (fetchFails && tool === 'fetch_evidence') {
+          return TOOL_FAILED
+        }
+        const reply = await scripts(tool, args)
+        removed ||= tool === 'propose_lot'
+        return reply
+      },
+      second.versionId,
+      () => removed && !fetchFails,
+    )
     await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
     const stated = proposals.length
     assert.deepEqual((await saved(cwd)).pending, [lotId])
@@ -2982,11 +3032,13 @@ test('a settled lot whose photo is removed and restored states its identity agai
         next_page_token: null,
       },
     }
-    const { call, proposals } = scripted(
+    const { call: scripts, proposals } = scripted(
       [LOT_PAGE, EMPTY_BATCH, removedView, LOT_PAGE, LOT_PAGE],
       [EMPTY_BATCH],
       [{ ok: true, id: identityId }],
     )
+    let removed = false
+    const call = removing(scripts, PHOTO.versionId, () => removed)
     await syntheticLeadTurn(call, leadInput(), cwd, [])
     assert.deepEqual((await saved(cwd)).pending, [])
 
@@ -3011,9 +3063,11 @@ test('a settled lot whose photo is removed and restored states its identity agai
         ],
       },
     }
+    removed = true
     await syntheticLeadTurn(call, leadInput(), cwd, [removal])
     assert.equal(proposals.length, 1)
     assert.deepEqual((await saved(cwd)).pending, [lotId])
+    removed = false
 
     // Undo restores it.
     await syntheticLeadTurn(call, leadInput(), cwd, [])
@@ -3216,7 +3270,10 @@ test('a settled /6 lot whose photo is removed waits on the revision notice, and 
     removed = false
     await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
 
-    assert.ok(proposals.length > stated)
+    // The identity and the estimate the removal made stale are both sent again.
+    const restated = proposals.slice(stated)
+    assert.equal(restated.length, 2)
+    assert.deepEqual(restated[1].quantity, { value: '5', status: 'estimated' })
     assert.deepEqual((await saved(cwd)).pending, [])
   })
 })
@@ -3419,5 +3476,97 @@ test('a /6 estimate stopped by a removed fallback note is sent with its identity
     const after = proposals.slice(before).filter((proposal) => proposal.subject_id === lotId)
     assert.equal(after.length, 2)
     assert.equal((after[1].quantity as { value: string }).value, '4')
+  })
+})
+
+test('a write refused for a removal is planned again from the readings as they are now', async () => {
+  await withCwd(async (cwd) => {
+    const second: Photo = {
+      evidenceId: randomUUID(),
+      versionId: randomUUID(),
+      note: 'LED 0603 red',
+    }
+    const [kept, removed] = [randomUUID(), randomUUID()]
+    // Review removes the second photo and corrects the kept reading before the replan reads.
+    const survived = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '2', observation_ids: [kept] },
+      { kind: 'observation', observation: { id: kept, revision: '3' } },
+    ])
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [EMPTY_BATCH], [{ ok: false, error: 'media_evidence_removed' }], {
+      recordReplies: [
+        { ok: true, id: kept, revision: '2' },
+        { ok: true, id: removed, revision: '2' },
+      ],
+      notes: { [second.versionId]: second.note },
+    })
+    let removedYet = false
+    const call = viewing(
+      async (tool, args) => {
+        const reply = await scripts(tool, args)
+        removedYet ||= reply.error === 'media_evidence_removed'
+        return reply
+      },
+      server,
+      () => (removedYet ? survived : LOT_PAGE),
+    )
+
+    await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
+
+    // The corrected reading is the operator's now, so nothing is left to cite.
+    assert.equal(proposals.length, 0)
+  })
+})
+
+test('a /7 reading in no lot whose photo is still there is not kept waiting for Undo', async () => {
+  await withCwd(async (cwd) => {
+    const reading = randomUUID()
+    // Review moved the reading out of every lot, and the brief withholds it for its text.
+    const withheld: Reply = {
+      exact: true,
+      ok: true,
+      brief: {
+        revision: '4',
+        entries: [
+          { kind: 'lot', lot_id: lotId, observation_set_version: '2', observation_ids: [] },
+        ],
+        next_page_token: null,
+      },
+    }
+    const { call, proposals } = scripted([withheld], [EMPTY_BATCH], [], {
+      recordReplies: [{ ok: true, id: reading, revision: '2' }],
+    })
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(proposals.length, 0)
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a count the quantity contract refuses, kept by an earlier release, is not stated', async () => {
+  await withCwd(async (cwd) => {
+    const { call: scripts, proposals, server } = scripted([], [EMPTY_BATCH], [TOOL_FAILED])
+    const call = viewing(scripts, server, () => LOT_PAGE)
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput(), cwd, []),
+      /synthetic_identity_refused/,
+    )
+    // The earlier release's checkpoint kept a leading-zero count.
+    const memory = (await saved(cwd)) as unknown as {
+      observations: Record<string, { quantity?: string }>
+    }
+    for (const observation of Object.values(memory.observations)) {
+      observation.quantity = '05'
+    }
+    await writeFile(join(cwd, 'synthetic-lead.json'), JSON.stringify(memory))
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(proposals.length, 1)
+    assert.equal('quantity' in proposals[0], false)
   })
 })
