@@ -25,7 +25,7 @@ export function killProcessGroup(group: number) {
   }
 }
 
-/** Whether any member of a process group is still running or waiting to be reaped. */
+/** Whether any member of a process group is still running or is a zombie waiting to be reaped. */
 export function processGroupAlive(group: number) {
   const checked = checkedProcessGroup(group)
   try {

@@ -122,7 +122,7 @@ async function runningPid(marker: string) {
   }
 }
 
-/** Whether a process is gone within the reap window. */
+/** Whether a process is gone within the reap window. A zombie, killed but not reaped, is not. */
 async function processGone(pid: number) {
   assert.ok(Number.isSafeInteger(pid) && pid > 1, 'a process ID to check')
   const started = performance.now()
@@ -143,7 +143,8 @@ async function processGone(pid: number) {
 
 /**
  * Kills the decoder recorded in `marker`, if one started, and reports whether it is gone within the
- * reap window. The decoder records its own process ID, not its group's, so it is signalled directly.
+ * reap window. The decoder records its own process ID, which is also its group's, and is signalled
+ * directly.
  */
 async function endRecordedDecoder(marker: string) {
   const decoder = Number(await readFile(marker, 'utf8').catch(() => ''))
@@ -357,16 +358,17 @@ describe('the decoder bootstrap', () => {
     }
   })
 
-  test('ends the decoder when its supervisor is lost after reporting it', async () => {
+  test('becomes the decoder once told to start, so its starter reaps the decoder', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'released-decoder-'))
     const marker = join(directory, 'running.pid')
     const { bootstrap, control, exited } = startBootstrap(marker)
     try {
       control.write('1')
       const decoder = await runningPid(marker)
-      control.destroy()
-      await exitWithin(exited)
-      assert.equal(await processGone(decoder), true, 'the decoder outlived its supervisor')
+      assert.equal(decoder, bootstrap.pid, 'the decoder runs in a process of its own')
+      process.kill(decoder, 'SIGKILL')
+      assert.equal(await exitWithin(exited), null, 'the decoder was not this process')
+      assert.equal(await processGone(decoder), true, 'the decoder was not reaped')
     } finally {
       if (bootstrap.pid !== undefined) {
         killProcessGroup(bootstrap.pid)

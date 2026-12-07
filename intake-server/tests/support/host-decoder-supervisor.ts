@@ -3,13 +3,14 @@
  * soon after this supervisor's parent is gone, or on SIGTERM, whichever comes first. A killed test
  * process therefore leaves no decoder running.
  *
- * Usage: `node host-decoder-supervisor.ts DEADLINE_MS PARENT_PID COMMAND...`. COMMAND runs under
- * `host-decoder-bootstrap.ts`, which leads the decoder's group and inherits this process's stdin
- * and stdout. The supervisor writes the group's ID as its only stderr line, and only once that write
- * has succeeded tells the bootstrap to start COMMAND, so the caller knows every decoder that runs.
- * It stays alive until it has ended the decoder's group and reaped the bootstrap, and exits non-zero
- * if it had to end the decoder or found a descendant still running after the decoder exited. Run by
- * plain Node, so it imports only Node built-ins.
+ * Usage: `node host-decoder-supervisor.ts DEADLINE_MS PARENT_PID COMMAND...`. COMMAND starts as
+ * `host-decoder-bootstrap.ts`, which leads the decoder's group, inherits this process's stdin and
+ * stdout, and becomes COMMAND in place, so the decoder is this process's own child. The supervisor
+ * writes the group's ID as its only stderr line, and only once that write has succeeded tells the
+ * bootstrap to start COMMAND, so the caller knows every decoder that runs. It stays alive until it
+ * has ended the decoder's group and reaped the decoder, and exits non-zero if it had to end the
+ * decoder or found a descendant still running after the decoder exited. Run by plain Node, so it
+ * imports only Node built-ins.
  */
 import { spawn } from 'node:child_process'
 import { closeSync, openSync, writeSync } from 'node:fs'
@@ -27,7 +28,7 @@ const parentPid = Number(parentArgument)
 if (!Number.isSafeInteger(deadlineMs) || deadlineMs < 1) {
   throw new Error('supervisor_deadline_required')
 }
-if (!Number.isSafeInteger(parentPid) || parentPid < 2 || !command) {
+if (!Number.isSafeInteger(parentPid) || parentPid < 1 || !command) {
   throw new Error('supervisor_command_required')
 }
 
@@ -37,7 +38,7 @@ const decoder = spawn(process.execPath, [BOOTSTRAP, command, ...commandArguments
   detached: true,
   stdio: ['inherit', 'inherit', 'ignore', 'pipe'],
 })
-// The bootstrap starts the decoder on one byte here, and ends when this pipe closes.
+// The bootstrap becomes the decoder on one byte here, and exits if this pipe closes first.
 const control = decoder.stdio[3] as Writable
 control.on('error', () => undefined)
 // Only the decoder's group keeps the request's pipes open, so the caller sees them close when it ends.
