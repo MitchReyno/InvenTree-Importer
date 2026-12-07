@@ -1,6 +1,6 @@
 # Known issues
 
-This register lists known defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped. Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [planned functionality index](PLANNED_FUNCTIONALITY.md); entries cross-link where they overlap.
+This register lists known defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped. A finding fixed before its change merges is recorded in that change, not here. Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [planned functionality index](PLANNED_FUNCTIONALITY.md); entries cross-link where they overlap.
 
 ## Format
 

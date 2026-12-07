@@ -34,7 +34,7 @@ Keep each Claude custom agent and its Codex counterpart synchronized when creati
 
 ## Known issues
 
-Record every defect or unhandled case that a change finds and leaves for follow-up in [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) when it is found, with a priority from its scale (Critical, High, Medium, Low). List the IDs in the change's `notes.md` open items and in the PR body, and mark a defect that sits at one code site with `TODO(KI-###): <what is wrong here>`. A change that fixes an entry marks it Fixed and removes its TODOs; `pnpm test:known-issues` checks that every TODO names an open entry. Before archiving a change, check that each of its open items has an entry.
+Record every defect or unhandled case that a change finds and leaves for follow-up in [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) when it is found, with a priority from its scale (Critical, High, Medium, Low). List the IDs in the change's `notes.md` open items and in the PR body, and mark a defect that sits at one code site with `TODO(KI-###): <what is wrong here>`. A change that fixes an entry marks it Fixed and removes its TODOs; `pnpm test:known-issues` checks that every TODO names an open entry. Before archiving a change, check that each of its open items has an entry. A finding the change fixes before it merges is recorded only in its `notes.md` and PR body, not in the register.
 
 Agree a change's scope and the bar for a blocking review finding before the first review round, sized to the code's stakes: fixture agents such as the synthetic lead and other undeployed code warrant a lower bar than deployed paths. Findings outside them are recorded as above, not fixed in the loop.
 
