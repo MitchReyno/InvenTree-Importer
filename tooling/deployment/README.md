@@ -182,10 +182,11 @@ Select `INTAKE_PROCESSING_PROFILE=shared-vm-agent/3` on both the API and coordin
 
 The coordinator also needs `INTAKE_AGENT_PROTECTED_ORIGINS` in `INTAKE_COORDINATOR_ENV`: a comma-separated list of the absolute origins the app is served under and the InvenTree origins it reads or writes, such as `https://bench.example.com,https://inventory.example.com`. `pnpm dev` sets it automatically. The coordinator turns each origin into a protected host and sends them with every tool turn. Each turn's provider tunnel refuses those hosts, their subdomains and their public addresses. Without the setting, or with an origin it can't represent, the coordinator refuses to start with `session_agent_configuration_required`.
 
-After provisioning pairing and provider access, install the guest browser policy. There is no separate document reader: each tool turn's egress proxy enforces the turn's web policy.
+After provisioning pairing and provider access, install the guest browser policy and the [guest memory](#guest-memory) setup. There is no separate document reader: each tool turn's egress proxy enforces the turn's web policy.
 
 ```sh
 bash tooling/deployment/bridge/browser-policy.sh "$vm" "$guest_directory"
+bash tooling/deployment/bridge/guest-memory.sh "$vm"
 INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
   node tooling/deployment/bridge/relay.mjs "$vm" "$port" "$guest_directory" "$runner_image"
 ```
@@ -284,6 +285,17 @@ For concurrent cancellation qualification, build the runner Dockerfile's `contro
 - **Credential management unavailable.** Restore the management tunnel and check configuration status. Explicitly repeat a credential change only after checking its acknowledged revision. For ChatGPT, enable device-code sign-in in the operator's security settings and start a fresh challenge after an expired or denied one.
 
 The qualification exercises two simultaneous controlled turns on each installation. The configured worker ceilings are 640 MiB for the tool worker, 256 MiB for its paired supervisor and 64 MiB for its provider tunnel. Chromium shares the worker's 128-task limit. VM memory and deployment load determine available headroom for real sessions. The physical qualification measurements and tested image identities are recorded on the deployment PR.
+
+### Guest memory
+
+`guest-memory.sh` runs `tooling/deployment/guest/memory.sh` as root in the guest. It is safe to run again, and `pnpm vm:setup` and `pnpm dev` run it whenever the guest's installed copy (`/usr/local/sbin/bench-guest-memory`, moved into place only after a successful run) differs from the checkout's. It sets up:
+
+- **Compressed swap:** a zram device of half the VM's memory, lz4, at priority 100, recreated at every boot by OpenRC's `local` service. A worker over its memory ceiling, or a VM short of memory, swaps idle pages instead of having a process killed. Each container's swap allowance equals its memory ceiling, because the containers set `--memory` without `--memory-swap`. Swap doesn't change the turn capacity, which is computed from `MemTotal`.
+- **Swappiness 100** (`/etc/sysctl.d/90-swap.conf`): zram swap-in costs CPU, not disk reads, so idle pages are swapped in preference to dropping file cache.
+- **A memory-pressure log:** the `mem-pressure` service appends one line every 10 s to `/var/log/mem-pressure.log`, which rolls over to `.1` at 20 MiB. Each line has the VM's pressure stall averages, swap-in and swap-out counters, `MemAvailable`, `SwapFree` and zram's original and compressed sizes, then each container's `full` pressure, swap in use and `oom_kill` count. Read it with `limactl shell "$vm" tail -f /var/log/mem-pressure.log`.
+- **`psi=1` on the kernel command line** in `/boot/limine/limine.conf`. Alpine's `virt` kernel builds pressure stall information but leaves it off, so the log reads `psi:off` until the VM next restarts.
+
+Sustained swap-in, or a `full` average above about 5 %, means the working set doesn't fit and the VM needs more memory rather than more swap.
 
 ### Sizing the agent VM
 
