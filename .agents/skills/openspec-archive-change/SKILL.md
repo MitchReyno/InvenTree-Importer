@@ -124,8 +124,9 @@ In both branches, never create the root as a side effect: do not run `openspec i
 
    - Every open item in the change's `notes.md` that the change did not
      resolve has a register entry, cited by its `KI-###` ID. Add any that are
-     missing as new entry files with the next free ID, with a priority from
-     the register's scale.
+     missing as new entry files, each with an ID claimed through
+     `pnpm known-issues:claim claim --subject "<subject>"`, with a priority
+     from the register's scale.
    - Every entry the change fixed is marked Fixed in its file with the change
      named, and its `TODO(KI-###)` comments are gone; run
      `pnpm test:known-issues`.

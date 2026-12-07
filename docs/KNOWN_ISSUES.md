@@ -33,11 +33,25 @@ A status may be followed by details in brackets or after a dash, such as `Planne
 
 ## Adding an entry
 
-1. Take the next free ID: one above the highest entry on the branch you will merge into. Fetch it first, since other branches add entries too.
+1. Claim the next ID from the branch the entry is for: `pnpm known-issues:claim claim --subject "<what the entry is about>"`. It prints the ID, such as `KI-036`.
 2. Create `docs/known-issues/KI-###.md` in the format above, with a priority from the scale.
 3. Mark a defect that sits at one code site with `TODO(KI-###): <what is wrong here>`, and list the ID in the change's `notes.md` open items and in the PR body.
 
-If git reports an add/add conflict on your entry's file when you rebase or merge, another branch took that ID first. Keep their file, move yours to the next free ID, and update your `TODO(KI-###)` comments, notes and PR body to match.
+If git reports an add/add conflict on your entry's file when you rebase or merge, another branch took that ID first, from another machine or without a claim. Keep their file, claim a new ID for yours, release the old claim with `pnpm known-issues:claim release <KI-###>`, and update your `TODO(KI-###)` comments, notes and PR body to match.
+
+## Claiming IDs
+
+Claims are kept in `~/.agents/known-issue-claims.json`, one file for every checkout and agent on this machine, so two sessions never take the same ID. Set `KNOWN_ISSUE_CLAIMS_FILE` to use another file. A claim records the repository, the ID, its subject, and the branch, worktree, base ref, agent and time it was made for.
+
+`claim` fetches the base (`origin/interactive-app`, else `origin/main`; `--base <ref>` to choose, `--no-fetch` to skip), and under a lock beside the file takes one above the highest of the base's entries, this checkout's entries and the repository's live claims. Pass `--agent <name>` to record who claimed it.
+
+A claim is stale, and its ID can be claimed again, once:
+
+- its ID is in the base, because the entry merged;
+- its branch no longer exists locally or on the remote;
+- it is more than 30 days old.
+
+`pnpm known-issues:claim list` shows the repository's claims and whether each is live; `prune` drops the stale ones, which `claim` also does. `release <KI-###>` drops a claim you no longer need; from another branch it needs `--force`. Claims only cover this machine: work on other machines can still take the same ID, which the add/add conflict above catches.
 
 ## Updating and closing an entry
 
@@ -49,5 +63,6 @@ Edit the entry's file in place. To close it, set its status to Fixed with the cl
 
 - a file in `docs/known-issues/` that git does not ignore is not named `KI-` followed by three or more digits and `.md`, or has extra leading zeros;
 - an entry has no `#` title, or its header lacks a valid status or priority, or repeats one;
-- the IDs do not run from KI-001 with no gaps, which usually means a renumbering slip;
 - a `TODO(KI-…)` in a tracked file names an entry that is missing or closed.
+
+IDs may have gaps: a claimed ID can merge after a higher one claimed for another branch.
