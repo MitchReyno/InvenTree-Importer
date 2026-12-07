@@ -72,7 +72,7 @@ A VM turn whose manifest schema no manifest revision reads SHALL fail with `agen
 
 ### Requirement: A manifest the guest can't read is refused before dispatch
 
-The coordinator SHALL claim only a guest connection whose advertised manifest revision reads the turn's manifest, still starting guests on demand within the turn's connection wait. It SHALL fail the turn with `agent_vm_outdated` before recording any command only when no compatible connection of the route is admitted, idle or busy, and a guest of the route greeted during that wait with a lower revision. A busy compatible connection SHALL keep today's capacity requeue.
+The coordinator SHALL claim only a guest connection whose advertised manifest revision reads the turn's manifest, still starting guests on demand within the turn's connection wait. It SHALL fail the turn with `agent_vm_outdated` before recording any command only when no compatible connection of the route is admitted, idle or busy, and a guest of the route greeted during that wait without meeting a claim requirement. A busy compatible connection SHALL keep today's capacity requeue.
 
 #### Scenario: An older guest with the same input identifier
 
@@ -113,6 +113,12 @@ A synthetic lead turn SHALL be claimed only by a guest connection that advertise
 - **GIVEN** a synthetic lead whose `propose_lot` committed but was not acknowledged, and a replacement turn when only a guest without `uncertain_outcomes` is available
 - **WHEN** the replacement turn claims a connection
 - **THEN** no command is dispatched to that guest and no second lot exists
+
+#### Scenario: A fresh guest with the manifest but not the capability
+
+- **GIVEN** a synthetic lead turn and only a guest that greets during its wait with `manifest: 2` and no `uncertain_outcomes`, with no compatible connection busy
+- **WHEN** the wait ends
+- **THEN** the turn fails with `agent_vm_outdated`
 
 ### Requirement: Probes keep reaching guests that can answer them
 

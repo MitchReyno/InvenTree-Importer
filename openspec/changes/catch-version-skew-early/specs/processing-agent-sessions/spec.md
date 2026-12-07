@@ -18,7 +18,7 @@ A VM turn refused because its route's guests cannot read its manifest SHALL fail
 
 ### Requirement: Write tools report what is known about their outcome
 
-A write tool SHALL answer `tool_failed` only when its transaction is known to have rolled back. When `COMMIT` was sent and PostgreSQL's answer never arrived, it SHALL answer `outcome_uncertain`, advising the caller to read the current state before retrying. When the commit is known to have succeeded and a later step failed, it SHALL report the committed result and name the failed step.
+A write tool SHALL answer `tool_failed`, marked `rolled_back`, only on affirmative evidence of rollback. When `COMMIT` was sent and PostgreSQL's answer never arrived, it SHALL answer `outcome_uncertain`, advising the caller to read the current state before retrying. When the commit is known to have succeeded and a later step failed, it SHALL report the committed result and name the failed step.
 
 #### Scenario: Commit acknowledgement lost
 
@@ -34,9 +34,15 @@ A write tool SHALL answer `tool_failed` only when its transaction is known to ha
 
 #### Scenario: Known rollback
 
-- **GIVEN** a `record_observation` whose work fails before `COMMIT`, or whose `COMMIT` PostgreSQL answers with an error
+- **GIVEN** a `record_observation` whose work fails before `COMMIT`, or whose commit PostgreSQL rejects with a constraint error
 - **WHEN** the tool answers
-- **THEN** the answer is `tool_failed` and no observation is recorded
+- **THEN** the answer is `tool_failed` with `rolled_back: true` and no observation is recorded
+
+#### Scenario: Commit answered with resolution unknown
+
+- **GIVEN** a `record_observation` whose `COMMIT` is answered with SQLSTATE `08007`, or with a connection-class error
+- **WHEN** the tool answers
+- **THEN** the answer is `outcome_uncertain`
 
 #### Scenario: A step after the commit fails
 
@@ -68,13 +74,25 @@ The tool server SHALL send `outcome_uncertain` and known-commit results only for
 
 ### Requirement: The synthetic lead reconciles uncertain writes
 
-The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refused, and SHALL NOT send the write again in any attempt. It SHALL adopt a result only from durable evidence tied to the attempted write, such as an observation stored by its own attempt for that region, and otherwise keep the item pending.
+The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refused, and SHALL NOT send the write again in any attempt. It SHALL adopt a result only from the one Capture revision command of the marker's attempt that equals its checkpointed request, and otherwise keep the item pending. It SHALL treat `tool_failed` without `rolled_back` as uncertain.
 
 #### Scenario: The synthetic lead reconciles an uncertain write
 
 - **GIVEN** a synthetic Examine lead whose `record_observation` answers `outcome_uncertain`, once where the write committed and once where it did not
 - **WHEN** the lead continues
-- **THEN** it adopts the observation its own attempt stored for that region in the first case, found through `read_batch`'s `agent_session_id`, keeps the item pending in the second, and sends neither again
+- **THEN** it adopts the observation ID from its attempt's matching Capture revision command in the first case, keeps the item pending in the second, and sends neither again
+
+#### Scenario: Items with identical geometry
+
+- **GIVEN** two items with the same region, one recorded and one whose `record_observation` answered `outcome_uncertain`, and separately two identical requests both uncertain
+- **WHEN** the lead reconciles
+- **THEN** the first case adopts the right ID and the second stays pending
+
+#### Scenario: A legacy answer after a server rollback
+
+- **GIVEN** a lead whose `record_observation` commits and loses its acknowledgement on a server rolled back to answer `tool_failed` without `rolled_back`
+- **WHEN** the lead continues
+- **THEN** the marker stays and the write is not sent again
 
 #### Scenario: A replacement attempt finds an unresolved write
 
@@ -92,7 +110,7 @@ The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refus
 
 ### Requirement: A turn without a free VM connection goes back to the queue
 
-A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free compatible connection SHALL go back to the queue (slot and capability released, turn not counted, no diagnostic, turn child `none`, at the back) when a compatible connection of its route is busy. Otherwise it SHALL fail with `agent_vm_outdated` if a guest of the route greeted during the wait with a lower revision, requeue if another route connection is busy, and fail as before if the route had none.
+A VM turn whose wait (45 s for a tool worker, 15 s otherwise) ends with no free compatible connection SHALL go back to the queue (slot and capability released, turn not counted, no diagnostic, turn child `none`, at the back) when a compatible connection of its route is busy. Otherwise it SHALL fail with `agent_vm_outdated` if a guest of the route greeted during the wait without meeting a claim requirement, requeue if another route connection is busy, and fail as before if the route had none.
 
 #### Scenario: All of a provider's connections are busy
 
