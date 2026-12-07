@@ -20,12 +20,14 @@ interface Pattern {
 
 /**
  * Credential shapes caught without knowing the value. Every token the app accepts matches the
- * `sk-ant-` rule, so a Claude token saved during a turn is caught even if no read saw it.
+ * `sk-ant-` rule, so a Claude token saved during a turn is caught even if no read saw it. No
+ * pattern needs a word boundary before it, so no preceding character can hide a credential; a
+ * rare word that happens to end in one is redacted too.
  */
 const PATTERNS: readonly Pattern[] = [
   { pattern: /sk-ant-[A-Za-z0-9_-]{10,}/g, label: 'anthropic key' },
-  { pattern: /\bsk-[A-Za-z0-9_-]{16,}/g, label: 'api key' },
-  { pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, label: 'bearer', bearer: true },
+  { pattern: /sk-[A-Za-z0-9_-]{16,}/g, label: 'api key' },
+  { pattern: /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, label: 'bearer', bearer: true },
 ]
 // JSON Web Tokens are found by `jwtSpans`: as a regex, a long run with many `eyJ` starts and
 // no dot backtracks from each start, which is quadratic.

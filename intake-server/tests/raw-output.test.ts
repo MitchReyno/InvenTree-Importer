@@ -1284,14 +1284,18 @@ test('a credential written just after an escaped whitespace character is redacte
   assert.ok(!kept.stdout.text.includes('bbbbbbbb'))
 })
 
-test('a credential written just after a colour code is redacted, but not one inside a word', async () => {
-  const key = `sk-${'C'.repeat(24)}`
+test('a credential is redacted whatever character comes before it', async () => {
   const rec = recorder()
-  line(rec, toolResult(`\u001b[31m${key}\u001b[0m and risk-${'d'.repeat(20)}`))
+  const keys = ['C', 'D', 'F', 'G'].map((letter) => `sk-${letter.repeat(24)}`)
+  const bearer = `Bearer ${'H'.repeat(24)}`
+  line(
+    rec,
+    toolResult(`\u001b[31m${keys[0]}\u001b[0m x${keys[1]} _${keys[2]} 9${keys[3]} x${bearer}`),
+  )
   const kept = (await finish(rec)) as RawOutputCaptureDto
-  assert.ok(!kept.stdout.text.includes('CCCCCCCC'))
-  // A word ending in "sk" before a hyphen is ordinary prose, not a key.
-  assert.ok(kept.stdout.text.includes(`risk-${'d'.repeat(20)}`))
+  for (const letter of ['C', 'D', 'F', 'G', 'H']) {
+    assert.ok(!kept.stdout.text.includes(letter.repeat(8)), letter)
+  }
 })
 
 test('collecting a recorder starts no work until the record is taken', async () => {
