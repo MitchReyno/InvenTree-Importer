@@ -1,3 +1,6 @@
+import type { ChildProcess } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
+
 /** Releases a test's resources once it ends. */
 export type Own = (release: () => Promise<void>) => void
 
@@ -27,5 +30,34 @@ export function ownedResources(t: { after: (fn: () => Promise<void>) => void }):
   })
   return (release) => {
     releases.push(release)
+  }
+}
+
+/** How long a child gets to exit after each signal. */
+const STOP_GRACE_MS = 15_000
+
+/**
+ * Sends SIGTERM, then SIGKILL if the child hasn't exited within the grace period, and returns
+ * once it is reaped. An unreaped child may still use its database, so that throws instead.
+ */
+export async function stopChild(child: ChildProcess, graceMs = STOP_GRACE_MS) {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return
+  }
+  // Settles on exit, or on a spawn failure, which emits `error` and no `exit`.
+  const exited = new Promise<void>((resolve) => {
+    child.once('exit', () => resolve())
+    child.once('error', () => resolve())
+  })
+  const exitsWithin = () =>
+    Promise.race([exited.then(() => true), delay(graceMs).then(() => false)])
+
+  child.kill('SIGTERM')
+  if (await exitsWithin()) {
+    return
+  }
+  child.kill('SIGKILL')
+  if (!(await exitsWithin())) {
+    throw new Error(`child_not_reaped:${child.pid}`)
   }
 }

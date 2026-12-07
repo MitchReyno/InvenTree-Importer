@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
-import { ownedResources } from '../support/owned-resources.ts'
+import { ownedResources, stopChild } from '../support/owned-resources.ts'
 
 type Job = {
   id: string
@@ -71,13 +71,7 @@ test(
     let output = ''
     worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
     worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
-    const exited = new Promise<number | null>((resolve) => worker.once('exit', resolve))
-    own(async () => {
-      if (worker.exitCode === null) {
-        worker.kill('SIGTERM')
-        await exited
-      }
-    })
+    own(() => stopChild(worker))
     const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean, label: string) => {
       const deadline = Date.now() + 40000
       let value = await read()
@@ -262,13 +256,7 @@ test(
     let output = ''
     worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
     worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
-    const exited = new Promise<number | null>((resolve) => worker.once('exit', resolve))
-    own(async () => {
-      if (worker.exitCode === null) {
-        worker.kill('SIGTERM')
-        await exited
-      }
-    })
+    own(() => stopChild(worker))
     const until = async <T>(read: () => Promise<T>, done: (value: T) => boolean, label: string) => {
       const deadline = Date.now() + 60000
       let value = await read()

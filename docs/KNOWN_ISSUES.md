@@ -195,6 +195,15 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** build the fixture tokens at runtime from separate strings, so the scanner still checks the test file without mistaking its test data for live TODOs.
 - **Found in:** post-merge review of `synthetic-lead-removal-and-notes` (#349).
 
+#### KI-029 — Some PG and process tests dispose their fixture before what still uses it
+
+- **Status:** Open
+- **Area:** `intake-server/tests/process/concurrent-relay-turns.test.ts`, `shared-vm-terminal.test.ts`, `provider-status.test.ts`, `shared-vm-policy.test.ts`, `step-instructions.test.ts`, `image-tools.test.ts`, `shared-vm-tools.test.ts`, `intake-server/tests/support/guest-turn.ts`, `intake-server/tests/pg/image-tools.test.ts`, `intake-server/tests/pg/model-catalog.test.ts`
+- **Reached by:** a test fails or is cancelled while an in-process turn, tool server or deferred catalog read is still using the fixture's pools. `t.after` hooks run in registration order, so the fixture hook closes the pools and drops the database before the later hook stops that user.
+- **Impact:** CI only. Passing runs join their turns in the test body, so nothing races; a failing run can add a pool or database-in-use error on top of the real failure.
+- **Direction:** register the fixture and each user of it with `ownedResources` (`tests/support/owned-resources.ts`), which releases in reverse order, as the worker tests now do.
+- **Found in:** the review of the PR fixing the failures CI found when it ran the intake PG and process tiers again.
+
 ### Low
 
 #### KI-008 — The synthetic lead keeps an identity made stale without a notice

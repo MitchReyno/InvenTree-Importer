@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
 import { seedPhoto } from '../support/sessions.ts'
-import { ownedResources } from '../support/owned-resources.ts'
+import { ownedResources, stopChild } from '../support/owned-resources.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -99,30 +99,7 @@ async function startWorker(
     return value
   }
 
-  // SIGTERM, then SIGKILL if the worker hasn't exited within the grace period; either way the
-  // child is reaped before this returns.
-  const stop = async () => {
-    if (worker.exitCode !== null || worker.signalCode !== null) {
-      return
-    }
-    worker.kill('SIGTERM')
-    const graceful = await Promise.race([
-      exited.then(() => true),
-      delay(STOP_GRACE_MS).then(() => false),
-    ])
-    if (graceful) {
-      return
-    }
-    worker.kill('SIGKILL')
-    const reaped = await Promise.race([
-      exited.then(() => true),
-      delay(STOP_GRACE_MS).then(() => false),
-    ])
-    // An unreaped child isn't safe to tear its database down under; say so instead.
-    if (!reaped) {
-      throw new Error(`worker_not_reaped:${worker.pid}`)
-    }
-  }
+  const stop = () => stopChild(worker, STOP_GRACE_MS)
 
   /** The worker's exit, within `WAIT_MS`, with everything it wrote. */
   const exit = async () => {
