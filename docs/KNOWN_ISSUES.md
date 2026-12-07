@@ -313,6 +313,15 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** reconcile through the server-side operation ID of KI-003; lead-side reconciliation was tried in the plan review and kept leaving holes.
 - **Found in:** `catch-version-skew-early` plan review.
 
+#### KI-045 — The local `/7` synthetic driver loses a committed fetch when its photo release fails
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/session/session-runner.ts` (the synthetic MCP caller), `intake-server/src/agents/tools/photo-release.ts`
+- **Reached by:** on the test-only local `/7` route, a successful `fetch_evidence` commits its photo view, and the separate `photo_release` write the driver then awaits throws or loses its acknowledgement.
+- **Impact:** the synthetic caller gets neither the successful fetch nor the release outcome, though the view committed. Fixtures only.
+- **Direction:** return the committed fetch and report the release outcome separately at the driver boundary.
+- **Found in:** `catch-version-skew-early` plan review.
+
 ## Closed
 
 None yet.
