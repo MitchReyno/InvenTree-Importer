@@ -16,7 +16,8 @@ operations:
   archive:
     guidance:
       - Sync and archive is the final step of every change, in its own PR once every other task is complete and its PRs have merged.
-      - Before syncing, make sure every tasks.md box outside the final sync-and-archive task is checked. Check each unchecked line whose action has already been done, in the same sync-and-archive PR. Never check work that has not been done; finish it or stop and ask the user. Check the final task's own boxes as its steps complete, so the archived tasks.md has no unchecked box.
+      - Do not archive a change with pending delta specs without syncing them; if the sync is declined or blocked, stop and report.
+      - Before syncing or archiving, make sure every tasks.md box outside the final sync-and-archive task is checked. Check each unchecked line whose action has already been done, in the same sync-and-archive PR. Never check work that has not been done; finish it or stop and ask the user. Check the final task's own boxes as its steps complete, so the archived tasks.md has no unchecked box.
       - Check implementation and acceptance evidence before describing a linked BI item as Done; archive state alone is insufficient.
       - Update the functionality index links if the authorized archive moves the referenced change.
       - Confirm notes.md exists and records the final open items before archiving an implemented change.

@@ -30,12 +30,12 @@ The task plan also supplies an explicit PR delivery map with scope, included tas
 
 Every change ends with a sync-and-archive task, delivered as the last PR once every other task is complete and its PRs have merged. The PR is named `docs(change-name): sync specs and archive`. It is planned work, not an optional extra; obey any hold the user places on it. The `openspec-archive-change` skill still asks its own sync and archive questions.
 
-Before syncing, make sure every box in `tasks.md` outside the final task is checked:
+Before syncing or archiving, make sure every box in `tasks.md` outside the final task is checked:
 
-- If an unchecked line describes an action that has already been done, check it in the sync-and-archive PR itself.
+- If an unchecked line describes an action that has already been done, check it in the sync-and-archive PR itself. This corrects the record; the work still belongs to its original PR.
 - Never check work that has not been done. Finish it first, or stop and ask the user how to handle it.
 
-The PR then runs the overlap check below, syncs the delta specs (a `skip_specs` change has none), records the final open items in `notes.md`, archives the change and updates its index links. The final task's own boxes are checked as its steps complete, so the archived `tasks.md` has no unchecked box.
+The PR then runs the overlap check below, syncs the delta specs (a `skip_specs` change has none; never archive with pending deltas unsynced), records the final open items in `notes.md`, archives the change and updates its index links. The final task's own boxes are checked as its steps complete, so the archived `tasks.md` has no unchecked box.
 
 ## Agent and CLI entry points
 

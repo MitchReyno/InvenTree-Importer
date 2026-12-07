@@ -280,7 +280,7 @@ apply:
     workflow. Merge requires applicable user authorization; obey any hold.
     Once every other task is complete and its PRs have merged, finish with the
     plan's final sync-and-archive task in its own PR; obey any hold the user
-    places on it. Before syncing, make sure every tasks.md box outside that task
+    places on it. Before syncing or archiving, make sure every tasks.md box outside that task
     is checked: check each unchecked line whose action has already been done, in
     the same PR; never check work that has not been done, but finish it or stop
     and ask the user. Check the final task's own boxes as its steps complete.

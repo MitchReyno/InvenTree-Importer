@@ -6,7 +6,7 @@ Link the proposal, design assessment, reuse/dependency recommendation and releva
 
 ## Completion and commit ordering
 
-Complete and verify a checkbox action, then mark it checked before committing its corresponding completed work. Stage the `tasks.md` update in the same commit as that work; do not defer it to a later bookkeeping commit. Keep incomplete actions and parents with unfinished required subtasks unchecked. Review, publication, CI and merge actions remain pending until the actual event occurs; record them only afterward, before committing their evidence updates.
+Complete and verify a checkbox action, then mark it checked before committing its corresponding completed work. Stage the `tasks.md` update in the same commit as that work; do not defer it to a later bookkeeping commit. Keep incomplete actions and parents with unfinished required subtasks unchecked. Review, publication, CI and merge actions remain pending until the actual event occurs; record them only afterward, before committing their evidence updates. The one later correction allowed is in the final sync-and-archive PR, which checks lines whose actions were done but left unticked.
 
 ## Task map and dependencies
 
@@ -114,9 +114,9 @@ Update linked BI entries to their actual current status as evidence changes. Don
 
 Once every other task is complete and its PRs have merged, the final sync-and-archive task closes the change in its own PR. It is planned work, not an optional extra; obey any hold the user places on it.
 
-Before syncing, make sure every box in `tasks.md` outside the final task is checked:
+Before syncing or archiving, make sure every box in `tasks.md` outside the final task is checked:
 
-- An unchecked line whose action has already been done is checked in the sync-and-archive PR itself, not in a separate commit or PR.
+- An unchecked line whose action has already been done is checked in the sync-and-archive PR itself, not in a separate commit or PR. This corrects the record; the work still belongs to its original bundle.
 - An unchecked line whose work has not been done is never checked to clear the list. Finish the work first, or stop and ask the user how to handle it.
 
 The final task's own boxes are checked as its steps complete, in the same PR, so the archived `tasks.md` has no unchecked box. Update index links when the archive moves the change.
