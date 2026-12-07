@@ -4,7 +4,12 @@ import { serverQueryKey } from '#/queries/scope'
 import { useServerScope, useWriteGate } from '#/context'
 import { useDraftHandle } from '#/lifecycle/useDraftHandle'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
-import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
+import {
+  HistoryChanged,
+  WritesBlocked,
+  isBoundaryBlock,
+  type WriteBlock,
+} from '#/lifecycle/write-gate'
 
 type Account = {
   state: 'pending' | 'connected' | 'disconnected' | 'denied'
@@ -291,7 +296,8 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     startUnconfirmed.current = false
     const { gate: ownerGate, ownerEpoch: mountEpoch } = ownerRef.current
     const historyRetired =
-      ownerGate !== undefined && (ownerGate.epoch() !== mountEpoch || ownerGate.boundary())
+      ownerGate !== undefined &&
+      (ownerGate.epoch() !== mountEpoch || isBoundaryBlock(ownerGate.blocked()))
     if (!historyRetired) {
       let outstanding: Promise<LoginToFinish> | undefined
       if (loginId) {
@@ -378,7 +384,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     setBusy(true)
     if (tracksMutation) {
       inFlightOps.current.add(opId)
-      if (!ownerRef.current.gate?.boundary()) {
+      if (!isBoundaryBlock(ownerRef.current.gate?.blocked() ?? null)) {
         unconfirmedOps.current.clear()
       }
       syncPending()
@@ -400,7 +406,10 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         if (tracksMutation) {
           inFlightOps.current.delete(opId)
           const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
-          if (latestGate && (latestGate.boundary() || latestGate.epoch() !== mountEpoch)) {
+          if (
+            latestGate &&
+            (isBoundaryBlock(latestGate.blocked()) || latestGate.epoch() !== mountEpoch)
+          ) {
             unconfirmedOps.current.add(opId)
           }
           syncPending()
@@ -473,7 +482,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
           sent &&
           (dispatchedBoundary ||
             (latestGate !== undefined &&
-              (latestGate.boundary() || latestGate.epoch() !== mountEpoch)))
+              (isBoundaryBlock(latestGate.blocked()) || latestGate.epoch() !== mountEpoch)))
         ) {
           unconfirmedOps.current.add(opId)
         }
@@ -492,7 +501,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    */
   function editKey(value: string) {
     retire()
-    if (!ownerRef.current.gate?.boundary()) {
+    if (!isBoundaryBlock(ownerRef.current.gate?.blocked() ?? null)) {
       unconfirmedOps.current.clear()
     }
     syncPending()

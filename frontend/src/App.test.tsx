@@ -8,8 +8,9 @@ import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
 import { fixtureHistory, fixtureScope } from './test/render'
-import { hasUnsavedDrafts, markUnsavedDraft } from './lifecycle/unsaved-drafts'
+import { clearUnsavedDrafts, hasUnsavedDrafts, markUnsavedDraft } from './lifecycle/unsaved-drafts'
 import { clearPending, editPending } from './processing/pending-messages'
+import { clearPendingSends } from './processing/pending-sends'
 import { render } from './test/render'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -27,6 +28,7 @@ import { stubSubsectionLayout } from '#/test/subsection-layout'
 import { freshReads } from './queries/fresh-reads'
 import { snapshots } from './queries/snapshots'
 import {
+  attemptHeader,
   H,
   history as sessionHistoryDto,
   status as sessionStatusEntry,
@@ -214,6 +216,9 @@ async function clickOriginalRun(user: ReturnType<typeof userEvent.setup>) {
 }
 
 afterEach(() => {
+  clearPending('')
+  clearPendingSends()
+  clearUnsavedDrafts()
   snapshots.clear()
   sessionStorage.clear()
   vi.restoreAllMocks()
@@ -4032,11 +4037,12 @@ test('a late history-A chat receipt arriving after rollback latches update_requi
 
     // Now release the valid 200 receipt from history A: fenced as HistoryChanged, kept in Unconfirmed messages.
     heldInbox.resolve(
-      new Response(JSON.stringify({ item_id: 'inbox-a-late', seq: '2' }), {
+      new Response(JSON.stringify({ item_id: '99000000-0000-4000-8000-000000000001', seq: '2' }), {
         status: 200,
         headers: { 'content-type': 'application/json', 'x-intake-history': fixtureHistory },
       }),
     )
+    expect(await screen.findByText(/was not confirmed/)).toBeVisible()
     await pastSaveDebounce()
     const unconfirmedRegion = screen.getByRole('region', { name: 'Unconfirmed messages' })
     expect(
@@ -4044,6 +4050,110 @@ test('a late history-A chat receipt arriving after rollback latches update_requi
     ).toBeVisible()
   } finally {
     heldInbox.resolve(new Response('{}', { status: 500 }))
+    clearPendingSends()
+    clearPending('')
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a typed session chat message survives a fallback cancelled read after update_required and stays copyable', async () => {
+  const user = userEvent.setup()
+  history.replaceState(null, '', `#${batchId}/processing/research/sessions/${H.job}`)
+  navigationServer()
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  let cancelled = false
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (path.endsWith(`/batches/${batchId}/processing`)) {
+      const state = cancelled ? 'cancelled' : 'running'
+      return response({
+        batch_id: batchId,
+        capture_revision: fixture.revision,
+        runner_status: 'native_unverified',
+        cursor: fixture.cursor,
+        jobs: [
+          {
+            id: H.job,
+            subject_id: lotId,
+            stage: 'research',
+            revision: '2',
+            state,
+            session_state: state,
+            attempt_id: H.attempt,
+            input_sha256: 'a'.repeat(64),
+            attempt_number: '1',
+            qualification: 'native_unverified',
+            proposals: [],
+            questions: [],
+          },
+        ],
+      })
+    }
+    if (path.endsWith(`/batches/${batchId}/processing/${H.job}/history`)) {
+      const attempt = attemptHeader(
+        cancelled ? { state: 'cancelled', session_state: 'cancelled' } : undefined,
+      )
+      return response(
+        sessionHistoryDto([sessionStatusEntry(1, 1, cancelled ? 'Cancelled' : 'Working')], {
+          attempts: [attempt],
+        }),
+      )
+    }
+    if (path.endsWith(`/batches/${batchId}/attention`)) {
+      return response({
+        batch_id: batchId,
+        revision: fixture.revision,
+        processing: {
+          questions: 0,
+          failed: 0,
+          running: cancelled ? 0 : 1,
+          lots: 1,
+          paused: false,
+          steps: {
+            examine: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+            research: {
+              jobs: 1,
+              running: cancelled ? 0 : 1,
+              failed: 0,
+              questions: 0,
+              ready_lots: 0,
+            },
+            images: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+            match: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+          },
+        },
+      })
+    }
+    return baseServe(input, init)
+  })
+
+  const view = render(<App />)
+  try {
+    const composer = await screen.findByRole('textbox', { name: 'Message Research' })
+    await user.type(composer, 'Unsent question kept across cancellation')
+
+    // Latch update_required on the same history, then let fallback polling see the cancelled session.
+    cancelled = true
+    act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1002 }))
+    expect(
+      await screen.findByText(/This app needs an update/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    expect(
+      await screen.findByText(/This session was cancelled\./, undefined, { timeout: 6000 }),
+    ).toBeVisible()
+
+    expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Message Research' })).toHaveValue(
+      'Unsent question kept across cancellation',
+    )
+    const draftsRegion = screen.getByRole('region', { name: 'Unsent drafts' })
+    expect(within(draftsRegion).getByText('Unsent question kept across cancellation')).toBeVisible()
+  } finally {
+    clearPending('')
     view.unmount()
     vi.unstubAllGlobals()
   }

@@ -706,3 +706,161 @@ it('guards modal dismissal across update_required with a dirty token until expli
     clearUnsavedDrafts()
   }
 })
+
+it('retains unconfirmed dismissal lock across update_required when rekeyed after late settlement', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removed = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removed.promise)
+    .mockResolvedValue(Response.json({ configured: true, revision: 'one' }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    expect(send).toHaveBeenCalledTimes(2)
+
+    act(() => gate.latch('update_required'))
+    await act(async () => {
+      removed.resolve(Response.json({ configured: false, revision: 'two' }))
+    })
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    await enterKey('rotated-after-update-required')
+    expect(hasUnsavedDrafts()).toBe(true)
+    const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Claude subscription token' })).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+    expect(screen.queryByRole('dialog', { name: 'Claude subscription token' })).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    removed.resolve(Response.json({ configured: false, revision: 'two' }))
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch, and late settlement', async () => {
+  const seeds = [0x1a2b3c4d, 0x2468ace1, 0x51a7c93d]
+  for (const seed of seeds) {
+    let rng = seed
+
+    const nextInt = (max: number) => {
+      rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
+      return (rng >>> 16) % max
+    }
+
+    const sequence: string[] = []
+    clearUnsavedDrafts()
+    send.mockReset()
+    onChanged.mockReset()
+
+    const gate = createWriteGate(send)
+    gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+    const inflight: Array<ReturnType<typeof deferred<Response>>> = []
+    let statusCalls = 0
+    send.mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { action: string }
+      if (body.action === 'status') {
+        statusCalls += 1
+        return Response.json({ configured: true, revision: `rev-${statusCalls}` })
+      }
+      const pending = deferred<Response>()
+      inflight.push(pending)
+      return pending.promise
+    })
+
+    const view = render(
+      <WriteGateContext.Provider value={gate}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </WriteGateContext.Provider>,
+    )
+    let dispatchedUnderBlock = false
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+      await enterKey('seed-key-0')
+
+      for (let step = 0; step < 18; step++) {
+        const blockNow = gate.blocked()
+        const isBlocked = blockNow === 'history_changed' || blockNow === 'update_required'
+        const choices: string[] = ['editKey', 'remove']
+        if (blockNow === null) {
+          choices.push('latch_update', 'mark_boundary')
+        } else if (blockNow === 'update_required') {
+          choices.push('mark_boundary')
+        }
+        if (inflight.length > 0) {
+          choices.push('resolve_late', 'reject_late')
+        }
+        const action = choices[nextInt(choices.length)]
+        sequence.push(`${action}@${blockNow ?? 'clear'}`)
+
+        if (action === 'editKey') {
+          await enterKey(`seed-key-${step + 1}`)
+        } else if (action === 'remove') {
+          const button = screen.queryByRole('button', { name: 'Remove token' })
+          if (button && !button.hasAttribute('disabled')) {
+            const before = inflight.length
+            fireEvent.click(button)
+            if (inflight.length > before && isBlocked) {
+              dispatchedUnderBlock = true
+            }
+          }
+        } else if (action === 'latch_update') {
+          act(() => gate.latch('update_required'))
+          if (inflight.length > 0) {
+            dispatchedUnderBlock = true
+          }
+        } else if (action === 'mark_boundary') {
+          act(() => gate.markBoundary())
+          if (inflight.length > 0) {
+            dispatchedUnderBlock = true
+          }
+        } else if (action === 'resolve_late') {
+          const item = inflight.shift()!
+          await act(async () => {
+            item.resolve(Response.json({ configured: false, revision: `late-${step}` }))
+          })
+        } else if (action === 'reject_late') {
+          const item = inflight.shift()!
+          await act(async () => {
+            item.reject(new TypeError('network_failed'))
+          })
+        }
+
+        const afterBlock = gate.blocked()
+        const blockedAfter = afterBlock === 'history_changed' || afterBlock === 'update_required'
+        if (blockedAfter && dispatchedUnderBlock) {
+          try {
+            expect(hasUnsavedDrafts()).toBe(true)
+            expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+          } catch (error) {
+            throw new Error(
+              `Seed ${seed} failed at step ${step} [${sequence.join(', ')}]: ${String(error)}`,
+              { cause: error },
+            )
+          }
+        }
+      }
+    } finally {
+      for (const pending of inflight) {
+        pending.resolve(Response.json({ configured: false, revision: 'cleanup' }))
+      }
+      view.unmount()
+      clearUnsavedDrafts()
+    }
+  }
+})

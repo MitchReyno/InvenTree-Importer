@@ -9,6 +9,8 @@ import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { clearPending } from '#/processing/pending-messages'
+import { pendingSendKey } from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
@@ -1424,7 +1426,18 @@ export function ProcessingWorkspace({
                         <Banner
                           tone="warn"
                           action={
-                            <Button size="sm" variant="ghost" onClick={closeDrawer}>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                if (hasChatDraft && sessionJob) {
+                                  clearPending(
+                                    `draft:${pendingSendKey(scope, batch.id, sessionJob.id)}`,
+                                  )
+                                }
+                                closeDrawer()
+                              }}
+                            >
                               {unsavedInDrawer && hasChatDraft
                                 ? 'Discard answer and message and close'
                                 : unsavedInDrawer

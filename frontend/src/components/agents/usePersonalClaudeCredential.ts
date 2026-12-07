@@ -1,7 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWriteGate } from '#/context'
 import { useDraftHandle } from '#/lifecycle/useDraftHandle'
-import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
+import {
+  HistoryChanged,
+  WritesBlocked,
+  isBoundaryBlock,
+  type WriteBlock,
+} from '#/lifecycle/write-gate'
 
 type CredentialStatus = { configured: boolean; revision: string }
 
@@ -255,7 +260,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     generation.current += 1
     const mine = generation.current
     key.current = value
-    if (!gate?.boundary()) {
+    if (!isBoundaryBlock(gate?.blocked() ?? null)) {
       unconfirmedOps.current.clear()
     }
     updateDraft()
@@ -297,7 +302,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     setNotice('')
     changing.current = true
     inFlightOps.current.add(opId)
-    if (!gate?.boundary()) {
+    if (!isBoundaryBlock(gate?.blocked() ?? null)) {
       unconfirmedOps.current.clear()
     }
     updateDraft()
@@ -311,7 +316,10 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       }
       inFlightOps.current.delete(opId)
       if (mine !== generation.current) {
-        if (gate?.boundary() || (gate !== undefined && gate.epoch() !== ownerEpoch)) {
+        if (
+          isBoundaryBlock(gate?.blocked() ?? null) ||
+          (gate !== undefined && gate.epoch() !== ownerEpoch)
+        ) {
           unconfirmedOps.current.add(opId)
         }
         updateDraft()
@@ -357,7 +365,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       if (mine !== generation.current) {
         if (
           (error instanceof CredentialRequestError && error.status === 'unconfirmed_boundary') ||
-          (!blockedHere(error) && gate?.boundary()) ||
+          (!blockedHere(error) && isBoundaryBlock(gate?.blocked() ?? null)) ||
           (gate !== undefined && gate.epoch() !== ownerEpoch)
         ) {
           unconfirmedOps.current.add(opId)

@@ -1,13 +1,19 @@
 import { StrictMode } from 'react'
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { WriteGateContext } from '#/context'
 import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { clearPending, hasPendingMessages, pendingMessage } from '#/processing/pending-messages'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { SessionChatPanel as SessionChat } from './SessionChatPanel'
+
+afterEach(() => {
+  clearPending('')
+  clearUnsavedDrafts()
+})
 
 test('the composer queues a message for a finished session', async () => {
   const send = vi.fn().mockResolvedValue({ seq: '1' })
@@ -317,4 +323,72 @@ test('an unsent chat draft still registers under React StrictMode', () => {
     view.unmount()
     clearUnsavedDrafts()
   }
+})
+
+test('a typed chat draft survives switching to cancelled and remains in pending-messages', () => {
+  const startFresh = vi.fn()
+  const view = render(
+    <SessionChat
+      storeKey="batch:cancel-draft"
+      batchId="batch"
+      jobId="job"
+      state="running"
+      send={vi.fn()}
+      startFresh={startFresh}
+    />,
+  )
+  fireEvent.change(screen.getByLabelText('Message this session'), {
+    target: { value: 'Keep across cancellation' },
+  })
+
+  view.rerender(
+    <SessionChat
+      storeKey="batch:cancel-draft"
+      batchId="batch"
+      jobId="job"
+      state="cancelled"
+      send={vi.fn()}
+      startFresh={startFresh}
+    />,
+  )
+
+  const box = screen.getByLabelText('Message this session')
+  expect(box).toBeDisabled()
+  expect(box).toHaveValue('Keep across cancellation')
+  expect(hasPendingMessages()).toBe(true)
+  expect(pendingMessage('draft:batch:cancel-draft').text).toBe('Keep across cancellation')
+})
+
+test('a decoded receipt arriving after update_required latches stays unconfirmed and triggers no refresh', async () => {
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const decode = deferred<{ seq: string }>()
+  const send = vi.fn().mockReturnValue(decode.promise)
+  const refresh = vi.fn()
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <SessionChat
+        storeKey="batch:post-fence-update-required"
+        batchId="batch"
+        jobId="job"
+        state="running"
+        send={send}
+        refresh={refresh}
+        startFresh={vi.fn()}
+      />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.change(screen.getByLabelText('Message this session'), {
+    target: { value: 'Arrives after update_required' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+  act(() => {
+    gate.latch('update_required')
+  })
+  await act(async () => {
+    decode.resolve({ seq: '10' })
+  })
+  expect(await screen.findByText(/was not confirmed/)).toBeVisible()
+  expect(refresh).not.toHaveBeenCalled()
 })

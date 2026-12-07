@@ -15,7 +15,9 @@ let heldSnapshot: readonly HeldPendingMessage[] = NONE
 function refreshHeldSnapshot() {
   const next: HeldPendingMessage[] = []
   for (const [id, entry] of pending.entries()) {
-    next.push({ id, text: entry.text })
+    if (entry.text.trim() !== '') {
+      next.push({ id, text: entry.text })
+    }
   }
   heldSnapshot = next.length ? next : NONE
   listeners.forEach((listener) => listener())
@@ -57,9 +59,14 @@ export function confirmPending(storeKey: string) {
   }
 }
 
-/** Whether any message is still unsent. */
+/** Whether any non-blank message draft is still unsent. */
 export function hasPendingMessages() {
-  return pending.size > 0
+  return heldSnapshot.length > 0
+}
+
+/** Reactive read of a kept draft by `storeKey`, surviving read-driven remounts. */
+export function usePendingMessage(storeKey: string): string {
+  return useSyncExternalStore(subscribePendingMessages, () => pending.get(storeKey)?.text ?? '')
 }
 
 /** Scope-owned unsent drafts kept readable even when their originating composer is unmounted. */

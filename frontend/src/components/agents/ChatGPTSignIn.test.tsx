@@ -733,3 +733,161 @@ it('guards modal dismissal across update_required with an in-flight action until
     clearUnsavedDrafts()
   }
 })
+
+it('retains unconfirmed dismissal lock across update_required when rekeyed after late disconnect reply', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const disconnected = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ state: 'connected' }))
+    .mockReturnValueOnce(disconnected.promise)
+    .mockResolvedValue(Response.json({ state: 'connected' }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    await enterKey()
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect ChatGPT' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+
+    act(() => gate.latch('update_required'))
+    await act(async () => {
+      disconnected.resolve(Response.json({ state: 'disconnected' }))
+    })
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    await enterKey('rotated-after-update-required')
+    expect(hasUnsavedDrafts()).toBe(true)
+    const dialog = screen.getByRole('dialog', { name: 'Sign in to ChatGPT' })
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Sign in to ChatGPT' })).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+    expect(screen.queryByRole('dialog', { name: 'Sign in to ChatGPT' })).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    disconnected.resolve(Response.json({ state: 'disconnected' }))
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch, and late disconnect settlement', async () => {
+  const seeds = [0x13579bdf, 0x31415927, 0x27182818]
+  for (const seed of seeds) {
+    let rng = seed
+
+    const nextInt = (max: number) => {
+      rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
+      return (rng >>> 16) % max
+    }
+
+    const sequence: string[] = []
+    clearUnsavedDrafts()
+    resetRunnerQueue()
+    send.mockReset()
+    onConfirmed.mockReset()
+    onChanged.mockReset()
+
+    const gate = createWriteGate(send)
+    gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+    const inflight: Array<ReturnType<typeof deferred<Response>>> = []
+    send.mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { action: string }
+      if (body.action === 'status') {
+        return Response.json({ state: 'connected' })
+      }
+      const pending = deferred<Response>()
+      inflight.push(pending)
+      return pending.promise
+    })
+
+    const view = render(
+      <WriteGateContext.Provider value={gate}>
+        <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+      </WriteGateContext.Provider>,
+    )
+    let boundaryReached = false
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+      await enterKey('seed-key-0')
+
+      for (let step = 0; step < 18; step++) {
+        const blockNow = gate.blocked()
+        const isBlocked = blockNow === 'history_changed' || blockNow === 'update_required'
+        const choices: string[] = ['editKey', 'disconnect']
+        if (blockNow === null) {
+          choices.push('latch_update', 'mark_boundary')
+        } else if (blockNow === 'update_required') {
+          choices.push('mark_boundary')
+        }
+        if (inflight.length > 0) {
+          choices.push('resolve_late', 'reject_late')
+        }
+        const action = choices[nextInt(choices.length)]
+        sequence.push(`${action}@${blockNow ?? 'clear'}`)
+
+        if (action === 'editKey') {
+          await enterKey(`seed-key-${step + 1}`)
+        } else if (action === 'disconnect') {
+          const button = screen.queryByRole('button', { name: 'Disconnect ChatGPT' })
+          if (button && !button.hasAttribute('disabled')) {
+            const before = inflight.length
+            fireEvent.click(button)
+            await wait(0)
+            if (inflight.length > before && isBlocked) {
+              boundaryReached = true
+            }
+          }
+        } else if (action === 'latch_update') {
+          act(() => gate.latch('update_required'))
+          if (inflight.length > 0) {
+            boundaryReached = true
+          }
+        } else if (action === 'mark_boundary') {
+          act(() => gate.markBoundary())
+          if (inflight.length > 0) {
+            boundaryReached = true
+          }
+        } else if (action === 'resolve_late') {
+          const item = inflight.shift()!
+          await act(async () => {
+            item.resolve(Response.json({ state: 'disconnected' }))
+          })
+        } else if (action === 'reject_late') {
+          const item = inflight.shift()!
+          await act(async () => {
+            item.reject(new TypeError('network_failed'))
+          })
+        }
+
+        const afterBlock = gate.blocked()
+        const blockedAfter = afterBlock === 'history_changed' || afterBlock === 'update_required'
+        if (blockedAfter && boundaryReached) {
+          try {
+            expect(hasUnsavedDrafts()).toBe(true)
+            expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+          } catch (error) {
+            throw new Error(
+              `Seed ${seed} failed at step ${step} [${sequence.join(', ')}]: ${String(error)}`,
+              { cause: error },
+            )
+          }
+        }
+      }
+    } finally {
+      for (const pending of inflight) {
+        pending.resolve(Response.json({ state: 'disconnected' }))
+      }
+      view.unmount()
+      clearUnsavedDrafts()
+    }
+  }
+})

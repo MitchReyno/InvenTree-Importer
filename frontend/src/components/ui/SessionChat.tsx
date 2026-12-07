@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from './Button'
@@ -20,6 +20,9 @@ type SessionChatProps = {
   maxLength?: number
   /** False where the conversation is shown elsewhere, as on the session page. */
   showLog?: boolean
+  /** Optional external draft value, when a parent holds unsent text across remounts. */
+  draft?: string
+  onDraftChange?: (text: string) => void
 }
 
 export function SessionChat({
@@ -30,22 +33,33 @@ export function SessionChat({
   label = 'Message',
   maxLength,
   showLog = true,
+  draft: controlledDraft,
+  onDraftChange,
 }: SessionChatProps) {
   const inputId = useId()
   const hintId = useId()
   const draftHandle = useDraftHandle()
-  const [draft, setDraft] = useState('')
+  const [localDraft, setLocalDraft] = useState('')
+  const draft = controlledDraft ?? localDraft
+
+  useEffect(() => {
+    draftHandle.set(draft.trim() !== '')
+  }, [draftHandle, draft])
 
   // An unsent message is unsaved input: a restore waits for the operator rather than drop it.
   const editDraft = (text: string) => {
-    setDraft(text)
+    if (onDraftChange) {
+      onDraftChange(text)
+    } else {
+      setLocalDraft(text)
+    }
     draftHandle.set(text.trim() !== '')
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const text = draft.trim()
-    if (!text || sendDisabled) {
+    if (!text || disabled || sendDisabled) {
       return
     }
     onSend(text)
