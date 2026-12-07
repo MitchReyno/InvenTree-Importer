@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { isMediaLabel, isMediaSourceSize, type MediaReceiptDto } from '@invimport/contracts'
 import { useWriteGate } from '#/context'
-import { HistoryChanged } from '#/lifecycle/write-gate'
+import { HistoryChanged, UnqualifiedHistory, WritesBlocked } from '#/lifecycle/write-gate'
 import { classifyFailure } from '#/operator/command-failure'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 
@@ -190,6 +190,12 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       (gate.boundary() || (dispatchedGen !== undefined && gate.generation() !== dispatchedGen)),
     )
 
+  const haltsQueue = (error: unknown, dispatchedGen?: number) =>
+    hitBoundary(error, dispatchedGen) ||
+    error instanceof UnqualifiedHistory ||
+    error instanceof WritesBlocked ||
+    Boolean(gate && gate.blocked() !== null)
+
   async function sendOnce(file: File, request: UploadRequest): Promise<SendOutcome> {
     const dispatchedGen = gate?.generation()
     try {
@@ -203,6 +209,12 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
           unconfirmed,
           request: unconfirmed ? request : undefined,
         }
+      }
+      if (error instanceof UnqualifiedHistory) {
+        return { kind: 'boundary', unconfirmed: true, request }
+      }
+      if (error instanceof WritesBlocked) {
+        return { kind: 'boundary', unconfirmed: false }
       }
       const failure = classifyFailure(error)
       if (failure.kind === 'uncertain') {
@@ -224,7 +236,7 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       const revision = await latest.current.currentRevision()
       return { kind: 'ok', request: { key: crypto.randomUUID(), revision } }
     } catch (error) {
-      if (hitBoundary(error, dispatchedGen)) {
+      if (haltsQueue(error, dispatchedGen)) {
         return { kind: 'boundary' }
       }
       return { kind: 'unreadable' }
@@ -288,12 +300,12 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       return true
     } catch (error) {
       update(id, { status: 'unread' })
-      return !hitBoundary(error, dispatchedGen)
+      return !haltsQueue(error, dispatchedGen)
     }
   }
 
   async function process(entry: QueueEntry): Promise<boolean> {
-    if (gate?.boundary()) {
+    if (gate?.boundary() || (gate?.blocked() !== null && gate !== undefined)) {
       return false
     }
     // A kept file whose read failed is read again in turn, never uploaded again.

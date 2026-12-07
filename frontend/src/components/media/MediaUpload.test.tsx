@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { WriteGateContext } from '#/context'
-import { createWriteGate, HistoryChanged } from '#/lifecycle/write-gate'
+import { createWriteGate, HistoryChanged, UnqualifiedHistory } from '#/lifecycle/write-gate'
 import { render } from '#/test/render'
 import { uploadProgress, useUploadQueue, type UploadQueuePorts } from '#/media/useUploadQueue'
 import { MediaUpload, type EvidenceUploadHandle } from './MediaUpload'
@@ -717,4 +717,53 @@ test('finish returning false after a boundary keeps the upload unread and stops 
   )
   expect(queue.upload).toHaveBeenCalledOnce()
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+})
+
+test('unqualified or blocked revision reads keep queued files waiting and halt draining', async () => {
+  const onDirtyChange = vi.fn()
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const queue = ports({
+    currentRevision: vi.fn(async () => {
+      throw new UnqualifiedHistory(404)
+    }),
+    onDirtyChange,
+  })
+  const { result, unmount } = renderHook(() => useUploadQueue(queue), {
+    wrapper: ({ children }) => (
+      <WriteGateContext.Provider value={gate}>{children}</WriteGateContext.Provider>
+    ),
+  })
+
+  act(() => result.current.add([photo('first.png'), photo('second.png')], 'photos'))
+  await waitFor(() => expect(vi.mocked(queue.currentRevision)).toHaveBeenCalledOnce())
+  await waitFor(() =>
+    expect(result.current.items.map((item) => item.status)).toEqual(['waiting', 'waiting']),
+  )
+  expect(queue.upload).not.toHaveBeenCalled()
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  unmount()
+
+  // Also halt once update_required latches.
+  const latchedGate = createWriteGate()
+  latchedGate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  latchedGate.latch('update_required')
+  const blockedDirty = vi.fn()
+  const blockedQueue = ports({
+    currentRevision: vi.fn(async () => 'rev-1'),
+    onDirtyChange: blockedDirty,
+  })
+  const blockedView = renderHook(() => useUploadQueue(blockedQueue), {
+    wrapper: ({ children }) => (
+      <WriteGateContext.Provider value={latchedGate}>{children}</WriteGateContext.Provider>
+    ),
+  })
+  act(() => blockedView.result.current.add([photo('third.png'), photo('fourth.png')], 'photos'))
+  expect(blockedQueue.currentRevision).not.toHaveBeenCalled()
+  expect(blockedView.result.current.items.map((item) => item.status)).toEqual([
+    'waiting',
+    'waiting',
+  ])
+  expect(blockedDirty).toHaveBeenLastCalledWith(true)
+  blockedView.unmount()
 })

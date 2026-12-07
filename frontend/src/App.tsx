@@ -257,7 +257,7 @@ export default function App() {
   useLayoutEffect(() => {
     refetchBootstrapRef.current = () => {
       if (writeGate.blocked() !== 'update_required') {
-        void refetchBootstrap()
+        void refetchBootstrap({ cancelRefetch: false })
       }
     }
   }, [refetchBootstrap, writeGate])
@@ -371,7 +371,7 @@ export default function App() {
     return intakeClient(location.origin, async (input, init) => {
       const response = await fetch(input, init)
       if (writeGate.generation() !== dispatchedGen || writeGate.epoch() !== dispatchedEpoch) {
-        return response
+        throw new HistoryChanged(response.status)
       }
       const named = response.headers.get(NO_DATABASE_HEADER)
       if (named === 'none') {
@@ -394,7 +394,7 @@ export default function App() {
   }, [writeGate])
 
   const refreshBootstrap = useCallback(() => {
-    void refetchBootstrap()
+    void refetchBootstrap({ cancelRefetch: false })
   }, [refetchBootstrap])
 
   const bootstrapUnavailable = bootstrapQuery.isError || bootstrapQuery.fetchStatus === 'paused'

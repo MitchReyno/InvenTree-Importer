@@ -3556,3 +3556,147 @@ test('an unmarked rollback 404 arriving before legacy bootstrap resolves keeps a
     vi.unstubAllGlobals()
   }
 }, 30_000)
+
+test('repeated unmarked fallback reads while legacy bootstrap is in flight coalesce instead of restarting bootstrap', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+  let releaseLegacyBootstrap!: () => void
+  const legacyBootstrapGate = new Promise<void>((resolve) => {
+    releaseLegacyBootstrap = resolve
+  })
+  try {
+    await user.clear(title)
+    await user.type(title, 'Unsaved during repeated rollback polls')
+
+    const baseServe = vi.mocked(fetch).getMockImplementation()!
+    let legacyBootstrapStarts = 0
+    let abortedBootstrapCount = 0
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path.endsWith('/bootstrap')) {
+        legacyBootstrapStarts += 1
+        init?.signal?.addEventListener('abort', () => {
+          abortedBootstrapCount += 1
+        })
+        await legacyBootstrapGate
+        const original = await baseServe(input, init)
+        const { history_id: _omitted, ...legacy } = await original.json()
+        return new Response(JSON.stringify(legacy), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      if (path.endsWith('/health')) {
+        return new Response(JSON.stringify({ status: 'ok', api_version: 'bench-intake-app/1' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      const original = await baseServe(input, init)
+      const headers = new Headers(original.headers)
+      headers.delete('x-intake-history')
+      return new Response(await original.text(), { status: original.status, headers })
+    })
+
+    // Socket closes -> unmarked fallback reads and repeated focus/online probes fire while bootstrap is held.
+    act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1006 }))
+    await waitFor(() => expect(legacyBootstrapStarts).toBe(1), { timeout: 8000 })
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+      window.dispatchEvent(new Event('online'))
+      window.dispatchEvent(new Event('focus'))
+    })
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60))
+    })
+
+    expect(legacyBootstrapStarts).toBe(1)
+    expect(abortedBootstrapCount).toBe(0)
+
+    releaseLegacyBootstrap()
+    expect(
+      await screen.findByText(/This app needs an update/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    expect(title).toHaveValue('Unsaved during repeated rollback polls')
+  } finally {
+    releaseLegacyBootstrap()
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a superseded health probe from history A after a boundary to B is dropped and re-probed', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+  let releaseHeldHealth!: () => void
+  const heldHealth = new Promise<void>((resolve) => {
+    releaseHeldHealth = resolve
+  })
+  try {
+    await user.clear(title)
+    await user.type(title, 'Keep draft while stale health probe drops')
+
+    const baseServe = vi.mocked(fetch).getMockImplementation()!
+    let healthCalls = 0
+    let staleStarted!: () => void
+    const sawStaleHealth = new Promise<void>((resolve) => {
+      staleStarted = resolve
+    })
+    let historyOnHealth = fixtureHistory
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path.endsWith('/health')) {
+        healthCalls += 1
+        const callNumber = healthCalls
+        if (callNumber === 1) {
+          staleStarted()
+          await heldHealth
+          return new Response(JSON.stringify({ status: 'ok', api_version: 'bench-intake-app/1' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json', 'x-intake-history': fixtureHistory },
+          })
+        }
+        return new Response(JSON.stringify({ status: 'ok', api_version: 'bench-intake-app/1' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json', 'x-intake-history': historyOnHealth },
+        })
+      }
+      const original = await baseServe(input, init)
+      const headers = new Headers(original.headers)
+      headers.set('x-intake-history', historyOnHealth)
+      return new Response(await original.text(), { status: original.status, headers })
+    })
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await sawStaleHealth
+
+    // Boundary to restoredHistory happens before the held health probe returns.
+    historyOnHealth = restoredHistory
+    act(() =>
+      HandSocket.opened.at(-1)!.onmessage?.({
+        data: JSON.stringify({
+          type: 'ready',
+          protocol: LIVE_PROTOCOL,
+          cursors: [{ stream_id: fixture.cursor.stream_id, sequence: '3', batch_id: batchId }],
+          truncated: false,
+          history_id: restoredHistory,
+        }),
+      }),
+    )
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+
+    // Release the superseded health reply: IntakeConnection drops its stale outcome and re-probes.
+    releaseHeldHealth()
+    await waitFor(() => expect(healthCalls).toBeGreaterThanOrEqual(2), { timeout: 5000 })
+    expect(title).toHaveValue('Keep draft while stale health probe drops')
+  } finally {
+    releaseHeldHealth()
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)

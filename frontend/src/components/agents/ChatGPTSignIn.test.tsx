@@ -591,6 +591,9 @@ it('treats a dispatched disconnect caught by a history boundary as unconfirmed a
     await wait()
 
     expect(await screen.findByText(/Could not confirm sign-in status/)).toBeVisible()
+    expect(
+      screen.getByText(/An earlier sign-in change didn’t confirm before the restore/),
+    ).toBeVisible()
     expect(screen.queryByText(/Nothing was sent/)).toBeNull()
     expect(onChanged).not.toHaveBeenCalled()
     expect(hasUnsavedDrafts()).toBe(true)
@@ -630,6 +633,9 @@ it('retains unconfirmed lock on a post-dispatch network drop across boundary and
     await wait()
 
     expect(await screen.findByText(/Could not confirm sign-in status/)).toBeVisible()
+    expect(
+      screen.getByText(/An earlier sign-in change didn’t confirm before the restore/),
+    ).toBeVisible()
     expect(screen.queryByText(/Nothing was sent/)).toBeNull()
     expect(hasUnsavedDrafts()).toBe(true)
     expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
