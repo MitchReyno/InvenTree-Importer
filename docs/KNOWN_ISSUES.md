@@ -195,6 +195,33 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** build the fixture tokens at runtime from separate strings, so the scanner still checks the test file without mistaking its test data for live TODOs.
 - **Found in:** post-merge review of `synthetic-lead-removal-and-notes` (#349).
 
+#### KI-029 — Full-tier test speed after BI-030 is unverified
+
+- **Status:** Open
+- **Area:** the PG and process test tiers; [`run-test-decodes-on-host`](../openspec/changes/archive/2026-12-07-run-test-decodes-on-host/) tasks 2.6.1 and 3.4.1.
+- **Reached by:** comparing full PG or process tier durations before and after the host test decoder.
+- **Impact:** the before and after totals ran under different machine load, so whether the tiers got slower is unknown; only paired per-file runs were compared, which do not measure contention at default concurrency.
+- **Direction:** time both tiers on the same host and PostgreSQL allocation under comparable load, and lower the per-file capacity to 1 if they regressed.
+- **Found in:** `run-test-decodes-on-host`.
+
+#### KI-030 — Host decoder test cleanup does not confirm the decoder's process groups have gone
+
+- **Status:** Open
+- **Area:** `intake-server/tests/host-decoder.test.ts` (`runControlled`), `tests/process/serial/host-decoder-supervisor.test.ts`, `tests/qualification/host-decoder-contention.ts`
+- **Reached by:** a host decoder test fails or its watchdog wins while a decoder is running.
+- **Impact:** each failure path signals the groups but waits only for something else (the launch, the watcher and stand-in, or the direct children), so a decoder could outlive a failed run unnoticed.
+- **Direction:** add a bounded check on each path that the groups are gone, and fail if they remain.
+- **Found in:** `run-test-decodes-on-host`.
+
+#### KI-031 — No test catches the supervisor starting the decoder before reporting its group
+
+- **Status:** Open
+- **Area:** `intake-server/tests/support/host-decoder-supervisor.ts`
+- **Reached by:** a change that sends the go byte before writing the decoder's group ID to the runner.
+- **Impact:** a decoder could run with no group known to the runner; only the order of two lines in the supervisor guards it, and the #342 mutation reversing them was not caught.
+- **Direction:** add a test that observes the report before the decoder starts.
+- **Found in:** `run-test-decodes-on-host`.
+
 ### Low
 
 #### KI-008 — The synthetic lead keeps an identity made stale without a notice
