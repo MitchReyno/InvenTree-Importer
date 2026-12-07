@@ -140,7 +140,7 @@ Probes of a recorded command SHALL keep going to any guest with the needed probe
 
 ### Requirement: Relays start guests only on demand
 
-A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, without starting a guest, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only while a turn or terminal probe of its route waits with no idle or starting connection that can serve it: for a turn, one whose manifest revision reads the turn's manifest; for a probe, one with the needed probe capabilities. The relay SHALL then start the guest and open its next offer. A connection that starts with TLS (an older relay) SHALL be admitted as before.
+A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, without starting a guest, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only while a turn or terminal probe of its route waits with no idle or starting connection that can serve it: for a turn, one eligible for it (its manifest revision reads the turn's manifest and, for a synthetic lead turn, it advertises `uncertain_outcomes`), the same rule claim, idle eviction and timeout classification use; for a probe, one with the needed probe capabilities. The relay SHALL then start the guest and open its next offer. A connection that starts with TLS (an older relay) SHALL be admitted as before.
 
 #### Scenario: Unclaimed started guest
 
@@ -171,6 +171,12 @@ A relay lane SHALL offer itself to the coordinator with a plaintext line naming 
 - **GIVEN** a worker starting with a held slot whose VM turn needs a removal proof
 - **WHEN** it checks held capacity
 - **THEN** it asks a relay of the turn's route for a guest and asks that guest for the proof
+
+#### Scenario: A full relay whose idle guest lacks a capability
+
+- **GIVEN** a full relay whose only idle guest advertises `manifest: 2` but no `uncertain_outcomes`, a synthetic lead turn waiting, and a relay image since refreshed
+- **WHEN** the turn waits
+- **THEN** the idle guest is closed, a refreshed guest starts and takes the turn
 
 #### Scenario: Only an incompatible connection is idle
 

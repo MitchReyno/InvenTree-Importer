@@ -58,13 +58,13 @@ A write tool SHALL answer `tool_failed`, marked `rolled_back`, only on affirmati
 
 ### Requirement: Only capable sessions receive uncertain outcomes
 
-The tool server SHALL send `outcome_uncertain` and known-commit results only for a turn whose guest advertised `uncertain_outcomes`, or a host-driver turn; other turns SHALL keep today's `tool_failed`.
+The tool server SHALL send `outcome_uncertain` and known-commit results only for a turn whose guest advertised `uncertain_outcomes`, or a host-driver turn. Other turns SHALL get `tool_failed` without `rolled_back`, whose message says the outcome is unknown and to read the current state before retrying, not that nothing changed.
 
 #### Scenario: A new server with an old image
 
 - **GIVEN** a guest that does not advertise `uncertain_outcomes`, and a `record_observation` whose commit acknowledgement is lost
 - **WHEN** the tool answers
-- **THEN** the answer is `tool_failed`, as today
+- **THEN** the code is `tool_failed` without `rolled_back`, and the message says the outcome is unknown and to read the current state before retrying
 
 #### Scenario: Server rollback with a marker present
 
@@ -81,6 +81,12 @@ The synthetic Examine lead SHALL treat `outcome_uncertain` as unknown, not refus
 - **GIVEN** a synthetic Examine lead whose `record_observation` answers `outcome_uncertain`, once where the write committed and once where it did not
 - **WHEN** the lead continues
 - **THEN** it adopts the observation ID from its attempt's matching Capture revision command in the first case, keeps the item pending in the second, and sends neither again
+
+#### Scenario: Identical requests in one attempt
+
+- **GIVEN** two identical `record_observation` requests in one attempt, both answered `outcome_uncertain`, of which exactly one committed
+- **WHEN** the lead reconciles
+- **THEN** both stay pending and neither adopts the committed ID
 
 #### Scenario: Items with identical geometry
 

@@ -151,6 +151,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 6.2.2 A relay switched to a revision-2 image while the bridge runs: the next revision-2 turn is served without restarting the bridge.
   - [ ] 6.2.3 A mixed pool: the compatible connection is claimed and the older one stays idle.
   - [ ] 6.2.4 A full relay whose only idle connection is incompatible: one is closed and a new guest starts.
+  - [ ] 6.2.9 One `eligible` rule used by claim, demand, idle eviction and timeout classification. (The synthetic lead variant, a full relay whose idle guest has `manifest: 2` but no `uncertain_outcomes`, is 7.2.8 once the capability exists.)
   - [ ] 6.2.5 No greeting during the wait: today's requeue and `agent_vm_unavailable` outcomes.
   - [ ] 6.2.8 A busy revision-2 connection and a fresh revision-1 greeting: the capacity requeue, not `agent_vm_outdated`.
   - [ ] 6.2.6 A `/7` manifest: `agent_input_invalid` before any claim.
@@ -164,22 +165,23 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - PR delivery: PR-D.
 - Outcome: write tools answer `tool_failed` for a known rollback, `outcome_uncertain` for an unknown commit with advice to read state before retrying, and the committed result with an `incomplete` note for a known commit whose later step failed; the synthetic lead never replays an uncertain write: it adopts an uncertain `record_observation` only from the one matching Capture revision command of the marker's attempt, and keeps uncertain `propose_lot` and `propose` pending.
-- Scope and approach: a wrapper around `transaction()` that reports whether the work returned and whether `COMMIT` was answered, used by `withSession` and `withLeadSession`; `ask` with `preview: true` reporting its committed render requests for every outcome after the enqueue, with the original reason; the `uncertain_outcomes` greeting capability, carried from the claimed connection to the turn's tool capability, gating the new answers; a scoped `/6` read of the `record_observation` Capture revision commands recorded by attempts of the caller's lineage (request and ID); `rolled_back: true` on known-rollback `tool_failed`; the deployment guide's rule to drain synthetic lead sessions before rolling the image back past PR-D; synthetic lead turns requiring `uncertain_outcomes` at claim, computed in `runTurn` with no persisted state; `queueSuccessors` kept inside `publish`'s transaction; the `incomplete` result field in the tool result contract; `synthetic-lead.ts` with unresolved-write markers in its lineage checkpoint; the attempt ID passed to the synthetic turn from `guest-turn.ts`; a mode of `commit-ack-proxy.ts` that drops `COMMIT` before PostgreSQL receives it.
+- Scope and approach: a wrapper around `transaction()` that reports whether the work returned and whether `COMMIT` was answered, used by `withSession` and `withLeadSession`; `ask` with `preview: true` reporting its committed render requests for every outcome after the enqueue, with the original reason; the `uncertain_outcomes` greeting capability, carried from the claimed connection to the turn's tool capability, gating the new answers; a scoped `/6` read of the `record_observation` Capture revision commands recorded by attempts of the caller's lineage (request and ID); `rolled_back: true` on known-rollback `tool_failed`; the deployment guide's rule to reconcile or cancel every lineage with an open marker before rolling the server build or the image back past PR-D; the read-only `intake-server/scripts/list-lead-markers.ts` for host-driver lineages; synthetic lead turns requiring `uncertain_outcomes` at claim, computed in `runTurn` with no persisted state; `queueSuccessors` kept inside `publish`'s transaction; the `incomplete` result field in the tool result contract; `synthetic-lead.ts` with unresolved-write markers in its lineage checkpoint; the attempt ID passed to the synthetic turn from `guest-turn.ts`; a mode of `commit-ack-proxy.ts` that drops `COMMIT` before PostgreSQL receives it.
 - Prerequisites: Tasks 3 and 4 (the greeting parser for `uncertain_outcomes`), and task 6 (the compatible claim that synthetic lead turns extend).
 - Acceptance: spec "Write tools report what is known about their outcome" and "The synthetic lead reconciles uncertain writes", all scenarios.
 - TDD approach: flip task 3's expectations (RED); add the uncommitted case, the `COMMIT`-answered-with-error case and the lead's two outcomes; GREEN with the wrapper, the post-commit reporting and the lead's handling.
 - Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
 - Risks and decisions: old images keep `tool_failed` until refreshed. Pending items wait for an operator edit in Review or the operation ID follow-up; a rerun never resends them.
 
-- [ ] 7.1 Confirm which steps in each write tool run after the commit, where per-turn tool policy is carried, and that a rerun of the step reads the lineage checkpoint.
+- [ ] 7.1 Confirm which steps in each write tool run after the commit, where per-turn tool policy is carried, that a rerun of the step reads the lineage checkpoint, and where the host driver keeps the lead's checkpoint for `list-lead-markers`.
 - [ ] 7.2 RED: classification cases.
   - [ ] 7.2.1 Committed, acknowledgement lost: `outcome_uncertain`.
   - [ ] 7.2.2 `COMMIT` dropped before PostgreSQL: `outcome_uncertain`, and no row.
   - [ ] 7.2.3 Work error, and a commit-time constraint rejection: `tool_failed` with `rolled_back: true`, no row.
   - [ ] 7.2.4 `ask` with `preview: true`: removed evidence, an oversized image, lost delivery authority, an exhausted image budget, a failed render and a thrown delivery error each report the stored render requests and `incomplete` with the original reason, with zero question rows; a typed refusal after a successful render among them; `preview_not_ready` unchanged.
   - [ ] 7.2.5 `publish` whose `queueSuccessors` fails: `tool_failed` and no proposal.
-  - [ ] 7.2.6 A turn whose guest did not advertise `uncertain_outcomes` (a new server with an old image): `tool_failed` as today; a host-driver turn: `outcome_uncertain`.
+  - [ ] 7.2.6 A turn whose guest did not advertise `uncertain_outcomes` (a new server with an old image): `tool_failed` without `rolled_back`, with the message asserted to say the outcome is unknown and to read state before retrying; a host-driver turn: `outcome_uncertain`.
   - [ ] 7.2.7 `08007`, and a connection-class error during `COMMIT`: `outcome_uncertain`.
+  - [ ] 7.2.8 A full relay whose only idle guest has `manifest: 2` but no `uncertain_outcomes`: a synthetic lead turn evicts it and a refreshed guest takes the turn.
 - [ ] 7.3 RED: the lead with uncertain writes; nothing sent again and nothing checkpointed as unrecorded or unformed.
   - [ ] 7.3.1 `record_observation` committed: adopted by matching the checkpointed request against the attempt's Capture revision command through the real `/6` `read_batch` path; not committed: pending.
   - [ ] 7.3.2 `propose_lot` committed onto an existing lot with other members, and as suggestions only for a new lot: pending, with no second lot.
@@ -188,6 +190,8 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 7.3.5 A write committed but unacknowledged, then a replacement turn when only a guest without `uncertain_outcomes` is available: no command is dispatched and no second lot exists; the turn requeues or fails with `agent_vm_outdated` as for any incompatible claim.
   - [ ] 7.3.6 Two items with identical geometry: one uncertain is adopted with the right ID; two identical requests both uncertain stay pending.
   - [ ] 7.3.7 After a server rollback, a lost acknowledgement answered with `tool_failed` without `rolled_back`: the marker stays and nothing is sent again. The image-rollback drain is checked by following the deployment guide, not by a test.
+  - [ ] 7.3.8 Two identical requests in one attempt, both uncertain, exactly one committed: both stay pending and nothing is adopted.
+  - [ ] 7.3.9 `list-lead-markers` lists a host lineage whose failed attempt holds an open marker, and an empty list otherwise; replacing that attempt after a server-build rollback is checked by following the deployment guide.
 - [ ] 7.4 GREEN: the wrapper, the post-commit reporting, the contract field and the lead's reconciliation.
 - [ ] 7.5 Update `intake-server/src/agents/ARCHITECTURE.md` for the outcome answers.
 - [ ] 7.6 Run the checks above and record results.
