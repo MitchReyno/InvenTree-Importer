@@ -144,7 +144,7 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
    - known secret values in plain and JSON-escaped form;
    - base64 runs of 2 KiB or more;
    - `sk-ant-…`, `sk-…` and JSON Web Token patterns, matched in the text as it is, with no word start required;
-   - each `Bearer` word, in any case, with the next 64 characters and the rest of a token begun in them. Nothing between the word and its token is parsed, so no formatting there can hide a token. The word goes with them, so the record's last check refuses any `bearer` left. Ordinary prose such as "the bearer of" loses up to 64 characters too;
+   - each `Bearer` word, in any case, with the next 64 characters, whatever they are. Past them the span runs on through whitespace, JSON whitespace escapes and colour codes to the end of the next token, so padding can't push a token out of reach. Nothing within the reach is parsed, so no formatting there can hide a token. A token more than 64 characters away behind other text is an accepted risk, KI-060. The word goes with them, so the record's last check refuses any `bearer` left. Ordinary prose such as "the bearer of" loses up to 64 characters too;
    - the host home directory prefix, replaced with `~`.
 
    Neither CLI writes its reasoning to stderr; the fixtures pin that.

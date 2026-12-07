@@ -37,21 +37,57 @@ const BEARER_TOKEN_CHAR = /[A-Za-z0-9._~+/=-]/
 const BEARER_LABEL = 'authorization'
 
 /**
- * Each `Bearer`, with the next `BEARER_REACH` characters and the rest of a token begun in them.
- * Nothing between the word and its token is parsed, so no formatting can hide the token. One
- * pass: a token run is extended at most once, however many words reach it.
+ * One formatting unit that can sit between `Bearer` and its token: whitespace, a JSON whitespace
+ * escape, or an ANSI control sequence, raw or JSON-escaped.
+ */
+const BEARER_SEPARATOR = /\s|\\[tnrbf]|(?:\u001b|\\u001[bB])\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/y
+
+/**
+ * Where a span begun at `from`, just after a `Bearer` word, ends. The first `BEARER_REACH`
+ * characters always go, whatever they are. Past them the span runs on through formatting units
+ * to the end of the next token, so padding can't push a token out of reach. Text is read a unit
+ * at a time, so the reach never ends inside an escape.
+ */
+function bearerEnd(text: string, from: number) {
+  const limit = from + BEARER_REACH
+  let at = from
+  let inToken = false
+  while (at < text.length) {
+    BEARER_SEPARATOR.lastIndex = at
+    const separator = BEARER_SEPARATOR.exec(text)
+    if (separator) {
+      if (at >= limit && inToken) {
+        return at
+      }
+      inToken = false
+      at += separator[0].length
+      continue
+    }
+    const tokenChar = BEARER_TOKEN_CHAR.test(text[at]!)
+    if (at >= limit && !tokenChar) {
+      return at
+    }
+    inToken = tokenChar
+    at += 1
+  }
+  return at
+}
+
+/**
+ * Each `Bearer` and what `bearerEnd` reaches after it. Nothing within the reach is parsed, so no
+ * formatting there can hide a token. Linear: a word whose reach ends inside an earlier span takes
+ * that span's end, so no stretch past the reach is read twice.
  */
 export function bearerSpans(text: string): Array<[number, number]> {
   const spans: Array<[number, number]> = []
   let reached = 0
   for (const match of text.matchAll(BEARER_WORD)) {
-    let end = Math.min(text.length, match.index + match[0].length + BEARER_REACH)
-    if (end > reached) {
-      while (end < text.length && BEARER_TOKEN_CHAR.test(text[end]!)) {
-        end += 1
-      }
-      reached = end
+    const from = match.index + match[0].length
+    if (from + BEARER_REACH < reached) {
+      spans.push([match.index, reached])
+      continue
     }
+    reached = Math.max(reached, bearerEnd(text, from))
     spans.push([match.index, reached])
   }
   return spans

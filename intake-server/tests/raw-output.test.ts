@@ -1382,3 +1382,27 @@ test('reach spans over a long run of Bearer words are found in one pass', () => 
   assert.equal(spans.at(-1)![1], text.length)
   assert.ok(spans.every(([start, end]) => start < end))
 })
+
+test('padding past the reach of Bearer does not push its token out', async () => {
+  const rec = recorder({ secrets: [] })
+  const tabs = 'S'.repeat(30)
+  const spaces = 'T'.repeat(30)
+  const colours = 'U'.repeat(30)
+  line(rec, toolResult(JSON.stringify(`Authorization: Bearer${'\t'.repeat(40)}${tabs}, kept`)))
+  err(rec, `bearer${' '.repeat(200)}${spaces} kept\n`)
+  err(rec, `Bearer ${'\u001b[0m'.repeat(30)}${colours}, kept\n`)
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  for (const letter of ['S', 'T', 'U']) {
+    assert.ok(!(record.stdout.text + record.stderr.text).includes(letter.repeat(8)), letter)
+  }
+  assert.ok(record.stdout.text.includes('kept'))
+  assert.equal(record.stderr.text.match(/kept/g)?.length, 2)
+})
+
+test('reach spans over long padding after many Bearer words are found in one pass', () => {
+  const text = `${'Bearer '.repeat(30_000)}${'\\t'.repeat(200_000)}token`
+  const started = performance.now()
+  const spans = bearerSpans(text)
+  assert.ok(performance.now() - started < 1000)
+  assert.equal(spans.at(-1)![1], text.length)
+})
