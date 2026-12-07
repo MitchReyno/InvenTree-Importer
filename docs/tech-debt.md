@@ -64,7 +64,7 @@ The fix is a shared authorized-headers helper in `intake-server/tests/support`, 
 - **Why it matters:** Each new edge case is a potential race, and the real-VM failures seen in batches were not caught by any automated test.
 - **Direction:** Explicit state machines with one transition function for `AgentChild` and the synthetic lead; one place in the runner that decides what a settled turn retains; extend the real-VM smoke suite to the scenarios that failed in batches.
 - **Size:** L.
-- **Status:** Proposed.
+- **Status:** Planned as BI-031 ([`explicit-agent-turn-state`](../openspec/changes/explicit-agent-turn-state/)). The `deliveryFailure` precedence and the cause lost in journal recovery stay with item 3.
 
 ### 3. Failure causes are lost or reported generically
 

@@ -355,6 +355,16 @@ Before this change, PG and process tests that only need decoded media as setup d
 - Prerequisites: The technical debt register (#326), merged.
 - OpenSpec: [run-test-decodes-on-host](../openspec/changes/archive/2026-12-07-run-test-decodes-on-host/)
 
+#### BI-031 — Make agent turn lifecycle state explicit
+
+An agent turn's lifecycle is spread across flags, timers and call sites that must agree, so recent fixes in these files took many review rounds over the order of events, and relay, admission and capacity failures were found only in real batches. The agent child gets one transition function over an explicit state, the synthetic lead one for its saved state, and the session runner one place deciding what a settled turn keeps, each refactor behind characterization tests. An operator message refused by an exiting CLI stops discarding the output the CLI completed. The opt-in real-VM smoke suite gains relay capacity, admission and cancellation scenarios.
+
+- Change: `explicit-agent-turn-state`
+- Status: Planned
+- Size: L — two state machines, a settlement retention table, one behaviour fix and three real-VM smoke scenarios, in six PRs.
+- Prerequisites: BI-029 (`capture-agent-raw-output`, plan merged in #329) PR-A before the agent child refactor and PR-B before the settlement refactor; not yet satisfied. No other BI item is a prerequisite; within BI-031 the child refactor and the refused-write fix follow its characterization PR.
+- OpenSpec: [explicit-agent-turn-state](../openspec/changes/explicit-agent-turn-state/)
+
 ### Medium
 
 #### BI-011 — Remove unused legacy code
