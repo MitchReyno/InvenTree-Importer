@@ -71,7 +71,11 @@ export function AgentSessionCell({ session, title, subject, lots, names, loadFai
       {showFailure && !details && <FailureSummary failure={session.failure} />}
       {!showFailure && session.latest_status && <Status>{session.latest_status.text}</Status>}
       {notes.length > 0 && <Status>{notes.join(' · ')}</Status>}
-      <EarlierAttempts count={session.earlier_attempt_count} attempts={earlierFromList(session)} />
+      <EarlierAttempts
+        count={session.earlier_attempt_count}
+        attempts={earlierFromList(session)}
+        group={lots !== undefined}
+      />
       {failed && hasPage && (
         <Actions role="group" aria-label={`Recover ${title}`}>
           {freshReason ? (

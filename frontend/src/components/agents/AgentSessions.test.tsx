@@ -69,6 +69,8 @@ const failedResearch = sessionRow({
   earlier_attempts: [
     {
       attempt_id: S.attempt(11),
+      job_id: S.job(1),
+      occupies_slot: false,
       number: 2,
       state: 'superseded',
       session_state: 'failed',
@@ -78,6 +80,8 @@ const failedResearch = sessionRow({
     },
     {
       attempt_id: S.attempt(12),
+      job_id: S.job(1),
+      occupies_slot: false,
       number: 1,
       state: 'superseded',
       session_state: 'failed',
@@ -397,6 +401,8 @@ test('a failure followed by a successful attempt reads Done, with its failure fo
     earlier_attempts: [
       {
         attempt_id: S.attempt(51),
+        job_id: S.job(50),
+        occupies_slot: false,
         number: 1,
         state: 'superseded',
         session_state: 'failed',

@@ -9,6 +9,7 @@ import type {
 } from '@invimport/contracts'
 import { failureCauseText } from '@invimport/contracts'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
+import { processingStepFor, sessionPageHref } from '#/navigation/batch-route'
 
 /** One attempt before a session's current one, from the session list or the history metadata. */
 export type EarlierAttempt = {
@@ -19,10 +20,15 @@ export type EarlierAttempt = {
   /** When it ended, else when it was queued. */
   at: string
   failure?: SessionFailureSummaryDto
+  /** The session page that shows it, when that is another lot's than the row's. */
+  pageHref?: string
+  /** It still holds a slot, though a later session replaced it. */
+  occupiesSlot?: boolean
 }
 
 /** A list row's earlier attempts, newest first. */
 export function earlierFromList(session: AgentSessionDto): EarlierAttempt[] {
+  const step = processingStepFor(session.stage)
   return session.earlier_attempts.map((attempt) => ({
     id: attempt.attempt_id,
     number: attempt.number,
@@ -30,6 +36,11 @@ export function earlierFromList(session: AgentSessionDto): EarlierAttempt[] {
     sessionState: attempt.session_state,
     at: attempt.ended_at ?? attempt.queued_at,
     failure: attempt.failure,
+    pageHref:
+      attempt.job_id === session.job_id
+        ? undefined
+        : sessionPageHref(session.batch_id, step, attempt.job_id),
+    occupiesSlot: attempt.occupies_slot,
   }))
 }
 

@@ -30323,6 +30323,7 @@ export interface components {
                 };
                 earlier_attempts: {
                     attempt_id: string;
+                    job_id: string;
                     number: number;
                     state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                     session_state: ("queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable") | null;
@@ -30349,6 +30350,7 @@ export interface components {
                             at: string;
                         };
                     };
+                    occupies_slot: boolean;
                 }[];
                 earlier_attempt_count: number;
                 batch_title?: string;

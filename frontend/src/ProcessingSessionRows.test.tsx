@@ -180,6 +180,8 @@ test('the overview’s rows and start time come from the batch’s session list,
     earlier_attempt_count: 2,
     earlier_attempts: [2, 1].map((number) => ({
       attempt_id: S.attempt(number),
+      job_id: H.job,
+      occupies_slot: false,
       number,
       state: 'superseded' as const,
       session_state: 'failed' as const,

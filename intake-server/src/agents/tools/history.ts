@@ -100,9 +100,11 @@ async function scopedSessionJob(
     subject_id: string | null
     current_attempt_id: string
   }>(
-    // A lot job waiting unclaimed has no current attempt; its history is its latest one's.
+    // The job's current attempt while it is a session; otherwise, as for a lot job waiting
+    // unclaimed or one whose current attempt the earlier native runner holds, its latest session.
     `SELECT j.id, j.batch_id, j.stage, j.subject_id,
-       COALESCE(j.current_attempt_id, (
+       COALESCE((SELECT cur.attempt_id FROM public.agent_session cur
+                  WHERE cur.attempt_id=j.current_attempt_id AND cur.session_state IS NOT NULL), (
          SELECT m.attempt_id FROM public.processing_attempt_lot m JOIN public.processing_attempt a ON a.id=m.attempt_id
          JOIN public.agent_session s ON s.attempt_id=a.id WHERE m.job_id=j.id AND s.session_state IS NOT NULL
           ORDER BY m.joined_at DESC,a.number DESC,m.attempt_id DESC LIMIT 1)) AS current_attempt_id

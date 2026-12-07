@@ -106,14 +106,24 @@ function dayBounds(query: AgentSessionQueryDto) {
  * null, $7 the filter. Done today ends by the attempt's latest transition, never `finished_at`.
  */
 const CLASSIFIED_SESSIONS = `
-  WITH scoped AS (
+  WITH accounted AS (
     SELECT a.id AS attempt_id, a.job_id, a.batch_id, a.number, a.state, a.profile_id, a.input_id,
-           s.queued_at
+           s.queued_at, s.session_state
       FROM public.processing_attempt a
       JOIN public.agent_session s ON s.attempt_id=a.id
       JOIN public.command c ON c.id=a.command_id
      WHERE c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3
        AND ($4::uuid IS NULL OR a.batch_id=$4::uuid)
+  ),
+  -- The earlier native runner's record has no session state, and the session history never reads
+  -- it; it is listed only for a job that has no session, so a job's row is its page's session.
+  scoped AS (
+    SELECT * FROM accounted x
+     WHERE x.session_state IS NOT NULL
+        OR NOT EXISTS (
+          SELECT 1 FROM public.processing_attempt_lot m
+            JOIN accounted y ON y.attempt_id=m.attempt_id
+           WHERE m.job_id=x.job_id AND y.session_state IS NOT NULL)
   ),
   -- Each lot job's newest session, as its session page opens it: its current attempt, or while it
   -- waits for a claim, the newest session it took part in.
@@ -256,11 +266,11 @@ async function countSessions(client: PoolClient, scope: ListScope) {
             count(*)::text AS all,
             count(*) FILTER (WHERE queued)::text AS queued_total,
             count(*) FILTER (WHERE waiting)::text AS waiting_total,
-            (SELECT count(*) FROM scoped
+            (SELECT count(*) FROM accounted
               WHERE EXISTS (SELECT 1 FROM public.agent_slot slot
-                             WHERE slot.attempt_id=scoped.attempt_id)
+                             WHERE slot.attempt_id=accounted.attempt_id)
                  OR EXISTS (SELECT 1 FROM public.processing_lane lane
-                             WHERE lane.attempt_id=scoped.attempt_id))::text AS slots_in_use
+                             WHERE lane.attempt_id=accounted.attempt_id))::text AS slots_in_use
        FROM matched`,
     scopeParameters(scope),
   )
@@ -332,7 +342,9 @@ function endedAt(row: {
 
 /**
  * Each row's earlier sessions, newest first and bounded, with how many there are: every session
- * without a row of its own whose anchor lot's newest session is the row's.
+ * without a row of its own whose anchor lot's newest session is the row's. Each names that anchor
+ * lot, whose session page opens the row's session and shows it; one still holding a slot is
+ * always carried, beyond the bound.
  */
 async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageRow[]) {
   const earlier = new Map<string, { attempts: AgentSessionEarlierAttemptDto[]; count: number }>()
@@ -345,6 +357,8 @@ async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageR
   const result = await client.query<{
     attempt_id: string
     row_attempt_id: string
+    job_id: string
+    occupies_slot: boolean
     number: string
     state: ProcessingStateDto
     session_state: SessionStateDto | null
@@ -355,15 +369,19 @@ async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageR
   }>(
     `${CLASSIFIED_SESSIONS},
      folded AS (
-       SELECT scoped.attempt_id, served.attempt_id AS row_attempt_id, scoped.number, scoped.state,
-              scoped.queued_at
+       SELECT scoped.attempt_id, served.attempt_id AS row_attempt_id, scoped.job_id, scoped.number,
+              scoped.state, scoped.queued_at,
+              EXISTS (SELECT 1 FROM public.agent_slot slot WHERE slot.attempt_id=scoped.attempt_id)
+                OR EXISTS (SELECT 1 FROM public.processing_lane lane
+                            WHERE lane.attempt_id=scoped.attempt_id) AS occupies_slot
          FROM scoped
          JOIN served ON served.job_id=scoped.job_id
         WHERE served.attempt_id=ANY($9::uuid[])
           AND NOT EXISTS (SELECT 1 FROM listed WHERE listed.attempt_id=scoped.attempt_id)
      )
      SELECT e.* FROM (
-       SELECT f.attempt_id, f.row_attempt_id, f.number::text, f.state, s.session_state, f.queued_at,
+       SELECT f.attempt_id, f.row_attempt_id, f.job_id, f.occupies_slot, f.number::text, f.state,
+              s.session_state, f.queued_at,
               latest.state AS last_state, latest.created_at AS last_at,
               row_number() OVER (PARTITION BY f.row_attempt_id
                                  ORDER BY f.queued_at DESC, f.number DESC, f.attempt_id DESC)
@@ -376,7 +394,7 @@ async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageR
             WHERE t.attempt_id=f.attempt_id ORDER BY t.sequence DESC LIMIT 1
          ) latest ON true
      ) e
-     WHERE e.position <= $10
+     WHERE e.position <= $10 OR e.occupies_slot
      ORDER BY e.row_attempt_id, e.position`,
     [...scopeParameters(scope), [...earlier.keys()], MAX_EARLIER_ATTEMPTS],
   )
@@ -391,10 +409,12 @@ async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageR
     job.count = Number(row.total)
     job.attempts.push({
       attempt_id: row.attempt_id,
+      job_id: row.job_id,
       number: Number(row.number),
       state: row.state,
       session_state: row.session_state,
       queued_at: row.queued_at.toISOString(),
+      occupies_slot: row.occupies_slot,
       ...(ended ? { ended_at: ended } : {}),
       ...(failure ? { failure } : {}),
     })

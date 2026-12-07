@@ -1134,7 +1134,7 @@ test('a session from another batch or account is not found', async () => {
       )
     }
     // After the job's stage is queued under a profile without sessions, its retained session
-    // history still reads.
+    // history still reads, led by its newest session as the Agents list opens it.
     const switched = await nextSessionAttempt(
       fixture,
       capture,
@@ -1146,7 +1146,8 @@ test('a session from another batch or account is not found', async () => {
       false,
     )
     const retained = await readHistory(fixture, capture.batch.id, session.job)
-    assert.equal(retained.session.current_attempt_id, switched.attempt)
+    assert.notEqual(switched.attempt, session.attempt)
+    assert.equal(retained.session.current_attempt_id, session.attempt)
     assert.deepEqual(
       retained.session.attempts.map((attempt) => attempt.id),
       [session.attempt],

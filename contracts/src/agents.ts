@@ -155,6 +155,8 @@ const sessionCount = Type.Integer({ minimum: 0 })
 /** An attempt before the session's current one, as its row folds it. */
 export const AgentSessionEarlierAttempt = object({
   attempt_id: Id,
+  /** The lot whose session page shows it: its anchor lot, which the row's session also serves. */
+  job_id: Id,
   number: Type.Integer({ minimum: 1 }),
   state: ProcessingState,
   session_state: Type.Union([SessionState, Type.Null()]),
@@ -162,9 +164,16 @@ export const AgentSessionEarlierAttempt = object({
   /** Its latest transition into its current ended state; absent while live or unrecorded. */
   ended_at: Type.Optional(time),
   failure: Type.Optional(SessionFailureSummary),
+  /** It still holds a slot or the processing lane, so it counts in `slots_in_use`. */
+  occupies_slot: Type.Boolean(),
 })
-/** The most earlier attempts one row carries; `earlier_attempt_count` counts them all. */
+/**
+ * The most earlier attempts one row carries besides those still holding a slot, which it always
+ * carries; `earlier_attempt_count` counts them all.
+ */
 export const MAX_EARLIER_ATTEMPTS = 20
+/** The most places an actor's sessions hold at once: eight slots and the processing lane. */
+const MAX_HELD_PLACES = 9
 export const AgentSessionList = object({
   /** One row per session (job), its current attempt first; ordered by that attempt's queue time. */
   sessions: Type.Array(
@@ -208,8 +217,10 @@ export const AgentSessionList = object({
       /** The web setting sealed in the attempt's input; null when its profile has no web access. */
       web: SessionHistoryAttempt.properties.web,
       start_fresh: StartFreshEligibility,
-      /** Newest first, at most `MAX_EARLIER_ATTEMPTS`. */
-      earlier_attempts: Type.Array(AgentSessionEarlierAttempt, { maxItems: MAX_EARLIER_ATTEMPTS }),
+      /** Newest first: at most `MAX_EARLIER_ATTEMPTS`, then any older one still holding a slot. */
+      earlier_attempts: Type.Array(AgentSessionEarlierAttempt, {
+        maxItems: MAX_EARLIER_ATTEMPTS + MAX_HELD_PLACES,
+      }),
       earlier_attempt_count: sessionCount,
       /** Opt-in display data (`include_display=true`): batch title for this row's group. */
       batch_title: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),

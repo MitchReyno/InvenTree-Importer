@@ -1,6 +1,7 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, test } from 'vitest'
 import { S, sessionRow } from '#/test/agent-sessions'
+import { sessionPageHref } from '#/navigation/batch-route'
 import { AgentSessionTable } from './AgentSessionTable'
 
 const names = {
@@ -82,4 +83,58 @@ test('a session of one lot keeps its lot as its title and lists no lots', () => 
 
   expect(screen.getByRole('link', { name: 'Open session: Research · Crystal' })).toBeVisible()
   expect(screen.queryByRole('list', { name: /^Lots in/ })).not.toBeInTheDocument()
+})
+
+test('a group’s folded attempts link to the lot page that shows them, and name a held slot', () => {
+  const earlier = (n: number, job: number, occupies = false) => ({
+    attempt_id: S.attempt(n),
+    job_id: S.job(job),
+    number: 1,
+    state: 'cancelled' as const,
+    session_state: 'cancelled' as const,
+    queued_at: '2026-11-06T00:00:00.000Z',
+    occupies_slot: occupies,
+  })
+
+  render(
+    <AgentSessionTable
+      caption="Resistor batch"
+      names={names}
+      rows={[
+        sessionRow({
+          state: 'running',
+          session_state: 'running',
+          lots: [
+            {
+              job_id: S.job(1),
+              lot_id: S.lot(1),
+              state: 'running',
+              membership: 'active',
+              held: false,
+            },
+            {
+              job_id: S.job(2),
+              lot_id: S.lot(2),
+              state: 'running',
+              membership: 'active',
+              held: false,
+            },
+          ],
+          earlier_attempt_count: 3,
+          earlier_attempts: [earlier(11, 1), earlier(12, 2, true)],
+        }),
+      ]}
+    />,
+  )
+
+  fireEvent.click(screen.getByText('3 earlier attempts'))
+  const attempts = within(screen.getByRole('list', { name: 'Earlier attempts' }))
+  expect(attempts.queryAllByRole('link')).toHaveLength(1)
+  expect(attempts.getByRole('link', { name: 'Attempt 1' })).toHaveAttribute(
+    'href',
+    sessionPageHref(S.batch(1), 'research', S.job(2)),
+  )
+  expect(attempts.getAllByRole('listitem')[1]).toHaveTextContent(/still holds its slot/)
+  expect(attempts.getAllByRole('listitem')[0]).not.toHaveTextContent(/slot/)
+  expect(screen.getByText('1 older attempt is on the session pages of its lots.')).toBeVisible()
 })

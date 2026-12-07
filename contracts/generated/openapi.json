@@ -140872,20 +140872,26 @@
                   ]
                 },
                 "earlier_attempts": {
-                  "maxItems": 20,
+                  "maxItems": 29,
                   "type": "array",
                   "items": {
                     "additionalProperties": false,
                     "type": "object",
                     "required": [
                       "attempt_id",
+                      "job_id",
                       "number",
                       "state",
                       "session_state",
-                      "queued_at"
+                      "queued_at",
+                      "occupies_slot"
                     ],
                     "properties": {
                       "attempt_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "job_id": {
                         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                         "type": "string"
                       },
@@ -141454,6 +141460,9 @@
                             }
                           }
                         }
+                      },
+                      "occupies_slot": {
+                        "type": "boolean"
                       }
                     }
                   }

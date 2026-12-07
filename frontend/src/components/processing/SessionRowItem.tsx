@@ -130,7 +130,11 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
       )}
       {session.earlier && (
         <Below>
-          <EarlierAttempts count={session.earlier.count} attempts={session.earlier.attempts} />
+          <EarlierAttempts
+            count={session.earlier.count}
+            attempts={session.earlier.attempts}
+            group={session.lots !== undefined}
+          />
         </Below>
       )}
     </li>
