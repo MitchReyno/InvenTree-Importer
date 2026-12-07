@@ -59,8 +59,8 @@ Round 4 (on `58538e60`) found three more blocking cases and one follow-up:
 
 - An embedded property name holding a serialized reasoning block was redacted but never checked for reasoning, and parsing the span exempted it from the residue check. The same class as earlier rounds. Fixed in one place for both walkers: a property name that holds reasoning refuses the frame to a size marker, as a property collision already does.
 - The JSON Web Token pattern backtracked from every `eyJ` start in a long run with no dot, which is quadratic and could hold the worker past the capture wait (a 240 KB run took 42 s). A new class. Tokens are now found by `jwtSpans`, which reads each run of token characters once; a seeded test checks it matches the old pattern exactly, and a timing test through `take()` fails with the old pattern.
-- A known value printed in pieces shorter than 10 characters can't be matched. The round-3 bar promised "any part of a known secret", which no value matcher can keep; the spec requires matching by exact value. The bar above now names what is enforced, and the gap is an accepted risk in the design. Follow-up KI-009.
-- Out of scope: an invalid stdout line followed by complete lines in the same chunk counts the line without its newline, and labels the rest as a partial line. Totals and markers only; the error code is right. Follow-up KI-010, marked at `AgentChild.refuseInvalidLine`.
+- A known value printed in pieces shorter than 10 characters can't be matched. The round-3 bar promised "any part of a known secret", which no value matcher can keep; the spec requires matching by exact value. The bar above now names what is enforced, and the gap is an accepted risk in the design. Follow-up KI-041.
+- Out of scope: an invalid stdout line followed by complete lines in the same chunk counts the line without its newline, and labels the rest as a partial line. Totals and markers only; the error code is right. Follow-up KI-042, marked at `AgentChild.refuseInvalidLine`.
 
 Two rounds in a row have found cases of the same class, and the loop is not converging case by case. The class shares one rule: a value is either fully inspected or not kept. What remains open after round 4 falls into the documented limits (plain-text reasoning, reformatted secrets), so the rule is enforced as the design states it rather than widened again.
 
@@ -71,10 +71,7 @@ Check of what the round-4 fixes could break, before round 5:
 - `jwtSpans` replaces the regex in both `spans` and `patternRemains`, so the redaction pass, the per-frame check and the record's last check all use the same finder. Its spans keep rank 1, as the pattern's did, so merging is unchanged.
 - Nothing moved relative to the sink, runner or outcome latch, and no stored state changed.
 
-Register entries to add when `docs/KNOWN_ISSUES.md` reaches `interactive-app` (it is on `fix/synthetic-lead-removal-and-notes`, which ends at KI-008; renumber here and at the TODO if those IDs are taken by then):
-
-- **KI-009 — A known value printed in short pieces reaches the raw output record.** Medium. Area: `intake-server/src/agents/raw-output-redaction.ts`, `processing-agent-sessions` (raw output redaction). Reached by: a tool prints a known secret split into groups shorter than 10 characters, in separate strings or with text between them. Impact: the pieces are kept, though each alone matches nothing. Direction: none planned; matching by whole value is the specified rule. Found in: `capture-agent-raw-output`.
-- **KI-010 — An invalid stdout line mislabels the rest of its chunk in the raw output totals.** Low. Area: `intake-server/src/agents/child.ts` (`refuseInvalidLine`). Reached by: a malformed line arrives with complete lines after it in one stdout chunk. Impact: the record counts the line without its newline and marks the rest as a partial line; the error code stays `agent_protocol_invalid`. Direction: report the line, its newline and the refused rest, as the frame-limit refusal does. Found in: `capture-agent-raw-output`.
+Follow-ups are in the register (`docs/known-issues/`): KI-041 (a known value printed in short pieces, an accepted risk) and KI-042 (invalid-line accounting). The register reached `interactive-app` before this change merged, so these took the next free IDs there instead of the KI-009 and KI-010 first noted.
 
 Round 5 (on `bfd30530`) found two more blocking cases and one follow-up, all fixed:
 
@@ -126,8 +123,8 @@ Round 8 (on `eada6dba`) found three blocking cases and two follow-ups. The loop 
 - Codex `item/agentMessage/delta` notifications are kept as text, so a quoted reasoning block split between its discriminator and its text passes each fragment's scan. Proposed fix: keep message deltas as size markers, as command-output deltas already are, and rely on the completed item.
 - An unconfigured `sk-` key directly after an escaped tab (`\tsk-…` in kept spelling) misses the `\b` in the API-key pattern, and the last check doesn't decode a JSON-quoted scalar inside a string. Proposed fix: drop the leading word boundary from the `sk-` rule, as the `sk-ant-` rule has none, and decode quoted scalars in the last check.
 - Awaiting the capture before the settlement transaction widens the window in which an operator cancellation commits first, so capture can change a finished turn into a cancelled one. A new class: an outcome change. Proposed fix: settle at the existing point without awaiting the capture, and hand the observer the committed state.
-- Follow-up, Medium: the known-value search restarts at `at + 1` after each hit, so a long self-overlapping value in repetitive output recompares the same text.
-- Follow-up, Medium: reasoning placeholders for a large array of empty strings can expand a span past the 1 MiB step before serialization is charged.
+- Follow-up KI-043, Medium: the known-value search restarts at `at + 1` after each hit, so a long self-overlapping value in repetitive output recompares the same text.
+- Follow-up KI-044, Medium: reasoning placeholders for a large array of empty strings can expand a span past the 1 MiB step before serialization is charged.
 
 Round 8 fixes:
 

@@ -688,6 +688,7 @@ class FrameWalk {
   }
 
   /** A reasoning field's value: a string, or a list of strings or parts, each replaced by size. */
+  // TODO(KI-044): a list's placeholders are counted after they are built, not before.
   reasoningValue(value: unknown): unknown {
     if (typeof value === 'string') {
       return this.reasoningPlaceholder(value)
