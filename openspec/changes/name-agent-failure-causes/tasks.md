@@ -132,7 +132,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - Prerequisites: task 5.
 - Acceptance: "A turn recovered from the guest's journal keeps its cause", all scenarios; "Memory exhaustion is its own failure", "The final report is lost"; `shared-vm-execution` "Guest-reported provider error", all scenarios.
 - TDD approach: the process-tier probe test with a cause, and the journal unit tests, written first; they fail on today's code because a recovered failure has no cause and no detail record is written.
-- Verification: `pnpm test:intake` (`shared-vm-journal`, the codec tests), `pnpm db:intake test` (a recovered admission timeout driven from a probe answer through the coordinator's probe decoding and requeued as a startup timeout), `pnpm db:intake test:process` (`process/shared-vm-terminal`); typecheck, lint, format; rebuild the runner image and run the smoke default mode. The lost-report path on a real VM is covered only by the process tier's inline guest peer; the PR says so.
+- Verification: `pnpm test:intake` (`shared-vm-journal`, the codec tests), `pnpm db:intake test` (a recovered admission timeout driven from a probe answer through the coordinator's probe decoding and requeued as a startup timeout), `pnpm db:intake test:process` (`process/shared-vm-terminal`); typecheck, lint, format; rebuild the runner image and run the smoke default mode. The lost-report path on a real VM is covered only by the process tier's inline guest peer; the PR says so and registers the limit (6.6).
 - Risks and decisions: BI-031 PR-D modifies the same requirement; whichever syncs second merges the two blocks as the design describes.
 
 - [ ] 6.1 Baseline: run `shared-vm-journal`, `shared-vm-guest-claim` and `process/shared-vm-terminal`.
@@ -144,6 +144,7 @@ Each PR updates the architecture or deployment text it makes stale, so no docume
 - [ ] 6.3 GREEN: write and read the detail record and carry it in the probe answer.
 - [ ] 6.4 Extend `guest-restart.sh`: the candidate image writes a failed entry with detail through `journalTurnEnd`, and the rollback image reads it through `journalTurn`, getting `agent_turn_failed` with an `execute` that throws if called. Run it and `journal-recovery.sh` unchanged otherwise on a qualification VM, against the candidate and the previous image, with output on the PR.
 - [ ] 6.5 Rebuild the runner image, run the smoke default mode and attach its output; update `agents/ARCHITECTURE.md` and the deployment README.
+- [ ] 6.6 Add the register entry for the deferred limit (design, Risks): a real paired guest recovering detail after a dropped connection is untested, since only the process tier's inline guest peer drops the report. Priority Medium; area `tests/process/shared-vm-terminal.test.ts` and `tooling/deployment/tests/`; direction, a qualification run that drops the connection after a failed turn on a real paired guest and checks the stored cause. List its ID in the PR body.
 
 ## 7. Name the cause in the decoder's summary
 

@@ -319,7 +319,14 @@ test(
 
     // The worker comes back with the switch on, and new evidence reaches the retained lead.
     fixture.config.stageInputs = 'local'
-    await notedPhoto(fixture, batchId, 'Bag', '10k resistor')
+    // Read from the label, since a note delivered after sealing is not citable (KI-004).
+    await seedPhoto(
+      fixture,
+      batchId,
+      { width: 768, height: 512 },
+      '10k resistor',
+      READY_SECONDS_AGO,
+    )
     const after = await startWorker(fixture, root, true)
     own(() => after.stop())
     const queued = await after.until(
