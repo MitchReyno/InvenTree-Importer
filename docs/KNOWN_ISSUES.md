@@ -200,9 +200,9 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Status:** Open
 - **Area:** `intake-server/tests/process/concurrent-relay-turns.test.ts`, `shared-vm-terminal.test.ts`, `provider-status.test.ts`, `shared-vm-policy.test.ts`, `step-instructions.test.ts`, `image-tools.test.ts`, `shared-vm-tools.test.ts`, `intake-server/tests/support/guest-turn.ts`, `intake-server/tests/pg/image-tools.test.ts`, `intake-server/tests/pg/model-catalog.test.ts`
 - **Reached by:** a test fails or is cancelled while an in-process turn, tool server or deferred catalog read is still using the fixture's pools. `t.after` hooks run in registration order, so the fixture hook closes the pools and drops the database before the later hook stops that user.
-- **Impact:** CI only. Passing runs join their turns in the test body, so nothing races; a failing run can add a pool or database-in-use error on top of the real failure.
+- **Impact:** test runs only, in CI and locally. Passing runs join their turns in the test body, so nothing races; a failing run can add a pool or database-in-use error on top of the real failure.
 - **Direction:** register the fixture and each user of it with `ownedResources` (`tests/support/owned-resources.ts`), which releases in reverse order, as the worker tests now do.
-- **Found in:** the review of the PR fixing the failures CI found when it ran the intake PG and process tiers again.
+- **Found in:** the review of `e3ead461` on `fix/intake-pg-ci-failures`, which fixed the failures CI found once it ran the intake PG and process tiers again.
 
 ### Low
 

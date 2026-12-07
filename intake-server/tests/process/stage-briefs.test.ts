@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
 import { seedPhoto } from '../support/sessions.ts'
-import { ownedResources, stopChild } from '../support/owned-resources.ts'
+import { ownedResources, stoppable } from '../support/owned-resources.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -99,7 +99,7 @@ async function startWorker(
     return value
   }
 
-  const stop = () => stopChild(worker, STOP_GRACE_MS)
+  const stop = stoppable(worker, STOP_GRACE_MS)
 
   /** The worker's exit, within `WAIT_MS`, with everything it wrote. */
   const exit = async () => {

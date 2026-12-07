@@ -37,27 +37,36 @@ export function ownedResources(t: { after: (fn: () => Promise<void>) => void }):
 const STOP_GRACE_MS = 15_000
 
 /**
- * Sends SIGTERM, then SIGKILL if the child hasn't exited within the grace period, and returns
- * once it is reaped. An unreaped child may still use its database, so that throws instead.
+ * Watches a child from its spawn and returns a stop that sends SIGTERM, then SIGKILL if it
+ * hasn't exited within the grace period, and returns once it is reaped. Call it straight after
+ * `spawn()`, so a spawn failure is observed while the test runs. An unreaped child may still use
+ * its database, so a stop that cannot confirm the exit throws instead.
  */
-export async function stopChild(child: ChildProcess, graceMs = STOP_GRACE_MS) {
-  if (child.exitCode !== null || child.signalCode !== null) {
-    return
-  }
-  // Settles on exit, or on a spawn failure, which emits `error` and no `exit`.
+export function stoppable(child: ChildProcess, graceMs = STOP_GRACE_MS) {
+  // Settles on exit, or on a spawn failure, which emits `error` with no pid and no `exit`. A
+  // failed signal also emits `error`, but the child is still running.
   const exited = new Promise<void>((resolve) => {
     child.once('exit', () => resolve())
-    child.once('error', () => resolve())
+    child.on('error', () => {
+      if (child.pid === undefined) {
+        resolve()
+      }
+    })
   })
   const exitsWithin = () =>
     Promise.race([exited.then(() => true), delay(graceMs).then(() => false)])
 
-  child.kill('SIGTERM')
-  if (await exitsWithin()) {
-    return
-  }
-  child.kill('SIGKILL')
-  if (!(await exitsWithin())) {
-    throw new Error(`child_not_reaped:${child.pid}`)
+  return async () => {
+    if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) {
+      return
+    }
+    child.kill('SIGTERM')
+    if (await exitsWithin()) {
+      return
+    }
+    child.kill('SIGKILL')
+    if (!(await exitsWithin())) {
+      throw new Error(`child_not_reaped:${child.pid}`)
+    }
   }
 }
