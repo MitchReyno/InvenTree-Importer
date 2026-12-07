@@ -43,8 +43,8 @@ Agree a change's scope and the bar for a blocking review finding before the firs
 - Run `pnpm test` for the normal suite. It excludes the slow scanner/TUI tests.
 - After changing skills or agents, run `pnpm workflow-sync`. These checks compare all skill files and agent counterparts, allowing only the explicitly reviewed Codex adaptations in the test.
 - Run `pnpm test:scanner` when changing scanner/TUI behavior; it installs the scanner extra and runs the TUI tests. Use `pnpm test:all` to run both suites.
-- Scripted tool servers and fixture replies in `intake-server` tests must return only what the real tools can: keep them within the `@invimport/contracts` limits, and pin evidence and version IDs wherever the code under test sorts by them.
-- Agent session code whose behavior depends on event order (removal, Undo, edits, refused or failed writes, retries across turns) gets a seeded randomised sequence test checking its invariants, in addition to scenario regressions.
+- Scripted tool servers and fixture replies in `intake-server` tests must return only what the real tools can: keep them within the `@invimport/contracts` limits, and pin evidence and version IDs wherever the code under test sorts by them. A simulated batch or session server must also behave as the intake server does: next to each behaviour it models (when a lot's observation-set version changes, which notices Review's actions send, what each contract version checks), cite the `intake-server/src` code it follows.
+- Agent session code whose behavior depends on event order (removal, Undo, edits, refused or failed writes, retries across turns) gets a seeded randomised sequence test checking its invariants, in addition to scenario regressions. Its generator also injects Review events between the agent's tool calls within a turn, not only between turns.
 - Run `pnpm lint:backend` (or `uv run --project backend ruff check --config backend/pyproject.toml backend`) on changed Python files. Add or update regression tests for behavior changes, and report the checks run and any failures.
 
 ## Repository layout and local data

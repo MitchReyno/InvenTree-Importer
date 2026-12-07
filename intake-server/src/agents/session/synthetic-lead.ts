@@ -937,6 +937,9 @@ export async function syntheticLeadTurn(
     const rejectedFallbacks = new Set<Sealed>()
     // Notes relied on that Review has removed or replaced, found this turn, as `note id:`.
     const goneNotes = new Set<string>()
+    // Photo versions any read this turn showed removed: the removal made stale what relied on
+    // them, even if Undo has brought them back since.
+    const seenRemoved = new Set<string>()
 
     // Whether a sealed note's photo is still there with the text it was sealed with.
     const sealedNoteState = async (sealed: Sealed): Promise<NoteState> => {
@@ -1098,14 +1101,25 @@ export async function syntheticLeadTurn(
       // The identity and the estimate are each stale once Review removes a reading or note it
       // relies on; they can rely on different ones, since a restated identity keeps the estimate.
       const forgetIfHidden = async () => {
-        const hidden = new Set([...hiddenNow()].map((observation) => observation.id))
+        for (const observation of Object.values(observations)) {
+          if (observation && isHidden(observation)) {
+            seenRemoved.add(versionOf(observation) ?? '')
+          }
+        }
+        removedNow.forEach((versionId) => seenRemoved.add(versionId))
+        const hidden = new Set(
+          Object.values(observations)
+            .filter((observation): observation is Observation => observation !== null)
+            .filter((observation) => seenRemoved.has(versionOf(observation) ?? ''))
+            .map((observation) => observation.id),
+        )
         const removedNotes = [
           ...goneNotes,
           ...[...noteOf]
             .filter(([evidenceId]) =>
               originals.some(
                 (original) =>
-                  original.evidenceId === evidenceId && removedNow.has(original.versionId),
+                  original.evidenceId === evidenceId && seenRemoved.has(original.versionId),
               ),
             )
             .map(([, sealed]) => `${sealed.id}:`),
@@ -1461,6 +1475,9 @@ export async function syntheticLeadTurn(
           !now.retired &&
           countFor(lotId, cited) === counted &&
           now.observation_set_version === version &&
+          // Removal and Undo change which members are listed, not the set's version.
+          now.observation_ids.length === members.size &&
+          now.observation_ids.every((id) => members.has(id)) &&
           cited.every(
             (observation) =>
               now.observation_ids.includes(observation.id) &&

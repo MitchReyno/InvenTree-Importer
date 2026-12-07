@@ -119,6 +119,20 @@ None yet.
     - The new replan can repeat once per newly edited reading, which the retry budget did not count, so the bound is now twice the lot's readings plus the sealed notes.
     - The `/7` path has no separate estimate read, so it is unchanged.
 
+- **2026-12-07, review round 20** (at `58897c25`): one important finding in scope.
+  - Under `/6`, Undo landing between the identity write and the estimate's last read left the lead sending the stand-in count, as removal and Undo do not change a set's version and the last read's check looked only at the cited readings. The check now also requires the lot to list the members the pass planned from. Regression: "a /6 estimate does not send the stand-in count when Undo lands during publication", RED on the previous lead.
+  - Second round in a row with a case of one class: the estimate's last read compared a chosen few fields of the plan. The shared rule is that a Review event landing between the lead's calls must not leave a count the readings no longer support. It is now tested directly: the sequence world injects a random Review event (removal, Undo, note edit or operator edit) right after a `/6` identity is accepted, from its own seeded generator so recorded seeds replay unchanged.
+  - The world fixture's set version followed the visible members, which hid this path; the server bumps it only when an observation joins or leaves a lot. Checking the rest of the world against the server code found two more differences: a `/6` session gets a revision notice only for a removal (not for Undo or edits), and a note edit stales nothing under either contract. The world now matches, citing the server code for each behaviour. Since the server keeps proposals current through an edit it does not announce, the oracle checks only that such a lot's identity is not stale until the lead next writes for it.
+  - The mid-turn events found more, all fixed or attributed:
+    - A removal seen earlier in a turn and undone before the lead reached another lot relying on that photo's note left that lot's identity in place, though the removal made it stale. The lead now keeps, for the rest of the turn, every photo any read showed removed, for deciding what is stale.
+    - Writes citing a reading the operator edited after the lead's last read are accepted under `/6`, which checks no revisions; the world now allows them, and the lead drops the reading on its next read.
+    - An edit to a reading followed by its photo's removal before any read is KI-009; a removal undone before the lead's next look is KI-008. The oracle exempts exactly those.
+    - The world sent the `/6` removal notice only for removals between steps; a removal mid-turn now queues one for the next turn too, as the server's does.
+  - Impact check:
+    - The membership check is read only at the `/6` estimate's last read; a replan there is one more pass, which the budget already covers, as each such pass follows a removal or Undo the lead has not yet planned around.
+    - `seenRemoved` only adds to what `forgetIfHidden` forgets; selection and hiding still use the current read, so it cannot make the lead cite a removed photo or hide a restored one. It lasts one turn.
+    - Searched `readBatch()`: seven calls. Lot formation's count check and stale-reply re-read, the no-note lot check, the first publication read, the re-read after a write refused for a removal, the re-read when the estimate check finds a removal, and the estimate's last read. Only the last decides a write without planning the lot again, so only it needed the membership check.
+
 ## Open items
 
 Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
