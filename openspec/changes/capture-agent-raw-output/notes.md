@@ -35,3 +35,22 @@ The tests that pin these are 2.2.11 and 2.2.15 in Task 2 and the trailer, owners
 - **Codex tool-output deltas keep only their size.** A streaming `outputDelta` is a fragment that can split any JSON inside it, so no per-delta scan can be trusted. Each delta is kept as `[tool output: N bytes]`, and the completed item's whole output is the one that is scanned and kept.
 - **Any unsuccessful exit counts as an early end**, a nonzero code as well as a signal, without changing how the exit is classified.
 - **Known values are searched one by one**, so a value that starts inside another is found and merged with it; base64 runs are found by a single-pass scanner rather than a backtracking pattern. The head is rescanned only when the final store read learned a new token, and that pass is charged first.
+
+## PR-A review: scope, bar and convergence
+
+Three review rounds of PR-A each found new cases of one class: provider text reaching the record by a path that redaction or reasoning replacement didn't cover (escapes, embedded JSON among prose, splits across chunks or deltas, overlapping matches, output that ended early). The loop was not converging case by case. The shared rule is now enforced and tested directly: no text from the provider reaches the record if, once its JSON escapes are decoded, it still holds any part of a known secret or a credential pattern. A fail-closed check runs on the finished record and withholds any line that breaks the rule, whatever path produced it, and a seeded randomised test generates mixed output to test the rule itself.
+
+Scope for later rounds: the recorder, redaction, frame recognition, the `AgentChild` taps, both adapters, the sink and the runner hand-off, as Tasks 1 and 2 describe. The behaviours in scope are text kept or withheld, the outcome and error code of a turn, bounded work and waits, and shutdown.
+
+Non-goals: storage, retention and reads (PR-B to PR-D); the VM hand-off (PR-C); reasoning written as plain text inside tool output, which the design accepts as a documented limit.
+
+Blocking bar: capture is dormant until PR-B sets `onRawOutput`, but this code decides what PR-B stores. A finding blocks when output a real Claude or Codex turn can produce puts any part of a known secret, a credential, or reasoning text into the record, changes a turn's outcome, or holds the worker past the capture wait. Synthetic inputs a real CLI can't produce, and display-only differences, are recorded as follow-ups rather than blocking.
+
+The rule is enforced in two layers. Redaction now decodes `\uXXXX` and `\/` escapes before matching, in every string it redacts and in stderr, so a value spelled with escapes is found wherever it appears; kept text shows those characters decoded. The record's last check then reads each kept line as written, unescaped, and as the strings and keys it parses to, and replaces a line holding any 10-character piece of a known value (outside a credential's public `sk-…-` prefix) or a credential pattern with `[raw-output: line withheld, N bytes]`. The check's work is bounded by the record's own size and runs outside the work budget. `tests/raw-output-property.test.ts` builds 400 seeded turns mixing the shapes every earlier finding came from, and asserts both that the rule holds and that the redaction steps hold it without the last check withholding a line. Disabling the early-output cut fails the second assertion.
+
+Check of what these fixes could break, before round 4:
+
+- Readers of `Redactor.redact`: frame strings and keys, embedded strings and keys, tool text and stderr all now see decoded text. A decoded property name can collide with another after redaction; that already refuses the frame to a size marker. `redactValues`, used to rescan the head for a token learned late, doesn't decode; head lines are serialized frames, which never escape ASCII or other printable characters.
+- The early-output cut runs on stderr after decoding, so its cut marker counts decoded bytes.
+- The last check runs after the head, tail and stderr tail are built and before the totals are computed, so `bytes_kept` counts the withheld markers. A withheld marker can be longer than a short line it replaces; if enough short lines in one record were withheld to pass the contract's byte limit, the record would fail its own validation and the turn would keep no record, which is the safe outcome.
+- Nothing moved relative to the outcome latch, the sink or the runner; no stored state changed.

@@ -135,13 +135,6 @@ function unescaped(text: string) {
     .replace(/\\/g, '')
 }
 
-/** Undoes `\uXXXX` and `\/` escapes in text kept as written, so redaction sees the characters. */
-function unescapeJson(text: string) {
-  return text
-    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/\\\//g, '/')
-}
-
 /** How many times a span search may start again after a bracket that never closed. */
 const SPAN_RESTARTS = 8
 
@@ -523,14 +516,14 @@ class FrameWalk {
   }
 
   /**
-   * Tool output with every embedded JSON value scanned, wherever it sits among other text, and
-   * the text around them unescaped so redaction sees the characters escapes spell. Each pass over
-   * the text is charged before it runs; see the design's limit for reasoning in plain text.
+   * Tool output with every embedded JSON value scanned, wherever it sits among other text. Each
+   * pass over the text is charged before it runs; see the design's limit for reasoning in plain
+   * text.
    */
   private toolText(text: string, level: number): string {
     this.charge(utf8Bytes(text))
     if (level >= EMBEDDED_MAX_LEVELS) {
-      return hasReasoningResidue(text) ? withheldToolText(text, 'reasoning') : unescapeJson(text)
+      return hasReasoningResidue(text) ? withheldToolText(text, 'reasoning') : text
     }
     const spans = jsonSpans(text, (units) => this.budget.charge(units))
     if (!spans) {
@@ -549,11 +542,11 @@ class FrameWalk {
       }
       // Kept apart, so the text before and after a span can't join into a match.
       uncovered += `${text.slice(from, start)}\n`
-      result += unescapeJson(text.slice(from, start)) + (scanned.text ?? text.slice(start, end))
+      result += text.slice(from, start) + (scanned.text ?? text.slice(start, end))
       from = end
     }
     uncovered += text.slice(from)
-    result += unescapeJson(text.slice(from))
+    result += text.slice(from)
     this.charge(utf8Bytes(uncovered))
     return hasReasoningResidue(uncovered) ? withheldToolText(text, 'reasoning') : result
   }

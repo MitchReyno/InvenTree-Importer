@@ -11,7 +11,7 @@ import {
   type RawOutputProvider,
   type WorkBudget,
 } from './raw-output-frames.ts'
-import { Redactor, type KnownSecret } from './raw-output-redaction.ts'
+import { Redactor, unescapeJson, type KnownSecret } from './raw-output-redaction.ts'
 
 export type { RawOutputProvider } from './raw-output-frames.ts'
 
@@ -119,6 +119,20 @@ class TurnBudget implements WorkBudget {
     }
     this.spent += bytes
     return true
+  }
+}
+
+/** Every string and property name in a parsed value, each also with its escapes undone. */
+function collectStrings(value: unknown, into: string[]) {
+  if (typeof value === 'string') {
+    into.push(value, unescapeJson(value))
+  } else if (Array.isArray(value)) {
+    value.forEach((item) => collectStrings(item, into))
+  } else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      into.push(key)
+      collectStrings(item, into)
+    }
   }
 }
 
@@ -364,8 +378,9 @@ export class RawOutputRecorder implements ChildOutputTap {
       return undefined
     }
     const head = learned ? this.rescannedHead() : this.head
-    const stdoutText = [...head, ...tail].join('\n')
+    const stdoutText = this.checked([...head, ...tail]).join('\n')
     const stderr = this.stderrText()
+    stderr.text = this.checked(stderr.text.split('\n')).join('\n')
     const record: RawOutputCaptureDto = {
       stdout: {
         text: stdoutText,
@@ -541,8 +556,34 @@ export class RawOutputRecorder implements ChildOutputTap {
    * Stderr redacted whole, then its tail. Output that ended early has its unresolved suffix,
    * which could be the start of a secret, replaced by a cut marker first.
    */
+  /**
+   * The record's last check, whatever path a line took: each kept line, as written, with its
+   * escapes undone, and as the strings and keys it parses to, must hold no piece of a known
+   * value and no credential pattern. A line that does keeps only its size. Bounded by the
+   * record's own size, so it runs outside the work budget.
+   */
+  private checked(lines: string[]) {
+    return lines.map((line) => {
+      if (!line || !this.leaksIn(line)) {
+        return line
+      }
+      return `[raw-output: line withheld, ${utf8Bytes(line)} bytes]`
+    })
+  }
+
+  private leaksIn(line: string) {
+    const views = [line, unescapeJson(line)]
+    try {
+      collectStrings(JSON.parse(line), views)
+    } catch {
+      /* Not JSON: its text views are enough. */
+    }
+    return views.some((view) => this.redactor.leaks(view))
+  }
+
   private stderrText() {
-    let text = Buffer.concat(this.stderr).toString('utf8')
+    // Escapes undone first, so redaction sees the characters a `\uXXXX` run spells.
+    let text = unescapeJson(Buffer.concat(this.stderr).toString('utf8'))
     // Charged once for the suffix scan and once for redaction, before either runs.
     if (!this.budget.charge(Math.min(2 * utf8Bytes(text), STEP_MAX_BYTES))) {
       this.incomplete = true

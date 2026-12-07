@@ -884,7 +884,8 @@ test('every home, plain and JSON-escaped, becomes ~', async () => {
   const rec = recorder({ homes: [HOME, '/Users/runtime'] })
   err(rec, `a ${HOME}/x b /Users/runtime/y c ${HOME.replaceAll('/', '\\/')}\\/z\n`)
   const record = await finish(rec)
-  assert.equal(record.stderr.text, 'a ~/x b ~/y c ~\\/z\n')
+  // Escapes are undone before redaction, so the escaped path is shown decoded.
+  assert.equal(record.stderr.text, 'a ~/x b ~/y c ~/z\n')
 })
 
 test('a session turn without HOME still shows the runtime home as ~', async () => {

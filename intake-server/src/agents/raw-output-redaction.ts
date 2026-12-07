@@ -103,6 +103,13 @@ export function environmentSecrets(env: NodeJS.ProcessEnv): KnownSecret[] {
   return secrets
 }
 
+/** Undoes `\uXXXX` and `\/` escapes in text kept as written, so redaction sees the characters. */
+export function unescapeJson(text: string) {
+  return text
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/\\\//g, '/')
+}
+
 function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
@@ -121,6 +128,7 @@ export class Redactor {
   private secrets: KnownSecret[] = []
   private labels = new Map<string, string>()
   replacements = 0
+  private pieces: Set<string> | undefined
 
   private readonly homes: RegExp[]
 
@@ -131,6 +139,7 @@ export class Redactor {
 
   /** Adds values learned later, such as a token read from the credential store at the end. */
   add(secrets: readonly KnownSecret[]) {
+    this.pieces = undefined
     for (const secret of secrets) {
       if (secret.value.length && !this.labels.has(secret.value)) {
         this.secrets.push(secret)
@@ -162,7 +171,9 @@ export class Redactor {
    * as one, so no replacement leaves part of a larger credential behind.
    */
   redact(text: string): string {
-    return this.withoutHome(this.replaced(text, this.spans(text)))
+    // Escapes undone first, so a value written as `\uXXXX` runs is still found.
+    const decoded = unescapeJson(text)
+    return this.withoutHome(this.replaced(decoded, this.spans(decoded)))
   }
 
   private replaced(text: string, spans: readonly SecretSpan[]) {
@@ -212,6 +223,43 @@ export class Redactor {
       found.push({ start, end, rank: 0, label: 'base64', bearerWord: 0 })
     }
     return mergeSpans(found)
+  }
+
+  /**
+   * Whether text still holds any piece of a known value, or a credential pattern: the record's
+   * last check, made on each kept line in every decoded form. A piece is any run of
+   * `LEAK_WINDOW` characters from a value, outside a credential's public prefix; a value shorter
+   * than that counts whole.
+   */
+  leaks(text: string): boolean {
+    if (this.patternRemains(text)) {
+      return true
+    }
+    const pieces = this.leakPieces()
+    if (!pieces.size) {
+      return false
+    }
+    for (let index = 0; index + LEAK_WINDOW <= text.length; index += 1) {
+      if (pieces.has(text.slice(index, index + LEAK_WINDOW))) {
+        return true
+      }
+    }
+    return [...this.labels.keys()].some((form) => form.length < LEAK_WINDOW && text.includes(form))
+  }
+
+  private leakPieces() {
+    if (this.pieces) {
+      return this.pieces
+    }
+    const pieces = new Set<string>()
+    for (const form of this.labels.keys()) {
+      const secret = form.slice(PUBLIC_PREFIX.exec(form)?.[0].length ?? 0)
+      for (let index = 0; index + LEAK_WINDOW <= secret.length; index += 1) {
+        pieces.add(secret.slice(index, index + LEAK_WINDOW))
+      }
+    }
+    this.pieces = pieces
+    return pieces
   }
 
   /** Whether any credential pattern still matches, as a check over a serialized frame. */
@@ -265,6 +313,11 @@ function homePrefixes(homes: readonly string[]) {
     .sort((a, b) => b.length - a.length)
     .map((form) => new RegExp(`${escapeRegExp(form)}(?=\\\\?/|$|[^A-Za-z0-9._-])`, 'g'))
 }
+
+/** The length of a known value's piece that counts as leaked in the record's last check. */
+export const LEAK_WINDOW = 10
+/** A credential's format prefix, the same for every key of its kind, so not a secret part. */
+const PUBLIC_PREFIX = /^(?:sk-ant-[a-z]+\d*-|sk-(?:proj-)?)/
 
 /** Characters that end a token, key or base64 run. */
 const TOKEN_BREAK = /[\s"'`<>()[\]{},;]/
