@@ -938,7 +938,12 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
                 sawPending = true
                 clientHasUnresolved = true
                 item.reply.resolve(challenge(pendingLoginId))
+              } else if (vmState === 'connected') {
+                // codex-login.ts:583-598 returns connected when an account is already active.
+                clientHasUnresolved = false
+                item.reply.resolve(Response.json({ state: 'connected' }))
               } else {
+                sawPendingRefusal = true
                 if (!isBlocked) {
                   clientHasUnresolved = true
                 }

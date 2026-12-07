@@ -505,3 +505,33 @@ test('a Retry hitting a pre-dispatch WritesBlocked race via the real client keep
   expect(box).toHaveValue('Separate draft stays in box')
   expect(pendingMessage('draft:batch:retry-blocked-race').text).toBe('Separate draft stays in box')
 })
+
+test('keeps the draft when submit runs after the gate latches but before composer props disable', () => {
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const send = vi.fn()
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <SessionChat
+        storeKey="batch:early-guard-race"
+        batchId="batch"
+        jobId="job"
+        state="running"
+        send={send}
+        startFresh={vi.fn()}
+      />
+    </WriteGateContext.Provider>,
+  )
+
+  const box = screen.getByLabelText('Message this session')
+  fireEvent.change(box, { target: { value: 'Kept if gate latches before re-render' } })
+
+  gate.latch('update_required')
+  fireEvent.submit(box.closest('form')!)
+
+  expect(send).not.toHaveBeenCalled()
+  expect(box).toHaveValue('Kept if gate latches before re-render')
+  expect(pendingMessage('draft:batch:early-guard-race').text).toBe(
+    'Kept if gate latches before re-render',
+  )
+})

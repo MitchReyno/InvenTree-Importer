@@ -11,7 +11,7 @@ const HINT = 'Enter to send · Shift+Enter for a new line'
 
 type SessionChatProps = {
   messages: ChatMessage[]
-  onSend: (text: string) => void
+  onSend: (text: string) => boolean | void
   /** Only a cancelled session stops taking messages. */
   disabled?: boolean
   /** Holds the draft but blocks sending, such as while an earlier message is unconfirmed. */
@@ -62,7 +62,9 @@ export function SessionChat({
     if (!text || disabled || sendDisabled) {
       return
     }
-    onSend(text)
+    if (onSend(text) === false) {
+      return
+    }
     editDraft('')
   }
 

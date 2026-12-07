@@ -270,7 +270,7 @@ export function BulkEditPanel({
           {apply.pending ? (
             <span>
               <Button
-                disabled={apply.busy}
+                disabled={apply.busy || apply.boundary}
                 onClick={() =>
                   void apply.retry().then((result) => finish(result, preview.lotIds.length))
                 }

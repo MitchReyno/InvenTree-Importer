@@ -141,14 +141,14 @@ export function SessionChatPanel({
 
   const session = { storeKey, batchId, jobId }
 
-  const submit = (text: string) => {
+  const submit = (text: string): boolean => {
     if (
       cancelled ||
       sendBlocked ||
       hasPendingSend(storeKey) ||
       (gate !== undefined && gate.blocked() !== null)
     ) {
-      return
+      return false
     }
     setMessage('')
     void deliver(
@@ -159,6 +159,7 @@ export function SessionChatPanel({
       gate,
       (rejected) => editPending(draftKey, rejected),
     ).then((ok) => ok && confirmed())
+    return true
   }
 
   return (

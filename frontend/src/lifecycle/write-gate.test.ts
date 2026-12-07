@@ -175,7 +175,7 @@ test('a response from another history is a boundary: nothing sent before it, or 
   expect(late).toBeInstanceOf(HistoryChanged)
   expect((late as HistoryChanged).status).toBe(200)
   // Outcome in the restored history is unknown without validating a receipt against B.
-  expect(classifyFailure(late)).toEqual({ kind: 'rejected', code: 'history_changed' })
+  expect(classifyFailure(late)).toEqual({ kind: 'boundary', code: 'history_changed' })
 
   // Until the page adopts the restored history, it sends nothing, reads included.
   await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
