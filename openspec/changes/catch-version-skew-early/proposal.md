@@ -14,7 +14,7 @@ The outcome:
 - The guest's turn greeting carries one named capability map, read through one parser, with a cumulative manifest revision. The coordinator claims only a guest that can read the turn's manifest, still starting guests on demand, and refuses the turn before it records or sends the command, with its own failure code `agent_vm_outdated`, only when a guest that greeted during the claim proved the route outdated.
 - A contracts test fails when the contract of a browser write operation changes without a new client level, and CI refuses a rewrite of an earlier ledger entry.
 - A write tool reports what is known about its outcome: a known rollback stays `tool_failed`, an unknown commit is `outcome_uncertain` with advice to re-read state before retrying, and a known commit whose later step failed reports the commit. This applies to every session. The synthetic lead treats an unfamiliar error as final, and one guard stops it republishing an uncertain lot proposal, so a lead with the guard does not resend an uncertain write while its checkpoint is reused. Older images and lost checkpoints can still resend until operation IDs.
-- Whether `/6` sessions get the `/7` source checks is left to the user, as a separate optional slice, because BI-022's activation shrinks the gap to retained and bridge sessions.
+- A `/6` proposal resting on a source any of the six `/7` checks would refuse is accepted and stored stale, under the Capture lock and before any publication effect, so it never reaches Review as current and changes nothing downstream.
 
 Operation IDs with idempotent replay were part of the first plan. They moved to a follow-up recorded in the register's [other findings](../../../docs/tech-debt.md#other-findings), with what the plan reviews learned about them. Later rounds tried reconciling uncertain writes in the synthetic lead (checkpointed markers, receipt reads, a guest capability, rollback fences) and found a new hole each time, so that moved to the same follow-up; this change adds no migration.
 
@@ -61,7 +61,7 @@ Included:
 - A contracts test and ledger that tie `CLIENT_LEVEL` to the effective write contracts, and a CI check that the ledgers only grow.
 - Outcome classification in the write tools' wrappers for every session, and the synthetic lead's one publication guard, in one PR.
 - Characterization tests of today's behaviour, first.
-- The `/6` proposal currentness slice, only if the user chooses it, as described in [Open decisions](#open-decisions-and-assumptions).
+- `/6` proposal currentness: accepting and marking stale, as decided in [Decisions and assumptions](#decisions-and-assumptions).
 
 Non-goals:
 
@@ -96,9 +96,9 @@ None.
 ### Modified capabilities
 
 - `shared-vm-execution`: added requirements "Turn greetings carry a capability map", "The coordinator reads turn greetings through one parser", "Guests advertise a cumulative manifest revision", "A manifest schema no revision reads is refused as invalid input", "A manifest the guest can't read is refused before dispatch" and "Probes keep reaching guests that can answer them"; modified "Relays start guests only on demand".
-- `processing-agent-sessions`: added requirements "An outdated agent VM is its own failure", "Write tools report what is known about their outcome" and "The synthetic lead does not resend an uncertain write"; modified "A turn without a free VM connection goes back to the queue".
+- `processing-agent-sessions`: added requirements "An outdated agent VM is its own failure", "Write tools report what is known about their outcome", "The synthetic lead does not resend an uncertain write" and "A `/6` proposal with a superseded source is stored stale"; modified "A turn without a free VM connection goes back to the queue".
 
-The browser-write test changes no runtime behaviour, so it has no delta; BI-028's `live-updates` delta owns the client-level requirement. The optional `/6` currentness slice would add its own delta once the user chooses an option.
+The browser-write test changes no runtime behaviour, so it has no delta; BI-028's `live-updates` delta owns the client-level requirement. 
 
 ## Impact and dependencies
 
@@ -113,12 +113,12 @@ The browser-write test changes no runtime behaviour, so it has no delta; BI-028'
 - **BI-032** (`name-agent-failure-causes`, #339) adds a table test over every failure code's category and text; `agent_vm_outdated` joins it, whichever lands second. Both changes also modify "A turn without a free VM connection goes back to the queue": `pnpm openspec:overlap` reports a sync conflict when BI-032's change is present (checked against `origin/docs/name-agent-failure-causes` at 25714b57). Whichever change syncs second must rewrite its MODIFIED block on top of the other's text.
 - **BI-031** (`explicit-agent-turn-state`, #337) restructures `coordinator.ts` and the synthetic lead; the claim and the lead's publication guard rebase onto whichever lands first.
 
-## Open decisions and assumptions
+## Decisions and assumptions
 
-Decisions for the user:
+Decisions made by the user:
 
-1. **`/6` proposal currentness.** Three options, described in the design's [`/6` currentness options](design.md#6-proposal-currentness-options): leave `/6` as it is; refuse `/6` publications as `/7` does; or accept them and mark them stale at once. The recommendation depends on when PR-G2 is expected. If it is near, leave `/6` alone; if it is far off, accept and mark stale, because refusing would reach agents whose sealed `/6` instructions don't explain the refusal. The slice is optional and nothing else depends on it.
-2. **Write responses in the client-level digest.** The recommendation is to cover each write's success response as well as its request, because an old tab that cannot decode a committed write's response reports a failure for a write that landed. The cost is a forced reload for additive response fields too.
+1. **`/6` proposal currentness: accept and mark stale.** BI-022 PR-G2 is not scheduled, so `/6` remains the deployed version for some time; refusing would reach agents whose sealed `/6` instructions don't explain the refusal.
+2. **Write responses are in the client-level digest.** An old tab that cannot decode a committed write's response reports a failure for a write that landed. The cost is a forced reload for additive response fields too.
 
 Assumptions:
 

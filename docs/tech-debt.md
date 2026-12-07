@@ -99,10 +99,10 @@ The fix is a shared authorized-headers helper in `intake-server/tests/support`, 
 - **Direction:**
   - Guest manifests: Advertise in the guest handshake which manifest fields the guest accepts, either as a schema revision bumped for every field an older guest refuses or as explicit field capabilities, and test admission against an older guest that reports the same `/6` identifier.
   - Browser writes: A version for client write operations, with a test that fails when their schemas change without it.
-  - Proposal currentness, optional: the `/7` sessions' extra source checks for proposals from `/6` sessions, as refusals or by marking the proposal stale, or neither if BI-022's activation is near; the user decides.
+  - Proposal currentness: the `/7` sessions' extra source checks for proposals from `/6` sessions, by accepting the proposal and storing it stale before any publication effect (decided by the user, since BI-022's activation is not scheduled).
   - Retries: Report what is known about a write's outcome, so a lost commit acknowledgement is uncertain rather than "changed nothing", for every session; a synthetic lead with the guard treats an uncertain write as final and does not resend it while its checkpoint is reused, while older images and lost checkpoints still can. Operation IDs, and reconciling uncertain writes in the lead, are a follow-up (see [other findings](#other-findings)).
 - **Size:** L.
-- **Status:** Planned as BI-034 ([`catch-version-skew-early`](../openspec/changes/catch-version-skew-early/)) for the guest manifests, browser writes and write outcomes; `/6` proposal currentness is an optional slice awaiting the user's decision; operation IDs are a follow-up.
+- **Status:** Planned as BI-034 ([`catch-version-skew-early`](../openspec/changes/catch-version-skew-early/)) for the guest manifests, browser writes (requests and success responses), write outcomes and `/6` proposal currentness; operation IDs are a follow-up.
 
 ## Other findings
 

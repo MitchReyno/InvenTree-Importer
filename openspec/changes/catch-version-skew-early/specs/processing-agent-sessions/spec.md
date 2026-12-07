@@ -72,6 +72,28 @@ A synthetic Examine lead built with this change SHALL NOT send again a `record_o
 - **WHEN** a replacement attempt runs from the saved checkpoint
 - **THEN** the lot is not published again
 
+### Requirement: A `/6` proposal with a superseded source is stored stale
+
+A `/6` session's `publish` SHALL decide, under the Capture lock and before any publication effect, whether any `/7` source check fails. If one does, it SHALL store the proposal stale with reason `source_superseded` and send the usual revision notice, and SHALL queue or revise no successors, apply no estimate and queue no renders for it.
+
+#### Scenario: Each superseded source
+
+- **GIVEN** a `/6` proposal resting, in turn, on a relied-on proposal no longer current, one published under a moved Match outcome, an observation not active at the cited revision, a lot whose observation set moved, a replaced note, and a retired lot
+- **WHEN** the session publishes it
+- **THEN** each is stored stale with `source_superseded` and the session receives a revision notice
+
+#### Scenario: No downstream effect
+
+- **GIVEN** a stale `/6` identity proposal with an estimate and images
+- **WHEN** it is published through `propose_images`
+- **THEN** no successor is queued or revised, the estimate is not applied and the render queue is unchanged
+
+#### Scenario: A current `/6` proposal
+
+- **GIVEN** a `/6` proposal whose sources all pass
+- **WHEN** the session publishes it
+- **THEN** it is published and its effects run as today
+
 ## MODIFIED Requirements
 
 ### Requirement: A turn without a free VM connection goes back to the queue

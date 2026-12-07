@@ -20,7 +20,7 @@ Goals, from the [proposal](proposal.md):
 - A guest that cannot read a turn's manifest is never sent it; a route whose guests are outdated is reported before anything is recorded or sent ([shared-vm-execution delta](specs/shared-vm-execution/spec.md)).
 - Changing a browser write's contract without a new client level fails a test, and an earlier ledger entry cannot be rewritten.
 - A write tool reports what is known about its outcome, and the synthetic lead never resends an uncertain write ([processing-agent-sessions delta](specs/processing-agent-sessions/spec.md)).
-- The user decides whether `/6` sessions get the `/7` source checks.
+- A `/6` proposal resting on a superseded source is stored stale, with no downstream effect ([processing-agent-sessions delta](specs/processing-agent-sessions/spec.md)).
 
 Constraints:
 
@@ -157,9 +157,9 @@ A contracts test, `contracts/tests/client-level.test.ts`, reads `contracts/gener
 - the method and path template;
 - the effective parameters: the path item's parameters merged with the operation's, an operation parameter replacing a path-item one with the same `name` and `in`, each with `required` and its schema;
 - `requestBody.required`, and for each media type its schema with every `$ref` resolved and every `x-intake-*` constraint on the media entry (such as `x-intake-max-bytes`);
-- if the user agrees (see [Risks and open decisions](#risks-and-open-decisions)), the success status and success response schema.
+- each success response (every `2xx` status): the status code, and for each media type the media type and its schema with every `$ref` resolved. The user decided responses are covered, because an old tab that cannot decode a committed write's response reports a failure for a write that landed; any response change, additive ones included, needs a `CLIENT_LEVEL` bump.
 
-It strips the annotation keywords `description`, `title`, `$comment` and `examples` only where they are schema keywords, walking the schema by its structure: never as keys inside a `properties` map (or `patternProperties`, `$defs` or `definitions`), because `BatchCreate.title` (`contracts/src/capture.ts:236`) and the `CaptureEdit` payload's `description` are real fields. It also strips the operation's `x-intake-client` timeout policy, and leaves out error responses, which are shared by reads. The guest manifest digest uses the same walker. Keys are sorted; arrays keep their order.
+It strips the annotation keywords `description`, `title`, `$comment` and `examples` only where they are schema keywords, walking the schema by its structure: never as keys inside a `properties` map (or `patternProperties`, `$defs` or `definitions`), because `BatchCreate.title` (`contracts/src/capture.ts:236`) and the `CaptureEdit` payload's `description` are real fields. It also strips the operation's `x-intake-client` timeout policy. Error responses are left out of each operation: every operation declares the same `default` response, `ErrorDto` (`generate.cjs:120`, `129`, `156`), which the typed client validates in one place (`client-policy.ts:93`). Instead `ErrorDto`'s schema enters the digest once, so a change to it still needs a bump. Error codes are not in the document; the few the frontend branches on (such as `stale_question`) stay under the `CLIENT_LEVEL` comment's rule. The guest manifest digest uses the same walker. Keys are sorted; arrays keep their order.
 
 The ledger, `contracts/tests/fixtures/client-write-levels.json`, holds `{ level, digest }` entries. The test requires the last entry's level to equal `CLIENT_LEVEL`, its digest to equal the computed one, and levels to rise by one. Equal digests at two levels are allowed: BI-028 PR-B2 bumps the level for a header-carried history identity that the document does not describe. Its failure message names the fix: bump `CLIENT_LEVEL` and append an entry.
 
@@ -204,11 +204,9 @@ Today a lost acknowledgement answers `tool_failed`, which the lead retries (`:45
 
 The first plan added optional operation IDs, an `agent_tool_operation` table and idempotent replay. Round 1 of its review found that the design needed more than this change should carry, so it moved to a follow-up, recorded in the register's [other findings](../../../docs/tech-debt.md#other-findings). Rounds 3 to 8 tried client-side reconciliation instead (unresolved-write markers in the lead's checkpoint, receipt reads, a guest capability and rollback fences) and found a new hole each round; only server-side dedupe by operation ID closes them, so that machinery moved to the same follow-up. The register records the lessons, among them: `propose_lot` can create a duplicate lot when its observations are operator-edited, so it needs an ID too; group lineages live in `agent_session_lineage`, not `processing_job`; `ask` with previews commits before rendering, so a stored result cannot replay its images; the migration makes a server rollback a database restore; and a lead must checkpoint each exact request, not only its ID, because a replacement attempt rebuilds requests against a newer revision.
 
-### `/6` proposal currentness options
+### `/6` proposals with a superseded source are stored stale
 
-The user chooses one. The slice is independent of the rest.
-
-The checks `/7` runs and `/6` skips are the six in `requireCurrentReliance` (`handlers.ts:1746-1821`):
+Decided by the user: `/6` publications are accepted and marked stale (BI-022 PR-G2, which moves new leads to `/7`, is not scheduled). The checks `/7` runs and `/6` skips are the six in `requireCurrentReliance` (`handlers.ts:1746-1821`):
 
 1. a relied-on proposal that is not current, at any depth (`notCurrent`);
 2. a relied-on proposal published under a Match outcome, identity or binding its lot has moved on from (`reliesOnMovedOutcome`);
@@ -219,13 +217,14 @@ The checks `/7` runs and `/6` skips are the six in `requireCurrentReliance` (`ha
 
 `/6` batches have no Match stage, so check 2 can only matter for a `/6` proposal relying on a proposal recorded under a Match outcome, such as on a batch upgraded at PR-G2's cutover; it is carried over all the same, so the two versions share one rule.
 
-| Option | What `/6` sessions get | Benefit | Cost and risk |
-| --- | --- | --- | --- |
-| A. Leave `/6` as it is | Only the removed-source refusal | No work; PR-G2 moves new leads to `/7` | Until PR-G2, every deployed session can publish a proposal resting on any of the six. It looks current until a later change marks it stale, and nothing may |
-| B. Refuse as `/7` does | All six as refusals | One rule for both versions | `/6` instructions are sealed and do not describe these refusals, and lot sessions have no brief to re-read, so an agent may loop on `stale` until its turn ends. New refusal texts would be needed for `/6`. Instructions cannot change without a new profile revision |
-| C. Accept and mark stale | Under the Capture lock, before any publication effect, `publish` decides whether any of the six holds. If so, the proposal is stored already stale with reason `source_superseded` and the session receives the usual revision notice, but no publication effect runs: no successors are queued or revised and its estimate is not applied (`handlers.ts:3022-3034`). `publish` returns the decision, and `propose_images` skips `storeProposalImages` for a stale proposal, so no renders are queued (`handlers.ts:3481-3483`, `1444-1448`) | It never reaches Review or approval as current and changes nothing downstream; agents see the same notice they already handle; no refusal loop | Needs the stale marker and notice path to accept a proposal stored stale (`processing/currentness.ts`), and a split of `publish` into deciding and effects |
+For a `/6` session, `publish` decides currentness under the Capture lock, before any publication effect. When any of the six holds, the proposal is stored already stale with reason `source_superseded` and the session receives the usual revision notice, but no publication effect runs: no successors are queued or revised and its estimate is not applied (`handlers.ts:3022-3034`). `publish` returns the decision, and `propose_images` skips `storeProposalImages` for a stale proposal, so no renders are queued (`handlers.ts:3481-3483`, `1444-1448`). The stale proposal never reaches Review or approval as current, and agents see the same notice they already handle, with no refusal loop.
 
-After PR-G2, the `/6` population is retained attempts, sessions draining at the cutover (whose Start and replacement are refused after the switch) and the paired synthetic bridge route. The recommendation therefore depends on PR-G2's timing: if it is near, A; if it is far off, C. B is not recommended.
+This needs the stale marker and notice path to accept a proposal stored stale (`processing/currentness.ts`), and `publish` split into a decision and its effects; task 8 confirms both first.
+
+Alternatives rejected:
+
+- **Leave `/6` as it is.** Until PR-G2, every deployed session could publish a proposal resting on any of the six, and it would look current.
+- **Refuse as `/7` does.** `/6` instructions are sealed and do not describe these refusals, and lot sessions have no brief to re-read, so an agent may loop on `stale` until its turn ends.
 
 ## State, authority and failure behavior
 
@@ -267,9 +266,10 @@ No runtime change. The tests read generated and source files; `pnpm contracts:ch
 | Claim | Fast tier with the real bridge and fake guests: a no-map relay and a step-instruction turn fail with `agent_vm_outdated`, `recordChild` never called; a plain `/6` turn runs on the same guest; a mixed pool picks the compatible connection; a relay switched to a revision-2 image mid-run serves the next turn without restarting the bridge; a full relay whose only idle connection is incompatible gets a new guest; a one-lane relay whose image is still old starts at most one guest per wait, keeps the freshly greeted older guest and fails with `agent_vm_outdated`; no greeting during the wait gives today's outcomes; a busy revision-2 connection and a fresh revision-1 greeting give the capacity requeue, not `agent_vm_outdated` | Peer selection, on-demand starts and ordering against record and send |
 | Probes | Fast tier: a recorded revision-2 command; a no-map peer that reads it returns the removal proof; a peer that refuses the manifest leaves the outcome unconfirmed | Probe eligibility unchanged |
 | Cumulative acceptance | Fast tier: the retained-manifest corpus through `acceptManifest` | Compatibility at the guest's reader |
-| Ledgers | Contracts tests: digests, sequences, frozen schemas; negative controls on temporary copies for a new optional manifest field, a bump whose frozen schema leaves out one of two new fields, a changed write request schema, a changed path-item parameter, a flipped `requestBody.required`, a changed `x-intake-max-bytes`, and a changed constraint on a `properties.title` or `properties.description` field; CI script tests for an appended entry (pass), an edited entry (fail), a corpus manifest or frozen schema edited at the same path (fail) and a removed corpus file (fail) | The bump rules and their history |
+| Ledgers | Contracts tests: digests, sequences, frozen schemas; negative controls on temporary copies for a new optional manifest field, a bump whose frozen schema leaves out one of two new fields, a changed write request schema, a changed path-item parameter, a flipped `requestBody.required`, a changed `x-intake-max-bytes`, a changed constraint on a `properties.title` or `properties.description` field, an added field in a write's success response schema and a changed `ErrorDto`; CI script tests for an appended entry (pass), an edited entry (fail), a corpus manifest or frozen schema edited at the same path (fail) and a removed corpus file (fail) | The bump rules and their history |
 | Outcome classification | PG tier with `commit-ack-proxy`, extended with a mode that drops `COMMIT` before PostgreSQL receives it: committed and uncommitted unknown commits answer `outcome_uncertain`; a work error and a commit-time constraint rejection answer `tool_failed` with `rolled_back: true`; `08007` and a connection-class error during `COMMIT` answer `outcome_uncertain`; an `ask` with `preview: true` whose render returns `failed` or whose delivery throws after the commit reports the stored render requests and `incomplete`, with no question row; `preview_not_ready` stays its own result; a `publish` whose `queueSuccessors` fails answers `tool_failed` and leaves no proposal; the `outcome_uncertain` message says the outcome is unknown and to read the current state before retrying, asserted as text; a typed refusal (an oversized image) after a successful render reports the stored render requests and keeps `validation_failed` as the reason | Each row of the classification table |
 | Synthetic lead | Fast or PG tier, characterization first: after a lost acknowledgement answered `tool_failed`, a later turn resends the observation; `record_observation` and `propose_lot` answering `outcome_uncertain` are checkpointed as unrecorded or unformed and not sent again by a later turn or a replacement attempt that reuses the checkpoint; with PR-D's guard, `propose` answering `outcome_uncertain` on a lot formed this turn settles it and a replacement reusing the checkpoint does not publish it again | The lead does not resend uncertain writes while its checkpoint is reused |
+| `/6` currentness | PG tier: a `/6` proposal for each of the six checks is stored stale with its notice; with one of them, no successor is queued or revised, the estimate is not applied and `propose_images` queues no render; a current `/6` proposal publishes as today | The decision runs before every publication effect |
 | Failure text | Contracts and frontend tests: the code's category, summary and recovery render | API and UI text |
 
 Limits: fake guests stand in for old and refreshed images; no real older runner image is run. A real-VM check that a refreshed image advertises `manifest: 2` belongs on the greeting PR as manual evidence, if Mitch wants one; the smoke suite (`tooling/deployment/tests/dispatch/smoke.sh`) can carry it.
@@ -281,7 +281,7 @@ Limits: fake guests stand in for old and refreshed images; no real older runner 
 - **Ledgers and CI.** Test and CI only.
 - No migration. No live operation is authorized by this plan.
 
-## Risks and open decisions
+## Risks and decisions
 
 Risks:
 
@@ -290,7 +290,7 @@ Risks:
 - A write that landed while the lead treated it as final leaves an extra observation, a lot the lead does not reuse, or a proposal it did not follow up, visible in Review. Older images and lost checkpoints can still resend an uncertain write. The operation ID follow-up resolves both.
 - Coordinator and synthetic lead changes collide with BI-031's restructuring; whichever lands second rebases.
 
-Decisions for the user:
+Decisions made by the user:
 
-1. `/6` proposal currentness: option A, B or C [above](#6-proposal-currentness-options). Recommendation: A if PR-G2 is near, C if not.
-2. Whether the client-level digest covers write success responses. Recommendation: yes, because an old tab that cannot decode a committed write's response reports it as failed.
+1. `/6` proposal currentness: accept and mark stale, as [above](#6-proposals-with-a-superseded-source-are-stored-stale).
+2. The client-level digest covers write success responses as well as requests.

@@ -3,7 +3,7 @@
 ## Plan context
 
 - Proposal: [proposal.md](proposal.md). Design: [design.md](design.md). Reuse recommendation: extend the existing greeting, contracts, CI and tool wrappers; no new dependency and no migration.
-- Specs: [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md) deltas. The client-level test has no delta; the optional `/6` slice adds one once the user chooses an option.
+- Specs: [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md) deltas. The client-level test has no delta.
 - Change name: `catch-version-skew-early`. Every branch and commit/PR subject includes it.
 - Linked item: BI-034 in `docs/PLANNED_FUNCTIONALITY.md`; the [technical debt register](../../../docs/tech-debt.md#5-version-skew-between-components-fails-late)'s item 5 links here. Operation IDs are a follow-up in the register's other findings, not part of this change.
 - Read before any code or review: `AGENTS.md`, `CODE_GUIDELINES.md`, `intake-server/CODE_GUIDELINES.md`, `intake-server/TESTING.md`, `intake-server/ARCHITECTURE.md` and `intake-server/src/agents/ARCHITECTURE.md`; for the failure text, `frontend/CODE_GUIDELINES.md` and `frontend/ARCHITECTURE.md`.
@@ -23,7 +23,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | 5. Cumulative manifest revision, frozen schemas and corpus | Behaviour (additive) | Tasks 1 (history check), 4 | "Guests advertise a cumulative manifest revision" |
 | 6. Claim a compatible guest; `agent_vm_outdated` | Behaviour | Tasks 2, 4, 5 | "A manifest schema no revision reads is refused as invalid input"; "A manifest the guest can't read is refused before dispatch"; "Probes keep reaching guests that can answer them"; "An outdated agent VM is its own failure"; modified "Relays start guests only on demand" and "A turn without a free VM connection goes back to the queue" |
 | 7. Outcome classification and the lead's publication guard | Behaviour | Task 3 | "Write tools report what is known about their outcome"; "The synthetic lead does not resend an uncertain write" |
-| 8. `/6` proposal currentness (optional) | Behaviour | The user's choice of option | Design "`/6` proposal currentness options" |
+| 8. `/6` proposals stored stale | Behaviour | None | "A `/6` proposal with a superseded source is stored stale" |
 
 ## PR delivery map
 
@@ -34,16 +34,16 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | PR-C1 | The turn greeting carries a capability map read through one parser; guests advertise cumulative manifest revision 2; the corpus and frozen revision schemas | Tasks 4, 5 | Additive and safe alone: nothing is refused yet, older coordinators ignore the map | After PR-A (its history check covers the new ledger). BI-029 coordination as task 4 describes. Before BI-022 PR-G2 if possible | `interactive-app`, `feat/catch-version-skew-early-greeting`, `feat(catch-version-skew-early): advertise guest capabilities and manifest revision` | `pnpm test:intake`, `pnpm contracts:check`, `pnpm typecheck`, lint and format; `pnpm db:intake test:process` for the shared-VM process tests; review; CI |
 | PR-C2 | The coordinator claims only a compatible guest and reports `agent_vm_outdated` from current evidence; deployment guide and architecture updated | Task 6 | The one behaviour change for guests, with its failure code and docs | After PR-B and PR-C1. Coordinate with BI-032 and BI-031 | `interactive-app`, `feat/catch-version-skew-early-claim-check`, `feat(catch-version-skew-early): claim only guests that can read the manifest` | As PR-C1 plus `pnpm test:frontend`, `pnpm lint:frontend`, `pnpm build`; optional real-VM greeting check; review; CI |
 | PR-D | Write tools distinguish known rollback, unknown commit and known commit for every session; the synthetic lead does not republish an uncertain publication | Task 7 | The answers and the one lead guard they need ship together, so no lead resends an uncertain write | After PR-B. Coordinate the lead with BI-031 | `interactive-app`, `fix/catch-version-skew-early-write-outcomes`, `fix(catch-version-skew-early): report what is known about a write's outcome` | `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded; review; CI |
-| PR-E | `/6` proposal currentness, by the option the user chooses | Task 8 | Optional and independent; may never be built | The user's decision; meaningful mainly before BI-022 PR-G2 | `interactive-app`, `feat/catch-version-skew-early-v6-currentness`, `feat(catch-version-skew-early): check /6 proposal sources at publish` | As PR-D, plus the spec delta added with it; review; CI |
+| PR-E | A `/6` proposal resting on a superseded source is stored stale with its notice and no downstream effect | Task 8 | Independent of the guest and outcome work; one behaviour change in `publish` | None; before BI-022 PR-G2 | `interactive-app`, `feat/catch-version-skew-early-v6-currentness`, `feat(catch-version-skew-early): store /6 proposals with superseded sources stale` | `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded; review; CI |
 
-PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and PR-C1; PR-D needs only PR-B.
+PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and PR-C1; PR-D needs only PR-B. PR-E is independent.
 
 ## 1. Client-level ledger and ledger history check
 
 - PR delivery: PR-A.
 - Outcome: a contracts test that fails when a browser write operation's effective contract changes without `CLIENT_LEVEL` moving, with a ledger at the current level; a CI step that refuses a PR which edits or removes an earlier entry of any ledger.
-- Scope and approach: `contracts/tests/client-level.test.ts`, `contracts/tests/fixtures/client-write-levels.json`, `tooling/ci/check-ledgers.cjs` and its test, and a step in the contracts job of `.github/workflows/test.yml` on pull requests. The projection covers path-item and operation parameters merged, `requestBody.required`, each media entry's schema and `x-intake-*` constraints, as the design lists, and strips annotations only at schema-keyword positions, never inside `properties` maps. The history script takes a list of ledger paths, checked as unchanged prefixes, and corpus directories, checked by comparing each base file's blob with the head's at the same path; task 5 adds its own. Keep `CLIENT_LEVEL`, `CLIENT_LEVEL_HEADER` and `UPDATE_REQUIRED_HEADER` unchanged; add a line to the `CLIENT_LEVEL` comment naming the ledger.
-- Prerequisites: None. The user's answer on success responses (design, decision 2); if it is pending when the PR starts, cover requests only and record that in `notes.md`.
+- Scope and approach: `contracts/tests/client-level.test.ts`, `contracts/tests/fixtures/client-write-levels.json`, `tooling/ci/check-ledgers.cjs` and its test, and a step in the contracts job of `.github/workflows/test.yml` on pull requests. The projection covers path-item and operation parameters merged, `requestBody.required`, each media entry's schema and `x-intake-*` constraints, each success response's status, media types and schemas, and `ErrorDto` once, as the design lists, and strips annotations only at schema-keyword positions, never inside `properties` maps. The history script takes a list of ledger paths, checked as unchanged prefixes, and corpus directories, checked by comparing each base file's blob with the head's at the same path; task 5 adds its own. Keep `CLIENT_LEVEL`, `CLIENT_LEVEL_HEADER` and `UPDATE_REQUIRED_HEADER` unchanged; add a line to the `CLIENT_LEVEL` comment naming the ledger.
+- Prerequisites: None.
 - Acceptance: the digest matches the ledger at level 2; each negative control fails with a message naming the fix; equal digests at two levels pass; the history script passes an appended entry and fails an edited entry, a corpus file edited at the same path and a removed corpus file.
 - TDD approach: write the test against an empty ledger and see it fail with the computed digest; record it; then negative controls on temporary copies of the document; then script tests on temporary ledger pairs.
 - Verification: `pnpm --filter @invimport/contracts test`, `pnpm contracts:check`, `pnpm typecheck`, `pnpm lint:readability`, `pnpm format:check`; the CI step's first run on the PR.
@@ -58,6 +58,8 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 1.4.3 A flipped `requestBody.required`.
   - [ ] 1.4.4 A changed `x-intake-max-bytes`.
   - [ ] 1.4.5 A changed constraint on a `properties.title` or `properties.description` field, which annotation stripping must not hide.
+  - [ ] 1.4.6 An added field in a write's success response schema.
+  - [ ] 1.4.7 A changed `ErrorDto` schema.
 - [ ] 1.5 The history script, its tests and the CI step.
 - [ ] 1.6 Run the checks above and record results.
 
@@ -186,26 +188,25 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - [ ] 7.5 Update `intake-server/src/agents/ARCHITECTURE.md` for the outcome answers.
 - [ ] 7.6 Run the checks above and record results.
 
-## 8. `/6` proposal currentness (optional)
+## 8. `/6` proposals stored stale
 
 - PR delivery: PR-E.
-- Outcome: the option the user chooses from the design's table. Nothing is built for option A.
-- Scope and approach: option B extends `requireCurrentReliance` to `/6` with `/6` wording; option C decides currentness under the Capture lock before any publication effect; when any of the six holds it stores the proposal stale with `source_superseded` and sends the usual revision notice, but queues or revises no successors, applies no estimate and, through the decision `publish` returns, queues no renders from `propose_images`. Either adds a `processing-agent-sessions` delta in this PR.
-- Prerequisites: the user's decision, made with BI-022 PR-G2's timing in view.
-- Acceptance: defined with the delta when the option is chosen; it covers all six checks the design lists.
-- TDD approach: RED with a `/6` proposal for each of the six, each accepted as current today: a relied-on proposal that is no longer current; one published under a moved Match outcome (on a batch upgraded across PR-G2's cutover, if the fixtures can build one, otherwise recorded as not reachable for `/6`); a cited observation at an old revision; a moved observation set; a replaced note; a retired relied-on lot. For option C, also assert the stale proposal and its notice are kept while no successor is queued or revised, the estimate is not applied and the render queue is unchanged after `propose_images`. GREEN with the chosen option.
-- Verification: `pnpm test:intake`, `pnpm db:intake test` recorded.
-- Risks and decisions: option C needs the stale marker and notice to accept a proposal stored stale, and `publish` split into a decision before its effects; confirm both before choosing it.
+- Outcome: as the design's "`/6` proposals with a superseded source are stored stale": a `/6` session's `publish` decides currentness under the Capture lock before any publication effect; when any of the six checks holds it stores the proposal stale with `source_superseded` and sends the usual revision notice, but queues or revises no successors, applies no estimate and, through the decision `publish` returns, queues no renders from `propose_images`.
+- Scope and approach: `agents/tools/handlers.ts` (`publish` split into a decision and its effects, `requireCurrentReliance`'s checks reused for `/6` as a decision rather than a refusal, `propose_images`), `processing/currentness.ts` if the stale marker needs it.
+- Prerequisites: None.
+- Acceptance: spec "A `/6` proposal with a superseded source is stored stale", all scenarios.
+- TDD approach: RED with a `/6` proposal for each of the six, each accepted as current today: a relied-on proposal that is no longer current; one published under a moved Match outcome (on a batch upgraded across PR-G2's cutover, if the fixtures can build one, otherwise recorded in `notes.md` as not reachable for `/6`); a cited observation at an old revision; a moved observation set; a replaced note; a retired relied-on lot. Then assert the stale proposal and its notice are kept while no successor is queued or revised, the estimate is not applied and the render queue is unchanged after `propose_images`; and a current `/6` proposal publishes as today. GREEN with the decision and the gated effects.
+- Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
+- Risks and decisions: the stale marker and notice must accept a proposal stored stale in its own publishing transaction; 8.1 confirms it before the split.
 
-- [ ] 8.1 Record the user's choice in `notes.md`; stop here for option A.
-- [ ] 8.2 Add the spec delta for the chosen option.
-- [ ] 8.3 RED: the six reliance cases on a `/6` session.
-- [ ] 8.4 GREEN: implement the chosen option.
+- [ ] 8.1 Confirm the stale marker and revision notice accept a proposal stored stale in its own transaction, and where `publish`'s effects start.
+- [ ] 8.2 RED: the six reliance cases on a `/6` session, stored stale with a notice.
+- [ ] 8.3 RED: no successor, estimate or render for a stale proposal; a current proposal unchanged.
+- [ ] 8.4 GREEN: the decision under the Capture lock and the gated effects.
 - [ ] 8.5 Run the checks above and record results.
 
 ## Delivery evidence and lifecycle follow-up
 
-- [ ] PR-A to PR-D: each implemented, reviewed independently at its exact head until a round finds nothing new, published with local PG and process results in the description (CI skips those tiers), CI green, and merged when authorized, in the order the map allows.
-- [ ] PR-E: built only if the user chooses option B or C; otherwise recorded as not needed in `notes.md`.
+- [ ] PR-A to PR-E: each implemented, reviewed independently at its exact head until a round finds nothing new, published with local PG and process results in the description (CI skips those tiers), CI green, and merged when authorized, in the order the map allows.
 - [ ] Update BI-034's status in `docs/PLANNED_FUNCTIONALITY.md` and item 5's status in `docs/tech-debt.md` as PRs merge; Done only after the required PRs have merged.
 - [ ] Run `pnpm openspec:overlap --change catch-version-skew-early` before syncing or archiving, and sync or archive only when authorized.
