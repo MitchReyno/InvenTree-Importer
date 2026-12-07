@@ -534,6 +534,12 @@ Risks:
 - **Concurrent provisioning of one login in two databases** refuses one request, or both when they look at the same moment. A refused request changes nothing, and the operator reruns it.
 - **Concurrent plans** may add grants between PR-1 and PR-4. The snapshot catches each one, and the coordination rules say what each updates.
 
+Known issues left open, out of the review bar (see `notes.md`):
+
+- [KI-038](../../../docs/KNOWN_ISSUES.md#ki-038--post-restore-does-not-hold-the-apply-gate-through-its-commit): `post-restore` requires exclusive maintenance rather than holding the gate.
+- [KI-039](../../../docs/KNOWN_ISSUES.md#ki-039--hand-managed-logins-are-checked-only-for-writer-identity): hand-managed logins get only the writer checks.
+- [KI-040](../../../docs/KNOWN_ISSUES.md#ki-040--the-writer-check-refuses-a-fixed-list-of-predefined-roles): the writer check names a fixed list of predefined roles.
+
 Decided by the coordinator: provisioning is additive everywhere. Automated revocation is out of scope; it is a follow-up in the register.
 
 Decisions for the user:

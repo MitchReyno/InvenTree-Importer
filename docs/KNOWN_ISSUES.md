@@ -295,6 +295,33 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** repeat the check on real phones.
 - **Found in:** `polish-ui-styling-and-loading`, task 9.4.
 
+#### KI-038 — Post-restore does not hold the Apply gate through its commit
+
+- **Status:** Planned
+- **Area:** the planned `provision post-restore` step; [`provision-grants-once`](../openspec/changes/provision-grants-once/) design, "Restoring migration-owned function privileges and scheduler state".
+- **Reached by:** an operator enables or rebinds the Apply gate, or starts a writer, while `post-restore` runs, after its final recheck has read the gate.
+- **Impact:** the step can commit its ACL and `dbos` ownership changes on a database whose gate is no longer disabled. Its rechecks read files, so they see only changes made before each read; the plan requires exclusive maintenance instead of holding the gate.
+- **Direction:** serialize activation changes and writer startup with maintenance through commit, if that precondition proves too weak.
+- **Found in:** `provision-grants-once` plan review.
+
+#### KI-039 — Hand-managed logins are checked only for writer identity
+
+- **Status:** Planned
+- **Area:** the planned deployment `provision` preflight; [`provision-grants-once`](../openspec/changes/provision-grants-once/) design, "Deployment logins come from a manifest, and overlays require theirs".
+- **Reached by:** an installation names a login as hand-managed that is a superuser, owns objects, or reaches more than its kind through another role.
+- **Impact:** `provision` refuses only a hand-managed login that breaks the dedicated-writer rule, so other access paths beyond its kind go unreported, as they do today. Existing hand-managed setups that reach their privileges through group roles keep working.
+- **Direction:** report the other access paths from `check` without refusing them.
+- **Found in:** `provision-grants-once` plan review.
+
+#### KI-040 — The writer check refuses a fixed list of predefined roles
+
+- **Status:** Planned
+- **Area:** the planned cross-database writer check; [`provision-grants-once`](../openspec/changes/provision-grants-once/) design, "Direct privileges and effective access are checked separately".
+- **Reached by:** a writer login reaching a predefined role that a later PostgreSQL release adds, or one the list leaves out such as `pg_maintain`, which gives maintenance rights on every relation.
+- **Impact:** the check names `pg_read_all_data`, `pg_write_all_data` and the three server-file roles. A predefined role outside that list gives access no ACL entry records, so the check cannot see it.
+- **Direction:** refuse a writer reaching any predefined role, or recheck the list on each PostgreSQL upgrade.
+- **Found in:** `provision-grants-once` plan review.
+
 ## Closed
 
 None yet.
