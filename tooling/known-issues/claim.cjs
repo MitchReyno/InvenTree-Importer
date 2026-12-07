@@ -364,21 +364,18 @@ function refState(claim, ref) {
   return result.status === 1 ? 'no' : 'unknown'
 }
 
-/** The claimant's worktree, or the checkout that holds its git directory once the worktree is gone. */
-function claimantDir(claim) {
-  return existsSync(claim.worktree) ? claim.worktree : dirname(claim.gitDir)
-}
-
 /**
- * Asks `origin` whether the claim's branch exists: the claimant's own remote while its git
- * directory exists, otherwise the remote of the checkout at `root`, which has the same repository.
+ * Asks the remote whether the claim's branch exists. A local repository is asked at the real path
+ * it is keyed by, since a relative `origin` would resolve differently from another directory. A
+ * network one is asked through the claimant's `origin` while its git directory exists, otherwise
+ * through the `origin` of the checkout at `root`, which has the same repository.
  */
 function remoteBranchState(claim, hasGitDir, root) {
-  const where = hasGitDir ? ['--git-dir', claim.gitDir] : []
-  // A relative `origin` path resolves from the working directory, so run where the claimant did.
-  const cwd = hasGitDir ? claimantDir(claim) : root
-  const result = git([...where, 'ls-remote', '--exit-code', '--heads', 'origin', claim.branch], {
-    cwd,
+  const local = isAbsolute(claim.repository)
+  const where = hasGitDir && !local ? ['--git-dir', claim.gitDir] : []
+  const remote = local ? claim.repository : 'origin'
+  const result = git([...where, 'ls-remote', '--exit-code', '--heads', remote, claim.branch], {
+    cwd: root,
   })
   if (result.status === 0) {
     return 'yes'

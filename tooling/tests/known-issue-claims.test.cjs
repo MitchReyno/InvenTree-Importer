@@ -282,7 +282,7 @@ test("reclaim asks the remote even once the claimant's clone is gone", (t) => {
   assert.equal(reclaim(other, 'KI-002', 'Taken over'), 'KI-002')
 })
 
-test("reclaim resolves a relative origin from the claimant's checkout", (t) => {
+test('reclaim asks a local repository at the path its claims are keyed by, not a relative origin', (t) => {
   const { root, origin, clone } = world(t)
   // From the reclaimer's directory, ../origin.git is another repository without the branch.
   mkdirSync(join(root, 'nested'))
