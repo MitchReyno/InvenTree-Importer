@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import {
-  CLIENT_LEVEL_HEADER,
+  HISTORY_HEADER,
   type AgentSessionListDto,
   type SessionHistoryDto,
 } from '@invimport/contracts'
@@ -14,6 +14,7 @@ import { transaction } from '#/db/database.ts'
 import { issueSessionCapability, revokeSessionCapability } from '#/agents/tools/capability.ts'
 import { submitSessionInbox } from '#/agents/tools/inbox.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { clientLevel, outdatedLevels } from '../support/client-level.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
@@ -526,12 +527,7 @@ test('answers and chat reach the running session once, through the inbox', async
     const replayed = await fixture.http(chatPath, chat, undefined, {})
     assert.equal(replayed.status, 200, JSON.stringify(replayed.value))
     assert.deepEqual(replayed.value, sent.value)
-    const outdated: Record<string, string>[] = [
-      {},
-      { [CLIENT_LEVEL_HEADER]: '1' },
-      { [CLIENT_LEVEL_HEADER]: '3' },
-    ]
-    for (const level of outdated) {
+    for (const level of outdatedLevels) {
       const fresh = { idempotency_key: randomUUID(), text: 'Sent from an outdated tab.' }
       const refused = await fixture.http(chatPath, fresh, undefined, level)
       assert.equal(refused.status, 409)
@@ -547,6 +543,19 @@ test('answers and chat reach the running session once, through the inbox', async
       assert.equal(changed.status, 409)
       assert.equal((changed.value as { code: string }).code, 'update_required')
     }
+    // A tab of this build but another history is outdated too: its receipt, and nothing else.
+    const otherHistory = { ...clientLevel, [HISTORY_HEADER]: randomUUID() }
+    const fromOtherHistory = await fixture.http(chatPath, chat, undefined, otherHistory)
+    assert.equal(fromOtherHistory.status, 200, JSON.stringify(fromOtherHistory.value))
+    assert.deepEqual(fromOtherHistory.value, sent.value)
+    const freshElsewhere = await fixture.http(
+      chatPath,
+      { idempotency_key: randomUUID(), text: 'Sent from another history.' },
+      undefined,
+      otherHistory,
+    )
+    assert.equal(freshElsewhere.status, 409)
+    assert.equal((freshElsewhere.value as { code: string }).code, 'update_required')
     const conflict = await fixture.http(chatPath, { ...chat, text: 'Changed text.' })
     assert.equal(conflict.status, 409)
     assert.equal((conflict.value as { code: string }).code, 'idempotency_conflict')

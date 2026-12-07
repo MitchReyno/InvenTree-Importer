@@ -16,6 +16,7 @@ import { compatibleSchema } from '#/operations/compatibility.ts'
 import { requireDisabledGate } from '#/operations/quiescence.ts'
 import { registerReadiness } from '#/operations/readiness.ts'
 import { createServer } from '#/api/server.ts'
+import { readHistoryId } from '#/operations/history-identity.ts'
 
 async function disabled(root: string) {
   const path = join(root, 'activation.json')
@@ -80,6 +81,11 @@ test(
         (await restored.pool.query('SELECT count(*) FROM media_version')).rows[0].count,
         '1',
       )
+      // The restored database is another history, so open tabs can't carry state across it.
+      const original = await readHistoryId(fixture.db.pool)
+      const rotated = await restored.pool.query<{ id: string }>('SELECT id FROM history_identity')
+      assert.equal(rotated.rows.length, 1)
+      assert.notEqual(rotated.rows[0].id, original)
       await assert.rejects(
         restoreArchive(
           restored.pool,

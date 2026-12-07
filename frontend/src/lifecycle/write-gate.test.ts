@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest'
-import { UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
-import { createWriteGate, readsOnly, WritesBlocked } from './write-gate'
+import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
+import { classifyFailure } from '#/operator/command-failure'
+import { createWriteGate, HistoryChanged, readsOnly, WritesBlocked } from './write-gate'
 
 const url = (path: string) => new URL(path, 'http://intake.test')
 
@@ -104,4 +105,109 @@ test('an ordinary refusal leaves the gate open', async () => {
   const response = await gate.fetch('/api/v1/batches/b/capture', { method: 'PATCH' })
   expect(response.status).toBe(409)
   expect(gate.blocked()).toBeNull()
+})
+
+const HISTORY_A = '70000000-0000-4000-8000-00000000000a'
+const HISTORY_B = '70000000-0000-4000-8000-00000000000b'
+
+const named = (history: string, init: ResponseInit = {}) =>
+  new Response('{}', {
+    ...init,
+    headers: { ...(init.headers as Record<string, string>), [HISTORY_HEADER]: history },
+  })
+
+const sentHistory = (call: unknown[]) =>
+  new Headers((call[1] as RequestInit | undefined)?.headers).get(HISTORY_HEADER)
+
+test('every Intake API request names the history the page holds; other origins are not told', async () => {
+  const transport = vi.fn<typeof fetch>(async () => named(HISTORY_A))
+  const gate = createWriteGate(transport)
+  gate.observeHistory(HISTORY_A)
+
+  await gate.fetch('/api/v1/agents/pause', { method: 'PUT', headers: { 'x-other': '1' } })
+  await gate.fetch('/api/v1/header-work')
+  await gate.fetch('https://elsewhere.test/api/v1/header-work')
+  expect(sentHistory(transport.mock.calls[0])).toBe(HISTORY_A)
+  expect(new Headers(transport.mock.calls[0][1]?.headers).get('x-other')).toBe('1')
+  expect(sentHistory(transport.mock.calls[1])).toBe(HISTORY_A)
+  expect(sentHistory(transport.mock.calls[2])).toBeNull()
+
+  const request = new Request(new URL('/api/v1/agents/pause', location.origin), { method: 'PUT' })
+  await gate.fetch(request)
+  expect((transport.mock.calls[3][0] as Request).headers.get(HISTORY_HEADER)).toBe(HISTORY_A)
+})
+
+test('a response from another history is a boundary: nothing sent before it, or until adoption, is used', async () => {
+  let release: (response: Response) => void = () => undefined
+
+  const held = new Promise<Response>((resolve) => {
+    release = resolve
+  })
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockReturnValueOnce(held)
+    .mockResolvedValueOnce(named(HISTORY_B))
+    .mockResolvedValue(named(HISTORY_B))
+  const gate = createWriteGate(transport)
+  const listener = vi.fn()
+  gate.subscribe(listener)
+  gate.observeHistory(HISTORY_A)
+  listener.mockClear()
+
+  // A save is out when an ordinary read comes back from the restored database.
+  const save = gate.fetch('/api/v1/batches/b', { method: 'PATCH' })
+  const read = gate.fetch('/api/v1/header-work')
+  await expect(read).rejects.toBeInstanceOf(HistoryChanged)
+  expect(gate.boundary()).toBe(true)
+  expect(gate.blocked()).toBe('history_changed')
+  expect(listener).toHaveBeenCalledOnce()
+
+  // Its acknowledgement arrives later, as a success, and is still kept out.
+  release(named(HISTORY_A, { status: 200 }))
+  const late = await save.catch((error: unknown) => error)
+  expect(late).toBeInstanceOf(HistoryChanged)
+  expect((late as HistoryChanged).status).toBe(200)
+  expect(classifyFailure(late)).toEqual({ kind: 'rejected', code: 'history_changed' })
+
+  // Until the page adopts the restored history, it sends nothing, reads included.
+  await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
+  expect(transport).toHaveBeenCalledTimes(2)
+
+  gate.adoptHistory(HISTORY_B)
+  expect(gate.epoch()).toBe(1)
+  expect(gate.blocked()).toBeNull()
+  await gate.fetch('/api/v1/batches/b', { method: 'PATCH' })
+  expect(sentHistory(transport.mock.calls[2])).toBe(HISTORY_B)
+})
+
+test('a refusal naming another history is a boundary, not update-required', async () => {
+  const transport = vi.fn<typeof fetch>(async () =>
+    named(HISTORY_B, { status: 409, headers: { [UPDATE_REQUIRED_HEADER]: '1' } }),
+  )
+  const gate = createWriteGate(transport)
+  gate.observeHistory(HISTORY_A)
+
+  await expect(gate.fetch('/api/v1/batches/b', { method: 'PATCH' })).rejects.toBeInstanceOf(
+    HistoryChanged,
+  )
+  expect(gate.blocked()).toBe('history_changed')
+})
+
+test('a head moving backwards is a boundary under the same history, and adopting it remounts', async () => {
+  const transport = vi.fn<typeof fetch>(async () => named(HISTORY_A))
+  const gate = createWriteGate(transport)
+  gate.observeHistory(HISTORY_A)
+  gate.markBoundary()
+  await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
+  gate.adoptHistory(HISTORY_A)
+  expect(gate.epoch()).toBe(1)
+  await gate.fetch('/api/v1/header-work')
+  expect(transport).toHaveBeenCalledOnce()
+})
+
+test('a no-database response names no history and starts no boundary', async () => {
+  const gate = createWriteGate(vi.fn<typeof fetch>(async () => named('none')))
+  await gate.fetch('/api/v1/header-work')
+  expect(gate.history()).toBeUndefined()
+  expect(gate.boundary()).toBe(false)
 })

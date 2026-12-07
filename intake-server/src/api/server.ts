@@ -1,13 +1,14 @@
 import Fastify, { type FastifyInstance } from 'fastify'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { schemas, validate } from '@invimport/contracts'
+import { HISTORY_HEADER, schemas, validate } from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { bootstrap, type DevConfig, type RuntimeFeatures } from '#/config.ts'
 import {
-  clientLevelSupported,
+  markOutdatedWrite,
   readsOnly,
   refuseOutdatedClient,
   replaysReceipts,
+  writeCurrent,
 } from './client-level.ts'
 
 const liveAuthorities = new WeakMap<FastifyInstance, (token: string) => boolean>()
@@ -133,15 +134,19 @@ export function createServer(
         })
       }
       // Operator chat goes on only to replay an exact receipt; its route refuses anything else.
-      if (!clientLevelSupported(req.headers) && !replaysReceipts(req.url) && !readsOnly(req.url)) {
-        return refuseOutdatedClient(reply, req.id)
+      if (!writeCurrent(req.headers, features.historyId) && !readsOnly(req.url)) {
+        if (!replaysReceipts(req.url)) {
+          return refuseOutdatedClient(reply, req.id)
+        }
+        markOutdatedWrite(req)
       }
     }
   })
-  if (features.noDatabase) {
-    // A header, not a bootstrap field, so tabs from before it keep decoding bootstrap.
+  // Every response names its history, so a tab sees a restore on any read or command.
+  const history = features.noDatabase ? 'none' : features.historyId
+  if (history) {
     app.addHook('onSend', async (_req, reply) => {
-      reply.header('x-intake-history', 'none')
+      reply.header(HISTORY_HEADER, history)
     })
   }
   app.addHook('onResponse', async (req) => {

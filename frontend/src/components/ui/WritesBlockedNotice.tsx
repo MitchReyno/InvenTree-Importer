@@ -16,7 +16,9 @@ export function WritesBlockedNotice() {
       <Banner tone="warn">
         {blocked === 'update_required'
           ? 'This app needs an update, so it can no longer save changes. Copy or discard your unsaved input, then reload the page.'
-          : 'Intake is running without its database, so changes can’t be saved. Copy any input you need to keep.'}
+          : blocked === 'history_changed'
+            ? 'Intake’s database was restored from a backup, so this page’s data is out of date and nothing can be saved. Copy any unsaved input you need, then load the restored data.'
+            : 'Intake is running without its database, so changes can’t be saved. Copy any input you need to keep.'}
       </Banner>
     </div>
   )

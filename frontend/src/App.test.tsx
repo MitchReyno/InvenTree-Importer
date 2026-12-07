@@ -7,7 +7,7 @@ import { Batch } from './components/batches/Batch'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
-import { fixtureScope } from './test/render'
+import { fixtureHistory, fixtureScope } from './test/render'
 import { render } from './test/render'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -17,7 +17,7 @@ import { CaptureEditor } from './components/capture/CaptureEditor'
 import { Batches } from './components/batches/Batches'
 import type { Client } from './capture/client'
 import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
-import type { CaptureSnapshotDto } from '@invimport/contracts'
+import { LIVE_PROTOCOL, type CaptureSnapshotDto } from '@invimport/contracts'
 import { ApiClientsProvider, BatchCommandsProvider } from './context'
 import { batchCommands } from './test/batch-commands'
 import { agentSettings } from '#/test/agent-settings'
@@ -155,6 +155,7 @@ function bootstrapRead() {
     mutation_enabled: false,
     permission_gate: 'deferred_T11',
     csrf_token: 'a'.repeat(64),
+    history_id: fixtureHistory,
   })
 }
 
@@ -390,6 +391,7 @@ test('inbox resumes retained capture, filters archives and creates a batch with 
         mutation_enabled: false,
         permission_gate: 'deferred_T11',
         csrf_token: 'a'.repeat(64),
+        history_id: fixtureHistory,
       })
     }
     if (init?.method === 'POST') {
@@ -463,6 +465,7 @@ function navigationServer(conflict = false, gate?: Promise<void>) {
         mutation_enabled: false,
         permission_gate: 'deferred_T11',
         csrf_token: 'a'.repeat(64),
+        history_id: fixtureHistory,
       })
     }
     if (path.endsWith('/activity')) {
@@ -787,6 +790,7 @@ test('an unavailable bootstrap refresh within the same scope preserves the mount
         mutation_enabled: false,
         permission_gate: 'deferred_T11',
         csrf_token: 'a'.repeat(64),
+        history_id: fixtureHistory,
       })
     }
     if (path.endsWith('/activity')) {
@@ -1575,6 +1579,7 @@ function navigationFallback(path: string) {
       mutation_enabled: false,
       permission_gate: 'deferred_T11',
       csrf_token: 'a'.repeat(64),
+      history_id: fixtureHistory,
     })
   }
   return response({ code: 'not_found', message: 'Not found', correlation_id: 'test' }, 404)
@@ -1826,3 +1831,181 @@ test('a server without a database is named in the page, and the page sends no wr
     view.unmount()
   }
 })
+
+const restoredHistory = '70000000-0000-4000-8000-0000000000bb'
+
+/**
+ * From now on the same batch is served from a restored database: every response names its
+ * history, the batch has another title, and a write naming the earlier history is refused as the
+ * server refuses it. Returns the writes the restored server accepted.
+ */
+function restoreServer() {
+  const serve = vi.mocked(fetch).getMockImplementation()!
+  const accepted: string[] = []
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const request = input instanceof Request ? input : undefined
+    const method = (init?.method ?? request?.method ?? 'GET').toUpperCase()
+    const sent = new Headers(init?.headers ?? request?.headers).get('x-intake-history')
+    if (!['GET', 'HEAD'].includes(method) && sent !== restoredHistory) {
+      return new Response(
+        JSON.stringify({
+          code: 'update_required',
+          message: 'This page is out of date. Reload it before saving changes.',
+          recovery: 'none',
+          correlation_id: 'test',
+        }),
+        {
+          status: 409,
+          headers: {
+            'content-type': 'application/json',
+            'x-intake-history': restoredHistory,
+            'x-intake-update-required': '1',
+          },
+        },
+      )
+    }
+    if (!['GET', 'HEAD'].includes(method)) {
+      accepted.push(new URL(String(request?.url ?? input)).pathname)
+    }
+    const original = await serve(input, init)
+    let body = await original.text()
+    try {
+      const value = JSON.parse(body)
+      if (value.history_id) {
+        value.history_id = restoredHistory
+      }
+      if (value.id === batchId && typeof value.title === 'string') {
+        value.title = 'Restored title'
+      }
+      body = JSON.stringify(value)
+    } catch {
+      // Not JSON: served as it is.
+    }
+    const headers = new Headers(original.headers)
+    headers.set('x-intake-history', restoredHistory)
+    return new Response(body, { status: original.status, headers })
+  })
+  return accepted
+}
+
+/** The bootstrap reads sent so far. */
+function bootstrapReads() {
+  return vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith('/bootstrap'))
+    .length
+}
+
+test('a configured server whose bootstrap names no history is from another build: no write is sent', async () => {
+  history.replaceState(null, '', `#${batchId}/batch`)
+  navigationServer()
+  const serve = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const response = await serve(input, init)
+    if (!String(input).endsWith('/bootstrap')) {
+      return response
+    }
+    const { history_id: _omitted, ...legacy } = await response.json()
+    return new Response(JSON.stringify(legacy), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  })
+  const user = userEvent.setup()
+  const view = render(<App />)
+  try {
+    const title = await screen.findByLabelText('Batch title', undefined, { timeout: 5000 })
+    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
+    await user.clear(title)
+    await user.type(title, 'UNSAVED on a legacy server')
+    await pastSaveDebounce()
+    expect(title).toHaveValue('UNSAVED on a legacy server')
+    expect(sentWrites()).toEqual([])
+  } finally {
+    view.unmount()
+  }
+}, 30_000)
+
+test('a clean page that reads from a restored database starts again on its history, with a new socket', async () => {
+  const { view } = await batchWithSockets()
+  try {
+    const earlier = HandSocket.opened.at(-1)!
+    const readsBefore = bootstrapReads()
+    const accepted = restoreServer()
+    // An ordinary read (the page polls until a socket is ready) sees the restored history first.
+    expect(await screen.findByDisplayValue('Restored title', undefined, { timeout: 8000 })).toBe(
+      screen.getByLabelText('Batch title'),
+    )
+    expect(bootstrapReads()).toBeGreaterThan(readsBefore)
+    await waitFor(() => expect(HandSocket.opened.at(-1)).not.toBe(earlier))
+    expect(screen.queryByText(/database was restored/)).toBeNull()
+    expect(screen.queryByText(/This app needs an update/)).toBeNull()
+    expect(accepted).toEqual([])
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('unsaved input across a restore is kept, never sent onto the restored history, and left only on request', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+  try {
+    const accepted = restoreServer()
+    await user.clear(title)
+    await user.type(title, 'UNSAVED across a restore')
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    await pastSaveDebounce()
+    expect(title).toHaveValue('UNSAVED across a restore')
+    expect(screen.queryByText(/This app needs an update/)).toBeNull()
+    expect(accepted).toEqual([])
+
+    const load = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled())
+    await user.click(load)
+    expect(await screen.findByDisplayValue('Restored title', undefined, { timeout: 8000 })).toBe(
+      screen.getByLabelText('Batch title'),
+    )
+    expect(screen.queryByText(/database was restored/)).toBeNull()
+    expect(accepted).toEqual([])
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a ready naming another history, or a head below the page’s cursor, starts the page again', async () => {
+  const { view } = await batchWithSockets()
+  try {
+    const ready = (history_id: string, sequence: string) =>
+      JSON.stringify({
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [{ stream_id: fixture.cursor.stream_id, sequence, batch_id: batchId }],
+        truncated: false,
+        history_id,
+      })
+
+    const first = HandSocket.opened.at(-1)!
+    act(() => first.onmessage?.({ data: ready(fixtureHistory, '8') }))
+    // The same history, but the stream's head moved backwards.
+    act(() => first.onmessage?.({ data: ready(fixtureHistory, '7') }))
+    await waitFor(() => expect(HandSocket.opened.at(-1)).not.toBe(first), { timeout: 8000 })
+    expect(screen.queryByText(/This app needs an update/)).toBeNull()
+
+    const second = HandSocket.opened.at(-1)!
+    restoreServer()
+    act(() => second.onmessage?.({ data: ready(restoredHistory, '3') }))
+    expect(await screen.findByDisplayValue('Restored title', undefined, { timeout: 8000 })).toBe(
+      screen.getByLabelText('Batch title'),
+    )
+    // The new mount's socket opens in an Effect after the restored data renders.
+    await waitFor(() => expect(HandSocket.opened.at(-1)).not.toBe(second))
+    expect(sentWrites()).toEqual([])
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)

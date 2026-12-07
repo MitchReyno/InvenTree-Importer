@@ -1,4 +1,5 @@
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { HistoryChanged } from '#/lifecycle/write-gate'
 
 /**
  * conflict: another client saved first; local input stays until explicit reload.
@@ -13,6 +14,10 @@ export interface CommandFailure {
 }
 
 export function classifyFailure(error: unknown): CommandFailure {
+  // Sent before a restore: never resent, since its key and revision describe the earlier history.
+  if (error instanceof HistoryChanged) {
+    return { kind: 'rejected', code: 'history_changed' }
+  }
   if (error instanceof IntakeRequestError) {
     if (error.status >= 500) {
       return { kind: 'uncertain', code: error.code }
@@ -36,6 +41,8 @@ const REJECTION_MESSAGES: Record<string, string> = {
   subject_not_found: 'A selected lot or Part proposal no longer exists in this batch.',
   group_not_found: 'That evidence group no longer exists in this batch.',
   batch_archived: 'Resume this batch before changing it.',
+  history_changed:
+    'The database was restored before this was confirmed, so it was not applied here. Your input is kept; compare it with the restored data before sending it again.',
 }
 
 export function failureMessage(failure: CommandFailure): string {

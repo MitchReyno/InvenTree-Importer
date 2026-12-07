@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { validate, type CaptureSnapshotDto, type ProcessingSnapshotDto } from '@invimport/contracts'
 import App from './App'
-import { fixtureScope, render } from './test/render'
+import { fixtureHistory, fixtureScope, render } from './test/render'
 
 beforeAll(async () => {
   await import('./components/batches/Batch')
@@ -68,6 +68,7 @@ function retainedApi(activityAvailable: boolean) {
         mutation_enabled: false,
         permission_gate: 'deferred_T11',
         csrf_token: 'a'.repeat(64),
+        history_id: fixtureHistory,
       })
     }
     if (path.endsWith('/connection-status')) {

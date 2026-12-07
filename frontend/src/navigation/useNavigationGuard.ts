@@ -213,12 +213,16 @@ export function useNavigationGuard() {
   /** The operator opened the subsection the route already names, so it no longer comes from scrolling. */
   const reopenSubsection = useCallback(() => setRouteFromScroll(false), [])
 
+  /** Whether any page holds input it hasn't saved. */
+  const hasUnsavedInput = useCallback(() => dirty.current, [])
+
   return {
     route,
     routeFromScroll,
     settingsReturn,
     navigationBlocked,
     onDirtyChange,
+    hasUnsavedInput,
     replaceSubsection,
     reopenSubsection,
   }

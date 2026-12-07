@@ -86,6 +86,7 @@ export default function App() {
     settingsReturn,
     navigationBlocked,
     onDirtyChange,
+    hasUnsavedInput,
     replaceSubsection,
     reopenSubsection,
   } = useNavigationGuard()
@@ -93,20 +94,67 @@ export default function App() {
   // One latch for the page's lifetime, above every scope, so batch navigation never resets it.
   const [writeGate] = useState(() => createWriteGate())
   const writesBlocked = useSyncExternalStore(writeGate.subscribe, writeGate.blocked)
+  const history = useSyncExternalStore(writeGate.subscribe, writeGate.history)
+  const historyEpoch = useSyncExternalStore(writeGate.subscribe, writeGate.epoch)
+  const historyBoundary = useSyncExternalStore(writeGate.subscribe, writeGate.boundary)
   const bootstrapQuery = useQuery({
     queryKey: ['bootstrap', location.origin],
-    queryFn: () =>
-      intakeClient(location.origin, async (input, init) => {
+    queryFn: async () => {
+      let noDatabase = false
+      const value = await intakeClient(location.origin, async (input, init) => {
         const response = await fetch(input, init)
         if (response.headers.get(NO_DATABASE_HEADER) === 'none') {
+          noDatabase = true
           writeGate.latch('no_database')
         }
         return response
-      }).bootstrap(),
+      }).bootstrap()
+      // A configured server names its history; one that doesn't is from another build, and this
+      // tab must not adopt its token for writes.
+      if (!noDatabase && value.status === 'configured') {
+        if (value.history_id) {
+          writeGate.observeHistory(value.history_id)
+        } else {
+          writeGate.latch('update_required')
+        }
+      }
+      return value
+    },
     staleTime: Infinity,
     refetchOnMount: false,
   })
   const refetchBootstrap = bootstrapQuery.refetch
+
+  // After a restore (or a head moving backwards) the page reads bootstrap again for the new
+  // history and its token, then remounts its server state on it, at once unless input is unsaved.
+  const [restored, setRestored] = useState<string | null>(null)
+  useEffect(() => {
+    setRestored(null)
+    if (!historyBoundary) {
+      return
+    }
+    let current = true
+    void refetchBootstrap().then((result) => {
+      if (current && result.data?.history_id) {
+        setRestored(result.data.history_id)
+      }
+    })
+    return () => {
+      current = false
+    }
+  }, [historyBoundary, refetchBootstrap])
+  const loadRestored = useCallback(() => {
+    if (restored) {
+      // The remount discards the unsaved input the operator chose to leave.
+      onDirtyChange(false)
+      writeGate.adoptHistory(restored)
+    }
+  }, [restored, onDirtyChange, writeGate])
+  useEffect(() => {
+    if (restored && !hasUnsavedInput()) {
+      loadRestored()
+    }
+  }, [restored, hasUnsavedInput, loadRestored])
 
   const refreshBootstrap = useCallback(() => {
     void refetchBootstrap()
@@ -125,9 +173,10 @@ export default function App() {
             actorId,
             targetId,
             targetContextId,
+            historyId: history,
           }
         : undefined,
-    [actorId, targetId, targetContextId],
+    [actorId, targetId, targetContextId, history],
   )
   const client = useMemo(
     () =>
@@ -330,7 +379,11 @@ export default function App() {
       <GlobalStyle />
       <MastheadBackdrop width={width} />
       <WriteGateContext.Provider value={writeGate}>
-        <ServerStateProvider key={scope ? serverScopeIdentity(scope) : 'setup'} scope={scope}>
+        <ServerStateProvider
+          key={scope ? `${serverScopeIdentity(scope)}:${history ?? ''}:${historyEpoch}` : 'setup'}
+          scope={scope}
+          restored={historyEpoch > 0}
+        >
           <ConfirmationProvider>
             <ApiClientsProvider value={apiClients}>
               <LiveUpdates
@@ -382,6 +435,11 @@ export default function App() {
                             writesBlocked) && (
                             <PageContent $width={width}>
                               <WritesBlockedNotice />
+                              {writesBlocked === 'history_changed' && (
+                                <Button onClick={loadRestored} disabled={!restored}>
+                                  Discard unsaved input and load the restored data
+                                </Button>
+                              )}
                               {bootstrapUnavailable && bootstrap && (
                                 <div role="alert">
                                   <Banner tone="warn">

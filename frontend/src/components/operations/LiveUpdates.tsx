@@ -48,10 +48,16 @@ export function LiveUpdates({
   const gate = useWriteGate()
   // A latched update stands for the page's lifetime, whatever socket or batch comes next. A server
   // without a database blocks writes too, but needs no update and serves no live route.
-  const updateRequired = useWritesBlocked() === 'update_required'
+  const blocked = useWritesBlocked()
+  const updateRequired = blocked === 'update_required'
+  // Another history was seen: this socket's cursors and bindings belong to the earlier one, so it
+  // retires and the page polls until it remounts on the restored history.
+  const historyChanged = blocked === 'history_changed'
   const shownHealth: typeof health = updateRequired
     ? { state: 'update_required', observedAt: health.observedAt }
-    : health
+    : historyChanged
+      ? { state: 'polling', observedAt: health.observedAt }
+      : health
   const connection = shownHealth.state
   const [truncated, setTruncated] = useState(false)
   // The latest `ready` cursors, each with its batch, advanced by each accepted `changed` frame.
@@ -62,7 +68,7 @@ export function LiveUpdates({
   const replaced = useRef(false)
   useOnForeground(() => onForeground.current())
   useEffect(() => {
-    if (!scope || updateRequired) {
+    if (!scope || updateRequired || historyChanged) {
       return
     }
     let stopped = false
@@ -259,6 +265,23 @@ export function LiveUpdates({
             ) {
               throw new Error('duplicate_cursor')
             }
+            if (frame.history_id) {
+              gate?.observeHistory(frame.history_id)
+            }
+            // This page's cursors only ever come from this server, so a lower head means the
+            // stream's history moved backwards even under the same id.
+            const regressed = frame.cursors.some((cursor) => {
+              const held = cursors.current.find((known) => known.stream_id === cursor.stream_id)
+              return held !== undefined && BigInt(cursor.sequence) < BigInt(held.sequence)
+            })
+            if (regressed) {
+              gate?.markBoundary()
+            }
+            if (gate?.boundary()) {
+              // The Effect retires this socket; its frames no longer describe this page's state.
+              stopped = true
+              return
+            }
             // A replacement can drop a stream or move one past a window no frame described,
             // so nothing read under the earlier bindings stays proven.
             if (bindings) {
@@ -336,7 +359,16 @@ export function LiveUpdates({
       registry.noteCoverageLost()
       replaced.current = true
     }
-  }, [scope, csrfToken, batchId, queryClient, refreshBootstrap, gate, updateRequired])
+  }, [
+    scope,
+    csrfToken,
+    batchId,
+    queryClient,
+    refreshBootstrap,
+    gate,
+    updateRequired,
+    historyChanged,
+  ])
   let status = 'Connecting live updates…'
   if (connection === 'live') {
     status = 'Live updates connected'
