@@ -480,7 +480,7 @@ for (const provider of ['claude', 'codex'] as const) {
     assert.equal(record.withheld, undefined)
     assert.match(record.stdout.text, /printed \[redacted: INTAKE_TOOL_CAPABILITY\]/)
     assert.match(record.stdout.text, /\[reasoning: 16 bytes\]/)
-    assert.equal(record.stderr.text, 'Authorization: Bearer [redacted: INTAKE_TOOL_CAPABILITY]\n')
+    assert.equal(record.stderr.text, 'Authorization: [redacted: INTAKE_TOOL_CAPABILITY]')
     assertNoCanary(record, CAPABILITY, API_KEY, 'adapterCanaryOpenAi', 'canary reasoning', h.root)
     if (provider === 'claude') {
       // The admission replies are kept with their reviewed fields.

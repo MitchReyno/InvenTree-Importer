@@ -44,11 +44,17 @@ For each provider turn that starts a CLI, the app SHALL keep a raw output record
 
 Before a raw output record leaves the process that ran the CLI, the app SHALL replace secrets, base64 data and the provider's own reasoning blocks with placeholders. Secrets SHALL be matched by exact value, plain and JSON-escaped, and by API key, `Bearer` and JSON Web Token patterns. A stdout line SHALL keep text only when its frame has a recognized provider layout and was walked within limits; otherwise only a size marker.
 
+#### Scenario: A Bearer word is redacted with everything in its reach
+
+- **GIVEN** a turn whose output prints `Bearer`, in any letter case, followed by colour codes, escapes or other formatting and then a token not known to the app
+- **WHEN** its raw output record is read
+- **THEN** the word, the next 64 characters and the rest of any token begun within them are replaced by one placeholder, and no `bearer` remains in the record.
+
 #### Scenario: Secrets and images are redacted
 
 - **GIVEN** a turn whose stdout echoes an image as base64, includes a `thinking` block, and prints the session capability, and whose stderr prints a `Bearer` header
 - **WHEN** its raw output record is read
-- **THEN** the image data, the thinking text, the capability and the bearer value are each replaced by a placeholder, and the rest of each line is kept.
+- **THEN** the image data, the thinking text and the capability are each replaced by a placeholder, the `Bearer` word and its value are replaced by one placeholder, and the rest of each line beyond that reach is kept.
 
 #### Scenario: Secret-named environment values
 

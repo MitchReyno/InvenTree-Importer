@@ -143,7 +143,8 @@ Rejected: recording in the adapters after parsing. That would miss refused outpu
 2. **Stderr.** Stderr text goes through:
    - known secret values in plain and JSON-escaped form;
    - base64 runs of 2 KiB or more;
-   - `sk-ant-…`, `sk-…`, `Bearer <value>` and JSON Web Token patterns;
+   - `sk-ant-…`, `sk-…` and JSON Web Token patterns, matched in the text as it is, with no word start required;
+   - each `Bearer` word, in any case, with the next 64 characters and the rest of a token begun in them. Nothing between the word and its token is parsed, so no formatting there can hide a token. The word goes with them, so the record's last check refuses any `bearer` left. Ordinary prose such as "the bearer of" loses up to 64 characters too;
    - the host home directory prefix, replaced with `~`.
 
    Neither CLI writes its reasoning to stderr; the fixtures pin that.

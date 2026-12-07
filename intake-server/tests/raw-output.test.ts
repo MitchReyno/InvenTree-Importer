@@ -12,6 +12,7 @@ import {
   type RawOutputRoute,
 } from '#/agents/raw-output.ts'
 import {
+  bearerSpans,
   environmentSecrets,
   jwtSpans,
   partialEnding,
@@ -193,7 +194,7 @@ test('a pattern-only canary split across stderr chunks is redacted whole', async
   const record = await finish(rec)
   assert.equal(
     record.stderr.text,
-    'token [redacted: anthropic key] rejected\nAuthorization: Bearer [redacted: bearer]\n',
+    'token [redacted: anthropic key] rejected\nAuthorization: [redacted: authorization]',
   )
   noCanary(record, unseen, 'abcdefghijklmnop1234')
 })
@@ -292,7 +293,7 @@ test('API key, Bearer and JWT patterns are redacted on stdout and stderr', async
   const record = await finish(rec)
   assert.equal(
     JSON.parse(lines(record)[0]!).text,
-    'key [redacted: api key] jwt [redacted: jwt] header Bearer [redacted: bearer]',
+    'key [redacted: api key] jwt [redacted: jwt] header [redacted: authorization]',
   )
   assert.equal(record.stderr.text, '[redacted: anthropic key] and [redacted: jwt]\n')
 })
@@ -948,7 +949,7 @@ test('a credential that begins with a known value is redacted whole', async () =
   err(rec, `Authorization: Bearer ${CANARY.opaque}suffixPart99\n`)
   const record = await finish(rec)
   assert.ok(!record.stdout.text.includes('suffixPart99'))
-  assert.equal(record.stderr.text, 'Authorization: Bearer [redacted: SECRET_X]\n')
+  assert.equal(record.stderr.text, 'Authorization: [redacted: SECRET_X]')
 })
 
 test('the early-output cut stays linear with overlapping known values', async () => {
@@ -1355,4 +1356,29 @@ test('a bearer token behind colour codes is redacted, however the codes are dama
   for (const letter of ['J', 'K', 'L']) {
     assert.ok(!kept.stdout.text.includes(letter.repeat(8)), letter)
   }
+})
+
+test('everything within reach of Bearer is redacted, whatever formatting sits there', async () => {
+  const rec = recorder({ secrets: [] })
+  const token = 'Q'.repeat(30)
+  line(rec, toolResult(`before \u001b[38:2::255:0:0 Bearer \u001b[31\t ${token} | after`))
+  err(
+    rec,
+    `trace bearer\u001b[1m\t\t${'R'.repeat(90)}\nnext line kept far below the reach of the word ${'.'.repeat(64)} tail\n`,
+  )
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!record.stdout.text.includes('QQQQQQQQ'))
+  assert.ok(!record.stderr.text.includes('RRRRRRRR'))
+  assert.ok(record.stdout.text.includes('before'))
+  assert.ok(record.stderr.text.includes('tail'))
+  assert.ok(!/bearer/i.test(record.stdout.text + record.stderr.text))
+})
+
+test('reach spans over a long run of Bearer words are found in one pass', () => {
+  const text = `${'Bearer'.repeat(40_000)}${'t'.repeat(400_000)}`
+  const started = performance.now()
+  const spans = bearerSpans(text)
+  assert.ok(performance.now() - started < 1000)
+  assert.equal(spans.at(-1)![1], text.length)
+  assert.ok(spans.every(([start, end]) => start < end))
 })

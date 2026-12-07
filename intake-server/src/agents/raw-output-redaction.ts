@@ -14,16 +14,7 @@ const SECRET_ENV_NAME = /TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL/i
 interface Pattern {
   pattern: RegExp
   label: string
-  /** Keeps the matched `Bearer` word in front of the placeholder. */
-  bearer?: boolean
 }
-
-/**
- * What may sit between `Bearer` and its token: whitespace, JSON whitespace escapes, and ANSI
- * control sequences, raw or JSON-escaped, so a colour code there can't hide the token. Text is
- * never rewritten to find a credential, so nothing before one can swallow its prefix.
- */
-const BEARER_GAP = String.raw`(?:\s|\\[tnrbf]|(?:\u001b|\\u001[bB])\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e])+`
 
 /**
  * Credential shapes caught without knowing the value. Every token the app accepts matches the
@@ -34,12 +25,37 @@ const BEARER_GAP = String.raw`(?:\s|\\[tnrbf]|(?:\u001b|\\u001[bB])\[[\x30-\x3f]
 const PATTERNS: readonly Pattern[] = [
   { pattern: /sk-ant-[A-Za-z0-9_-]{10,}/g, label: 'anthropic key' },
   { pattern: /sk-[A-Za-z0-9_-]{16,}/g, label: 'api key' },
-  {
-    pattern: new RegExp(`Bearer${BEARER_GAP}[A-Za-z0-9._~+/=-]{8,}`, 'gi'),
-    label: 'bearer',
-    bearer: true,
-  },
 ]
+
+/** The word that triggers a reach redaction, in any letter case. */
+const BEARER_WORD = /bearer/gi
+/** How far past `Bearer` is always redacted, whatever sits there. */
+export const BEARER_REACH = 64
+/** Characters a bearer token can hold; one begun inside the reach is redacted to its end. */
+const BEARER_TOKEN_CHAR = /[A-Za-z0-9._~+/=-]/
+/** The placeholder's label; it must not contain the word, so the last check can refuse any. */
+const BEARER_LABEL = 'authorization'
+
+/**
+ * Each `Bearer`, with the next `BEARER_REACH` characters and the rest of a token begun in them.
+ * Nothing between the word and its token is parsed, so no formatting can hide the token. One
+ * pass: a token run is extended at most once, however many words reach it.
+ */
+export function bearerSpans(text: string): Array<[number, number]> {
+  const spans: Array<[number, number]> = []
+  let reached = 0
+  for (const match of text.matchAll(BEARER_WORD)) {
+    let end = Math.min(text.length, match.index + match[0].length + BEARER_REACH)
+    if (end > reached) {
+      while (end < text.length && BEARER_TOKEN_CHAR.test(text[end]!)) {
+        end += 1
+      }
+      reached = end
+    }
+    spans.push([match.index, reached])
+  }
+  return spans
+}
 // JSON Web Tokens are found by `jwtSpans`: as a regex, a long run with many `eyJ` starts and
 // no dot backtracks from each start, which is quadratic.
 
@@ -50,8 +66,6 @@ interface SecretSpan {
   /** 2 for a known value, 1 for a pattern, 0 for base64; overlapping spans take the highest. */
   rank: number
   label: string
-  /** Where a `Bearer` word starts the span, its length, so it is kept. */
-  bearerWord: number
 }
 
 /** Spans sorted by start, with overlapping or touching ones merged into one. */
@@ -68,9 +82,6 @@ function mergeSpans(found: SecretSpan[]) {
     if (span.rank > last.rank) {
       last.rank = span.rank
       last.label = span.label
-    }
-    if (span.start === last.start) {
-      last.bearerWord = Math.max(last.bearerWord, span.bearerWord)
     }
   }
   return merged
@@ -262,11 +273,8 @@ export class Redactor {
     let from = 0
     for (const span of spans) {
       this.replacements += 1
-      const bearer = text.slice(span.start, span.start + span.bearerWord)
       const placeholder =
-        span.rank === 0
-          ? `[base64: ${span.end - span.start} bytes]`
-          : `${bearer ? `${bearer} ` : ''}[redacted: ${span.label}]`
+        span.rank === 0 ? `[base64: ${span.end - span.start} bytes]` : `[redacted: ${span.label}]`
       result += text.slice(from, span.start) + placeholder
       from = span.end
     }
@@ -277,35 +285,32 @@ export class Redactor {
   private spans(text: string, valuesOnly = false) {
     const found: SecretSpan[] = []
 
-    const add = (match: RegExpMatchArray, rank: number, label: string, bearerWord = 0) =>
-      found.push({
-        start: match.index!,
-        end: match.index! + match[0].length,
-        rank,
-        label,
-        bearerWord,
-      })
+    const add = (start: number, end: number, rank: number, label: string) =>
+      found.push({ start, end, rank, label })
 
     // Each known form is searched on its own, so one starting inside another is still found.
     for (const [form, label] of this.labels) {
       // TODO(KI-043): restarting after each hit recompares a self-overlapping value.
       for (let at = text.indexOf(form); at !== -1; at = text.indexOf(form, at + 1)) {
-        found.push({ start: at, end: at + form.length, rank: 2, label, bearerWord: 0 })
+        add(at, at + form.length, 2, label)
       }
     }
     if (valuesOnly) {
       return mergeSpans(found)
     }
-    for (const { pattern, label, bearer } of PATTERNS) {
+    for (const { pattern, label } of PATTERNS) {
       for (const match of text.matchAll(pattern)) {
-        add(match, 1, label, bearer ? 'Bearer'.length : 0)
+        add(match.index, match.index + match[0].length, 1, label)
       }
     }
+    for (const [start, end] of bearerSpans(text)) {
+      add(start, end, 1, BEARER_LABEL)
+    }
     for (const [start, end] of jwtSpans(text)) {
-      found.push({ start, end, rank: 1, label: 'jwt', bearerWord: 0 })
+      add(start, end, 1, 'jwt')
     }
     for (const [start, end] of base64Runs(text)) {
-      found.push({ start, end, rank: 0, label: 'base64', bearerWord: 0 })
+      add(start, end, 0, 'base64')
     }
     return mergeSpans(found)
   }
@@ -350,10 +355,14 @@ export class Redactor {
     return pieces
   }
 
-  /** Whether any credential pattern still matches, as a check over a serialized frame. */
+  /**
+   * Whether any credential pattern still matches, as a check over a serialized frame. Redaction
+   * removes every `Bearer` word, so any one left means a span was missed.
+   */
   patternRemains(text: string): boolean {
     return (
       PATTERNS.some(({ pattern }) => new RegExp(pattern.source, pattern.flags).test(text)) ||
+      /bearer/i.test(text) ||
       jwtSpans(text).length > 0
     )
   }
