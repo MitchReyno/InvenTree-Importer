@@ -16,13 +16,15 @@ The outcome:
 - A write tool reports what is known about its outcome: a known rollback stays `tool_failed`, an unknown commit is `outcome_uncertain` with advice to re-read state before retrying, and a known commit whose later step failed reports the commit. This applies to every session. The synthetic lead treats an unfamiliar error as final, and one guard stops it republishing an uncertain lot proposal, so a lead with the guard does not resend an uncertain write while its checkpoint is reused. Older images and lost checkpoints can still resend until operation IDs.
 - A `/6` proposal resting on a source any of the six `/7` checks would refuse is accepted and stored stale, under the Capture lock and before any publication effect, so it never reaches Review as current and changes nothing downstream.
 
-Operation IDs with idempotent replay were part of the first plan. They moved to a follow-up recorded in the register's [other findings](../../../docs/tech-debt.md#other-findings), with what the plan reviews learned about them. Later rounds tried reconciling uncertain writes in the synthetic lead (checkpointed markers, receipt reads, a guest capability, rollback fences) and found a new hole each time, so that moved to the same follow-up; this change adds no migration.
+Operation IDs with idempotent replay were part of the first plan. They moved to the follow-up for [KI-003](../../../docs/KNOWN_ISSUES.md#ki-003--a-retried-agent-write-can-be-applied-twice) (a retried agent write applied twice); the technical debt register's [other findings](../../../docs/tech-debt.md#other-findings) keeps what the plan reviews learned about them. Later rounds tried reconciling uncertain writes in the synthetic lead (checkpointed markers, receipt reads, a guest capability, rollback fences) and found a new hole each time, so that moved to the same follow-up; this change adds no migration.
 
 ## Change identity and linked items
 
 Change name: `catch-version-skew-early`. Branches and commit/PR subjects use it, for example `feat(catch-version-skew-early): refuse manifests a guest can't read before dispatch`.
 
 Linked item: BI-034 (Catch version skew between components early), added to `docs/PLANNED_FUNCTIONALITY.md` under Maintenance by this change. The register's item 5 links here.
+
+Known issues: PR-E fixes [KI-001](../../../docs/KNOWN_ISSUES.md#ki-001--6-proposals-are-kept-on-a-lot-set-that-has-moved) (`/6` proposals kept on a moved lot set) and closes it, which needs [KI-028](../../../docs/KNOWN_ISSUES.md#ki-028--closing-ki-001-fails-the-known-issues-check-on-its-own-test-fixtures) closed first or in the same PR. Operation IDs are [KI-003](../../../docs/KNOWN_ISSUES.md#ki-003--a-retried-agent-write-can-be-applied-twice). This change leaves [KI-036](../../../docs/KNOWN_ISSUES.md#ki-036--the-synthetic-lead-leaves-an-uncertain-write-it-treated-as-final-unreconciled) and [KI-037](../../../docs/KNOWN_ISSUES.md#ki-037--a-previews-committed-render-requests-are-lost-when-guest-staging-fails) open (see [design risks](design.md#risks-and-decisions)). It overlaps the synthetic lead's `/6` currentness entries [KI-025](../../../docs/KNOWN_ISSUES.md#ki-025--a-later-synthetic-lot-publishes-from-a-batch-read-taken-before-an-operator-edit) and [KI-026](../../../docs/KNOWN_ISSUES.md#ki-026--a-6-note-correction-can-slip-through-the-synthetic-leads-last-estimate-check): PR-E stores such proposals stale on the server, but the lead's own handling stays theirs.
 
 ## Current behavior and evidence
 
@@ -44,14 +46,14 @@ Linked item: BI-034 (Catch version skew between components early), added to `doc
 
 ### Proposal currentness
 
-- Every session's publish refuses removed sources (`agents/tools/handlers.ts` `refuseRemovedSources`). Only `/7` sessions also run `requireCurrentReliance` (`handlers.ts:1746-1821`), which refuses six things: a relied-on proposal that is not current, one published under a Match outcome its lot has moved on from, a cited observation not active at the cited revision, a lot whose observation set is not at the cited version, a replaced note, and a retired relied-on lot.
+- Every session's publish refuses removed sources (`agents/tools/handlers.ts` `refuseRemovedSources`). Only `/7` sessions also run `requireCurrentReliance` (`handlers.ts:1746-1822`), which refuses six things: a relied-on proposal that is not current, one published under a Match outcome its lot has moved on from, a cited observation not active at the cited revision, a lot whose observation set is not at the cited version, a replaced note, and a retired relied-on lot.
 - `/5` and `/6` proposals carry the same `relies_on` sources (`contracts/src/processing.ts:453-469`), so the checks could apply. Deployed sessions all seal `/6` today. After PR-G2, new leads seal `/7`; `/6` remains for retained attempts, sessions draining at the cutover, and the paired synthetic bridge route.
 
 ### Retries
 
 - Write tools run in one transaction each (`withSession`, `withLeadSession`). `transaction()` (`db/database.ts:81-106`) sends `COMMIT` after the work returns and rethrows any error.
-- Any thrown error becomes `tool_failed`, "The tool failed unexpectedly and changed nothing. Try again later." (`agents/tools/server.ts:278-300`). That is false when `COMMIT` took effect and its acknowledgement was lost, and when a step after the commit failed, such as delivering the images of an `ask` with `preview: true`, whose render requests have already committed (`handlers.ts:3361-3369`, `3445-3448`). `fetch_evidence` alone answers `outcome_uncertain` after its work returned (`handlers.ts:628-688`).
-- The synthetic lead retries `record_observation` and `propose_lot` in a later turn after `tool_failed`; any other error marks the observation unrecorded or the lot unformed and checkpoints that (`agents/session/synthetic-lead.ts:455-466`, `582-589`). That second path is final, so an uncertain observation or lot is not resent; a lot `propose` formed this turn is the exception, because the lead throws to keep the lot pending and a replacement attempt publishes it again (`synthetic-lead.ts:684-694`).
+- Any thrown error becomes `tool_failed`, "The tool failed unexpectedly and changed nothing. Try again later." (`agents/tools/server.ts:278-300`). That is false when `COMMIT` took effect and its acknowledgement was lost, and when a step after the commit failed, such as delivering the images of an `ask` with `preview: true`, whose render requests have already committed (`handlers.ts:3362-3370`, `3446-3449`). `fetch_evidence` alone answers `outcome_uncertain` after its work returned (`handlers.ts:628-688`).
+- The synthetic lead retries `record_observation` and `propose_lot` in a later turn after `tool_failed`; any other error marks the observation unrecorded or the lot unformed and checkpoints that (`agents/session/synthetic-lead.ts:635-646`, `763-770`). That second path is final, so an uncertain observation or lot is not resent; a lot `propose` formed this turn is the exception, because the lead throws to keep the lot pending and a replacement attempt publishes it again (`synthetic-lead.ts:684-694`).
 
 ## Scope and non-goals
 
@@ -65,7 +67,7 @@ Included:
 
 Non-goals:
 
-- Operation IDs, the operation ledger and idempotent replay, and any reconciliation of uncertain writes in the synthetic lead: a follow-up, recorded in the register.
+- Operation IDs, the operation ledger and idempotent replay, and any reconciliation of uncertain writes in the synthetic lead: the [KI-003](../../../docs/KNOWN_ISSUES.md#ki-003--a-retried-agent-write-can-be-applied-twice) follow-up.
 - A new turn protocol identifier. The map is additive under `bench-vm-turn/1`.
 - Changing the status and catalogue greetings, which older coordinators require to have exactly two keys.
 - Per-field capabilities. One cumulative revision covers the whole manifest (see the design).

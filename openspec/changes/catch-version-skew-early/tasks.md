@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md). Design: [design.md](design.md). Reuse recommendation: extend the existing greeting, contracts, CI and tool wrappers; no new dependency and no migration.
 - Specs: [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md) deltas. The client-level test has no delta.
 - Change name: `catch-version-skew-early`. Every branch and commit/PR subject includes it.
-- Linked item: BI-034 in `docs/PLANNED_FUNCTIONALITY.md`; the [technical debt register](../../../docs/tech-debt.md#5-version-skew-between-components-fails-late)'s item 5 links here. Operation IDs are a follow-up in the register's other findings, not part of this change.
+- Linked item: BI-034 in `docs/PLANNED_FUNCTIONALITY.md`; the [technical debt register](../../../docs/tech-debt.md#5-version-skew-between-components-fails-late)'s item 5 links here. Operation IDs are the [KI-003](../../../docs/KNOWN_ISSUES.md#ki-003--a-retried-agent-write-can-be-applied-twice) follow-up, not part of this change. PR-E fixes [KI-001](../../../docs/KNOWN_ISSUES.md#ki-001--6-proposals-are-kept-on-a-lot-set-that-has-moved). Open items left by this change: [KI-036](../../../docs/KNOWN_ISSUES.md#ki-036--the-synthetic-lead-leaves-an-uncertain-write-it-treated-as-final-unreconciled), [KI-037](../../../docs/KNOWN_ISSUES.md#ki-037--a-previews-committed-render-requests-are-lost-when-guest-staging-fails).
 - Read before any code or review: `AGENTS.md`, `CODE_GUIDELINES.md`, `intake-server/CODE_GUIDELINES.md`, `intake-server/TESTING.md`, `intake-server/ARCHITECTURE.md` and `intake-server/src/agents/ARCHITECTURE.md`; for the failure text, `frontend/CODE_GUIDELINES.md` and `frontend/ARCHITECTURE.md`.
 
 ## Completion and commit ordering
@@ -175,7 +175,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Acceptance: spec "Write tools report what is known about their outcome", "Outcome reports reach the agent through the host response" and "The synthetic lead does not resend an uncertain write", all scenarios.
 - TDD approach: flip task 3's expectations (RED); add the uncommitted case, the constraint rejection, `08007` and connection-class cases, and the publication guard; GREEN with the wrapper, the post-commit reporting and the guard.
 - Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
-- Risks and decisions: a write that landed while the lead treated it as final stays in Review as an extra observation, an unused lot or an unfollowed proposal. The guard reaches VM routes only with a refreshed image, older images and lost checkpoints can still resend, and guest-side preview staging failures still reach the agent without the committed result; the operation ID follow-up and the register cover these.
+- Risks and decisions: a write that landed while the lead treated it as final stays in Review as an extra observation, an unused lot or an unfollowed proposal. The guard reaches VM routes only with a refreshed image, older images and lost checkpoints can still resend, and guest-side preview staging failures still reach the agent without the committed result; KI-036, KI-003 and KI-037 cover these.
 
 - [ ] 7.1 List every durable effect a tool writes (each `transaction(` call in `handlers.ts`, `fetch_evidence`'s photo-view receipt, `withBriefRead`'s retained view, `ask`'s render requests), which steps run after each commit, and the lead's handling of each write's errors against the design.
 - [ ] 7.2 RED: classification cases.
@@ -188,7 +188,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 7.2.7 `fetch_evidence`'s photo-view receipt and `withBriefRead`'s retained view with a lost acknowledgement, and an unmarked error at the catch-all: never "changed nothing".
   - [ ] 7.2.8 Guest staging failing after the host answered an `ask` preview: the agent may get the guest's error, as the spec states.
   - [ ] 7.2.9 A multi-page brief whose retention `COMMIT` is dropped before PostgreSQL receives it: the page with no continuation token and an `incomplete` note to restart the read.
-  - [ ] 7.2.10 The synthetic lead (`synthetic-lead.ts:212`) and the synthetic turn (`synthetic-turn.ts:136`) each given an `incomplete` brief page: the partial view is discarded and the read restarts within the retry bound or stops without acting.
+  - [ ] 7.2.10 The synthetic lead (`synthetic-lead.ts:307`) and the synthetic turn (`synthetic-turn.ts:136`) each given an `incomplete` brief page: the partial view is discarded and the read restarts within the retry bound or stops without acting.
 - [ ] 7.3 RED: the lead's publication guard: a lot `propose` formed this turn answering `outcome_uncertain` is settled, and a replacement attempt that reuses the checkpoint does not publish it again; task 3's `record_observation` and `propose_lot` cases still pass.
 - [ ] 7.4 GREEN: the wrapper, the post-commit reporting, the contract field and the guard.
 - [ ] 7.5 Update `intake-server/src/agents/ARCHITECTURE.md` for the outcome answers.
@@ -202,14 +202,15 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Prerequisites: None.
 - Acceptance: spec "A `/6` proposal with a superseded source is stored stale", all scenarios.
 - TDD approach: RED with a `/6` proposal for each of the five checks accepted as current today: a relied-on proposal that is no longer current; one published under a moved Match outcome, built by a fixture that records the Match outcome and then moves it (required, not optional); a cited observation at an old revision; a replaced note; a retired relied-on lot. A lead identity on a moved observation set is already stored stale with `lot_regrouped` (`stable-identity.ts:81-102`); pin that it keeps `lot_regrouped` and runs no effect. Then, through `propose`, a `/6` identity proposal with an estimate whose observation set is current and which cites a replaced note (not a moved set, which `onLeadIdentity` already marks stale): the proposal and its notice are kept and no successor, estimate or render is written; and a current `/6` proposal publishes as today. GREEN with the decision and the gated effects.
-- Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
+- Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` and `pnpm test:known-issues` recorded.
 - Risks and decisions: the stale marker and notice must accept a proposal stored stale in its own publishing transaction; 8.1 confirms it before the split.
 
 - [ ] 8.1 Confirm the stale marker and revision notice accept a proposal stored stale in its own transaction, and where `publish`'s effects start.
-- [ ] 8.2 RED: the five reliance cases on a `/6` session, including the moved-Match fixture, stored stale with `source_superseded` and a notice; a `/6` lot-session proposal on a moved observation set gets `source_superseded`, a notice and no publication effects; a lead identity on a moved set keeps `lot_regrouped`.
+- [ ] 8.2 RED: the five reliance cases on a `/6` session, including the moved-Match fixture, stored stale with `source_superseded` and a notice; a `/6` lot-session proposal on a moved observation set gets `source_superseded`, a notice and no publication effects; a lead identity on a moved set keeps `lot_regrouped`. KI-001's Undo case: Review removes a cited photo and Undo restores the set version, then a `/6` estimate relying on the identity still marked stale is stored stale (check 1).
 - [ ] 8.3 RED: no successor, estimate or render for a stale proposal; a current proposal unchanged.
 - [ ] 8.4 GREEN: the decision under the Capture lock and the gated effects.
-- [ ] 8.5 Run the checks above and record results.
+- [ ] 8.5 Close KI-001: remove `TODO(KI-001)` from `requireCurrentReliance` and mark the entry Fixed. KI-028 must be closed first or in this PR, or `pnpm test:known-issues` fails.
+- [ ] 8.6 Run the checks above and record results.
 
 ## Delivery evidence and lifecycle follow-up
 
