@@ -35,9 +35,12 @@ None yet.
   - Round 4's rejection was wrong: after `deliverable`, `withoutRemovedMedia` also withholds any entry whose text names removed evidence, so the brief can withhold a live observation. A reading is now hidden only when it is neither listed nor a lot member; a withheld member is left uncited without waiting.
   - Citations are selected new first, then those the last identity cited, so a capped lot selects the same readings on an unchanged turn, and the no-fetch check compares that selection.
   - A `/7` identity with no new count keeps the count it last stated, from the reading recorded in `estimateFrom`.
+- **2026-12-07T18:00+11:00, review round 6:** five important findings.
+  - Fixed: a `/7` page reporting `newer` starts paging over; a reading suggested for its lot is live; a label-only lot whose only fallback note is on a removed photo waits; removal notices requeue lots with readings on the removed evidence and forget identities they made stale, which also covers the removed-fallback part of round 3's open item; zero counts are not estimates.
+  - Accepted: a lot entry the brief withholds whole, because the lead's own marking text names removed evidence, is treated as gone.
 
 ## Open items
 
-- **Lead proposals made stale by the server:** neither `read_batch` form reports whether the lead's own identities are stale, so a waiting lot cannot tell that removing its fallback note's photo, or an uncited member, made its identity stale. Needs a server read of the lead's proposal currentness.
+- **Lead proposals made stale without a notice:** removal notices name the lead's proposals they made stale, and the lead acts on them. A cause of staleness that does not notify the lead leaves its stated identity in place until something new arrives. Closing it needs a read of the lead's proposal currentness.
 - Delivering later notes to a session, so an identity can cite a note that was not sealed. Needs a contract and server change.
 - The server-side gaps recorded in `openspec/changes/synthetic-lead-review-edits/notes.md` remain open.

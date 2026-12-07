@@ -2837,3 +2837,199 @@ test('a capped lot waiting for Undo states nothing and fetches nothing on an unc
     assert.deepEqual((await saved(cwd)).pending, [lotId])
   })
 })
+
+test('a /7 brief that changes while it is paged is read again from the start', async () => {
+  await withCwd(async (cwd) => {
+    const reading = randomUUID()
+    // Paged as Review removed and restored a photo: the lot lost the member this page lists.
+    const mixed: Reply = {
+      exact: true,
+      ok: true,
+      brief: {
+        revision: '4',
+        entries: [
+          { kind: 'lot', lot_id: lotId, observation_set_version: '1', observation_ids: [] },
+          { kind: 'observation', observation: { id: reading, revision: '2' } },
+        ],
+        next_page_token: null,
+        newer: { revision: '5' },
+      },
+    }
+    const { call, proposals, batchReads } = scripted([mixed, LOT_PAGE], [EMPTY_BATCH], [], {
+      recordReplies: [{ ok: true, id: reading, revision: '2' }],
+    })
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(batchReads.length, 3)
+    assert.deepEqual(citedIn(proposals[0]), [reading])
+  })
+})
+
+test('a /7 reading only suggested for its lot is not kept waiting for Undo', async () => {
+  await withCwd(async (cwd) => {
+    const reading = randomUUID()
+    const suggested: Reply = {
+      exact: true,
+      ok: true,
+      brief: {
+        revision: '4',
+        entries: [
+          {
+            kind: 'lot',
+            lot_id: lotId,
+            observation_set_version: '1',
+            observation_ids: [],
+            suggested_observation_ids: [reading],
+          },
+        ],
+        next_page_token: null,
+      },
+    }
+    const { call, proposals } = scripted([suggested], [EMPTY_BATCH], [], {
+      recordReplies: [{ ok: true, id: reading, revision: '2' }],
+    })
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(proposals.length, 0)
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a label-only lot whose only fallback note is removed waits, and publishes after Undo', async () => {
+  await withCwd(async (cwd) => {
+    const labelled = pinned('1', '')
+    const sealed = pinned('2', 'Resistor 10k')
+    const otherLot = randomUUID()
+    const [crystal, resistor] = [randomUUID(), randomUUID()]
+    // The sealed photo is removed after it is read: the brief lists neither its note nor its
+    // observation.
+    const removedView: Reply = {
+      exact: true,
+      ok: true,
+      brief: {
+        revision: '4',
+        entries: [
+          { kind: 'lot', lot_id: lotId, observation_set_version: '1', observation_ids: [crystal] },
+          { kind: 'lot', lot_id: otherLot, observation_set_version: '1', observation_ids: [] },
+          { kind: 'observation', observation: { id: crystal, revision: '2' } },
+        ],
+        next_page_token: null,
+      },
+    }
+    const both = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
+      { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
+    ])
+    const { call: scripts, proposals } = scripted([removedView, both, both], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: crystal, revision: '2' },
+        { ok: true, id: resistor, revision: '2' },
+      ],
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: otherLot, revision: '3' },
+      ],
+      notes: { [sealed.versionId]: sealed.note },
+      labels: { [labelled.versionId]: 'Photo 1: Crystal 16 MHz' },
+    })
+    let removed = false
+    const call: typeof scripts = async (tool, args) =>
+      removed && tool === 'fetch_evidence' && args.version_id === sealed.versionId
+        ? { ok: false, error: 'media_evidence_removed' }
+        : scripts(tool, args)
+    // The sealed photo is removed once both lots have formed.
+    let formed = 0
+    const examine: typeof scripts = async (tool, args) => {
+      const reply = await call(tool, args)
+      if (tool === 'propose_lot' && ++formed === 2) {
+        removed = true
+      }
+      return reply
+    }
+
+    await syntheticLeadTurn(examine, leadInput([labelled, sealed]), cwd, [])
+    assert.equal(proposals.length, 0)
+    assert.deepEqual((await saved(cwd)).pending.sort(), [lotId, otherLot].sort())
+
+    removed = false
+    await syntheticLeadTurn(call, leadInput([labelled, sealed]), cwd, [])
+
+    const identity = proposals.find((proposal) => proposal.subject_id === lotId)!
+    assert.deepEqual(citedIn(identity), [crystal])
+    const notes = (identity.sources as { note_id: string }[]).map((source) => source.note_id)
+    assert.deepEqual(notes, [noteIdOf(sealed)])
+  })
+})
+
+test('a settled lot whose photo is removed and restored states its identity again', async () => {
+  await withCwd(async (cwd) => {
+    const identityId = randomUUID()
+    const removedView: Reply = {
+      exact: true,
+      ok: true,
+      brief: {
+        revision: '4',
+        entries: [
+          { kind: 'lot', lot_id: lotId, observation_set_version: '1', observation_ids: [] },
+        ],
+        next_page_token: null,
+      },
+    }
+    const { call, proposals } = scripted(
+      [LOT_PAGE, EMPTY_BATCH, removedView, LOT_PAGE, LOT_PAGE],
+      [EMPTY_BATCH],
+      [{ ok: true, id: identityId }],
+    )
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+    assert.deepEqual((await saved(cwd)).pending, [])
+
+    // Review removes the photo: the lead is told, and its identity is stale.
+    const removal = {
+      id: randomUUID(),
+      seq: '2',
+      kind: 'revision',
+      payload: {
+        schema_version: 'bench-intake-revision/2',
+        fields: ['identity'],
+        reason: 'The operator deleted evidence from this batch.',
+        changes: [
+          { kind: 'evidence', evidence_id: PHOTO.evidenceId, removed: true },
+          {
+            kind: 'proposal',
+            proposal_id: identityId,
+            proposal_kind: 'examine-identity/1',
+            state: 'stale',
+            reason: 'evidence_removed',
+          },
+        ],
+      },
+    }
+    await syntheticLeadTurn(call, leadInput(), cwd, [removal])
+    assert.equal(proposals.length, 1)
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+
+    // Undo restores it.
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(proposals.length, 2)
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a new reading counted zero keeps the count a /7 identity last stated', async () => {
+  await withCwd(async (cwd) => {
+    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const extended = page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: '2' }])
+    const { call, proposals } = scripted([LOT_PAGE, LOT_PAGE, extended], [EMPTY_BATCH], [], {
+      labels: { [later.versionId]: 'Photo 2: LED 0603 red ×0' },
+    })
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
+
+    assert.equal(proposals.length, 2)
+    assert.equal((proposals[1].quantity as { value: string }).value, '5')
+  })
+})
