@@ -96,6 +96,12 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 - **WHEN** the turn settles
 - **THEN** it settles as a successful turn, as before
 
+#### Scenario: A Codex inbox read that fails during teardown after a success
+
+- **GIVEN** a Codex session whose CLI reports a successful result while an inbox read is in flight, and whose child records a failure during teardown before that read fails
+- **WHEN** the turn settles
+- **THEN** it settles as a successful turn, as before
+
 #### Scenario: A Claude write refused after delivery stopped
 
 - **GIVEN** a Claude session whose write doesn't wait for the CLI's exit, whose CLI reports a successful result, and whose in-flight operator-message write is refused only after delivery has stopped
@@ -176,7 +182,7 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 - **GIVEN** a guest that journals the cause, a valid record of an admission timeout beside a complete entry, and a coordinator from before this change that re-sends the same command
 - **WHEN** the guest replays the recorded end in its final frame
-- **THEN** the frame carries the recorded cause, and the coordinator settles the turn as it would have settled the first report: it goes back to the queue as a startup timeout, not as a generic failed turn as before
+- **THEN** the frame carries the recorded cause, and the coordinator settles the turn as it would have settled the first report: it goes back to the queue as a startup timeout while its retries remain, and fails with `agent_admission_timeout` once they are spent, not as a generic failed turn as before
 
 #### Scenario: A guest image rolled back
 
@@ -219,7 +225,7 @@ When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn 
 - **GIVEN** a Claude VM tool session whose worker container reaches its memory limit, and the kernel kills the CLI
 - **WHEN** the turn's failure is retained
 - **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, and its summary and recovery speak of memory rather than provider availability.
-- **AND** a coordinator from before this change stores it as a generic failed turn and still frees its slot.
+- **AND** a coordinator from before this change keeps the memory cause and its category, as today, and still frees its slot.
 
 #### Scenario: The final report is lost
 
