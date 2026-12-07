@@ -616,3 +616,18 @@ test('a choice left open when picking becomes disabled opens no picker', async (
   await user.click(screen.getByRole('button', { name: 'Close' }))
   expect(clicked).not.toHaveBeenCalled()
 })
+
+test('closing the choice after picking became disabled keeps focus beside the pickers', async () => {
+  const user = userEvent.setup()
+  const { handle, view, queue } = renderPickers({ android: true })
+
+  await user.click(screen.getByRole('button', { name: 'Take photos' }))
+  view.rerender(<MediaUpload ref={handle} chooseDisabled noteDisabled={false} queue={queue} />)
+  await user.keyboard('{Escape}')
+
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(document.activeElement).not.toBe(document.body)
+  expect(document.activeElement).toContainElement(
+    screen.getByRole('button', { name: 'Take photos' }),
+  )
+})

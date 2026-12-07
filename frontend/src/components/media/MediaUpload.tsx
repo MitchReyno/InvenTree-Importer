@@ -24,6 +24,7 @@ export function MediaUpload({ ref, chooseDisabled, noteDisabled, onWriteNote, qu
   const camera = useRef<HTMLInputElement>(null)
   const document = useRef<HTMLInputElement>(null)
   const destination = useRef<string | undefined>(undefined)
+  const area = useRef<HTMLDivElement>(null)
   const [photoSourceOpen, setPhotoSourceOpen] = useState(false)
 
   function choose(kind: UploadKind, groupId?: string) {
@@ -56,7 +57,8 @@ export function MediaUpload({ ref, chooseDisabled, noteDisabled, onWriteNote, qu
   }
 
   return (
-    <UploadArea>
+    // Focusable by script, for when the choice closes after its opener was disabled.
+    <UploadArea ref={area} tabIndex={-1}>
       <CaptureActions
         mediaDisabled={chooseDisabled}
         noteDisabled={noteDisabled}
@@ -96,7 +98,11 @@ export function MediaUpload({ ref, chooseDisabled, noteDisabled, onWriteNote, qu
       />
       <Small>JPEG, PNG or PDF · up to 20 MiB each. Originals stay private and unchanged.</Small>
       {photoSourceOpen && (
-        <Dialog title="Take photos" onClose={() => setPhotoSourceOpen(false)}>
+        <Dialog
+          title="Take photos"
+          onClose={() => setPhotoSourceOpen(false)}
+          returnFocus={() => area.current}
+        >
           <PhotoSources>
             <Button
               size="lg"
