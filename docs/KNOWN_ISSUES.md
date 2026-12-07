@@ -44,6 +44,15 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** show the VM's own wording on a VM profile, or nothing beside the sign-in dialog.
 - **Found in:** `polish-ui-styling-and-loading`, PR-H's real-VM Settings check (#343).
 
+#### KI-044 — The packaged database name `intake` is refused by the operations backup command
+
+- **Status:** Open
+- **Area:** `tooling/deployment/host.compose.yaml` (`POSTGRES_DB: intake`), `intake-server/src/operations/config.ts` (`operationalDatabase`); [operations-backup-restore](../openspec/specs/operations-backup-restore/spec.md).
+- **Reached by:** an operator keeps the packaged default database name and runs `operations backup` before an upgrade.
+- **Impact:** the backup refuses `explicit_local_operational_database_required` before writing any archive, because operations accept only names matching `intake_[a-z0-9_]+`. The refusal is visible, but the default deployment has no backup until the database is renamed.
+- **Direction:** align the packaged default with the operations naming rule, or let operations accept the packaged name.
+- **Found in:** `provision-grants-once` plan review.
+
 ### Medium
 
 #### KI-003 — A retried agent write can be applied twice
