@@ -62,6 +62,9 @@ async function world(t, initial = {}) {
   const policy = sha256(
     await readFile(join(REPOSITORY, 'tooling/deployment/guest/browser-seccomp.json')),
   )
+  const memoryScript = sha256(
+    await readFile(join(REPOSITORY, 'tooling/deployment/guest/memory.sh')),
+  )
   const state = {
     missingTools: [],
     vmStatus: '',
@@ -89,6 +92,8 @@ async function world(t, initial = {}) {
     guestCa: null,
     guestKey: null,
     policyHash: null,
+    // The guest memory script's installed copy, written only after it ran.
+    memoryHash: null,
     containers: {},
     reader: false,
     fail: new Set(),
@@ -168,6 +173,9 @@ async function world(t, initial = {}) {
       }
       if (path.endsWith('/guest/ca.pem')) {
         return fileProbe(state.guestCa)
+      }
+      if (path === '/usr/local/sbin/bench-guest-memory') {
+        return fileProbe(state.memoryHash)
       }
       return fileProbe(state.policyHash)
     }
@@ -442,6 +450,9 @@ async function world(t, initial = {}) {
         state.guestKey = sha256(await readFile(args[3]))
       } else if (script === 'browser-policy.sh') {
         state.policyHash = policy
+      } else if (script === 'guest-memory.sh') {
+        assert.deepEqual(args.slice(1), [plan.name])
+        state.memoryHash = memoryScript
       } else if (script === 'personal-claude.sh') {
         provision('claude', args[5])
       } else if (script === 'personal-codex.sh') {
@@ -496,6 +507,7 @@ const FRESH_ORDER = [
   'pair.sh',
   'operator-key.sh',
   'browser-policy.sh',
+  'guest-memory.sh',
   'personal-claude.sh',
   'personal-codex.sh',
   'stop vm',
@@ -1334,6 +1346,23 @@ test('a missing or changed browser policy is reinstalled when tools are on, and 
     )
     return true
   })
+})
+
+test('a missing or older guest memory setup is reapplied by the refresh, and a failure is named', async (t) => {
+  const fake = await prepared(t)
+  fake.state.memoryHash = 'older script'
+  assert.equal(await fake.refresh(), true)
+  assert.deepEqual(fake.actions, ['guest-memory.sh'])
+
+  fake.actions.length = 0
+  fake.state.memoryHash = null
+  fake.state.fail.add('guest-memory.sh')
+  await assert.rejects(fake.refresh(), (error) => {
+    assert.equal(failureLine(error), 'vm_setup_step_failed: guest memory in bench-agent-test')
+    return true
+  })
+  // A failed run leaves the setup unrecorded, so the next refresh tries again.
+  assert.equal(fake.state.memoryHash, null)
 })
 
 test('a stopped guest service is started by the refresh', async (t) => {

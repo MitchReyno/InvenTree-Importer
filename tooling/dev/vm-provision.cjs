@@ -70,6 +70,9 @@ const MANAGEMENT_CONTAINERS = new Set(['bench-claude-management', 'bench-codex-m
 const RETIRED_CONTAINER = 'bench-public-reader'
 
 const BROWSER_POLICY = 'tooling/deployment/guest/browser-seccomp.json'
+const GUEST_MEMORY_SCRIPT = 'tooling/deployment/guest/memory.sh'
+/** Where `guest-memory.sh` keeps the copy of the script it last ran successfully. */
+const GUEST_MEMORY_INSTALLED = '/usr/local/sbin/bench-guest-memory'
 
 /** A setup failure with its code and what it concerns: a step, a tool, a service or paths. */
 class VmSetupError extends Error {
@@ -947,6 +950,25 @@ async function ensureBrowserPolicy(context, { read = readFile } = {}) {
   return 'changed'
 }
 
+/** Whether the guest last ran the checkout's memory setup: zram swap, swappiness and sampling. */
+async function guestMemoryCurrent(context, { read = readFile } = {}) {
+  const local = sha256(await read(join(context.repository, GUEST_MEMORY_SCRIPT)))
+  return (await guestFileHash(context, GUEST_MEMORY_INSTALLED)) === local
+}
+
+async function ensureGuestMemory(context, { read = readFile } = {}) {
+  const { exec = runCommand, env, plan, repository } = context
+  if (await guestMemoryCurrent(context, { read })) {
+    return 'done'
+  }
+  await exec('bash', [join(repository, 'tooling/deployment/bridge/guest-memory.sh'), plan.name], {
+    timeout: PROVISION_TIMEOUT_MS,
+    stderr: messages(context.write, 'setup'),
+    env,
+  })
+  return 'changed'
+}
+
 /**
  * A guest container's image ID, running state, bind-mount sources and origin, or null when it
  * doesn't exist.
@@ -1132,6 +1154,7 @@ module.exports = {
   checkPrerequisites,
   checkRunnerTag,
   ensureBrowserPolicy,
+  ensureGuestMemory,
   ensureGuestServices,
   ensureOperatorKey,
   ensurePairing,
@@ -1139,6 +1162,7 @@ module.exports = {
   ensureVmSize,
   guestCertificateValid,
   guestImageDigest,
+  guestMemoryCurrent,
   hostPairingValid,
   loadRunner,
   releaseRunner,

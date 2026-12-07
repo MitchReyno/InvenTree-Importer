@@ -8,7 +8,7 @@ import { validate } from '@invimport/contracts'
 import type { ProcessingInputV6Dto } from '@invimport/contracts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
 import { evidenceRequest } from './evidence-request.ts'
-import { evidenceReplyLimit, Frames, protocol } from './frames.ts'
+import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
 import { commandDigest, journalTurn, recordedOutcome, type TurnOutcome } from './journal.ts'
 import { nativeTurnOutcome } from './native-outcome.ts'
 import type { ProviderErrorDto } from '#/agents/failure-model.ts'
@@ -190,7 +190,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
           try {
             await frames.send(body)
             return await frames.read(
-              isolated && evidenceRequest(body.mcp) ? evidenceReplyLimit : undefined,
+              isolated && evidenceRequest(body.mcp) ? guestEvidenceReplyLimit : undefined,
             )
           } catch (error) {
             abort.abort()

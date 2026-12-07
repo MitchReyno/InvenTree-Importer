@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { ProcessingInputV6Dto } from '@invimport/contracts'
 import { validate } from '@invimport/contracts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { evidenceReplyLimit, Frames } from './frames.ts'
+import { guestEvidenceReplyLimit, Frames } from './frames.ts'
 import { providerProxy } from './provider-proxy.ts'
 import { nativeTurn } from './native-turn.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
@@ -45,7 +45,7 @@ try {
   const request = (body: Record<string, unknown>) => {
     const result = pending.then(async () => {
       await frames.send({ request: body })
-      return frames.read(evidenceRequest(body.mcp) ? evidenceReplyLimit : undefined)
+      return frames.read(evidenceRequest(body.mcp) ? guestEvidenceReplyLimit : undefined)
     })
     pending = result.then(
       () => {},
