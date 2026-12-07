@@ -81,6 +81,10 @@ None yet.
   - Removals the note checks find are reconciled before the unread decision and the citation selection, so a capped lot cites the reading its owed estimate needs.
   - A pending estimate permits a carried count only while its reading is cited, and is dropped once that reading is neither hidden nor citable, so a corrected reading's failed estimate is not replaced by an older count.
   - A fallback note on a photo already found removed this turn answers `removed` without a fetch, so a failed second fetch cannot fail the turn.
+- **2026-12-08T06:30+11:00, review round 17:** two important findings, both fixed.
+  - The Undo mark now has the same gate as the pending mark: it permits a carried count only while its reading is cited or hidden, and both marks are dropped straight after the note checks once their reading is neither hidden, cited nor unread. Round 16 had gated only the pending mark.
+  - A `/6` estimate refused for a removal records the Undo obligation (`forgetRemoved`) before the key is forgotten, so a partial replan cannot lose it.
+  - From this round on, each round's fixes get an impact check before review: consumers of the state touched, sibling state that should follow the same rule, ordering against replan and retry paths, and when the state is set and cleared. Round 17's: an unread due reading is selected first, so the lot fails before the end-of-publication clearing could drop it; neither mark is set under `/7`; a refusal caused by another reading leaves the `estimateFrom` reading cited first and cleared once published.
 
 ## Open items
 

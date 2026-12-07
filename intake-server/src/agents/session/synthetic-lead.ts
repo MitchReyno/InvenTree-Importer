@@ -989,9 +989,9 @@ export async function syntheticLeadTurn(
         if (reply.error !== 'media_evidence_removed') {
           return false
         }
+        // The refusal made the last estimate stale too, so Undo is owed it before the key is lost.
         if (identityStale) {
-          forgetStated(lotId)
-          await checkpoint()
+          await forgetRemoved()
         }
         publicationRead = await readBatchLots(call, manifest)
         await publishLot(lotId, attempt + 1)
@@ -1179,8 +1179,10 @@ export async function syntheticLeadTurn(
         }
       }
       // A removal the checks found makes the stated identity stale before anything is selected, so
-      // an estimate it owes is cited first.
+      // an estimate it owes is cited first. One owed from a reading the checks found changed is
+      // dropped.
       await forgetIfHidden()
+      dropRestored(lotId, hiddenNow(), [...cited, ...unread])
       // A note that could not be read may pass: the lot stays pending for a replacement attempt.
       // One the citation limits would leave out anyway changes nothing.
       const checked = candidates.filter(
@@ -1257,8 +1259,9 @@ export async function syntheticLeadTurn(
         fresh ??
         (stageInput ||
         !stated() ||
-        dueFrom(lotId) !== undefined ||
-        cited.some((observation) => observation.id === pendingFrom(lotId))
+        cited.some((observation) => observation.id === pendingFrom(lotId)) ||
+        cited.some((observation) => observation.id === dueFrom(lotId)) ||
+        [...hiddenNow()].some((observation) => observation.id === dueFrom(lotId))
           ? carried
           : undefined)
       const quantity = counted?.quantity

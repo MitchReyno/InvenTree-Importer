@@ -4411,3 +4411,151 @@ test('a /6 fallback note on a photo a reading check found removed is not fetched
     assert.deepEqual((await saved(cwd)).pending, [lotId])
   })
 })
+
+test('a /6 Undo mark on a reading whose note Review then changed sends no stand-in count again', async () => {
+  await withCwd(async (cwd) => {
+    const fewer = pinned('4', 'LED 0603 red ×5')
+    const more = pinned('5', 'LED 0603 red ×10')
+    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const [survivor, removedReading] = [randomUUID(), randomUUID()]
+    let stage: 'live' | 'removed' | 'restored' = 'live'
+    let version = '3'
+    const notes: Record<string, string> = {
+      [fewer.versionId]: fewer.note,
+      [more.versionId]: more.note,
+    }
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      recordReplies: [
+        { ok: true, id: survivor, revision: '2' },
+        { ok: true, id: removedReading, revision: '2' },
+      ],
+      notes,
+      labels: { [later.versionId]: 'Photo 9: LED 0603 red' },
+    })
+    const listing = (ids: string[], set: string): Reply => ({
+      ok: true,
+      batch: {
+        revision: '6',
+        lots: [{ id: lotId, observation_set_version: set, observation_ids: ids }],
+        observations: ids.map((id) => ({ id, operator_edited: false })),
+      },
+    })
+    const call = removing(
+      viewing(scripts, server, () => {
+        if (stage === 'live') {
+          return batchView('1')
+        }
+        return stage === 'removed'
+          ? listing([survivor], '2')
+          : listing([...server.observations.keys()], version)
+      }),
+      more.versionId,
+      () => stage === 'removed',
+    )
+    const quantities = () =>
+      proposals.flatMap((proposal) =>
+        'quantity' in proposal ? [(proposal.quantity as { value: string }).value] : [],
+      )
+    await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [])
+    stage = 'removed'
+    await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [legacyNotice()])
+    assert.deepEqual(quantities(), ['10', '5'])
+
+    // Undo brings the counted photo back, and Review edits its note before the lead runs.
+    stage = 'restored'
+    notes[more.versionId] = 'LED 0603 red'
+    await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [])
+
+    version = '4'
+    await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [deliveredNotice(later)])
+
+    assert.deepEqual(quantities(), ['10', '5'])
+  })
+})
+
+test('a /6 estimate refused for a removal leaves its count owed to Undo after a partial replan', async () => {
+  await withCwd(async (cwd) => {
+    const counted = pinned('1', 'LED 0603 red ×5')
+    const plain = pinned('2', 'LED 0603 red')
+    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const [countedReading, plainReading] = [randomUUID(), randomUUID()]
+    let laterReading = ''
+    let stage: 'first' | 'extended' | 'removed' | 'restored' = 'first'
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      recordReplies: [
+        { ok: true, id: countedReading, revision: '2' },
+        { ok: true, id: plainReading, revision: '2' },
+      ],
+      notes: { [counted.versionId]: counted.note, [plain.versionId]: plain.note },
+      labels: { [later.versionId]: 'Photo 3: LED 0603 red ×10' },
+    })
+    // Review removes the counted photo just before the new estimate, and corrects the later
+    // reading before the lead reads again.
+    const view = (): Reply => {
+      if (stage === 'first' || stage === 'extended') {
+        return batchView(stage === 'first' ? '1' : '2')
+      }
+      const ids = [...server.observations.keys()].filter(
+        (id) => stage === 'restored' || id !== countedReading,
+      )
+      return {
+        ok: true,
+        batch: {
+          revision: '6',
+          lots: [
+            {
+              id: lotId,
+              observation_set_version: stage === 'removed' ? '3' : '4',
+              observation_ids: ids,
+            },
+          ],
+          observations: ids.map((id) => ({ id, operator_edited: id === laterReading })),
+        },
+      }
+    }
+    const call = removing(
+      viewing(
+        async (tool, args) => {
+          const proposal = args.proposal as { quantity?: { value: string } } | undefined
+          if (stage === 'extended' && tool === 'propose' && proposal?.quantity?.value === '10') {
+            stage = 'removed'
+            return { ok: false, error: 'media_evidence_removed' }
+          }
+          const reply = await scripts(tool, args)
+          if (tool === 'record_observation' && args.evidence_version_id === later.versionId) {
+            laterReading = String(reply.id)
+          }
+          return reply
+        },
+        server,
+        view,
+      ),
+      counted.versionId,
+      () => stage === 'removed',
+    )
+    const quantities = () =>
+      proposals.flatMap((proposal) =>
+        'quantity' in proposal ? [(proposal.quantity as { value: string }).value] : [],
+      )
+    await syntheticLeadTurn(call, leadInput([counted, plain], 6), cwd, [])
+    assert.deepEqual(quantities(), ['5'])
+
+    stage = 'extended'
+    await syntheticLeadTurn(call, leadInput([counted, plain], 6), cwd, [deliveredNotice(later)])
+    assert.deepEqual(quantities(), ['5'])
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+
+    stage = 'restored'
+    await syntheticLeadTurn(call, leadInput([counted, plain], 6), cwd, [])
+
+    assert.deepEqual(quantities(), ['5', '5'])
+  })
+})
