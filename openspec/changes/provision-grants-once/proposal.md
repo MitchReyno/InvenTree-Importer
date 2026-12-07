@@ -61,7 +61,7 @@ Non-goals:
 - Creating or rotating the passwords of deployment logins other than `intake_api`. The operator still creates them; provisioning grants them and checks their attributes.
 - Changing function privileges set by migrations, or the default privileges `PUBLIC` holds on the database and schema. The matrix records them and the test checks them; only the post-restore step writes function privileges, to the state the migrations set.
 - Changing the claim-location bind or its confirmation. The Apply upgrade step keeps it.
-- Changing the backup and restore commands. Archives are dumped and restored with `--no-acl` (`operations/pg-tools.ts:86,95`); the new post-restore step runs after `operations restore` and leaves the restore quarantined.
+- Changing the backup command, or how restore validates and restores. Archives are dumped and restored with `--no-acl` (`operations/pg-tools.ts:86,95`). `operations restore` gains only a completion record written last into its new blob root; the new post-restore step verifies it, runs after `operations restore` and leaves the restore quarantined.
 - Revoking anything. Provisioning only adds, and there is no automated revoke or restore. The operator removes what `check` reports by hand; automating that is a follow-up in the register's [other findings](../../../docs/tech-debt.md#other-findings).
 - Moving runtime roles to shared group roles (see the design's [rejected alternatives](design.md#direct-grants-to-each-login)).
 

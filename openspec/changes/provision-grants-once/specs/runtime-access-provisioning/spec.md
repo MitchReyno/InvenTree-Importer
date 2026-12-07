@@ -104,7 +104,7 @@ A login holding the agent-writer marker MUST NOT be provisioned as another kind 
 
 - **GIVEN** a request provisioning a login as `agent-writer` in one database, still in progress
 - **WHEN** a request for the same login as `api`, by kind or through a set wrapper, runs in a second database
-- **THEN** it refuses with `access_login_provisioning_concurrent`, the second database's grants and the login's marker membership are unchanged, and once the first commits a rerun refuses with `access_writer_login_shared`
+- **THEN** it refuses with `access_login_provisioning_concurrent`, the second database's grants and the login's marker membership are unchanged, and once the first commits a rerun refuses with `access_login_marked_non_writer`
 
 ### Requirement: Deployment provisions every named runtime login
 
@@ -178,7 +178,13 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 
 ### Requirement: Deployment logins have one kind across every source
 
-Before any migration or password change, `provision` MUST refuse a login named under two kinds anywhere across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login MUST be named with its kind.
+Before any migration or password change, `provision` MUST refuse a login named under two kinds anywhere across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login MUST be named with its kind, and MUST pass the same read-only login checks as a manifest login of that kind; only grants are skipped for it.
+
+#### Scenario: A retained writer redeclared as a hand-managed coordinator
+
+- **GIVEN** a login holding the agent-writer marker, declared by the runner overlay only as the coordinator's runner and named hand-managed as `agent-runner`
+- **WHEN** `provision` runs
+- **THEN** it refuses with `access_login_marked_non_writer`, and the migration ledger, the `intake_api` password and every privilege are unchanged
 
 #### Scenario: A coordinator sharing its writer's login
 
@@ -214,7 +220,7 @@ After an archive is restored, a trusted step SHALL, once it has verified the res
 
 ### Requirement: The post-restore step verifies that the restore completed
 
-Before any change, the post-restore step SHALL verify a quarantined `intake_restore_*` destination with the gate disabled, an archive bound to that gate, and the destination's store identity and restored blob root bound to that archive. It MUST refuse any other database without changing it.
+Before any change, the post-restore step SHALL verify a quarantined `intake_restore_*` destination with the gate disabled, an archive bound to that gate, the destination's store identity bound to that archive, and a completion record that restore wrote last, naming this destination, its blob root and this exact archive. It MUST refuse any other database without changing it.
 
 #### Scenario: Pointed at the live source
 
@@ -227,3 +233,9 @@ Before any change, the post-restore step SHALL verify a quarantined `intake_rest
 - **GIVEN** an `intake_restore_*` database migrated to the current build without a restore, and a valid archive bound to the disabled gate
 - **WHEN** the trusted step runs against it with that archive
 - **THEN** it refuses with `restore_identity_mismatch` before any change, and that database's function privileges and owners are unchanged
+
+#### Scenario: Another archive of the same store
+
+- **GIVEN** two archives of one store with the same blobs but different database rows, and a database restored from the first
+- **WHEN** the trusted step runs against it with the second archive
+- **THEN** it refuses with `access_restore_unverified` before any change, and that database's function privileges and owners are unchanged
