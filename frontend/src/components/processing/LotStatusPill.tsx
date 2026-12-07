@@ -7,7 +7,7 @@ const LEFT: Record<
   Extract<SessionLotStatus, { kind: 'left' }>['how'],
   { state: WorkState; label: string }
 > = {
-  released: { state: 'not_started', label: 'Moved to another session' },
+  released: { state: 'not_started', label: 'Left this session' },
   finished: { state: 'done', label: 'Done' },
   cancelled: { state: 'not_started', label: 'Cancelled' },
   failed: { state: 'failed', label: 'Failed' },

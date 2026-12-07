@@ -69,6 +69,7 @@ function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): P
     attempt_number: '3',
     qualification: 'native_unverified',
     session_state: 'failed',
+    earlier_sessions: 2,
     start_fresh,
     proposals: [],
     questions: [],
@@ -253,6 +254,18 @@ test('a step card on a direct visit folds its earlier attempts from the history 
     expect.stringContaining('Attempt 1'),
   ])
   expect(attempts[0]).toHaveTextContent("The Claude CLI refused this session's setup")
+})
+
+test('a lot that joined a group anchored on a first attempt still folds its own earlier sessions', async () => {
+  // The group numbers its attempts on its anchor lot, which is on its first.
+  const api = clients(
+    { ...failedJob(), attempt_number: '1', earlier_sessions: 2 },
+    sessionList({ next_before: 'bW9yZQ' }),
+  )
+  mount(api, 'research')
+
+  const outputs = await screen.findByRole('region', { name: 'Outputs' })
+  expect(await within(outputs).findByText('2 earlier attempts')).toBeVisible()
 })
 
 test('the drawer’s Start fresh is disabled with its reason while an earlier attempt holds a slot', async () => {

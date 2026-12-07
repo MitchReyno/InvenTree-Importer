@@ -10,7 +10,7 @@ import { earlierAttemptsOf } from '#/processing/session-history'
 type Props = {
   batchId: string
   jobId: string
-  /** How many attempts came before the current one, from the Processing read. */
+  /** How many sessions before its current one the job took part in, from the Processing read. */
   count: number
   history: NonNullable<ProcessingClient['history']>
 }

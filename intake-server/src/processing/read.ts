@@ -325,6 +325,30 @@ function projectQuestionsForJob(
 }
 
 /** Caller owns the same repeatable-read transaction as capture authorization and stream cursor. */
+/**
+ * How many sessions before its current attempt each job took part in, by the session history's
+ * rule: an attempt that held the job, its own or a lot group's, with a session state.
+ */
+async function earlierSessions(
+  client: PoolClient,
+  jobs: readonly { id: string; attemptId: string }[],
+): Promise<Map<string, number>> {
+  if (!jobs.length) {
+    return new Map()
+  }
+  const result = await client.query<{ job_id: string; earlier: string }>(
+    `SELECT m.job_id, count(*)::text AS earlier
+       FROM public.processing_attempt_lot m
+       JOIN public.agent_session s ON s.attempt_id = m.attempt_id
+       JOIN unnest($1::uuid[], $2::uuid[]) AS job(id, current_attempt_id) ON job.id = m.job_id
+      WHERE s.session_state IS NOT NULL
+        AND m.attempt_id <> job.current_attempt_id
+      GROUP BY m.job_id`,
+    [jobs.map((job) => job.id), jobs.map((job) => job.attemptId)],
+  )
+  return new Map(result.rows.map((row) => [row.job_id, Number(row.earlier)]))
+}
+
 export async function processingSnapshot(
   client: PoolClient,
   config: ProcessingConfig,
@@ -359,6 +383,7 @@ export async function processingSnapshot(
   )
   const currentness = await proposalCurrentness(client, capture.id)
   const statuses = await latestStatuses(client, [...sessionStates.keys()])
+  const earlier = sessions ? await earlierSessions(client, retainedJobs) : new Map<string, number>()
   const sessionJobIds = retainedJobs
     .filter((job) => sessionStates.get(job.attemptId))
     .map((job) => job.id)
@@ -463,6 +488,7 @@ export async function processingSnapshot(
       ...(currency.blockedCode ? { blocked_code: currency.blockedCode } : {}),
       ...(sessionState ? { session_state: sessionState } : {}),
       ...(latestStatus ? { latest_status: latestStatus } : {}),
+      ...(sessionState ? { earlier_sessions: earlier.get(job.id) ?? 0 } : {}),
       ...(eligibility.has(job.id) ? { start_fresh: eligibility.get(job.id)! } : {}),
       proposals,
       questions,

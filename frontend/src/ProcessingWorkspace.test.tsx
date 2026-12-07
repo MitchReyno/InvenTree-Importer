@@ -2480,3 +2480,137 @@ test('a step page drops the pill while the list is from an earlier sign-in, and 
   await act(() => vi.advanceTimersByTimeAsync(1_100))
   expect(await screen.findByRole('link', { name: /Not offered: Opus 4\.6/ })).toBeVisible()
 })
+
+test('a group’s drawer, opened from one lot, answers another lot’s question', async () => {
+  const user = userEvent.setup()
+  const otherLot = 'f1000000-0000-4000-8000-00000000000f'
+  const otherJob = 'f2000000-0000-4000-8000-00000000000f'
+  const twoLots: CaptureSnapshotDto = {
+    ...batch,
+    lots: [...batch.lots, { ...batch.lots[0], id: otherLot, label: 'Packet B' }],
+  }
+
+  const research = (id: string, lot: string) => ({
+    ...snapshot.jobs[0],
+    id,
+    subject_id: lot,
+    stage: 'research' as const,
+    state: 'waiting_for_user' as const,
+    session_state: 'waiting_input' as const,
+    questions: [],
+  })
+
+  const read: ProcessingSnapshotDto = {
+    ...snapshot,
+    jobs: [
+      research(jobId, subjectId),
+      {
+        ...research(otherJob, otherLot),
+        questions: [
+          {
+            ...snapshot.jobs[0].questions[0],
+            job_id: otherJob,
+            subject_id: otherLot,
+            spec: { kind: 'clarification', prompt: 'Is Packet B a reel?', reason: 'Two labels.' },
+          },
+        ],
+      },
+    ],
+  }
+  validate('CaptureSnapshot', twoLots)
+  validate('ProcessingSnapshot', read)
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(read),
+    history: vi.fn().mockResolvedValue(waitingHistory()),
+    chat: vi.fn(),
+  } satisfies ProcessingClient
+  render(
+    <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+      <ProcessingWorkspace
+        batch={twoLots}
+        client={client}
+        view="research"
+        sessionId={jobId}
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+
+  const drawer = await screen.findByRole('dialog')
+  const form = await within(drawer).findByRole('form', {
+    name: 'Session question: Is Packet B a reel?',
+  })
+  await user.type(within(form).getByRole('textbox', { name: 'Clarification' }), 'Yes, a reel')
+  await user.click(within(form).getByRole('button', { name: 'Save answer and queue continuation' }))
+  expect(client.answer).toHaveBeenCalledWith(
+    batchId,
+    questionId,
+    expect.objectContaining({ expected_capture_revision: '8' }),
+    expect.any(String),
+  )
+})
+
+test('a group’s drawer lists another lot’s answered question under Answered', async () => {
+  const otherLot = 'f1000000-0000-4000-8000-00000000000f'
+  const otherJob = 'f2000000-0000-4000-8000-00000000000f'
+  const twoLots: CaptureSnapshotDto = {
+    ...batch,
+    lots: [...batch.lots, { ...batch.lots[0], id: otherLot, label: 'Packet B' }],
+  }
+
+  const research = (id: string, lot: string) => ({
+    ...snapshot.jobs[0],
+    id,
+    subject_id: lot,
+    stage: 'research' as const,
+    state: 'running' as const,
+    session_state: 'running' as const,
+    questions: [],
+  })
+
+  const read: ProcessingSnapshotDto = {
+    ...snapshot,
+    jobs: [
+      research(jobId, subjectId),
+      {
+        ...research(otherJob, otherLot),
+        questions: [
+          {
+            ...snapshot.jobs[0].questions[0],
+            job_id: otherJob,
+            subject_id: otherLot,
+            state: 'answered',
+            spec: { kind: 'clarification', prompt: 'Is Packet B a reel?', reason: 'Two labels.' },
+          },
+        ],
+      },
+    ],
+  }
+  validate('ProcessingSnapshot', read)
+  const client = {
+    ...clientFixture(),
+    read: vi.fn().mockResolvedValue(read),
+    history: vi.fn().mockResolvedValue(waitingHistory()),
+    chat: vi.fn(),
+  } satisfies ProcessingClient
+  render(
+    <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+      <ProcessingWorkspace
+        batch={twoLots}
+        client={client}
+        view="research"
+        sessionId={jobId}
+        navigate={vi.fn()}
+        onDirtyChange={vi.fn()}
+        onSaved={vi.fn().mockResolvedValue(undefined)}
+      />
+    </ServerStateProvider>,
+  )
+
+  const drawer = await screen.findByRole('dialog')
+  const answered = await within(drawer).findByRole('region', { name: 'Answered' })
+  expect(answered).toHaveTextContent('Is Packet B a reel?')
+})

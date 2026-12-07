@@ -112637,6 +112637,10 @@
               }
             ]
           },
+          "earlier_sessions": {
+            "minimum": 0,
+            "type": "integer"
+          },
           "chat_eligible": {
             "type": "boolean"
           },
@@ -122738,6 +122742,10 @@
                       }
                     }
                   ]
+                },
+                "earlier_sessions": {
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "chat_eligible": {
                   "type": "boolean"

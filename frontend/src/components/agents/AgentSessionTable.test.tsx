@@ -148,14 +148,19 @@ test('a group’s folded attempts link to the lot page that shows them, and name
               held: false,
             },
           ],
-          earlier_attempt_count: 3,
-          earlier_attempts: [earlier(11, 1), earlier(12, 2, true)],
+          earlier_attempt_count: 4,
+          // The earlier native runner's record has no session page to link to.
+          earlier_attempts: [
+            earlier(11, 1),
+            earlier(12, 2, true),
+            { ...earlier(13, 2, true), session_state: null },
+          ],
         }),
       ]}
     />,
   )
 
-  fireEvent.click(screen.getByText('3 earlier attempts'))
+  fireEvent.click(screen.getByText('4 earlier attempts'))
   const attempts = within(screen.getByRole('list', { name: 'Earlier attempts' }))
   expect(attempts.queryAllByRole('link')).toHaveLength(1)
   expect(attempts.getByRole('link', { name: 'Attempt 1' })).toHaveAttribute(
@@ -163,6 +168,7 @@ test('a group’s folded attempts link to the lot page that shows them, and name
     sessionPageHref(S.batch(1), 'research', S.job(2)),
   )
   expect(attempts.getAllByRole('listitem')[1]).toHaveTextContent(/still holds its slot/)
+  expect(attempts.getAllByRole('listitem')[2]).toHaveTextContent(/still holds its slot/)
   expect(attempts.getAllByRole('listitem')[0]).not.toHaveTextContent(/slot/)
   expect(screen.getByText('1 older attempt is on the session pages of its lots.')).toBeVisible()
 })

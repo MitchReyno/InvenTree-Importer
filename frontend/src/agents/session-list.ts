@@ -9,7 +9,7 @@ import type {
 } from '@invimport/contracts'
 import { failureCauseText } from '@invimport/contracts'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
-import { processingStepFor, sessionPageHref } from '#/navigation/batch-route'
+import { processingStepFor, sessionPageHref, type ProcessingStep } from '#/navigation/batch-route'
 
 /** One attempt before a session's current one, from the session list or the history metadata. */
 export type EarlierAttempt = {
@@ -26,6 +26,24 @@ export type EarlierAttempt = {
   occupiesSlot?: boolean
 }
 
+/**
+ * The other lot's session page that lists a folded attempt. The row's own page needs no link, and
+ * the earlier native runner's record, with no session state, is on no page.
+ */
+// TODO(KI-063): the link opens the page at its newest history, not at the attempt.
+function foldedPageHref(
+  session: AgentSessionDto,
+  attempt: AgentSessionDto['earlier_attempts'][number],
+  step: ProcessingStep,
+) {
+  const ownPage = attempt.job_id === session.job_id
+  const onNoPage = attempt.session_state === null
+  if (ownPage || onNoPage) {
+    return undefined
+  }
+  return sessionPageHref(session.batch_id, step, attempt.job_id)
+}
+
 /** A list row's earlier attempts, newest first. */
 export function earlierFromList(session: AgentSessionDto): EarlierAttempt[] {
   const step = processingStepFor(session.stage)
@@ -36,10 +54,7 @@ export function earlierFromList(session: AgentSessionDto): EarlierAttempt[] {
     sessionState: attempt.session_state,
     at: attempt.ended_at ?? attempt.queued_at,
     failure: attempt.failure,
-    pageHref:
-      attempt.job_id === session.job_id
-        ? undefined
-        : sessionPageHref(session.batch_id, step, attempt.job_id),
+    pageHref: foldedPageHref(session, attempt, step),
     occupiesSlot: attempt.occupies_slot,
   }))
 }

@@ -162,7 +162,7 @@ describe('StepPage', () => {
     expect(lots.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'Crystal⟳Working',
       'LED reel…Waiting on Match',
-      'Diode reel–Moved to another session',
+      'Diode reel–Left this session',
     ])
   })
 

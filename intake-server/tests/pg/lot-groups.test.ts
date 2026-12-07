@@ -288,6 +288,12 @@ async function sessionList(fixture: Fixture, filter = 'all') {
 }
 
 /** Each row's session page, and each folded attempt's, opens the row's session and shows it. */
+/**
+ * Everything the list and the Processing read point at is on the page they point to: a row's job
+ * opens its session; a folded attempt with a session is on its lot's page, and one without (the
+ * earlier native runner's) is on none, so the list gives it no link; and each step card counts the
+ * earlier sessions its job's page lists.
+ */
 async function assertPagesShowRows(fixture: Fixture, batchId: string, list: AgentSessionListDto) {
   const page = async (jobId: string) =>
     (
@@ -299,8 +305,17 @@ async function assertPagesShowRows(fixture: Fixture, batchId: string, list: Agen
     for (const earlier of row.earlier_attempts) {
       const shown = await page(earlier.job_id)
       assert.equal(shown.current_attempt_id, row.attempt_id)
-      assert.ok(shown.attempts.some((attempt) => attempt.id === earlier.attempt_id))
+      assert.equal(
+        shown.attempts.some((attempt) => attempt.id === earlier.attempt_id),
+        earlier.session_state !== null,
+        `folded ${earlier.attempt_id}`,
+      )
     }
+  }
+  const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
+    .value as ProcessingSnapshotDto
+  for (const job of snapshot.jobs.filter((item) => item.session_state)) {
+    assert.equal(job.earlier_sessions, (await page(job.id)).attempts.length - 1, `job ${job.id}`)
   }
 }
 
@@ -368,6 +383,15 @@ test('a folded session names the lot whose page shows it, though another lot key
   // Whichever lot keys the row, one of the folded sessions belongs to the other lot.
   assert.ok(row.earlier_attempts.some((attempt) => attempt.job_id !== row.job_id))
   await assertPagesShowRows(fixture, batchId, list)
+
+  // A lot's own earlier sessions, not the anchor's numbering, which the helper has checked.
+  const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
+    .value as ProcessingSnapshotDto
+  assert.ok(
+    snapshot.jobs.some(
+      (job) => job.session_state && job.earlier_sessions !== Number(job.attempt_number) - 1,
+    ),
+  )
 })
 
 /** A later session attempt of the attempt's job, as a retry writes one, queued `offset` s later. */
@@ -525,6 +549,7 @@ test('a job whose current attempt is no session lists and opens its newest sessi
     [[a, true]],
   )
   assert.equal(held.totals.slots_in_use, list.totals.slots_in_use + 1)
+  await assertPagesShowRows(fixture, batchId, held)
 })
 
 test('a group that every lot left folds under the next session its anchor lot anchors', async (t) => {

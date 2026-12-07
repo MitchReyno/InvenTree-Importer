@@ -863,10 +863,19 @@ export function ProcessingWorkspace({
   // A drawer with an unsaved answer stays open until the answer is saved or discarded.
   const [closeBlocked, setCloseBlocked] = useState(false)
 
+  // A group's lots share its attempt, so the drawer shows each lot's questions, not only the row's.
+  const groupOf = (job: ProcessingJobDto | undefined) => {
+    const lots = (snapshot?.jobs ?? []).filter(
+      (other) => job && other.session_state && other.attempt_id === job.attempt_id,
+    )
+    return job ? [job, ...lots.filter((other) => other.id !== job.id)] : []
+  }
+
   // Only the live read's questions are open; a session that left has none.
-  const openInDrawer = (liveSessionJob?.questions ?? []).filter(
-    (question) => question.state === 'open' && !confirmedAnswer(question.id),
-  )
+  const drawerJobs = groupOf(liveSessionJob)
+  const openInDrawer = drawerJobs
+    .flatMap((job) => job.questions)
+    .filter((question) => question.state === 'open' && !confirmedAnswer(question.id))
   const allQuestions = snapshot?.jobs.flatMap((job) => job.questions) ?? []
   if (closeBlocked && !unsavedInDrawer) {
     setCloseBlocked(false)
@@ -1104,11 +1113,11 @@ export function ProcessingWorkspace({
             waitReason={waitReason}
             chooseQuestion={(id) => navigate(view, id)}
             earlier={
-              job.session_state && client.history && Number(job.attempt_number) > 1 ? (
+              job.session_state && client.history && (job.earlier_sessions ?? 0) > 0 ? (
                 <JobEarlierAttempts
                   batchId={batch.id}
                   jobId={job.id}
-                  count={Number(job.attempt_number) - 1}
+                  count={job.earlier_sessions ?? 0}
                   history={client.history}
                 />
               ) : undefined
@@ -1476,8 +1485,8 @@ export function ProcessingWorkspace({
                         fallback={questionLink}
                       />
                     )}
-                    {answersInDrawer && closedQuestions(sessionJob)}
-                    {answersInDrawer && answeredGroup([sessionJob])}
+                    {answersInDrawer && groupOf(sessionJob).flatMap(closedQuestions)}
+                    {answersInDrawer && answeredGroup(groupOf(sessionJob))}
                     <SessionPanel
                       batchId={batch.id}
                       job={sessionJob}
