@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Known-issues check: every file in docs/known-issues is a well-formed entry, IDs run from
-// KI-001 with no gaps, and every `TODO(KI-###)` in tracked files names an open entry.
+// Known-issues check: every file in docs/known-issues is a well-formed entry, and every
+// `TODO(KI-###)` in tracked files names an open entry. IDs may have gaps: an ID claimed for one
+// branch can merge after a higher one claimed for another.
 //
 // Usage: node tooling/known-issues/check.cjs
 'use strict'
