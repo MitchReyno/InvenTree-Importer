@@ -69,12 +69,15 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
           help="From claude setup-token; it starts sk-ant-oat01-."
           onChange={(event) => editToken(event.target.value)}
         />
-        {hasUnconfirmed && !message.includes('didn’t confirm') && (
-          <Alert role="alert">
-            An earlier token change didn’t confirm before the restore; discard to load the restored
-            data and check its status.
-          </Alert>
-        )}
+        {hasUnconfirmed &&
+          !message.includes('didn’t confirm') &&
+          (isBoundaryBlock(blocked) || (!message && !readError)) && (
+            <Alert role="alert">
+              {isBoundaryBlock(blocked)
+                ? 'An earlier token change didn’t confirm before the restore; discard to load the restored data and check its status.'
+                : 'An earlier token change wasn’t confirmed; enter the management key to check its status.'}
+            </Alert>
+          )}
         {message && <Alert role="alert">{message}</Alert>}
         {notice && <p role="status">{notice}</p>}
         {readError && <Alert role="alert">{readError}</Alert>}

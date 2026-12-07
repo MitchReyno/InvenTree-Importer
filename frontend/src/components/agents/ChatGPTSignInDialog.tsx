@@ -106,10 +106,11 @@ export function ChatGPTSignInDialog({
         {(listNotMarked || signIn.listNotMarked) && (
           <p role="status">Codex’s model list may be out of date for up to a minute.</p>
         )}
-        {signIn.hasUnconfirmed && (
+        {signIn.hasUnconfirmed && (isBoundaryBlock(writesBlocked) || !shownMessage) && (
           <Alert role="alert">
-            An earlier sign-in change didn’t confirm before the restore; discard to load the
-            restored data and check its status.
+            {isBoundaryBlock(writesBlocked)
+              ? 'An earlier sign-in change didn’t confirm before the restore; discard to load the restored data and check its status.'
+              : 'An earlier sign-in change wasn’t confirmed; enter the management key to check its status.'}
           </Alert>
         )}
         {shownMessage && <Alert role="alert">{shownMessage}</Alert>}

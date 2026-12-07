@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { WriteGateContext } from '#/context'
 import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { clearPending, hasPendingMessages, pendingMessage } from '#/processing/pending-messages'
-import { createWriteGate } from '#/lifecycle/write-gate'
+import { createWriteGate, WritesBlocked } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { SessionChatPanel as SessionChat } from './SessionChatPanel'
@@ -400,4 +400,59 @@ test('a decoded receipt arriving after update_required latches stays unconfirmed
   })
   expect(await screen.findByText(/was not confirmed/)).toBeVisible()
   expect(refresh).not.toHaveBeenCalled()
+})
+
+test('disables Send and Retry when the write gate is blocked', async () => {
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const send = vi.fn().mockRejectedValueOnce(new Error('offline'))
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <SessionChat
+        storeKey="batch:blocked-controls"
+        batchId="batch"
+        jobId="job"
+        state="running"
+        send={send}
+        startFresh={vi.fn()}
+      />
+    </WriteGateContext.Provider>,
+  )
+
+  const box = screen.getByLabelText('Message this session')
+  fireEvent.change(box, { target: { value: 'First message' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await screen.findByText(/was not confirmed/)
+  fireEvent.change(box, { target: { value: 'Queued draft' } })
+
+  act(() => {
+    gate.latch('update_required')
+  })
+
+  expect(screen.getByRole('button', { name: 'Retry this message' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  expect(box).toHaveValue('Queued draft')
+})
+
+test('restores the draft to pending-messages without marking unconfirmed on a pre-dispatch WritesBlocked race', async () => {
+  const send = vi.fn().mockRejectedValueOnce(new WritesBlocked('update_required'))
+  render(
+    <SessionChat
+      storeKey="batch:pre-dispatch-race"
+      batchId="batch"
+      jobId="job"
+      state="running"
+      send={send}
+      startFresh={vi.fn()}
+    />,
+  )
+
+  const box = screen.getByLabelText('Message this session')
+  fireEvent.change(box, { target: { value: 'Draft kept on refusal' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+  expect(screen.queryByText(/was not confirmed/)).not.toBeInTheDocument()
+  expect(box).toHaveValue('Draft kept on refusal')
+  expect(pendingMessage('draft:batch:pre-dispatch-race').text).toBe('Draft kept on refusal')
 })

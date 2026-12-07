@@ -241,6 +241,10 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     try {
       const next = await request('status')
       if (mine === generation.current) {
+        if (!isBoundaryBlock(gate?.blocked() ?? null)) {
+          unconfirmedOps.current.clear()
+        }
+        updateDraft()
         setStatus(next)
         setReadError('')
       }
@@ -260,9 +264,6 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     generation.current += 1
     const mine = generation.current
     key.current = value
-    if (!isBoundaryBlock(gate?.blocked() ?? null)) {
-      unconfirmedOps.current.clear()
-    }
     updateDraft()
     clearTimeout(pause.current)
     setStatus(undefined)
@@ -302,9 +303,6 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     setNotice('')
     changing.current = true
     inFlightOps.current.add(opId)
-    if (!isBoundaryBlock(gate?.blocked() ?? null)) {
-      unconfirmedOps.current.clear()
-    }
     updateDraft()
     try {
       const next = await request(action, status.revision, value)
@@ -335,6 +333,9 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
         token.current.value = ''
         tokenPresent.current = false
       }
+      if (!isBoundaryBlock(gate?.blocked() ?? null)) {
+        unconfirmedOps.current.clear()
+      }
       // Confirmed once the change's effects are recorded, such as the model list marked stale.
       const marked = await onChanged(next.configured)
       if (opDraft?.isRetired()) {
@@ -363,11 +364,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       }
       inFlightOps.current.delete(opId)
       if (mine !== generation.current) {
-        if (
-          (error instanceof CredentialRequestError && error.status === 'unconfirmed_boundary') ||
-          (!blockedHere(error) && isBoundaryBlock(gate?.blocked() ?? null)) ||
-          (gate !== undefined && gate.epoch() !== ownerEpoch)
-        ) {
+        if (!blockedHere(error) && !refused(error)) {
           unconfirmedOps.current.add(opId)
         }
         updateDraft()
@@ -394,8 +391,8 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
         setMessage(UNCONFIRMED)
         return
       }
-      updateDraft()
       if (!refused(error)) {
+        unconfirmedOps.current.add(opId)
         // It may have applied, so the card reads the VM again too.
         void onChanged(undefined)
         setMessage(UNCONFIRMED)
@@ -404,6 +401,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       } else {
         setMessage(reasonFor(error))
       }
+      updateDraft()
       await readStatus(mine)
     }
   }

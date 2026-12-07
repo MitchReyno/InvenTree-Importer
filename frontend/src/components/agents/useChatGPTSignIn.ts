@@ -158,13 +158,15 @@ function finishLogin(ending: Generation, login: Promise<LoginToFinish>) {
   const transport = ending.transport
   const call = runnerQueue
     .then(async () => {
+      let checked = false
       let loginId = await login
       if (loginId === 'unknown') {
         const found = await callRunner(transport, holder.key, 'status')
+        checked = true
         loginId = found.state === 'pending' ? found.loginId : undefined
       }
       if (!loginId) {
-        return false
+        return checked
       }
       // TODO(KI-018): may cancel another tab's pending login, not one this dialog started.
       const final = await callRunner(transport, holder.key, 'status', loginId)
@@ -230,9 +232,6 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   const beginOp = () => {
     const opId = ++nextOpId.current
     inFlightOps.current.add(opId)
-    if (!isBoundaryBlock(ownerRef.current.gate?.blocked() ?? null)) {
-      unconfirmedOps.current.clear()
-    }
     syncPending()
     return opId
   }
@@ -264,13 +263,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       syncPending()
       return { preDispatchBlocked: true }
     }
-    const dispatchedBoundary = error instanceof HistoryChanged && error.dispatched
     const sent = !(error instanceof DroppedCall)
-    if (mine.ended) {
-      if (sent && (dispatchedBoundary || retiredByHistory)) {
-        unconfirmedOps.current.add(opId)
-      }
-    } else if (dispatchedBoundary) {
+    const answered = error instanceof Error && error.message === 'runner_refused'
+    if (sent && !answered) {
       unconfirmedOps.current.add(opId)
     }
     syncPending()
@@ -375,13 +370,17 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         }
         void finishLogin(ending, outstanding)
           .then(
-            (cleaned) => {
+            (checked) => {
               if (opDraft?.isRetired()) {
                 return
               }
               inFlightOps.current.delete(cleanupOpId)
-              if (cleaned && isRetiredByHistory()) {
-                unconfirmedOps.current.add(cleanupOpId)
+              if (isRetiredByHistory()) {
+                if (checked) {
+                  unconfirmedOps.current.add(cleanupOpId)
+                }
+              } else if (checked) {
+                unconfirmedOps.current.clear()
               }
               syncPending()
             },
@@ -390,7 +389,13 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
                 return
               }
               inFlightOps.current.delete(cleanupOpId)
-              if (isRetiredByHistory() || (error instanceof HistoryChanged && error.dispatched)) {
+              const sent = !(error instanceof DroppedCall)
+              const answered = error instanceof Error && error.message === 'runner_refused'
+              if (
+                sent &&
+                !answered &&
+                (error instanceof HistoryChanged || !(error instanceof WritesBlocked))
+              ) {
                 unconfirmedOps.current.add(cleanupOpId)
               }
               syncPending()
@@ -459,8 +464,11 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    * the dialog; denied or expired, the card reads the VM again.
    */
   function adopt(next: Account) {
-    // Any answer says what the guest holds now, settling a start that got none.
+    // Any qualified answer says what the guest holds now, settling unconfirmed work before a boundary.
     startUnconfirmed.current = false
+    if (!isRetiredByHistory()) {
+      unconfirmedOps.current.clear()
+    }
     const wasSigningIn = pendingLogin.current !== undefined
     pendingLogin.current = next.state === 'pending' ? next.loginId : undefined
     syncPending()
@@ -558,9 +566,6 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    */
   function editKey(value: string) {
     retire()
-    if (!isBoundaryBlock(ownerRef.current.gate?.blocked() ?? null)) {
-      unconfirmedOps.current.clear()
-    }
     syncPending()
     const next: Generation = { ended: false, key: value, transport }
     generation.current = next

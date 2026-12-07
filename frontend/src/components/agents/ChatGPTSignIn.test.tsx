@@ -784,6 +784,7 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
   let sawPending = false
   let sawCancel = false
   let sawConnected = false
+  let sawNoIdCleanup = false
 
   for (const seed of seeds) {
     let rng = seed
@@ -926,7 +927,7 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
                 clientHasUnresolved = true
                 item.reply.resolve(challenge(pendingLoginId))
               } else {
-                item.reply.resolve(new Response('{}', { status: 503 }))
+                item.reply.resolve(new Response('{}', { status: 409 }))
               }
             } else if (item.action === 'cancel') {
               if (vmState === 'pending' && item.loginId === pendingLoginId) {
@@ -936,7 +937,7 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
                 clientHasUnresolved = false
                 item.reply.resolve(signedOut())
               } else {
-                item.reply.resolve(new Response('{}', { status: 503 }))
+                item.reply.resolve(new Response('{}', { status: 409 }))
               }
             } else if (item.action === 'disconnect') {
               vmState = 'disconnected'
@@ -944,8 +945,11 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
               clientHasUnresolved = false
               item.reply.resolve(signedOut())
             } else if (vmState === 'pending') {
-              // Matches codex-login.ts:554-571: either stays pending or promotes to connected.
-              if (item.loginId && nextInt(2) === 0) {
+              if (!item.loginId) {
+                sawNoIdCleanup = true
+              }
+              // Matches codex-login.ts:554-571: either status form can stay pending or promote to connected.
+              if (nextInt(2) === 0) {
                 vmState = 'connected'
                 pendingLoginId = undefined
                 sawConnected = true
@@ -961,8 +965,14 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
           })
         } else if (action === 'reject_late') {
           const item = inflight.shift()!
-          if (!isBlocked && item.action === 'start') {
+          if (!isBlocked) {
             clientHasUnresolved = true
+            if (item.action === 'start' && pendingLoginId === undefined) {
+              // Simulate the server creating the pending login right before the reply drops.
+              vmState = 'pending'
+              pendingLoginId = 'device-1'
+              sawPending = true
+            }
           }
           await act(async () => {
             item.reply.reject(new TypeError('network_failed'))
@@ -995,10 +1005,11 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
     }
   }
 
-  expect({ sawPending, sawCancel, sawConnected }).toEqual({
+  expect({ sawPending, sawCancel, sawConnected, sawNoIdCleanup }).toEqual({
     sawPending: true,
     sawCancel: true,
     sawConnected: true,
+    sawNoIdCleanup: true,
   })
 })
 
@@ -1183,6 +1194,124 @@ for (const boundaryKind of ['history_changed', 'update_required'] as const) {
       }
     } finally {
       pollReply.resolve(Response.json({ state: 'disconnected' }))
+      view.unmount()
+      clearUnsavedDrafts()
+    }
+  })
+
+  it(`holds failed finishLogin cleanup across a subsequent ${boundaryKind} after clearing the key`, async () => {
+    clearUnsavedDrafts()
+    const gate = createWriteGate(send)
+    gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+    send
+      .mockResolvedValueOnce(signedOut())
+      .mockResolvedValueOnce(challenge())
+      .mockRejectedValueOnce(new TypeError('network_failed'))
+
+    const view = render(
+      <WriteGateContext.Provider value={gate}>
+        <BoundaryHandoffContext.Provider
+          value={
+            boundaryKind === 'history_changed'
+              ? { state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }
+              : null
+          }
+        >
+          <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+        </BoundaryHandoffContext.Provider>
+      </WriteGateContext.Provider>,
+    )
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+      await enterKey('key-1')
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+      expect(await screen.findByText('TEST-CODE')).toBeVisible()
+
+      // Clear the key to blank: retire() runs finishLogin cleanup, which drops before the boundary.
+      fireEvent.change(screen.getByLabelText('Codex runner management key'), {
+        target: { value: '' },
+      })
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+      expect(hasUnsavedDrafts()).toBe(true)
+      expect(
+        screen.getByText(/An earlier sign-in change wasn’t confirmed; enter the management key/),
+      ).toBeVisible()
+
+      act(() => {
+        if (boundaryKind === 'history_changed') {
+          gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+        } else {
+          gate.latch('update_required')
+        }
+      })
+
+      expect(hasUnsavedDrafts()).toBe(true)
+      const dialog = screen.getByRole('dialog', { name: 'Sign in to ChatGPT' })
+      expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+      fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+      expect(screen.getByRole('dialog', { name: 'Sign in to ChatGPT' })).toBeVisible()
+
+      if (boundaryKind === 'update_required') {
+        fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+        expect(screen.queryByRole('dialog', { name: 'Sign in to ChatGPT' })).toBeNull()
+        expect(hasUnsavedDrafts()).toBe(false)
+      }
+    } finally {
+      view.unmount()
+      clearUnsavedDrafts()
+    }
+  })
+
+  it(`holds a lost disconnect reply before ${boundaryKind} until a qualified status read or discard`, async () => {
+    clearUnsavedDrafts()
+    const gate = createWriteGate(send)
+    gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+    send
+      .mockResolvedValueOnce(Response.json({ state: 'connected' }))
+      .mockRejectedValueOnce(new TypeError('network_failed'))
+      .mockResolvedValueOnce(signedOut())
+
+    const view = render(
+      <WriteGateContext.Provider value={gate}>
+        <BoundaryHandoffContext.Provider
+          value={
+            boundaryKind === 'history_changed'
+              ? { state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }
+              : null
+          }
+        >
+          <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+        </BoundaryHandoffContext.Provider>
+      </WriteGateContext.Provider>,
+    )
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+      await enterKey('key-1')
+      fireEvent.click(await screen.findByRole('button', { name: 'Disconnect ChatGPT' }))
+      await screen.findByText(/Could not confirm sign-in status/)
+      expect(hasUnsavedDrafts()).toBe(true)
+
+      // Clearing the key without a qualified read does not drop unconfirmed work.
+      fireEvent.change(screen.getByLabelText('Codex runner management key'), {
+        target: { value: '' },
+      })
+      expect(hasUnsavedDrafts()).toBe(true)
+
+      act(() => {
+        if (boundaryKind === 'history_changed') {
+          gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+        } else {
+          gate.latch('update_required')
+        }
+      })
+
+      expect(hasUnsavedDrafts()).toBe(true)
+      expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+      if (boundaryKind === 'update_required') {
+        fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+        expect(hasUnsavedDrafts()).toBe(false)
+      }
+    } finally {
       view.unmount()
       clearUnsavedDrafts()
     }

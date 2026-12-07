@@ -864,3 +864,105 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
     }
   }
 })
+
+for (const boundaryKind of ['history_changed', 'update_required'] as const) {
+  it(`holds a remove failure after clearing the key before ${boundaryKind}`, async () => {
+    clearUnsavedDrafts()
+    const gate = createWriteGate(send)
+    gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+    const removed = deferred<Response>()
+    send
+      .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+      .mockReturnValueOnce(removed.promise)
+
+    const view = render(
+      <WriteGateContext.Provider value={gate}>
+        <BoundaryHandoffContext.Provider
+          value={
+            boundaryKind === 'history_changed'
+              ? { state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }
+              : null
+          }
+        >
+          <PersonalClaudeCredential onChanged={onChanged} />
+        </BoundaryHandoffContext.Provider>
+      </WriteGateContext.Provider>,
+    )
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+      await enterKey('key-1')
+      await screen.findByText('A token is saved.')
+      fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+
+      // Clear the key while remove is in flight, then lose the reply before any boundary.
+      fireEvent.change(screen.getByLabelText('Personal runner management key'), {
+        target: { value: '' },
+      })
+      await act(async () => {
+        removed.reject(new TypeError('network_failed'))
+      })
+
+      expect(hasUnsavedDrafts()).toBe(true)
+      expect(
+        screen.getByText(/An earlier token change wasn’t confirmed; enter the management key/),
+      ).toBeVisible()
+
+      act(() => {
+        if (boundaryKind === 'history_changed') {
+          gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+        } else {
+          gate.latch('update_required')
+        }
+      })
+
+      expect(hasUnsavedDrafts()).toBe(true)
+      const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
+      expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+      fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+      expect(screen.getByRole('dialog', { name: 'Claude subscription token' })).toBeVisible()
+
+      if (boundaryKind === 'update_required') {
+        fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+        expect(screen.queryByRole('dialog', { name: 'Claude subscription token' })).toBeNull()
+        expect(hasUnsavedDrafts()).toBe(false)
+      }
+    } finally {
+      removed.resolve(Response.json({ configured: false, revision: 'two' }))
+      view.unmount()
+      clearUnsavedDrafts()
+    }
+  })
+}
+
+it('holds an unanswered remove when follow-up status also fails, then clears once status succeeds', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockRejectedValueOnce(new TypeError('remove_dropped'))
+    .mockRejectedValueOnce(new TypeError('status_dropped'))
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'two' }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey('key-1')
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    await screen.findByText(/agent VM didn’t confirm the change/)
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    // Rekeying starts a qualified status read that succeeds and clears the unconfirmed hold.
+    await enterKey('key-2')
+    await screen.findByText('No token is saved.')
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})

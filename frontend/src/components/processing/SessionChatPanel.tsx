@@ -2,8 +2,13 @@ import { useState } from 'react'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
 import type { SessionStateDto } from '@invimport/contracts'
-import { useWriteGate } from '#/context'
-import { isBoundaryBlock, type WriteGate } from '#/lifecycle/write-gate'
+import { useWriteGate, useWritesBlocked } from '#/context'
+import {
+  HistoryChanged,
+  WritesBlocked,
+  isBoundaryBlock,
+  type WriteGate,
+} from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
 import { editPending, usePendingMessage } from '#/processing/pending-messages'
 import {
@@ -45,6 +50,7 @@ async function deliver(
   send: Props['send'],
   refresh: Props['refresh'],
   gate: WriteGate | undefined,
+  onPreDispatchRefusal?: (text: string) => void,
 ): Promise<boolean> {
   const { text, key, after } = item
   const dispatchedGen = gate?.generation()
@@ -71,7 +77,12 @@ async function deliver(
     })
     refresh?.()
     return true
-  } catch {
+  } catch (error) {
+    if (error instanceof WritesBlocked && !(error instanceof HistoryChanged && error.dispatched)) {
+      dropPendingSend(session.storeKey, key)
+      onPreDispatchRefusal?.(text)
+      return false
+    }
     settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
     return false
   }
@@ -110,6 +121,7 @@ export function SessionChatPanel({
   sendUnavailable,
 }: Props) {
   const gate = useWriteGate()
+  const writesBlocked = useWritesBlocked()
   const [message, setMessage] = useState('')
   const draftKey = `draft:${storeKey}`
   const draft = usePendingMessage(draftKey)
@@ -119,13 +131,19 @@ export function SessionChatPanel({
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
   const pending = usePendingSends(storeKey).find((send) => send.status === 'unconfirmed')
   const cancelled = state === 'cancelled'
+  const sendBlocked = writesBlocked !== null || sendUnavailable !== undefined
 
   const confirmed = () => setMessage(chatConfirmation(state))
 
   const session = { storeKey, batchId, jobId }
 
   const submit = (text: string) => {
-    if (cancelled || hasPendingSend(storeKey) || sendUnavailable) {
+    if (
+      cancelled ||
+      sendBlocked ||
+      hasPendingSend(storeKey) ||
+      (gate !== undefined && gate.blocked() !== null)
+    ) {
       return
     }
     setMessage('')
@@ -135,6 +153,7 @@ export function SessionChatPanel({
       send,
       refresh,
       gate,
+      (rejected) => editPending(draftKey, rejected),
     ).then((ok) => ok && confirmed())
   }
 
@@ -173,10 +192,13 @@ export function SessionChatPanel({
           <span>
             <Button
               type="button"
-              disabled={sendUnavailable !== undefined}
-              onClick={() =>
+              disabled={sendBlocked}
+              onClick={() => {
+                if (sendBlocked || (gate !== undefined && gate.blocked() !== null)) {
+                  return
+                }
                 void deliver(session, pending, send, refresh, gate).then((ok) => ok && confirmed())
-              }
+              }}
             >
               Retry this message
             </Button>{' '}
@@ -192,7 +214,7 @@ export function SessionChatPanel({
         onDraftChange={setDraft}
         onSend={cancelled ? () => {} : submit}
         disabled={cancelled}
-        sendDisabled={cancelled || hasPendingSend(storeKey) || sendUnavailable !== undefined}
+        sendDisabled={cancelled || sendBlocked || hasPendingSend(storeKey)}
         label={label}
         showLog={false}
         maxLength={4096}
