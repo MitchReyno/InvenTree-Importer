@@ -121,23 +121,13 @@ Give each processing agent its own job, the context earlier stages found, and an
 
 #### BI-023 — Exact agent models, effort and step instructions
 
-Each step in Settings › Agents gets optional instructions of up to 1,000 characters, sealed into each new session of that step as operator guidance, kept apart from the profile and stage instruction packs. The model pickers list the exact models each provider offers this sign-in, by name and exact ID, read from the provider's own CLI in the agent VM (or its models API with an API key) and kept with the time they were read. An Effort select beside every model picker lists the levels the chosen model accepts, and the chosen level is sealed into each session and passed to the CLI; Default sends none. The list shows its loading, failed, built-in and no-longer-offered states, and a saved model the provider dropped stays selected with a warning.
+Each step in Settings › Agents gets optional instructions of up to 1,000 characters, sealed into each new session of that step as operator guidance, kept apart from the profile and stage instruction packs. The model pickers list each provider's models by name and exact ID, read from its own CLI (or, on a host profile, Claude's models API with an API key) and kept with the time they were read. Codex with an API key lists its built-in catalogue and marks the models the key can't use, and where no list can be read, as for a Claude setup token or an API key in the shared VM, the built-in list shows. An Effort select beside every model picker lists the levels the chosen model accepts, and the chosen level is sealed into each session and passed to the CLI; Default sends none. The list shows its loading, failed, built-in and no-longer-offered states, and a saved model the provider dropped stays selected with a warning.
 
 - Change: `agent-model-catalog-and-step-instructions`
-- Status: Done; the change is not yet archived.
-  - Merged:
-    - the plan in #278;
-    - PR-A (effort saved, sealed and sent to both CLIs) in #291;
-    - PR-B (each provider's model list read, stored and served, with the built-in fallback) in #293;
-    - PR-C (the pickers listing each provider's models, an Effort select beside each, the list's states and the Processing "Not offered" pill) in #295;
-    - PR-D (instructions for Examine, Research and Images, sealed into each attempt and given as operator guidance in the `/6` opening and the `/7` brief) in #296;
-    - PR-E (the live check) in #297;
-    - PR-G (Claude's setup-token list state) in #300;
-    - PR-F (each queued lot keeps its step text, and a lot group takes only lots queued with the same text) in #331.
-  - Remaining, with no implementation PR left: marking R3, R4 and R5 Built in the design log, syncing the specs (`polish-ui-styling-and-loading`'s app-settings sync, which had to come first, is done) and the archive.
+- Status: Done — plan merged in #278; PR-A (effort saved, sealed and sent to both CLIs) in #291, PR-B (each provider's model list read, stored and served, with the built-in fallback) in #293, PR-C (the pickers, the Effort select, the list's states and the Processing "Not offered" pill) in #295, PR-D (instructions for Examine, Research and Images) in #296, PR-F (each queued lot keeps its step text) in #331, and PR-G (Claude's setup-token list state) in #300, with the live check in #297. R3, R4 and R5 are Built in the design log. Open items, none blocking, stay in the archived notes.
 - Size: L — settings and sealed-input fields, effort passed by both session adapters, a model catalogue read in the guest with its own connection, table, schedule and API, the pickers and their states, and the step instruction editor, in six PRs after the plan (PR-A to PR-D, PR-F and the setup-token fix PR-G) plus a live check (PR-E); the multi-lot part followed BI-022 PR-I1 (#320).
-- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only.
-- OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/agent-model-catalog-and-step-instructions/)
+- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only (satisfied).
+- OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/archive/2026-12-07-agent-model-catalog-and-step-instructions/)
 
 #### BI-017 — Simple web access and setup for VM agents
 
