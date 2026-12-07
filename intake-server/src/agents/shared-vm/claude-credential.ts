@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-const filename = 'claude.sqlite'
+export const CLAUDE_STORE_FILENAME = 'claude.sqlite'
 
 /**
  * This database lives in the private guest volume, outside application backups. `credential_meta`
@@ -10,7 +10,7 @@ const filename = 'claude.sqlite'
  * into `credential` positionally and ignores it, so its changes leave no matching time.
  */
 export function credentialStore(directory: string, now = () => new Date()) {
-  const db = new DatabaseSync(join(directory, filename))
+  const db = new DatabaseSync(join(directory, CLAUDE_STORE_FILENAME))
   db.exec(`PRAGMA secure_delete=ON;
     CREATE TABLE IF NOT EXISTS credential (
       id INTEGER PRIMARY KEY CHECK(id=1), revision TEXT NOT NULL, token TEXT
@@ -60,7 +60,7 @@ export interface ClaudeCredentialStatus {
 
 /** Reads whether a token is stored, over a read-only connection that cannot change the store. */
 export function readClaudeStatus(directory: string): ClaudeCredentialStatus {
-  const db = new DatabaseSync(join(directory, filename), { readOnly: true })
+  const db = new DatabaseSync(join(directory, CLAUDE_STORE_FILENAME), { readOnly: true })
   try {
     const recorded = db
       .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='credential_meta'")
@@ -88,7 +88,7 @@ export function readClaudeStatus(directory: string): ClaudeCredentialStatus {
 }
 
 export function readClaudeToken(directory: string) {
-  const db = new DatabaseSync(join(directory, filename), { readOnly: true })
+  const db = new DatabaseSync(join(directory, CLAUDE_STORE_FILENAME), { readOnly: true })
   try {
     const token = db.prepare('SELECT token FROM credential WHERE id=1').get()?.token
     return typeof token === 'string' ? token : undefined

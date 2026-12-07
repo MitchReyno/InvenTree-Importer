@@ -14,3 +14,157 @@ Treat these parts of the design as the least settled, and expect to find further
 - stderr that ends early (a refusal, cancellation or reap), where an unresolved partial secret has to be masked.
 
 The tests that pin these are 2.2.11 and 2.2.15 in Task 2 and the trailer, ownership and shutdown cases in Task 4. Write them first and keep them; they are the safety net the plan relies on. If the code suggests a simpler shape that keeps the same guarantee (a known outcome is never changed by capture, and capture never leaks text), prefer it, and record the departure here. If BI-032's turn-end codec has landed, building the trailer into it once is likely simpler than handling it at each hop.
+
+## PR-A: recorder, redaction and adapter capture
+
+- **Fixtures are synthetic, checked against real shapes.** No provider usage was authorized, so no live Claude or Codex turn was run for 1.1. The fixtures follow the Codex app-server bindings generated from 0.173.0 (the app pins 0.166.0), the Claude stream-json shapes the adapters already parse, and the shapes (types and key sets, never values) of this machine's recent Claude 2.1.337 transcripts and Codex rollouts. That check found two shapes the first allowlist lacked: `tool_use` blocks carry a `caller` key, which needed no change because keys are walked rather than allowlisted, and tool results contain `tool_reference` parts, now recognized. Re-check the allowlists against a real turn when provider usage is next authorized; until then an unknown shape costs only visibility, since it becomes a size marker.
+- **Dormant until PR-B.** The runner creates a `RawOutputSink` only when `SessionRunnerDeps.onRawOutput` is set, and nothing in production sets it yet. PR-B stores the record through that hook.
+- **`api_key` is a text route on any host.** The key is in the turn's own environment, so it is a known value wherever the CLI runs. Only subscriptions depend on where the CLI runs.
+- **The start-of-turn store read is the token already in the environment.** `native-turn` reads `claude-store` to build the turn's environment, so the recorder takes that token from the environment instead of reading the store a second time. Only the final read runs at finalization, in a worker thread given at most 200 ms.
+- **Tool text with unparsed reasoning-shaped JSON is withheld whole.** Reasoning is replaced in every embedded value that parses. If text that no parse covered still matches a reasoning `type`, the whole tool string becomes a size marker rather than keeping something partly scrubbed.
+- **Integer-like keys are reordered.** Re-serializing goes through JavaScript objects, which put integer-like keys first. Other keys keep their order, as the tests pin. This affects display only.
+- **Module split.** The recorder is split across `agents/raw-output.ts` (recorder and sink), `raw-output-redaction.ts`, `raw-output-frames.ts` and `shared-vm/claude-store-reader.ts`, which keeps each file to one concern.
+- **A line cut to fit the head or tail is not counted as omitted.** Its kept prefix and `[cut]` marker account for it, so the gap marker appears only when whole lines are left out.
+- **Tests were written alongside the code** for Task 1, not strictly before it. Every planned case has a test; not every test was first seen failing against an empty recorder.
+- **The heap bound in 2.2.6.1 is measured after the turn,** as extra `heapUsed` against a fixed 256 MiB bound, not as a sampled peak.
+- **Embedded JSON is found by its brackets, and withheld past its inspection budget.** Tool text is searched in one linear pass for balanced top-level bracket spans, wherever they sit among prose and across lines; each span is parsed and scanned on its own. A bracket that never closes restarts the search just after it, at most eight times, each pass charged first. When that limit, the 1,000-attempt cap, the step limit, the work budget or the walk-limit preflight leaves a span uninspected, the whole tool string becomes `[tool output: N bytes, too much embedded JSON to inspect]`, so a long JSON-lines file printed by a tool shows as its size. Parsed values are redacted key by key and value by value like a frame, a Codex reasoning notification has its `delta` replaced at any depth, and `\uXXXX` and `\/` escapes in the prose between spans are decoded so redaction sees the characters they spell.
+- **Stopping a running child counts as ending early.** `AgentChild.close()` marks the output ended early whenever the child had not ended on its own, and so does any stderr chunk capture refuses. The cut runs back over the last unbroken token, a `Bearer` prefix and any partial known value, and then over any complete known value or credential pattern the cut would split, so no secret keeps a prefix. The scan is linear; the earlier suffix regex was quadratic on a long token that did not end the text.
+- **The capture wait starts at classification.** The runner starts `take()` before awaiting the attempt watcher, so the 500 ms wait and the watcher's shutdown overlap, and `take()` rechecks the cutoff and the discard after a record arrives. The final store read is cancelled by a discard and given no longer than the cutoff allows. An `onRawOutput` that throws loses only the record.
+- **Home redaction covers the runtime home too.** Session recorders redact both the CLI's `HOME` and the runtime's own home directory, each also in its JSON-escaped `\/` form.
+- **Redaction merges overlapping matches.** Known values, credential patterns and base64 runs are all found in the original text and overlapping matches are replaced as one span, ranked known value, then pattern, then base64, so replacing one never leaves part of a larger credential. The early-output cut uses the same spans, which keeps it linear. Any signal exit also counts as an early end, without changing how the exit is classified.
+- **Codex tool-output deltas keep only their size.** A streaming `outputDelta` is a fragment that can split any JSON inside it, so no per-delta scan can be trusted. Each delta is kept as `[tool output: N bytes]`, and the completed item's whole output is the one that is scanned and kept.
+- **Any unsuccessful exit counts as an early end**, a nonzero code as well as a signal, without changing how the exit is classified.
+- **Known values are searched one by one**, so a value that starts inside another is found and merged with it; base64 runs are found by a single-pass scanner rather than a backtracking pattern. The head is rescanned only when the final store read learned a new token, and that pass is charged first.
+
+## PR-A review: scope, bar and convergence
+
+Three review rounds of PR-A each found new cases of one class: provider text reaching the record by a path that redaction or reasoning replacement didn't cover (escapes, embedded JSON among prose, splits across chunks or deltas, overlapping matches, output that ended early). The loop was not converging case by case. The shared rule is now enforced and tested directly: no text from the provider reaches the record if, once its JSON escapes are decoded, it still holds a known value, any 10-character run of one, or a credential pattern. A fail-closed check runs on the finished record and withholds any line that breaks the rule, whatever path produced it, and a seeded randomised test generates mixed output to test the rule itself.
+
+Scope for later rounds: the recorder, redaction, frame recognition, the `AgentChild` taps, both adapters, the sink and the runner hand-off, as Tasks 1 and 2 describe. The behaviours in scope are text kept or withheld, the outcome and error code of a turn, bounded work and waits, and shutdown.
+
+Non-goals: storage, retention and reads (PR-B to PR-D); the VM hand-off (PR-C); reasoning written as plain text inside tool output, which the design accepts as a documented limit.
+
+Blocking bar: capture is dormant until PR-B sets `onRawOutput`, but this code decides what PR-B stores. A finding blocks when output a real Claude or Codex turn can produce puts a known value or any 10-character run of one, a credential, or structured reasoning text into the record, changes a turn's outcome, or holds the worker past the capture wait. Synthetic inputs a real CLI can't produce, and display-only differences, are recorded as follow-ups rather than blocking.
+
+The rule is enforced in two layers. Redaction now decodes `\uXXXX` and `\/` escapes before matching, in every string it redacts and in stderr, so a value spelled with escapes is found wherever it appears; kept text shows those characters decoded. The record's last check then reads each kept line as written, unescaped, and as the strings and keys it parses to, and replaces a line holding any 10-character piece of a known value (outside a credential's public `sk-…-` prefix) or a credential pattern with `[raw-output: line withheld, N bytes]`. The check's work is bounded by the record's own size and runs outside the work budget. `tests/raw-output-property.test.ts` builds 400 seeded turns mixing the shapes every earlier finding came from, and asserts both that the rule holds and that the redaction steps hold it without the last check withholding a line. Disabling the early-output cut fails the second assertion.
+
+Check of what these fixes could break, before round 4:
+
+- Readers of `Redactor.redact`: frame strings and keys, embedded strings and keys, tool text and stderr all now see decoded text. A decoded property name can collide with another after redaction; that already refuses the frame to a size marker. `redactValues`, used to rescan the head for a token learned late, doesn't decode; head lines are serialized frames, which never escape ASCII or other printable characters.
+- The early-output cut runs on stderr after decoding, so its cut marker counts decoded bytes.
+- The last check runs after the head, tail and stderr tail are built and before the totals are computed, so `bytes_kept` counts the withheld markers. A withheld marker can be longer than a short line it replaces; if enough short lines in one record were withheld to pass the contract's byte limit, the record would fail its own validation and the turn would keep no record, which is the safe outcome.
+- Nothing moved relative to the outcome latch, the sink or the runner; no stored state changed.
+
+Round 4 (on `58538e60`) found three more blocking cases and one follow-up:
+
+- An embedded property name holding a serialized reasoning block was redacted but never checked for reasoning, and parsing the span exempted it from the residue check. The same class as earlier rounds. Fixed in one place for both walkers: a property name that holds reasoning refuses the frame to a size marker, as a property collision already does.
+- The JSON Web Token pattern backtracked from every `eyJ` start in a long run with no dot, which is quadratic and could hold the worker past the capture wait (a 240 KB run took 42 s). A new class. Tokens are now found by `jwtSpans`, which reads each run of token characters once; a seeded test checks it matches the old pattern exactly, and a timing test through `take()` fails with the old pattern.
+- A known value printed in pieces shorter than 10 characters can't be matched. The round-3 bar promised "any part of a known secret", which no value matcher can keep; the spec requires matching by exact value. The bar above now names what is enforced, and the gap is an accepted risk in the design. Follow-up KI-046.
+- Out of scope: an invalid stdout line followed by complete lines in the same chunk counts the line without its newline, and labels the rest as a partial line. Totals and markers only; the error code is right. Follow-up KI-042, marked at `AgentChild.refuseInvalidLine`.
+
+Two rounds in a row have found cases of the same class, and the loop is not converging case by case. The class shares one rule: a value is either fully inspected or not kept. What remains open after round 4 falls into the documented limits (plain-text reasoning, reformatted secrets), so the rule is enforced as the design states it rather than widened again.
+
+Check of what the round-4 fixes could break, before round 5:
+
+- Readers of the key check: both walkers' property names, at every depth, in frames and embedded values. A real frame's own keys are fixed schema words; a tool's input keys are model-chosen and only refuse when they hold reasoning-shaped JSON. The check is charged before it runs.
+- Siblings: string values with reasoning-shaped JSON already go through the embedded scan; keys now follow the same rule. `EmbeddedScrub` and `FrameWalk.object` share the one `key` helper.
+- `jwtSpans` replaces the regex in both `spans` and `patternRemains`, so the redaction pass, the per-frame check and the record's last check all use the same finder. Its spans keep rank 1, as the pattern's did, so merging is unchanged.
+- Nothing moved relative to the sink, runner or outcome latch, and no stored state changed.
+
+Follow-ups are in the register (`docs/known-issues/`): KI-046 (a known value printed in short pieces, an accepted risk) and KI-042 (invalid-line accounting). The register reached `interactive-app` before this change merged, so these took IDs reserved for this branch instead of the KI-009 and KI-010 first noted.
+
+Round 5 (on `bfd30530`) found two more blocking cases and one follow-up, all fixed:
+
+- An object whose `type`, `method` or reasoning key was written with `\uXXXX` escapes was classified before decoding, but redaction decodes, so its copy read as reasoning with the text kept. The same class as rounds 1 to 4. Classification now reads `type`, `method` and every property name with escapes undone, through one `reasoningKeys` helper and one name check both walkers use; a Codex notification's `params` is walked with `delta` held as reasoning, whatever its spelling.
+- Finalization yielded every 16 lines, so a run of dense frames could hold the worker 3 to 10 ms past the capture wait. The same class as round 4's slow token scan: work on the worker's event loop that the wait's timer can't interrupt. Moving finalization to another thread would need the redactor, frames and budget to cross a thread boundary; instead every finalization pass (the tail, the head rescan and the last check) yields after 4 ms of work and stops once the capture is lost. The design now states the bound: one 4 ms slice plus one line's walk, which the frame and step limits cap. A test through `take()` with dense valid frames checks that finalization sees a 30 ms wait end and stops rather than finishing its record; it fails with a 1 s slice. It checks that order rather than wall-clock overrun, which a loaded test run stretches.
+- Out of scope, fixed with the first: a `type` naming an inherited property such as `constructor` read the plain-object table's prototype and detached capture. The table is a `Map`.
+
+Check of what the round-5 fixes could break, before round 6:
+
+- Readers of `reasoningKeys`: both walkers' objects at every depth. A real frame's own `type` and `method` are unescaped words, so they classify as before. Non-string discriminators classify as no reasoning; `String(value)` used to turn a one-item array into its word, but such an array is kept as an array and isn't reasoning-shaped either.
+- The notification's `params` is now walked as an object with `delta` held, instead of being rebuilt with `delta` emptied, so its other keys go through the same key check and collision rule as every object.
+- The slicer: the tail, head rescan and last check all return no record once the capture is lost, at each slice, so a discard or cutoff during the last check now drops the record where it used to finish building it; the sink would have dropped it anyway. The first yield now comes after 4 ms rather than before the first line, so a short finalization runs without yielding.
+- `stderrText` stays one pass over at most 128 KiB, so it runs between slices without a yield of its own.
+
+Round 6 (on `ab7d2bb3`; a first run reviewed the planning commits by mistake and was repeated) found three blocking cases and one follow-up:
+
+- A property name written with an escape, such as `t\u0079pe`, was looked up under its literal spelling, while the key writer decoded it, so a thinking block was kept. The same class as round 5.
+- A value written with two layers of escapes was decoded one layer by redaction and one by the last check, so the kept text still decoded to the token. The same class.
+- The last check built its 10-character windows after removing a credential's public prefix, so a preview crossing the prefix, such as `01-` and nine private characters, was missed.
+- Out of scope, fixed: a name decoding to `__proto__` set the walked object's prototype instead of a property.
+
+Two rounds in a row found escape cases, so the design changed instead of the cases: one decoder, `decodedFully`, undoes escapes to a fixed point at most four layers deep, and classification, redaction, the residue check and the last check all read its result. Text deeper than that keeps only its size; a property name or discriminator that deep refuses its frame. The last check's windows now cover the whole value and exempt only those wholly inside the public prefix. The seeded property test decodes without a limit, so it is stricter than the recorder, and now generates nested escapes, escaped property names and discriminators, and previews that cross a prefix; it fails if the decoder undoes one layer, if windows skip the prefix, or if classification reads raw names.
+
+Check of what the round-6 fixes could break, before round 7:
+
+- Readers of `decodedFully`: `redact` (frame and embedded strings and keys, tool text, stderr), `reasoningKeys`, `named`, `key`, the residue check and the last check. Stderr was decoded once before `redact` and once inside it; now only inside, so its kept form is the same fixed point as every other text.
+- A real CLI frame has no literal `\u` sequences in its strings, so its classification and kept text are unchanged. Text a tool prints with literal `\u` sequences is now kept decoded to the fixed point rather than one layer.
+- `reasoningKeys` now reads every property name and throws on one too deeply escaped, before the per-key loop's collision check; either way the frame keeps only its size.
+- The windows change adds pieces that start inside a public prefix; a kept line holding only the prefix itself is still exempt, so `sk-ant-oat01-` in prose is not withheld.
+
+Round 7 (on `4736b1ae`; the first run was refused by the reviewing provider partway through, and the output file then read was a stale plan review, as was the first round-6 file; reviews now write to fresh, uniquely named files) found two blocking cases and two follow-ups, all fixed:
+
+- A reasoning block serialized as a JSON string with an escaped tab after a colon passed the residue check, which dropped the backslash and read `t`. The residue check now reads text both ways, backslashes dropped and whitespace escapes as whitespace; a doubly escaped discriminator needs the first reading and the escaped tab the second.
+- A block quoted in an assistant's text or the turn's result was kept, because only tool-output fields were scanned. The rule shared with rounds 5 and 6: what is withheld depends on the kept text, not the field that carried it. Every string the walker keeps now gets the same scan and the same 256 KiB size limit.
+- The early-stderr cut tested shorter prefixes of each known value in turn, quadratic in the value's length. `partialEnding` finds the same length with the prefix function, linearly; a seeded test checks it against the old loop. The cut now also runs on the decoded stderr, so a partial value written with escapes is cut, which the one-form rule of round 6 required.
+- A withheld line's marker wasn't itself checked; a marker that would match now keeps nothing.
+
+Scanning every string reached a path that kept working after a refused charge: the span search's refusal was treated like its restart cap. A refused charge there now ends the walk, as every other charge does.
+
+Check of what the round-7 fixes could break, before round 8:
+
+- Readers of `string()`: every string in a recognized frame, at every depth. Frame words such as `type` values and tool names are short and hold no brackets, so the scan finds no spans and keeps them as before; each scan is charged. Assistant text or a result over 256 KiB now keeps only its size, as tool output already did.
+- Text in any field that looks like a reasoning block, or holds residue the scan can't separate, is now withheld with the tool-output marker; that marker's wording names tool output wherever it appears, a display-only difference.
+- The residue check's second reading can only add matches, so nothing withheld before is kept now.
+- `stderrText` decodes before the cut; a stderr too deeply escaped to decode keeps only its size and marks the record incomplete.
+
+Round 8 (on `eada6dba`) found three blocking cases and two follow-ups. The loop paused here; Mitch chose to fix the three, run one confirming round, and leave the full PostgreSQL and process tiers to CI. The branch was rebased onto the latest `interactive-app` first.
+
+- Codex `item/agentMessage/delta` notifications are kept as text, so a quoted reasoning block split between its discriminator and its text passes each fragment's scan. Proposed fix: keep message deltas as size markers, as command-output deltas already are, and rely on the completed item.
+- An unconfigured `sk-` key directly after an escaped tab (`\tsk-…` in kept spelling) misses the `\b` in the API-key pattern, and the last check doesn't decode a JSON-quoted scalar inside a string. Proposed fix: drop the leading word boundary from the `sk-` rule, as the `sk-ant-` rule has none, and decode quoted scalars in the last check.
+- Awaiting the capture before the settlement transaction widens the window in which an operator cancellation commits first, so capture can change a finished turn into a cancelled one. A new class: an outcome change. Proposed fix: settle at the existing point without awaiting the capture, and hand the observer the committed state.
+- Follow-up KI-043, Medium: the known-value search restarts at `at + 1` after each hit, so a long self-overlapping value in repetitive output recompares the same text.
+- Follow-up KI-044, Medium: reasoning placeholders for a large array of empty strings can expand a span past the 1 MiB step before serialization is charged.
+
+Round 8 fixes:
+
+- Every streamed fragment keeps only its size: Codex message and plan deltas join command-output deltas, and a Claude `text_delta` or `input_json_delta` keeps its fragment as `[text: N bytes]`. The completed item or message carries the whole text, which is scanned. The fake Codex agent now sends the completed `agentMessage`, as the real CLI does, so the capture test still checks its redaction.
+- Credential patterns and the token scanner run on a same-length view of the text in which each JSON whitespace escape reads as two spaces, so a key written just after `\t` starts at a word boundary and its match keeps its position in the kept text.
+- Settlement no longer waits on the capture. The capture's wait starts where it did and runs alongside the watcher's shutdown and settlement; once settlement commits, the observer gets the capture and the state settlement committed, rather than the classified one. A settlement that throws discards the capture. For PR-B, which stores the record inside settlement: insert a capture only if it is already ready when the insert runs, and drop one that isn't, so storage can't move settlement either.
+
+Check of what the round-8 fixes could break, before round 9:
+
+- Readers of `onRawOutput`'s `next`: only the PG runner tests in PR-A; it now carries the committed state. Readers of the settlement order: the watcher's shutdown still comes first; the capture's own wait is unchanged, so a capture still ready within its wait is kept, and the observer runs after settlement instead of before.
+- Settlement's thrown paths (fence refusal past its bound, a database error) now discard the capture before rethrowing, where before the capture had already been handed over.
+- The boundary view is used by `spans` and `patternRemains`, and so by the per-frame check and the record's last check; known values and base64 still match the text itself.
+- Fragment markers apply to the main frame walk only; a delta-shaped object printed inside tool output is scanned as tool output.
+
+Round 9, the confirming round (on `1d51b31f`), found two more blocking cases, both of classes already seen, and two follow-ups. Mitch had chosen one confirming round before opening the PR, so these were fixed without a further round:
+
+- An unconfigured `sk-` key written just after an ANSI colour code, which ends in `m`, missed the word boundary. The boundary view now also reads each ANSI control sequence as spaces of the same length. The leading boundary stays, so a word such as `risk-` followed by a long hyphenated tail isn't redacted as a key.
+- `collect()` scheduled finalization on the next tick, so a dense tail walk could run during the watcher's hand-off and delay settlement by a slice. `collect()` now only holds the recorder; `take()` starts finalization, and the runner takes the record only after settlement commits. No capture work runs before settlement.
+- Fixed with it: the runner added its shutdown listener on every turn but removed it only when capture was on, so with capture off the worker's long-lived shutdown signal gathered one listener per turn. It is now added only with a capture, and removed on the settlement error path too.
+- Follow-up KI-045, Low: a Codex reasoning notification's own `method` is replaced by the residue check, since the bare `item/reasoning/` substring counts as residue. Display only.
+
+Check of what the round-9 fixes could break:
+
+- Readers of `RawOutputSink`: the two session adapters call `collect()`, and the runner calls `take()` once, after settlement. A record now costs up to the 500 ms wait after settlement rather than overlapping it, so the worker's turn function returns that much later when capture is on; the slot is already released by settlement. The VM hand-off in PR-C must take the record the same way.
+- `take()` with no recorder, past the cutoff or after a discard returns no record without starting work, as before.
+- The boundary view's ANSI rule changes only pattern matching; kept text keeps its colour codes, as before.
+
+Round 10 (on `c7e35869`, that commit only, at Mitch's request before merging) found one blocking case and one follow-up, both fixed:
+
+- A key just after a colon-form true-colour code (`ESC[38:2::255:0:0m`) still missed the word boundary, since the ANSI pattern allowed only digits, `;` and `?`. It now matches ECMA-48's full parameter, intermediate and final byte ranges.
+- `RawOutputSink` is now single-use: a second `take` returns nothing and leaves the first one's wait alone, a `collect` after a take is ignored, and `discard` releases the held recorder.
+
+Check of what the round-10 fixes could break: the ANSI pattern is read only by the boundary view, which keeps lengths, so match positions are unchanged. `take` is called once by the runner; the adapters call `collect` once per turn, before any take.
+
+CI's first full run on Linux failed two frame-limit capture tests that had passed on macOS. The 300 KiB write reached the child in several pipe chunks, so the bytes after the refusal were reported as "read after the failure, not kept". That is the specified behaviour; the tests assumed a single chunk, and one also matched the word "after" in that marker. The tests now accept the later chunks' count, and a new test writes the line in pieces so both platforms take that path.
+
+Rounds 8, 9 and 10 each found a credential hidden by the character before it: an escaped tab, a colour code, a colon-form colour code. The shared cause was the leading word boundary on the `sk-` and `Bearer` patterns, so the boundary is gone: no preceding character can hide a credential now. A rare word that ends in `sk-` followed by 16 or more key characters is redacted too, which errs on the safe side. The boundary view stays, so `Bearer` still matches across an escaped tab.
+
+Round 11 (on `1f41863f..db9d5272`) found the same class once more: the wider ANSI pattern could take the `B` of `Bearer` as a damaged sequence's final byte, so the token survived. The design now stops rewriting text to find credentials. The boundary view is gone; credential patterns and the JSON Web Token scanner match the text as it is, and none needs a word start. `Bearer` accepts whitespace, JSON whitespace escapes and ANSI sequences, raw or JSON-escaped, between the word and its token. Nothing before a credential can change what is matched. Also from round 11: the split-write capture test now has the child write once more when stopped, so it proves that a later chunk is counted.
+
+Round 12 (on `b58d5e16`) found the same class a fifth time: a damaged colour code and a tab between `Bearer` and an unconfigured token hid the token, since the separator still had to be parsed. Mitch approved changing the rule instead: each `Bearer` word, in any case, is redacted with the next 64 characters and the rest of any token begun in them, the word included, and the last check refuses any `bearer` left in a kept frame. This departs from the plan, which kept the word and the rest of its line; the spec delta and `design.md` now say so. A side effect: a stderr line ending within reach of the word loses its newline, joining the next line's start into the placeholder. Round 12's display-only follow-up (a truncated escape at a field's end) no longer applies, since separators aren't parsed.
+
+Round 13 (on `f450abf2`) found that padding defeats any fixed reach: 40 tabs, printed as `\t` in a JSON-quoted scalar, carried an unconfigured key past the 64 characters. The reach is now read one formatting unit at a time, so it never ends inside an escape or a colour code, and past the 64 characters it runs on through whitespace, escapes and colour codes to the end of the next token. What is left can't be closed by any rule: a token the app doesn't know, with no credential shape, more than 64 characters after the word and behind ordinary text. It is recorded as the accepted risk KI-060, like KI-046.
