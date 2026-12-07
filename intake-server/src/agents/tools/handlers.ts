@@ -1748,6 +1748,7 @@ async function requireCurrentReliance(
   principal: SessionPrincipal,
   proposal: RetainedSessionProposalDto,
 ) {
+  // TODO(KI-001): a `/6` proposal citing a moved lot set is kept, then marked stale, not refused.
   if (principal.manifest.schema_version !== 'bench-intake-input/7') {
     return
   }

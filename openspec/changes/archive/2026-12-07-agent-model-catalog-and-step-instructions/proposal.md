@@ -20,7 +20,7 @@ The outcome:
 ## Change identity and linked items
 
 - **Change name:** `agent-model-catalog-and-step-instructions`. Branches are `feat/agent-model-catalog-and-step-instructions-<suffix>`, and subjects `type(agent-model-catalog-and-step-instructions): …`.
-- **Item:** [BI-023](../../../docs/PLANNED_FUNCTIONALITY.md#bi-023--exact-agent-models-effort-and-step-instructions), allocated here as the next free number (BI-022 is the highest in the index and in Git history).
+- **Item:** [BI-023](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-023--exact-agent-models-effort-and-step-instructions), allocated here as the next free number (BI-022 is the highest in the index and in Git history).
 - **Related:** R1 and R2 from the same approval are planned in `polish-ui-styling-and-loading` (BI-020) as tasks 16 and 17. The boards tag R3 to `agent-stage-inputs-outputs` and R4–R5 to a `provider-model-catalog` change; Mitch's planning brief put R3–R5 together in this new change instead, because they share the step rows, the settings contract and the sealing of the session's input.
 
 ## Current behavior and evidence
@@ -76,7 +76,7 @@ None.
 
 ### Modified capabilities
 
-- `app-settings`: added requirements for step instructions, the provider model lists and their states, a saved model no longer offered, and the Effort select. "One searchable model picker" and "Model picker limits and exact IDs", which `polish-ui-styling-and-loading` adds and which are not yet synced, are left as they are; the new requirements add to them.
+- `app-settings`: added requirements for step instructions, the provider model lists and their states, a saved model no longer offered, and the Effort select. "One searchable model picker" and "Model picker limits and exact IDs", which `polish-ui-styling-and-loading` added and which are synced to the main spec, are left as they are; the new requirements add to them.
 - `processing-agent-sessions`: step instructions sealed into each attempt and given as operator guidance; the sealed effort passed to the provider.
 - `shared-vm-execution`: the guest reads each provider's model list without a provider turn.
 - `processing-workspace`: the step header warns while a step uses a model its provider no longer offers.
