@@ -79,13 +79,13 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Impact:** a failed fast-suite run unrelated to the change under test.
 - **Found in:** `synthetic-lead-removal-and-notes`.
 
-#### KI-009 — The synthetic lead can owe Undo a count the operator edited before removing it
+#### KI-009 — The synthetic lead can send a stand-in count over an operator edit it has not seen
 
 - **Status:** Open
-- **Area:** `intake-server/src/agents/session/synthetic-lead.ts` (`forgetRemoved`)
-- **Reached by:** in a `/6` session, the operator edits the reading the lot's last estimate counted, then removes its photo, both before the lead's next turn.
-- **Impact:** the lead never sees the edit, because a reading on a removed photo is not listed, so it marks that count owed to Undo. While the mark stands, a later removal of another counted photo is not marked, so undoing that removal leaves the lot with an older count. The mark clears once the edited photo is restored.
-- **Direction:** have the batch read report operator edits on readings of removed photos, or let a newer removal replace an owed count the operator has since edited.
+- **Area:** `intake-server/src/agents/session/synthetic-lead.ts` (`countFor`)
+- **Reached by:** in a `/6` session, the operator edits the reading the lot's estimate counted, then removes its photo, both before the lead's next read of the batch.
+- **Impact:** a reading on a removed photo is not listed, so the lead does not see the edit. It treats the removal as making the estimate stale and sends the newest remaining count in its place, over the count the operator set. Once Undo restores the photo the lead sees the edit and sends nothing more, but the stand-in stays the lot's estimate.
+- **Direction:** have the batch read report operator edits on readings of removed photos.
 - **Found in:** `synthetic-lead-removal-and-notes`.
 
 #### KI-010 — `App.test.tsx` cannot find the Settings back link from a batch Review route
@@ -96,15 +96,33 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Impact:** a failed `pnpm test`, which stops before the intake and backend suites run. Not yet known whether the test or the Settings link is wrong.
 - **Found in:** `synthetic-lead-removal-and-notes`.
 
+#### KI-011 — A delivered photo removed before the synthetic lead reads it is never read after Undo
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/session/synthetic-lead.ts` (photo examination)
+- **Reached by:** a photo is delivered to a running session by notice, and Review removes it before the lead's turn fetches it; the turn otherwise succeeds, so the notice is acknowledged. Review then restores it.
+- **Impact:** the lead examines only sealed photos and the photos in the current turn's notices, and keeps no record of a delivered photo it could not read, so the restored photo's items are never recorded or placed in a lot.
+- **Direction:** keep delivered photos that are not yet examined in the checkpoint until they are, as sealed ones are.
+- **Found in:** `synthetic-lead-removal-and-notes`.
+
 ### Low
 
 #### KI-008 — The synthetic lead keeps an identity made stale without a notice
 
 - **Status:** Open
 - **Area:** `intake-server/src/agents/session/synthetic-lead.ts`
-- **Reached by:** something other than a removal notice makes the lead's stated identity stale, such as a server-side cascade the lead is not told of.
+- **Reached by:** something other than a removal notice makes the lead's stated identity stale, such as a server-side cascade the lead is not told of. Under `/6` this includes Review removing a photo an identity or estimate relies on, including the photo of a fallback note, and undoing it before the lead next reads the batch: `/6` notices name no change, and the photo is back by the time the lead looks.
 - **Impact:** the lead states nothing new for that lot until a new reading arrives, so the lot can be left without a current identity.
 - **Direction:** read whether the lead's own proposals are current, rather than tracking it from notices.
+- **Found in:** `synthetic-lead-removal-and-notes`.
+
+#### KI-012 — A note corrected back to its sealed text does not bring a settled synthetic lot back
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/session/synthetic-lead.ts` (lots with nothing to cite)
+- **Reached by:** Review corrects the sealed note of every reading a lot could cite, or the fallback note a label-only lot relies on, so the lot settles with no identity, and later edits that note back to exactly the text sealed.
+- **Impact:** nothing requeues a lot with no stated identity, so it stays without an identity although a reading or note can be cited again. Correcting a note is common; correcting it back to the sealed text is not.
+- **Direction:** requeue lots left without an identity on a revision notice, with note fetches that cannot fail the lot; making such lots wait instead would keep every corrected lot pending and fetching on each turn.
 - **Found in:** `synthetic-lead-removal-and-notes`.
 
 ## Closed

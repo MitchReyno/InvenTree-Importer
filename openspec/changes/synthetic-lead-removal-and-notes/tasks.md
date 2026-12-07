@@ -11,9 +11,9 @@ Check each box when its work is verified, and commit it with that work. Review, 
 
 ## PR delivery map
 
-| Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
-| --- | --- | --- | --- | --- | --- | --- |
-| PR-A | Undo can bring back a lot, and identities rest only on citable notes | Tasks 1–2 | One module, one review context | None | `interactive-app`, `fix/synthetic-lead-removal-and-notes`, `fix(synthetic-lead-removal-and-notes): …` | Fast, PG and process tiers; clean independent review; green CI |
+| Bundle | Outcome and included work                                            | Task/checklist coverage | Why this boundary is sensible  | Prerequisites and merge order | Base, branch and subject                                                                              | Verification and merge gates                                   |
+| ------ | -------------------------------------------------------------------- | ----------------------- | ------------------------------ | ----------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| PR-A   | Undo can bring back a lot, and identities rest only on citable notes | Tasks 1–2               | One module, one review context | None                          | `interactive-app`, `fix/synthetic-lead-removal-and-notes`, `fix(synthetic-lead-removal-and-notes): …` | Fast, PG and process tiers; clean independent review; green CI |
 
 ## 1. Keep readings hidden by a removal
 

@@ -2,10 +2,12 @@
 
 const assert = require('node:assert/strict')
 const { spawnSync } = require('node:child_process')
-const { resolve } = require('node:path')
+const { chmodSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join, resolve } = require('node:path')
 const test = require('node:test')
 
-const { checkKnownIssues } = require('../known-issues/check.cjs')
+const { checkKnownIssues, readTracked } = require('../known-issues/check.cjs')
 
 const register = `# Known issues
 
@@ -57,4 +59,20 @@ test('the repository register and its TODOs agree', () => {
   const run = spawnSync(process.execPath, [script], { encoding: 'utf8' })
 
   assert.equal(run.status, 0, run.stderr)
+})
+
+test('a tracked file missing from the working tree is skipped, but an unreadable one fails', () => {
+  const root = mkdtempSync(join(tmpdir(), 'known-issues-'))
+  try {
+    writeFileSync(join(root, 'kept.ts'), '// TODO(KI-001): kept')
+    writeFileSync(join(root, 'locked.ts'), '// TODO(KI-009): unseen')
+    assert.deepEqual(readTracked(root, ['kept.ts', 'deleted.ts']), [
+      { path: 'kept.ts', text: '// TODO(KI-001): kept' },
+    ])
+    chmodSync(join(root, 'locked.ts'), 0o000)
+    assert.throws(() => readTracked(root, ['locked.ts']), /cannot read locked\.ts/)
+  } finally {
+    chmodSync(join(root, 'locked.ts'), 0o600)
+    rmSync(root, { recursive: true })
+  }
 })

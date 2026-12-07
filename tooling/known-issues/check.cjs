@@ -69,16 +69,23 @@ function trackedFiles(root) {
   return listed.stdout.split('\0').filter((path) => path && path !== REGISTER)
 }
 
-function main() {
-  const root = resolve(__dirname, '../..')
-  const files = trackedFiles(root).flatMap((path) => {
+function readTracked(root, paths) {
+  return paths.flatMap((path) => {
     try {
       return [{ path, text: readFileSync(join(root, path), 'utf8') }]
-    } catch {
-      // A tracked file deleted in the working tree has nothing to check.
-      return []
+    } catch (error) {
+      // A tracked file deleted in the working tree, or a link to a directory, has nothing to check.
+      if (error.code === 'ENOENT' || error.code === 'EISDIR') {
+        return []
+      }
+      throw new Error(`cannot read ${path}: ${error.message}`)
     }
   })
+}
+
+function main() {
+  const root = resolve(__dirname, '../..')
+  const files = readTracked(root, trackedFiles(root))
   const problems = checkKnownIssues(readFileSync(join(root, REGISTER), 'utf8'), files)
   for (const problem of problems) {
     console.error(problem)
@@ -90,4 +97,4 @@ if (require.main === module) {
   main()
 }
 
-module.exports = { checkKnownIssues, parseRegister }
+module.exports = { checkKnownIssues, parseRegister, readTracked }
