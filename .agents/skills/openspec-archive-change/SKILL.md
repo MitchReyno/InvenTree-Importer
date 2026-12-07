@@ -123,9 +123,11 @@ In both branches, never create the root as a side effect: do not run `openspec i
    the guide describes the format, and `pnpm known-issues` lists them):
 
    - Every open item in the change's `notes.md` that the change did not
-     resolve has a register entry, cited by its `KI-###` ID. Add any that are
-     missing as new entry files with the next free ID, with a priority from
-     the register's scale.
+     resolve and that is a defect in merged behaviour has a register entry,
+     cited by its `KI-###` ID. Add any that are missing as new entry files
+     with the next free ID, with a priority from the register's scale.
+   - An open item about behaviour still unbuilt is not registered: check that
+     the final notes link the follow-up plan or backlog item that owns it.
    - Every entry the change fixed is marked Fixed in its file with the change
      named, and its `TODO(KI-###)` comments are gone; run
      `pnpm test:known-issues`.
