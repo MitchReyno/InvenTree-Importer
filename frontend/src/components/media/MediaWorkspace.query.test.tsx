@@ -4,6 +4,9 @@ import { expect, test, vi } from 'vitest'
 import { setDebugMode } from '#/test/debug-mode'
 import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
 import { ServerStateProvider } from '#/components/query/ServerStateProvider'
+import { WriteGateContext } from '#/context'
+import { createWriteGate, HistoryChanged } from '#/lifecycle/write-gate'
+import { cancelVerified } from '#/queries/fresh-reads'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import { fixtureScope } from '#/test/render'
@@ -390,4 +393,62 @@ test('a crop editor opened by a click that left focus elsewhere returns focus to
     stopTracking()
     vi.unstubAllGlobals()
   }
+})
+
+test('a cancelled media revision read whose replacement hits a history boundary keeps the queued upload dirty', async () => {
+  const queries = createServerQueryClient()
+  const key = serverQueryKey(fixtureScope, 'media', batch.id)
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const onDirtyChange = vi.fn()
+
+  let readCount = 0
+  const media = client(
+    vi.fn(async () => {
+      readCount += 1
+      if (readCount === 1) {
+        return snapshot
+      }
+      if (readCount === 2) {
+        return await new Promise<MediaSnapshotDto>(() => undefined)
+      }
+      gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+      throw new HistoryChanged()
+    }),
+  )
+
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <ServerStateProvider scope={fixtureScope} client={queries}>
+        <MediaWorkspace
+          batch={batch}
+          client={media}
+          disabled={false}
+          selectedSubject="defaults"
+          onDirtyChange={onDirtyChange}
+        />
+      </ServerStateProvider>
+    </WriteGateContext.Provider>,
+  )
+
+  const input = await screen.findByLabelText('Choose photos')
+  await waitFor(() => expect(readCount).toBe(1))
+
+  fireEvent.change(input, {
+    target: { files: [new File(['png'], 'queued.png', { type: 'image/png' })] },
+  })
+  await waitFor(() => expect(readCount).toBe(2))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  // Live reconciliation cancels the revision read while the queue waits; its replacement sees B.
+  await act(async () => {
+    await cancelVerified(queries, { queryKey: key }, { silent: true })
+    await queries.invalidateQueries({ queryKey: key })
+  })
+
+  await waitFor(() => expect(readCount).toBe(3))
+  await waitFor(() => expect(gate.boundary()).toBe(true))
+  expect(media.upload).not.toHaveBeenCalled()
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  expect(screen.queryByText(/could not be read/i)).toBeNull()
 })

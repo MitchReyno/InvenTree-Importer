@@ -6,6 +6,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from '@tanstack/react-query'
+import { HistoryChanged } from '#/lifecycle/write-gate'
 
 /** How long an awaited read waits, from its first cancel, for the read that replaced it. */
 export const REPLACED_READ_WAIT_MS = 10_000
@@ -218,7 +219,11 @@ class ReplacementWait<T> {
           this.#replacementRunning = false
           this.#startIfNoneStarts()
         } else if (this.#replacementRunning) {
-          this.#fail(new ReadUnavailable('failed', action.error))
+          this.#fail(
+            action.error instanceof HistoryChanged
+              ? action.error
+              : new ReadUnavailable('failed', action.error),
+          )
         }
         return
       case 'setState':

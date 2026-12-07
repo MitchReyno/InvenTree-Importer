@@ -1,5 +1,6 @@
-import { useWritesBlocked } from '#/context/WriteGateContext'
+import { useBoundaryHandoff, useWritesBlocked } from '#/context/WriteGateContext'
 import { Banner } from './Banner'
+import { Button } from './Button'
 
 /**
  * Why this page can no longer save, while it can't. The app shows it above the page, and every
@@ -7,6 +8,7 @@ import { Banner } from './Banner'
  */
 export function WritesBlockedNotice() {
   const blocked = useWritesBlocked()
+  const handoff = useBoundaryHandoff()
   if (blocked === null) {
     return null
   }
@@ -20,6 +22,14 @@ export function WritesBlockedNotice() {
             ? 'Intake’s database was restored from a backup, so this page’s data is out of date and nothing can be saved. Copy any unsaved input you need, then load the restored data.'
             : 'Intake is running without its database, so changes can’t be saved. Copy any input you need to keep.'}
       </Banner>
+      {handoff &&
+        (handoff.state === 'failed' ? (
+          <Button onClick={handoff.onRetry}>Retry connection</Button>
+        ) : (
+          <Button onClick={handoff.onLoad} disabled={handoff.state !== 'read'}>
+            Discard unsaved input and load the restored data
+          </Button>
+        ))}
     </div>
   )
 }

@@ -19,4 +19,11 @@ export { ServerScopeContext, useServerScope } from './ServerScopeContext'
 export { RefreshReports, RefreshSignalContext, useReportRefreshing } from './RefreshSignalContext'
 export { AskReasonContext, useAskReason } from './AskReasonContext'
 export { IntakeConnectionProvider, useIntakeConnection } from './IntakeConnection'
-export { useWriteGate, useWritesBlocked, WriteGateContext } from './WriteGateContext'
+export {
+  type BoundaryHandoff,
+  BoundaryHandoffContext,
+  useBoundaryHandoff,
+  useWriteGate,
+  useWritesBlocked,
+  WriteGateContext,
+} from './WriteGateContext'

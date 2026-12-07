@@ -54,7 +54,7 @@ Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's comm
 
 - **GIVEN** a subscribed client and a stream whose committed head drops below the cursor last sent, for example after a restore
 - **WHEN** the server next reads the projection
-- **THEN** it sends a replacement `ready` with the new cursor set, each cursor naming its batch, rather than a lower `changed`. The client treats it as a restored-history boundary for that stream's batch, or for the whole scope if it can't attribute the stream: it clears pushed progress and status floors, stops counting earlier reads as proof for commands, adopts the restored snapshot in clean workspaces even at an equal or lower revision, keeps drafts but asks for a comparison before resubmitting one, and reconciles every reconcilable read in scope.
+- **THEN** it sends a replacement `ready` with the new cursor set, each cursor naming its batch, rather than a lower `changed`. The client treats it as a scope-wide restored-history boundary: it clears pushed progress and status floors, stops counting earlier reads as proof for commands, adopts the restored snapshot in clean workspaces even at an equal or lower revision, keeps drafts but asks for a comparison before resubmitting one, and reconciles every reconcilable read in scope.
 
 #### Scenario: Reset or unknown kind
 

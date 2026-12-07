@@ -32,7 +32,7 @@ import {
   processingClient,
 } from '@invimport/contracts/client'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
-import { IntakeConnectionProvider, WriteGateContext } from '#/context'
+import { BoundaryHandoffContext, IntakeConnectionProvider, WriteGateContext } from '#/context'
 import { createWriteGate, NO_DATABASE_HEADER } from './lifecycle/write-gate'
 import {
   clearUnsavedDrafts,
@@ -253,11 +253,14 @@ export default function App() {
   const refetchBootstrap = bootstrapQuery.refetch
 
   // The bootstrap the page's server state is built on. During a boundary (or once update-required
-  // / no-database latches on a later read) it stays the earlier one, so a refetched token, scope
-  // or history replaces nothing until the page adopts it.
+  // latches) it stays the earlier one, so a refetched token, scope or history replaces nothing
+  // until the page adopts it; no-database keeps refreshing tokens on the same history.
   const [adopted, setAdopted] = useState<BootstrapRead>()
   useEffect(() => {
-    if (bootstrapQuery.data && (!adopted || (!historyBoundary && writesBlocked === null))) {
+    if (
+      bootstrapQuery.data &&
+      (!adopted || (!historyBoundary && writesBlocked !== 'update_required'))
+    ) {
       setAdopted(bootstrapQuery.data)
     }
   }, [adopted, historyBoundary, bootstrapQuery.data, writesBlocked])
@@ -323,6 +326,13 @@ export default function App() {
       adoptRestored(restored.generation, restored.value, restored.historyId, restored.noDatabase)
     }
   }, [restored, writeGate, onDirtyChange, adoptRestored])
+  const boundaryHandoff = useMemo(
+    () =>
+      historyBoundary && writesBlocked !== 'update_required'
+        ? { state: restored.state, onRetry: readRestored, onLoad: loadRestored }
+        : null,
+    [historyBoundary, writesBlocked, restored.state, readRestored, loadRestored],
+  )
   useEffect(() => {
     if (
       historyBoundary &&
@@ -594,113 +604,103 @@ export default function App() {
       <GlobalStyle />
       <MastheadBackdrop width={width} />
       <WriteGateContext.Provider value={writeGate}>
-        <ServerStateProvider
-          key={scope ? `${serverScopeIdentity(scope)}:${history ?? ''}:${historyEpoch}` : 'setup'}
-          scope={scope}
-        >
-          <ConfirmationProvider>
-            <ApiClientsProvider value={apiClients}>
-              <LiveUpdates
-                csrfToken={bootstrap?.csrf_token ?? null}
-                batchId={currentBatch ?? null}
-                showStatus={false}
-                refreshBootstrap={refreshBootstrap}
-              >
-                <IntakeConnectionProvider
-                  read={readHealth}
-                  bootstrapFailed={bootstrapUnavailable}
+        <BoundaryHandoffContext.Provider value={boundaryHandoff}>
+          <ServerStateProvider
+            key={scope ? `${serverScopeIdentity(scope)}:${history ?? ''}:${historyEpoch}` : 'setup'}
+            scope={scope}
+          >
+            <ConfirmationProvider>
+              <ApiClientsProvider value={apiClients}>
+                <LiveUpdates
+                  csrfToken={bootstrap?.csrf_token ?? null}
+                  batchId={currentBatch ?? null}
+                  showStatus={false}
                   refreshBootstrap={refreshBootstrap}
                 >
-                  <HeaderObservationsProvider
-                    client={header && scope ? header : null}
-                    batchId={currentBatch}
+                  <IntakeConnectionProvider
+                    read={readHealth}
+                    bootstrapFailed={bootstrapUnavailable}
+                    refreshBootstrap={refreshBootstrap}
                   >
-                    <AppMasthead
-                      route={route}
-                      status={
-                        header && scope ? (
-                          <HeaderStatus
-                            client={header}
-                            batchId={currentBatch}
-                            bootstrapUnavailable={bootstrapUnavailable}
-                          />
-                        ) : (
-                          <SetupStatus>
-                            {bootstrap ? 'Local setup required' : <IntakeConnectionLabel />}
-                          </SetupStatus>
-                        )
-                      }
-                    />
-                    <CompactStatusContext.Provider
-                      value={
-                        header && scope ? (
-                          <HeaderStatus
-                            client={header}
-                            batchId={currentBatch}
-                            bootstrapUnavailable={bootstrapUnavailable}
-                            variant="condensed"
-                          />
-                        ) : null
-                      }
+                    <HeaderObservationsProvider
+                      client={header && scope ? header : null}
+                      batchId={currentBatch}
                     >
-                      <Main>
-                        <RefreshSignal>
-                          {((bootstrapUnavailable && bootstrap) ||
-                            navigationBlocked ||
-                            writesBlocked) && (
-                            <PageContent $width={width}>
-                              <WritesBlockedNotice />
-                              {historyBoundary &&
-                                writesBlocked !== 'update_required' &&
-                                (restored.state === 'failed' ? (
-                                  <Button onClick={readRestored}>Retry connection</Button>
-                                ) : (
-                                  <Button
-                                    onClick={loadRestored}
-                                    disabled={restored.state !== 'read'}
-                                  >
-                                    Discard unsaved input and load the restored data
-                                  </Button>
-                                ))}
-                              {bootstrapUnavailable && bootstrap && (
-                                <div role="alert">
-                                  <Banner tone="warn">
-                                    Application connection unavailable. Showing the last development
-                                    context; retained views report their own freshness. Unsaved
-                                    input is preserved.
-                                  </Banner>
-                                </div>
-                              )}
-                              {navigationBlocked && (
-                                <div role="alert">
-                                  <Banner tone="warn">
-                                    Your unsaved input is preserved. Save this form or discard its
-                                    unsaved input before navigating, then choose the destination
-                                    again.
-                                  </Banner>
-                                </div>
-                              )}
-                            </PageContent>
-                          )}
-                          {batchPage ? (
-                            content
+                      <AppMasthead
+                        route={route}
+                        status={
+                          header && scope ? (
+                            <HeaderStatus
+                              client={header}
+                              batchId={currentBatch}
+                              bootstrapUnavailable={bootstrapUnavailable}
+                            />
                           ) : (
-                            <PageContent $width={width}>{content}</PageContent>
-                          )}
-                          {manual && debug && (
-                            <PageContent $width={width}>
-                              <PageDebugPanel route={route ?? ''} batchId={currentBatch} />
-                            </PageContent>
-                          )}
-                        </RefreshSignal>
-                      </Main>
-                    </CompactStatusContext.Provider>
-                  </HeaderObservationsProvider>
-                </IntakeConnectionProvider>
-              </LiveUpdates>
-            </ApiClientsProvider>
-          </ConfirmationProvider>
-        </ServerStateProvider>
+                            <SetupStatus>
+                              {bootstrap ? 'Local setup required' : <IntakeConnectionLabel />}
+                            </SetupStatus>
+                          )
+                        }
+                      />
+                      <CompactStatusContext.Provider
+                        value={
+                          header && scope ? (
+                            <HeaderStatus
+                              client={header}
+                              batchId={currentBatch}
+                              bootstrapUnavailable={bootstrapUnavailable}
+                              variant="condensed"
+                            />
+                          ) : null
+                        }
+                      >
+                        <Main>
+                          <RefreshSignal>
+                            {((bootstrapUnavailable && bootstrap) ||
+                              navigationBlocked ||
+                              writesBlocked) && (
+                              <PageContent $width={width}>
+                                <WritesBlockedNotice />
+                                {bootstrapUnavailable && bootstrap && (
+                                  <div role="alert">
+                                    <Banner tone="warn">
+                                      Application connection unavailable. Showing the last
+                                      development context; retained views report their own
+                                      freshness. Unsaved input is preserved.
+                                    </Banner>
+                                  </div>
+                                )}
+                                {navigationBlocked && (
+                                  <div role="alert">
+                                    <Banner tone="warn">
+                                      Your unsaved input is preserved. Save this form or discard its
+                                      unsaved input before navigating, then choose the destination
+                                      again.
+                                    </Banner>
+                                  </div>
+                                )}
+                              </PageContent>
+                            )}
+                            {batchPage ? (
+                              content
+                            ) : (
+                              <PageContent $width={width}>{content}</PageContent>
+                            )}
+                            {manual && debug && (
+                              <PageContent $width={width}>
+                                <PageDebugPanel route={route ?? ''} batchId={currentBatch} />
+                              </PageContent>
+                            )}
+                          </RefreshSignal>
+                        </Main>
+                      </CompactStatusContext.Provider>
+                    </HeaderObservationsProvider>
+                  </IntakeConnectionProvider>
+                </LiveUpdates>
+              </ApiClientsProvider>
+            </ConfirmationProvider>
+          </ServerStateProvider>
+        </BoundaryHandoffContext.Provider>
       </WriteGateContext.Provider>
     </>
   )

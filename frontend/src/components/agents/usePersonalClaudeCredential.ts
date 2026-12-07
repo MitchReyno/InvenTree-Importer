@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWriteGate } from '#/context'
+import { markUnsavedDraft } from '#/lifecycle/unsaved-drafts'
 import { WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 type CredentialStatus = { configured: boolean; revision: string }
@@ -119,11 +120,19 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   const gate = useWriteGate()
   const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
   const transport = useMemo(() => (gate ? gate.bound(ownerEpoch) : fetch), [gate, ownerEpoch])
+  const draftId = useId()
   const token = useRef<HTMLInputElement>(null)
+  const tokenPresent = useRef(false)
+  const inFlight = useRef(false)
   const generation = useRef(0)
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
   // A save or remove that was sent, whose answer a closing dialog won't wait for.
   const changing = useRef(false)
+
+  const updateDraft = () => {
+    markUnsavedDraft(draftId, tokenPresent.current || inFlight.current)
+  }
+
   const notify = useRef(onChanged)
   useLayoutEffect(() => {
     notify.current = onChanged
@@ -153,8 +162,9 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
           void notify.current(undefined)
         }
       }
+      markUnsavedDraft(draftId, false)
     }
-  }, [gate, ownerEpoch])
+  }, [draftId, gate, ownerEpoch])
 
   async function request(action: CredentialAction, revision?: string, value?: string) {
     if (!window.isSecureContext) {
@@ -238,6 +248,11 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     }
   }
 
+  function editToken(value: string) {
+    tokenPresent.current = value.trim() !== ''
+    updateDraft()
+  }
+
   async function change(action: 'save' | 'remove') {
     const value = action === 'save' ? (token.current?.value ?? '') : undefined
     const shape = value === undefined ? undefined : tokenShapeProblem(value)
@@ -253,9 +268,13 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     setMessage('')
     setNotice('')
     changing.current = true
+    inFlight.current = true
+    updateDraft()
     try {
       const next = await request(action, status.revision, value)
       if (mine !== generation.current) {
+        inFlight.current = false
+        updateDraft()
         // Closed or rekeyed meanwhile: the change is done now, so the card reads the VM again.
         if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
           void notify.current(undefined, true)
@@ -266,13 +285,18 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       // The VM stored it: the token sent is cleared so it can't be sent twice, keeping any newer edit.
       if (token.current && token.current.value === value) {
         token.current.value = ''
+        tokenPresent.current = false
       }
       // Confirmed once the change's effects are recorded, such as the model list marked stale.
       const marked = await onChanged(next.configured)
       // A dialog closed or rekeyed meanwhile has moved on; this confirmation doesn't close it.
       if (mine !== generation.current) {
+        inFlight.current = false
+        updateDraft()
         return
       }
+      inFlight.current = false
+      updateDraft()
       if (marked === false) {
         // The change is done, but the server couldn't mark the model list; the dialog says so.
         setStatus(next)
@@ -282,6 +306,8 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       }
       onClose()
     } catch (error) {
+      inFlight.current = false
+      updateDraft()
       if (blockedHere(error)) {
         // Refused before sending: nothing changed, so the status stands and isn't read again.
         changing.current = false
@@ -321,6 +347,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     notice,
     readError,
     editKey,
+    editToken,
     save: () => void change('save'),
     remove: () => void change('remove'),
   }

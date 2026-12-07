@@ -1,6 +1,7 @@
 import { onlineManager, QueryObserver, type QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
+import { HistoryChanged } from '#/lifecycle/write-gate'
 import { createServerQueryClient } from './client'
 import { cancelVerified, freshReads, readReplacingCancels } from './fresh-reads'
 import {
@@ -359,4 +360,17 @@ test('a cache write made while the replacement is published is not what the wait
   pending[2].resolve({ value: 'replacement' })
   await expect(awaited).resolves.toEqual({ value: 'replacement' })
   unsubscribe()
+})
+
+test('a cancelled read whose replacement hits HistoryChanged rejects with HistoryChanged directly instead of ReadUnavailable', async () => {
+  const { read, pending } = scriptedReads()
+  const { observer } = observe(read)
+  pending[0].resolve({ value: 'first' })
+  await vi.advanceTimersByTimeAsync(0)
+
+  const awaited = awaitedRead(observer)
+  const boundary = new HistoryChanged()
+  await reconcile()
+  pending[2].reject(boundary)
+  await expect(awaited).rejects.toBe(boundary)
 })

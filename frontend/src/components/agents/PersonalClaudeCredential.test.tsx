@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { deferred } from '#/test/deferred'
 import { PersonalClaudeCredential } from './PersonalClaudeCredential'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
-import { WriteGateContext } from '#/context'
+import { BoundaryHandoffContext, WriteGateContext } from '#/context'
+import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { createWriteGate, type WriteBlock } from '#/lifecycle/write-gate'
 
 const TOKEN = 'sk-ant-oat01-abcdefghijklmnop'
@@ -395,4 +396,52 @@ it('unmounting on a restore adoption sends nothing and drops late answers from t
   await act(() => vi.advanceTimersByTimeAsync(0))
   expect(sent()).toEqual([{ action: 'status' }, { action: 'save', revision: 'one', token: TOKEN }])
   expect(onChanged).not.toHaveBeenCalled()
+})
+
+it('registers unsaved token input and saving state synchronously and offers boundary discard in the modal', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const stored = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+    .mockReturnValueOnce(stored.promise)
+  const onLoad = vi.fn()
+  const onRetry = vi.fn()
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad, onRetry }}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    expect(hasUnsavedDrafts()).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('No token is saved.')
+
+    typeToken(TOKEN)
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    typeToken('')
+    expect(hasUnsavedDrafts()).toBe(false)
+
+    typeToken(TOKEN)
+    fireEvent.click(save())
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => gate.observeHistory('70000000-0000-4000-8000-00000000000b'))
+    const discard = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    expect(discard).toBeEnabled()
+    fireEvent.click(discard)
+    expect(onLoad).toHaveBeenCalledOnce()
+  } finally {
+    stored.resolve(Response.json({ configured: true, revision: 'two' }))
+    view.unmount()
+    clearUnsavedDrafts()
+  }
 })

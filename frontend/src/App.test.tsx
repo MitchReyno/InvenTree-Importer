@@ -3103,3 +3103,168 @@ test('a bootstrap refresh returning setup_required for a new history holds a dir
     vi.unstubAllGlobals()
   }
 }, 30_000)
+
+test('bringing the database online under no-database allows same-history CSRF refresh on restart while keeping writes latched', async () => {
+  history.replaceState(null, '', `#${batchId}/batch`)
+  navigationServer()
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+  const sentFrames: string[] = []
+  const sendSpy = vi.spyOn(HandSocket.prototype, 'send').mockImplementation((data?: string) => {
+    if (data) {
+      sentFrames.push(data)
+    }
+  })
+
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  let dbOnline = false
+  let csrfToken = 'a'.repeat(64)
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const response = await baseServe(input, init)
+    const path = new URL(String(input)).pathname
+    const headers = new Headers(response.headers)
+    if (!dbOnline) {
+      headers.set('x-intake-history', 'none')
+      if (path.endsWith('/bootstrap')) {
+        const value = await response.json()
+        const { history_id: _omitted, ...withoutHistory } = value
+        return new Response(JSON.stringify({ ...withoutHistory, csrf_token: csrfToken }), {
+          status: response.status,
+          headers,
+        })
+      }
+      return new Response(await response.text(), { status: response.status, headers })
+    }
+    headers.set('x-intake-history', restoredHistory)
+    if (path.endsWith('/bootstrap')) {
+      const value = await response.json()
+      return new Response(
+        JSON.stringify({ ...value, csrf_token: csrfToken, history_id: restoredHistory }),
+        { status: response.status, headers },
+      )
+    }
+    return new Response(await response.text(), { status: response.status, headers })
+  })
+
+  const user = userEvent.setup()
+  const view = render(<App />)
+  try {
+    await screen.findByLabelText('Batch title')
+    expect(await screen.findByText(/running without its database/)).toBeVisible()
+
+    // Bring the database online with a new token; clean tab auto-adopts UUID while staying read-only.
+    dbOnline = true
+    csrfToken = 'b'.repeat(64)
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => expect(HandSocket.opened.length).toBeGreaterThanOrEqual(1), {
+      timeout: 8000,
+    })
+    const socket1 = HandSocket.opened.at(-1)!
+    act(() => socket1.onopen?.())
+    await waitFor(() =>
+      expect(sentFrames.some((frame) => frame.includes('b'.repeat(64)))).toBe(true),
+    )
+
+    // Restart the web server on the same UUID with a rotated CSRF token: socket refuses 1008, then reconnects.
+    csrfToken = 'c'.repeat(64)
+    const openedBeforeRestart = HandSocket.opened.length
+    act(() => socket1.onclose?.({ code: 1008 }))
+    await waitFor(() => expect(HandSocket.opened.length).toBeGreaterThan(openedBeforeRestart), {
+      timeout: 8000,
+    })
+    const socket2 = HandSocket.opened.at(-1)!
+    act(() => socket2.onopen?.())
+    await waitFor(() =>
+      expect(sentFrames.some((frame) => frame.includes('c'.repeat(64)))).toBe(true),
+    )
+    expect(await screen.findByText(/running without its database/)).toBeVisible()
+
+    const remountedTitle = await screen.findByLabelText('Batch title')
+    await waitFor(() => expect(remountedTitle.closest('[inert]')).toBeNull(), { timeout: 5000 })
+    await user.clear(remountedTitle)
+    await user.type(remountedTitle, 'Still read-only after token refresh')
+    await pastSaveDebounce()
+    expect(sentWrites()).toEqual([])
+  } finally {
+    sendSpy.mockRestore()
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('an open Claude subscription token dialog keeps entered token across a restore until discarded from the modal', async () => {
+  history.replaceState(null, '', '#settings/agents/providers')
+  navigationServer()
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+  vi.stubGlobal('isSecureContext', true)
+
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  let restored = false
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname
+    const historyId = restored ? restoredHistory : fixtureHistory
+    const headers = { 'content-type': 'application/json', 'x-intake-history': historyId }
+    if (path.endsWith('/agent-settings')) {
+      return new Response(
+        JSON.stringify(
+          agentSettings('7', {
+            provider: 'claude',
+            authentication: 'subscription',
+            model: 'sonnet',
+          }),
+        ),
+        { status: 200, headers },
+      )
+    }
+    const original = await baseServe(input, init)
+    if (!restored) {
+      return original
+    }
+    let body = await original.text()
+    try {
+      const value = JSON.parse(body) as Record<string, unknown>
+      if ('history_id' in value) {
+        value.history_id = restoredHistory
+        body = JSON.stringify(value)
+      }
+    } catch {
+      // Non-JSON response.
+    }
+    return new Response(body, { status: original.status, headers })
+  })
+
+  const user = userEvent.setup()
+  const view = render(<App />)
+  try {
+    const trigger = await screen.findByRole('button', { name: 'Subscription token…' })
+    await user.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
+    const tokenInput = within(dialog).getByLabelText('Subscription token')
+    await user.type(tokenInput, 'sk-ant-oat01-abcdefghijklmnop')
+    expect(tokenInput).toHaveValue('sk-ant-oat01-abcdefghijklmnop')
+
+    restored = true
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    const discard = await within(dialog).findByRole(
+      'button',
+      { name: 'Discard unsaved input and load the restored data' },
+      { timeout: 8000 },
+    )
+    await waitFor(() => expect(discard).toBeEnabled(), { timeout: 8000 })
+    expect(tokenInput).toHaveValue('sk-ant-oat01-abcdefghijklmnop')
+
+    await user.click(discard)
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Claude subscription token' })).toBeNull(),
+    )
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)

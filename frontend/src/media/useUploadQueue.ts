@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { isMediaLabel, isMediaSourceSize, type MediaReceiptDto } from '@invimport/contracts'
+import { useWriteGate } from '#/context'
 import { HistoryChanged } from '#/lifecycle/write-gate'
 import { classifyFailure } from '#/operator/command-failure'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
@@ -145,6 +146,7 @@ type SendOutcome =
  * Unmounting stops new requests and follow-up reads; one already sent finishes on its own.
  */
 export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
+  const gate = useWriteGate()
   const entries = useRef<QueueEntry[]>([])
   const [items, setItems] = useState<UploadItem[]>([])
   const running = useRef(false)
@@ -181,16 +183,25 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     publish()
   }
 
+  const hitBoundary = (error: unknown, dispatchedGen?: number) =>
+    error instanceof HistoryChanged ||
+    Boolean(
+      gate &&
+      (gate.boundary() || (dispatchedGen !== undefined && gate.generation() !== dispatchedGen)),
+    )
+
   async function sendOnce(file: File, request: UploadRequest): Promise<SendOutcome> {
+    const dispatchedGen = gate?.generation()
     try {
       const receipt = await latest.current.upload(file, request.key, request.revision)
       return { kind: 'retained', receipt }
     } catch (error) {
-      if (error instanceof HistoryChanged) {
+      if (hitBoundary(error, dispatchedGen)) {
+        const unconfirmed = error instanceof HistoryChanged ? error.status !== null : true
         return {
           kind: 'boundary',
-          unconfirmed: error.status !== null,
-          request: error.status !== null ? request : undefined,
+          unconfirmed,
+          request: unconfirmed ? request : undefined,
         }
       }
       const failure = classifyFailure(error)
@@ -208,11 +219,12 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     { kind: 'ok'; request: UploadRequest } | { kind: 'unreadable' } | { kind: 'boundary' }
 
   async function freshRequest(): Promise<RevisionRead> {
+    const dispatchedGen = gate?.generation()
     try {
       const revision = await latest.current.currentRevision()
       return { kind: 'ok', request: { key: crypto.randomUUID(), revision } }
     } catch (error) {
-      if (error instanceof HistoryChanged) {
+      if (hitBoundary(error, dispatchedGen)) {
         return { kind: 'boundary' }
       }
       return { kind: 'unreadable' }
@@ -261,6 +273,7 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       evidenceId: receipt.evidence_id,
       request: undefined,
     })
+    const dispatchedGen = gate?.generation()
     try {
       const grouped = await latest.current.finish(receipt, groupId)
       if (grouped) {
@@ -271,11 +284,14 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       return true
     } catch (error) {
       update(id, { status: 'unread' })
-      return !(error instanceof HistoryChanged)
+      return !hitBoundary(error, dispatchedGen)
     }
   }
 
   async function process(entry: QueueEntry): Promise<boolean> {
+    if (gate?.boundary()) {
+      return false
+    }
     // A kept file whose read failed is read again in turn, never uploaded again.
     if (entry.receipt) {
       return finishEntry(entry.id, entry.receipt, entry.groupId)

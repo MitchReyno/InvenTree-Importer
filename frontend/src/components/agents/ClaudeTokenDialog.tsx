@@ -12,7 +12,7 @@ type Props = {
 
 /** The Claude subscription token dialog: the management key, the token, Save and Remove. */
 export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
-  const { token, status, phase, message, notice, readError, editKey, save, remove } =
+  const { token, status, phase, message, notice, readError, editKey, editToken, save, remove } =
     usePersonalClaudeCredential({
       onChanged,
       onClose,
@@ -48,6 +48,7 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
           type="password"
           autoComplete="off"
           help="From claude setup-token; it starts sk-ant-oat01-."
+          onChange={(event) => editToken(event.target.value)}
         />
         {message && <Alert role="alert">{message}</Alert>}
         {notice && <p role="status">{notice}</p>}

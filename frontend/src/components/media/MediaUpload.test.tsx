@@ -679,7 +679,9 @@ test('a history boundary while reading current revision leaves queued files wait
   act(() => result.current.add([photo('first.png'), photo('second.png')], 'photos'))
 
   await waitFor(() => expect(vi.mocked(queue.currentRevision)).toHaveBeenCalledOnce())
-  expect(result.current.items.map((item) => item.status)).toEqual(['waiting', 'waiting'])
+  await waitFor(() =>
+    expect(result.current.items.map((item) => item.status)).toEqual(['waiting', 'waiting']),
+  )
   expect(queue.upload).not.toHaveBeenCalled()
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 })
