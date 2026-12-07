@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import type { AgentSelectionDto } from '@invimport/contracts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
 import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
@@ -44,6 +45,7 @@ export function sessionRawOutputRecorder(
     provider: selection.provider,
     route: rawOutputRoute(host, selection),
     secrets: [{ value: capability.value, label: capability.variable }, ...environmentSecrets(env)],
-    home: env.HOME,
+    // The CLI's home, and the runtime's in case the CLI's is unset or prints the real one.
+    homes: [env.HOME, homedir()].filter((home): home is string => Boolean(home)),
   })
 }

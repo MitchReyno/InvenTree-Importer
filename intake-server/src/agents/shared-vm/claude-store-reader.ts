@@ -18,25 +18,36 @@ try {
 }
 `
 
+/** The worker the reader starts; replaceable so a test can drive its events. */
+export type StoreWorkerFactory = (source: string, workerData: Record<string, string>) => Worker
+
+const startWorker: StoreWorkerFactory = (source, workerData) =>
+  new Worker(source, { eval: true, workerData })
+
 /**
  * The Claude credential store's current token, read off the main thread so a store held by a
- * writer can't stall the turn. The worker never keeps the process alive. A read past `timeoutMs`
- * is abandoned: its result is ignored, a late error is discarded, and termination is requested
- * without waiting for it.
+ * writer can't stall the turn. The worker never keeps the process alive. A read past `timeoutMs`,
+ * or cancelled by `signal`, is abandoned: its result is ignored, a late error is discarded, and
+ * termination is requested without waiting for it.
  */
-export function claudeStoreReader(directory: string, source: string = READ_TOKEN_SOURCE) {
-  return (timeoutMs: number) =>
+export function claudeStoreReader(
+  directory: string,
+  source: string = READ_TOKEN_SOURCE,
+  spawn: StoreWorkerFactory = startWorker,
+) {
+  return (timeoutMs: number, signal?: AbortSignal) =>
     new Promise<string | undefined>((resolve, reject) => {
-      const worker = new Worker(source, {
-        eval: true,
-        workerData: { directory, filename: CLAUDE_STORE_FILENAME },
-      })
-      worker.unref()
+      if (signal?.aborted) {
+        reject(new Error('claude_store_read_abandoned'))
+        return
+      }
+      const worker = spawn(source, { directory, filename: CLAUDE_STORE_FILENAME })
       let settled = false
 
       const finish = () => {
         settled = true
         clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         worker.off('message', onMessage)
       }
 
@@ -61,11 +72,16 @@ export function claudeStoreReader(directory: string, source: string = READ_TOKEN
         reject(new Error(reason))
       }
 
+      const onAbort = () => abandon('claude_store_read_abandoned')
+
       worker.on('message', onMessage)
       // Stays attached after abandonment, so a late error is discarded rather than unhandled.
       worker.on('error', () => abandon('claude_store_read_failed'))
       worker.once('exit', () => abandon('claude_store_read_failed'))
-      const timer = setTimeout(() => abandon('claude_store_read_abandoned'), timeoutMs)
+      // After the listeners: attaching a message listener refs the worker's port again.
+      worker.unref()
+      signal?.addEventListener('abort', onAbort, { once: true })
+      const timer = setTimeout(onAbort, timeoutMs)
       timer.unref()
     })
 }

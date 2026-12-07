@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { homedir } from 'node:os'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import {
@@ -10,6 +11,7 @@ import {
   type RawOutputRoute,
 } from '#/agents/raw-output.ts'
 import { environmentSecrets } from '#/agents/raw-output-redaction.ts'
+import { sessionRawOutputRecorder } from '#/agents/session/session-raw-output.ts'
 import {
   CANARY,
   HOME,
@@ -29,7 +31,7 @@ function recorder(options: Partial<RawOutputRecorderOptions> = {}) {
       { value: CANARY.capability, label: 'INTAKE_TOOL_CAPABILITY' },
       { value: CANARY.apiKey, label: 'ANTHROPIC_API_KEY' },
     ],
-    home: HOME,
+    homes: [HOME],
     ...options,
   })
   rec.providerStarted()
@@ -483,7 +485,7 @@ test('withheld routes keep totals only and read no store', async () => {
 })
 
 function claudeVmRoute(
-  readStore: (timeoutMs: number) => Promise<string | undefined>,
+  readStore: (timeoutMs: number, signal?: AbortSignal) => Promise<string | undefined>,
 ): RawOutputRoute {
   return { kind: 'claude_vm_subscription', readStore }
 }
@@ -635,6 +637,12 @@ test('tool output packed with JSON fragments is bounded by attempts, budget and 
   const record = await finish(rec)
   assert.ok(performance.now() - started < RAW_OUTPUT_LIMITS.finalizeMs)
   assert.ok(record.stdout.bytes_kept <= 256 * KIB)
+  // Every fragment parses, so only the attempt cap can have withheld the string.
+  assert.match(
+    JSON.parse(lines(record)[0]!).message.content[0].content,
+    /^\[tool output: \d+ bytes, too much embedded JSON to inspect\]$/,
+  )
+  assert.match(lines(record)[1]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
 })
 
 test('ring entries own an allocation of exactly their length', () => {
@@ -726,4 +734,147 @@ test('fixture stderr of both CLIs is kept as written', async () => {
     const record = await finish(rec)
     assert.equal(record.stderr.text, text)
   }
+})
+
+// Review round 1 regressions.
+
+/** A JSON text with every character of `value` written as a `\uXXXX` escape. */
+function unicodeEscaped(value: string) {
+  return [...value].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')
+}
+
+test('embedded JSON with escaped secrets in keys and values is redacted', async () => {
+  const rec = recorder()
+  const escaped = unicodeEscaped(CANARY.capability)
+  line(rec, claude.toolResult(`{"${escaped}": "x", "v": "${escaped}"}`))
+  line(rec, claude.toolResult(`[{"plain": "${escaped}"}]`))
+  const record = await finish(rec)
+  noCanary(record, CANARY.capability)
+  assert.match(record.stdout.text, /\[redacted: INTAKE_TOOL_CAPABILITY\]/)
+})
+
+test('a Codex reasoning notification printed in tool output loses its text', async () => {
+  const rec = recorder({ provider: 'codex' })
+  const printed = JSON.stringify({
+    method: 'item/reasoning/textDelta',
+    params: { itemId: 'rs_1', delta: 'hidden codex reasoning' },
+  })
+  line(rec, codex.command(printed))
+  line(rec, codex.command(`prose first ${printed.replace(/"/g, '\\"')} then more`))
+  const record = await finish(rec)
+  assert.ok(!record.stdout.text.includes('hidden codex reasoning'))
+  assert.match(record.stdout.text, /\[reasoning: 22 bytes\]/)
+  assert.match(record.stdout.text, /reasoning not separable/)
+})
+
+test('escaped reasoning discriminators in prose withhold the tool text', async () => {
+  const rec = recorder()
+  line(rec, claude.toolResult('log: {\\"type\\":\\"thinking\\",\\"thinking\\":\\"secret plan'))
+  line(rec, claude.toolResult('log: {"type":"\\u0074hinking","thinking":"secret plan'))
+  const record = await finish(rec)
+  assert.ok(!record.stdout.text.includes('secret plan'))
+})
+
+test('a reap or a refused stderr chunk cuts a half-written secret', async () => {
+  for (const end of ['reap', 'refused'] as const) {
+    const rec = recorder({ secrets: [{ value: CANARY.opaque, label: 'SECRET_X' }] })
+    err(rec, `token=${CANARY.opaque.slice(0, 20)}`)
+    if (end === 'reap') {
+      rec.endedEarly()
+    } else {
+      rec.stderrChunk(Buffer.from(CANARY.opaque.slice(20)), false)
+    }
+    const record = await finish(rec)
+    noCanary(record, CANARY.opaque)
+    assert.match(record.stderr.text, /\[raw-output: cut: \d+ bytes\]$/)
+  }
+})
+
+test('a complete secret with a separator at the end of early output is redacted whole', async () => {
+  const secret = 'pass,word-canary-0123456789'
+  const rec = recorder({ secrets: [{ value: secret, label: 'DB_PASSWORD' }] })
+  err(rec, `password ${secret}`)
+  rec.endedEarly()
+  const record = await finish(rec)
+  assert.ok(!record.stderr.text.includes('pass,'))
+  assert.ok(!record.stderr.text.includes('word-canary'))
+})
+
+test('the early-output cut is linear in a long token that does not end the text', async () => {
+  const rec = recorder()
+  err(rec, `${'t'.repeat(120 * KIB)}\n`)
+  rec.endedEarly()
+  const started = performance.now()
+  const record = await finish(rec)
+  assert.ok(performance.now() - started < 200)
+  assert.equal(record.stderr.bytes_read, 120 * KIB + 1)
+})
+
+test('a record that arrives after the cutoff is dropped', async () => {
+  let clock = 0
+  const sink = new RawOutputSink(100, () => clock)
+  const late = {
+    finalize: async () => {
+      clock = 150
+      return (await finish(recorder())) as RawOutputCaptureDto
+    },
+  } as unknown as RawOutputRecorder
+  sink.collect(late)
+  assert.equal(await sink.take(), undefined)
+})
+
+test('the final store read is bounded by the cutoff and cancelled by a discard', async () => {
+  let given = -1
+  let cancelled = false
+  const rec = recorder({
+    route: claudeVmRoute((timeoutMs, signal) => {
+      given = timeoutMs
+      return new Promise((_, reject) =>
+        signal?.addEventListener('abort', () => {
+          cancelled = true
+          reject(new Error('claude_store_read_abandoned'))
+        }),
+      )
+    }),
+  })
+  const stop = new AbortController()
+  const finishing = rec.finalize(stop.signal, performance.now() + 50)
+  stop.abort()
+  assert.equal(await finishing, undefined)
+  assert.ok(given >= 0 && given <= 50)
+  assert.ok(cancelled)
+})
+
+test('a line over the step limit enters the ring as its size alone', async () => {
+  const rec = recorder()
+  // The second line doesn't fit beside the first, which closes the head.
+  line(rec, sized(20 * KIB, 0))
+  line(rec, sized(20 * KIB, 1))
+  const big = Buffer.from(JSON.stringify(sized(2 * KIB * KIB, 1)))
+  rec.stdoutChunk(big.length + 1)
+  rec.stdoutLine(big, undefined)
+  const ring = (rec as unknown as { ring: { kind: string }[] }).ring
+  assert.equal(ring.at(-1)!.kind, 'sized')
+  const record = await finish(rec)
+  assert.match(lines(record).at(-1)!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
+})
+
+test('every home, plain and JSON-escaped, becomes ~', async () => {
+  const rec = recorder({ homes: [HOME, '/Users/runtime'] })
+  err(rec, `a ${HOME}/x b /Users/runtime/y c ${HOME.replaceAll('/', '\\/')}\\/z\n`)
+  const record = await finish(rec)
+  assert.equal(record.stderr.text, 'a ~/x b ~/y c ~\\/z\n')
+})
+
+test('a session turn without HOME still shows the runtime home as ~', async () => {
+  const rec = sessionRawOutputRecorder(
+    { claudeExecutable: 'c', codexExecutable: 'x', stateRoot: '/s', env: {} },
+    { provider: 'claude', authentication: 'api_key', model: 'm' },
+    { PATH: '/usr/bin' },
+    { variable: 'INTAKE_TOOL_CAPABILITY', value: CANARY.capability },
+  )
+  rec.providerStarted()
+  err(rec, `open ${homedir()}/x\n`)
+  const record = await finish(rec)
+  assert.equal(record.stderr.text, 'open ~/x\n')
 })

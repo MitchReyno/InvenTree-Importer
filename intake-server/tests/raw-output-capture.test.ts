@@ -683,3 +683,65 @@ test('the route table: text only where credentials are known', () => {
     'claude_vm_subscription',
   )
 })
+
+test('a child reaped after writing half a secret to stderr keeps only a cut marker', async () => {
+  const secret = 'opaque-reap-canary-0123456789abcdef'
+  const rec = new RawOutputRecorder({
+    provider: 'claude',
+    route: { kind: 'text' },
+    secrets: [{ value: secret, label: 'SECRET_X' }],
+  })
+  const child = new AgentChild(
+    process.execPath,
+    [
+      '-e',
+      `process.stdout.write(${frame("'ok'")} + '\\n'); process.stderr.write('t=${secret.slice(0, 15)}'); setTimeout(() => {}, 10000)`,
+    ],
+    tmpdir(),
+    { PATH: process.env.PATH },
+    new AbortController().signal,
+    'lines',
+    DEFAULT_LIMITS,
+    undefined,
+    { tap: rec, providerIsChild: true },
+  )
+  // An adapter that refuses the first frame stops reading and closes the child.
+  await child.next()
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  await child.close()
+  const record = await rec.finalize(new AbortController().signal, performance.now() + 60_000)
+  // `t=` and the half secret form one unbroken token, cut whole.
+  assert.ok(!record!.stderr.text.includes(secret.slice(0, 12)))
+  assert.match(record!.stderr.text, /^\[raw-output: cut: 17 bytes\]$/)
+})
+
+for (const mode of ['normal', 'claude-api-error'] as const) {
+  test(`a Claude VM ${mode === 'normal' ? 'finished' : 'failed'} turn whose final store read throws keeps its outcome`, async (t) => {
+    const h = await harness(t)
+    await h.useMode(mode)
+    const host = {
+      ...h.host,
+      guestClaudeToken: 'sk-ant-oat01-throwingStoreCanary0123456789',
+      claudeStoreDirectory: join(h.root, 'no-store'),
+    }
+    const sink = new RawOutputSink(performance.now() + 60_000)
+    const error = await settle(
+      runClaudeSession(
+        host,
+        selection('claude', 'subscription'),
+        sessionTurn(h),
+        h.cwd,
+        h.env,
+        signal(),
+        sink,
+      ),
+    )
+    assert.equal(
+      error === undefined ? 'finished' : codeOf(error),
+      mode === 'normal' ? 'finished' : 'agent_turn_failed',
+    )
+    const record = await sink.take()
+    assert.equal(record?.incomplete, true)
+    assert.ok(record!.stdout.text.length > 0)
+  })
+}

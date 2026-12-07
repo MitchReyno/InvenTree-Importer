@@ -1542,13 +1542,19 @@ export async function runSessionTurn(
 
   clearTimeout(deadline)
   signal.removeEventListener('abort', stopTurn)
+  // The outcome is classified above; the capture can only be kept or lost, never change it. Its
+  // wait starts now and runs alongside the watcher's shutdown.
+  const capturing = rawOutput?.take()
   turnControl.abort()
   await watching
-  // The outcome is classified above; the capture can only be kept or lost, never change it.
   if (rawOutput) {
-    const capture = signal.aborted ? undefined : await rawOutput.take()
+    const capture = signal.aborted ? undefined : await capturing
     signal.removeEventListener('abort', discardRawOutput)
-    deps.onRawOutput?.(capture, { attemptId, turn: current.turnCount + 1n, next })
+    try {
+      deps.onRawOutput?.(capture, { attemptId, turn: current.turnCount + 1n, next })
+    } catch {
+      // A failing observer loses only the record; the turn still settles.
+    }
   }
 
   const settle = () =>

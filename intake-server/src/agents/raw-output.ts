@@ -7,12 +7,11 @@ import {
   sizeMarker,
   STEP_MAX_BYTES,
   utf8Bytes,
-  WALK_MAX_DEPTH,
-  WALK_MAX_NODES,
+  withinWalkLimits,
   type RawOutputProvider,
   type WorkBudget,
 } from './raw-output-frames.ts'
-import { Redactor, unresolvedSuffixLength, type KnownSecret } from './raw-output-redaction.ts'
+import { Redactor, type KnownSecret } from './raw-output-redaction.ts'
 
 export type { RawOutputProvider } from './raw-output-frames.ts'
 
@@ -83,7 +82,7 @@ export type RawOutputRoute =
   | {
       kind: 'claude_vm_subscription'
       /** Reads the store's current token at finalization, giving up after `timeoutMs`. */
-      readStore: (timeoutMs: number) => Promise<string | undefined>
+      readStore: (timeoutMs: number, signal?: AbortSignal) => Promise<string | undefined>
     }
   | { kind: 'withheld' }
 
@@ -92,12 +91,21 @@ export interface RawOutputRecorderOptions {
   route: RawOutputRoute
   /** Values known to be secret: the capability, credentials and secret-named environment values. */
   secrets: readonly KnownSecret[]
-  /** The host home directory, shown as `~`. */
-  home?: string
+  /** Home directories, each shown as `~`: the CLI's and the runtime's own. */
+  homes?: readonly string[]
   now?: () => number
 }
 
-type StdoutEntry = { kind: 'line'; raw: Buffer } | { kind: 'marker'; text: string }
+type StdoutEntry =
+  | { kind: 'line'; raw: Buffer }
+  /** A line too long to inspect, kept as its size alone without copying its bytes. */
+  | { kind: 'sized'; bytes: number }
+  | { kind: 'marker'; text: string }
+
+/** The bytes of stdout an entry stands for. */
+function entryBytes(entry: StdoutEntry) {
+  return entry.kind === 'line' ? entry.raw.length : entry.kind === 'sized' ? entry.bytes : 0
+}
 
 /** Work charged before each step against the turn's budget, refusing any step over 1 MiB. */
 class TurnBudget implements WorkBudget {
@@ -112,43 +120,6 @@ class TurnBudget implements WorkBudget {
     this.spent += bytes
     return true
   }
-}
-
-/**
- * Counts values and depth in one JSON line without building anything, so a line too wide or
- * too deep to walk is a size marker without being parsed.
- */
-function withinWalkLimits(raw: Buffer) {
-  let values = 1
-  let depth = 0
-  let inString = false
-  let escaped = false
-  for (const byte of raw) {
-    if (inString) {
-      if (escaped) {
-        escaped = false
-      } else if (byte === 0x5c) {
-        escaped = true
-      } else if (byte === 0x22) {
-        inString = false
-      }
-      continue
-    }
-    if (byte === 0x22) {
-      inString = true
-    } else if (byte === 0x7b || byte === 0x5b) {
-      depth += 1
-      values += 1
-    } else if (byte === 0x7d || byte === 0x5d) {
-      depth -= 1
-    } else if (byte === 0x2c) {
-      values += 1
-    }
-    if (depth > WALK_MAX_DEPTH || values > WALK_MAX_NODES) {
-      return false
-    }
-  }
-  return true
 }
 
 /** The last `budget` bytes of `text`, starting on a UTF-8 character boundary. */
@@ -204,7 +175,7 @@ export class RawOutputRecorder implements ChildOutputTap {
   private stderrRefusedBytes = 0
 
   constructor(private readonly options: RawOutputRecorderOptions) {
-    this.redactor = new Redactor(options.secrets, options.home)
+    this.redactor = new Redactor(options.secrets, options.homes)
     this.now = options.now ?? (() => performance.now())
     this.withheld = options.route.kind === 'withheld'
   }
@@ -271,6 +242,8 @@ export class RawOutputRecorder implements ChildOutputTap {
     this.stderrReadBytes += chunk.length
     if (!accepted) {
       this.stderrRefusedBytes += chunk.length
+      // What was kept may end partway through a secret this chunk would have finished.
+      this.early = true
       return
     }
     if (this.withheld) {
@@ -326,6 +299,10 @@ export class RawOutputRecorder implements ChildOutputTap {
       }
     }
     this.headOpen = false
+    if (line.length > STEP_MAX_BYTES) {
+      this.pushRing({ kind: 'sized', bytes: line.length })
+      return
+    }
     const owned = Buffer.allocUnsafeSlow(line.length)
     line.copy(owned)
     this.pushRing({ kind: 'line', raw: owned })
@@ -354,9 +331,8 @@ export class RawOutputRecorder implements ChildOutputTap {
       const dropped = this.ring.shift()!
       if (dropped.kind === 'line') {
         this.ringBytes -= dropped.raw.length
-        this.stdoutOmittedBytes += dropped.raw.length
-        this.linesOmitted += 1
       }
+      this.omitLine(dropped)
     }
   }
 
@@ -376,7 +352,7 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (this.withheld) {
       return this.withheldRecord()
     }
-    await this.learnFinalToken(started)
+    await this.learnFinalToken(started, stop, cutoff)
     if (lost()) {
       return undefined
     }
@@ -443,15 +419,16 @@ export class RawOutputRecorder implements ChildOutputTap {
    * fails or is abandoned leaves the tokens already known and the patterns, and an incomplete
    * record.
    */
-  private async learnFinalToken(started: number) {
+  private async learnFinalToken(started: number, stop: AbortSignal, cutoff: number) {
     const route = this.options.route
     if (route.kind !== 'claude_vm_subscription') {
       return
     }
-    const remaining = RAW_OUTPUT_LIMITS.finalizeMs - (this.now() - started)
+    const now = this.now()
+    const remaining = Math.min(RAW_OUTPUT_LIMITS.finalizeMs - (now - started), cutoff - now)
     const timeoutMs = Math.max(0, Math.min(RAW_OUTPUT_LIMITS.storeReadMs, remaining))
     try {
-      const token = await route.readStore(timeoutMs)
+      const token = await route.readStore(timeoutMs, stop)
       if (token) {
         this.redactor.add([{ value: token, label: 'claude token' }])
       }
@@ -504,8 +481,8 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   private omitLine(entry: StdoutEntry) {
-    if (entry.kind === 'line') {
-      this.stdoutOmittedBytes += entry.raw.length
+    if (entry.kind !== 'marker') {
+      this.stdoutOmittedBytes += entryBytes(entry)
       this.linesOmitted += 1
     }
   }
@@ -515,13 +492,20 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (entry.kind === 'marker') {
       return entry.text
     }
+    if (entry.kind === 'sized') {
+      return sizeMarker(entry.bytes, 'frame')
+    }
     const bytes = entry.raw.length
     if (this.detached || overBackstop()) {
       this.incomplete = true
       return sizeMarker(bytes, 'frame')
     }
     const withinWalk = walked + bytes <= RAW_OUTPUT_LIMITS.closeWalkBytes
+    // The scan and the parse are each charged before they run.
     if (!withinWalk || !this.budget.charge(bytes) || !withinWalkLimits(entry.raw)) {
+      return sizeMarker(bytes, 'frame')
+    }
+    if (!this.budget.charge(bytes)) {
       return sizeMarker(bytes, 'frame')
     }
     let frame: unknown
@@ -544,17 +528,18 @@ export class RawOutputRecorder implements ChildOutputTap {
    */
   private stderrText() {
     let text = Buffer.concat(this.stderr).toString('utf8')
-    let cut = ''
-    if (this.early) {
-      const suffix = unresolvedSuffixLength(text, this.redactor.knownForms())
-      if (suffix > 0) {
-        cut = `[raw-output: cut: ${utf8Bytes(text.slice(-suffix))} bytes]`
-        text = text.slice(0, -suffix)
-      }
-    }
-    if (!this.budget.charge(Math.min(utf8Bytes(text), STEP_MAX_BYTES))) {
+    // Charged once for the suffix scan and once for redaction, before either runs.
+    if (!this.budget.charge(Math.min(2 * utf8Bytes(text), STEP_MAX_BYTES))) {
       this.incomplete = true
       return { text: '', omitted: utf8Bytes(text) }
+    }
+    let cut = ''
+    if (this.early) {
+      const start = this.redactor.cutStart(text)
+      if (start < text.length) {
+        cut = `[raw-output: cut: ${utf8Bytes(text.slice(start))} bytes]`
+        text = text.slice(0, start)
+      }
     }
     const redacted = this.redactor.redact(text) + cut
     const total = utf8Bytes(redacted)
@@ -609,7 +594,8 @@ export class RawOutputSink {
     })
     try {
       const record = await Promise.race([pending, given])
-      if (record === undefined || this.stop.signal.aborted) {
+      // A record that wins the race just after the cutoff, or after a discard, is still dropped.
+      if (record === undefined || this.stop.signal.aborted || this.now() >= this.cutoff) {
         this.discard()
         return undefined
       }

@@ -414,6 +414,10 @@ export class AgentChild {
   }
 
   async close() {
+    if (!this.ended) {
+      // Stopping a child that is still writing may cut its output partway through a secret.
+      this.tap((tap) => tap.endedEarly())
+    }
     this.stop()
     const deadline = Date.now() + REAP_DEADLINE_MS
     const forceAt = Date.now() + 250

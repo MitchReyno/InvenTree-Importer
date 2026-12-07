@@ -15,7 +15,7 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import { RawOutputRecorder, type RawOutputRoute } from '#/agents/raw-output.ts'
 
 /** A driver that prints one frame through a recorder, as an adapter does, then fails. */
-function failingDriver(route: RawOutputRoute, beforeThrow?: () => void): SessionDriver {
+function failingDriver(route: RawOutputRoute): SessionDriver {
   return async (_turn, context) => {
     const recorder = new RawOutputRecorder({ provider: 'claude', route, secrets: [] })
     recorder.providerStarted()
@@ -23,7 +23,6 @@ function failingDriver(route: RawOutputRoute, beforeThrow?: () => void): Session
     recorder.stdoutChunk(line.length + 1)
     recorder.stdoutLine(line, JSON.parse(line.toString()))
     context.rawOutput?.collect(recorder)
-    beforeThrow?.()
     throw new NativeSessionError('agent_turn_failed')
   }
 }
@@ -46,7 +45,11 @@ async function runOnce(
       drivers: { 'synthetic-session/1': driver },
       onRawOutput: observe,
     }
-    return { state: await runSessionTurn(deps, session.attempt, signal), attempt: session.attempt }
+    const state = await runSessionTurn(deps, session.attempt, signal)
+    const held = await fixture.db.pool.query('SELECT 1 FROM agent_slot WHERE attempt_id=$1', [
+      session.attempt,
+    ])
+    return { state, attempt: session.attempt, slots: held.rowCount }
   } finally {
     await fixture.dispose()
     await rm(root, { recursive: true, force: true })
@@ -69,16 +72,38 @@ test('the runner is handed a failed turn its record after classifying the outcom
 test('a shutdown during a stalled finalization keeps the failure and drops only the record', async () => {
   const shutdown = new AbortController()
   const seen: (RawOutputCaptureDto | undefined)[] = []
-  // The final credential read never answers, so finalization stalls until the capture is dropped.
+  // The final credential read never answers; shutdown comes once finalization is inside it.
   const stalled: RawOutputRoute = {
     kind: 'claude_vm_subscription',
-    readStore: () => new Promise(() => {}),
+    readStore: () => {
+      shutdown.abort()
+      return new Promise(() => {})
+    },
   }
-  const { state } = await runOnce(
-    failingDriver(stalled, () => setTimeout(() => shutdown.abort(), 20)),
-    shutdown.signal,
-    (capture) => seen.push(capture),
+  let reads = 0
+  const counted: RawOutputRoute = {
+    ...stalled,
+    readStore: (...args) => {
+      reads += 1
+      return stalled.readStore(...args)
+    },
+  }
+  const { state } = await runOnce(failingDriver(counted), shutdown.signal, (capture) =>
+    seen.push(capture),
   )
+  assert.equal(reads, 1)
   assert.equal(state, 'failed')
   assert.deepEqual(seen, [undefined])
+})
+
+test('a failing capture observer loses only the record; the turn still settles', async () => {
+  const { state, slots } = await runOnce(
+    failingDriver({ kind: 'text' }),
+    new AbortController().signal,
+    () => {
+      throw new Error('observer_failed')
+    },
+  )
+  assert.equal(state, 'failed')
+  assert.equal(slots, 0)
 })

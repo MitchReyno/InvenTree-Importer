@@ -71,11 +71,11 @@ export class Redactor {
   private labels = new Map<string, string>()
   replacements = 0
 
-  constructor(
-    secrets: readonly KnownSecret[],
-    private readonly home: string | undefined,
-  ) {
+  private readonly homes: RegExp[]
+
+  constructor(secrets: readonly KnownSecret[], homes: readonly string[] = []) {
     this.add(secrets)
+    this.homes = homePrefixes(homes)
   }
 
   /** Adds values learned later, such as a token read from the credential store at the end. */
@@ -135,41 +135,77 @@ export class Redactor {
   }
 
   private withoutHome(text: string) {
-    const home = this.home
-    if (!home || home === '/' || home.length < 2) {
-      return text
+    return this.homes.reduce((result, prefix) => result.replace(prefix, '~'), text)
+  }
+
+  /**
+   * Where text that ended early is cut: before its last unbroken token, a `Bearer` prefix just
+   * before that, or the longest ending that begins a known value, and before any complete secret
+   * the cut would split. Linear in the text, apart from the short known values.
+   */
+  cutStart(text: string): number {
+    let start = text.length
+    while (start > 0 && !TOKEN_BREAK.test(text[start - 1]!)) {
+      start -= 1
     }
-    const prefix = new RegExp(
-      `${escapeRegExp(home.replace(/\/+$/, ''))}(?=/|$|[^A-Za-z0-9._-])`,
-      'g',
-    )
-    return text.replace(prefix, '~')
-  }
-}
-
-/** Characters a token, key or base64 run can contain. */
-const TOKEN_TAIL = /[^\s"'`<>()[\]{},;]+$/
-const BEARER_TAIL = /\bBearer\s*\S*$/i
-
-/**
- * The length of the trailing text that could still be the start of a secret: text that ended
- * early may have been cut partway through one. That is the last unbroken token, extended over a
- * `Bearer` prefix, or the longest suffix that begins some known value.
- */
-export function unresolvedSuffixLength(text: string, knownForms: readonly string[]): number {
-  let length = TOKEN_TAIL.exec(text)?.[0].length ?? 0
-  const bearer = BEARER_TAIL.exec(text)
-  if (bearer) {
-    length = Math.max(length, bearer[0].length)
-  }
-  for (const form of knownForms) {
-    const longest = Math.min(form.length - 1, text.length)
-    for (let size = longest; size > length; size -= 1) {
-      if (text.endsWith(form.slice(0, size))) {
-        length = size
-        break
+    const bearer = BEARER_BEFORE.exec(text.slice(Math.max(0, start - BEARER_LOOKBACK), start))
+    if (bearer) {
+      start -= bearer[0].length
+    }
+    for (const form of this.labels.keys()) {
+      for (let size = Math.min(form.length - 1, text.length); size > text.length - start; size--) {
+        if (text.endsWith(form.slice(0, size))) {
+          start = text.length - size
+          break
+        }
       }
     }
+    return this.beforeSplitSecrets(text, start)
   }
-  return length
+
+  /** Moves a cut back to the start of any known value or credential pattern it falls inside. */
+  private beforeSplitSecrets(text: string, cut: number) {
+    let start = cut
+    let moved = true
+    while (moved) {
+      moved = false
+      for (const form of this.labels.keys()) {
+        const found = text.indexOf(form, Math.max(0, start - form.length + 1))
+        if (found !== -1 && found < start) {
+          start = found
+          moved = true
+        }
+      }
+      for (const { pattern } of PATTERNS) {
+        for (const match of text.matchAll(new RegExp(pattern.source, pattern.flags))) {
+          if (match.index < start && match.index + match[0].length > start) {
+            start = match.index
+            moved = true
+          }
+        }
+      }
+    }
+    return start
+  }
 }
+
+/** Each home directory, as printed and JSON-escaped, matched only as a whole path prefix. */
+function homePrefixes(homes: readonly string[]) {
+  const forms = new Set<string>()
+  for (const home of homes) {
+    const trimmed = home.replace(/\/+$/, '')
+    if (trimmed.length >= 2) {
+      forms.add(trimmed)
+      forms.add(trimmed.replaceAll('/', '\\/'))
+    }
+  }
+  return [...forms]
+    .sort((a, b) => b.length - a.length)
+    .map((form) => new RegExp(`${escapeRegExp(form)}(?=\\\\?/|$|[^A-Za-z0-9._-])`, 'g'))
+}
+
+/** Characters that end a token, key or base64 run. */
+const TOKEN_BREAK = /[\s"'`<>()[\]{},;]/
+/** A `Bearer` prefix directly before a token; looked for only in the few characters before it. */
+const BEARER_BEFORE = /\bBearer\s{0,8}$/i
+const BEARER_LOOKBACK = 16

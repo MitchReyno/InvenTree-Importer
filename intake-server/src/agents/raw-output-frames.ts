@@ -121,9 +121,62 @@ const REASONING_FIELDS: Record<string, readonly string[]> = {
   reasoning: ['summary', 'content', 'text', 'encrypted_content'],
 }
 
-/** Reasoning-shaped JSON left in tool output that could not be parsed out of it. */
-const REASONING_TYPE =
-  /\\*"type\\*"\s*:\s*\\*"(?:thinking|redacted_thinking|reasoning|thinking_delta)\\*"/
+/**
+ * Reasoning-shaped JSON left in tool output that no parse covered, checked once escapes are
+ * undone: a reasoning block's type, or a Codex reasoning notification.
+ */
+const REASONING_RESIDUE =
+  /"type"\s*:\s*"(?:thinking|redacted_thinking|reasoning|thinking_delta|signature_delta)"|item\/reasoning\//
+
+/** Text with JSON string escapes undone and other backslashes dropped, for the residue check. */
+function unescaped(text: string) {
+  return text
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/\\/g, '')
+}
+
+function hasReasoningResidue(text: string) {
+  return REASONING_RESIDUE.test(unescaped(text))
+}
+
+/**
+ * Counts values and depth in one JSON text without building anything, so a line too wide or
+ * too deep to walk is a size marker without being parsed.
+ */
+export function withinWalkLimits(raw: Buffer | string) {
+  let values = 1
+  let depth = 0
+  let inString = false
+  let escaped = false
+  // Every byte compared is ASCII, so a string's UTF-16 code units serve as well as bytes.
+  for (let index = 0; index < raw.length; index += 1) {
+    const byte = typeof raw === 'string' ? raw.charCodeAt(index) : raw[index]!
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (byte === 0x5c) {
+        escaped = true
+      } else if (byte === 0x22) {
+        inString = false
+      }
+      continue
+    }
+    if (byte === 0x22) {
+      inString = true
+    } else if (byte === 0x7b || byte === 0x5b) {
+      depth += 1
+      values += 1
+    } else if (byte === 0x7d || byte === 0x5d) {
+      depth -= 1
+    } else if (byte === 0x2c) {
+      values += 1
+    }
+    if (depth > WALK_MAX_DEPTH || values > WALK_MAX_NODES) {
+      return false
+    }
+  }
+  return true
+}
 
 type Context = 'plain' | 'tool'
 
@@ -284,6 +337,8 @@ function toolOutputKey(provider: RawOutputProvider, owner: Record<string, unknow
  */
 class FrameWalk {
   private nodes = 0
+  /** An estimate of the serialized frame's size, charged before it is serialized. */
+  produced = 0
   private embeddedAttempts = 0
   /** Changes made so far, so an embedded scan knows whether its value must be re-serialized. */
   private embeddedChanges = 0
@@ -316,6 +371,8 @@ class FrameWalk {
 
   private count(depth: number) {
     this.nodes += 1
+    // Punctuation, a number or a literal: a few bytes per value.
+    this.produced += 8
     if (this.nodes > WALK_MAX_NODES || depth > WALK_MAX_DEPTH) {
       throw new WalkRefused('walk_limit')
     }
@@ -359,7 +416,12 @@ class FrameWalk {
     if (!this.budget.charge(utf8Bytes(text))) {
       throw new WalkRefused('budget')
     }
-    return this.redactor.redact(text)
+    const result = this.redactor.redact(text)
+    this.produced += utf8Bytes(result)
+    if (this.produced > STEP_MAX_BYTES) {
+      throw new WalkRefused('budget')
+    }
+    return result
   }
 
   private string(text: string, context: Context, level: number) {
@@ -376,14 +438,18 @@ class FrameWalk {
   /** Tool output with any reasoning block in embedded JSON replaced; see the design's limit. */
   private toolText(text: string, level: number): string {
     if (level >= EMBEDDED_MAX_LEVELS) {
-      return REASONING_TYPE.test(text) ? withheldToolText(text) : text
+      return hasReasoningResidue(text) ? withheldToolText(text, 'reasoning') : text
     }
     const whole = this.embedded(text.trim(), level)
     if (whole.parsed) {
       return whole.text ?? text
     }
+    if (whole.skipped) {
+      return withheldToolText(text, 'uninspected')
+    }
     // Text no parse covered is checked for reasoning-shaped JSON left in it.
     const uncovered: string[] = []
+    let uninspected = false
     const result = text
       .split('\n')
       .map((line) => {
@@ -393,6 +459,7 @@ class FrameWalk {
           return line
         }
         const scanned = this.embedded(line.slice(start).trimEnd(), level)
+        uninspected ||= scanned.skipped === true
         if (!scanned.parsed) {
           uncovered.push(line)
           return line
@@ -401,22 +468,35 @@ class FrameWalk {
         return scanned.text === undefined ? line : line.slice(0, start) + scanned.text
       })
       .join('\n')
-    return REASONING_TYPE.test(uncovered.join('\n')) ? withheldToolText(text) : result
+    if (uninspected) {
+      return withheldToolText(text, 'uninspected')
+    }
+    return hasReasoningResidue(uncovered.join('\n')) ? withheldToolText(text, 'reasoning') : result
   }
 
   /**
    * One embedded JSON value: whether it parsed, and its re-serialized text when scanning it
-   * changed anything. Not JSON, or past the attempt budget, counts as not parsed.
+   * changed anything. `skipped` marks JSON-looking text the attempt, step or work budget left
+   * uninspected, which the caller withholds.
    */
-  private embedded(candidate: string, level: number): { parsed: boolean; text?: string } {
+  private embedded(
+    candidate: string,
+    level: number,
+  ): { parsed: boolean; skipped?: boolean; text?: string } {
     const looksLikeJson = candidate.startsWith('{') || candidate.startsWith('[')
-    if (!looksLikeJson || this.embeddedAttempts >= EMBEDDED_JSON_ATTEMPTS) {
+    if (!looksLikeJson) {
       return { parsed: false }
+    }
+    if (this.embeddedAttempts >= EMBEDDED_JSON_ATTEMPTS) {
+      return { parsed: false, skipped: true }
     }
     this.embeddedAttempts += 1
     const bytes = utf8Bytes(candidate)
-    if (bytes > STEP_MAX_BYTES || !this.budget.charge(bytes)) {
-      return { parsed: false }
+    // The preflight scan and the parse are each charged before they run.
+    const affordable =
+      bytes <= STEP_MAX_BYTES && this.budget.charge(bytes) && this.budget.charge(bytes)
+    if (!affordable || !withinWalkLimits(candidate)) {
+      return { parsed: false, skipped: true }
     }
     let parsed: unknown
     try {
@@ -456,9 +536,14 @@ class FrameWalk {
     return this.reasoningPlaceholder(JSON.stringify(value))
   }
 
-  /** Embedded JSON inside tool output: reasoning replaced, strings scanned again as tool text. */
+  /** A string inside embedded JSON: scanned again as tool text, then redacted. */
   embeddedString(text: string, level: number) {
-    return this.toolText(text, level)
+    return this.redacted(this.toolText(text, level))
+  }
+
+  /** A property name inside embedded JSON, redacted like any other. */
+  embeddedKey(key: string) {
+    return this.redacted(key)
   }
 
   embeddedNode(depth: number) {
@@ -466,8 +551,10 @@ class FrameWalk {
   }
 }
 
-function withheldToolText(text: string) {
-  return `[tool output: ${utf8Bytes(text)} bytes, reasoning not separable]`
+function withheldToolText(text: string, why: 'reasoning' | 'uninspected') {
+  const reason =
+    why === 'reasoning' ? 'reasoning not separable' : 'too much embedded JSON to inspect'
+  return `[tool output: ${utf8Bytes(text)} bytes, ${reason}]`
 }
 
 class EmbeddedScrub {
@@ -492,11 +579,25 @@ class EmbeddedScrub {
       return value
     }
     const reasoning = REASONING_FIELDS[String(value.type)] ?? []
+    const delta = CODEX_REASONING_DELTAS.has(String(value.method))
     const result: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value)) {
-      result[key] = reasoning.includes(key)
-        ? this.walk.reasoningValue(item)
-        : this.value(item, depth + 1)
+      const name = this.walk.embeddedKey(key)
+      if (name !== key) {
+        this.walk.noteEmbeddedChange()
+      }
+      if (Object.hasOwn(result, name)) {
+        throw new WalkRefused('property_collision')
+      }
+      if (reasoning.includes(key)) {
+        result[name] = this.walk.reasoningValue(item)
+      } else if (delta && key === 'params' && isRecord(item) && 'delta' in item) {
+        // A Codex reasoning notification printed by a tool: its text is reasoning too.
+        const params = this.value({ ...item, delta: '' }, depth + 1) as Record<string, unknown>
+        result[name] = { ...params, delta: this.walk.reasoningValue(item.delta) }
+      } else {
+        result[name] = this.value(item, depth + 1)
+      }
     }
     return result
   }
@@ -533,7 +634,11 @@ export function frameText(
   const method = provider === 'codex' && typeof frame.method === 'string' ? frame.method : undefined
   let text: string
   try {
-    const walked = new FrameWalk(provider, redactor, budget).frame(recognized, method)
+    const walk = new FrameWalk(provider, redactor, budget)
+    const walked = walk.frame(recognized, method)
+    if (!budget.charge(walk.produced)) {
+      return sizeMarker(bytes, 'frame')
+    }
     text = JSON.stringify(walked)
   } catch (error) {
     if (error instanceof WalkRefused) {
@@ -541,8 +646,7 @@ export function frameText(
     }
     throw error
   }
-  const serializedBytes = utf8Bytes(text)
-  if (serializedBytes > STEP_MAX_BYTES || !budget.charge(serializedBytes)) {
+  if (utf8Bytes(text) > STEP_MAX_BYTES) {
     return sizeMarker(bytes, 'frame')
   }
   return redactor.patternRemains(text) ? sizeMarker(bytes, 'frame') : text
