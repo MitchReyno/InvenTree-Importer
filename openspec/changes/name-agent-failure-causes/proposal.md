@@ -21,7 +21,7 @@ Linked item: [BI-032](../../../docs/PLANNED_FUNCTIONALITY.md#bi-032--name-the-ca
 Related items:
 
 - BI-029 (`capture-agent-raw-output`, plan merged at `58f07a32`) sends a VM turn's raw output as a separately negotiated, bounded `{ raw_output }` trailer after the unchanged terminal frame, with its own checks at each receiver. This change's codec is where that trailer should live, as its own frame type; see [Impact and dependencies](#impact-and-dependencies).
-- BI-031 (`explicit-agent-turn-state`, plan in open PR #337) owns `AgentChild`'s state machine, the settlement path list and retention table, and the refused-write fix. It assigns two gaps to this change: the `deliveryFailure` precedence and the cause lost in journal recovery.
+- BI-031 (`explicit-agent-turn-state`, plan merged in #337) owns `AgentChild`'s state machine, the settlement path list and retention table, and the refused-write fix. It assigns two gaps to this change: the `deliveryFailure` precedence and the cause lost in journal recovery.
 
 ## Current behavior and evidence
 

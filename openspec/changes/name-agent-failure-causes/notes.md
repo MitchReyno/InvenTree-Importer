@@ -16,7 +16,7 @@
 
 **Shared classes of finding.** Rounds 1 to 9 kept hitting six classes; the design states each once as a rule under [Plan-wide rules](design.md#plan-wide-rules): unchanged-result claims not checked in every ordering (rounds 2, 6, 8); stale samples of a recorded failure (rounds 7, 8); recovery promised from unconfirmed effects (rounds 4, 6, 7); mixed-version claims not split by hop (rounds 7, 8, 9); tests asserting fields or literals the spec or merge order doesn't fix (rounds 6, 8, 9); a contradicted main-spec requirement without a delta (round 6).
 
-**Open items.** Out-of-bar cases the plan leaves open, registered in [docs/known-issues/](../../../docs/known-issues/) as defects in today's code: KI-035, KI-036, KI-037 and KI-038 (renumbered from KI-032, KI-033, KI-034 and KI-043; see the register-rule entry below). One limit of this plan is deferred rather than registered: a real paired guest recovering detail after a dropped connection is untested (task 6.6). Overlapping entries: KI-005 and KI-006 (intermittent memory-kill test failures in `agent-child.test.ts` and `session-effort.test.ts`, which PR-B's adapter tests extend) and KI-007 (an intermittent catalogue test, unrelated to this change's code).
+**Open items.** Out-of-bar cases the plan leaves open, registered in [docs/known-issues/](../../../docs/known-issues/) as defects in today's code: KI-037, KI-038 and KI-039 (renumbered from KI-032, KI-034 and KI-043), and trunk's KI-035, which covers the old KI-033 (see the register entries below). One limit of this plan is deferred rather than registered: a real paired guest recovering detail after a dropped connection is untested (task 6.6). Overlapping entries: KI-005 and KI-006 (intermittent memory-kill test failures in `agent-child.test.ts` and `session-effort.test.ts`, which PR-B's adapter tests extend) and KI-007 (an intermittent catalogue test, unrelated to this change's code).
 
 ## 2026-12-07T19:50+11:00 — Scoped review round 1 (at 990860ab)
 
@@ -24,14 +24,14 @@ Seven blocking findings and one Low. All held against the code; none was rejecte
 
 | # | Finding | Decision |
 | --- | --- | --- |
-| 1 | A VM turn's failed host inbox read never reaches the precedence function: the coordinator throws before replying (`coordinator.ts:955–960`), closes the connection, and the guest skips its outcome line (`guest-turn.ts:188`, `journal.ts:68–69`) | Inbox arbitration limited to host sessions in the spec, design and tasks; the VM gap registered as KI-038 (then KI-043) rather than adding a versioned reply across both relay paths. The scenario "Reading the inbox fails while the CLI is killed for memory" was a VM scenario that only held at adapter level, so it is removed; the adapter test stays as a row-8 guard |
+| 1 | A VM turn's failed host inbox read never reaches the precedence function: the coordinator throws before replying (`coordinator.ts:955–960`), closes the connection, and the guest skips its outcome line (`guest-turn.ts:188`, `journal.ts:68–69`) | Inbox arbitration limited to host sessions in the spec, design and tasks; the VM gap registered as KI-039 (then KI-043) rather than adding a versioned reply across both relay paths. The scenario "Reading the inbox fails while the CLI is killed for memory" was a VM scenario that only held at adapter level, so it is removed; the adapter test stays as a row-8 guard |
 | 2 | The worker frame emits `cause: 'agent_unknown'` on `resume_unavailable` and the final frame none (`worker-outcome.ts:15–33`, `native-outcome.ts:34–35`) | `turnEndOf` gives an unavailable resume no cause; the worker encoder keeps the legacy cause as an explicit exception; characterization per hop |
 | 3 | The provider-first ordering is already green on HEAD (`session-adapters.ts:316–321, 614–617`) | It becomes a characterization test; the spec scenario says "as before"; the RED gates are the orderings that do change |
 | 4 | The memory test's non-memory contrast expects `provider_network` for a wrapped `agent_process_failed` (`session-failures.test.ts:180–184`) | Memory assertions unchanged; the contrast moves into the category table expecting `interrupted` |
 | 5 | `shared-vm-native-outcome` tests assert the string return and callbacks PR-C removes | Those tests are migrated to assert the returned `TurnEnd`; task 4's characterization uses per-hop bindings so only they are rebound |
 | 6 | Missing detail was both logged (spec) and silent (design, tasks) | Split: absent is silent, present but invalid logs the event |
 | 7 | The no-trailer replay test didn't require a negotiated replay | The journal-hit branch suppresses capture whatever cutoff arrives; the test replays in a negotiated envelope with a live cutoff |
-| Low | KI-032 (now KI-035) and the real-VM lost-report limit marked Planned without a fixing task | Both marked Open |
+| Low | KI-032 (now KI-037) and the real-VM lost-report limit marked Planned without a fixing task | Both marked Open |
 
 ### Rule 5 sweep
 
@@ -47,14 +47,14 @@ Every task step that says a test stays unchanged, or is RED before the change, c
 
 ### Pre-review impact check
 
-- Readers of the changed rules: the spec's precedence requirement and its scenarios, the design's Accepted and Risks bullets, task 3's TDD list and the PR-B row; all updated to host inbox reads. The VM side's readers (`coordinator.ts` `nextDelivery`, the guest journal abort check) are unchanged and named in KI-038 (then KI-043).
+- Readers of the changed rules: the spec's precedence requirement and its scenarios, the design's Accepted and Risks bullets, task 3's TDD list and the PR-B row; all updated to host inbox reads. The VM side's readers (`coordinator.ts` `nextDelivery`, the guest journal abort check) are unchanged and named in KI-039 (then KI-043).
 - Siblings, found with `grep -n inbox` and `grep -n resume_unavailable` and `grep -n "capture_ms\|no cutoff"` over the change's Markdown: every inbox match now says host or is a test description of a host adapter; every `resume_unavailable` match agrees with the per-hop frames; every replay-trailer match says the journal-hit branch suppresses capture.
 - Moved: the `memoryKillOr` test moves to row 8; the non-memory category contrast moves to the category table; nothing runs in a different order.
 - Set and cleared: no persisted state changes; the journal detail record's lifecycle is unchanged.
 
 ### Open items
 
-KI-035, KI-036, KI-037 and KI-038 in `docs/known-issues/` (renumbered from KI-032, KI-033, KI-034 and KI-043), and the deferred real-VM lost-report limit (task 6.6).
+KI-037, KI-038 and KI-039 in `docs/known-issues/` (renumbered from KI-032, KI-034 and KI-043) and trunk's KI-035 (covering the old KI-033), and the deferred real-VM lost-report limit (task 6.6).
 
 ## 2026-12-07T19:57+11:00 — Scoped review round 2 (at 316a350c)
 
@@ -85,4 +85,17 @@ Trunk moved the register to one file per entry and took KI-032 to KI-034, and th
 | KI-034 | Registered as KI-037 | `failure-model.ts` gives `agent_request_refused` `provider_network` for every Codex request, local ones included |
 | KI-035 | Deferred to task 6.6 | Journal detail recovery doesn't exist yet, so recovering it on a real paired guest is a limit of this plan. A qualification run that drops a real guest's connection mid-turn needs a fault hook in the deployment scripts, out of proportion to PR-D; PR-D adds the register entry |
 | KI-043 | Registered as KI-038 | `coordinator.ts:955–960, 1031` throws before replying to a failed inbox read; `guest-turn.ts:188` and `journal.ts:68–69` then skip the outcome line |
+
+## 2026-12-07T20:45+11:00 — Renumbered after #337 merged
+
+#337 merged trunk's KI-035 and KI-036, so the entries this branch had taken as KI-035 to KI-038 moved:
+
+| Before | After | Why |
+| ------ | ----- | --- |
+| KI-035 (outcome-line `fsync`) | KI-037 | Next free ID |
+| KI-036 (late refused Claude write) | Folded into trunk's KI-035 | Same defect: the refused stdin write fails the child and clears its queued frames (`child.ts:120`, `child.ts:199–206`), and the same fix, BI-031's `awaitExit`. KI-035's impact now names the lost later failure and task 3.5 |
+| KI-037 (`agent_request_refused`) | KI-038 | Next free ID |
+| KI-038 (VM inbox read) | KI-039 | Next free ID |
+
+The table in the previous entry gives the IDs as they stood then.
 
