@@ -27,7 +27,7 @@
 - **Admission gate (rule 2).** The overlap check passed with the gate bypassed. Fixed: the first CLI holds its admission reply; with a free lane and the second driver entered, no second guest may be created (`docker events`); after release the second must be created and admitted while the first is live; the bypassed case must fail.
 - **Greeting-cancel (rule 2).** Peer-wait timeout cleanup gives the same end state as cancellation (`coordinator.ts:754–800`, `lane-offers.ts:84–103`, `relay.mjs:517–538`), and a `running` sibling may not have greeted. Fixed: the marker is set after the sibling's command is recorded; the peer's `held` line is read; cancellation and removal must finish well inside the 45 s peer wait; a mutation making the wait ignore cancellation must fail.
 - **Low, CI coverage.** CI runs the PG and process tiers when intake checks are selected (`.github/workflows/test.yml:107–123`). Fixed in the proposal and design.
-- **Low, KI-042.** The sampler is sizing evidence, not kill coverage. Fixed in the register and the proposal.
+- **Low, KI-040.** The sampler is sizing evidence, not kill coverage. Fixed in the register and the proposal.
 
 **Sweep, before patching.**
 
@@ -52,12 +52,21 @@
 
 **Impact check.** Readers: task 1's failure-injection test, task 2's codec, and task 8's fixture list and admission process test were updated to match. Siblings, by `grep -n "saved at once\|next save\|checkpoint" design.md tasks.md`: every other save-timing statement concerns events that today save once each; none combines several changes in one checkpoint besides `/7` publication and `settle` itself, which `lotSettled` already covers. By `grep -n "controlled-provider\|guest-tools\|onStarted" design.md tasks.md`: the gate-cancel case also uses `controlled-provider`; its first CLI is held before `system/init`, and the task now puts it in `guest-tools` mode too. Nothing moved in PR order or prerequisites.
 
+## Register rule pass
+
+The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered under new IDs taken after trunk's KI-034 and the IDs other plan branches hold:
+
+- KI-041 became KI-039. Today `AgentChild` records `agent_input_closed` when a write to an exited CLI fails (`child.ts:120,273–277`), on both adapters, so a finished turn is stored as failed. Task 5 fixes Claude and narrows the entry to Codex.
+- KI-042 became KI-040. The memory kill is merged (`child.ts:110–117,184–197`, `container-memory.ts`), and no mode of `tooling/deployment/tests/dispatch/smoke.sh` exercises it.
+
+No entry was a limit of this plan, so none was dropped or deferred.
+
 ## Open items
 
-Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
+Defects in today's code, recorded in the [known-issues register](../../../docs/KNOWN_ISSUES.md):
 
-- KI-041 (Medium): a Codex turn loses its completed output when its CLI refuses an operator message; the fix here is Claude only.
-- KI-042 (Medium): the out-of-memory kill is not exercised on the real VM.
+- [KI-039](../../../docs/known-issues/KI-039.md) (Medium): a turn loses its completed output when its CLI refuses an operator message. This change fixes Claude only; the entry stays open for Codex.
+- [KI-040](../../../docs/known-issues/KI-040.md) (Medium): the out-of-memory kill is not exercised on the real VM.
 
 Overlapping entries this change does not fix: KI-005 and KI-006 (intermittent tests the child and adapter checks run), and the synthetic lead's KI-001, KI-002, KI-003, KI-008, KI-009, KI-011 to KI-016 and KI-025 to KI-027, whose behaviour PR-A preserves.
 
