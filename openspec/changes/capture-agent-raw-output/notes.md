@@ -120,3 +120,11 @@ Check of what the round-7 fixes could break, before round 8:
 - Text in any field that looks like a reasoning block, or holds residue the scan can't separate, is now withheld with the tool-output marker; that marker's wording names tool output wherever it appears, a display-only difference.
 - The residue check's second reading can only add matches, so nothing withheld before is kept now.
 - `stderrText` decodes before the cut; a stderr too deeply escaped to decode keeps only its size and marks the record incomplete.
+
+Round 8 (on `eada6dba`) found three blocking cases and two follow-ups, not yet fixed; the review loop paused here for a decision on how to continue:
+
+- Codex `item/agentMessage/delta` notifications are kept as text, so a quoted reasoning block split between its discriminator and its text passes each fragment's scan. Proposed fix: keep message deltas as size markers, as command-output deltas already are, and rely on the completed item.
+- An unconfigured `sk-` key directly after an escaped tab (`\tsk-…` in kept spelling) misses the `\b` in the API-key pattern, and the last check doesn't decode a JSON-quoted scalar inside a string. Proposed fix: drop the leading word boundary from the `sk-` rule, as the `sk-ant-` rule has none, and decode quoted scalars in the last check.
+- Awaiting the capture before the settlement transaction widens the window in which an operator cancellation commits first, so capture can change a finished turn into a cancelled one. A new class: an outcome change. Proposed fix: settle at the existing point without awaiting the capture, and hand the observer the committed state.
+- Follow-up, Medium: the known-value search restarts at `at + 1` after each hit, so a long self-overlapping value in repetitive output recompares the same text.
+- Follow-up, Medium: reasoning placeholders for a large array of empty strings can expand a span past the 1 MiB step before serialization is charged.
