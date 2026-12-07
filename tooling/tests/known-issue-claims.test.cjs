@@ -7,6 +7,7 @@ const {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } = require('node:fs')
@@ -18,7 +19,6 @@ const test = require('node:test')
 const { claimState, nextId, normalizeRemote, run, withLock } = require('../known-issues/claim.cjs')
 
 const CLI = resolve(__dirname, '../known-issues/claim.cjs')
-const DAY_MS = 24 * 60 * 60 * 1000
 const GIT_ENV = {
   GIT_AUTHOR_NAME: 'Claims Test',
   GIT_AUTHOR_EMAIL: 'claims@example.invalid',
@@ -43,7 +43,7 @@ function entryText(title) {
 }
 
 function tempDir(t, prefix) {
-  const dir = mkdtempSync(join(tmpdir(), prefix))
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
@@ -83,15 +83,26 @@ function world(t, { register = true } = {}) {
   t.after(() => {
     process.env = saved
   })
-  return { origin, clone, mergeEntry, claims }
+  return { root, origin, seed, clone, mergeEntry, claims }
 }
 
 function claim(dir, subject, extra = []) {
   return run(['claim', '--subject', subject, '--base', 'origin/main', ...extra], dir).trim()
 }
 
-function storedClaims(path) {
-  return JSON.parse(readFileSync(path, 'utf8')).claims
+function reclaim(dir, id, subject) {
+  return run(['reclaim', id, '--subject', subject, '--base', 'origin/main'], dir).trim()
+}
+
+function stored(path) {
+  return JSON.parse(readFileSync(path, 'utf8'))
+}
+
+/** Deletes `branch` locally, leaving `dir` on a new branch. */
+function dropBranch(dir, branch, next) {
+  git(dir, 'switch', '--quiet', 'main')
+  git(dir, 'branch', '--quiet', '-D', branch)
+  git(dir, 'switch', '--quiet', '-c', next)
 }
 
 /** A pid that belonged to a process that has exited. */
@@ -121,36 +132,21 @@ test('the next ID is one above every ID in use', () => {
   assert.equal(nextId([999]), 'KI-1000')
 })
 
-test('a claim stays live while its branch or entry may still be in use', () => {
-  const now = Date.parse('2026-12-31T00:00:00Z')
-  const claim = { id: 'KI-004', branch: 'fix/x', claimedAt: '2025-01-01T00:00:00Z' }
+test('a claim is live while its branch or entry may still be in use, and merged once in the base', () => {
+  const claimed = { id: 'KI-004', branch: 'fix/x' }
   const facts = { base: 'origin/main', inBase: false, branch: 'yes', entryInWorktree: false }
 
-  assert.equal(claimState(claim, facts, now).state, 'live', 'an old claim on a live branch')
-  assert.equal(claimState(claim, { ...facts, branch: 'unknown' }, now).state, 'live')
-  assert.equal(
-    claimState(claim, { ...facts, branch: 'no', entryInWorktree: true }, now).state,
-    'live',
-  )
-  assert.deepEqual(claimState(claim, { ...facts, branch: 'no' }, now), {
+  assert.equal(claimState(claimed, facts).state, 'live')
+  assert.equal(claimState(claimed, { ...facts, branch: 'unknown' }).state, 'live')
+  assert.equal(claimState(claimed, { ...facts, branch: 'no', entryInWorktree: true }).state, 'live')
+  assert.deepEqual(claimState(claimed, { ...facts, branch: 'no' }), {
     state: 'stale',
     reason: 'branch fix/x no longer exists and its worktree has no KI-004 entry',
   })
-})
-
-test('a merged claim counts for 30 days after its merge is seen', () => {
-  const now = Date.parse('2026-12-31T00:00:00Z')
-  const claim = { id: 'KI-004', branch: 'fix/x', claimedAt: '2026-12-01T00:00:00Z' }
-  const facts = { base: 'origin/main', inBase: true, branch: 'yes', entryInWorktree: true }
-
-  assert.deepEqual(claimState(claim, facts, now), {
+  assert.deepEqual(claimState(claimed, { ...facts, inBase: true }), {
     state: 'merged',
     reason: 'KI-004 is in origin/main',
   })
-  const recent = { ...claim, mergedAt: new Date(now - 29 * DAY_MS).toISOString() }
-  assert.equal(claimState(recent, { ...facts, inBase: false }, now).state, 'merged')
-  const old = { ...claim, mergedAt: new Date(now - 31 * DAY_MS).toISOString() }
-  assert.equal(claimState(old, facts, now).state, 'stale')
 })
 
 test('claims from two checkouts of one repository take consecutive IDs and record their owner', (t) => {
@@ -161,17 +157,18 @@ test('claims from two checkouts of one repository take consecutive IDs and recor
   assert.equal(claim(first, 'First subject', ['--agent', 'Agent A']), 'KI-002')
   assert.equal(claim(second, 'Second subject'), 'KI-003')
 
-  const stored = storedClaims(claims)
+  const state = stored(claims)
   assert.deepEqual(
-    stored.map((item) => [item.id, item.subject, item.branch, item.base, item.agent]),
+    state.claims.map((item) => [item.id, item.subject, item.branch, item.base, item.agent]),
     [
       ['KI-002', 'First subject', 'fix/first', 'origin/main', 'Agent A'],
       ['KI-003', 'Second subject', 'fix/second', 'origin/main', null],
     ],
   )
-  assert.equal(stored[0].worktree, git(first, 'rev-parse', '--show-toplevel'))
-  assert.ok(Date.parse(stored[0].claimedAt) <= Date.now())
+  assert.equal(state.claims[0].worktree, first)
+  assert.deepEqual(Object.values(state.highest), [3])
   const listed = run(['list', '--base', 'origin/main'], first)
+  assert.match(listed, /Highest ID issued for .*: KI-003/)
   assert.match(listed, /KI-002 {2}First subject/)
   assert.match(listed, /fix\/second at .*\(live\)/)
 })
@@ -204,75 +201,106 @@ test('a base with no register yet starts at KI-001, and a missing base is refuse
   )
 })
 
-test('a merged claim is kept, so a checkout with an older base cannot issue its ID again', (t) => {
+test('IDs only go up, even once every claim is released or pruned', (t) => {
   const { clone, mergeEntry, claims } = world(t)
   const lagging = clone('lagging', 'fix/lagging')
   const first = clone('first', 'fix/first')
-  const fresh = clone('fresh', 'fix/fresh')
-  claim(first, 'Merges first')
-  mergeEntry('KI-002', 'Merges first')
+  claim(first, 'Merges')
+  mergeEntry('KI-002', 'Merges')
+  assert.match(run(['prune', '--base', 'origin/main'], first), /Pruned KI-002 \(merged\)/)
+  assert.deepEqual(stored(claims).claims, [])
 
-  assert.equal(claim(fresh, 'After the merge'), 'KI-003')
-  assert.match(run(['prune', '--base', 'origin/main'], fresh), /No stale claims/)
-  assert.equal(claim(lagging, 'From an older base', ['--no-fetch']), 'KI-004')
-  const stored = storedClaims(claims)
-  assert.deepEqual(
-    stored.map((item) => [item.id, Boolean(item.mergedAt)]),
-    [
-      ['KI-002', true],
-      ['KI-003', false],
-      ['KI-004', false],
-    ],
-  )
+  assert.equal(claim(lagging, 'From an older base', ['--no-fetch']), 'KI-003')
+  run(['release', 'KI-003'], lagging)
+  assert.equal(claim(lagging, 'After a release', ['--no-fetch']), 'KI-004')
 })
 
-test('a claim whose branch and entry are gone is reclaimed', (t) => {
+test('a stale claim keeps its ID until it is reclaimed', (t) => {
   const { clone, claims } = world(t)
   const dir = clone('first', 'fix/abandoned')
   claim(dir, 'Abandoned')
-  git(dir, 'switch', '--quiet', 'main')
-  git(dir, 'branch', '--quiet', '-D', 'fix/abandoned')
-  git(dir, 'switch', '--quiet', '-c', 'fix/next')
+  dropBranch(dir, 'fix/abandoned', 'fix/next')
 
   assert.match(
     run(['list', '--base', 'origin/main'], dir),
     /stale: branch fix\/abandoned no longer exists/,
   )
-  assert.equal(claim(dir, 'Takes its place'), 'KI-002')
+  assert.equal(claim(dir, 'Does not reuse it'), 'KI-003')
+  assert.equal(reclaim(dir, 'KI-002', 'Takes it over'), 'KI-002')
   assert.deepEqual(
-    storedClaims(claims).map((item) => [item.id, item.branch]),
-    [['KI-002', 'fix/next']],
+    stored(claims).claims.map((item) => [item.id, item.branch, item.subject]),
+    [
+      ['KI-003', 'fix/next', 'Does not reuse it'],
+      ['KI-002', 'fix/next', 'Takes it over'],
+    ],
   )
 })
 
-test('a claim on a renamed branch is kept while its worktree has the entry', (t) => {
+test('reclaim refuses a live or merged claim and an ID nobody claimed', (t) => {
+  const { clone, mergeEntry } = world(t)
+  const owner = clone('owner', 'fix/owner')
+  const other = clone('other', 'fix/other')
+  claim(owner, 'Live')
+  claim(owner, 'Merges')
+  mergeEntry('KI-003', 'Merges')
+
+  assert.throws(() => reclaim(other, 'KI-002', 'x'), /KI-002 is live/)
+  assert.throws(() => reclaim(other, 'KI-003', 'x'), /KI-003 is in use: KI-003 is in origin\/main/)
+  assert.throws(() => reclaim(other, 'KI-009', 'x'), /KI-009 has no claim to reclaim/)
+})
+
+test('reclaim asks the remote, not the remote-tracking refs, whether a pushed branch is gone', (t) => {
+  const { clone, seed } = world(t)
+  const owner = clone('owner', 'fix/pushed')
+  const other = clone('other', 'fix/other')
+  claim(owner, 'Pushed')
+  git(owner, 'push', '--quiet', '-u', 'origin', 'fix/pushed')
+  dropBranch(owner, 'fix/pushed', 'fix/elsewhere')
+
+  // The remote branch still exists though the claimant's tracking ref is gone.
+  git(owner, 'branch', '--quiet', '-dr', 'origin/fix/pushed')
+  assert.throws(() => reclaim(other, 'KI-002', 'x'), /KI-002 is live/)
+
+  // Deleted on the remote, its tracking ref left behind keeps `list` cautious, but not reclaim.
+  git(owner, 'fetch', '--quiet', 'origin')
+  git(seed, 'push', '--quiet', 'origin', '--delete', 'fix/pushed')
+  assert.match(run(['list', '--base', 'origin/main'], other), /KI-002 .*\n.*\(live\)/)
+  assert.equal(reclaim(other, 'KI-002', 'Taken over'), 'KI-002')
+})
+
+test('a claim on a renamed branch stays live while its worktree has the entry', (t) => {
   const { clone } = world(t)
   const dir = clone('renamed', 'fix/old-name')
-  assert.equal(claim(dir, 'Renamed'), 'KI-002')
+  claim(dir, 'Renamed')
   writeFileSync(join(dir, 'docs/known-issues/KI-002.md'), entryText('Renamed'))
   git(dir, 'branch', '--quiet', '-m', 'fix/new-name')
   const other = clone('other', 'fix/other')
 
   assert.match(run(['list', '--base', 'origin/main'], other), /KI-002 .*\n.*\(live\)/)
-  assert.equal(claim(other, 'Not KI-002'), 'KI-003')
+  assert.throws(() => reclaim(other, 'KI-002', 'x'), /KI-002 is live/)
 })
 
-test('prune drops stale claims and keeps live ones', (t) => {
-  const { clone, claims } = world(t)
+test('prune drops merged and stale claims and keeps live ones', (t) => {
+  const { clone, mergeEntry, claims } = world(t)
   const kept = clone('kept', 'fix/kept')
   const gone = clone('gone', 'fix/gone')
   claim(kept, 'Kept')
   claim(gone, 'Gone')
+  claim(kept, 'Merged')
+  mergeEntry('KI-004', 'Merged')
   rmSync(gone, { recursive: true, force: true })
 
-  assert.match(run(['prune', '--base', 'origin/main'], kept), /Pruned KI-003: branch fix\/gone/)
+  const pruned = run(['prune', '--base', 'origin/main'], kept)
+  assert.match(pruned, /Pruned KI-003 \(stale\): branch fix\/gone/)
+  assert.match(pruned, /Pruned KI-004 \(merged\)/)
   assert.deepEqual(
-    storedClaims(claims).map((item) => item.id),
+    stored(claims).claims.map((item) => item.id),
     ['KI-002'],
   )
+  assert.equal(claim(kept, 'Next'), 'KI-005')
 })
 
-test('only the claiming checkout releases a claim without --force', (t) => {
+test('only the claiming worktree releases a claim without --force', (t) => {
   const { clone, claims } = world(t)
   const owner = clone('owner', 'fix/same')
   const namesake = clone('namesake', 'fix/same')
@@ -281,8 +309,21 @@ test('only the claiming checkout releases a claim without --force', (t) => {
   assert.throws(() => run(['release', 'KI-002'], namesake), /claimed by branch fix\/same at /)
   assert.equal(run(['release', 'KI-002'], owner), 'Released KI-002.\n')
   claim(owner, 'Owned again')
-  assert.equal(run(['release', 'KI-002', '--force'], namesake), 'Released KI-002.\n')
-  assert.deepEqual(storedClaims(claims), [])
+  assert.equal(run(['release', 'KI-003', '--force'], namesake), 'Released KI-003.\n')
+  assert.deepEqual(stored(claims).claims, [])
+})
+
+test('a linked worktree that replaces the claimant cannot release its claim without --force', (t) => {
+  const { root, clone } = world(t)
+  const main = clone('main', 'fix/main')
+  const first = join(root, 'first-worktree')
+  git(main, 'worktree', 'add', '--quiet', '-b', 'fix/linked', first)
+  claim(first, 'From a linked worktree')
+  git(main, 'worktree', 'remove', first)
+  const second = join(root, 'second-worktree')
+  git(main, 'worktree', 'add', '--quiet', second, 'fix/linked')
+
+  assert.throws(() => run(['release', 'KI-002'], second), /claimed by branch fix\/linked at /)
 })
 
 test('a claim needs a subject and a branch', (t) => {
@@ -326,22 +367,46 @@ test('claims made at the same moment all get different IDs', async (t) => {
   )
 
   assert.deepEqual([...ids].sort(), ['KI-002', 'KI-003', 'KI-004', 'KI-005', 'KI-006', 'KI-007'])
-  assert.equal(storedClaims(claims).length, 6)
+  assert.equal(stored(claims).claims.length, 6)
   assert.equal(existsSync(`${claims}.lock`), false)
 })
 
-test('a lock whose process has died is taken over', (t) => {
-  const lock = join(tempDir(t, 'known-issue-lock-'), 'claims.json.lock')
-  writeFileSync(lock, `${deadPid()} dead-token\n`)
+test('a lock left by a process that has exited is refused until unlock removes it', (t) => {
+  const { clone, claims } = world(t)
+  const dir = clone('locked', 'fix/locked')
+  mkdirSync(join(claims, '..'), { recursive: true })
+  writeFileSync(`${claims}.lock`, `${deadPid()} dead-token\n`)
 
-  assert.equal(
-    withLock(lock, () => readFileSync(lock, 'utf8').split(' ')[0]),
-    String(process.pid),
+  assert.throws(
+    () => claim(dir, 'Blocked'),
+    /known_issue_claims_lock_abandoned: .* run `pnpm known-issues:claim unlock`/,
   )
-  assert.equal(existsSync(lock), false)
+  assert.match(run(['unlock'], dir), /Removed the lock left by pid \d+/)
+  assert.equal(claim(dir, 'Unblocked'), 'KI-002')
 })
 
-test('a lock held by a live process is waited for, however old', (t) => {
+test('unlock removes a lock with no holder written in it', (t) => {
+  const { clone, claims } = world(t)
+  const dir = clone('empty-lock', 'fix/empty-lock')
+  mkdirSync(join(claims, '..'), { recursive: true })
+  writeFileSync(`${claims}.lock`, '')
+
+  assert.throws(() => claim(dir, 'Blocked'), /known_issue_claims_lock_abandoned/)
+  run(['unlock'], dir)
+  assert.equal(existsSync(`${claims}.lock`), false)
+})
+
+test('unlock refuses a lock whose process is still running', (t) => {
+  const { clone, claims } = world(t)
+  const dir = clone('live-lock', 'fix/live-lock')
+  mkdirSync(join(claims, '..'), { recursive: true })
+  writeFileSync(`${claims}.lock`, `${process.pid} live-token\n`)
+
+  assert.throws(() => run(['unlock'], dir), /is still running/)
+  assert.equal(readFileSync(`${claims}.lock`, 'utf8'), `${process.pid} live-token\n`)
+})
+
+test('a lock held by a live process is waited for', (t) => {
   const lock = join(tempDir(t, 'known-issue-lock-'), 'claims.json.lock')
   // The holder writes its own lock and removes it 400 ms later.
   const holder = spawn(process.execPath, [

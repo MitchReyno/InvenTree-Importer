@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Reserves known-issue IDs for every checkout and agent on this machine, through one claims file
 // under the user's ~/.agents, so two sessions never take the same ID and meet as an add/add
-// conflict later. docs/KNOWN_ISSUES.md describes each claim's lifecycle.
+// conflict later. IDs only go up: the file keeps the highest ID issued for each repository, and
+// an ID is issued again only through `reclaim`. docs/KNOWN_ISSUES.md describes the lifecycle.
 //
 // Usage: node tooling/known-issues/claim.cjs claim --subject <text> [--base <ref>] [--no-fetch] [--agent <name>]
+//        node tooling/known-issues/claim.cjs reclaim <KI-###> --subject <text> [--base <ref>] [--agent <name>]
 //        node tooling/known-issues/claim.cjs list [--base <ref>]
 //        node tooling/known-issues/claim.cjs release <KI-###> [--force]
 //        node tooling/known-issues/claim.cjs prune [--base <ref>] [--no-fetch]
+//        node tooling/known-issues/claim.cjs unlock
 'use strict'
 
 const { spawnSync } = require('node:child_process')
@@ -14,6 +17,7 @@ const { randomUUID } = require('node:crypto')
 const {
   closeSync,
   existsSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -29,10 +33,7 @@ const { parseArgs } = require('node:util')
 
 const { ENTRIES, parseRegister, readRegister } = require('./register.cjs')
 
-const CLAIMS_VERSION = 2
-// A merged claim still counts toward the next ID this long, so a checkout whose base is older
-// than the merge cannot issue the ID again.
-const MERGED_KEPT_MS = 30 * 24 * 60 * 60 * 1000
+const CLAIMS_VERSION = 3
 const LOCK_WAIT_MS = 10_000
 const LOCK_RETRY_MS = 50
 const DEFAULT_BASES = ['origin/interactive-app', 'origin/main']
@@ -41,6 +42,10 @@ function claimsFile() {
   return (
     process.env.KNOWN_ISSUE_CLAIMS_FILE || join(homedir(), '.agents', 'known-issue-claims.json')
   )
+}
+
+function lockFile() {
+  return `${claimsFile()}.lock`
 }
 
 function formatId(number) {
@@ -85,24 +90,18 @@ function normalizeRemote(url, root = process.cwd()) {
   }
 }
 
-/** The ID one above every ID the base, this checkout and the counted claims already use. */
+/** The ID one above every ID already issued or in use. */
 function nextId(usedNumbers) {
   return formatId(Math.max(0, ...usedNumbers) + 1)
 }
 
 /**
- * What happens to a claim now: `live` keeps it, `merged` keeps it as a record that still counts
- * toward the next ID, and `stale` frees its ID. `facts` holds whether the base has the ID,
- * whether the claim's branch exists (`yes`, `no` or `unknown`), and whether its worktree still
- * has the entry file.
+ * A claim's state: `merged` once the base has its ID, `stale` once nothing can still add its
+ * entry, otherwise `live`. `facts` holds whether the base has the ID, whether the claim's branch
+ * exists (`yes`, `no` or `unknown`), and whether its worktree has the entry file. A wrong verdict
+ * cannot issue an ID twice: only `reclaim` issues one again, and it rechecks the remote first.
  */
-function claimState(claim, facts, now) {
-  if (claim.mergedAt) {
-    const age = now - Date.parse(claim.mergedAt)
-    return age <= MERGED_KEPT_MS
-      ? { state: 'merged', reason: `counted until 30 days after ${claim.mergedAt}` }
-      : { state: 'stale', reason: 'merged more than 30 days ago' }
-  }
+function claimState(claim, facts) {
   if (facts.inBase) {
     return { state: 'merged', reason: `${claim.id} is in ${facts.base}` }
   }
@@ -120,6 +119,10 @@ function sleep(ms) {
 }
 
 function processAlive(pid) {
+  // pid 0 or below would signal a process group, not one process.
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return false
+  }
   try {
     process.kill(pid, 0)
     return true
@@ -141,40 +144,20 @@ function readLock(path) {
   }
 }
 
-/**
- * Moves aside a lock whose holder has died, and deletes it if what was moved is still that
- * holder's lock. Moving first means a lock another process takes meanwhile is never deleted.
- */
-function takeOverDeadLock(lockPath, dead) {
-  const aside = `${lockPath}.${process.pid}.${randomUUID()}.dead`
+/** Writes `text` to a new file beside `path` and links it to `path`, which must not exist yet. */
+function publishExclusive(path, text) {
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
+  writeFileSync(temporary, text, { flag: 'wx', mode: 0o600 })
   try {
-    renameSync(lockPath, aside)
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      return
-    }
-    throw error
-  }
-  if (readLock(aside)?.token === dead.token) {
-    unlinkSync(aside)
-    return
-  }
-  // A live holder's lock was moved: put it back unless another process has taken the lock since.
-  try {
-    writeFileSync(lockPath, readFileSync(aside), { flag: 'wx' })
-  } catch (error) {
-    if (error.code !== 'EEXIST') {
-      throw error
-    }
+    linkSync(temporary, path)
   } finally {
-    unlinkSync(aside)
+    unlinkSync(temporary)
   }
 }
 
 /**
- * Runs `fn` while holding a lock file beside the claims file, holding this process's pid and a
- * token. Only a lock whose process has died is taken over, and the holder deletes the lock only
- * while it still holds its own token.
+ * Runs `fn` while holding the lock file, which appears whole with this process's pid and a token.
+ * A lock whose process has died is never taken over automatically: `unlock` removes it.
  */
 function withLock(lockPath, fn) {
   mkdirSync(dirname(lockPath), { recursive: true })
@@ -182,7 +165,7 @@ function withLock(lockPath, fn) {
   const deadline = Date.now() + LOCK_WAIT_MS
   for (;;) {
     try {
-      writeFileSync(lockPath, `${process.pid} ${token}\n`, { flag: 'wx' })
+      publishExclusive(lockPath, `${process.pid} ${token}\n`)
       break
     } catch (error) {
       if (error.code !== 'EEXIST') {
@@ -190,16 +173,13 @@ function withLock(lockPath, fn) {
       }
     }
     const holder = readLock(lockPath)
-    // A lock still being written has no token yet; it is waited for like a live one.
-    const dead = holder?.token && !(holder.pid > 0 && processAlive(holder.pid))
-    if (dead) {
-      takeOverDeadLock(lockPath, holder)
-      continue
+    if (holder && !processAlive(holder.pid)) {
+      throw new Error(
+        `known_issue_claims_lock_abandoned: ${lockPath} was left by pid ${holder.pid}, which has exited; run \`pnpm known-issues:claim unlock\``,
+      )
     }
     if (Date.now() > deadline) {
-      throw new Error(
-        `known_issue_claims_locked: ${lockPath} is held by pid ${holder?.pid}; remove it if that process is not claiming`,
-      )
+      throw new Error(`known_issue_claims_locked: ${lockPath} is still held by pid ${holder?.pid}`)
     }
     sleep(LOCK_RETRY_MS)
   }
@@ -212,29 +192,55 @@ function withLock(lockPath, fn) {
   }
 }
 
-function readClaims(path) {
+/** Removes a lock whose process has exited; a live holder's lock is refused. */
+function unlockCommand() {
+  const path = lockFile()
+  const holder = readLock(path)
+  if (!holder) {
+    return 'No lock.\n'
+  }
+  if (processAlive(holder.pid)) {
+    throw new Error(`${path} is held by pid ${holder.pid}, which is still running`)
+  }
+  // Moved aside first, so a lock taken since the check is put back instead of deleted.
+  const aside = `${path}.${process.pid}.${randomUUID()}.removed`
+  renameSync(path, aside)
+  if (readLock(aside)?.token !== holder.token) {
+    try {
+      linkSync(aside, path)
+    } finally {
+      unlinkSync(aside)
+    }
+    throw new Error(`${path} was taken by another process meanwhile; it is left in place`)
+  }
+  unlinkSync(aside)
+  return `Removed the lock left by pid ${holder.pid}.\n`
+}
+
+function readState(path) {
   let text
   try {
     text = readFileSync(path, 'utf8')
   } catch (error) {
     if (error.code === 'ENOENT') {
-      return []
+      return { highest: {}, claims: [] }
     }
     throw error
   }
   const parsed = JSON.parse(text)
-  if (parsed.version !== CLAIMS_VERSION || !Array.isArray(parsed.claims)) {
+  if (parsed.version !== CLAIMS_VERSION || !Array.isArray(parsed.claims) || !parsed.highest) {
     throw new Error(`${path}: not a version ${CLAIMS_VERSION} claims file`)
   }
-  return parsed.claims
+  return { highest: parsed.highest, claims: parsed.claims }
 }
 
 /** Replaces the claims file in one rename, so a reader never sees half a write. */
-function writeClaims(path, claims) {
+function writeState(path, { highest, claims }) {
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
   const handle = openSync(temporary, 'w', 0o600)
   try {
-    writeFileSync(handle, `${JSON.stringify({ version: CLAIMS_VERSION, claims }, null, 2)}\n`)
+    const text = JSON.stringify({ version: CLAIMS_VERSION, highest, claims }, null, 2)
+    writeFileSync(handle, `${text}\n`)
   } finally {
     closeSync(handle)
   }
@@ -256,7 +262,7 @@ function requireGit(args, options) {
 
 /** The checkout this command runs in: its root, shared git directory, branch and repository. */
 function checkout(cwd) {
-  const root = requireGit(['rev-parse', '--show-toplevel'], { cwd })
+  const root = realOrResolved(requireGit(['rev-parse', '--show-toplevel'], { cwd }))
   const commonDir = requireGit(['rev-parse', '--git-common-dir'], { cwd: root })
   const gitDir = realOrResolved(resolve(root, commonDir))
   const branch = git(['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: root }).out
@@ -301,64 +307,94 @@ function numbersAt(root, ref) {
     .map((match) => Number(match[1]))
 }
 
-/** `yes` or `no` when git can tell; `unknown` keeps the claim, since a failed probe proves nothing. */
-function branchState(gitDir, branch) {
-  if (!existsSync(gitDir)) {
+function localNumbers(root) {
+  return [...parseRegister(readRegister(root)).entries.values()].map((entry) => entry.number)
+}
+
+/**
+ * Whether the claim's branch exists: `yes`, `no`, or `unknown` when git cannot tell. With
+ * `remote`, the remote itself is asked; otherwise its remote-tracking ref stands in for it.
+ */
+function branchState(claim, { remote = false } = {}) {
+  if (!existsSync(claim.gitDir)) {
     return 'no'
   }
-  let missing = 0
-  for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
-    const { status } = git(['--git-dir', gitDir, 'rev-parse', '--verify', '--quiet', ref])
-    if (status === 0) {
-      return 'yes'
-    }
-    if (status === 1) {
-      missing++
-    }
+  const local = git([
+    '--git-dir',
+    claim.gitDir,
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    `refs/heads/${claim.branch}`,
+  ])
+  if (local.status === 0) {
+    return 'yes'
   }
-  return missing === 2 ? 'no' : 'unknown'
+  if (local.status !== 1) {
+    return 'unknown'
+  }
+  const onRemote = remote
+    ? git([
+        '--git-dir',
+        claim.gitDir,
+        'ls-remote',
+        '--exit-code',
+        '--heads',
+        'origin',
+        claim.branch,
+      ])
+    : git([
+        '--git-dir',
+        claim.gitDir,
+        'rev-parse',
+        '--verify',
+        '--quiet',
+        `refs/remotes/origin/${claim.branch}`,
+      ])
+  if (onRemote.status === 0) {
+    return 'yes'
+  }
+  // ls-remote --exit-code returns 2 when nothing matches; rev-parse --quiet returns 1.
+  return onRemote.status === (remote ? 2 : 1) ? 'no' : 'unknown'
 }
 
 function entryInWorktree(claim) {
   return existsSync(join(claim.worktree, ENTRIES, `${claim.id}.md`))
 }
 
-/** Each claim for `repository` with its state, as `claimState` decides it. */
-function assess(claims, repository, baseNumbers, base, now) {
+function assessOne(claim, inBase, base, options) {
+  const facts = {
+    base,
+    inBase: inBase.has(idNumber(claim.id)),
+    branch: branchState(claim, options),
+    entryInWorktree: entryInWorktree(claim),
+  }
+  return { claim, ...claimState(claim, facts) }
+}
+
+/** Each claim for `repository` with its state. */
+function assess(claims, repository, baseNumbers, base) {
   const inBase = new Set(baseNumbers)
   return claims
     .filter((claim) => claim.repository === repository)
-    .map((claim) => {
-      const open = !claim.mergedAt
-      const facts = {
-        base,
-        inBase: inBase.has(idNumber(claim.id)),
-        branch: open ? branchState(claim.gitDir, claim.branch) : 'unknown',
-        entryInWorktree: open && entryInWorktree(claim),
-      }
-      return { claim, ...claimState(claim, facts, now) }
-    })
+    .map((claim) => assessOne(claim, inBase, base, {}))
 }
 
-/** The claims file after `assessed`: stale claims dropped, newly merged ones marked. */
-function settle(claims, assessed, now) {
-  const byClaim = new Map(assessed.map((item) => [item.claim, item]))
-  return claims.flatMap((claim) => {
-    const item = byClaim.get(claim)
-    if (!item) {
-      return [claim]
-    }
-    if (item.state === 'stale') {
-      return []
-    }
-    if (item.state === 'merged' && !claim.mergedAt) {
-      return [{ ...claim, mergedAt: new Date(now).toISOString() }]
-    }
-    return [claim]
-  })
+function newClaim(here, id, options, base) {
+  return {
+    repository: here.repository,
+    id,
+    subject: options.subject.trim(),
+    branch: here.branch,
+    worktree: here.root,
+    gitDir: here.gitDir,
+    base,
+    agent: options.agent ?? null,
+    claimedAt: new Date().toISOString(),
+  }
 }
 
-function claimCommand(here, options) {
+function requireClaimant(here, options) {
   if (!here.branch) {
     throw new Error(
       'claim from a branch, not a detached HEAD: finish any rebase first, since the claim is kept while its branch exists',
@@ -367,34 +403,58 @@ function claimCommand(here, options) {
   if (!options.subject?.trim()) {
     throw new Error('--subject is required: one line saying what the entry is about')
   }
+}
+
+function claimCommand(here, options) {
+  requireClaimant(here, options)
   const base = options.base ?? defaultBase(here.root)
   if (options.fetch) {
     fetchBase(here.root, base)
   }
   const path = claimsFile()
-  return withLock(`${path}.lock`, () => {
-    const now = Date.now()
-    const baseNumbers = numbersAt(here.root, base)
-    const register = parseRegister(readRegister(here.root)).entries
-    const local = [...register.values()].map((entry) => entry.number)
-    const claims = readClaims(path)
-    const kept = settle(claims, assess(claims, here.repository, baseNumbers, base, now), now)
-    const counted = kept
+  return withLock(lockFile(), () => {
+    const state = readState(path)
+    const claimed = state.claims
       .filter((claim) => claim.repository === here.repository)
       .map((claim) => idNumber(claim.id))
-    const id = nextId([...baseNumbers, ...local, ...counted])
-    const claim = {
-      repository: here.repository,
-      id,
-      subject: options.subject.trim(),
-      branch: here.branch,
-      worktree: here.root,
-      gitDir: here.gitDir,
-      base,
-      agent: options.agent ?? null,
-      claimedAt: new Date(now).toISOString(),
+    const highest = state.highest[here.repository] ?? 0
+    const used = [highest, ...numbersAt(here.root, base), ...localNumbers(here.root), ...claimed]
+    const id = nextId(used)
+    writeState(path, {
+      highest: { ...state.highest, [here.repository]: idNumber(id) },
+      claims: [...state.claims, newClaim(here, id, options, base)],
+    })
+    return `${id}\n`
+  })
+}
+
+/** Takes over a stale claim's ID for this branch, after asking the remote whether its branch is gone. */
+function reclaimCommand(here, id, options) {
+  requireClaimant(here, options)
+  if (!idNumber(id ?? '')) {
+    throw new Error('reclaim needs an ID such as KI-036')
+  }
+  const base = options.base ?? defaultBase(here.root)
+  if (options.fetch) {
+    fetchBase(here.root, base)
+  }
+  const path = claimsFile()
+  return withLock(lockFile(), () => {
+    const state = readState(path)
+    const claim = state.claims.find((item) => item.repository === here.repository && item.id === id)
+    if (!claim) {
+      throw new Error(`${id} has no claim to reclaim; only a recorded stale claim can be checked`)
     }
-    writeClaims(path, [...kept, claim])
+    const inUse = new Set([...numbersAt(here.root, base), ...localNumbers(here.root)])
+    const assessed = assessOne(claim, inUse, base, { remote: true })
+    if (assessed.state !== 'stale') {
+      const why = assessed.reason ? `: ${assessed.reason}` : ''
+      throw new Error(`${id} is ${assessed.state === 'merged' ? 'in use' : 'live'}${why}`)
+    }
+    writeState(path, {
+      highest: state.highest,
+      claims: [...state.claims.filter((item) => item !== claim), newClaim(here, id, options, base)],
+    })
     return `${id}\n`
   })
 }
@@ -408,13 +468,12 @@ function describe({ claim, state, reason }) {
 
 function listCommand(here, options) {
   const base = options.base ?? defaultBase(here.root)
-  const claims = readClaims(claimsFile())
-  const assessed = assess(claims, here.repository, numbersAt(here.root, base), base, Date.now())
-  if (!assessed.length) {
-    return `No claims for ${here.repository}.\n`
-  }
+  const state = readState(claimsFile())
+  const assessed = assess(state.claims, here.repository, numbersAt(here.root, base), base)
+  const highest = state.highest[here.repository]
+  const heading = `Highest ID issued for ${here.repository}: ${highest ? formatId(highest) : 'none'}`
   const rows = assessed.sort((a, b) => idNumber(a.claim.id) - idNumber(b.claim.id)).map(describe)
-  return `${rows.join('\n')}\n`
+  return `${[heading, ...rows].join('\n')}\n`
 }
 
 function releaseCommand(here, id, options) {
@@ -422,47 +481,43 @@ function releaseCommand(here, id, options) {
     throw new Error('release needs an ID such as KI-036')
   }
   const path = claimsFile()
-  return withLock(`${path}.lock`, () => {
-    const claims = readClaims(path)
-    const claim = claims.find((item) => item.repository === here.repository && item.id === id)
+  return withLock(lockFile(), () => {
+    const state = readState(path)
+    const claim = state.claims.find((item) => item.repository === here.repository && item.id === id)
     if (!claim) {
       return `${id} is not claimed.\n`
     }
-    const owned = claim.branch === here.branch && claim.gitDir === here.gitDir
+    const owned = claim.branch === here.branch && claim.worktree === here.root
     if (!owned && !options.force) {
       throw new Error(
         `${id} is claimed by branch ${claim.branch} at ${claim.worktree}; pass --force to release it from here`,
       )
     }
-    writeClaims(
-      path,
-      claims.filter((item) => item !== claim),
-    )
+    writeState(path, { ...state, claims: state.claims.filter((item) => item !== claim) })
     return `Released ${id}.\n`
   })
 }
 
+/** Drops merged and stale claims from the file; IDs only go up, so no ID is freed. */
 function pruneCommand(here, options) {
   const base = options.base ?? defaultBase(here.root)
   if (options.fetch) {
     fetchBase(here.root, base)
   }
   const path = claimsFile()
-  return withLock(`${path}.lock`, () => {
-    const now = Date.now()
-    const claims = readClaims(path)
-    const assessed = assess(claims, here.repository, numbersAt(here.root, base), base, now)
-    writeClaims(path, settle(claims, assessed, now))
-    const lines = assessed.flatMap(({ claim, state, reason }) => {
-      if (state === 'stale') {
-        return [`Pruned ${claim.id}: ${reason}`]
-      }
-      if (state === 'merged' && !claim.mergedAt) {
-        return [`Marked ${claim.id} merged: ${reason}`]
-      }
-      return []
+  return withLock(lockFile(), () => {
+    const state = readState(path)
+    const assessed = assess(state.claims, here.repository, numbersAt(here.root, base), base)
+    const dropped = assessed.filter((item) => item.state !== 'live')
+    const droppedClaims = new Set(dropped.map((item) => item.claim))
+    writeState(path, {
+      ...state,
+      claims: state.claims.filter((claim) => !droppedClaims.has(claim)),
     })
-    return lines.length ? `${lines.join('\n')}\n` : 'No stale claims.\n'
+    if (!dropped.length) {
+      return 'Nothing to prune.\n'
+    }
+    return `${dropped.map(({ claim, state: kind, reason }) => `Pruned ${claim.id} (${kind}): ${reason}`).join('\n')}\n`
   })
 }
 
@@ -480,10 +535,15 @@ function run(args, cwd = process.cwd()) {
   })
   const options = { ...values, fetch: !values['no-fetch'] }
   const [command = 'list', id] = positionals
+  if (command === 'unlock') {
+    return unlockCommand()
+  }
   const here = checkout(cwd)
   switch (command) {
     case 'claim':
       return claimCommand(here, options)
+    case 'reclaim':
+      return reclaimCommand(here, id, options)
     case 'list':
       return listCommand(here, options)
     case 'release':
@@ -491,7 +551,9 @@ function run(args, cwd = process.cwd()) {
     case 'prune':
       return pruneCommand(here, options)
     default:
-      throw new Error(`unknown command ${command}: use claim, list, release or prune`)
+      throw new Error(
+        `unknown command ${command}: use claim, reclaim, list, release, prune or unlock`,
+      )
   }
 }
 
