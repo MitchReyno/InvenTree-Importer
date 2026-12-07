@@ -1,36 +1,38 @@
 #!/usr/bin/env node
 // Reserves known-issue IDs for every checkout and agent on this machine, through one claims file
 // under the user's ~/.agents, so two sessions never take the same ID and meet as an add/add
-// conflict later.
+// conflict later. docs/KNOWN_ISSUES.md describes each claim's lifecycle.
 //
 // Usage: node tooling/known-issues/claim.cjs claim --subject <text> [--base <ref>] [--no-fetch] [--agent <name>]
 //        node tooling/known-issues/claim.cjs list [--base <ref>]
 //        node tooling/known-issues/claim.cjs release <KI-###> [--force]
-//        node tooling/known-issues/claim.cjs prune [--base <ref>]
+//        node tooling/known-issues/claim.cjs prune [--base <ref>] [--no-fetch]
 'use strict'
 
 const { spawnSync } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
 const {
   closeSync,
+  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } = require('node:fs')
 const { homedir } = require('node:os')
-const { dirname, join, resolve } = require('node:path')
+const { dirname, isAbsolute, join, resolve } = require('node:path')
+const { fileURLToPath } = require('node:url')
 const { parseArgs } = require('node:util')
 
 const { ENTRIES, parseRegister, readRegister } = require('./register.cjs')
 
-const CLAIMS_VERSION = 1
-// A claim older than this is stale even if its branch is still there.
-const CLAIM_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
-// A lock held this long belongs to a process that died while holding it.
-const LOCK_STALE_MS = 30_000
+const CLAIMS_VERSION = 2
+// A merged claim still counts toward the next ID this long, so a checkout whose base is older
+// than the merge cannot issue the ID again.
+const MERGED_KEPT_MS = 30 * 24 * 60 * 60 * 1000
 const LOCK_WAIT_MS = 10_000
 const LOCK_RETRY_MS = 50
 const DEFAULT_BASES = ['origin/interactive-app', 'origin/main']
@@ -50,101 +52,162 @@ function idNumber(id) {
   return match ? Number(match[1]) : undefined
 }
 
-/** `host/owner/repo` for an `origin` URL in https, ssh or scp form, so every checkout agrees. */
-function normalizeRemote(url) {
-  const trimmed = url
-    .trim()
-    .replace(/\.git$/, '')
-    .replace(/\/$/, '')
-  const scp = /^[^@/]+@([^:/]+):(.+)$/.exec(trimmed)
+function realOrResolved(path) {
+  try {
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+/**
+ * One key per repository for an `origin` URL: `host/owner/repo` for a network remote in https,
+ * ssh or scp form, and the real path for a local one, given as a path or a `file://` URL.
+ */
+function normalizeRemote(url, root = process.cwd()) {
+  const trimmed = url.trim().replace(/\/$/, '')
+  if (trimmed.startsWith('file://')) {
+    return realOrResolved(fileURLToPath(trimmed))
+  }
+  if (isAbsolute(trimmed) || trimmed.startsWith('.')) {
+    return realOrResolved(resolve(root, trimmed))
+  }
+  const bare = trimmed.replace(/\.git$/, '')
+  const scp = /^[^@/]+@([^:/]+):(.+)$/.exec(bare)
   if (scp) {
     return `${scp[1]}/${scp[2]}`.toLowerCase()
   }
   try {
-    const parsed = new URL(trimmed)
+    const parsed = new URL(bare)
     return `${parsed.hostname}${parsed.pathname}`.toLowerCase()
   } catch {
-    return trimmed
+    return realOrResolved(resolve(root, trimmed))
   }
 }
 
-/** The ID one above every ID the base, this checkout and the live claims already use. */
+/** The ID one above every ID the base, this checkout and the counted claims already use. */
 function nextId(usedNumbers) {
   return formatId(Math.max(0, ...usedNumbers) + 1)
 }
 
 /**
- * Why a claim may be reclaimed, or undefined while it is live. `facts` says whether the base
- * register holds the ID and whether the claim's branch still exists locally or on the remote.
+ * What happens to a claim now: `live` keeps it, `merged` keeps it as a record that still counts
+ * toward the next ID, and `stale` frees its ID. `facts` holds whether the base has the ID,
+ * whether the claim's branch exists (`yes`, `no` or `unknown`), and whether its worktree still
+ * has the entry file.
  */
-function staleReason(claim, facts, now) {
+function claimState(claim, facts, now) {
+  if (claim.mergedAt) {
+    const age = now - Date.parse(claim.mergedAt)
+    return age <= MERGED_KEPT_MS
+      ? { state: 'merged', reason: `counted until 30 days after ${claim.mergedAt}` }
+      : { state: 'stale', reason: 'merged more than 30 days ago' }
+  }
   if (facts.inBase) {
-    return `${claim.id} is in ${facts.base}`
+    return { state: 'merged', reason: `${claim.id} is in ${facts.base}` }
   }
-  if (!facts.branchExists) {
-    return `branch ${claim.branch} no longer exists locally or on the remote`
+  if (facts.branch !== 'no' || facts.entryInWorktree) {
+    return { state: 'live' }
   }
-  const age = now - Date.parse(claim.claimedAt)
-  if (!(age <= CLAIM_MAX_AGE_MS)) {
-    return `claimed more than ${CLAIM_MAX_AGE_MS / (24 * 60 * 60 * 1000)} days ago`
+  return {
+    state: 'stale',
+    reason: `branch ${claim.branch} no longer exists and its worktree has no ${claim.id} entry`,
   }
-  return undefined
 }
 
 function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
-/** Runs `fn` while holding an exclusive lock file beside the claims file. */
-function withLock(lockPath, fn) {
-  mkdirSync(dirname(lockPath), { recursive: true })
-  const deadline = Date.now() + LOCK_WAIT_MS
-  let handle
-  while (handle === undefined) {
-    try {
-      handle = openSync(lockPath, 'wx')
-    } catch (error) {
-      if (error.code !== 'EEXIST') {
-        throw error
-      }
-      if (lockAge(lockPath) > LOCK_STALE_MS) {
-        removeIfPresent(lockPath)
-        continue
-      }
-      if (Date.now() > deadline) {
-        throw new Error(
-          `known_issue_claims_locked: ${lockPath} has been held for over ${LOCK_WAIT_MS} ms`,
-        )
-      }
-      sleep(LOCK_RETRY_MS)
-    }
-  }
+function processAlive(pid) {
   try {
-    writeFileSync(handle, `${process.pid}\n`)
-    return fn()
-  } finally {
-    closeSync(handle)
-    removeIfPresent(lockPath)
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    // EPERM: the process exists but belongs to another user.
+    return error.code === 'EPERM'
   }
 }
 
-function lockAge(lockPath) {
+function readLock(path) {
   try {
-    return Date.now() - statSync(lockPath).mtimeMs
+    const [pid, token] = readFileSync(path, 'utf8').trim().split(' ')
+    return { pid: Number(pid), token }
   } catch (error) {
     if (error.code === 'ENOENT') {
-      return 0
+      return undefined
     }
     throw error
   }
 }
 
-function removeIfPresent(path) {
+/**
+ * Moves aside a lock whose holder has died, and deletes it if what was moved is still that
+ * holder's lock. Moving first means a lock another process takes meanwhile is never deleted.
+ */
+function takeOverDeadLock(lockPath, dead) {
+  const aside = `${lockPath}.${process.pid}.${randomUUID()}.dead`
   try {
-    unlinkSync(path)
+    renameSync(lockPath, aside)
   } catch (error) {
-    if (error.code !== 'ENOENT') {
+    if (error.code === 'ENOENT') {
+      return
+    }
+    throw error
+  }
+  if (readLock(aside)?.token === dead.token) {
+    unlinkSync(aside)
+    return
+  }
+  // A live holder's lock was moved: put it back unless another process has taken the lock since.
+  try {
+    writeFileSync(lockPath, readFileSync(aside), { flag: 'wx' })
+  } catch (error) {
+    if (error.code !== 'EEXIST') {
       throw error
+    }
+  } finally {
+    unlinkSync(aside)
+  }
+}
+
+/**
+ * Runs `fn` while holding a lock file beside the claims file, holding this process's pid and a
+ * token. Only a lock whose process has died is taken over, and the holder deletes the lock only
+ * while it still holds its own token.
+ */
+function withLock(lockPath, fn) {
+  mkdirSync(dirname(lockPath), { recursive: true })
+  const token = randomUUID()
+  const deadline = Date.now() + LOCK_WAIT_MS
+  for (;;) {
+    try {
+      writeFileSync(lockPath, `${process.pid} ${token}\n`, { flag: 'wx' })
+      break
+    } catch (error) {
+      if (error.code !== 'EEXIST') {
+        throw error
+      }
+    }
+    const holder = readLock(lockPath)
+    // A lock still being written has no token yet; it is waited for like a live one.
+    const dead = holder?.token && !(holder.pid > 0 && processAlive(holder.pid))
+    if (dead) {
+      takeOverDeadLock(lockPath, holder)
+      continue
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `known_issue_claims_locked: ${lockPath} is held by pid ${holder?.pid}; remove it if that process is not claiming`,
+      )
+    }
+    sleep(LOCK_RETRY_MS)
+  }
+  try {
+    return fn()
+  } finally {
+    if (readLock(lockPath)?.token === token) {
+      unlinkSync(lockPath)
     }
   }
 }
@@ -168,19 +231,24 @@ function readClaims(path) {
 
 /** Replaces the claims file in one rename, so a reader never sees half a write. */
 function writeClaims(path, claims) {
-  const temporary = `${path}.${process.pid}.tmp`
-  writeFileSync(temporary, `${JSON.stringify({ version: CLAIMS_VERSION, claims }, null, 2)}\n`)
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
+  const handle = openSync(temporary, 'w', 0o600)
+  try {
+    writeFileSync(handle, `${JSON.stringify({ version: CLAIMS_VERSION, claims }, null, 2)}\n`)
+  } finally {
+    closeSync(handle)
+  }
   renameSync(temporary, path)
 }
 
 function git(args, options = {}) {
   const result = spawnSync('git', args, { encoding: 'utf8', ...options })
-  return { ok: result.status === 0, out: (result.stdout ?? '').trim(), err: result.stderr ?? '' }
+  return { status: result.status, out: (result.stdout ?? '').trim(), err: result.stderr ?? '' }
 }
 
 function requireGit(args, options) {
   const result = git(args, options)
-  if (!result.ok) {
+  if (result.status !== 0) {
     throw new Error(`git ${args.join(' ')} failed: ${result.err}`)
   }
   return result.out
@@ -189,17 +257,20 @@ function requireGit(args, options) {
 /** The checkout this command runs in: its root, shared git directory, branch and repository. */
 function checkout(cwd) {
   const root = requireGit(['rev-parse', '--show-toplevel'], { cwd })
-  const gitDir = resolve(root, requireGit(['rev-parse', '--git-common-dir'], { cwd: root }))
+  const commonDir = requireGit(['rev-parse', '--git-common-dir'], { cwd: root })
+  const gitDir = realOrResolved(resolve(root, commonDir))
   const branch = git(['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: root }).out
   const remote = git(['remote', 'get-url', 'origin'], { cwd: root })
-  const repository = remote.ok ? normalizeRemote(remote.out) : gitDir
+  const repository = remote.status === 0 ? normalizeRemote(remote.out, root) : gitDir
   return { root, gitDir, branch, repository }
 }
 
+function refExists(root, ref) {
+  return git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: root }).status === 0
+}
+
 function defaultBase(root) {
-  const base = DEFAULT_BASES.find(
-    (ref) => git(['rev-parse', '--verify', '--quiet', ref], { cwd: root }).ok,
-  )
+  const base = DEFAULT_BASES.find((ref) => refExists(root, ref))
   if (!base) {
     throw new Error(`no base ref found; pass --base (tried ${DEFAULT_BASES.join(', ')})`)
   }
@@ -215,52 +286,82 @@ function fetchBase(root, base) {
   requireGit(['fetch', '--quiet', remote, rest.join('/')], { cwd: root })
 }
 
-/** The entry numbers in the register at `ref`, read from git without a checkout. */
+/** The entry numbers in the register at `ref`; a base without the register has none. */
 function numbersAt(root, ref) {
-  const listed = requireGit(['ls-tree', '--name-only', `${ref}:${ENTRIES}`], { cwd: root })
+  if (!refExists(root, ref)) {
+    throw new Error(`base ${ref} does not exist; fetch it or pass --base`)
+  }
+  const listed = requireGit(['ls-tree', '--full-tree', '--name-only', ref, '--', `${ENTRIES}/`], {
+    cwd: root,
+  })
   return listed
     .split('\n')
-    .map((name) => /^KI-(\d{3,})\.md$/.exec(name))
+    .map((path) => /\/KI-(\d{3,})\.md$/.exec(path))
     .filter(Boolean)
     .map((match) => Number(match[1]))
 }
 
-function branchExists(gitDir, branch) {
-  return ['refs/heads/', 'refs/remotes/origin/'].some(
-    (prefix) =>
-      git(['--git-dir', gitDir, 'rev-parse', '--verify', '--quiet', `${prefix}${branch}`]).ok,
-  )
+/** `yes` or `no` when git can tell; `unknown` keeps the claim, since a failed probe proves nothing. */
+function branchState(gitDir, branch) {
+  if (!existsSync(gitDir)) {
+    return 'no'
+  }
+  let missing = 0
+  for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
+    const { status } = git(['--git-dir', gitDir, 'rev-parse', '--verify', '--quiet', ref])
+    if (status === 0) {
+      return 'yes'
+    }
+    if (status === 1) {
+      missing++
+    }
+  }
+  return missing === 2 ? 'no' : 'unknown'
 }
 
-/** Each claim for `repository` with the reason it is stale, if it is. */
+function entryInWorktree(claim) {
+  return existsSync(join(claim.worktree, ENTRIES, `${claim.id}.md`))
+}
+
+/** Each claim for `repository` with its state, as `claimState` decides it. */
 function assess(claims, repository, baseNumbers, base, now) {
   const inBase = new Set(baseNumbers)
   return claims
     .filter((claim) => claim.repository === repository)
-    .map((claim) => ({
-      claim,
-      stale: staleReason(
-        claim,
-        {
-          base,
-          inBase: inBase.has(idNumber(claim.id)),
-          branchExists: branchExists(claim.gitDir, claim.branch),
-        },
-        now,
-      ),
-    }))
+    .map((claim) => {
+      const open = !claim.mergedAt
+      const facts = {
+        base,
+        inBase: inBase.has(idNumber(claim.id)),
+        branch: open ? branchState(claim.gitDir, claim.branch) : 'unknown',
+        entryInWorktree: open && entryInWorktree(claim),
+      }
+      return { claim, ...claimState(claim, facts, now) }
+    })
 }
 
-/** Claims with the stale ones for `repository` left out. */
-function withoutStale(claims, assessed) {
-  const stale = new Set(assessed.filter((item) => item.stale).map((item) => item.claim))
-  return claims.filter((claim) => !stale.has(claim))
+/** The claims file after `assessed`: stale claims dropped, newly merged ones marked. */
+function settle(claims, assessed, now) {
+  const byClaim = new Map(assessed.map((item) => [item.claim, item]))
+  return claims.flatMap((claim) => {
+    const item = byClaim.get(claim)
+    if (!item) {
+      return [claim]
+    }
+    if (item.state === 'stale') {
+      return []
+    }
+    if (item.state === 'merged' && !claim.mergedAt) {
+      return [{ ...claim, mergedAt: new Date(now).toISOString() }]
+    }
+    return [claim]
+  })
 }
 
 function claimCommand(here, options) {
   if (!here.branch) {
     throw new Error(
-      'claim from a branch, not a detached HEAD: the claim is kept while its branch exists',
+      'claim from a branch, not a detached HEAD: finish any rebase first, since the claim is kept while its branch exists',
     )
   }
   if (!options.subject?.trim()) {
@@ -270,23 +371,18 @@ function claimCommand(here, options) {
   if (options.fetch) {
     fetchBase(here.root, base)
   }
-  const baseNumbers = numbersAt(here.root, base)
-  const local = parseRegister(readRegister(here.root)).entries
   const path = claimsFile()
   return withLock(`${path}.lock`, () => {
+    const now = Date.now()
+    const baseNumbers = numbersAt(here.root, base)
+    const register = parseRegister(readRegister(here.root)).entries
+    const local = [...register.values()].map((entry) => entry.number)
     const claims = readClaims(path)
-    const live = withoutStale(
-      claims,
-      assess(claims, here.repository, baseNumbers, base, Date.now()),
-    )
-    const claimed = live
+    const kept = settle(claims, assess(claims, here.repository, baseNumbers, base, now), now)
+    const counted = kept
       .filter((claim) => claim.repository === here.repository)
       .map((claim) => idNumber(claim.id))
-    const id = nextId([
-      ...baseNumbers,
-      ...[...local.values()].map((entry) => entry.number),
-      ...claimed,
-    ])
+    const id = nextId([...baseNumbers, ...local, ...counted])
     const claim = {
       repository: here.repository,
       id,
@@ -296,31 +392,28 @@ function claimCommand(here, options) {
       gitDir: here.gitDir,
       base,
       agent: options.agent ?? null,
-      claimedAt: new Date().toISOString(),
+      claimedAt: new Date(now).toISOString(),
     }
-    writeClaims(path, [...live, claim])
+    writeClaims(path, [...kept, claim])
     return `${id}\n`
   })
 }
 
+function describe({ claim, state, reason }) {
+  const agent = claim.agent ? `, ${claim.agent}` : ''
+  const owner = `${claim.branch} at ${claim.worktree}, ${claim.claimedAt}${agent}`
+  const verdict = reason ? `${state}: ${reason}` : state
+  return `${claim.id}  ${claim.subject}\n        ${owner} (${verdict})`
+}
+
 function listCommand(here, options) {
   const base = options.base ?? defaultBase(here.root)
-  const assessed = assess(
-    readClaims(claimsFile()),
-    here.repository,
-    numbersAt(here.root, base),
-    base,
-    Date.now(),
-  )
+  const claims = readClaims(claimsFile())
+  const assessed = assess(claims, here.repository, numbersAt(here.root, base), base, Date.now())
   if (!assessed.length) {
     return `No claims for ${here.repository}.\n`
   }
-  const rows = assessed
-    .sort((a, b) => idNumber(a.claim.id) - idNumber(b.claim.id))
-    .map(({ claim, stale }) => {
-      const state = stale ? `stale: ${stale}` : 'live'
-      return `${claim.id}  ${claim.subject}\n        ${claim.branch} at ${claim.worktree}, ${claim.claimedAt}${claim.agent ? `, ${claim.agent}` : ''} (${state})`
-    })
+  const rows = assessed.sort((a, b) => idNumber(a.claim.id) - idNumber(b.claim.id)).map(describe)
   return `${rows.join('\n')}\n`
 }
 
@@ -335,9 +428,10 @@ function releaseCommand(here, id, options) {
     if (!claim) {
       return `${id} is not claimed.\n`
     }
-    if (claim.branch !== here.branch && !options.force) {
+    const owned = claim.branch === here.branch && claim.gitDir === here.gitDir
+    if (!owned && !options.force) {
       throw new Error(
-        `${id} is claimed by branch ${claim.branch}; pass --force to release it from here`,
+        `${id} is claimed by branch ${claim.branch} at ${claim.worktree}; pass --force to release it from here`,
       )
     }
     writeClaims(
@@ -353,16 +447,22 @@ function pruneCommand(here, options) {
   if (options.fetch) {
     fetchBase(here.root, base)
   }
-  const baseNumbers = numbersAt(here.root, base)
   const path = claimsFile()
   return withLock(`${path}.lock`, () => {
+    const now = Date.now()
     const claims = readClaims(path)
-    const assessed = assess(claims, here.repository, baseNumbers, base, Date.now())
-    const removed = assessed.filter((item) => item.stale)
-    writeClaims(path, withoutStale(claims, assessed))
-    return removed.length
-      ? removed.map(({ claim, stale }) => `Pruned ${claim.id}: ${stale}`).join('\n') + '\n'
-      : 'No stale claims.\n'
+    const assessed = assess(claims, here.repository, numbersAt(here.root, base), base, now)
+    writeClaims(path, settle(claims, assessed, now))
+    const lines = assessed.flatMap(({ claim, state, reason }) => {
+      if (state === 'stale') {
+        return [`Pruned ${claim.id}: ${reason}`]
+      }
+      if (state === 'merged' && !claim.mergedAt) {
+        return [`Marked ${claim.id} merged: ${reason}`]
+      }
+      return []
+    })
+    return lines.length ? `${lines.join('\n')}\n` : 'No stale claims.\n'
   })
 }
 
@@ -404,4 +504,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { nextId, normalizeRemote, run, staleReason, withLock }
+module.exports = { claimState, nextId, normalizeRemote, run, withLock }

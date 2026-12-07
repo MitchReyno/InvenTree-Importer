@@ -37,21 +37,27 @@ A status may be followed by details in brackets or after a dash, such as `Planne
 2. Create `docs/known-issues/KI-###.md` in the format above, with a priority from the scale.
 3. Mark a defect that sits at one code site with `TODO(KI-###): <what is wrong here>`, and list the ID in the change's `notes.md` open items and in the PR body.
 
-If git reports an add/add conflict on your entry's file when you rebase or merge, another branch took that ID first, from another machine or without a claim. Keep their file, claim a new ID for yours, release the old claim with `pnpm known-issues:claim release <KI-###>`, and update your `TODO(KI-###)` comments, notes and PR body to match.
+If git reports an add/add conflict on your entry's file when you rebase or merge, another branch took that ID first, from another machine or without a claim. Keep their file, claim a new ID for yours, release the old claim with `pnpm known-issues:claim release <KI-###>`, and update your `TODO(KI-###)` comments, notes and PR body to match. A rebase leaves HEAD detached while it stops on the conflict, and `claim` needs a branch, so move your entry aside, finish the rebase, then claim.
 
 ## Claiming IDs
 
-Claims are kept in `~/.agents/known-issue-claims.json`, one file for every checkout and agent on this machine, so two sessions never take the same ID. Set `KNOWN_ISSUE_CLAIMS_FILE` to use another file. A claim records the repository, the ID, its subject, and the branch, worktree, base ref, agent and time it was made for.
+Claims are kept in `~/.agents/known-issue-claims.json`, one file for every checkout and agent on this machine, so two sessions never take the same ID. Set `KNOWN_ISSUE_CLAIMS_FILE` to use another file. A claim records the repository, the ID, its subject, and the branch, worktree, git directory, base ref, agent and time it was made for.
 
-`claim` fetches the base (`origin/interactive-app`, else `origin/main`; `--base <ref>` to choose, `--no-fetch` to skip), and under a lock beside the file takes one above the highest of the base's entries, this checkout's entries and the repository's live claims. Pass `--agent <name>` to record who claimed it.
+`claim` fetches the base (`origin/interactive-app`, else `origin/main`; `--base <ref>` to choose, `--no-fetch` to skip), and under a lock beside the file takes one above the highest of the base's entries, this checkout's entries and the repository's live and merged claims. Pass `--agent <name>` to record who claimed it.
 
-A claim is stale, and its ID can be claimed again, once:
+Each claim goes through these states, which `list` shows:
 
-- its ID is in the base, because the entry merged;
-- its branch no longer exists locally or on the remote;
-- it is more than 30 days old.
+| State  | Meaning                                                                | Set when                                                                                                                       | Ends when                                                    | Counts toward the next ID |
+| ------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ------------------------- |
+| Live   | A branch may still add the entry.                                      | `claim` takes the ID.                                                                                                          | The ID is in the base, or the claim goes stale.              | Yes                       |
+| Merged | The entry is in the base; kept so a checkout with an older base skips it. | A `claim` or `prune` finds the ID in the base, and records when.                                                            | 30 days after that, when it goes stale.                      | Yes                       |
+| Stale  | Nothing uses the ID; the next `claim` or `prune` drops the claim.      | Its branch is gone locally and on the remote and its worktree has no entry file with the ID, or it was merged over 30 days ago. | It is dropped.                                               | No                        |
 
-`pnpm known-issues:claim list` shows the repository's claims and whether each is live; `prune` drops the stale ones, which `claim` also does. `release <KI-###>` drops a claim you no longer need; from another branch it needs `--force`. Claims only cover this machine: work on other machines can still take the same ID, which the add/add conflict above catches.
+A claim stays live while git cannot tell whether its branch exists, and however old it is: only `release` ends a claim whose branch is still there. A renamed branch keeps its claim while the worktree holds the entry file.
+
+`pnpm known-issues:claim list` shows the repository's claims and their states; `prune` drops the stale ones and marks merged ones, as `claim` also does. `release <KI-###>` drops a claim you no longer need; from another branch or checkout it needs `--force`. Claims only cover this machine: work on other machines can still take the same ID, which the add/add conflict above catches.
+
+The lock beside the file holds its process's ID. A waiting `claim` takes over a lock only once that process has exited, and gives up after 10 seconds while it is alive.
 
 ## Updating and closing an entry
 
@@ -59,7 +65,7 @@ Edit the entry's file in place. To close it, set its status to Fixed with the cl
 
 ## Checks
 
-`pnpm test:known-issues`, which CI runs on every change, fails when:
+`pnpm test:known-issues`, which CI runs on every change with the claim tool's tests, fails when:
 
 - a file in `docs/known-issues/` that git does not ignore is not named `KI-` followed by three or more digits and `.md`, or has extra leading zeros;
 - an entry has no `#` title, or its header lacks a valid status or priority, or repeats one;
