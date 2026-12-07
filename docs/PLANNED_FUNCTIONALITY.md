@@ -377,6 +377,16 @@ Agent failures are often reported under the wrong reason or none: a VM turn that
 
 ### Medium
 
+#### BI-034 — Catch version skew between components early
+
+Separately deployed parts disagree late: a server that seals a manifest field an older agent VM image doesn't know sends the turn anyway, so it fails mid-turn as an interruption; nothing makes a browser write change bump the client level; and an agent write whose commit acknowledgement was lost is reported as having changed nothing. The guest's turn greeting gains a named capability map with a cumulative manifest revision, and the coordinator claims only a guest that can read the turn's manifest, failing with its own code before anything is sent when a fresh guest proves the image outdated. A contracts test and a CI history check tie the client level to the write contracts, and write tools report a known rollback, an unknown commit and a known commit apart, for every session, with one guard so a refreshed synthetic lead whose checkpoint is reused does not republish an uncertain lot proposal. Operation IDs with idempotent replay, which would let the lead reconcile uncertain writes, are a separate follow-up. A `/6` proposal resting on a source the `/7` checks would refuse is stored stale before any publication effect, and the client level also covers write success responses.
+
+- Change: `catch-version-skew-early`
+- Status: Planned
+- Size: L — a client-level ledger with a CI history check, characterization tests, the greeting map and cumulative manifest revision with a retained-manifest corpus, the claim-time peer selection with a new failure code, outcome classification with one synthetic lead guard, and `/6` proposals stored stale, in six delivery PRs and a final sync-and-archive PR; no migration.
+- Prerequisites: None for the plan, PR-A, PR-B or PR-E. PR-A should land before or with BI-028 (`push-agent-activity-live`) PR-B2. PR-C1 coordinates with BI-029 (`capture-agent-raw-output`) on `raw_output` and should precede BI-022 (`agent-stage-inputs-outputs`) PR-G2, which takes manifest revision 3. PR-C2 coordinates with BI-032 (`name-agent-failure-causes`) and BI-031 (`explicit-agent-turn-state`); PR-D with BI-031. None of these are hard prerequisites; whichever lands second adapts.
+- OpenSpec: [catch-version-skew-early](../openspec/changes/catch-version-skew-early/)
+
 #### BI-011 — Remove unused legacy code
 
 Sweep the backend, frontend, contracts, scripts and skills for unused legacy code and remove it. Candidates include superseded components, compatibility shims, fallback adapters and dead configuration; old-link redirects that a current spec requires stay unless that spec changes. The app has essentially one user, so backwards compatibility is not a goal in itself. Keep a legacy path only where a database migration cannot preserve data records that continuing functionality needs; otherwise migrate the data and delete the old path. Code kept for a planned item is not legacy and stays.
