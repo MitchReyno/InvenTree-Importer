@@ -35,7 +35,14 @@ Before syncing or archiving, make sure every box in `tasks.md` outside the final
 - If an unchecked line describes an action that has already been done, check it in the sync-and-archive PR itself. This corrects the record; the work still belongs to its original PR.
 - Never check work that has not been done. Finish it first, or stop and ask the user how to handle it.
 
-The PR then runs the overlap check below, syncs the delta specs (a `skip_specs` change has none; never archive with pending deltas unsynced), records the final open items in `notes.md`, archives the change and updates its index links. The final task's own boxes are checked as its steps complete, so the archived `tasks.md` has no unchecked box.
+Work through the final task in this order. The generated sync and archive skills do not check `tasks.md` themselves, so this order is the gate:
+
+1. Reconcile `tasks.md` as above.
+2. Run the overlap check below.
+3. Sync the delta specs and confirm none is left pending. A `skip_specs` change has none. If the sync is blocked or declined, stop: do not archive.
+4. Record the final open items in `notes.md`, archive the change and update its index links.
+
+The final task's own boxes are checked as its steps complete, so the archived `tasks.md` has no unchecked box.
 
 ## Agent and CLI entry points
 
