@@ -1,12 +1,61 @@
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
-import { LIVE_MAX_STREAMS, LIVE_REPLAY_WINDOW, type LiveCursorDto } from '@invimport/contracts'
+import {
+  LIVE_MAX_STREAMS,
+  LIVE_REPLAY_WINDOW,
+  LIVE_TOPICS,
+  type LiveCursorDto,
+} from '@invimport/contracts'
 import { transaction } from '#/db/database.ts'
 import type { DevConfig } from '#/config.ts'
 import { ProjectionAborted } from './projection-gate.ts'
+import { windowTopics, type LiveTopic } from './topics.ts'
 
 export interface LiveHead extends LiveCursorDto {
   batch_id: string
   reset: boolean
+  /** What the window since the client's cursor changed; every topic for a reset. */
+  topics: LiveTopic[]
+}
+
+type Query = <R extends QueryResultRow>(text: string, values?: unknown[]) => Promise<{ rows: R[] }>
+
+/**
+ * The window between the client's cursor and the head. It is a reset when the cursor is unknown
+ * or ahead, the window is too long or not contiguous, or it holds a kind with no topics.
+ */
+async function projectWindow(
+  query: Query,
+  streamId: string,
+  head: string,
+  cursor: string | undefined,
+): Promise<{ reset: boolean; topics: LiveTopic[] }> {
+  const everything = { reset: true, topics: [...LIVE_TOPICS] }
+  if (cursor === undefined || BigInt(cursor) > BigInt(head)) {
+    return everything
+  }
+  const distance = BigInt(head) - BigInt(cursor)
+  if (distance === 0n) {
+    return { reset: false, topics: [] }
+  }
+  if (distance > BigInt(LIVE_REPLAY_WINDOW)) {
+    return everything
+  }
+  const replay = await query<{ sequence: string; kind: string }>(
+    `SELECT sequence,kind FROM public.ui_event
+     WHERE stream_id=$1 AND sequence>$2 AND sequence<=$3
+     ORDER BY sequence LIMIT $4`,
+    [streamId, cursor, head, LIVE_REPLAY_WINDOW],
+  )
+  const contiguous =
+    BigInt(replay.rows.length) === distance &&
+    replay.rows.every(
+      (event, index) => BigInt(event.sequence) === BigInt(cursor) + BigInt(index) + 1n,
+    )
+  if (!contiguous) {
+    return everything
+  }
+  const topics = windowTopics(replay.rows.map((event) => event.kind))
+  return topics ? { reset: false, topics } : everything
 }
 
 /** A projection in its own transaction on `pool`, with no deadline. */
@@ -61,24 +110,13 @@ export async function projectHeads(
   const previous = new Map(cursors.map((cursor) => [cursor.stream_id, cursor.sequence]))
   const heads: LiveHead[] = []
   for (const row of rows.rows.slice(0, LIVE_MAX_STREAMS)) {
-    const sequence = previous.get(row.stream_id)
-    let reset = sequence === undefined || BigInt(sequence) > BigInt(row.sequence)
-    if (sequence !== undefined && BigInt(sequence) < BigInt(row.sequence)) {
-      const distance = BigInt(row.sequence) - BigInt(sequence)
-      reset = distance > BigInt(LIVE_REPLAY_WINDOW)
-      if (!reset) {
-        const replay = await query<{ sequence: string }>(
-          'SELECT sequence FROM public.ui_event WHERE stream_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence LIMIT $4',
-          [row.stream_id, sequence, row.sequence, LIVE_REPLAY_WINDOW],
-        )
-        reset =
-          BigInt(replay.rows.length) !== distance ||
-          replay.rows.some(
-            (event, index) => BigInt(event.sequence) !== BigInt(sequence) + BigInt(index) + 1n,
-          )
-      }
-    }
-    heads.push({ ...row, reset })
+    const window = await projectWindow(
+      query,
+      row.stream_id,
+      row.sequence,
+      previous.get(row.stream_id),
+    )
+    heads.push({ ...row, ...window })
   }
   return { heads, truncated: rows.rows.length > LIVE_MAX_STREAMS }
 }

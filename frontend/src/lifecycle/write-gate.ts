@@ -1,3 +1,5 @@
+import { UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
+
 /**
  * Why this page may no longer write: the server speaks a newer live protocol, so this build's
  * requests may no longer mean what the server expects; or it runs without a database.
@@ -53,27 +55,36 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
   let blocked: WriteBlock | null = null
   const listeners = new Set<() => void>()
 
+  /** Latches writes off; update-required replaces a no-database latch, and nothing reopens them. */
+  const latch = (reason: WriteBlock) => {
+    if (blocked === reason || blocked === 'update_required') {
+      return
+    }
+    blocked = reason
+    for (const listener of listeners) {
+      listener()
+    }
+  }
+
   const gatedFetch: typeof fetch = async (input, init) => {
     const request = requestOf(input, init)
     if (blocked !== null && !readsOnly(request.method, request.url, blocked)) {
       throw new WritesBlocked(blocked)
     }
 
-    return transport(input, init)
+    const response = await transport(input, init)
+    // The server refused this build's write contract before changing anything.
+    if (response.headers.get(UPDATE_REQUIRED_HEADER) !== null) {
+      latch('update_required')
+      throw new WritesBlocked('update_required')
+    }
+
+    return response
   }
 
   return {
     blocked: () => blocked,
-    /** Latches writes off; update-required replaces a no-database latch, and nothing reopens them. */
-    latch(reason: WriteBlock) {
-      if (blocked === reason || blocked === 'update_required') {
-        return
-      }
-      blocked = reason
-      for (const listener of listeners) {
-        listener()
-      }
-    },
+    latch,
     subscribe(listener: () => void) {
       listeners.add(listener)
 

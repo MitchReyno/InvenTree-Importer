@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer as portServer } from 'node:net'
 import { database } from '#/db/database.ts'
 import { processingCheckpoint } from '../../support/processing-process.ts'
+import { clientLevel } from '../../support/client-level.ts'
 
 const repository = fileURLToPath(new URL('../../../../', import.meta.url))
 
@@ -107,6 +108,7 @@ test(
         headers: {
           origin,
           'content-type': 'application/json',
+          ...clientLevel,
           'x-intake-csrf': csrf,
           'idempotency-key': randomUUID(),
         },
@@ -384,6 +386,7 @@ test(
         headers: {
           origin,
           'content-type': 'application/json',
+          ...clientLevel,
           'x-intake-csrf': csrf,
           'idempotency-key': randomUUID(),
         },

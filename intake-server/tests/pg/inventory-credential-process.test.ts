@@ -6,6 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { captureProcess } from '../support/capture-process.ts'
+import { clientLevel } from '../support/client-level.ts'
 
 const PLANTED = 'planted-replacement-0123456789abcdef'
 
@@ -56,6 +57,7 @@ test('a replaced token is used by the running server and again after a restart, 
         method,
         headers: {
           origin: h.origin,
+          ...clientLevel,
           'x-intake-csrf': csrf,
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
@@ -88,12 +90,17 @@ test('a replaced token is used by the running server and again after a restart, 
     await call('/api/v1/readiness')
     await call('/api/v1/connection-status/check', {
       method: 'POST',
-      headers: { origin: h.origin, 'x-intake-csrf': csrf },
+      headers: { origin: h.origin, ...clientLevel, 'x-intake-csrf': csrf },
     })
     await call('/api/v1/not-a-route')
     await call('/api/v1/inventory-credential', {
       method: 'PUT',
-      headers: { origin: h.origin, 'x-intake-csrf': csrf, 'content-type': 'application/json' },
+      headers: {
+        origin: h.origin,
+        ...clientLevel,
+        'x-intake-csrf': csrf,
+        'content-type': 'application/json',
+      },
       body: `{"token":"${PLANTED} broken`,
     })
 

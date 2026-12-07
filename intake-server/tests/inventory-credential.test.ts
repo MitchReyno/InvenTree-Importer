@@ -45,6 +45,7 @@ import {
 } from '#/inventory/credential-routes.ts'
 import { configureReadTarget } from '#/inventory/read-target.ts'
 import { inventoryTransport, withoutEcho } from '#/inventory/transport.ts'
+import { clientLevel } from './support/client-level.ts'
 
 const ENVIRONMENT_TOKEN = 'environment-token-synthetic'
 // Planted so every response and log line can be searched for it.
@@ -122,7 +123,12 @@ async function credentialServer(overrides: Overrides = {}) {
       })
     ).json() as { csrf_token: string }
   ).csrf_token
-  const headers = { host: '127.0.0.1:4334', origin: config.origin, 'x-intake-csrf': csrf }
+  const headers = {
+    host: '127.0.0.1:4334',
+    origin: config.origin,
+    ...clientLevel,
+    'x-intake-csrf': csrf,
+  }
   return {
     app,
     holder,

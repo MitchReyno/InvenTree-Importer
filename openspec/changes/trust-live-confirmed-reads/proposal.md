@@ -26,7 +26,7 @@ This is option 3 from the 2026-11-23 discussion. Mitch asked for it as its own c
 
 ## Current behavior and evidence
 
-- Commands are enabled only by a successful read made since the page opened (the successful-read latch, plus Review's capture-revision check; see `polish-ui-styling-and-loading/design.md`).
+- Commands are enabled only by a successful read made since the page opened (the successful-read latch, plus Review's capture-revision check; see [`polish-ui-styling-and-loading/design.md`](../archive/2026-12-07-polish-ui-styling-and-loading/design.md)).
 - The live channel delivers commit-ordered cursor hints with gap and reset handling (live-updates "Live commit-ordered cursor hints", "Live reset on gaps"). `frontend/src/components/operations/LiveUpdates.tsx` debounces reconciliation and invalidates queries; it doesn't refetch inactive ones.
 - Most commands send an expected revision that the server checks, but not all. Batch Pause and Resume (`intake-server/src/agents/routes.ts`, `contracts/src/agents.ts` `AgentPauseUpdate`) carry none.
 

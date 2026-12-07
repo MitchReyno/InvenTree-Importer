@@ -225,6 +225,16 @@ Once the server reports a history identity, it SHALL refuse an Intake API write 
 - **WHEN** it sends a write with no history identity
 - **THEN** the server refuses it with update-required and changes nothing; a legacy chat retry matching a committed receipt still returns that receipt.
 
+### Requirement: Writes from an outdated client are refused
+
+Every Intake API request SHALL carry the client's API level. The server SHALL refuse a write whose level it doesn't support (missing, older or newer) with update-required and no mutation, except exact replay of a committed chat receipt. A server whose write contract changes SHALL change the levels it supports. The client SHALL treat the refusal as update-required and keep its drafts.
+
+#### Scenario: Tab left open across a deploy
+
+- **GIVEN** an open tab whose client level the deployed or rolled-back server doesn't support, holding a valid write token and a draft, with no `1002` close
+- **WHEN** it sends a write
+- **THEN** the server refuses it with update-required and changes nothing, the tab enters update-required and keeps the draft, and an exact replay of a committed chat receipt is still served.
+
 ### Requirement: Stream removal sends a replacement ready
 
 When a tracked stream leaves a subscription that remains authorized, the server SHALL send one replacement `ready` frame, even if no stream is added and truncation is unchanged. The client SHALL replace its cursor set with the frame's, and clear cached-read proofs for the affected scope before refetching.
@@ -312,7 +322,7 @@ Per `ready` or `changed` frame the browser SHALL mark relevant cached reads not 
 
 #### Scenario: Status-only frame without usable progress
 
-- **GIVEN** a browser that can't show that the window's progress is complete: a PR-B tab, a `progress_count` of zero or different from the frames it published, or progress for that stream discarded since its previous `changed` frame
+- **GIVEN** a browser that can't show that the window's progress is complete: a PR-B3 to PR-B5 tab (PR-B1 and PR-B2 tabs still reconcile every read), a `progress_count` of zero or different from the frames it published, or progress for that stream discarded since its previous `changed` frame
 - **WHEN** that window's `status`-only frame arrives
 - **THEN** it is handled as a `sessions` frame for refetching and display freshness, so Capture's Processing status read, Processing and the session lists still update; because its kinds are all status, it doesn't move command cutoffs, so Pause all and Resume stay available.
 

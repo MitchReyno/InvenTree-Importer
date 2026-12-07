@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
+import { LIVE_TOPICS } from '@invimport/contracts'
 import { inStreamOrder } from '#/db/authority.ts'
 import { EVENT_KIND_TOPICS, isEventKind } from '#/live/topics.ts'
 
@@ -121,9 +122,16 @@ test('no read a `sessions` hint skips depends on a table that a `sessions` write
   assert.deepEqual(overlaps, [])
 })
 
-test('`sessions` is the only kind group the audit narrows, and every topic has a kind', () => {
+test('`sessions` and `status` are the only kind groups the audit narrows, and every topic has a kind', () => {
   const topics = new Set(Object.values(EVENT_KIND_TOPICS).flat())
-  assert.deepEqual([...topics].sort(), ['capture', 'media', 'processing', 'review', 'sessions'])
+  assert.deepEqual([...topics].sort(), [...LIVE_TOPICS].sort())
+  // Only status lines are `status`: they change no command input.
+  assert.deepEqual(
+    Object.entries(EVENT_KIND_TOPICS)
+      .filter(([, kindTopics]) => (kindTopics as readonly string[]).includes('status'))
+      .map(([kind]) => kind),
+    ['session_status'],
+  )
   for (const [kind, kindTopics] of Object.entries(EVENT_KIND_TOPICS)) {
     assert.equal(kindTopics.length, 1, kind)
   }

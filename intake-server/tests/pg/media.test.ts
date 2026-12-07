@@ -34,6 +34,7 @@ import { grantCapture } from '#/capture/grants.ts'
 import { database } from '#/db/database.ts'
 import { isolatedDatabase, seedAuthority } from '../support/database.ts'
 import { decodeQueuedMedia, expectNoQueuedMedia } from '../support/media-decode.ts'
+import { clientLevel } from '../support/client-level.ts'
 
 function captureValue(value: unknown): CaptureSnapshotDto {
   validate('CaptureSnapshot', value)
@@ -103,6 +104,7 @@ test('retained originals cross actual HTTP/PG/files/restart boundaries with no f
       method: 'POST',
       headers: {
         origin: config.origin,
+        ...clientLevel,
         'x-intake-csrf': token,
         'idempotency-key': randomUUID(),
         'content-type': 'application/json',
@@ -116,6 +118,7 @@ test('retained originals cross actual HTTP/PG/files/restart boundaries with no f
       method: 'POST',
       headers: {
         origin: config.origin,
+        ...clientLevel,
         'x-intake-csrf': token,
         'idempotency-key': key,
         'content-type': 'application/octet-stream',
