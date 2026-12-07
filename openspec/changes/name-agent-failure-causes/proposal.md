@@ -70,7 +70,7 @@ Not included:
 - **New categories or codes.** Every remap uses an existing category, so an older build still validates stored failures (the memory change's rollback problem, archived design "Migration, rollout and recovery").
 - **Rewriting stored failures.** Failures already retained keep the category they were stored with.
 
-Compatibility: no database migration. The final frame is unchanged; the probe answer and the journal gain optional data that older versions ignore. The [design](design.md#wire-and-journal-compatibility) covers each mix of host and guest versions and a rollback.
+Compatibility: no database migration. A first report's final frame is unchanged; the probe answer and the journal gain optional data that older versions ignore. A command replayed to a journalled entry now carries its recorded detail in the final frame, which an older coordinator already reads, so it settles there as the first report would have. The [design](design.md#wire-and-journal-compatibility) covers each mix of host and guest versions and a rollback.
 
 ## Reuse and dependency assessment
 
@@ -97,7 +97,7 @@ None.
   - added: a failed VM turn is described by its cause; categories follow where a failure came from; a delivery failure doesn't replace an earlier result; a turn recovered from the guest's journal keeps its cause;
   - modified: "Memory exhaustion is its own failure" (a lost final report keeps the memory cause) and "A turn without a free VM connection goes back to the queue" (`agent_vm_unavailable` for every route without a relay, and for a connection lost before sending).
 - `shared-vm-execution`:
-  - modified: "Guest-reported provider error" (a turn settled from the journal keeps the provider error journalled beside its outcome when that record is present and valid, and settles from the outcome alone otherwise).
+  - modified: "Guest-reported provider error" (a turn settled from the journal keeps the provider error journalled beside its outcome when that record is present and valid at read time, and settles from the outcome alone otherwise).
 
 The codec and the decoder summary change no requirement: the codec is behaviour-preserving, and the decoder summary is development tooling output.
 

@@ -2,7 +2,7 @@
 
 ### Requirement: Guest-reported provider error
 
-A guest turn that ends with a provider error SHALL send the provider's error kind, result type and HTTP status with its failure outcome, using the same fixed list as the session failure. In a tool session the provider runs in the tool worker, which passes the error to its supervisor; the supervisor and the host each accept only listed values. A turn settled from the guest journal after a lost connection SHALL settle with the provider error the guest journalled beside its outcome, checked against the same fixed list, when that record is present and valid for the entry. Otherwise it SHALL settle with its outcome alone.
+A guest turn that ends with a provider error SHALL send the provider's error kind, result type and HTTP status with its failure outcome, using the same fixed list as the session failure. In a tool session the provider runs in the tool worker, which passes the error to its supervisor; the supervisor and the host each accept only listed values. A turn settled from the guest journal after a lost connection SHALL settle with the provider error the guest journalled beside its outcome, checked against the same fixed list, when that record is present and valid for the entry at the time it is read. Otherwise it SHALL settle with its outcome alone.
 
 #### Scenario: Failed provider turn in the guest
 

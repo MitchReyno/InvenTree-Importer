@@ -128,7 +128,7 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 #### Scenario: An earlier child failure
 
-- **GIVEN** a running session whose CLI has already exceeded the frame limit when its delivery fails
+- **GIVEN** a running session whose CLI exceeds the frame limit before its delivery fails, including while that delivery's inbox read is in flight and before the turn has read the child's failure
 - **WHEN** the turn settles
 - **THEN** its failure is `agent_frame_capacity`, and the session settles as that failure does: on a host, `failed` rather than `interrupted`
 
@@ -140,23 +140,23 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 ### Requirement: A turn recovered from the guest's journal keeps its cause
 
-When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is present under its final name and valid for that entry, the turn SHALL keep them, and SHALL be retained and settled as it would have been from the final report. An entry without such a record SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
+When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is present under its final name and valid for that entry when the probe or a re-sent command reads it, the turn SHALL keep them, and SHALL be retained and settled as it would have been from the final report. An entry without such a record SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
 
 #### Scenario: Final report lost after a failure with a cause
 
-- **GIVEN** a VM turn that failed with cause `agent_frame_capacity`, whose connection drops before the coordinator reads its final report
+- **GIVEN** a VM turn that failed with cause `agent_frame_capacity`, whose connection drops before the coordinator reads its final report, and whose guest's record of the cause is present and valid when the probe reads the entry
 - **WHEN** another paired peer answers the journal probe
 - **THEN** the turn is stored as `agent_turn_failed` caused by `agent_frame_capacity`, with that cause's category and guidance
 
 #### Scenario: Final report lost after a provider error
 
-- **GIVEN** a VM turn that failed with the provider error kind `rate_limit`, whose connection drops before its final report
+- **GIVEN** a VM turn that failed with the provider error kind `rate_limit`, whose connection drops before its final report, and whose guest's record of it is present and valid when the probe reads the entry
 - **WHEN** the journal probe answers
 - **THEN** the turn is stored with that provider error kind, as it would have been from the final report
 
 #### Scenario: Final report lost after an admission timeout
 
-- **GIVEN** a VM turn whose admission timed out, whose connection drops before its final report
+- **GIVEN** a VM turn whose admission timed out, whose connection drops before its final report, and whose guest's record of the cause is present and valid when the probe reads the entry
 - **WHEN** the journal probe answers
 - **THEN** the turn goes back to the queue as a startup timeout, as it would have with the final report
 
@@ -172,6 +172,12 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 - **WHEN** a lost final report is recovered
 - **THEN** the turn is stored as a generic failed turn and its slot is freed, as before
 
+#### Scenario: A command replayed to a coordinator from before the change
+
+- **GIVEN** a guest that journals the cause, a valid record of an admission timeout beside a complete entry, and a coordinator from before this change that re-sends the same command
+- **WHEN** the guest replays the recorded end in its final frame
+- **THEN** the frame carries the recorded cause, and the coordinator settles the turn as it would have settled the first report: it goes back to the queue as a startup timeout, not as a generic failed turn as before
+
 #### Scenario: A guest image rolled back
 
 - **GIVEN** a journal entry recorded by a guest with this change, read by a guest from before it
@@ -186,21 +192,15 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 
 #### Scenario: The cause can't be recorded
 
-- **GIVEN** a guest that can't confirm a failed turn's recorded cause on disk (writing, syncing or renaming it fails, including when every byte was written but syncing the file failed), or that confirmed it but couldn't confirm its directory entry and then removed it
+- **GIVEN** a guest that can't confirm a failed turn's recorded cause on disk (writing, syncing or renaming it fails, including when every byte was written but syncing the file failed), so no record reaches its final name
 - **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
 - **THEN** the outcome is still recorded, neither uses the cause, the turn settles from its outcome alone as before, and the guest logs a fixed event with a reason and no detail text
 
-#### Scenario: A confirmed cause whose directory entry can't be confirmed or removed
+#### Scenario: A confirmed cause whose directory entry can't be confirmed
 
-- **GIVEN** a guest that synced a failed turn's recorded cause and gave it its final name, but whose directory sync and removal of that name both failed
-- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command while that name is still present and its record is valid for the entry
-- **THEN** both return the outcome with that cause, since its contents were confirmed, and the guest logs a fixed event with a reason and no detail text
-
-#### Scenario: That directory entry lost in a crash
-
-- **GIVEN** the same failures, followed by a crash that loses the record's unconfirmed name
-- **WHEN** the journal probe or a re-sent command reads the entry
-- **THEN** both return the outcome alone, as for an entry without a record, and the turn settles from its outcome as before
+- **GIVEN** a guest that synced a failed turn's recorded cause and gave it its final name, but whose directory sync failed, so it logged a fixed event with a reason and no detail text and tried to remove the name, best effort
+- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
+- **THEN** both use only what is at the final name when they read: a valid record there, because the removal failed or a crash undid a removal whose directory sync failed, gives the outcome with that cause, since its contents were confirmed; no record there, because the removal took effect or a crash lost the name, gives the outcome alone, as before
 
 #### Scenario: Interrupted while recording
 
@@ -225,8 +225,8 @@ When the kernel kills a Claude VM tool worker's CLI for memory, the failed turn 
 
 - **GIVEN** a CLI killed for memory whose guest connection drops before its final report, so the coordinator recovers the outcome from the guest's turn journal
 - **WHEN** the turn's failure is retained
-- **THEN** it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, as when the final report arrives.
-- **AND** with a guest or coordinator that doesn't journal or read the cause, it is stored as a generic failed turn without the memory cause.
+- **THEN** when the guest's record of the cause is present and valid as the probe reads the entry, it is stored as a failed turn caused by `agent_memory_exhausted`, with category `resources`, as when the final report arrives.
+- **AND** with a guest or coordinator that doesn't journal or read the cause, or without a valid record when the probe reads the entry, it is stored as a generic failed turn without the memory cause.
 
 #### Scenario: A write to the dying CLI fails first
 
