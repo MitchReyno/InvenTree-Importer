@@ -128,7 +128,7 @@ The app SHALL keep text only on these routes: Claude VM subscription and host AP
 
 ### Requirement: VM turns carry their raw output
 
-A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, on the tool-worker route and on the direct guest route, for finished and failed turns alike. The outcome SHALL settle from the terminal frame alone; a late, invalid or oversized record SHALL be dropped. Each receiver SHALL check the record and drop it if it fails. A journal-recovered turn, or one whose connection is lost or cancelled before its final frame, SHALL have no record.
+A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, on both VM routes, for finished and failed turns. The outcome SHALL come from the terminal frame alone; each receiver SHALL wait at most 500 ms for the trailing frame and SHALL drop a late, invalid or oversized record. A journal-recovered turn, or one whose connection is lost or cancelled before its final frame, SHALL have no record.
 
 #### Scenario: A failed VM tool turn
 
@@ -148,9 +148,9 @@ A VM turn's record SHALL follow its unchanged terminal frame as a separate trail
 - **WHEN** each sends the turn's outcome
 - **THEN** each outcome settles from its terminal frame as it would have, and the turn shows no saved output.
 
-#### Scenario: An invalid record inside a valid frame
+#### Scenario: An invalid trailing record
 
-- **GIVEN** a well-formed final frame whose raw output stdout exceeds its limit, or whose record has an unknown field
+- **GIVEN** a valid terminal frame followed by a trailing record frame whose stdout exceeds its limit, or whose record has an unknown field
 - **WHEN** the coordinator reads it
 - **THEN** the record is dropped, the outcome and any failure are retained as before, and the turn shows no saved output.
 

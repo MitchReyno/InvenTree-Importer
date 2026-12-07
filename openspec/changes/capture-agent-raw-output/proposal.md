@@ -70,7 +70,7 @@ No new package. The capture sits on top of the existing `AgentChild` line splitt
 
 | Option | Goal fit and strengths | Limitations, risks and total adoption cost | Primary evidence and date checked | Unknowns / proof of fit |
 | --- | --- | --- | --- | --- |
-| Capture head and tail lines in `AgentChild`, redact them in the same process, and store them in a new table | It covers stdout and stderr for both providers on host and VM paths. The bounds are known before anything is stored. Redaction happens where the secret values are known. No dependency. | Custom redaction and bounding code. One more field on three VM frames. Up to about 320 KiB per turn in Postgres until the 14-day sweep. | `child.ts`, `worker-outcome.ts`, `guest-turn.ts`, `coordinator.ts` and `frames.ts` on `interactive-app` at `e922f90c`, read 2026-12-06. | Typical turn sizes are unmeasured. The tail bound assumes the end of a turn is where failures show. |
+| Capture head and tail lines in `AgentChild`, redact them in the same process, and store them in a new table | It covers stdout and stderr for both providers on host and VM paths. The bounds are known before anything is stored. Redaction happens where the secret values are known. No dependency. | Custom redaction and bounding code. One optional trailing frame after the unchanged VM terminal frames. Up to about 320 KiB per turn in Postgres until the 14-day sweep. | `child.ts`, `worker-outcome.ts`, `guest-turn.ts`, `coordinator.ts` and `frames.ts` on `interactive-app` at `e922f90c`, read 2026-12-06. | Typical turn sizes are unmeasured. The tail bound assumes the end of a turn is where failures show. |
 | Read the CLI's own session transcript after the turn | Full fidelity of the conversation. | Claude only (Codex uses a different rollout format). It includes prompts and reasoning, not stderr. Its format is undocumented and changes between CLI versions (2.1.337 installed). For VM turns the file is inside the VM, so another transfer is still needed. | Claude Code 2.1.337 local install, 2026-12-06. | Rejected: wrong content and no stderr. |
 | Write raw output to the server log (Fastify's pino) with rotation | Little code. | It breaks the rule that raw output never reaches application logs. It can't be read per session or with session read scope, and redaction would still be needed. | `intake-server/src/agents/child.ts:46`, `ARCHITECTURE.md:11`. | Rejected. |
 | A generic secret-scanning library | Wide pattern coverage. | The values that matter (session capability, environment secrets, the route's credential file) are known exactly at capture time. A scanner adds a dependency and false positives on part numbers and hashes without covering them better. | No such dependency in `intake-server/package.json`, 2026-12-06. | Rejected. Revisit if pattern redaction grows. |
@@ -94,7 +94,7 @@ None.
 
 ## Impact and dependencies
 
-- **Contracts:** raw-output read types, plus the raw-output field on the VM frames.
+- **Contracts:** raw-output read types, plus the optional trailing raw-output frame on the VM connections.
 - **Intake server:**
   - `AgentChild` and both adapters;
   - `nativeTurn`, `nativeTurnOutcome`, the tool worker, `isolatedToolTurnAt`, the guest and the coordinator;
@@ -105,7 +105,7 @@ None.
   - routes and the agents architecture document.
 - **Frontend:** a Raw output button and dialog in `AgentSessionCell`, `SessionRowItem`, `SessionPanel` and `SessionPageHeader`, and the API client.
 - **Database rollout:** every process refuses a database whose migrations differ from its own. The raw-output migration therefore follows the documented order: drain, stop, back up, migrate, regrant, start the matching build. Rolling back across it needs the pre-migration backup.
-- **Runner image:** the image must be rebuilt for VM turns to carry output. The frame fields are optional in both directions, so the guest and the coordinator may be upgraded in either order.
+- **Runner image:** the image must be rebuilt for VM turns to carry output. The trailing frame is negotiated and optional in both directions, so the guest and the coordinator may be upgraded in either order.
 
 ## Open decisions and assumptions
 
