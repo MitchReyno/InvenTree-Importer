@@ -1310,3 +1310,30 @@ test('collecting a recorder starts no work until the record is taken', async () 
   assert.ok(await sink.take())
   assert.equal(finalized, true)
 })
+
+test('a credential written just after a colon-form colour code is redacted', async () => {
+  const key = `sk-${'E'.repeat(24)}`
+  const rec = recorder()
+  line(rec, toolResult(`warn \u001b[38:2::255:0:0m${key}\u001b[0m done`))
+  const kept = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!kept.stdout.text.includes('EEEEEEEE'))
+  assert.ok(kept.stdout.text.includes('warn'))
+  assert.ok(kept.stdout.text.includes('done'))
+})
+
+test('a sink hands over at most one record, and a discard releases its recorder', async () => {
+  const sink = new RawOutputSink(performance.now() + 60_000)
+  const rec = recorder()
+  line(rec, claude.result)
+  sink.collect(rec)
+  const first = sink.take()
+  assert.equal(await sink.take(), undefined)
+  assert.ok(await first)
+  sink.collect(rec)
+  assert.equal(await sink.take(), undefined)
+
+  const dropped = new RawOutputSink(performance.now() + 60_000)
+  dropped.collect(rec)
+  dropped.discard()
+  assert.equal((dropped as unknown as { recorder?: unknown }).recorder, undefined)
+})

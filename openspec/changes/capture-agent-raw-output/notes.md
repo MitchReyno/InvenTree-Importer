@@ -151,3 +151,12 @@ Check of what the round-9 fixes could break:
 - Readers of `RawOutputSink`: the two session adapters call `collect()`, and the runner calls `take()` once, after settlement. A record now costs up to the 500 ms wait after settlement rather than overlapping it, so the worker's turn function returns that much later when capture is on; the slot is already released by settlement. The VM hand-off in PR-C must take the record the same way.
 - `take()` with no recorder, past the cutoff or after a discard returns no record without starting work, as before.
 - The boundary view's ANSI rule changes only pattern matching; kept text keeps its colour codes, as before.
+
+Round 10 (on `c7e35869`, that commit only, at Mitch's request before merging) found one blocking case and one follow-up, both fixed:
+
+- A key just after a colon-form true-colour code (`ESC[38:2::255:0:0m`) still missed the word boundary, since the ANSI pattern allowed only digits, `;` and `?`. It now matches ECMA-48's full parameter, intermediate and final byte ranges.
+- `RawOutputSink` is now single-use: a second `take` returns nothing and leaves the first one's wait alone, a `collect` after a take is ignored, and `discard` releases the held recorder.
+
+Check of what the round-10 fixes could break: the ANSI pattern is read only by the boundary view, which keeps lengths, so match positions are unchanged. `take` is called once by the runner; the adapters call `collect` once per turn, before any take.
+
+CI's first full run on Linux failed two frame-limit capture tests that had passed on macOS. The 300 KiB write reached the child in several pipe chunks, so the bytes after the refusal were reported as "read after the failure, not kept". That is the specified behaviour; the tests assumed a single chunk, and one also matched the word "after" in that marker. The tests now accept the later chunks' count, and a new test writes the line in pieces so both platforms take that path.

@@ -666,6 +666,8 @@ export class RawOutputRecorder implements ChildOutputTap {
  */
 export class RawOutputSink {
   private recorder: RawOutputRecorder | undefined
+  /** Set by the first `take`: the sink hands over at most one record. */
+  private taken = false
   private readonly stop = new AbortController()
 
   constructor(
@@ -676,7 +678,7 @@ export class RawOutputSink {
 
   /** Holds the turn's recorder; nothing runs until `take`. */
   collect(recorder: RawOutputRecorder) {
-    if (this.recorder || this.stop.signal.aborted) {
+    if (this.recorder || this.taken || this.stop.signal.aborted) {
       return
     }
     this.recorder = recorder
@@ -684,13 +686,18 @@ export class RawOutputSink {
 
   /** The finished record, waiting at most `waitMs` and never past the cutoff. */
   async take(waitMs: number = RAW_OUTPUT_LIMITS.waitMs): Promise<RawOutputCaptureDto | undefined> {
+    // A later take leaves the first one's wait alone.
+    if (this.taken) {
+      return undefined
+    }
+    this.taken = true
     const recorder = this.recorder
+    this.recorder = undefined
     const limit = Math.min(waitMs, this.cutoff - this.now())
     if (!recorder || limit <= 0 || this.stop.signal.aborted) {
       this.discard()
       return undefined
     }
-    this.recorder = undefined
     const pending = nextTask()
       .then(() => recorder.finalize(this.stop.signal, this.cutoff))
       .catch(() => undefined)
@@ -721,6 +728,7 @@ export class RawOutputSink {
 
   /** Drops the capture, as on worker shutdown; the turn's latched result is unaffected. */
   discard() {
+    this.recorder = undefined
     this.stop.abort()
   }
 }

@@ -77,6 +77,8 @@ function codeOf(error: unknown) {
   return error instanceof NativeSessionError ? error.code : String(error)
 }
 
+const AFTER_FAILURE = /^\[raw-output: \d+ bytes read after the failure, not kept\]$/
+
 const frame = (text: string) => `JSON.stringify({type:'system',subtype:'status',text:${text}})`
 
 // 2.2.2 Refusals.
@@ -100,15 +102,34 @@ test('a line over the frame limit refuses it and the rest of its chunk', async (
   const lines = record.stdout.text.split('\n')
   assert.equal(JSON.parse(lines[0]!).text, 'ok')
   assert.match(lines[1]!, /^\[raw-output: \d+ bytes refused: frame limit\]$/)
-  assert.ok(!record.stdout.text.includes('after'))
-  assert.ok(record.stdout.bytes_refused > 300 * KIB)
+  // The pipe may deliver the write in several chunks; later ones are only counted.
+  assert.ok(lines.slice(2).every((line) => AFTER_FAILURE.test(line)))
+  assert.ok(!record.stdout.text.includes("'after'") && !record.stdout.text.includes('"after"'))
+  assert.ok(record.stdout.bytes_refused > 256 * KIB)
 })
 
 test('an unterminated line over the frame limit is refused after the loop', async () => {
   const script = `process.stdout.write('z'.repeat(${300 * KIB}))`
   const { error, record } = await capture(script)
   assert.equal(codeOf(error), 'agent_frame_capacity')
-  assert.match(record!.stdout.text, /^\[raw-output: \d+ bytes refused: frame limit\]$/)
+  const [first, ...rest] = record!.stdout.text.split('\n')
+  assert.match(first!, /^\[raw-output: \d+ bytes refused: frame limit\]$/)
+  assert.ok(rest.every((line) => AFTER_FAILURE.test(line)))
+})
+
+test('an over-limit line written in pieces is refused once and the rest only counted', async () => {
+  const script = `
+    const piece = 'w'.repeat(${100 * KIB})
+    let left = 4
+    const next = () => { if (left-- > 0) { process.stdout.write(piece); setTimeout(next, 20) } }
+    next()`
+  const { error, record } = await capture(script)
+  assert.equal(codeOf(error), 'agent_frame_capacity')
+  assert.ok(record)
+  const [first, ...rest] = record.stdout.text.split('\n')
+  assert.match(first!, /^\[raw-output: \d+ bytes refused: frame limit\]$/)
+  assert.ok(rest.every((line) => AFTER_FAILURE.test(line)))
+  assert.ok(!record.stdout.text.includes('wwww'))
 })
 
 test('stderr over 128 KiB is refused, and a buffered half line is counted', async () => {

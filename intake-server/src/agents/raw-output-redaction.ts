@@ -117,8 +117,11 @@ function boundaryView(text: string) {
     .replace(ANSI_SEQUENCE, (sequence) => ' '.repeat(sequence.length))
 }
 
-/** An ANSI control sequence, such as a colour code: escape, `[`, parameters, a final letter. */
-const ANSI_SEQUENCE = /\u001b\[[0-9;?]*[A-Za-z]/g
+/**
+ * An ANSI control sequence, such as a colour code: escape, `[`, then the parameter, intermediate
+ * and final byte ranges of ECMA-48, so colon-form colours match too.
+ */
+const ANSI_SEQUENCE = /\u001b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/g
 
 /** The most layers of escapes undone before text counts as too deeply escaped to inspect. */
 export const ESCAPE_LAYERS = 4
