@@ -468,7 +468,7 @@ class FrameWalk {
     const delta = CODEX_REASONING_DELTAS.has(String(value.method))
     const result: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value)) {
-      const name = this.redacted(key)
+      const name = this.key(key)
       if (Object.hasOwn(result, name)) {
         throw new WalkRefused('property_collision')
       }
@@ -654,6 +654,15 @@ class FrameWalk {
 
   /** A property name inside embedded JSON, redacted like any other. */
   embeddedKey(key: string) {
+    return this.key(key)
+  }
+
+  /** A property name, redacted. One that holds a reasoning block can't be kept or replaced. */
+  private key(key: string) {
+    this.charge(utf8Bytes(key))
+    if (hasReasoningResidue(key)) {
+      throw new WalkRefused('reasoning_key')
+    }
     return this.redacted(key)
   }
 

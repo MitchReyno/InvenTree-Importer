@@ -3,8 +3,7 @@ import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
 import { RawOutputRecorder, type RawOutputProvider } from '#/agents/raw-output.ts'
-import { unescapeJson } from '#/agents/raw-output-redaction.ts'
-import { LEAK_WINDOW } from '#/agents/raw-output-redaction.ts'
+import { LEAK_WINDOW, unescapeJson } from '#/agents/raw-output-redaction.ts'
 
 /**
  * The rule the recorder's redaction cases share: once escapes are undone, no text in the record
@@ -78,6 +77,7 @@ function toolText(random: Random, known: readonly { value: string }[]) {
         JSON.stringify(embedded),
         `prefix ${JSON.stringify(embedded)} suffix`,
         JSON.stringify(embedded, null, 2),
+        JSON.stringify({ [JSON.stringify(reasoning)]: printed(random, secret) }),
         JSON.stringify({
           structuredContent: {
             method: 'item/reasoning/textDelta',

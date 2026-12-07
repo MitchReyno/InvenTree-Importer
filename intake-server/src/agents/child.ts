@@ -246,6 +246,7 @@ export class AgentChild {
     this.reject(code)
   }
 
+  // TODO(KI-010): the newline and the rest of the chunk are reported as a partial line.
   private refuseInvalidLine(bytes: number) {
     this.tap((tap) => tap.stdoutInvalidLine(bytes))
     this.reject('agent_protocol_invalid')

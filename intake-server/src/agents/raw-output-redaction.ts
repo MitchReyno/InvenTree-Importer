@@ -26,8 +26,9 @@ const PATTERNS: readonly Pattern[] = [
   { pattern: /sk-ant-[A-Za-z0-9_-]{10,}/g, label: 'anthropic key' },
   { pattern: /\bsk-[A-Za-z0-9_-]{16,}/g, label: 'api key' },
   { pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, label: 'bearer', bearer: true },
-  { pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, label: 'jwt' },
 ]
+// JSON Web Tokens are found by `jwtSpans`: as a regex, a long run with many `eyJ` starts and
+// no dot backtracks from each start, which is quadratic.
 
 /** One stretch of text to replace, from a known value, a credential pattern or base64. */
 interface SecretSpan {
@@ -108,6 +109,48 @@ export function unescapeJson(text: string) {
   return text
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
     .replace(/\\\//g, '/')
+}
+
+const JWT_PART = /[A-Za-z0-9_-]+/g
+/** The shortest header a JSON Web Token can have: `eyJ` and eight more characters. */
+const JWT_HEADER_MIN = 11
+const JWT_PAYLOAD_MIN = 8
+
+/**
+ * JSON Web Tokens as `[start, end)`: a header starting `eyJ` at a word start, a dot, a payload
+ * of at least 8 characters, a dot and a signature, which may be empty. One pass over the text:
+ * each run of token characters is read once, and its header start searched at most once.
+ */
+export function jwtSpans(text: string): Array<[number, number]> {
+  const runs = [...text.matchAll(JWT_PART)].map((m) => [m.index, m.index + m[0].length] as const)
+  const spans: Array<[number, number]> = []
+  for (let index = 0; index + 1 < runs.length; index += 1) {
+    const [start, end] = runs[index]!
+    const payload = runs[index + 1]!
+
+    const joined = (left: number, right: number) => text[left] === '.' && right === left + 1
+
+    if (!joined(end, payload[0]) || payload[1] - payload[0] < JWT_PAYLOAD_MIN) {
+      continue
+    }
+    if (text[payload[1]] !== '.') {
+      continue
+    }
+    const run = text.slice(start, end)
+    let at = run.indexOf('eyJ')
+    while (at !== -1 && at > 0 && run[at - 1] !== '-') {
+      at = run.indexOf('eyJ', at + 1)
+    }
+    if (at === -1 || start + at + JWT_HEADER_MIN > end) {
+      continue
+    }
+    const header = start + at
+    const signature = runs[index + 2]
+    const signed = signature && joined(payload[1], signature[0])
+    spans.push([header, signed ? signature[1] : payload[1] + 1])
+    index += signed ? 2 : 1
+  }
+  return spans
 }
 
 function escapeRegExp(text: string) {
@@ -219,6 +262,9 @@ export class Redactor {
         add(match, 1, label, bearer ? 'Bearer'.length : 0)
       }
     }
+    for (const [start, end] of jwtSpans(text)) {
+      found.push({ start, end, rank: 1, label: 'jwt', bearerWord: 0 })
+    }
     for (const [start, end] of base64Runs(text)) {
       found.push({ start, end, rank: 0, label: 'base64', bearerWord: 0 })
     }
@@ -264,7 +310,10 @@ export class Redactor {
 
   /** Whether any credential pattern still matches, as a check over a serialized frame. */
   patternRemains(text: string): boolean {
-    return PATTERNS.some(({ pattern }) => new RegExp(pattern.source, pattern.flags).test(text))
+    return (
+      PATTERNS.some(({ pattern }) => new RegExp(pattern.source, pattern.flags).test(text)) ||
+      jwtSpans(text).length > 0
+    )
   }
 
   private withoutHome(text: string) {

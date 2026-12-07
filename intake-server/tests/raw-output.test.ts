@@ -11,7 +11,7 @@ import {
   type RawOutputRecorderOptions,
   type RawOutputRoute,
 } from '#/agents/raw-output.ts'
-import { environmentSecrets, Redactor } from '#/agents/raw-output-redaction.ts'
+import { environmentSecrets, jwtSpans, Redactor } from '#/agents/raw-output-redaction.ts'
 import { sessionRawOutputRecorder } from '#/agents/session/session-raw-output.ts'
 import {
   CANARY,
@@ -1035,4 +1035,52 @@ test('near-threshold base64 runs never hold the thread past the wait', async () 
   assert.ok(firedAfter >= 0 && firedAfter < 300, `the timer fired ${firedAfter} ms late`)
   assert.ok(record.stderr.text.includes('AAAA'))
   assert.ok(!record.stderr.text.includes('[base64'))
+})
+
+const toolResult = (content: string) => ({
+  type: 'user',
+  message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content }] },
+})
+
+test('JSON Web Tokens are found as the pattern finds them, in one pass', () => {
+  const pattern = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g
+  let state = 7
+  const next = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648
+  const pieces = ['eyJ', 'a', 'Z9', '_', '-', '.', ' ', 'eyJhbGciOi', 'xyzxyzxyz', ',']
+  for (let round = 0; round < 3000; round += 1) {
+    const text = Array.from(
+      { length: 1 + Math.floor(next() * 30) },
+      () => pieces[Math.floor(next() * pieces.length)],
+    ).join('')
+    const expected = [...text.matchAll(pattern)].map((m) => [m.index, m.index + m[0].length])
+    assert.deepEqual(jwtSpans(text), expected, JSON.stringify(text))
+  }
+})
+
+test('a long run of token starts with no token in it is scanned within the capture wait', async () => {
+  const sink = new RawOutputSink(performance.now() + 60_000)
+  const rec = recorder()
+  // Under the tool-string limit, so the text is scanned rather than kept as a size.
+  line(rec, toolResult('-eyJ'.repeat(60_000)))
+  rec.stderrChunk(Buffer.from('-eyJ'.repeat(30_000)), true)
+  line(rec, claude.result)
+  sink.collect(rec)
+  const started = performance.now()
+  const record = await sink.take(500)
+  assert.ok(record)
+  assert.ok(record.stdout.text.includes('"tool_result"'), 'the frame was walked, not sized')
+  assert.ok(performance.now() - started < 500, `took ${performance.now() - started} ms`)
+})
+
+test('an embedded key holding a reasoning block keeps no text from the frame', async () => {
+  const thinking = JSON.stringify({ type: 'thinking', thinking: 'KEYREASONING', signature: 's' })
+  const rec = recorder()
+  line(rec, toolResult(JSON.stringify({ [thinking]: 1 })))
+  line(rec, {
+    type: 'assistant',
+    message: { content: [{ type: 'tool_use', id: 'u', name: 'x', input: { [thinking]: 1 } }] },
+  })
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!record.stdout.text.includes('KEYREASONING'))
+  assert.equal(lines(record).filter((text) => text.includes('frame not inspected')).length, 2)
 })
