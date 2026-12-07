@@ -95,7 +95,7 @@ The plan for exact provider models, an effort choice and instructions for each s
 - **2026-12-06T18:59+11:00, PR-F, for Mitch:** only the step text is captured when a lot is queued. BI-022's claim still reads the model selection, effort, description style and web settings when it seals a group, so a lot queued before a model change runs on the model saved at claim, where app-settings says values apply to sessions queued after a save. That is BI-022's sealing rule and outside task 7; not changed here.
 - **2026-12-07, archive:** the specs are synced and the change is archived. `polish-ui-styling-and-loading` synced its app-settings additions first, as planned, and every operation here is an added requirement, so no block needed rebasing.
 
-  "Effort beside every model picker" now states PR-C's rule (the 2026-11-26 PR-C decision above): only a list read under the current sign-in can reset a picked model's effort to Default, and a typed ID or a built-in or earlier sign-in's list keeps it. A scenario covers that case.
+  "Effort beside every model picker" now states PR-C's rule (the 2026-11-26 PR-C decision above): only a list read under the current sign-in can reset a picked model's effort to Default, and a typed ID or a built-in or earlier sign-in's list keeps it. A scenario covers that case, and the two scenarios that reset or disable Effort now name a list read under the current sign-in.
 
   Other active changes also change this change's capabilities, and they sync after it, onto its text: `load-inventory-details-on-demand`, `agent-stage-inputs-outputs`, `capture-agent-raw-output` and `push-agent-activity-live`.
 
@@ -103,5 +103,6 @@ The plan for exact provider models, an effort choice and instructions for each s
 
   - What the merged stack stores and shows for a Claude setup-token list. Task 8.4 checked the guest's reply and that the merged worker's guest reader classes it as not listed, but not the stored row or Settings (see the PR-G entries).
   - The effort each provider applies is unverified, since neither CLI reports it (PR-E's live check recorded only the sealed and sent effort).
+  - "Models listed from each provider" says more than ships: a host Claude API-key read records no CLI version, Codex with an API key lists its built-in catalogue rather than only the models the key offers (its own scenario says so), and the shared VM's API-key fallback shows the generic built-in notice rather than a specific reason. A follow-up should reword the requirement to match.
   - Whether a step instruction edit should also reach running sessions is Mitch's call; not planned.
   - BI-022's claim reads the model selection, effort, description style and web settings when it seals a group, so a lot queued before a model change runs on the model saved at claim (the 2026-12-06T18:59 PR-F item).

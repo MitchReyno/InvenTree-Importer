@@ -661,7 +661,7 @@ A saved model the provider's current list doesn't offer SHALL stay selected and 
 
 ### Requirement: Effort beside every model picker
 
-Every model picker in Settings › Agents SHALL have an Effort select beside it, listing Default and the levels the chosen model accepts in the provider's order. Default SHALL send no effort; where the provider names its default level, Default SHALL name it ("Default · Low"). A model with no levels SHALL show a disabled "No effort levels". Picking a model that a list read under the current sign-in says lacks the chosen level SHALL set Effort to Default and say so under the row; any other pick SHALL keep the chosen level.
+Every model picker in Settings › Agents SHALL have an Effort select beside it, listing Default and the levels the chosen model accepts in the provider's order. Default SHALL send no effort; where the provider names its default level, Default SHALL name it ("Default · Low"). A model with no levels SHALL show a disabled "No effort levels". Picking a model that the current sign-in's list says lacks the chosen level SHALL set Effort to Default and say so under the row.
 
 #### Scenario: Pick a level
 
@@ -678,18 +678,18 @@ Every model picker in Settings › Agents SHALL have an Effort select beside it,
 #### Scenario: New model lacks the level
 
 - **GIVEN** Images at Max on a model that accepts Max
-- **WHEN** the operator picks a model whose levels stop at High
+- **WHEN** the operator picks a model whose levels, in a list read under the current sign-in, stop at High
 - **THEN** Effort becomes Default, "Effort set to Default: <model> has no Max." shows under the row, and both are saved together.
 
 #### Scenario: Effort support unknown
 
 - **GIVEN** Images at Max
 - **WHEN** the operator types an exact ID, or picks a model from the built-in list or from a list read under an earlier sign-in
-- **THEN** Effort stays at Max and is saved with the new model.
+- **THEN** Effort stays at Max and is saved with the new model, since nothing current says the model lacks it.
 
 #### Scenario: Model without levels
 
-- **GIVEN** a model the list says has no effort levels
+- **GIVEN** a model that a list read under the current sign-in says has no effort levels
 - **WHEN** it is chosen
 - **THEN** Effort is disabled, reads "No effort levels" and is saved as Default.
 
