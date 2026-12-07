@@ -363,7 +363,7 @@ Separately deployed parts disagree late: a server that seals a manifest field an
 
 - Change: `catch-version-skew-early`
 - Status: Planned
-- Size: L — a client-level ledger with a CI history check, characterization tests, the greeting map and cumulative manifest revision with a retained-manifest corpus, the claim-time peer selection with a new failure code, outcome classification with one synthetic lead guard, and `/6` proposals stored stale, in seven PRs; no migration.
+- Size: L — a client-level ledger with a CI history check, characterization tests, the greeting map and cumulative manifest revision with a retained-manifest corpus, the claim-time peer selection with a new failure code, outcome classification with one synthetic lead guard, and `/6` proposals stored stale, in six delivery PRs and a final sync-and-archive PR; no migration.
 - Prerequisites: None for the plan, PR-A, PR-B or PR-E. PR-A should land before or with BI-028 (`push-agent-activity-live`) PR-B2. PR-C1 coordinates with BI-029 (`capture-agent-raw-output`) on `raw_output` and should precede BI-022 (`agent-stage-inputs-outputs`) PR-G2, which takes manifest revision 3. PR-C2 coordinates with BI-032 (`name-agent-failure-causes`) and BI-031 (`explicit-agent-turn-state`); PR-D with BI-031. None of these are hard prerequisites; whichever lands second adapts.
 - OpenSpec: [catch-version-skew-early](../openspec/changes/catch-version-skew-early/)
 

@@ -56,8 +56,8 @@ A guest SHALL advertise in its capability map the highest manifest revision it a
 
 #### Scenario: Cumulative fallback on the plain route
 
-- **GIVEN** a plain-route manifest that only revision 1's frozen schema accepts
-- **WHEN** the current guest checks it
+- **GIVEN** a plain-route manifest that revision 1's frozen schema accepts, and a guest whose latest schema is a test-only narrowed copy of revision 2 that refuses it
+- **WHEN** the guest checks it
 - **THEN** it accepts it
 
 #### Scenario: The isolated tool worker agrees with the guest

@@ -53,7 +53,7 @@ Known issues: PR-E fixes [KI-001](../../../docs/KNOWN_ISSUES.md#ki-001--6-propos
 
 - Write tools run in one transaction each (`withSession`, `withLeadSession`). `transaction()` (`db/database.ts:81-106`) sends `COMMIT` after the work returns and rethrows any error.
 - Any thrown error becomes `tool_failed`, "The tool failed unexpectedly and changed nothing. Try again later." (`agents/tools/server.ts:278-300`). That is false when `COMMIT` took effect and its acknowledgement was lost, and when a step after the commit failed, such as delivering the images of an `ask` with `preview: true`, whose render requests have already committed (`handlers.ts:3362-3370`, `3446-3449`). `fetch_evidence` alone answers `outcome_uncertain` after its work returned (`handlers.ts:628-688`).
-- The synthetic lead retries `record_observation` and `propose_lot` in a later turn after `tool_failed`; any other error marks the observation unrecorded or the lot unformed and checkpoints that (`agents/session/synthetic-lead.ts:635-646`, `763-770`). That second path is final, so an uncertain observation or lot is not resent; a lot `propose` formed this turn is the exception, because the lead throws to keep the lot pending and a replacement attempt publishes it again (`synthetic-lead.ts:684-694`).
+- The synthetic lead retries `record_observation` and `propose_lot` in a later turn after `tool_failed`; any other error marks the observation unrecorded or the lot unformed and checkpoints that (`agents/session/synthetic-lead.ts:635-646`, `763-770`). That second path is final, so an uncertain observation or lot is not resent; a lot `propose` formed this turn is the exception, because the lead throws to keep the lot pending and a replacement attempt publishes it again (`unpublishable`, `synthetic-lead.ts:953-962`).
 
 ## Scope and non-goals
 
@@ -63,7 +63,7 @@ Included:
 - A contracts test and ledger that tie `CLIENT_LEVEL` to the effective write contracts, and a CI check that the ledgers only grow.
 - Outcome classification in the write tools' wrappers for every session, and the synthetic lead's one publication guard, in one PR.
 - Characterization tests of today's behaviour, first.
-- `/6` proposal currentness: accepting and marking stale, as decided in [Decisions and assumptions](#decisions-and-assumptions).
+- `/6` proposal currentness: accepting and marking stale, as decided in [Decisions and assumptions](#decisions-and-assumptions), with the synthetic lead's `/6` estimate citing the identity it follows so KI-001's Undo case is caught.
 
 Non-goals:
 
@@ -100,7 +100,7 @@ None.
 - `shared-vm-execution`: added requirements "Turn greetings carry a capability map", "The coordinator reads turn greetings through one parser", "Guests advertise a cumulative manifest revision", "A manifest schema no revision reads is refused as invalid input", "A manifest the guest can't read is refused before dispatch" and "Probes keep reaching guests that can answer them"; modified "Relays start guests only on demand".
 - `processing-agent-sessions`: added requirements "An outdated agent VM is its own failure", "Write tools report what is known about their outcome", "Outcome reports reach the agent through the host response", "The synthetic lead does not resend an uncertain write" and "A `/6` proposal with a superseded source is stored stale"; modified "A turn without a free VM connection goes back to the queue".
 
-The browser-write test changes no runtime behaviour, so it has no delta; BI-028's `live-updates` delta owns the client-level requirement. 
+The browser-write test changes no runtime behaviour, so it has no delta; BI-028's `live-updates` delta owns the client-level requirement.
 
 ## Impact and dependencies
 

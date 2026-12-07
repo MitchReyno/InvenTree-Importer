@@ -66,7 +66,13 @@ A tool that writes a durable effect SHALL answer `tool_failed`, marked `rolled_b
 
 - **GIVEN** an `ask` with `preview: true` whose render requests have committed and whose render succeeds, but whose image is then refused as too large, or whose delivery throws
 - **WHEN** the tool answers
-- **THEN** it reports that the render requests were stored and no question was created, with the original reason (`validation_failed`) or the delivery failure, not a bare refusal; `preview_not_ready` stays its own result
+- **THEN** it reports that the render requests were stored and no question was created, with the original reason (`validation_failed`) or the delivery failure, not a bare refusal
+
+#### Scenario: A preview not ready or expired
+
+- **GIVEN** an `ask` with `preview: true` whose render requests have committed, and whose render is still pending at the wait's end or was expired by the sweep
+- **WHEN** the tool answers
+- **THEN** it answers `preview_not_ready` with its message, and also reports that the render requests were stored and no question was created
 
 #### Scenario: A step inside the transaction fails
 
@@ -124,9 +130,15 @@ A `/6` session's `publish` SHALL decide, under the Capture lock and before any p
 
 #### Scenario: No downstream effect
 
-- **GIVEN** a `/6` identity proposal with an estimate, whose observation set is current but which cites a replaced note
+- **GIVEN** a `/6` lead identity proposal whose observation set is current but which cites a replaced note
 - **WHEN** it is published through `propose`
-- **THEN** it is stored stale, and no successor, estimate or render is written
+- **THEN** it is stored stale, no successor is queued or revised, and Review does not show it as current
+
+#### Scenario: The lead's estimate after Remove and Undo
+
+- **GIVEN** a synthetic lead that published a `/6` identity, and Review removing a cited photo and Undo restoring it before the lead's estimate
+- **WHEN** the lead publishes its estimate
+- **THEN** the estimate cites the identity and is stored stale
 
 #### Scenario: A current `/6` proposal
 

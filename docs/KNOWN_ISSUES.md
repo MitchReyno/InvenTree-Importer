@@ -23,7 +23,7 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Area:** `intake-server/src/agents/tools/handlers.ts` (`requireCurrentReliance`), `intake-server/src/processing/stable-identity.ts`
 - **Reached by:** a `/6` session reads a lot, Review changes the lot's observation set, and the session then proposes an identity or estimate citing the earlier set version.
 - **Impact:** the tool replies `ok`, and the server marks the proposal stale and starts no successors, so the writer records as published a proposal that is not current. Removing a cited photo and then undoing it restores the set version without clearing the stale marker, so a pending `/6` estimate can be published against a stale identity. This affects every `/6` agent, which is every deployed session.
-- **Direction:** refuse such a `/6` proposal as `stale` before keeping it, as `/7` does.
+- **Direction:** store such a `/6` proposal stale before any publication effect, and have the synthetic lead's estimate cite its identity; the user chose this over refusing as `/7` does, because sealed `/6` instructions do not describe the refusal.
 - **Found in:** `synthetic-lead-review-edits`.
 
 #### KI-002 — A lot's estimate can come from a removed photo or a corrected note
@@ -227,7 +227,7 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Status:** Open
 - **Area:** `intake-server/src/agents/shared-vm/stage-evidence.ts`, `intake-server/src/agents/shared-vm/mcp-proxy.ts`; [processing-agent-sessions](../openspec/specs/processing-agent-sessions/spec.md).
 - **Reached by:** a VM agent calls `ask` with `preview: true`, the host commits the render requests and answers, and the guest then fails to stage an image or proxies a bare 502.
-- **Impact:** once [catch-version-skew-early](../openspec/changes/catch-version-skew-early/) lands, the host response reports the committed render requests, but the agent gets the guest's error instead, so it can ask again and queue a second set.
+- **Impact:** once [catch-version-skew-early](../openspec/changes/catch-version-skew-early/) lands, the host response reports the committed render requests, but the agent gets the guest's error instead, so it does not learn that they were stored and no question was created. An identical retry normally reuses the stored render and renews it (`intake-server/src/media/figure-renders.ts`); a second render needs different marks or a recipe, or the first swept.
 - **Direction:** carry the host's outcome through guest staging failures, or dedupe the retry with the operation ID of KI-003.
 - **Found in:** `catch-version-skew-early` plan review.
 
