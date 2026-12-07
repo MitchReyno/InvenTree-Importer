@@ -2993,3 +2993,113 @@ test('a superseded malformed bootstrap landing after a newer generation does not
     vi.unstubAllGlobals()
   }
 }, 30_000)
+
+test('bringing the database online under a no-database dirty draft holds the boundary and keeps writes latched after adoption', async () => {
+  history.replaceState(null, '', `#${batchId}/batch`)
+  navigationServer()
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  let dbOnline = false
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const response = await baseServe(input, init)
+    const path = new URL(String(input)).pathname
+    const headers = new Headers(response.headers)
+    if (!dbOnline) {
+      headers.set('x-intake-history', 'none')
+      if (path.endsWith('/bootstrap')) {
+        const value = await response.json()
+        const { history_id: _omitted, ...withoutHistory } = value
+        return new Response(JSON.stringify(withoutHistory), { status: response.status, headers })
+      }
+      return new Response(await response.text(), { status: response.status, headers })
+    }
+    headers.set('x-intake-history', restoredHistory)
+    if (path.endsWith('/bootstrap')) {
+      const value = await response.json()
+      return new Response(JSON.stringify({ ...value, history_id: restoredHistory }), {
+        status: response.status,
+        headers,
+      })
+    }
+    return new Response(await response.text(), { status: response.status, headers })
+  })
+
+  const user = userEvent.setup()
+  const view = render(<App />)
+  try {
+    const title = await screen.findByLabelText('Batch title')
+    expect(await screen.findByText(/running without its database/)).toBeVisible()
+    await user.clear(title)
+    await user.type(title, 'UNSAVED no-database draft')
+
+    dbOnline = true
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    expect(screen.getByLabelText('Batch title')).toBe(title)
+    expect(title).toHaveValue('UNSAVED no-database draft')
+
+    const load = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled())
+    await user.click(load)
+
+    expect(await screen.findByText(/running without its database/)).toBeVisible()
+    expect(screen.queryByText(/database was restored/)).toBeNull()
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a bootstrap refresh returning setup_required for a new history holds a dirty workspace behind the boundary', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+  try {
+    await user.clear(title)
+    await user.type(title, 'UNSAVED before setup_required')
+    const baseServe = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      const original = await baseServe(input, init)
+      if (!path.endsWith('/bootstrap')) {
+        return original
+      }
+      const value = await original.json()
+      const headers = new Headers(original.headers)
+      headers.set('x-intake-history', restoredHistory)
+      return new Response(
+        JSON.stringify({
+          ...value,
+          status: 'setup_required',
+          csrf_token: null,
+          history_id: restoredHistory,
+        }),
+        { status: 200, headers },
+      )
+    })
+
+    act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1006 }))
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    expect(screen.getByLabelText('Batch title')).toBe(title)
+    expect(title).toHaveValue('UNSAVED before setup_required')
+
+    const load = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled())
+    await user.click(load)
+
+    expect(await screen.findByRole('heading', { name: 'Local setup required' })).toBeVisible()
+    expect(screen.queryByText(/database was restored/)).toBeNull()
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)

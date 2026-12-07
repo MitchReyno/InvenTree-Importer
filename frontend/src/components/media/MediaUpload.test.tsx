@@ -4,6 +4,7 @@ import { createRef } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { HistoryChanged } from '#/lifecycle/write-gate'
 import { render } from '#/test/render'
 import { uploadProgress, useUploadQueue, type UploadQueuePorts } from '#/media/useUploadQueue'
 import { MediaUpload, type EvidenceUploadHandle } from './MediaUpload'
@@ -630,4 +631,55 @@ test('closing the choice after picking became disabled keeps focus beside the pi
   expect(document.activeElement).toContainElement(
     screen.getByRole('button', { name: 'Take photos' }),
   )
+})
+
+test('a history boundary during an upload marks it unconfirmed with its key, stops remaining waiting files, and keeps dirty true', async () => {
+  const onDirtyChange = vi.fn()
+  const attempt = deferred<MediaReceiptDto>()
+  const queue = ports({
+    currentRevision: vi.fn(async () => 'rev-1'),
+    upload: vi.fn(() => attempt.promise),
+    onDirtyChange,
+  })
+  const { result } = renderHook(() => useUploadQueue(queue))
+
+  act(() => result.current.add([photo('first.png'), photo('second.png')], 'photos'))
+  await waitFor(() => expect(queue.upload).toHaveBeenCalledOnce())
+  const [, firstKey] = vi.mocked(queue.upload).mock.calls[0]!
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  await act(async () => {
+    attempt.reject(new HistoryChanged(200))
+  })
+
+  await waitFor(() =>
+    expect(result.current.items.map((item) => item.status)).toEqual(['unconfirmed', 'waiting']),
+  )
+  expect(queue.upload).toHaveBeenCalledOnce()
+  expect(vi.mocked(queue.currentRevision)).toHaveBeenCalledOnce()
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  // Retry reuses the exact earlier key if invoked directly.
+  vi.mocked(queue.upload).mockImplementationOnce(async () => receipt('first'))
+  act(() => result.current.retry(result.current.items[0]!.id))
+  await waitFor(() => expect(queue.upload).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(queue.upload).mock.calls[1]![1]).toBe(firstKey)
+})
+
+test('a history boundary while reading current revision leaves queued files waiting and keeps dirty true', async () => {
+  const onDirtyChange = vi.fn()
+  const queue = ports({
+    currentRevision: vi.fn(async () => {
+      throw new HistoryChanged()
+    }),
+    onDirtyChange,
+  })
+  const { result } = renderHook(() => useUploadQueue(queue))
+
+  act(() => result.current.add([photo('first.png'), photo('second.png')], 'photos'))
+
+  await waitFor(() => expect(vi.mocked(queue.currentRevision)).toHaveBeenCalledOnce())
+  expect(result.current.items.map((item) => item.status)).toEqual(['waiting', 'waiting'])
+  expect(queue.upload).not.toHaveBeenCalled()
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 })

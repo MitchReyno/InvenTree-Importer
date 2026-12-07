@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { isMediaLabel, isMediaSourceSize, type MediaReceiptDto } from '@invimport/contracts'
+import { HistoryChanged } from '#/lifecycle/write-gate'
 import { classifyFailure } from '#/operator/command-failure'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 
@@ -135,6 +136,7 @@ type SendOutcome =
   | { kind: 'retained'; receipt: MediaReceiptDto }
   | { kind: 'refused'; code: string | null }
   | { kind: 'unconfirmed'; request: UploadRequest }
+  | { kind: 'boundary'; unconfirmed: boolean; request?: UploadRequest }
   | { kind: 'stopped' }
 
 /**
@@ -184,6 +186,13 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       const receipt = await latest.current.upload(file, request.key, request.revision)
       return { kind: 'retained', receipt }
     } catch (error) {
+      if (error instanceof HistoryChanged) {
+        return {
+          kind: 'boundary',
+          unconfirmed: error.status !== null,
+          request: error.status !== null ? request : undefined,
+        }
+      }
       const failure = classifyFailure(error)
       if (failure.kind === 'uncertain') {
         return { kind: 'unconfirmed', request }
@@ -195,20 +204,35 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     }
   }
 
-  async function freshRequest(): Promise<UploadRequest | null> {
+  type RevisionRead =
+    { kind: 'ok'; request: UploadRequest } | { kind: 'unreadable' } | { kind: 'boundary' }
+
+  async function freshRequest(): Promise<RevisionRead> {
     try {
       const revision = await latest.current.currentRevision()
-      return { key: crypto.randomUUID(), revision }
-    } catch {
-      return null
+      return { kind: 'ok', request: { key: crypto.randomUUID(), revision } }
+    } catch (error) {
+      if (error instanceof HistoryChanged) {
+        return { kind: 'boundary' }
+      }
+      return { kind: 'unreadable' }
     }
   }
 
   /** A revision refusal proves the file was not kept, so it is sent once more at a fresh revision. */
   async function send(entry: QueueEntry): Promise<SendOutcome> {
-    const first = entry.request ?? (await freshRequest())
-    if (!first) {
-      return { kind: 'refused', code: 'current_revision_unread' }
+    let first: UploadRequest
+    if (entry.request) {
+      first = entry.request
+    } else {
+      const read = await freshRequest()
+      if (read.kind === 'boundary') {
+        return { kind: 'boundary', unconfirmed: false }
+      }
+      if (read.kind === 'unreadable') {
+        return { kind: 'refused', code: 'current_revision_unread' }
+      }
+      first = read.request
     }
     const outcome = await sendOnce(entry.file, first)
     if (outcome.kind !== 'refused' || outcome.code !== 'revision_conflict') {
@@ -221,10 +245,13 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     if (!mounted.current) {
       return { kind: 'stopped' }
     }
-    if (!second) {
+    if (second.kind === 'boundary') {
+      return { kind: 'boundary', unconfirmed: false }
+    }
+    if (second.kind === 'unreadable') {
       return { kind: 'refused', code: 'current_revision_unread' }
     }
-    return sendOnce(entry.file, second)
+    return sendOnce(entry.file, second.request)
   }
 
   async function finishEntry(id: string, receipt: MediaReceiptDto, groupId?: string) {
@@ -241,25 +268,35 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       } else {
         update(id, { status: 'ungrouped' })
       }
-    } catch {
+      return true
+    } catch (error) {
       update(id, { status: 'unread' })
+      return !(error instanceof HistoryChanged)
     }
   }
 
-  async function process(entry: QueueEntry) {
+  async function process(entry: QueueEntry): Promise<boolean> {
     // A kept file whose read failed is read again in turn, never uploaded again.
     if (entry.receipt) {
-      await finishEntry(entry.id, entry.receipt, entry.groupId)
-      return
+      return finishEntry(entry.id, entry.receipt, entry.groupId)
     }
     update(entry.id, { status: 'uploading', reason: undefined })
     const outcome = await send(entry)
     if (outcome.kind === 'stopped') {
-      return
+      return false
+    }
+    if (outcome.kind === 'boundary') {
+      update(
+        entry.id,
+        outcome.unconfirmed && outcome.request
+          ? { status: 'unconfirmed', request: outcome.request }
+          : { status: 'waiting', request: undefined },
+      )
+      return false
     }
     if (outcome.kind === 'unconfirmed') {
       update(entry.id, { status: 'unconfirmed', request: outcome.request })
-      return
+      return true
     }
     if (outcome.kind === 'refused') {
       update(entry.id, {
@@ -267,12 +304,12 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
         request: undefined,
         reason: refusalReason(outcome.code),
       })
-      return
+      return true
     }
     if (!mounted.current) {
-      return
+      return false
     }
-    await finishEntry(entry.id, outcome.receipt, entry.groupId)
+    return finishEntry(entry.id, outcome.receipt, entry.groupId)
   }
 
   async function drain() {
@@ -283,7 +320,9 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     try {
       let next = entries.current.find((entry) => entry.status === 'waiting')
       while (next && mounted.current) {
-        await process(next)
+        if (!(await process(next))) {
+          break
+        }
         next = entries.current.find((entry) => entry.status === 'waiting')
       }
     } finally {

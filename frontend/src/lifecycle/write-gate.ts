@@ -60,6 +60,8 @@ function requestOf(input: RequestInfo | URL, init: RequestInit | undefined) {
   return { method: init?.method ?? 'GET', url: new URL(String(input), location.origin) }
 }
 
+type ObservedHistory = { kind: 'unobserved' } | { kind: 'none' } | { kind: 'history'; id: string }
+
 /**
  * The page's write latch. Once latched it stays latched for the page's lifetime, across batch
  * navigation and token rotation, and its `fetch` refuses every mutating request at dispatch:
@@ -68,8 +70,8 @@ function requestOf(input: RequestInfo | URL, init: RequestInit | undefined) {
 export function createWriteGate(transport: typeof fetch = (...args) => fetch(...args)) {
   let blocked: WriteBlock | null = null
   const listeners = new Set<() => void>()
-  // The database history this page's state was built on, sent with every Intake API request.
-  let history: string | undefined
+  // Whether this page has observed no history yet, explicit `none` (no DB), or a history UUID.
+  let observed: ObservedHistory = { kind: 'unobserved' }
   // The replacement target observed during a pending boundary, or undefined for a same-id head regression.
   let pendingCandidate: { kind: 'history'; id: string } | { kind: 'none' } | undefined
   // Set from the moment another history (or a head moving backwards) is seen until it is adopted.
@@ -93,21 +95,21 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     notify()
   }
 
-  /** Records a history a response, bootstrap or `ready` named; another one is a boundary. */
+  /** Records a history a response, bootstrap or `ready` named; any change from observed state is a boundary. */
   const observeHistory = (id: string) => {
     if (!boundary) {
-      if (history === undefined) {
-        history = id
+      if (observed.kind === 'unobserved') {
+        observed = { kind: 'history', id }
         notify()
         return
       }
-      if (id !== history) {
+      if (observed.kind !== 'history' || observed.id !== id) {
         markBoundary({ kind: 'history', id })
       }
       return
     }
     if (pendingCandidate === undefined) {
-      if (id !== history) {
+      if (observed.kind !== 'history' || observed.id !== id) {
         markBoundary({ kind: 'history', id })
       } else {
         pendingCandidate = { kind: 'history', id }
@@ -122,7 +124,12 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
   /** Records an explicit no-database header; after a configured history this starts a boundary to none. */
   const observeNoDatabase = () => {
     if (!boundary) {
-      if (history !== undefined) {
+      if (observed.kind === 'unobserved') {
+        observed = { kind: 'none' }
+        latch('no_database')
+        return
+      }
+      if (observed.kind === 'history') {
         markBoundary({ kind: 'none' })
       } else {
         latch('no_database')
@@ -139,7 +146,7 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
    * earlier build): its server state remounts and requests resume.
    */
   const adoptHistory = (id: string | undefined) => {
-    history = id
+    observed = id === undefined ? { kind: 'none' } : { kind: 'history', id }
     pendingCandidate = undefined
     boundary = false
     epoch += 1
@@ -210,15 +217,16 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     }
 
     const dispatched = generation
+    const currentHistory = observed.kind === 'history' ? observed.id : undefined
     const intake = request.url.origin === location.origin && INTAKE_API.test(request.url.pathname)
     let response: Response
-    if (intake && history !== undefined && input instanceof Request) {
+    if (intake && currentHistory !== undefined && input instanceof Request) {
       const stamped = new Request(input, init)
-      stamped.headers.set(HISTORY_HEADER, history)
+      stamped.headers.set(HISTORY_HEADER, currentHistory)
       response = await transport(stamped)
-    } else if (intake && history !== undefined) {
+    } else if (intake && currentHistory !== undefined) {
       const headers = new Headers(init?.headers)
-      headers.set(HISTORY_HEADER, history)
+      headers.set(HISTORY_HEADER, currentHistory)
       response = await transport(input, { ...init, headers: Object.fromEntries(headers) })
     } else {
       response = await transport(input, init)
@@ -280,7 +288,7 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     blocked: () =>
       blocked === 'update_required' ? 'update_required' : boundary ? 'history_changed' : blocked,
     latch,
-    history: () => history,
+    history: () => (observed.kind === 'history' ? observed.id : undefined),
     boundary: () => boundary,
     epoch: () => epoch,
     generation: () => generation,

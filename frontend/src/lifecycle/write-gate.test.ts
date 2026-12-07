@@ -333,7 +333,7 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
   let expectedUpdateRequired = false
   let expectedNoDatabase = false
   let expectedBoundary = false
-  let expectedHistory: string | undefined
+  let expectedObserved: 'unobserved' | 'none' | string = 'unobserved'
   let pendingCandidate: { kind: 'history'; id: string } | { kind: 'none' } | undefined
   let expectedEpoch = 0
   let staleBound = gate.bound(0)
@@ -347,15 +347,15 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
         const prevGen = gate.generation()
         gate.observeHistory(id)
         if (!expectedBoundary) {
-          if (expectedHistory === undefined) {
-            expectedHistory = id
-          } else if (id !== expectedHistory) {
+          if (expectedObserved === 'unobserved') {
+            expectedObserved = id
+          } else if (id !== expectedObserved) {
             expectedBoundary = true
             pendingCandidate = { kind: 'history', id }
             expect(gate.generation()).toBe(prevGen + 1)
           }
         } else if (pendingCandidate === undefined) {
-          if (id !== expectedHistory) {
+          if (id !== expectedObserved) {
             pendingCandidate = { kind: 'history', id }
             expect(gate.generation()).toBe(prevGen + 1)
           } else {
@@ -373,7 +373,13 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
         const prevGen = gate.generation()
         gate.observeNoDatabase()
         if (!expectedBoundary) {
-          if (expectedHistory !== undefined) {
+          if (expectedObserved === 'unobserved') {
+            expectedObserved = 'none'
+            if (!expectedUpdateRequired) {
+              expectedNoDatabase = true
+            }
+            expect(gate.generation()).toBe(prevGen)
+          } else if (expectedObserved !== 'none') {
             expectedBoundary = true
             pendingCandidate = { kind: 'none' }
             expect(gate.generation()).toBe(prevGen + 1)
@@ -400,7 +406,7 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
         const id = nextInt(4) === 3 ? undefined : histories[nextInt(histories.length)]!
         log.push(`adopt:${id ? id.slice(-1) : 'none'}`)
         gate.adoptHistory(id)
-        expectedHistory = id
+        expectedObserved = id ?? 'none'
         expectedBoundary = false
         pendingCandidate = undefined
         expectedEpoch += 1
@@ -446,7 +452,11 @@ test('seeded random sequence keeps boundary, latch priority and epoch-bound inva
             : null
       expect(gate.blocked()).toBe(expectedBlock)
       expect(gate.boundary()).toBe(expectedBoundary)
-      expect(gate.history()).toBe(expectedHistory)
+      expect(gate.history()).toBe(
+        expectedObserved === 'unobserved' || expectedObserved === 'none'
+          ? undefined
+          : expectedObserved,
+      )
       expect(gate.epoch()).toBe(expectedEpoch)
     }
   } catch (error) {
@@ -524,4 +534,22 @@ test('an ordinary Intake GET saying none after a configured history starts a bou
     HistoryChanged,
   )
   expect(transport).toHaveBeenCalledOnce()
+})
+
+test('a history arriving after an initial no-database start opens a boundary and keeps writes latched after adoption', () => {
+  const gate = createWriteGate(vi.fn(async () => named(HISTORY_B)))
+  gate.observeNoDatabase()
+  expect(gate.blocked()).toBe('no_database')
+  expect(gate.boundary()).toBe(false)
+
+  gate.observeHistory(HISTORY_B)
+  expect(gate.boundary()).toBe(true)
+  expect(gate.blocked()).toBe('history_changed')
+  expect(gate.history()).toBeUndefined()
+
+  gate.adoptHistory(HISTORY_B)
+  expect(gate.boundary()).toBe(false)
+  expect(gate.history()).toBe(HISTORY_B)
+  expect(gate.epoch()).toBe(1)
+  expect(gate.blocked()).toBe('no_database')
 })

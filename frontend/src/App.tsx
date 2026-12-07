@@ -100,6 +100,7 @@ type PreparedBootstrap =
       generation: number
       state: 'read'
       value: BootstrapRead
+      historyId: string | undefined
       noDatabase: boolean
     }
   | { generation: number; state: 'failed' }
@@ -163,8 +164,8 @@ export default function App() {
         writeGate.epoch() === startEpoch &&
         writeGate.generation() === startGen
 
-      let noDatabase = false
-      let invalidHistory = false
+      type HeaderHistory = { kind: 'none' } | { kind: 'history'; id: string } | { kind: 'invalid' }
+      let headerHistory: HeaderHistory | undefined
       let rawOkResponse: Response | undefined
       let value: BootstrapRead
       try {
@@ -173,11 +174,13 @@ export default function App() {
             ...init,
             signal: init?.signal ?? signal,
           })
-          const historyHeader = response.headers.get(NO_DATABASE_HEADER)
-          if (historyHeader === 'none') {
-            noDatabase = true
-          } else if (historyHeader !== null && !isValidHistoryUuid(historyHeader)) {
-            invalidHistory = true
+          const rawHeader = response.headers.get(NO_DATABASE_HEADER)
+          if (rawHeader === 'none') {
+            headerHistory = { kind: 'none' }
+          } else if (rawHeader !== null) {
+            headerHistory = isValidHistoryUuid(rawHeader)
+              ? { kind: 'history', id: rawHeader }
+              : { kind: 'invalid' }
           }
           if (response.ok && typeof response.clone === 'function') {
             rawOkResponse = response.clone()
@@ -185,7 +188,8 @@ export default function App() {
           return response
         }).bootstrap()
       } catch (error) {
-        const malformed = invalidHistory || (await hasInvalidConfiguredHistory(rawOkResponse))
+        const malformed =
+          headerHistory?.kind === 'invalid' || (await hasInvalidConfiguredHistory(rawOkResponse))
         if (canCommit()) {
           if (malformed) {
             writeGate.latch('update_required')
@@ -199,44 +203,48 @@ export default function App() {
       if (!canCommit()) {
         return value
       }
-      if (invalidHistory) {
+      if (
+        headerHistory?.kind === 'invalid' ||
+        (headerHistory?.kind === 'history' &&
+          value.history_id !== undefined &&
+          headerHistory.id !== value.history_id)
+      ) {
         writeGate.latch('update_required')
         return value
       }
-      if (!wasBoundary) {
-        if (noDatabase) {
-          writeGate.observeNoDatabase()
-        } else if (value.status === 'configured') {
-          // A configured server names its history; one that doesn't is from another build, and
-          // this tab must not adopt its token for writes.
-          if (value.history_id) {
-            writeGate.observeHistory(value.history_id)
-          } else {
-            writeGate.latch('update_required')
-          }
-        }
-        return value
-      }
-
-      if (noDatabase) {
+      if (headerHistory?.kind === 'none') {
         writeGate.observeNoDatabase()
-        if (writeGate.generation() === startGen) {
-          setPrepared({ generation: startGen, state: 'read', value, noDatabase: true })
+        if (wasBoundary && writeGate.generation() === startGen) {
+          setPrepared({
+            generation: startGen,
+            state: 'read',
+            value,
+            historyId: undefined,
+            noDatabase: true,
+          })
         }
         return value
       }
-      if (value.status === 'configured') {
-        if (!value.history_id) {
+      const resolvedHistory =
+        value.history_id ?? (headerHistory?.kind === 'history' ? headerHistory.id : undefined)
+      if (!resolvedHistory) {
+        if (value.status === 'configured' || wasBoundary) {
+          // A configured server (or boundary replacement) names its history; one that doesn't is
+          // from another build, and this tab must not adopt its state or token.
           writeGate.latch('update_required')
-          return value
-        }
-        writeGate.observeHistory(value.history_id)
-        if (writeGate.generation() === startGen) {
-          setPrepared({ generation: startGen, state: 'read', value, noDatabase: false })
         }
         return value
       }
-      setPrepared({ generation: startGen, state: 'read', value, noDatabase: false })
+      writeGate.observeHistory(resolvedHistory)
+      if (wasBoundary && writeGate.generation() === startGen) {
+        setPrepared({
+          generation: startGen,
+          state: 'read',
+          value,
+          historyId: resolvedHistory,
+          noDatabase: false,
+        })
+      }
       return value
     },
     staleTime: Infinity,
@@ -270,7 +278,13 @@ export default function App() {
   const restored = useMemo<
     | { state: 'reading' }
     | { state: 'failed' }
-    | { generation: number; state: 'read'; value: BootstrapRead; noDatabase: boolean }
+    | {
+        generation: number
+        state: 'read'
+        value: BootstrapRead
+        historyId: string | undefined
+        noDatabase: boolean
+      }
   >(
     () =>
       !historyBoundary ||
@@ -282,7 +296,12 @@ export default function App() {
     [historyBoundary, bootstrapQuery.isFetching, prepared, historyGeneration],
   )
   const adoptRestored = useCallback(
-    (expectedGeneration: number, value: BootstrapRead, noDatabase: boolean) => {
+    (
+      expectedGeneration: number,
+      value: BootstrapRead,
+      historyId: string | undefined,
+      noDatabase: boolean,
+    ) => {
       if (writeGate.generation() !== expectedGeneration) {
         return
       }
@@ -290,7 +309,7 @@ export default function App() {
       if (noDatabase) {
         writeGate.latch('no_database')
       }
-      writeGate.adoptHistory(noDatabase ? undefined : value.history_id)
+      writeGate.adoptHistory(noDatabase ? undefined : historyId)
     },
     [writeGate],
   )
@@ -301,7 +320,7 @@ export default function App() {
       clearUnsavedDrafts()
       clearPending('')
       clearPendingSends()
-      adoptRestored(restored.generation, restored.value, restored.noDatabase)
+      adoptRestored(restored.generation, restored.value, restored.historyId, restored.noDatabase)
     }
   }, [restored, writeGate, onDirtyChange, adoptRestored])
   useEffect(() => {
@@ -314,7 +333,7 @@ export default function App() {
       !hasPendingMessages() &&
       !pendingSendActive
     ) {
-      adoptRestored(restored.generation, restored.value, restored.noDatabase)
+      adoptRestored(restored.generation, restored.value, restored.historyId, restored.noDatabase)
     }
   }, [
     historyBoundary,
