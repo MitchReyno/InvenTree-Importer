@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
+import { ownedResources } from '../support/owned-resources.ts'
 import { lotSession } from '../support/sessions.ts'
 import { runSessionTurn, type SessionDriver } from '#/agents/session/session-runner.ts'
 import { singleProvider } from '../support/agent-settings.ts'
@@ -20,8 +21,9 @@ test(
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), 'vm-lifecycle-'))
     t.after(() => rm(root, { recursive: true, force: true }))
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const selection = {
       provider: 'claude',
       authentication: 'subscription',
@@ -75,7 +77,7 @@ test(
     const cancelled = runSessionTurn(deps, first.attempt, control.signal)
     const sibling = runSessionTurn(deps, second.attempt, control.signal)
     const settled = Promise.allSettled([cancelled, sibling])
-    t.after(async () => {
+    own(async () => {
       control.abort()
       finishSibling = true
       await settled
