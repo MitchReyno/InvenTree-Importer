@@ -3,20 +3,37 @@ import assert from 'node:assert/strict'
 import { ChildProcess, spawn } from 'node:child_process'
 import { ownedResources, stoppable } from './support/owned-resources.ts'
 
-test('owned resources are released in reverse order of acquisition', async () => {
+/** Resolves after pending callbacks and promise jobs have had a turn. */
+const settle = () => new Promise((resolve) => setImmediate(resolve))
+
+/** Whether a promise is still pending after one turn. */
+const pending = async (promise: Promise<unknown>) =>
+  (await Promise.race([promise.then(() => false), settle().then(() => true)])) as boolean
+
+test('owned resources are released in reverse order, each after the last finishes', async () => {
   const hooks: (() => Promise<void>)[] = []
   const own = ownedResources({ after: (fn) => hooks.push(fn) })
   const released: string[] = []
+  let finishWorker = () => {}
+  const workerStopped = new Promise<void>((resolve) => {
+    finishWorker = resolve
+  })
   own(async () => {
     released.push('database')
   })
   own(async () => {
-    released.push('worker')
+    released.push('worker stopping')
+    await workerStopped
+    released.push('worker stopped')
   })
 
-  await hooks[0]()
+  const cleanup = hooks[0]()
+  await settle()
+  assert.deepEqual(released, ['worker stopping'])
+  finishWorker()
+  await cleanup
 
-  assert.deepEqual(released, ['worker', 'database'])
+  assert.deepEqual(released, ['worker stopping', 'worker stopped', 'database'])
 })
 
 test('a release that fails keeps everything acquired before it', async () => {
@@ -34,8 +51,14 @@ test('a release that fails keeps everything acquired before it', async () => {
   assert.deepEqual(released, [])
 })
 
-test('a stop ends a running child and returns once it has exited', async () => {
+test('a stop ends a running child and returns once it has exited', async (t) => {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
+  // Independent of the stop under test, so a regression cannot leave the child running.
+  t.after(() => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGKILL')
+    }
+  })
   const stop = stoppable(child)
 
   await stop()
@@ -43,23 +66,31 @@ test('a stop ends a running child and returns once it has exited', async () => {
   assert.equal(child.signalCode, 'SIGTERM')
 })
 
-test('a stop escalates to SIGKILL when the child ignores SIGTERM', async () => {
-  // A stand-in that ignores SIGTERM and exits on SIGKILL, so no timing on a real child matters.
+test('a stop escalates to SIGKILL and waits for the exit that follows', async () => {
+  // A stand-in that ignores SIGTERM and exits on SIGKILL only when the test lets it.
   const child = new ChildProcess()
   Object.defineProperty(child, 'pid', { value: 4243 })
   const sent: string[] = []
+  let killed = () => {}
+  const killSent = new Promise<void>((resolve) => {
+    killed = resolve
+  })
   child.kill = (signal) => {
     sent.push(String(signal))
     if (signal === 'SIGKILL') {
-      setImmediate(() => child.emit('exit', null, 'SIGKILL'))
+      killed()
     }
     return true
   }
-  const stop = stoppable(child, 50)
+  const stop = stoppable(child, 1000)
 
-  await stop()
-
+  const stopping = stop()
+  await killSent
   assert.deepEqual(sent, ['SIGTERM', 'SIGKILL'])
+  assert.equal(await pending(stopping), true, 'the stop waits for the exit')
+  child.emit('exit', null, 'SIGKILL')
+
+  await stopping
 })
 
 test('a child that failed to spawn counts as stopped', async () => {
