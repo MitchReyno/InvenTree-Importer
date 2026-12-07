@@ -182,6 +182,12 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 - **WHEN** `provision` runs
 - **THEN** it refuses with `access_login_missing`, and the migration ledger, the `intake_api` password and every privilege are unchanged
 
+#### Scenario: A manifest role that cannot log in
+
+- **GIVEN** a pending migration and a manifest naming a role created without LOGIN
+- **WHEN** `provision` runs
+- **THEN** it refuses with `access_login_cannot_login`, and the migration ledger, the `intake_api` password and every privilege are unchanged
+
 #### Scenario: An invalid manifest or a check
 
 - **GIVEN** a manifest naming a login as kind `superuser`, or a valid manifest run as a check
@@ -196,7 +202,7 @@ Before any migration or password change, `provision` MUST refuse a login named u
 
 - **GIVEN** a login holding the agent-writer marker, declared by the runner overlay only as the coordinator's runner and named hand-managed as `agent-runner`
 - **WHEN** `provision` runs
-- **THEN** it refuses with `access_login_marked_non_writer`, and the migration ledger, the `intake_api` password and every privilege are unchanged
+- **THEN** it refuses with `access_login_marked_non_writer`, and the migration ledger, the `intake_api` password and every privilege are unchanged, and `provision check` run first reports the same code and changes nothing
 
 #### Scenario: A hand-managed writer reaching another database through a group
 
@@ -258,7 +264,13 @@ After an archive is restored, a trusted step SHALL, once it has verified the res
 
 - **GIVEN** a source database kept on the cluster with its Examine writer's grants, and a restored database after the trusted step
 - **WHEN** `provision` runs with declarations still naming the source writer login, and again after a fresh writer login replaces it in the manifest, overlay and writer URL
-- **THEN** the first refuses with `access_writer_login_shared` and changes nothing, and the second provisions the fresh login as the writer
+- **THEN** the first refuses with `access_writer_login_shared` and changes nothing, and the second provisions the fresh login as the writer, which completes an Examine write
+
+#### Scenario: A hand-managed writer after a restore
+
+- **GIVEN** a fresh writer login named hand-managed as `agent-writer`, with the writer grants and marker installed on the restored database by the operator
+- **WHEN** `provision` runs and the coordinator starts with the new writer URL
+- **THEN** `provision` grants the login nothing, and the writer completes an Examine write
 
 #### Scenario: A supplied scheduler other than the declared one
 
@@ -268,7 +280,7 @@ After an archive is restored, a trusted step SHALL, once it has verified the res
 
 ### Requirement: The post-restore step verifies that the restore completed
 
-Before any change, the post-restore step SHALL verify an `intake_restore_*` destination with the gate disabled, an archive bound to that gate and to the destination's store identity, and restore's receipt naming this archive, its blob root and the identifier the destination holds. It MUST refuse any other database unchanged. It SHALL recheck the gate before its changes and before commit, rolling back if it sees it enabled or rebound.
+Before any change, the post-restore step SHALL verify an `intake_restore_*` destination with the gate disabled, an archive bound to that gate and to the destination's store identity, and restore's receipt naming this archive, its blob root and the identifier the destination holds. It MUST refuse any other database, and one already provisioned, unchanged. It SHALL recheck the gate before its changes and before commit, rolling back if it sees it enabled or rebound.
 
 #### Scenario: Pointed at the live source
 
@@ -293,6 +305,12 @@ Before any change, the post-restore step SHALL verify an `intake_restore_*` dest
 - **GIVEN** one archive restored into two databases, and the step pointed at the second with the first restore's archive and blob root
 - **WHEN** the trusted step runs
 - **THEN** it refuses with `access_restore_unverified` before any change, and the second database's function privileges and owners are unchanged
+
+#### Scenario: A restore already put into service
+
+- **GIVEN** a restored database that `post-restore` repaired and `provision` then provisioned, later disabled again under the same gate binding
+- **WHEN** the trusted step runs with the original restore evidence
+- **THEN** it refuses with `access_restore_finalized` before any change, and the `dbos` owners and function privileges are unchanged
 
 #### Scenario: The gate changes during inspection
 
