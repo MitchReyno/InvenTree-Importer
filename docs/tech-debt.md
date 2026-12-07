@@ -45,7 +45,7 @@ The fix is a shared authorized-headers helper in `intake-server/tests/support`, 
 
 ### 1. Test tiers need manual triage
 
-- **Where:** `intake-server/tests/pg`, `intake-server/tests/process`, `intake-server/tests/support/media-decode.ts`; `.github/workflows/test.yml` (`Intake PostgreSQL and process`).
+- **Where:** `intake-server/tests/pg`, `intake-server/tests/process`, `intake-server/tests/support/media-decode.ts`; `.github/workflows/test.yml` (the `intake-pg` matrix jobs).
 - **In the code:** Several PG and process tests that are not about media decode real images to set up their data: `supported-effects`, `record-effects`, `inbox`, `batch-settings-journey`, `manual` and `research-processing` call `decodeQueuedMedia` or select media with the decoder image. Unless a test sets `INTAKE_MEDIA_DISPATCH_SOCKET`, these decodes go through the host's shared dispatcher. When it is busy, `decodeQueuedMedia` keeps starting new attempts for 60 seconds, and the last attempt may run past that window. With BI-030 PR-A these setup decodes run on a per-file host test decoder instead (see Direction).
 - **Observed:** Decoder-bound tests failed or hung under load and passed when run alone. Some tests failed on trunk across several sessions, including `header-work`'s rotated target context test, `capture-process`, `media-startup-authority`, `executor`, `dev-stack` and `dev-environment`. `stage-briefs` failures were traced to a Research settlement race and PostgreSQL idle-transaction timeouts rather than to the decoder. Timing-dependent fast tests flaked under parallel load.
 - **Why it matters:** Each PR's validation needs a judgement about which failures are real, which hides regressions and costs time on every change.
