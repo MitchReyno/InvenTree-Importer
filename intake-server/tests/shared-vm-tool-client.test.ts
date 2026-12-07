@@ -6,7 +6,7 @@ import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SessionInputDto } from '@invimport/contracts'
-import { evidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
+import { evidenceReplyLimit, guestEvidenceReplyLimit, Frames } from '#/agents/shared-vm/frames.ts'
 import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { isolatedToolTurnAt } from '#/agents/shared-vm/tool-client.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
@@ -30,7 +30,7 @@ async function relay(
       for (const request of requests) {
         await frames.send({ request })
         received.push(
-          await frames.read(evidenceRequest(request.mcp) ? evidenceReplyLimit : undefined),
+          await frames.read(evidenceRequest(request.mcp) ? guestEvidenceReplyLimit : undefined),
         )
       }
       await frames.send({ outcome: 'done' })
@@ -91,4 +91,17 @@ test('a montage reply over the normal frame limit reaches an image tool call in 
     relay([{ mcp: mcp('read_guide') }], () => ({ status: 200, body })),
     /runner_frame_limit/,
   )
+})
+
+test('a fetched original larger than the preview limit reaches the worker', async () => {
+  // The coordinator sends a reply this size only with INTAKE_VM_EVIDENCE_IMAGE=original.
+  const body = 'o'.repeat(evidenceReplyLimit + 1024 * 1024)
+  const fetch = JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'fetch_evidence' },
+  })
+  const { received } = await relay([{ mcp: fetch }], () => ({ status: 200, body }))
+  assert.equal(received[0]?.body, body)
 })
