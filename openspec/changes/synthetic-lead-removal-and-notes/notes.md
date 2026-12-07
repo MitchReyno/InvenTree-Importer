@@ -111,6 +111,14 @@ None yet.
     - `forgetIfHidden` now also runs after the fallback is chosen; it only forgets, so a later pass restates what it forgot.
     - KI-009 changes impact under the new design and is rewritten. KI-011 is a separate gap the extended world exposed.
 
+- **2026-12-07, review round 19** (at `e36847a4`, after merging `interactive-app` at `0bec8e02`): one important finding in scope and one out-of-scope minor.
+  - Under `/6`, the last batch read before the estimate could show the operator editing a reading the identity does not cite. The lead checked only cited readings and did not keep the edit, so it could send an older count over the operator's. Every batch read after the first now keeps the edits it shows (`readBatch`), and the estimate check plans the lot again if the count to state changed. Regression: "a /6 estimate is not sent from an older count once its last read shows a newer reading edited", RED on the previous lead.
+  - Out of scope, fixed here as it is a few lines in a tool this change adds: the known-issues check accepted a status such as `Open-ish`. A status must now stand alone or be followed by ` (` or `—` details; a malformed-status test is RED on the previous check.
+  - Impact check:
+    - `readBatch` now feeds every later read (lot formation's stale-reply reads, the publication reads, the removal and estimate re-reads). `keepEdits` only sets a permanent flag and checkpoints when one is new; readers of the flag (`countFor`, `/6` `asRecorded`) see edits sooner, never later. The separate `keepEdits` call at the start of each publication is gone, as its read already went through `readBatch`.
+    - The new replan can repeat once per newly edited reading, which the retry budget did not count, so the bound is now twice the lot's readings plus the sealed notes.
+    - The `/7` path has no separate estimate read, so it is unchanged.
+
 ## Open items
 
 Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):

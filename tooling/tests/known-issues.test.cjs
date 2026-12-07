@@ -46,11 +46,20 @@ test('an entry listed twice or without a valid status fails', () => {
 - **Status:** Open
 
 #### KI-004 — No status
+
+#### KI-005 — A status that only starts like a valid one
+
+- **Status:** Open-ish
+
+#### KI-006 — A status with details
+
+- **Status:** Planned (openspec/changes/example)
 `
 
   assert.deepEqual(checkKnownIssues(broken, []), [
     'docs/KNOWN_ISSUES.md: KI-001 is listed twice',
     'docs/KNOWN_ISSUES.md: KI-004 has no valid status',
+    'docs/KNOWN_ISSUES.md: KI-005 has no valid status',
   ])
 })
 

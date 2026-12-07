@@ -11,7 +11,8 @@ const { join, resolve } = require('node:path')
 
 const REGISTER = 'docs/KNOWN_ISSUES.md'
 const ENTRY = /^#{2,4} (KI-\d{3,}) — /
-const STATUS = /^- \*\*Status:\*\* (Open|Planned|Fixed|Won't fix)\b/
+// A status stands alone or is followed by details in brackets or after a dash.
+const STATUS = /^- \*\*Status:\*\* (Open|Planned|Fixed|Won't fix)(?:$| \(| — )/
 const TODO = /TODO\((KI-\d{3,})\)/g
 const OPEN = new Set(['Open', 'Planned'])
 

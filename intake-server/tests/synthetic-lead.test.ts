@@ -5277,3 +5277,34 @@ test('a /6 label-only lot whose fallback note is removed is stated again with it
     assert.deepEqual([...world.violations, ...world.settledViolations()], [])
   })
 })
+
+test('a /6 estimate is not sent from an older count once its last read shows a newer reading edited', async () => {
+  await withCwd(async (cwd) => {
+    const older = pinned('1', 'LED 0603 red ×5')
+    const newer = pinned('2', 'LED 0603 red ×9')
+    const { world, turn, estimates } = drivenWorld(cwd, [older, newer])
+    await turn([])
+    assert.deepEqual(estimates(), ['9'])
+    const newerReading = [...world.readings].find(
+      ([, reading]) => reading.versionId === newer.versionId,
+    )![0]
+
+    // Review corrects the newer note, so the identity cites only the older reading; the operator
+    // edits the newer one just after that identity is accepted.
+    world.editNote(newer.versionId, 'LED 0603 red ×10')
+    const call = world.call
+    world.call = async (name, args) => {
+      const reply = await call(name, args)
+      const proposal = (args as { proposal?: { quantity?: unknown } }).proposal
+      if (name === 'propose' && proposal && !proposal.quantity && reply.ok) {
+        world.editReading(newerReading)
+        world.call = call
+      }
+      return reply
+    }
+    await turn([legacyNotice()])
+
+    assert.deepEqual(estimates(), ['9'])
+    assert.deepEqual(world.violations, [])
+  })
+})

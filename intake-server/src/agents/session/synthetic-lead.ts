@@ -464,6 +464,14 @@ export async function syntheticLeadTurn(
   }
 
   await keepEdits(view)
+
+  // Every later read keeps the edits it shows, so a decision made from it sees them too.
+  const readBatch = async () => {
+    const read = await readBatchLots(call, manifest)
+    await keepEdits(read)
+    return read
+  }
+
   // Sealed photos and photos sent as notices, each once, that are not yet examined; a turn woken
   // by an answer or a revision finds none.
   const examined = new Set(memory.examined)
@@ -670,7 +678,7 @@ export async function syntheticLeadTurn(
     // a row the call checks makes it stale; each re-read after a stale reply is checked again.
     let countOwned = true
     if (countedOf() && !existing && !stageInput) {
-      const before = await readBatchLots(call, manifest)
+      const before = await readBatch()
       adopt(before)
       memory.revision = String(before.revision ?? memory.revision)
       keepListed()
@@ -696,7 +704,7 @@ export async function syntheticLeadTurn(
     // Rows changed since the revision it planned from: read the batch again, forget a lot Review
     // has retired, leave out observations it removed, and plan again.
     for (let tries = 1; formed.error === 'stale' && tries < BATCH_READ_TRIES; tries += 1) {
-      const fresh = await readBatchLots(call, manifest)
+      const fresh = await readBatch()
       adopt(fresh)
       memory.revision = String(fresh.revision ?? formed.revision ?? memory.revision)
       const cached = memory.lots[key]
@@ -873,7 +881,7 @@ export async function syntheticLeadTurn(
     // With no note to cite, no identity is published, now or on a later turn. A lot this turn
     // formed must still be in the batch.
     if (pending.some((lotId) => formedThisTurn.has(lotId))) {
-      const { lots } = await readBatchLots(call, manifest)
+      const { lots } = await readBatch()
       if (
         pending.some((lotId) => formedThisTurn.has(lotId) && !lots.some((lot) => lot.id === lotId))
       ) {
@@ -884,7 +892,7 @@ export async function syntheticLeadTurn(
       await drop(lotId)
     }
   } else if (pending.length) {
-    let publicationRead = await readBatchLots(call, manifest)
+    let publicationRead = await readBatch()
 
     const sourceOf = (cited: { id: string; text: string }) => ({
       kind: 'note',
@@ -1012,12 +1020,12 @@ export async function syntheticLeadTurn(
     }
 
     const publishLot = async (lotId: string, attempt = 0): Promise<void> => {
-      // Each pass leaves out at least one more reading or fallback note.
-      if (attempt > lotReadings(lotId).length + noteOf.size) {
+      // Each pass leaves out at least one more reading or fallback note, or finds one more reading
+      // edited by the operator; an edit is permanent, so each happens once per reading.
+      if (attempt > 2 * lotReadings(lotId).length + noteOf.size) {
         throw new Error('synthetic_note_unsettled')
       }
       const { lots, operatorEdited } = publicationRead
-      await keepEdits(publicationRead)
 
       // A write refused because Review removed evidence after the read is planned again from a
       // fresh one, which leaves the removed evidence out or waits for Undo.
@@ -1031,7 +1039,7 @@ export async function syntheticLeadTurn(
         if (identityStale) {
           await forgetRemoved()
         }
-        publicationRead = await readBatchLots(call, manifest)
+        publicationRead = await readBatch()
         await publishLot(lotId, attempt + 1)
         return true
       }
@@ -1430,7 +1438,7 @@ export async function syntheticLeadTurn(
         }
         // A removal found here changes what is cited, so the fallback is checked only once replanned.
         if (states.includes('removed')) {
-          publicationRead = await readBatchLots(call, manifest)
+          publicationRead = await readBatch()
           await publishLot(lotId, attempt + 1)
           return
         }
@@ -1445,11 +1453,13 @@ export async function syntheticLeadTurn(
           rejectedFallbacks.add(fallback)
         }
         // Review may also have edited or moved a cited observation since the identity.
-        publicationRead = await readBatchLots(call, manifest)
+        publicationRead = await readBatch()
         const now = publicationRead.lots.find((lot) => lot.id === lotId)
+        // An edit this read shows, cited or not, can change the count to state.
         const unchanged =
           now !== undefined &&
           !now.retired &&
+          countFor(lotId, cited) === counted &&
           now.observation_set_version === version &&
           cited.every(
             (observation) =>
