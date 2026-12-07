@@ -73,7 +73,7 @@ Non-goals:
 - Detecting a semantic change to a write that leaves its document unchanged, or a contract carried only in headers the document does not describe. The test is a tripwire for document changes; the comment on `CLIENT_LEVEL` still governs the rest.
 - Retrying anything automatically. The server reports outcomes; it never replays an unknown write by itself.
 
-Compatibility: an image built before this change sends no map, so the coordinator treats it as manifest revision 1 and does not claim it for manifests that carry an effort or step instructions. Such turns fail with `agent_vm_outdated` until the image is refreshed. The deployment guide already tells the operator to refresh the runner image with every server update, and managed `pnpm dev` rebuilds it. A refresh takes effect without restarting the coordinator.
+Compatibility: an image built before this change sends no map, so the coordinator treats it as manifest revision 1 and does not claim it for manifests that carry any field added since #151, such as `web`, an effort or step instructions. Such turns fail with `agent_vm_outdated` until the image is refreshed. The deployment guide already tells the operator to refresh the runner image with every server update, and managed `pnpm dev` rebuilds it. A refresh takes effect without restarting the coordinator.
 
 ## Reuse and dependency assessment
 
@@ -122,5 +122,5 @@ Decisions made by the user:
 
 Assumptions:
 
-- A guest that sends no map accepts every `/6` field except `agent.effort` and `stage_instructions`. Tool-worker guests without `evidenceRelease` (#262) are refused already, and #262 came after `web` and `part_description_style`. A plain-route guest older than #229 would still fail late; none is expected to be deployed.
+- A guest that sends no map accepts at least `/6` as of 21e8eb19 (#151), the first paired guest; revision 1 is that schema, so no admissible guest is sent a manifest it cannot read.
 - The runner image and the server are deployed together, as the deployment guide asks, so no bridge rule infers a revision from unrelated greeting fields.

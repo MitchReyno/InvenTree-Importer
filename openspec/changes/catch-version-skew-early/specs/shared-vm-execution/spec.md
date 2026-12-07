@@ -40,13 +40,19 @@ The coordinator SHALL read every turn greeting through one parser. It SHALL igno
 
 ### Requirement: Guests advertise a cumulative manifest revision
 
-A guest SHALL advertise in its capability map the highest manifest revision it accepts, and SHALL accept every manifest that any lower revision accepts. A manifest SHALL need the lowest revision whose frozen validator schema accepts it: revision 1 for a `/6` manifest with no agent effort and no step instructions, and revision 2 when it carries either. A guest SHALL still refuse a manifest it cannot validate before any effect.
+A guest SHALL advertise in its capability map the highest manifest revision it accepts, and SHALL accept every manifest that any lower revision accepts. A manifest SHALL need the lowest revision whose frozen validator schema accepts it: revision 1's frozen schema is the oldest `/6` schema any admissible guest validates, and revision 2's is today's `/6`. A guest SHALL still refuse a manifest it cannot validate before any effect.
 
 #### Scenario: Required revisions
 
-- **GIVEN** three `/6` manifests: one plain, one with an agent effort and one with step instructions
+- **GIVEN** `/6` manifests: one the first paired guest's schema accepts, and ones with `web`, `part_description_style`, an agent effort or step instructions
 - **WHEN** their required revisions are computed
-- **THEN** they are 1, 2 and 2
+- **THEN** the first needs 1 and the others need 2
+
+#### Scenario: The oldest plain guest
+
+- **GIVEN** a plain-route guest with no map whose validator is the first paired guest's, and a manifest carrying `web`
+- **WHEN** a turn is started
+- **THEN** no command is recorded and the guest receives nothing
 
 #### Scenario: The isolated tool worker agrees with the guest
 

@@ -126,7 +126,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Verification: `pnpm --filter @invimport/contracts test`, `pnpm test:intake`, `pnpm contracts:check`, `pnpm typecheck`.
 - Risks and decisions: BI-022 PR-G2 adds revision 3 with its own corpus manifests; if it merges first, this task records whatever revision its guest needs.
 
-- [ ] 5.1 Confirm every optional field of `ProcessingInputV6` and when it was added, against the table in the design.
+- [ ] 5.1 Build revision 1's frozen schema from `ProcessingInputV6` at 21e8eb19 and diff it with today's to list every field and constraint that needs revision 2; confirm no admissible guest is older.
 - [ ] 5.2 Extract `acceptManifest` with the existing guest tests passing unchanged.
 - [ ] 5.3 RED: corpus, required-revision and frozen-schema tests.
 - [ ] 5.4 GREEN: the module, the guest's validation through the schema list, and the advertised revision.
@@ -160,6 +160,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 6.2.6 A `/7` manifest: `agent_input_invalid` before any claim.
   - [ ] 6.2.7 Probes: a capable no-map peer returns the removal proof for a recorded revision-2 command; an incompatible peer refuses and the outcome stays unconfirmed.
   - [ ] 6.2.10 A one-lane relay still on an old image, on a 45 s tool-worker wait, whose guest greets early so the 30 s unclaimed timer closes it within the wait: count starts and evictions separately; no guest starts after the greeting, the wait closes none, and the turn fails with `agent_vm_outdated`.
+  - [ ] 6.2.11 A plain-route no-map guest using the 21e8eb19 validator and a manifest with `part_description_style` or `web`: `recordChild` is never called and the guest receives nothing.
 - [ ] 6.3 GREEN: the claim, `demand`'s eligibility, the per-wait evidence and the failure code.
 - [ ] 6.4 Failure text in contracts and its frontend rendering test.
 - [ ] 6.5 Update the deployment guide and the agents architecture.
@@ -169,7 +170,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - PR delivery: PR-D.
 - Outcome: for every session, write tools answer `tool_failed` with `rolled_back: true` only on affirmative rollback evidence, `outcome_uncertain` otherwise once `COMMIT` was sent (with a message that the outcome is unknown and to read the current state before retrying), and the committed result with an `incomplete` note for a known commit whose later step failed; the synthetic lead settles a lot whose `propose` answers `outcome_uncertain`, so it is not published again.
-- Scope and approach: a wrapper around `transaction()` that reports whether the work returned and whether `COMMIT` was answered, used by `withSession` and `withLeadSession`; `rolled_back: true` on known-rollback `tool_failed`; `ask` with `preview: true` reporting its committed render requests for every outcome after the enqueue, with the original reason; `queueSuccessors` kept inside `publish`'s transaction; the `incomplete` result field in the tool result contract; `unpublishable` in `synthetic-lead.ts` settling on `outcome_uncertain`; a mode of `commit-ack-proxy.ts` that drops `COMMIT` before PostgreSQL receives it.
+- Scope and approach: a wrapper around `transaction()` that reports whether the work returned and whether `COMMIT` was answered, used by `withSession` and `withLeadSession`; `rolled_back: true` on known-rollback `tool_failed`; `ask` with `preview: true` reporting its committed render requests for every outcome after the enqueue, with the original reason; `queueSuccessors` kept inside `publish`'s transaction; the `incomplete` result field in the tool result contract; `unpublishable` in `synthetic-lead.ts` settling on `outcome_uncertain`; a mode of `commit-ack-proxy.ts` that drops `COMMIT` before PostgreSQL receives it. The synthetic lead's and synthetic turn's brief readers check `incomplete` before treating a missing token as the end.
 - Prerequisites: Task 3.
 - Acceptance: spec "Write tools report what is known about their outcome", "Outcome reports reach the agent through the host response" and "The synthetic lead does not resend an uncertain write", all scenarios.
 - TDD approach: flip task 3's expectations (RED); add the uncommitted case, the constraint rejection, `08007` and connection-class cases, and the publication guard; GREEN with the wrapper, the post-commit reporting and the guard.
@@ -187,6 +188,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 7.2.7 `fetch_evidence`'s photo-view receipt and `withBriefRead`'s retained view with a lost acknowledgement, and an unmarked error at the catch-all: never "changed nothing".
   - [ ] 7.2.8 Guest staging failing after the host answered an `ask` preview: the agent may get the guest's error, as the spec states.
   - [ ] 7.2.9 A multi-page brief whose retention `COMMIT` is dropped before PostgreSQL receives it: the page with no continuation token and an `incomplete` note to restart the read.
+  - [ ] 7.2.10 The synthetic lead (`synthetic-lead.ts:212`) and the synthetic turn (`synthetic-turn.ts:136`) each given an `incomplete` brief page: the partial view is discarded and the read restarts within the retry bound or stops without acting.
 - [ ] 7.3 RED: the lead's publication guard: a lot `propose` formed this turn answering `outcome_uncertain` is settled, and a replacement attempt that reuses the checkpoint does not publish it again; task 3's `record_observation` and `propose_lot` cases still pass.
 - [ ] 7.4 GREEN: the wrapper, the post-commit reporting, the contract field and the guard.
 - [ ] 7.5 Update `intake-server/src/agents/ARCHITECTURE.md` for the outcome answers.
@@ -204,7 +206,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Risks and decisions: the stale marker and notice must accept a proposal stored stale in its own publishing transaction; 8.1 confirms it before the split.
 
 - [ ] 8.1 Confirm the stale marker and revision notice accept a proposal stored stale in its own transaction, and where `publish`'s effects start.
-- [ ] 8.2 RED: the five reliance cases on a `/6` session, including the moved-Match fixture, stored stale with `source_superseded` and a notice; the moved observation set keeps `lot_regrouped`.
+- [ ] 8.2 RED: the five reliance cases on a `/6` session, including the moved-Match fixture, stored stale with `source_superseded` and a notice; a `/6` lot-session proposal on a moved observation set gets `source_superseded`, a notice and no publication effects; a lead identity on a moved set keeps `lot_regrouped`.
 - [ ] 8.3 RED: no successor, estimate or render for a stale proposal; a current proposal unchanged.
 - [ ] 8.4 GREEN: the decision under the Capture lock and the gated effects.
 - [ ] 8.5 Run the checks above and record results.

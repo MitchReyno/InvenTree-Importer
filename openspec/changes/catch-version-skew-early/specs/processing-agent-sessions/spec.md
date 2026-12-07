@@ -56,6 +56,12 @@ A tool that writes a durable effect SHALL answer `tool_failed`, marked `rolled_b
 - **WHEN** the tool answers
 - **THEN** it returns the page with no continuation token and an `incomplete` note telling the agent to restart the read
 
+#### Scenario: Synthetic readers and an incomplete brief
+
+- **GIVEN** the synthetic lead or the synthetic turn reading a brief whose page comes back `incomplete` with no continuation token
+- **WHEN** it reads the page
+- **THEN** it discards the partial view and restarts the read within its retry bound, or stops without acting, and never treats the page as the end of the brief
+
 #### Scenario: A step after the commit fails
 
 - **GIVEN** an `ask` with `preview: true` whose render requests have committed and whose render succeeds, but whose image is then refused as too large, or whose delivery throws
@@ -96,13 +102,19 @@ A synthetic Examine lead built with this change SHALL NOT send again a `record_o
 
 ### Requirement: A `/6` proposal with a superseded source is stored stale
 
-A `/6` session's `publish` SHALL decide, under the Capture lock and before any publication effect, whether any `/7` source check fails. If one does, it SHALL store the proposal stale with reason `source_superseded` and send the usual revision notice, and SHALL queue or revise no successors, apply no estimate and queue no renders for it.
+A `/6` session's `publish` SHALL decide, under the Capture lock and before any publication effect, whether any `/7` source check fails. If one does, it SHALL store the proposal stale with reason `source_superseded`, except a lead identity on a moved observation set, which keeps `lot_regrouped`, and send the usual revision notice; it SHALL run no publication effect for it.
 
 #### Scenario: Each superseded source
 
 - **GIVEN** a `/6` proposal resting, in turn, on a relied-on proposal no longer current, one published under a moved Match outcome, an observation not active at the cited revision, a replaced note, and a retired lot
 - **WHEN** the session publishes it
 - **THEN** each is stored stale with `source_superseded` and the session receives a revision notice
+
+#### Scenario: A lot session on a moved observation set
+
+- **GIVEN** a `/6` lot session's proposal citing its lot's observation set at a version that has since moved
+- **WHEN** the session publishes it
+- **THEN** it is stored stale with `source_superseded`, the session receives a revision notice, and no publication effect runs
 
 #### Scenario: A lead identity on a moved observation set
 
