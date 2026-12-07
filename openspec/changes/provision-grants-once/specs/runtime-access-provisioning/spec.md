@@ -80,7 +80,7 @@ A check SHALL report, without changing anything, every privilege, grant option, 
 
 ### Requirement: Writer logins are dedicated across the cluster
 
-A login holding the agent-writer marker MUST NOT be provisioned as another kind in any database, and every path that grants the marker, by kind or by set, MUST refuse a login with privileges or owned objects in another database.
+A login holding the agent-writer marker MUST NOT be provisioned as another kind in any database, and every path that grants the marker, by kind or by set, MUST refuse a login with privileges or owned objects in another database. These checks MUST also hold against a provisioning request for the same login that is still in progress in another database: every granting request, by kind or by set, MUST refuse before any change while another database's request for that login is in progress.
 
 #### Scenario: A writer requested as another kind
 
@@ -100,9 +100,15 @@ A login holding the agent-writer marker MUST NOT be provisioned as another kind 
 - **WHEN** the transitional writer set wrapper grants it the writer sets in a second database
 - **THEN** it refuses with `access_writer_login_shared`, and neither database changes
 
+#### Scenario: Concurrent requests in two databases
+
+- **GIVEN** a request provisioning a login as `agent-writer` in one database, still in progress
+- **WHEN** a request for the same login as `api`, by kind or through a set wrapper, runs in a second database
+- **THEN** it refuses with `access_login_provisioning_concurrent`, the second database's grants and the login's marker membership are unchanged, and once the first commits a rerun refuses with `access_writer_login_shared`
+
 ### Requirement: Deployment provisions every named runtime login
 
-The deployment's `provision` step SHALL validate its manifest of login names and kinds before any effect, then migrate and provision `intake_api` and every manifest login. A deployment check SHALL change nothing. `provision` MUST refuse when a login an enabled overlay declares for a service is neither in the manifest with that kind nor named as hand-managed.
+The deployment's `provision` step SHALL validate its manifest of login names and kinds before any effect, then migrate and provision `intake_api` and every manifest login. A deployment check SHALL change nothing. `provision` MUST refuse when a login an enabled overlay declares for a service is neither in the manifest nor named as hand-managed with that kind.
 
 #### Scenario: Personal installation with the overlays
 
@@ -112,7 +118,7 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 
 #### Scenario: A hand-managed coordinator's settings
 
-- **GIVEN** a coordinator login named as hand-managed
+- **GIVEN** a coordinator login named as hand-managed under `agent-runner`
 - **WHEN** the operator runs `provision settings` for it as `agent-runner`
 - **THEN** a fresh connection by that login reads both parameter-logging limits as `0`, and its privileges are unchanged
 
@@ -170,6 +176,16 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 - **WHEN** `provision` runs
 - **THEN** the migration ledger, the `intake_api` password and every privilege are unchanged afterwards
 
+### Requirement: Deployment logins have one kind across every source
+
+Before any migration or password change, `provision` MUST refuse a login named under two kinds anywhere across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login MUST be named with its kind.
+
+#### Scenario: A coordinator sharing its writer's login
+
+- **GIVEN** the runner overlay declaring one login as both the coordinator's runner and its Examine writer, named under both kinds in the manifest or in the hand-managed entries
+- **WHEN** `provision` runs
+- **THEN** it refuses with `access_login_kind_conflict`, and the migration ledger, the `intake_api` password and every privilege are unchanged
+
 ### Requirement: Upgrading replaces per-migration grant refreshes
 
 Upgrading a retained deployment to a build with a migration SHALL need no grant step for the kinds the manifest names beyond rerunning `provision` after the old build's processes have stopped and before the new build's processes start. The Apply upgrade step SHALL provision its runner and writer logins through the same matrix, and MUST still require the operator's confirmation that the earlier writer has exited before it binds the claim location.
@@ -188,7 +204,7 @@ Upgrading a retained deployment to a build with a migration SHALL need no grant 
 
 ### Requirement: A restored database regains migration-owned function privileges and scheduler state
 
-After an archive is restored, a trusted step SHALL verify a quarantined restore destination with the gate disabled, then set every function's `PUBLIC` EXECUTE state to the matrix's and give the database's one scheduler login ownership of the restored `dbos` objects, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
+After an archive is restored, a trusted step SHALL, once it has verified the restore as the next requirement states, set every function's `PUBLIC` EXECUTE state to the matrix's and give the database's one scheduler login ownership of the restored `dbos` objects, before runtime logins are provisioned, without changing apply activation, claims or witnesses. Until it has run, the access check MUST report the function privileges as drifted.
 
 #### Scenario: Archive round trip
 
@@ -196,8 +212,18 @@ After an archive is restored, a trusted step SHALL verify a quarantined restore 
 - **WHEN** the trusted step runs and restricted logins of every kind are provisioned
 - **THEN** the catalogue equals the matrix including `PUBLIC` function state, the coordinator and the Apply runner, both connecting as that restricted scheduler login, read and update the same retained workflow state, and starting apply still fails with `apply_disabled`
 
+### Requirement: The post-restore step verifies that the restore completed
+
+Before any change, the post-restore step SHALL verify a quarantined `intake_restore_*` destination with the gate disabled, an archive bound to that gate, and the destination's store identity and restored blob root bound to that archive. It MUST refuse any other database without changing it.
+
 #### Scenario: Pointed at the live source
 
 - **GIVEN** a current, unrestored source database
 - **WHEN** the trusted step runs against it
 - **THEN** it refuses before any change, and that database's function privileges and owners are unchanged
+
+#### Scenario: A database that was never restored
+
+- **GIVEN** an `intake_restore_*` database migrated to the current build without a restore, and a valid archive bound to the disabled gate
+- **WHEN** the trusted step runs against it with that archive
+- **THEN** it refuses with `restore_identity_mismatch` before any change, and that database's function privileges and owners are unchanged
