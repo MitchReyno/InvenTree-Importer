@@ -75,8 +75,8 @@ function rendezvousLauncher(
 }
 
 /**
- * Serves `launch` on a dispatcher at `socket`. Every launch gets the teardown signal, and `stop`
- * aborts it, closes the dispatcher and waits for every launch to settle.
+ * Serves `launch` on a dispatcher at `socket`. Every launch gets the teardown signal. `close` aborts
+ * it, drops every connection and stops listening; `settled` waits for every launch to settle.
  */
 async function serveLaunches(socket: string, launch: DecoderLaunch) {
   const teardown = new AbortController()
@@ -97,11 +97,15 @@ async function serveLaunches(socket: string, launch: DecoderLaunch) {
     dispatcher.once('error', reject)
     dispatcher.listen(socket, resolve)
   })
-  return async function stop() {
-    teardown.abort()
-    dispatcher.closeAllConnections()
-    await new Promise<void>((resolve) => dispatcher.close(() => resolve()))
-    await Promise.allSettled(running)
+  return {
+    async close() {
+      teardown.abort()
+      dispatcher.closeAllConnections()
+      await new Promise<void>((resolve) => dispatcher.close(() => resolve()))
+    },
+    async settled() {
+      await Promise.allSettled(running)
+    },
   }
 }
 
@@ -118,31 +122,35 @@ export async function installHostDecoder(launch: DecoderLaunch = hostLaunch) {
   const socket = join(root, 'decoder.sock')
   const rendezvous = process.env.INTAKE_TEST_DECODER_RENDEZVOUS
   const launcher = rendezvous ? rendezvousLauncher(rendezvous, socket, launch) : launch
-  let stop: () => Promise<void>
+  let served: Awaited<ReturnType<typeof serveLaunches>>
   try {
-    stop = await serveLaunches(socket, launcher)
+    served = await serveLaunches(socket, launcher)
   } catch (error) {
     await rm(root, { recursive: true, force: true })
     throw error
   }
   const previous = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
   process.env.INTAKE_MEDIA_DISPATCH_SOCKET = socket
-  let stopping: Promise<void> | undefined
+  let closing: Promise<void> | undefined
   return {
     image: HOST_TEST_DECODER_IMAGE,
     socket,
-    /** Safe to call again, for example from cleanup after a restore that failed or was tested. */
+    /**
+     * Puts the environment back, closes the dispatcher and removes its directory, then waits for
+     * the launches it aborted. A launch that never settles can delay only that last wait. Safe to
+     * call again, for example from cleanup after a restore that failed or was tested.
+     */
     async restore() {
-      if (stopping === undefined) {
+      if (closing === undefined) {
         if (previous === undefined) {
           delete process.env.INTAKE_MEDIA_DISPATCH_SOCKET
         } else {
           process.env.INTAKE_MEDIA_DISPATCH_SOCKET = previous
         }
-        stopping = stop()
+        closing = served.close().finally(() => rm(root, { recursive: true, force: true }))
       }
-      await stopping
-      await rm(root, { recursive: true, force: true })
+      await closing
+      await served.settled()
     },
   }
 }

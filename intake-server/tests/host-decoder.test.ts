@@ -64,6 +64,8 @@ const REAP_WINDOW_MS = 2_000
 /** How long cleanup waits for a dispatcher to shut down once its decoders have been ended. */
 const CLEANUP_BOUND_MS = 5_000
 
+const STALLED_RESTORE = fileURLToPath(new URL('./fixtures/stalled-restore.ts', import.meta.url))
+const PACKAGE = fileURLToPath(new URL('../', import.meta.url))
 const SUPERVISOR = fileURLToPath(new URL('./support/host-decoder-supervisor.ts', import.meta.url))
 const BOOTSTRAP = fileURLToPath(new URL('./support/host-decoder-bootstrap.ts', import.meta.url))
 /** Long enough for a decoder that was not held back to have started and recorded itself. */
@@ -593,28 +595,28 @@ async function restoreInFlight(
   } finally {
     // The owned decoder is ended first, so a restore that stalled on it can still finish.
     const stopped = await endRecordedDecoder(marker)
-    // A second restore after the one under test waits for the first, so it is bounded too.
-    const restored =
-      installed === undefined || (await within(installed.restore(), CLEANUP_BOUND_MS))
-    restoreEnvironment('INTAKE_MEDIA_DISPATCH_SOCKET', saved)
-    await rm(directory, { recursive: true, force: true })
+    try {
+      // A second restore after the one under test waits for the first, so it is bounded too.
+      const restored =
+        installed === undefined || (await within(installed.restore(), CLEANUP_BOUND_MS))
+      assert.ok(restored, 'the dispatcher did not shut down within the cleanup bound')
+    } finally {
+      restoreEnvironment('INTAKE_MEDIA_DISPATCH_SOCKET', saved)
+      await rm(directory, { recursive: true, force: true })
+    }
     assert.ok(stopped, 'the in-flight decoder was still running after cleanup')
-    assert.ok(restored, 'the dispatcher did not shut down within the cleanup bound')
   }
 }
 
 /**
- * Whether `work` settles within `ms`. A rejection counts as settled; the caller checks the outcome
- * it needs separately. The timer is cleared either way, so it does not hold the test process open.
+ * Whether `work` fulfils within `ms`; a rejection is passed on. The timer is cleared either way, so
+ * it does not hold the test process open.
  */
 async function within(work: Promise<unknown>, ms: number) {
   let timer: NodeJS.Timeout | undefined
   try {
     return await Promise.race([
-      work.then(
-        () => true,
-        () => true,
-      ),
+      work.then(() => true),
       new Promise<boolean>((resolve) => {
         timer = setTimeout(() => resolve(false), ms)
       }),
@@ -677,10 +679,10 @@ describe('installing and restoring a host decoder', () => {
     const saved = process.env.INTAKE_MEDIA_DISPATCH_SOCKET
     try {
       const installed = await installHostDecoder()
-      await installed.restore()
+      assert.ok(await within(installed.restore(), CHILD_WATCHDOG_MS), 'the first restore finished')
       const later = join(tmpdir(), 'later-dispatcher.sock')
       process.env.INTAKE_MEDIA_DISPATCH_SOCKET = later
-      await installed.restore()
+      assert.ok(await within(installed.restore(), CHILD_WATCHDOG_MS), 'the second restore finished')
       assert.equal(
         process.env.INTAKE_MEDIA_DISPATCH_SOCKET,
         later,
@@ -705,6 +707,38 @@ describe('installing and restoring a host decoder', () => {
     assert.ok(seen.socket, 'the dispatcher was installed')
     assert.equal(await pathExists(dirname(seen.socket)), false, 'the socket directory was left')
     await assert.rejects(connectTo(seen.socket), 'the dispatcher still accepts connections')
+  })
+})
+
+describe('restoring a host decoder whose launch never settles', () => {
+  test('closes the dispatcher and lets the test process exit', async () => {
+    const child = spawn(process.execPath, ['--import', 'tsx', STALLED_RESTORE], {
+      cwd: PACKAGE,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'inherit'],
+    })
+    const exited = once(child, 'exit').then(([code]) => code as number | null)
+    let output = ''
+    child.stdout.on('data', (chunk: Buffer) => {
+      output += String(chunk)
+    })
+    try {
+      assert.equal(await exitWithin(exited), 0, 'the test process exited by itself')
+      const socket = output.trim()
+      assert.ok(socket.endsWith('decoder.sock'), 'the stand-in reported its socket')
+      assert.equal(await pathExists(dirname(socket)), false, 'the socket directory was left')
+      await assert.rejects(connectTo(socket), 'the dispatcher still accepts connections')
+    } finally {
+      if (child.pid !== undefined) {
+        killProcessGroup(child.pid)
+      }
+    }
+  })
+
+  test('a bounded wait passes on a rejection', async () => {
+    await assert.rejects(within(Promise.reject(new Error('restore_failed')), CHILD_WATCHDOG_MS), {
+      message: 'restore_failed',
+    })
   })
 })
 
@@ -753,11 +787,14 @@ describe('a host decoder waiting at a rendezvous', () => {
         assert.equal(launched, false, 'a request alone at the rendezvous is not decoded')
         assert.deepEqual(await readdir(directory), [`${process.pid}.arrived`])
       } finally {
-        const restored =
-          installed === undefined || (await within(installed.restore(), CHILD_WATCHDOG_MS))
-        restoreEnvironment('INTAKE_TEST_DECODER_RENDEZVOUS', saved)
-        await rm(directory, { recursive: true, force: true })
-        assert.ok(restored, 'the dispatcher did not shut down within the child watchdog')
+        try {
+          const restored =
+            installed === undefined || (await within(installed.restore(), CHILD_WATCHDOG_MS))
+          assert.ok(restored, 'the dispatcher did not shut down within the child watchdog')
+        } finally {
+          restoreEnvironment('INTAKE_TEST_DECODER_RENDEZVOUS', saved)
+          await rm(directory, { recursive: true, force: true })
+        }
       }
     },
   )

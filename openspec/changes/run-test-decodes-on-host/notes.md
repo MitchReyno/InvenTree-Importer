@@ -67,3 +67,8 @@
 ## 2026-12-07T13:20+11:00 — Review round 6
 
 - **Cleanup no longer waits on a stalled restore without a bound.** The in-flight restore helper ends the recorded decoder first, then waits at most 5 seconds for the dispatcher to shut down, and fails if it did not. The test checks that the launch settled and the decoder ended straight after the `restore()` under test, before cleanup could do either. The other cases that restore a dispatcher in `finally` or `after` also bound the wait, at the 10-second child watchdog, and fail if it runs out.
+
+## 2026-12-07T13:45+11:00 — Review round 7
+
+- **`restore()` closes the dispatcher before it waits for launches.** It puts the environment back, aborts every launch, drops every connection, stops listening and removes the socket directory, and only then waits for the aborted launches to settle. A launch that never settles can delay only that wait; it cannot leave the socket listening or the directory behind. `tests/fixtures/stalled-restore.ts` runs a host decoder whose launch never settles, and the fast test requires that process to exit by itself, its socket directory to be gone and its socket to refuse connections.
+- **Bounded waits pass on a restore's rejection.** The helper the `after` hooks and cleanup use no longer treats a rejected restore as finished, and both restores in "restores only once" are bounded.
