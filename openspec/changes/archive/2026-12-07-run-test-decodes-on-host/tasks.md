@@ -62,7 +62,7 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [x] 1.3 GREEN: generalise the child runner in `decoder-child.ts` to a whole packet following `launchDecoder`'s contract, add `host-decoder.ts`, and make the fast test pass.
 
-- [x] 1.3.1 Qualification, run locally once the fast test passes and before any test moves, with the real decoder image required: the same PNG and Research PDF through Docker and through the host decoder agree on readiness, page count, dimensions and rendition sizes (image bytes may differ). Record the result on the PR; it is not part of the fast suite, which needs no Docker.
+- [x] 1.3.1 Qualification, run locally once the fast test passes and before any test moves, with the real decoder image required: the same PNG and Research PDF through Docker and through the host decoder agree on readiness, page count, dimensions and rendition sizes (image bytes may differ). Record the result on the PR; it is not part of the fast suite, which needs no Docker. #342 records a complete matching result but not when it ran, so that it ran before any test moved is not recorded.
 
 - [x] 1.4 Move the existing grid, preview and logo operations onto the shared runner; run `pg/image-tools` and `pg/lot-groups`, their current users.
 

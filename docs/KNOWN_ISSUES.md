@@ -207,9 +207,9 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 #### KI-030 — Host decoder test cleanup does not confirm the decoder's process groups have gone
 
 - **Status:** Open
-- **Area:** every failure-path `finally` in the host decoder tests that signals a process group with `killProcessGroup` or `endGroup`: `intake-server/tests/host-decoder.test.ts` (`runControlled`, the two bootstrap cases, the failed-report case, the stopped-supervisor case and the dispatcher-exit case), `tests/process/serial/host-decoder-supervisor.test.ts` and `tests/qualification/host-decoder-contention.ts`.
+- **Area:** every failure-path `finally` in the host decoder tests that signals a process group with `killProcessGroup` or `endGroup`: `intake-server/tests/host-decoder.test.ts` (`runControlled`, the two bootstrap cases, the failed-report case, the stopped-supervisor case and the dispatcher-exit case, which starts only a stand-in and no decoder), `tests/process/serial/host-decoder-supervisor.test.ts` and `tests/qualification/host-decoder-contention.ts`.
 - **Reached by:** a host decoder test fails, or its watchdog wins, while a decoder is running.
-- **Impact:** a decoder could outlive a failed run unnoticed. Each of these paths signals the groups it knows and then waits for something else, or nothing: the launch, the watcher and stand-in, or the direct children. The contention check signals only its test runs' groups and leaves the detached decoder groups to the supervisor. None checks that the decoder's groups have gone.
+- **Impact:** where a site launched a decoder, it could outlive a failed run unnoticed; at the dispatcher-exit case, which launches none, only the stand-in's exit is unconfirmed. Each of these paths signals the groups it knows and then waits for something else, or nothing: the launch, the watcher and stand-in, or the direct children. The contention check signals only its test runs' groups and leaves the detached decoder groups to the supervisor. None checks that the decoder's groups have gone.
 - **Direction:** give the tests one cleanup helper that signals the known groups and waits, within a bound, for them to disappear, and fails if they remain; use it on every such path.
 - **Found in:** `run-test-decodes-on-host`.
 
