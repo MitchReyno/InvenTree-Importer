@@ -77,6 +77,10 @@ None yet.
   - `estimateDue` carried both the Undo obligation and an unsent planned estimate, so a failed stand-in estimate was never retried while the counted photo stayed removed. The planned estimate is now `estimatePending`, cleared once sent; both hold the lot open while their reading can be cited.
   - The Undo mark is cleared before planning once its reading is neither hidden nor citable, so a reading restored corrected does not make a later count-free extension resend the stand-in count.
   - A cited reading found removed at the `/6` estimate check replans before the fallback note is fetched, so a failed fetch of a note no surviving reading needs does not fail the turn.
+- **2026-12-08T05:30+11:00, review round 16:** three important findings, all fixed.
+  - Removals the note checks find are reconciled before the unread decision and the citation selection, so a capped lot cites the reading its owed estimate needs.
+  - A pending estimate permits a carried count only while its reading is cited, and is dropped once that reading is neither hidden nor citable, so a corrected reading's failed estimate is not replaced by an older count.
+  - A fallback note on a photo already found removed this turn answers `removed` without a fetch, so a failed second fetch cannot fail the turn.
 
 ## Open items
 

@@ -773,12 +773,18 @@ export async function syntheticLeadTurn(
       (observation) => observation.id === dueFrom(lotId) || observation.id === pendingFrom(lotId),
     )
 
-  // Undo is owed an estimate only while the reading it would bring back is hidden or citable.
+  // An owed estimate is kept only while the reading it is from is hidden for Undo, or citable.
   const dropRestored = (lotId: string, hidden: Set<Observation>, citable: Observation[]) => {
-    const due = (observation: Observation) => observation.id === dueFrom(lotId)
+    const gone = (id: string | undefined) =>
+      id !== undefined &&
+      ![...hidden].some((observation) => observation.id === id) &&
+      !citable.some((observation) => observation.id === id)
 
-    if (dueFrom(lotId) && ![...hidden].some(due) && !citable.some(due)) {
+    if (gone(dueFrom(lotId))) {
       delete memory.estimateDue![lotId]
+    }
+    if (gone(pendingFrom(lotId))) {
+      delete memory.estimatePending![lotId]
     }
   }
 
@@ -913,6 +919,9 @@ export async function syntheticLeadTurn(
       const version = originals.find((original) => original.evidenceId === evidenceId)
       if (!version) {
         return 'changed'
+      }
+      if (removedNow.has(version.versionId)) {
+        return 'removed'
       }
       const fetched = await call('fetch_evidence', {
         evidence_id: version.evidenceId,
@@ -1169,6 +1178,9 @@ export async function syntheticLeadTurn(
           unread.push(observation)
         }
       }
+      // A removal the checks found makes the stated identity stale before anything is selected, so
+      // an estimate it owes is cited first.
+      await forgetIfHidden()
       // A note that could not be read may pass: the lot stays pending for a replacement attempt.
       // One the citation limits would leave out anyway changes nothing.
       const checked = candidates.filter(
@@ -1185,7 +1197,6 @@ export async function syntheticLeadTurn(
       const live = cited.filter((observation) => !isHidden(observation))
       cited.splice(0, cited.length, ...selected(live))
       const selectedFrom = idsOf(live)
-      await forgetIfHidden()
       if (!cited.length) {
         await settle(lotId, hiddenNow())
         return
@@ -1244,7 +1255,10 @@ export async function syntheticLeadTurn(
       // sends the estimate again.
       const counted =
         fresh ??
-        (stageInput || !stated() || dueFrom(lotId) !== undefined || pendingFrom(lotId) !== undefined
+        (stageInput ||
+        !stated() ||
+        dueFrom(lotId) !== undefined ||
+        cited.some((observation) => observation.id === pendingFrom(lotId))
           ? carried
           : undefined)
       const quantity = counted?.quantity
