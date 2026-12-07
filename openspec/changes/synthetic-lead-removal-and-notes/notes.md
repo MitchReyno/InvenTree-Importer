@@ -144,6 +144,17 @@ None yet.
     - `seenRemoved` is read only by `forgetIfHidden`, which only forgets; it now also takes the opening read and every later read.
     - Searched `readBatch()` and the opening `view`: all eight reads go through `observe`.
 
+- **2026-12-07, review round 22** (at `acb3b573`, the lead fix only): two important findings, the fourth round in a row of the same class.
+  - Undo after the identity was written, restoring a photo the identity had left out because its note fetch found it removed, still let the estimate state the stand-in count: the last read's check compared members, which had not changed, and not what the lot would now be planned from.
+  - A removal seen by a retry's opening read was not counted for a saved identity whose estimate had failed, because its readings were not yet published.
+  - The rule all four rounds broke is "Check the whole plan before a write": the last read before the estimate now rebuilds the readings the lot would be planned from and compares them with those it was planned from (`selectedFrom`), and a reading any saved identity cites counts as listed before. Regressions for both are RED on the previous lead.
+  - The fix broke "a capped /6 lot whose other photo a note check finds removed keeps its estimate": its scripted server kept listing a removed photo's reading while refusing its fetch, so each pass restored it. The server hides a removed photo's observations from every batch read, using the same removal check as `fetch_evidence` (`capture/evidence-observations.ts`, `leadBatchView`; `agents/tools/brief-read.ts`, `withoutRemovedMedia`; `agents/tools/handlers.ts`, `refuseRemovedVersions`). The `removing` test helper now does the same, citing that code; all 16 tests using it pass.
+  - Impact check:
+    - Searched `selectedFrom`: set once per pass from `live`, recorded with the identity, and read by `selected` and now the last-read check. The check runs only before a `/6` estimate; a mismatch is one more pass, bounded by the retry budget.
+    - `noteDropped` keeps readings left out for a changed or unread note out of the comparison, so they cannot cause a pass each time.
+    - Searched `identityPublished`: `citedBefore` reads the cited ids from its keys at the start of the turn; it only adds readings `observe` may count as removed, and `forgetIfHidden` only forgets.
+    - Searched `removing(`: 16 callers, all in scenario tests; each passes on the faithful view.
+
 ## Open items
 
 Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):

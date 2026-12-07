@@ -2131,16 +2131,54 @@ test('a page token for a view no longer kept starts the batch read over', async 
 const citedIn = (proposal: Record<string, unknown>) =>
   (proposal.markings as { observation_id: string }[]).map((marking) => marking.observation_id)
 
-/** Refuses fetches of `versionId` as removed while `removed()` holds, as Review's Remove does. */
+/**
+ * While `removed()` holds, refuses fetches of `versionId` as removed and leaves its observations
+ * out of batch reads, as Review's Remove does: both check the same removal state
+ * (agents/tools/handlers.ts, refuseRemovedVersions; capture/evidence-observations.ts,
+ * leadBatchView; agents/tools/brief-read.ts, withoutRemovedMedia).
+ */
 function removing(
   scripts: (name: string, args: Record<string, unknown>) => Promise<Reply>,
   versionId: string,
   removed: () => boolean,
 ) {
-  return async (name: string, args: Record<string, unknown>): Promise<Reply> =>
-    removed() && name === 'fetch_evidence' && args.version_id === versionId
-      ? { ok: false, error: 'media_evidence_removed' }
-      : scripts(name, args)
+  const onPhoto = new Set<string>()
+  const live = (id: unknown) => !onPhoto.has(String(id))
+  const withoutPhoto = (entry: Record<string, unknown>) => {
+    const listed = entry.observation as { id: string } | undefined
+    if (entry.kind === 'observation' && listed && !live(listed.id)) {
+      return []
+    }
+    if ('operator_edited' in entry && !live(entry.id)) {
+      return []
+    }
+    const ids = (key: string) =>
+      Array.isArray(entry[key]) ? { [key]: (entry[key] as unknown[]).filter(live) } : {}
+    return [{ ...entry, ...ids('observation_ids'), ...ids('suggested_observation_ids') }]
+  }
+  return async (name: string, args: Record<string, unknown>): Promise<Reply> => {
+    if (removed() && name === 'fetch_evidence' && args.version_id === versionId) {
+      return { ok: false, error: 'media_evidence_removed' }
+    }
+    const reply = await scripts(name, args)
+    if (name === 'record_observation' && reply.ok && args.evidence_version_id === versionId) {
+      onPhoto.add(String(reply.id))
+    }
+    if (name !== 'read_batch' || !removed() || !reply.ok) {
+      return reply
+    }
+    const batch = reply.batch as Record<string, unknown[]> | undefined
+    const brief = reply.brief as Record<string, unknown[]> | undefined
+    const filtered = (list: unknown) =>
+      Array.isArray(list) ? (list as Record<string, unknown>[]).flatMap(withoutPhoto) : list
+    return {
+      ...reply,
+      ...(batch && {
+        batch: { ...batch, lots: filtered(batch.lots), observations: filtered(batch.observations) },
+      }),
+      ...(brief && { brief: { ...brief, entries: filtered(brief.entries) } }),
+    }
+  }
 }
 
 test('a lot whose only photo is removed before its identity waits, and is published after Undo', async () => {
@@ -5491,5 +5529,73 @@ test('a /6 estimate never writes the stand-in count when Undo follows a fetch th
     assert.equal(stage, 'done')
     assert.ok(!estimates().includes('5'), `estimates written: ${estimates().join(', ')}`)
     assert.equal(estimates().at(-1), '9')
+  })
+})
+
+test('a /6 estimate never writes the stand-in count when Undo restores a photo left out of the identity', async () => {
+  await withCwd(async (cwd) => {
+    const older = pinned('1', 'LED 0603 red ×5')
+    const newer = pinned('2', 'LED 0603 red ×9')
+    const { world, turn, estimates, log } = drivenWorld(cwd, [older, newer])
+    // Review removes the newer photo just before publication fetches its note, so the identity leaves it
+    // out, and Undo restores it once that identity is written.
+    const call = world.call
+    let stage: 'fetch' | 'identity' | 'done' = 'fetch'
+    let fetches = 0
+    world.call = async (name, args) => {
+      if (
+        stage === 'fetch' &&
+        name === 'fetch_evidence' &&
+        String(args.version_id) === newer.versionId &&
+        ++fetches === 2
+      ) {
+        world.remove(newer.versionId)
+        stage = 'identity'
+      }
+      const reply = await call(name, args)
+      const proposal = (args as { proposal?: { quantity?: unknown } }).proposal
+      if (stage === 'identity' && name === 'propose' && proposal && !proposal.quantity) {
+        world.restore(newer.versionId)
+        stage = 'done'
+      }
+      return reply
+    }
+    await turn([])
+
+    assert.equal(stage, 'done')
+    assert.ok(!estimates().includes('5'), log.join('\n'))
+    assert.equal(estimates().at(-1), '9')
+  })
+})
+
+test("a /6 removal seen by a retry's opening read makes an unsettled identity stale though Undo follows", async () => {
+  await withCwd(async (cwd) => {
+    const older = pinned('1', 'LED 0603 red ×5')
+    const newer = pinned('2', 'LED 0603 red ×9')
+    const { world, turn, estimates, log } = drivenWorld(cwd, [older, newer])
+    const identities = () => log.filter((line) => line.includes('→ identity')).length
+    // The identity is accepted and the estimate fails, so the lot does not settle.
+    world.inject('estimate')
+    await assert.rejects(turn([]), /synthetic_estimate_refused/)
+    world.inject(undefined)
+    assert.equal(identities(), 1)
+    assert.deepEqual(estimates(), [])
+
+    // The retry's opening read sees the newer photo removed; Undo lands before the next read.
+    world.remove(newer.versionId)
+    const call = world.call
+    world.call = async (name, args) => {
+      const reply = await call(name, args)
+      if (name === 'read_batch') {
+        world.restore(newer.versionId)
+        world.call = call
+      }
+      return reply
+    }
+    await turn([])
+
+    assert.equal(identities(), 2, log.join('\n'))
+    assert.deepEqual(estimates(), ['9'])
+    assert.deepEqual([...world.violations, ...world.settledViolations()], [])
   })
 })

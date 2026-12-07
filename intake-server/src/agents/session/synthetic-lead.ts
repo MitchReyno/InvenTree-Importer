@@ -467,6 +467,10 @@ export async function syntheticLeadTurn(
   // on them, even once Undo brings them back. Planning uses `removedNow` and the latest read.
   const seenRemoved = new Set<string>()
   const listedThisTurn = new Set<string>()
+  // Readings a saved identity cites were listed when it was written, even if the lot never settled.
+  const citedBefore = new Set(
+    (memory.identityPublished ?? []).flatMap((key) => key.split('@')[2]?.split(',') ?? []),
+  )
 
   // A reading listed before and missing now was removed. A photo refused as removed whose readings
   // a later read lists again was restored, so it is planned with, though its removal still counts.
@@ -481,7 +485,11 @@ export async function syntheticLeadTurn(
         if (removedNow.delete(versionId)) {
           seenRemoved.add(versionId)
         }
-      } else if (observation.published || listedThisTurn.has(observation.id)) {
+      } else if (
+        observation.published ||
+        citedBefore.has(observation.id) ||
+        listedThisTurn.has(observation.id)
+      ) {
         seenRemoved.add(versionId)
       }
     }
@@ -1207,16 +1215,18 @@ export async function syntheticLeadTurn(
 
       // A new identity replaces the lot's last, so it cites every reading that still holds, not
       // only the new ones.
-      const candidates = lotReadings(lotId).filter(
-        (observation) =>
-          !isHidden(observation) &&
-          publicationRead.observed.has(observation.id) &&
-          citable(observation) &&
-          members.has(observation.id) &&
-          asRecorded(observation) &&
-          noteHolds(observation) &&
-          sealedCurrent(observation),
-      )
+      const candidatesOf = (listed: Set<string>) =>
+        lotReadings(lotId).filter(
+          (observation) =>
+            !isHidden(observation) &&
+            publicationRead.observed.has(observation.id) &&
+            citable(observation) &&
+            listed.has(observation.id) &&
+            asRecorded(observation) &&
+            noteHolds(observation) &&
+            sealedCurrent(observation),
+        )
+      const candidates = candidatesOf(members)
 
       const keyOf = (readings: Observation[]) =>
         `${lotId}@${read.observation_set_version}@${readings
@@ -1296,6 +1306,8 @@ export async function syntheticLeadTurn(
       // sealed note cites none of its own, so those notes are checked as they are now.
       const cited: Observation[] = []
       const unread: Observation[] = []
+      // Readings left out for their note, not their photo: a later read cannot bring them back.
+      const noteDropped = new Set<Observation>()
       for (const observation of candidates) {
         const state =
           publicationRead.observationRevisions && noteOf.has(observation.evidenceId)
@@ -1306,6 +1318,9 @@ export async function syntheticLeadTurn(
         }
         if (state === 'unread') {
           unread.push(observation)
+        }
+        if (state === 'changed' || state === 'unread') {
+          noteDropped.add(observation)
         }
       }
       // A removal the checks found makes the stated identity stale before anything is selected.
@@ -1492,7 +1507,8 @@ export async function syntheticLeadTurn(
         // Review may also have edited or moved a cited observation since the identity.
         publicationRead = await readBatch()
         const now = publicationRead.lots.find((lot) => lot.id === lotId)
-        // An edit this read shows, cited or not, can change the count to state.
+        // The lot is planned again from this read unless that would start from the same readings:
+        // an edit, removal or Undo since, cited or not, can change what to cite and the count.
         const unchanged =
           now !== undefined &&
           !now.retired &&
@@ -1501,6 +1517,11 @@ export async function syntheticLeadTurn(
           // Removal and Undo change which members are listed, not the set's version.
           now.observation_ids.length === members.size &&
           now.observation_ids.every((id) => members.has(id)) &&
+          idsOf(
+            candidatesOf(new Set(now.observation_ids)).filter(
+              (observation) => !noteDropped.has(observation),
+            ),
+          ) === selectedFrom &&
           cited.every(
             (observation) =>
               now.observation_ids.includes(observation.id) &&

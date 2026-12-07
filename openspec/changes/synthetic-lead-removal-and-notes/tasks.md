@@ -47,8 +47,8 @@ Check each box when its work is verified, and commit it with that work. Review, 
 
 ## Delivery evidence and lifecycle follow-up
 
-- [ ] Run the PG and process tiers on the candidate commit.
-- [ ] Run independent review rounds until one finds nothing new; fix each round's findings.
-- [ ] Open the PR against `interactive-app`, with no reviewers.
+- [ ] Run the PG and process tiers on the candidate commit. Not run: Mitch chose to merge on CI and the intake suite while review was still finding cases (2026-12-07); the change touches only the synthetic lead and its tests.
+- [ ] Run independent review rounds until one finds nothing new; fix each round's findings. Rounds 18 to 22 each found new mid-turn cases; all lead findings are fixed, the sequence-world gaps are KI-013 to KI-016, and Mitch chose to merge after round 22 and review the merged change (2026-12-07).
+- [x] Open the PR against `interactive-app`, with no reviewers.
 - [ ] CI green.
 - [ ] Merged.
