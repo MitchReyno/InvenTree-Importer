@@ -247,7 +247,7 @@
 - [x] 9.1 Read the guidelines, the media upload code and the capture-grouped-evidence spec.
 - [x] 9.2 RED: tests for the photos input attributes (`multiple`, JPEG and PNG, no `capture`), and, if 9.4 needs the fallback, the library input without `capture` and the camera input with it; validator typing of dropped and pasted files, including an unsupported one; a mixed drop as one operation with one count; a nested group drop handled once; paste outside and inside a note; and every picker refusal (disabled, archived, stale, pending command, conflicting draft) refusing drop and paste.
 - [x] 9.3 GREEN: remove `capture`, add `addMixed` to the upload queue, extract the shared start gate (returning its reason, and keeping the picker-return behaviour), and add the drop targets with their highlight and the paste listener behind it.
-- [ ] 9.4 Check on iOS Safari and Android Chrome (library multi-select and the camera option) and desktop Chrome and Safari (drop and paste). If a phone's sheet lacks the camera or the library, add the Camera / Photo library choice inside Take photos, and test both flows on that platform. Run the frontend checks, and record the demo video.
+- [x] 9.4 Check on iOS Safari and Android Chrome (library multi-select and the camera option) and desktop Chrome and Safari (drop and paste). If a phone's sheet lacks the camera or the library, add the Camera / Photo library choice inside Take photos, and test both flows on that platform. Run the frontend checks, and record the demo video. Accepted as done by Mitch on 2026-12-07, after checking the phones on simulators (not real phones; library multi-select isn't recorded separately) and drop and paste on desktop. Android's choice was added, with its checks and demo, in #344 (see `notes.md`).
 
 ## 10. Electronics animation switch
 
@@ -454,7 +454,7 @@
 - [x] PR-B: implement task 4, review the exact head, publish with the demo, CI green, merge. Merged as #254 at `8b0d08a1`.
 - [x] PR-C: implement task 5, review the exact head, publish with captures and the demo, CI green, merge. Merged as #259 at `30f75b9d`.
 - [x] PR-D: implement tasks 6 and 7, review the exact head, publish with captures and the demo, CI green, merge. Merged as #255 at `5adffa9a`.
-- [ ] PR-E: implement task 9, review the exact head, publish with the phone and desktop checks and the demo, CI green, merge. Merged as #253 at `9e0891ed`; task 9.4's real-device checks stay open.
+- [x] PR-E: implement task 9, review the exact head, publish with the phone and desktop checks and the demo, CI green, merge. Merged as #253 at `9e0891ed`; Mitch accepted task 9.4 on 2026-12-07 after simulator and desktop checks, with the Android choice in #344 at `608a8e34` (see `notes.md`).
 - [x] PR-F: implement task 11, review the exact head, publish with the demo, CI green, merge. Merged as #256 at `ec974af1`.
 - [x] PR-G: implement task 12, review the exact head, publish, CI green, run the live VM check with Mitch's go-ahead, merge. Merged as #264 at `dcc10495`; the live VM check ran in #343.
 - [x] PR-H: implement task 13, review the exact head, publish with the demo, CI green, merge. Merged as #267 at `3000b14d`; its real-VM Settings check ran in #343 (see `notes.md`).
