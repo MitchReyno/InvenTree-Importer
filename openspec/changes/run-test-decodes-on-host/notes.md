@@ -80,3 +80,7 @@
 - **Zombies count as not gone.** `processGone`, `groupsGone` and `processGroupAlive` treat a killed but unreaped process as still there.
 - **Linux check, with the test process as PID 1.** The host-decoder fast file was run in a `node:24` container with a fresh install. 27 of 29 cases passed, including the deadline, abort, failed-report, in-flight restore and stalled-restore cases. Two failed because a process was orphaned to PID 1 and left a zombie, which only PID 1 can reap: the descendant that outlives a decoder that exited, and the decoder of a supervisor the runner had to kill because it stopped responding. On macOS, and in a container started with `--init`, PID 1 reaps them.
 - **Accepted as a documented limit.** Local runs and the GitHub Ubuntu runners have an init that reaps orphans, so the two cases stay as they are. `intake-server/TESTING.md` says to start a container with `--init`.
+
+## 2026-12-07 — CI runs the PG and process tiers again
+
+- **Departure from the rollout plan.** The design's rollout says the CI PG and process job stays disabled, so the moved files are verified only locally. After this change merged, the `ci/reenable-intake-pg` PR re-enabled that job as sharded matrix jobs, so the moved files also run in CI whenever the intake checks are selected.
