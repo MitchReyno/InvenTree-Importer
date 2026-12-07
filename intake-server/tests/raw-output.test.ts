@@ -1049,7 +1049,7 @@ const toolResult = (content: string) => ({
 })
 
 test('JSON Web Tokens are found as the pattern finds them, in one pass', () => {
-  const pattern = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g
+  const pattern = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g
   let state = 7
   const next = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648
   const pieces = ['eyJ', 'a', 'Z9', '_', '-', '.', ' ', 'eyJhbGciOi', 'xyzxyzxyz', ',']
@@ -1340,4 +1340,19 @@ test('a sink hands over at most one record, and a discard releases its recorder'
   dropped.collect(rec)
   dropped.discard()
   assert.equal((dropped as unknown as { recorder?: unknown }).recorder, undefined)
+})
+
+test('a bearer token behind colour codes is redacted, however the codes are damaged', async () => {
+  const rec = recorder()
+  const tokens = ['J', 'K', 'L'].map((letter) => letter.repeat(24))
+  line(
+    rec,
+    toolResult(
+      `\u001b[38:2::255:0:0 Bearer \u001b[0m ${tokens[0]} | Bearer\u001b[1m${tokens[1]} | Bearer\t${tokens[2]}`,
+    ),
+  )
+  const kept = (await finish(rec)) as RawOutputCaptureDto
+  for (const letter of ['J', 'K', 'L']) {
+    assert.ok(!kept.stdout.text.includes(letter.repeat(8)), letter)
+  }
 })

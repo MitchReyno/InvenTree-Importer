@@ -19,6 +19,13 @@ interface Pattern {
 }
 
 /**
+ * What may sit between `Bearer` and its token: whitespace, JSON whitespace escapes, and ANSI
+ * control sequences, raw or JSON-escaped, so a colour code there can't hide the token. Text is
+ * never rewritten to find a credential, so nothing before one can swallow its prefix.
+ */
+const BEARER_GAP = String.raw`(?:\s|\\[tnrbf]|(?:\u001b|\\u001[bB])\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e])+`
+
+/**
  * Credential shapes caught without knowing the value. Every token the app accepts matches the
  * `sk-ant-` rule, so a Claude token saved during a turn is caught even if no read saw it. No
  * pattern needs a word boundary before it, so no preceding character can hide a credential; a
@@ -27,7 +34,11 @@ interface Pattern {
 const PATTERNS: readonly Pattern[] = [
   { pattern: /sk-ant-[A-Za-z0-9_-]{10,}/g, label: 'anthropic key' },
   { pattern: /sk-[A-Za-z0-9_-]{16,}/g, label: 'api key' },
-  { pattern: /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, label: 'bearer', bearer: true },
+  {
+    pattern: new RegExp(`Bearer${BEARER_GAP}[A-Za-z0-9._~+/=-]{8,}`, 'gi'),
+    label: 'bearer',
+    bearer: true,
+  },
 ]
 // JSON Web Tokens are found by `jwtSpans`: as a regex, a long run with many `eyJ` starts and
 // no dot backtracks from each start, which is quadratic.
@@ -107,23 +118,6 @@ export function environmentSecrets(env: NodeJS.ProcessEnv): KnownSecret[] {
 }
 
 /** Undoes `\uXXXX` and `\/` escapes in text kept as written, so redaction sees the characters. */
-/**
- * Text with each JSON whitespace escape (`\t`, `\n`, `\r`, `\b`, `\f`) and each ANSI control
- * sequence read as spaces of the same length, so a pattern match in it has the same position in
- * the text, and a credential written just after an escaped tab or a colour code still starts at
- * a word boundary.
- */
-function boundaryView(text: string) {
-  return text
-    .replace(/\\[tnrbf]/g, '  ')
-    .replace(ANSI_SEQUENCE, (sequence) => ' '.repeat(sequence.length))
-}
-
-/**
- * An ANSI control sequence, such as a colour code: escape, `[`, then the parameter, intermediate
- * and final byte ranges of ECMA-48, so colon-form colours match too.
- */
-const ANSI_SEQUENCE = /\u001b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/g
 
 /** The most layers of escapes undone before text counts as too deeply escaped to inspect. */
 export const ESCAPE_LAYERS = 4
@@ -161,7 +155,7 @@ const JWT_HEADER_MIN = 11
 const JWT_PAYLOAD_MIN = 8
 
 /**
- * JSON Web Tokens as `[start, end)`: a header starting `eyJ` at a word start, a dot, a payload
+ * JSON Web Tokens as `[start, end)`: a header starting `eyJ` anywhere in a run, a dot, a payload
  * of at least 8 characters, a dot and a signature, which may be empty. One pass over the text:
  * each run of token characters is read once, and its header start searched at most once.
  */
@@ -181,10 +175,7 @@ export function jwtSpans(text: string): Array<[number, number]> {
       continue
     }
     const run = text.slice(start, end)
-    let at = run.indexOf('eyJ')
-    while (at !== -1 && at > 0 && run[at - 1] !== '-') {
-      at = run.indexOf('eyJ', at + 1)
-    }
+    const at = run.indexOf('eyJ')
     if (at === -1 || start + at + JWT_HEADER_MIN > end) {
       continue
     }
@@ -305,14 +296,12 @@ export class Redactor {
     if (valuesOnly) {
       return mergeSpans(found)
     }
-    // Patterns run on the boundary view, whose positions are the text's own.
-    const view = boundaryView(text)
     for (const { pattern, label, bearer } of PATTERNS) {
-      for (const match of view.matchAll(pattern)) {
+      for (const match of text.matchAll(pattern)) {
         add(match, 1, label, bearer ? 'Bearer'.length : 0)
       }
     }
-    for (const [start, end] of jwtSpans(view)) {
+    for (const [start, end] of jwtSpans(text)) {
       found.push({ start, end, rank: 1, label: 'jwt', bearerWord: 0 })
     }
     for (const [start, end] of base64Runs(text)) {
@@ -363,10 +352,9 @@ export class Redactor {
 
   /** Whether any credential pattern still matches, as a check over a serialized frame. */
   patternRemains(text: string): boolean {
-    const view = boundaryView(text)
     return (
-      PATTERNS.some(({ pattern }) => new RegExp(pattern.source, pattern.flags).test(view)) ||
-      jwtSpans(view).length > 0
+      PATTERNS.some(({ pattern }) => new RegExp(pattern.source, pattern.flags).test(text)) ||
+      jwtSpans(text).length > 0
     )
   }
 

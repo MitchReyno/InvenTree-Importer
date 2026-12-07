@@ -118,18 +118,26 @@ test('an unterminated line over the frame limit is refused after the loop', asyn
 })
 
 test('an over-limit line written in pieces is refused once and the rest only counted', async () => {
+  // The child writes once more when it is stopped, so a later chunk is always seen.
   const script = `
     const piece = 'w'.repeat(${100 * KIB})
-    let left = 4
+    process.on('SIGTERM', () => {
+      process.stdout.write('v'.repeat(1000))
+      setTimeout(() => process.exit(0), 50)
+    })
+    let left = 3
     const next = () => { if (left-- > 0) { process.stdout.write(piece); setTimeout(next, 20) } }
-    next()`
+    next()
+    setTimeout(() => {}, 5000)`
   const { error, record } = await capture(script)
   assert.equal(codeOf(error), 'agent_frame_capacity')
   assert.ok(record)
   const [first, ...rest] = record.stdout.text.split('\n')
   assert.match(first!, /^\[raw-output: \d+ bytes refused: frame limit\]$/)
-  assert.ok(rest.every((line) => AFTER_FAILURE.test(line)))
-  assert.ok(!record.stdout.text.includes('wwww'))
+  assert.equal(rest.length, 1)
+  assert.match(rest[0]!, AFTER_FAILURE)
+  assert.ok(Number(/(\d+) bytes read after/.exec(rest[0]!)![1]) >= 1000)
+  assert.ok(!record.stdout.text.includes('wwww') && !record.stdout.text.includes('vvvv'))
 })
 
 test('stderr over 128 KiB is refused, and a buffered half line is counted', async () => {
