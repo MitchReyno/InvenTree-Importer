@@ -74,7 +74,7 @@ The fix is a shared authorized-headers helper in `intake-server/tests/support`, 
 - **Why it matters:** Operators see the wrong reason, or none, and failures have to be reproduced by hand.
 - **Direction:** One shared codec for the outcome frame; journal the cause with the outcome; decide error precedence in one place; review the category mapping; make the decoder's summary name the cause it already logs. Keeping each turn's raw output is a separate candidate change.
 - **Size:** M.
-- **Status:** Proposed.
+- **Status:** Planned as BI-032 ([`name-agent-failure-causes`](../openspec/changes/name-agent-failure-causes/)).
 
 ### 4. Grant provisioning is spread out
 

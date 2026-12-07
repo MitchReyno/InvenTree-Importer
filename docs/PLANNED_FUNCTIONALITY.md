@@ -365,6 +365,16 @@ An agent turn's lifecycle is spread across flags, timers and call sites that mus
 - Prerequisites: BI-029 (`capture-agent-raw-output`, plan merged in #329) PR-A before the agent child refactor and PR-B before the settlement refactor; not yet satisfied. No other BI item is a prerequisite; within BI-031 the child refactor and the refused-write fix follow its characterization PR.
 - OpenSpec: [explicit-agent-turn-state](../openspec/changes/explicit-agent-turn-state/)
 
+#### BI-032 — Name the cause of agent failures
+
+Agent failures are often reported under the wrong reason or none: a VM turn that crashed reads as a provider connection problem, a turn recovered after a lost connection loses its cause, and a failed operator-message delivery can hide the error the CLI had already reported. One codec carries a VM turn's outcome, provider error and cause through every hop, the guest journals them beside the outcome, one function decides a session turn's error, failures take the category and guidance of where they came from, and the development decoder's summary names the error that stopped it.
+
+- Change: `name-agent-failure-causes`
+- Status: Planned
+- Size: M — a failure-model table, a precedence function, a frame codec and a journal detail record, in five PRs.
+- Prerequisites: None. Either order with BI-029 (`capture-agent-raw-output`, plan merged in #329), whose task 4 already supports the codec landing before or after its PR-C (codec first preferred), and with BI-031 (`explicit-agent-turn-state`, plan merged in #337) PR-D.
+- OpenSpec: [name-agent-failure-causes](../openspec/changes/name-agent-failure-causes/)
+
 ### Medium
 
 #### BI-011 — Remove unused legacy code
