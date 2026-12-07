@@ -553,3 +553,32 @@ test('a history arriving after an initial no-database start opens a boundary and
   expect(gate.epoch()).toBe(1)
   expect(gate.blocked()).toBe('no_database')
 })
+
+test('a post-dispatch transport rejection across a boundary throws HistoryChanged with dispatched true', async () => {
+  let fail: (error: unknown) => void = () => undefined
+
+  const gate = createWriteGate(
+    vi.fn(
+      () =>
+        new Promise<Response>((_resolve, reject) => {
+          fail = reject
+        }),
+    ),
+  )
+  gate.observeHistory(HISTORY_A)
+
+  const sent = gate.fetch('/personal-runner/claude', { method: 'POST' })
+  gate.markBoundary()
+  fail(new TypeError('network_failed'))
+  await expect(sent).rejects.toMatchObject({
+    reason: 'history_changed',
+    status: null,
+    dispatched: true,
+  })
+
+  await expect(gate.fetch('/personal-runner/claude', { method: 'POST' })).rejects.toMatchObject({
+    reason: 'history_changed',
+    status: null,
+    dispatched: false,
+  })
+})

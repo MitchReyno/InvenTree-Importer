@@ -1,8 +1,8 @@
-import { useEffect, useId, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useId, useState, type FormEvent, type KeyboardEvent } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from './Button'
-import { createDraftHandle } from '#/lifecycle/unsaved-drafts'
+import { useDraftHandle } from '#/lifecycle/useDraftHandle'
 
 export type ChatMessage = { id: string; who: string; text: string; mine: boolean }
 
@@ -33,7 +33,7 @@ export function SessionChat({
 }: SessionChatProps) {
   const inputId = useId()
   const hintId = useId()
-  const draftHandle = useMemo(() => createDraftHandle(inputId), [inputId])
+  const draftHandle = useDraftHandle()
   const [draft, setDraft] = useState('')
 
   // An unsent message is unsaved input: a restore waits for the operator rather than drop it.
@@ -41,8 +41,6 @@ export function SessionChat({
     setDraft(text)
     draftHandle.set(text.trim() !== '')
   }
-
-  useEffect(() => () => draftHandle.retire(), [draftHandle])
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

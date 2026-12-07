@@ -197,7 +197,7 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       return { kind: 'retained', receipt }
     } catch (error) {
       if (hitBoundary(error, dispatchedGen)) {
-        const unconfirmed = error instanceof HistoryChanged ? error.status !== null : true
+        const unconfirmed = error instanceof HistoryChanged ? error.dispatched : true
         return {
           kind: 'boundary',
           unconfirmed,

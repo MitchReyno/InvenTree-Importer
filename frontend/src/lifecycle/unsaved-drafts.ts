@@ -54,8 +54,13 @@ export function createDraftHandle(id: string) {
       retired = true
       markUnsavedDraft(id, false)
     },
+    isRetired() {
+      return retired
+    },
   }
 }
+
+export type DraftHandle = ReturnType<typeof createDraftHandle>
 
 /** The operator discarded every unsaved draft. */
 export function clearUnsavedDrafts() {

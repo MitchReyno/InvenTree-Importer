@@ -22,7 +22,10 @@ export class WritesBlocked extends Error {
  * Its outcome on the earlier history is unknown and must never be applied to the new one.
  */
 export class HistoryChanged extends WritesBlocked {
-  constructor(readonly status: number | null = null) {
+  constructor(
+    readonly status: number | null = null,
+    readonly dispatched = status !== null,
+  ) {
     super('history_changed')
   }
 }
@@ -181,19 +184,37 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     target.clone = () => fenceResponse(baseClone(), dispatched, status, owner)
     target.json = async () => {
       check()
-      const decoded: unknown = await baseJson()
+      let decoded: unknown
+      try {
+        decoded = await baseJson()
+      } catch (error) {
+        check()
+        throw error
+      }
       check()
       return decoded
     }
     target.text = async () => {
       check()
-      const text = await baseText()
+      let text: string
+      try {
+        text = await baseText()
+      } catch (error) {
+        check()
+        throw error
+      }
       check()
       return text
     }
     target.arrayBuffer = async () => {
       check()
-      const buffer = await baseBuffer()
+      let buffer: ArrayBuffer
+      try {
+        buffer = await baseBuffer()
+      } catch (error) {
+        check()
+        throw error
+      }
       check()
       return buffer
     }
@@ -220,16 +241,23 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     const currentHistory = observed.kind === 'history' ? observed.id : undefined
     const intake = request.url.origin === location.origin && INTAKE_API.test(request.url.pathname)
     let response: Response
-    if (intake && currentHistory !== undefined && input instanceof Request) {
-      const stamped = new Request(input, init)
-      stamped.headers.set(HISTORY_HEADER, currentHistory)
-      response = await transport(stamped)
-    } else if (intake && currentHistory !== undefined) {
-      const headers = new Headers(init?.headers)
-      headers.set(HISTORY_HEADER, currentHistory)
-      response = await transport(input, { ...init, headers: Object.fromEntries(headers) })
-    } else {
-      response = await transport(input, init)
+    try {
+      if (intake && currentHistory !== undefined && input instanceof Request) {
+        const stamped = new Request(input, init)
+        stamped.headers.set(HISTORY_HEADER, currentHistory)
+        response = await transport(stamped)
+      } else if (intake && currentHistory !== undefined) {
+        const headers = new Headers(init?.headers)
+        headers.set(HISTORY_HEADER, currentHistory)
+        response = await transport(input, { ...init, headers: Object.fromEntries(headers) })
+      } else {
+        response = await transport(input, init)
+      }
+    } catch (error) {
+      if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
+        throw new HistoryChanged(null, true)
+      }
+      throw error
     }
     // Sent under an earlier history: neither its body, its refusal nor its history header
     // describes this one, and a history it names must not start another boundary.
@@ -257,7 +285,17 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     }
 
     // The body is read here, and decoding is fenced, so nothing decoded after a boundary returns.
-    const body = NULL_BODY_STATUS.has(response.status) ? null : await response.arrayBuffer()
+    let body: ArrayBuffer | null = null
+    if (!NULL_BODY_STATUS.has(response.status)) {
+      try {
+        body = await response.arrayBuffer()
+      } catch (error) {
+        if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
+          throw new HistoryChanged(response.status, true)
+        }
+        throw error
+      }
+    }
     if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
       throw new HistoryChanged(response.status)
     }

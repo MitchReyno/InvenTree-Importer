@@ -1,7 +1,9 @@
+import { StrictMode } from 'react'
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { WriteGateContext } from '#/context'
+import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { createWriteGate } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
@@ -290,4 +292,29 @@ test('a decoded receipt arriving after a boundary begins stays unconfirmed and t
   })
   expect(await screen.findByText(/was not confirmed/)).toBeVisible()
   expect(refresh).not.toHaveBeenCalled()
+})
+
+test('an unsent chat draft still registers under React StrictMode', () => {
+  clearUnsavedDrafts()
+  const view = render(
+    <StrictMode>
+      <SessionChat
+        storeKey="batch:strict-mode"
+        batchId="batch"
+        jobId="job"
+        state="running"
+        send={vi.fn()}
+        startFresh={vi.fn()}
+      />
+    </StrictMode>,
+  )
+  try {
+    fireEvent.change(screen.getByLabelText('Message this session'), {
+      target: { value: 'Draft under StrictMode' },
+    })
+    expect(hasUnsavedDrafts()).toBe(true)
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
 })

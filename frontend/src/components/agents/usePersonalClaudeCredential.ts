@@ -1,6 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWriteGate } from '#/context'
-import { createDraftHandle } from '#/lifecycle/unsaved-drafts'
+import { useDraftHandle } from '#/lifecycle/useDraftHandle'
 import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 type CredentialStatus = { configured: boolean; revision: string }
@@ -123,8 +123,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   const gate = useWriteGate()
   const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
   const transport = useMemo(() => (gate ? gate.bound(ownerEpoch) : fetch), [gate, ownerEpoch])
-  const draftId = useId()
-  const draft = useMemo(() => createDraftHandle(draftId), [draftId])
+  const draft = useDraftHandle()
   const token = useRef<HTMLInputElement>(null)
   const tokenPresent = useRef(false)
   const inFlight = useRef(false)
@@ -170,9 +169,8 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
           void notify.current(undefined)
         }
       }
-      draft.retire()
     }
-  }, [draft, gate, ownerEpoch])
+  }, [gate, ownerEpoch])
 
   async function request(action: CredentialAction, revision?: string, value?: string) {
     if (!window.isSecureContext) {
@@ -200,7 +198,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       clearTimeout(timer)
       if (error instanceof HistoryChanged) {
         throw new CredentialRequestError(
-          error.status === null ? 'history_changed' : 'unconfirmed_boundary',
+          error.dispatched ? 'unconfirmed_boundary' : 'history_changed',
         )
       }
       throw new CredentialRequestError(
@@ -213,7 +211,14 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     }
     const next = await response
       .json()
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (error instanceof HistoryChanged) {
+          throw new CredentialRequestError(
+            error.dispatched ? 'unconfirmed_boundary' : 'history_changed',
+          )
+        }
+        return undefined
+      })
       .finally(() => clearTimeout(timer))
     if (typeof next?.configured !== 'boolean' || typeof next.revision !== 'string') {
       throw new CredentialRequestError('invalid')
@@ -245,9 +250,14 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   function editKey(value: string) {
     generation.current += 1
     const mine = generation.current
+    const boundaryActive = Boolean(gate?.boundary())
     key.current = value
+    if (boundaryActive && inFlight.current) {
+      unconfirmed.current = true
+    } else if (!boundaryActive) {
+      unconfirmed.current = false
+    }
     inFlight.current = false
-    unconfirmed.current = false
     updateDraft()
     clearTimeout(pause.current)
     setStatus(undefined)
@@ -280,6 +290,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       return
     }
     const mine = generation.current
+    const opDraft = draft.capture()
     setPhase(action === 'save' ? 'saving' : 'removing')
     setMessage('')
     setNotice('')
@@ -289,6 +300,12 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     updateDraft()
     try {
       const next = await request(action, status.revision, value)
+      if (opDraft?.isRetired()) {
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined, true)
+        }
+        return
+      }
       if (mine !== generation.current) {
         inFlight.current = false
         updateDraft()
@@ -306,6 +323,9 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       }
       // Confirmed once the change's effects are recorded, such as the model list marked stale.
       const marked = await onChanged(next.configured)
+      if (opDraft?.isRetired()) {
+        return
+      }
       // A dialog closed or rekeyed meanwhile has moved on; this confirmation doesn't close it.
       if (mine !== generation.current) {
         inFlight.current = false
@@ -323,7 +343,20 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       }
       onClose()
     } catch (error) {
+      if (opDraft?.isRetired()) {
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined, true)
+        }
+        return
+      }
       if (mine !== generation.current) {
+        if (
+          error instanceof CredentialRequestError &&
+          error.status === 'unconfirmed_boundary' &&
+          gate?.boundary()
+        ) {
+          unconfirmed.current = true
+        }
         inFlight.current = false
         updateDraft()
         if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {

@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { deferred } from '#/test/deferred'
@@ -540,4 +541,85 @@ it('createDraftHandle ignores writes after retire', () => {
   expect(hasUnsavedDrafts()).toBe(false)
   handle.set(true)
   expect(hasUnsavedDrafts()).toBe(false)
+})
+
+it('retains token drafts under React StrictMode and clears after discard + late rejection', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const stored = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+    .mockReturnValueOnce(stored.promise)
+
+  const view = render(
+    <StrictMode>
+      <WriteGateContext.Provider value={gate}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </WriteGateContext.Provider>
+    </StrictMode>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('No token is saved.')
+    typeToken(TOKEN)
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    fireEvent.click(save())
+    act(() => {
+      clearUnsavedDrafts()
+      gate.adoptHistory('70000000-0000-4000-8000-00000000000b')
+    })
+    view.unmount()
+    expect(hasUnsavedDrafts()).toBe(false)
+
+    await act(async () => stored.reject(new TypeError('network_failed')))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    clearUnsavedDrafts()
+  }
+})
+
+it('keeps lock when a dispatched remove hits a network drop across boundary and survives management-key edits', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removed = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removed.promise)
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+
+    act(() => {
+      gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+      removed.reject(new TypeError('network_failed'))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(await screen.findByText(/agent VM didn’t confirm the change/)).toBeVisible()
+    expect(screen.queryByText(/Nothing was sent/)).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    await enterKey('another-key')
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
 })

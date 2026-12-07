@@ -600,3 +600,45 @@ it('treats a dispatched disconnect caught by a history boundary as unconfirmed a
     clearUnsavedDrafts()
   }
 })
+
+it('retains unconfirmed lock on a post-dispatch network drop across boundary and across management-key edits', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const disconnected = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ state: 'connected' }))
+    .mockReturnValueOnce(disconnected.promise)
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }}>
+        <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    await enterKey()
+    onChanged.mockClear()
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect ChatGPT' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+
+    act(() => {
+      gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+      disconnected.reject(new TypeError('network_failed'))
+    })
+    await wait()
+
+    expect(await screen.findByText(/Could not confirm sign-in status/)).toBeVisible()
+    expect(screen.queryByText(/Nothing was sent/)).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    await enterKey('another-key')
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})

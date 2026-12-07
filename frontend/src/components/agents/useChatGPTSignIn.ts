@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useQuery } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useServerScope, useWriteGate } from '#/context'
-import { createDraftHandle } from '#/lifecycle/unsaved-drafts'
+import { useDraftHandle } from '#/lifecycle/useDraftHandle'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
 import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
@@ -202,8 +202,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   const gate = useWriteGate()
   const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
   const transport = useMemo(() => (gate ? gate.bound(ownerEpoch) : fetch), [gate, ownerEpoch])
-  const draftId = useId()
-  const draft = useMemo(() => createDraftHandle(draftId), [draftId])
+  const draft = useDraftHandle()
   const inFlight = useRef(false)
   const unconfirmedBoundary = useRef(false)
   const [hasPending, setHasPending] = useState(false)
@@ -272,9 +271,8 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     return () => {
       clearTimeout(waiting.current)
       retire()
-      draft.retire()
     }
-  }, [draft, transport])
+  }, [transport])
 
   /**
    * Ends the current generation. A login it started is finished or cancelled with its key, ahead
@@ -371,6 +369,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       return
     }
     const mine = generation.current
+    const opDraft = draft.capture()
     const tracksMutation = action !== 'status'
     setBusy(true)
     if (tracksMutation) {
@@ -388,6 +387,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
           startCall.current = undefined
         }
       })
+      if (opDraft?.isRetired()) {
+        return
+      }
       if (mine.ended) {
         if (tracksMutation) {
           inFlight.current = false
@@ -404,6 +406,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         // The dialog stays busy, its key held, until the change's effects are recorded.
         setRecording(true)
         const marked = await Promise.resolve(callbacks.current.onChanged()).catch(() => undefined)
+        if (opDraft?.isRetired()) {
+          return
+        }
         if (!mine.ended) {
           setRecording(false)
           setListNotMarked(marked === false)
@@ -416,12 +421,15 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         syncPending()
       }
     } catch (error) {
+      if (opDraft?.isRetired()) {
+        return
+      }
       if (tracksMutation) {
         inFlight.current = false
       }
       if (
         error instanceof WritesBlocked &&
-        !(error instanceof HistoryChanged && error.status !== null)
+        !(error instanceof HistoryChanged && error.dispatched)
       ) {
         syncPending()
         // Refused before sending: nothing changed, so nothing is read again or left unconfirmed.
@@ -430,10 +438,10 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         }
         return
       }
+      const dispatchedBoundary = error instanceof HistoryChanged && error.dispatched
       if (!mine.ended) {
         const answered = error instanceof Error && error.message === 'runner_refused'
         const sent = !(error instanceof DroppedCall)
-        const dispatchedBoundary = error instanceof HistoryChanged && error.status !== null
         if (action === 'start' && sent && !answered) {
           startUnconfirmed.current = true
         }
@@ -448,6 +456,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         setAccount(undefined)
         setMessage(FAILED)
       } else {
+        if (dispatchedBoundary && tracksMutation && ownerRef.current.gate?.boundary()) {
+          unconfirmedBoundary.current = true
+        }
         syncPending()
       }
     } finally {
@@ -463,8 +474,13 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    */
   function editKey(value: string) {
     retire()
+    const boundaryActive = Boolean(ownerRef.current.gate?.boundary())
+    if (boundaryActive && inFlight.current) {
+      unconfirmedBoundary.current = true
+    } else if (!boundaryActive) {
+      unconfirmedBoundary.current = false
+    }
     inFlight.current = false
-    unconfirmedBoundary.current = false
     syncPending()
     const next: Generation = { ended: false, key: value, transport }
     generation.current = next
