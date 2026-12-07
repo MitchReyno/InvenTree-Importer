@@ -4559,3 +4559,454 @@ test('a /6 estimate refused for a removal leaves its count owed to Undo after a 
     assert.deepEqual(quantities(), ['5', '5'])
   })
 })
+
+test('a retired /6 lot keeps nothing held for it in the checkpoint', async () => {
+  await withCwd(async (cwd) => {
+    let retired = false
+    const { call: scripts, server } = scripted([], [batchView(), batchView()])
+    const call = viewing(scripts, server, () => ({
+      ok: true,
+      batch: {
+        revision: '3',
+        lots: [{ id: lotId, observation_set_version: '1', ...(retired ? { retired: true } : {}) }],
+      },
+    }))
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+    const held = async () => {
+      const memory = (await saved(cwd)) as unknown as Record<string, Record<string, string>>
+      return ['estimateFrom', 'estimateDue', 'estimatePending', 'selectedFrom', 'proposalLots']
+        .flatMap((field) => Object.entries(memory[field] ?? {}))
+        .filter(([key, value]) => key === lotId || value === lotId)
+    }
+    assert.ok((await held()).length > 0)
+
+    retired = true
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [legacyNotice()])
+
+    assert.deepEqual(await held(), [])
+  })
+})
+
+/** A seeded generator, so a failing sequence can be replayed from its seed. */
+function seeded(seed: number) {
+  let state = seed >>> 0
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const pick = <T>(items: T[]): T => items[Math.floor(next() * items.length)]
+  return { next, pick }
+}
+
+type Injection = 'fetch' | 'identity' | 'estimate' | 'race'
+
+/**
+ * A `/6` batch with one lot, driven by Review's events, that checks every proposal the lead makes
+ * against what it can cite at that moment.
+ */
+function sequenceWorld(rng: ReturnType<typeof seeded>, log: string[]) {
+  const photos = new Map<
+    string,
+    { evidenceId: string; text: string; label: boolean; removed: boolean }
+  >()
+  const readings = new Map<
+    string,
+    { versionId: string; text: string; count?: string; edited: boolean }
+  >()
+  const members: string[] = []
+  const versions = new Map<string, string>()
+  const violations: string[] = []
+  const writes: string[] = []
+  let formed = false
+  let revision = 3
+  let injection: Injection | undefined
+  let fired = false
+  // The reading the last accepted estimate counted, and the one Undo is owed.
+  let lastAccepted: string | undefined
+  let owed: string | undefined
+
+  const live = (id: string) => !photos.get(readings.get(id)!.versionId)!.removed
+  const citable = (id: string) => {
+    const reading = readings.get(id)
+    return (
+      reading !== undefined &&
+      live(id) &&
+      !reading.edited &&
+      photos.get(reading.versionId)!.text === reading.text
+    )
+  }
+  const forgetReading = (id: string) => {
+    lastAccepted = lastAccepted === id ? undefined : lastAccepted
+    owed = owed === id ? undefined : owed
+  }
+
+  const view = (): Reply => {
+    const listed = [...readings.keys()].filter(live)
+    const ids = members.filter(live)
+    const set = ids.join(',')
+    if (!versions.has(set)) {
+      versions.set(set, String(versions.size + 1))
+    }
+    return {
+      ok: true,
+      batch: {
+        revision: String(revision),
+        lots: formed
+          ? [{ id: lotId, observation_set_version: versions.get(set), observation_ids: ids }]
+          : [],
+        observations: listed.map((id) => ({ id, operator_edited: readings.get(id)!.edited })),
+      },
+    }
+  }
+
+  const remove = (versionId: string) => {
+    photos.get(versionId)!.removed = true
+    revision += 1
+    if (lastAccepted && readings.get(lastAccepted)!.versionId === versionId && !owed) {
+      owed = lastAccepted
+      log.push(`  (Undo is owed the count of ${versionId.slice(0, 1)})`)
+    }
+  }
+
+  const propose = (proposal: Record<string, unknown>): Reply => {
+    const sources = (proposal.relies_on as { sources: Record<string, unknown>[] }).sources
+    const cited = sources
+      .filter((source) => source.kind === 'evidence_observation')
+      .map((source) => String(source.evidence_observation_id))
+    for (const id of cited.filter((id) => !citable(id))) {
+      violations.push(`a proposal cites ${id}, which cannot be cited`)
+    }
+    const value = (proposal.quantity as { value: string } | undefined)?.value
+    const supplier =
+      value === undefined ? undefined : cited.find((id) => readings.get(id)?.count === value)
+    if (value !== undefined && !supplier) {
+      violations.push(`an estimate of ${value} cites no reading with that count`)
+    }
+    if (!fired && injection === (value === undefined ? 'identity' : 'estimate')) {
+      fired = true
+      return TOOL_FAILED
+    }
+    if (!fired && injection === 'race' && value !== undefined) {
+      fired = true
+      remove(readings.get(rng.pick(cited))!.versionId)
+      return { ok: false, error: 'media_evidence_removed' }
+    }
+    writes.push('propose')
+    const photoOf = (id: string) => readings.get(id)!.versionId.slice(0, 1)
+    log.push(
+      value === undefined
+        ? `  → identity citing ${cited.map(photoOf).join(',')}`
+        : `  → estimate ${value} from ${photoOf(supplier!)}`,
+    )
+    if (supplier) {
+      lastAccepted = supplier
+      // A count from a newer reading takes the owed count's place.
+      const order = [...readings.keys()]
+      owed = owed && order.indexOf(supplier) >= order.indexOf(owed) ? undefined : owed
+    }
+    return { ok: true, id: randomUUID() }
+  }
+
+  const call = async (name: string, args: Record<string, unknown>): Promise<Reply> => {
+    switch (name) {
+      case 'read_batch':
+        return view()
+      case 'fetch_evidence': {
+        if (!fired && injection === 'fetch') {
+          fired = true
+          return TOOL_FAILED
+        }
+        const photo = photos.get(String(args.version_id))!
+        if (photo.removed) {
+          return { ok: false, error: 'media_evidence_removed' }
+        }
+        const page = { pages: [{ page: 1, width: 100, height: 100 }] }
+        return photo.label
+          ? { ok: true, ...page, evidence_label: photo.text }
+          : { ok: true, ...page, evidence_note: photo.text }
+      }
+      case 'record_observation': {
+        const versionId = String(args.evidence_version_id)
+        const text = photos.get(versionId)!.text
+        const id = randomUUID()
+        readings.set(id, { versionId, text, count: /×(\d+)/.exec(text)?.[1], edited: false })
+        writes.push(name)
+        return { ok: true, id, revision: String(revision) }
+      }
+      case 'propose_lot':
+        formed = true
+        members.push(...(args.observation_ids as string[]).filter((id) => !members.includes(id)))
+        writes.push(name)
+        return { ok: true, id: lotId, revision: String(revision) }
+      case 'propose':
+        return propose(args.proposal as Record<string, unknown>)
+      default:
+        throw new Error(`unexpected tool ${name}`)
+    }
+  }
+
+  return {
+    call,
+    photos,
+    readings,
+    violations,
+    writes,
+    remove,
+    citable,
+    forgetReading,
+    owed: () => owed,
+    inject: (next: Injection | undefined) => {
+      injection = next
+      fired = false
+    },
+    fired: () => fired,
+    touch: () => {
+      revision += 1
+    },
+  }
+}
+
+// More seeds or steps can be explored with SEQUENCE_SEEDS and SEQUENCE_STEPS; SEQUENCE_SEED
+// replays one.
+const SEQUENCE_FIRST = Number(process.env.SEQUENCE_SEED ?? 1)
+const SEQUENCE_SEEDS = Number(process.env.SEQUENCE_SEED ?? process.env.SEQUENCE_SEEDS ?? 150)
+const SEQUENCE_STEPS = Number(process.env.SEQUENCE_STEPS ?? 8)
+
+/** One seeded sequence of `/6` Review events, asserting the invariants once it settles. */
+function runSequence(seed: number, steps: number) {
+  return withCwd(async (cwd) => {
+    const rng = seeded(seed)
+    const log: string[] = []
+    const world = sequenceWorld(rng, log)
+    let nextCount = 5
+    const counted = () => (rng.next() < 0.6 ? ` ×${nextCount++}` : '')
+    const sealed = ['1', '2', '3'].map((digit) => pinned(digit, `LED 0603 red${counted()}`))
+    for (const photo of sealed) {
+      world.photos.set(photo.versionId, {
+        evidenceId: photo.evidenceId,
+        text: photo.note,
+        label: false,
+        removed: false,
+      })
+    }
+    const later = ['a', 'b', 'c', 'd'].map((digit) => pinned(digit, ''))
+
+    const turn = async (notices: unknown[]) => {
+      try {
+        await syntheticLeadTurn(world.call, leadInput(sealed, 6), cwd, notices as never[])
+      } catch (error) {
+        if (!world.fired()) {
+          world.violations.push(`a turn failed: ${(error as Error).message}`)
+        }
+      }
+      world.inject(undefined)
+      if (process.env.SEQUENCE_DEBUG) {
+        const memory = (await saved(cwd)) as unknown as Record<string, unknown>
+        const name = (id: unknown) =>
+          world.readings.get(String(id))?.versionId.slice(0, 1) ?? String(id).slice(0, 4)
+        const held = ['estimateFrom', 'estimateDue', 'estimatePending'].map(
+          (field) =>
+            `${field}=${Object.values((memory[field] ?? {}) as Record<string, string>).map(name)}`,
+        )
+        log.push(`    [${held.join(' ')}]`)
+      }
+    }
+
+    log.push(`start: ${sealed.map((photo) => photo.note).join(' | ')}`)
+    await turn([])
+    for (let step = 0; step < steps && !world.violations.length; step += 1) {
+      const present = [...world.photos].filter(([, photo]) => !photo.removed)
+      const removed = [...world.photos].filter(([, photo]) => photo.removed)
+      const editable = present.filter(([, photo]) => !photo.label)
+      const editableReadings = [...world.readings]
+        .filter(([id, reading]) => world.citable(id) && !reading.edited)
+        .map(([id]) => id)
+      const events = [
+        ...(present.length ? ['remove', 'remove'] : []),
+        ...(removed.length ? ['undo', 'undo'] : []),
+        ...(editable.length ? ['edit'] : []),
+        ...(editableReadings.length ? ['operator'] : []),
+        ...(later.length ? ['extend', 'extend'] : []),
+      ]
+      const event = rng.pick(events)
+      let notices: unknown[] = [legacyNotice()]
+      if (event === 'remove') {
+        const [versionId] = rng.pick(present)
+        world.remove(versionId)
+        log.push(`remove ${versionId.slice(0, 1)}`)
+      } else if (event === 'undo') {
+        const [versionId, photo] = rng.pick(removed)
+        photo.removed = false
+        world.touch()
+        log.push(`undo ${versionId.slice(0, 1)}`)
+      } else if (event === 'edit') {
+        const [versionId, photo] = rng.pick(editable)
+        photo.text = `LED 0603 red${counted()}`
+        for (const [id, reading] of world.readings) {
+          if (reading.versionId === versionId) {
+            world.forgetReading(id)
+          }
+        }
+        world.touch()
+        log.push(`edit ${versionId.slice(0, 1)} to "${photo.text}"`)
+      } else if (event === 'operator') {
+        const id = rng.pick(editableReadings)
+        world.readings.get(id)!.edited = true
+        world.forgetReading(id)
+        world.touch()
+        log.push(`operator edits the reading of ${world.readings.get(id)!.versionId.slice(0, 1)}`)
+      } else {
+        const photo = later.shift()!
+        const count = counted()
+        world.photos.set(photo.versionId, {
+          evidenceId: photo.evidenceId,
+          text: `Photo ${photo.versionId.slice(0, 1)}: LED 0603 red${count}`,
+          label: true,
+          removed: false,
+        })
+        world.touch()
+        notices = [deliveredNotice(photo)]
+        log.push(`deliver ${photo.versionId.slice(0, 1)}${count}`)
+      }
+      if (event !== 'remove' && event !== 'undo' && rng.next() < 0.3) {
+        const injection = rng.pick<Injection>(['fetch', 'identity', 'estimate', 'race'])
+        world.inject(injection)
+        log.push(`  with a ${injection} failure`)
+      }
+      await turn(notices)
+    }
+
+    // Undo everything, then let the lead settle.
+    for (const [versionId, photo] of world.photos) {
+      if (photo.removed && !world.violations.length) {
+        photo.removed = false
+        world.touch()
+        log.push(`undo ${versionId.slice(0, 1)}`)
+        await turn([legacyNotice()])
+      }
+    }
+    await turn([legacyNotice()])
+    world.writes.length = 0
+    await turn([])
+    if (world.writes.length) {
+      world.violations.push(`an idle turn wrote: ${world.writes.join(', ')}`)
+    }
+    if ((await saved(cwd)).pending.length) {
+      world.violations.push('the lot is still pending once everything is restored')
+    }
+    // With no sealed note left to cite, the lot settles without an identity, by design.
+    const noteHolds = sealed.some((photo) => world.photos.get(photo.versionId)!.text === photo.note)
+    if (world.owed() && noteHolds) {
+      world.violations.push('a count made stale by a removal was not sent again after Undo')
+    }
+    assert.deepEqual(world.violations, [], `seed ${seed}:\n${log.join('\n')}`)
+  })
+}
+
+test('random sequences of /6 Review events keep the lead within its invariants', async () => {
+  for (let seed = SEQUENCE_FIRST; seed <= SEQUENCE_SEEDS; seed += 1) {
+    await runSequence(seed, SEQUENCE_STEPS)
+  }
+})
+
+// Sequences longer runs found failing, kept as regressions.
+test('recorded /6 sequences stay within the invariants', async () => {
+  // A count the operator edited was made owed to Undo, blocking a later removal's count.
+  await runSequence(4732, 16)
+})
+
+/** The sequence world driven by hand: sealed photos, delivered label photos and lead turns. */
+function drivenWorld(cwd: string, sealed: Photo[]) {
+  const log: string[] = []
+  const world = sequenceWorld(seeded(1), log)
+  for (const photo of sealed) {
+    world.photos.set(photo.versionId, {
+      evidenceId: photo.evidenceId,
+      text: photo.note,
+      label: false,
+      removed: false,
+    })
+  }
+  const turn = (notices: unknown[] = [legacyNotice()], call = world.call) =>
+    syntheticLeadTurn(call, leadInput(sealed, 6), cwd, notices as never[])
+  const deliver = (photo: Photo, text: string) => {
+    world.photos.set(photo.versionId, {
+      evidenceId: photo.evidenceId,
+      text,
+      label: true,
+      removed: false,
+    })
+    world.touch()
+    return turn([deliveredNotice(photo)])
+  }
+  const toggle = (photo: Photo, removed: boolean) => {
+    if (removed) {
+      world.remove(photo.versionId)
+    } else {
+      world.photos.get(photo.versionId)!.removed = false
+      world.touch()
+    }
+    return turn()
+  }
+  const estimates = () =>
+    log.flatMap((line) => /→ estimate (\d+)/.exec(line)?.[1] ?? []).filter(Boolean)
+  return { world, turn, deliver, toggle, estimates, log }
+}
+
+test('a /6 count sent after an earlier removal is the one restored when its own photo is removed', async () => {
+  await withCwd(async (cwd) => {
+    const [older, counted] = [pinned('2', 'LED 0603 red ×6'), pinned('3', 'LED 0603 red ×7')]
+    const later = pinned('a', '')
+    const { world, turn, deliver, toggle, estimates } = drivenWorld(cwd, [older, counted])
+    await turn([])
+    await toggle(counted, true)
+    assert.deepEqual(estimates(), ['7', '6'])
+
+    // A newer count arrives and is sent; then its own photo is removed and restored.
+    await deliver(later, 'Photo a: LED 0603 red ×9')
+    await toggle(later, true)
+    await toggle(later, false)
+    assert.equal(estimates().at(-1), '9')
+
+    await toggle(counted, false)
+
+    assert.equal(estimates().at(-1), '9')
+    assert.deepEqual(world.violations, [])
+  })
+})
+
+test('a /6 count from an older reading restored first does not settle what a newer one is owed', async () => {
+  await withCwd(async (cwd) => {
+    const first = pinned('1', 'LED 0603 red ×5')
+    const [older, newer] = [pinned('c', ''), pinned('d', '')]
+    const { world, turn, deliver, toggle, estimates } = drivenWorld(cwd, [first])
+    await turn([])
+    // The older photo is removed as soon as its reading is recorded, so it is never published.
+    const removing: typeof world.call = async (tool, args) => {
+      const reply = await world.call(tool, args)
+      if (tool === 'record_observation' && args.evidence_version_id === older.versionId) {
+        world.remove(older.versionId)
+      }
+      return reply
+    }
+    world.photos.set(older.versionId, {
+      evidenceId: older.evidenceId,
+      text: 'Photo c: LED 0603 red ×8',
+      label: true,
+      removed: false,
+    })
+    await turn([deliveredNotice(older)], removing)
+    await deliver(newer, 'Photo d: LED 0603 red ×9')
+    await toggle(newer, true)
+    assert.deepEqual(estimates(), ['5', '9', '5'])
+
+    await toggle(older, false)
+    await toggle(newer, false)
+
+    assert.equal(estimates().at(-1), '9')
+    assert.deepEqual(world.violations, [])
+  })
+})

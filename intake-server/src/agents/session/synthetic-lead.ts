@@ -56,7 +56,7 @@ interface Memory {
   itemTexts?: Record<string, string>
   /** Whether each photo version's items were read from its note rather than its label. */
   itemFromNote?: Record<string, boolean>
-  /** The reading whose count a lot's last `/7` identity stated, kept while that reading is cited. */
+  /** The reading whose count the lot's last accepted estimate used: a `/7` identity or `/6` estimate. */
   estimateFrom?: Record<string, string>
   /** `/6` lots whose last estimate a removal made stale: the reading Undo would bring back. */
   estimateDue?: Record<string, string>
@@ -774,13 +774,23 @@ export async function syntheticLeadTurn(
       (observation) => observation.id === dueFrom(lotId) || observation.id === pendingFrom(lotId),
     )
 
-  // An owed estimate is kept only while the reading it is from is hidden for Undo, or citable.
-  const dropRestored = (lotId: string, hidden: Set<Observation>, citable: Observation[]) => {
+  // An owed estimate is kept only while the reading it is from is hidden for Undo, or citable. An
+  // operator edit is permanent and makes the count theirs, so no later removal can make a count
+  // owed from a reading seen edited.
+  const dropRestored = (
+    lotId: string,
+    hidden: Set<Observation>,
+    citable: Observation[],
+    edited: Set<string>,
+  ) => {
     const gone = (id: string | undefined) =>
       id !== undefined &&
       ![...hidden].some((observation) => observation.id === id) &&
       !citable.some((observation) => observation.id === id)
 
+    if (edited.has(memory.estimateFrom![lotId] ?? '')) {
+      delete memory.estimateFrom![lotId]
+    }
     if (gone(dueFrom(lotId))) {
       delete memory.estimateDue![lotId]
     }
@@ -809,8 +819,18 @@ export async function syntheticLeadTurn(
 
   // A lot that has gone, is retired or can never take an identity settles in full, and its
   // stated identity is forgotten.
+  // A retired lot takes no identity again, so nothing held for it is needed.
   const drop = async (lotId: string) => {
     forgetStated(lotId)
+    ownIdentity(lotId, undefined)
+    for (const held of [
+      memory.estimateFrom!,
+      memory.estimateDue!,
+      memory.estimatePending!,
+      memory.selectedFrom!,
+    ]) {
+      delete held[lotId]
+    }
     await settle(lotId)
   }
 
@@ -1048,6 +1068,7 @@ export async function syntheticLeadTurn(
       // once it can be.
       const forgetRemoved = async () => {
         forgetStated(lotId)
+        // TODO(KI-009): a count the operator edited unseen before its removal is still made owed.
         if (!stageInput && memory.estimateFrom![lotId] && !dueFrom(lotId)) {
           memory.estimateDue![lotId] = memory.estimateFrom![lotId]
         }
@@ -1152,7 +1173,7 @@ export async function syntheticLeadTurn(
         )
       }
 
-      dropRestored(lotId, hiddenNow(), candidates)
+      dropRestored(lotId, hiddenNow(), candidates, publicationRead.operatorEdited)
       // Nothing new, on the set the identity last stated cites: no write is due, so no note is
       // fetched, and a lot waiting for Undo cannot fail the turn.
       if (
@@ -1183,7 +1204,7 @@ export async function syntheticLeadTurn(
       // an estimate it owes is cited first. One owed from a reading the checks found changed is
       // dropped.
       await forgetIfHidden()
-      dropRestored(lotId, hiddenNow(), [...cited, ...unread])
+      dropRestored(lotId, hiddenNow(), [...cited, ...unread], publicationRead.operatorEdited)
       // A note that could not be read may pass: the lot stays pending for a replacement attempt.
       // One the citation limits would leave out anyway changes nothing.
       const checked = candidates.filter(
@@ -1427,10 +1448,13 @@ export async function syntheticLeadTurn(
         memory.estimateFrom![lotId] = counted!.id
         delete memory.estimatePending![lotId]
       }
-      // Done once the count it was due from is sent, or that reading is no longer hidden for Undo
-      // to bring back.
+      // Done once the count it was due from is sent, a count from a reading recorded after it is
+      // sent in its place, or that reading is no longer hidden for Undo to bring back.
       const waiting = [...hiddenNow()].some((observation) => observation.id === dueFrom(lotId))
-      if (dueFrom(lotId) === counted?.id || !waiting) {
+      const recorded = lotReadings(lotId).map((observation) => observation.id)
+      const newer =
+        quantity && counted && recorded.indexOf(counted.id) > recorded.indexOf(dueFrom(lotId)!)
+      if (dueFrom(lotId) === counted?.id || newer || !waiting) {
         delete memory.estimateDue![lotId]
       }
       await settle(lotId, hiddenNow())

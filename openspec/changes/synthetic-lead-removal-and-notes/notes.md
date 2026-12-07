@@ -85,12 +85,22 @@ None yet.
   - The Undo mark now has the same gate as the pending mark: it permits a carried count only while its reading is cited or hidden, and both marks are dropped straight after the note checks once their reading is neither hidden, cited nor unread. Round 16 had gated only the pending mark.
   - A `/6` estimate refused for a removal records the Undo obligation (`forgetRemoved`) before the key is forgotten, so a partial replan cannot lose it.
   - From this round on, each round's fixes get an impact check before review: consumers of the state touched, sibling state that should follow the same rule, ordering against replan and retry paths, and when the state is set and cleared. Round 17's: an unread due reading is selected first, so the lot fails before the end-of-publication clearing could drop it; neither mark is set under `/7`; a refusal caused by another reading leaves the `estimateFrom` reading cited first and cleared once published.
+- **2026-12-08T08:00+11:00, state table:** writing the table in `design.md` showed that `drop` forgot only the stated key, leaving a retired or abandoned lot's `estimateFrom`, `estimateDue`, `estimatePending`, `selectedFrom` and `proposalLots` entries behind. Nothing read them again, but `drop` now clears them all. Impact check: `drop`'s callers are a retired lot, a batch with no sealed note, a carried lot gone from the read and an identity refused outright, all of which abandon the lot, and the stated key was already forgotten in each; a later notice for the lot finds it retired or publishes it afresh, with a count still taken from its cited readings.
+- **2026-12-08T10:00+11:00, sequence test:** a seeded test now drives a `/6` lot through random removals, Undo, note edits, operator edits, extensions and injected failures, checking every proposal against what it may cite and, once everything is restored, that the lot settles with no write left and no owed count unsent. 5,000 seeds of 16 steps pass. It found three bookkeeping faults, all fixed:
+  - A newer count sent in place of the one Undo was owed never cleared the mark, so restoring the older photo later reverted the lot to the older count. The mark now ends when a count from a reading recorded after it is accepted.
+  - Ending the mark on any newer-sent count would let an older reading, restored first, settle what a newer one is owed, so "newer" is by recording order.
+  - A count the operator had edited could still be promoted to the Undo mark when its photo was removed, and the mark then blocked a later removal's. `estimateFrom` is now cleared once its reading is seen edited. A check in `dropRestored` for edited hidden readings was dropped as unreachable: a reading on a removed photo is not listed, so its edit is never seen while hidden. The case where the edit and the removal both land before the lead's turn is KI-009.
+  - Impact check: the mark's readers (`selected`, `estimateDueAmong`, `carried`, the `counted` gate) now stop preferring a reading only after a newer count was accepted, which is what they would choose anyway; the end-of-publication rule runs only after an accepted estimate, since a refused one returns first; `estimatePending` already ends on acceptance, so no sibling rule was needed; `estimateFrom` is read by `carried` and `forgetRemoved`, and neither should use an edited count.
+  - The known-issues check moved from the TypeScript lint job, which skips changes outside `frontend/` and tooling scripts, to the always-run "Changed paths" job, so a register edit or a TODO anywhere is checked.
+- **Review scope from round 18:** single-photo removal and Undo, note edits, and failed or refused writes, on lots within the citation limits. Combinations involving capped lots are recorded in `docs/KNOWN_ISSUES.md` rather than fixed in the loop.
 
 ## Open items
 
 Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
 
+- KI-009 (Medium): an operator edit and a removal landing before the lead's turn leave an edited count owed to Undo.
 - KI-008 (Low): the lead keeps an identity made stale by anything other than a removal notice.
 - KI-004 (Medium): notes delivered after sealing cannot be cited.
 - KI-001 and KI-002 (High): the server-side gaps from `synthetic-lead-review-edits`.
+- KI-010 (Medium): a frontend test that fails at this branch's base, unrelated to the change.
 - KI-006 and KI-007 (Medium): unrelated intermittent tests seen during this change.

@@ -36,6 +36,23 @@ Publication in the synthetic lead reads the batch, picks each pending lot's cita
   - Hold the lot pending until the note is sealed. Rejected: only a replaced attempt seals the input again.
   - Deliver the note so the identity can cite it. Rejected for this change: it needs a contract and server change, and is recorded as an open item.
 
+## State table
+
+The lead's checkpoint state for publication. Readings, items and lots by marking are unchanged by this change. `removedNow`, `liveVersions` and `changedNotes` last one turn and are not saved.
+
+| Field | Meaning | Set by | Cleared by | Read by | Invariant |
+| --- | --- | --- | --- | --- | --- |
+| `pending` | Lots with publication work. | A lot formed or extended; `requeue` on a removal or stale notice; a `/6` revision notice requeues every lot with a stated identity. | `settle`, unless a reading is hidden or the lot is held for a removed fallback. | The publication loop. | A lot with a hidden reading, or held for its fallback, stays pending. |
+| Reading `published` | An identity cited the reading, or it was left for the operator. | `settle`, for readings not hidden. | Never. | `selected` (new or earlier); `fresh`; the no-write shortcut. | A hidden reading is never marked published. |
+| `identityPublished` | The identity last stated for each lot: `lot@version@ids@notes`. | An accepted identity: under `/7` in one checkpoint with `settle`; under `/6` by `recordStated`. | `forgetStated`: `forgetRemoved`, a removed fallback, a stale notice, `drop`. | The no-write shortcut; `published === stated()`; `selected`'s kept tier; `/6` notice requeue. | After the note checks, it names no hidden reading. |
+| `selectedFrom` | The readings the stated identity was selected from. | With the stated key. | `drop`. | `selected`'s stable-selection shortcut. | Used only while the stated key is kept. |
+| `proposalLots` | The lot each of the lead's proposals is for. | `ownIdentity` on an accepted identity. | The lot's next identity; `drop`. | `/7` stale-proposal notices. | Maps only each lot's current identity. |
+| `estimateFrom` | The reading whose count the last accepted estimate used. | A `/7` identity with a count; an accepted `/6` estimate. | Its reading seen edited by the operator (`dropRestored`); `drop`. | `carried`; `forgetRemoved`. | Names a reading whose count was confirmed sent and not edited by the operator. |
+| `estimateDue` (`/6`) | Owed to Undo: the reading whose count a removal made stale. | `forgetRemoved` from `estimateFrom`: a hidden stated reading, a removed fallback, an estimate refused for a removal. | Sent from its reading, or a count from a reading recorded after it accepted (end of publication); its reading neither hidden nor citable (`dropRestored`, end of publication); `drop`. | `selected` (first); `estimateDueAmong`; `carried`; the `counted` gate (cited or hidden). | Kept only while its reading is hidden, cited or unread. |
+| `estimatePending` (`/6`) | An estimate planned with the stated identity and not yet confirmed sent. | As the identity is saved, from its count's reading. | The estimate accepted; a count-free restate; its reading neither hidden nor citable (`dropRestored`); `drop`. | `selected`; `estimateDueAmong`; `carried`; the `counted` gate (cited). | Kept only while its reading is hidden, cited or unread. |
+
+`drop` forgets everything held for a lot that will take no identity: one retired, gone from the read, refused outright, or in a batch with no sealed note. `dropRestored` applies the shared rule of the last two rows in one place. They differ only in the `counted` gate: a hidden due reading lets another count stand in, which a pending estimate does not.
+
 ## State and failure behaviour
 
 - **Checkpoint:** readings gain `fromNote`, and photo versions gain the matching flag in `itemFromNote`. `identityPublished` keeps its key format; the newest key for a lot is the one compared, and all of a lot's keys are cleared together. A checkpoint from the previous release still loads: its readings have no `fromNote`, so they are cited as before, and its keys are stated again at most once. Because that release dropped a lot's key when it settled, the first later `propose_lot` for such a lot that Review only takes as a suggestion states its identity again once. This affects only local `synthetic-session/1` checkpoints written before this change, and is accepted.

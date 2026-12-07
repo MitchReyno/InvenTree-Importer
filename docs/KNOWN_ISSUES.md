@@ -6,9 +6,9 @@ This register lists known defects and unhandled cases that a change found and de
 
 Each entry has a stable `KI-###` ID, allocated as the next unused number and never reused. An entry records its status, priority, area, how it is reached, its impact and the change or PR that found it. The area names the code and, where one applies, the [spec capability](../openspec/specs/) whose behavior the issue falls short of. Group open entries by priority; move closed ones to [Closed](#closed) with the change that closed them.
 
-| Field    | Values                                                                                                                                                                                                                                                                      |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status   | Open: not yet planned. Planned: an OpenSpec change or PR is linked. Fixed: the closing change is merged. Won't fix: the reason is given.                                                                                                                                    |
+| Field    | Values                                                                                                                                                                                                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status   | Open: not yet planned. Planned: an OpenSpec change or PR is linked. Fixed: the closing change is merged. Won't fix: the reason is given.                                                                                                                                     |
 | Priority | Critical: reachable in normal use and risks wrong or lost data. High: reachable in normal use, with recoverable or visible effects. Medium: needs a rare combination of events, or affects development and CI only. Low: reachable only in fixtures or by deliberate misuse. |
 
 A defect that sits at one code site is marked there with `TODO(KI-###): <what is wrong here>`. `pnpm test:known-issues` fails when a `TODO(KI-…)` names an entry that is missing or closed, so remove the comment in the change that closes the entry.
@@ -77,6 +77,23 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Area:** `intake-server/tests/shared-vm-codex-catalog.test.ts`
 - **Reached by:** the fast suite; "a sign-in change waits for a running catalogue read to stop and reap" failed once and passed three reruns alone.
 - **Impact:** a failed fast-suite run unrelated to the change under test.
+- **Found in:** `synthetic-lead-removal-and-notes`.
+
+#### KI-009 — The synthetic lead can owe Undo a count the operator edited before removing it
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/session/synthetic-lead.ts` (`forgetRemoved`)
+- **Reached by:** in a `/6` session, the operator edits the reading the lot's last estimate counted, then removes its photo, both before the lead's next turn.
+- **Impact:** the lead never sees the edit, because a reading on a removed photo is not listed, so it marks that count owed to Undo. While the mark stands, a later removal of another counted photo is not marked, so undoing that removal leaves the lot with an older count. The mark clears once the edited photo is restored.
+- **Direction:** have the batch read report operator edits on readings of removed photos, or let a newer removal replace an owed count the operator has since edited.
+- **Found in:** `synthetic-lead-removal-and-notes`.
+
+#### KI-010 — `App.test.tsx` cannot find the Settings back link from a batch Review route
+
+- **Status:** Open
+- **Area:** `frontend/src/App.test.tsx` ("Settings opened from a batch Review route names it, and reload and Back keep the link")
+- **Reached by:** the fast suite; the test fails on every run, alone or in the suite, at `interactive-app` base `4c0ca4e3` with no frontend changes on top, unable to find the link "Back to Separate packets › Review".
+- **Impact:** a failed `pnpm test`, which stops before the intake and backend suites run. Not yet known whether the test or the Settings link is wrong.
 - **Found in:** `synthetic-lead-removal-and-notes`.
 
 ### Low
