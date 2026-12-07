@@ -169,6 +169,11 @@ export function hasPendingSend(storeKey: string) {
   return (pendingSends.get(storeKey) ?? NONE).some((send) => send.status !== 'saved')
 }
 
+/** Whether the send with this delivery key is still held (neither discarded nor cleared). */
+export function hasPendingSendKey(storeKey: string, key: string) {
+  return (pendingSends.get(storeKey) ?? NONE).some((candidate) => candidate.key === key)
+}
+
 /** Whether any session still has a chat send in flight or unconfirmed. */
 export function hasAnyPendingSend() {
   for (const sends of pendingSends.values()) {

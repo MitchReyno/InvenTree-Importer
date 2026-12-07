@@ -25,7 +25,8 @@ export function WritesBlockedNotice() {
           ? 'This app needs an update, so it can no longer save changes. Copy or discard your unsaved input, then reload the page.'
           : blocked === 'history_changed'
             ? 'Intake’s database was restored from a backup, so this page’s data is out of date and nothing can be saved. Copy any unsaved input you need, then load the restored data.'
-            : 'Intake is running without its database, so changes can’t be saved. Copy any input you need to keep.'}
+            : // TODO(KI-068): distinguish database absent from database connected after no-database startup so the banner advises reloading.
+              'Intake is running without its database, so changes can’t be saved. Copy any input you need to keep.'}
       </Banner>
       {isBoundaryBlock(blocked) && heldMessages.length > 0 && (
         <div role="region" aria-label="Unsent drafts">

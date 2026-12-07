@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { WriteGateContext } from '#/context'
 import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { clearPending, hasPendingMessages, pendingMessage } from '#/processing/pending-messages'
+import { clearPendingSends, hasAnyPendingSend } from '#/processing/pending-sends'
 import { createWriteGate, WritesBlocked } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
@@ -566,4 +567,50 @@ test('preserves a newer composer draft when a delayed send refusal lands', async
     'Message B in progress',
   )
   expect(await screen.findByText(/Sending “Message A” was not confirmed/)).toBeVisible()
+})
+
+test('does not resurrect a discarded send when delayed request preparation hits a post-adoption boundary', async () => {
+  const prep = deferred<void>()
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const send = vi.fn(async () => {
+    await prep.promise
+    await gate.fetch('/api/v1/batches/b/sessions/s/messages', { method: 'POST' })
+    return { seq: '1' }
+  })
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <SessionChat
+        storeKey="batch:discard-before-refusal"
+        batchId="batch"
+        jobId="job"
+        state="running"
+        send={send}
+        startFresh={vi.fn()}
+      />
+    </WriteGateContext.Provider>,
+  )
+
+  const box = screen.getByLabelText('Message this session')
+  fireEvent.change(box, { target: { value: 'Message A to discard' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+
+  act(() => {
+    gate.observeHistory('80000000-0000-4000-8000-00000000000b')
+    clearPending('')
+    clearPendingSends()
+    gate.adoptHistory('80000000-0000-4000-8000-00000000000b')
+  })
+  expect(hasAnyPendingSend()).toBe(false)
+  expect(box).toHaveValue('')
+
+  await act(async () => {
+    prep.resolve()
+    await Promise.resolve()
+  })
+
+  expect(box).toHaveValue('')
+  expect(pendingMessage('draft:batch:discard-before-refusal').text).toBe('')
+  expect(hasAnyPendingSend()).toBe(false)
 })

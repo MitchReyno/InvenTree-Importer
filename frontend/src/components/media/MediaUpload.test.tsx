@@ -1071,3 +1071,51 @@ test('a queued retry of an unconfirmed upload returns to unconfirmed when a boun
     unmount()
   }
 })
+
+test('a queued readAgain returns to unread when a boundary halts the active file', async () => {
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const secondUpload = deferred<MediaReceiptDto>()
+  const queuePorts = ports({
+    upload: vi.fn(async (file: File) =>
+      file.name === 'a.png' ? receipt('a.png') : secondUpload.promise,
+    ),
+    finish: vi.fn(async () => Promise.reject(new Error('read_failed'))),
+  })
+
+  const { result, unmount } = renderHook(() => useUploadQueue(queuePorts), {
+    wrapper: ({ children }) => (
+      <WriteGateContext.Provider value={gate}>{children}</WriteGateContext.Provider>
+    ),
+  })
+  try {
+    act(() => {
+      result.current.add([photo('a.png'), photo('b.png')], 'photos')
+    })
+
+    await waitFor(() => {
+      const a = result.current.items.find((item) => item.name === 'a.png')
+      const b = result.current.items.find((item) => item.name === 'b.png')
+      expect(a?.status).toBe('unread')
+      expect(b?.status).toBe('uploading')
+    })
+
+    act(() => {
+      const a = result.current.items.find((item) => item.name === 'a.png')!
+      result.current.readAgain(a.id)
+    })
+    expect(result.current.items.find((item) => item.name === 'a.png')?.status).toBe('waiting')
+
+    act(() => {
+      gate.observeHistory('80000000-0000-4000-8000-00000000000b')
+    })
+    await act(async () => {
+      secondUpload.reject(new HistoryChanged(200))
+    })
+
+    expect(result.current.items.find((item) => item.name === 'a.png')?.status).toBe('unread')
+    expect(result.current.items.find((item) => item.name === 'b.png')?.status).toBe('unconfirmed')
+  } finally {
+    unmount()
+  }
+})

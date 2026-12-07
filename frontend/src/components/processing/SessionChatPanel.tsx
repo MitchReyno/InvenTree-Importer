@@ -14,6 +14,7 @@ import { editPending, pendingMessage, usePendingMessage } from '#/processing/pen
 import {
   dropPendingSend,
   hasPendingSend,
+  hasPendingSendKey,
   nextHistoryOrder,
   settlePendingSend,
   startPendingSend,
@@ -57,6 +58,9 @@ async function deliver(
   startPendingSend(session, { text, key, after, status: 'sending' })
   try {
     const receipt = await send(text, key)
+    if (!hasPendingSendKey(session.storeKey, key)) {
+      return false
+    }
     // A boundary may begin after the transport fence while the response decodes; never mark the
     // earlier history's send saved or trigger a post-boundary refresh from it.
     if (
@@ -78,6 +82,9 @@ async function deliver(
     refresh?.()
     return true
   } catch (error) {
+    if (!hasPendingSendKey(session.storeKey, key)) {
+      return false
+    }
     if (
       onPreDispatchRefusal !== undefined &&
       error instanceof WritesBlocked &&

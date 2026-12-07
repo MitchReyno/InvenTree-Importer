@@ -370,7 +370,7 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     }
     entries.current = entries.current.map((entry) =>
       entry.status === 'waiting'
-        ? { ...entry, status: entry.request ? 'unconfirmed' : 'paused' }
+        ? { ...entry, status: entry.receipt ? 'unread' : entry.request ? 'unconfirmed' : 'paused' }
         : entry,
     )
     publish()
