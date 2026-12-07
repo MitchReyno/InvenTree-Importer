@@ -163,10 +163,14 @@ None yet.
   - KI-025 and KI-026 are further cases of "Check the whole plan before a write" from rounds 19 to 22: a later lot planned from a read taken before an operator edit, and a `/6` note correction landing before the estimate's last read.
   - KI-027 is a different class: a removal one read saw is not carried forward, so Undo before the lot is revisited leaves its identity and estimate stale.
   - KI-028: the known-issues check reads its own test fixtures as live TODOs, so closing KI-001 fails it.
+- **2026-12-07, sync and archive:** `skip_specs`, so nothing to sync; `pnpm openspec:overlap` reports no conflicts. Mitch chose how to close the two delivery boxes that were not done as written:
+  - The PG and process tiers did not run on PR-A's candidate. The box now records that, the two tier tests #357 fixed, and the passing run on `interactive-app` at `f4ed883c`.
+  - No review round came back clean. The box now records the rounds, the fixes, the KI entries for what was left and Mitch's decision to merge.
+  - Every open item below has an open register entry. The design's open risks are covered by KI-004 (fewer citations) and KI-008 (staleness the lead is not told of); a lot left pending by a photo never restored is a chosen trade-off, not a defect.
 
 ## Open items
 
-Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
+Open at archive, each with its entry in the register ([docs/KNOWN_ISSUES.md](../../../../docs/KNOWN_ISSUES.md)):
 
 - KI-009 (Medium): an operator edit and a removal landing before the lead's turn leave an edited count owed to Undo.
 - KI-008 (Low): the lead keeps an identity made stale by anything other than a removal notice.
@@ -183,4 +187,7 @@ Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
 - KI-025 (Medium): a later lot publishes from a batch read taken before an operator edit.
 - KI-026 (Medium): a `/6` note correction can slip through the estimate's last check.
 - KI-027 (Medium): a removal the lead saw is lost if Undo lands before its lot is revisited.
-- KI-028 (Medium): closing KI-001 fails the known-issues check on its own test fixtures.
+
+Closed since the post-merge review:
+
+- KI-028: closing KI-001 failed the known-issues check on its own test fixtures. Fixed by #354, which moved the register to one file per entry.

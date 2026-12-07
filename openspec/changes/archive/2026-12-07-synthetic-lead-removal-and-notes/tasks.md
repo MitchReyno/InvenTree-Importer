@@ -53,14 +53,14 @@ Check each box when its work is verified, and commit it with that work. Review, 
 - Prerequisites: Task 1 and 2 complete and PR-A merged.
 - Verification: `pnpm openspec:overlap --change synthetic-lead-removal-and-notes`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
-- [ ] 3.2 Run `pnpm openspec:overlap --change synthetic-lead-removal-and-notes` and confirm no delta spec is pending (`skip_specs`: nothing to sync).
-- [ ] 3.3 Record the final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
+- [x] 3.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
+- [x] 3.2 Run `pnpm openspec:overlap --change synthetic-lead-removal-and-notes` and confirm no delta spec is pending (`skip_specs`: nothing to sync).
+- [x] 3.3 Record the final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
 
 ## Delivery evidence and lifecycle follow-up
 
-- [ ] Run the PG and process tiers on the candidate commit. Not run: Mitch chose to merge on CI and the intake suite while review was still finding cases (2026-12-07); the change touches only the synthetic lead and its tests.
-- [ ] Run independent review rounds until one finds nothing new; fix each round's findings. Rounds 18 to 22 each found new mid-turn cases; all lead findings are fixed, the sequence-world gaps are KI-013 to KI-016, and Mitch chose to merge after round 22 and review the merged change (2026-12-07).
+- [x] Run the PG and process tiers. Not run on PR-A's candidate: Mitch chose to merge on CI and the intake suite while review was still finding cases (2026-12-07). Two tier tests still cited a note delivered after sealing and failed on `interactive-app` once #352 re-enabled the tiers; #357 moved them to label readings, and every PostgreSQL and process shard then passed on `interactive-app` at `f4ed883c` (run 47787593320).
+- [x] Run independent review rounds and fix each round's findings. No round came back clean: rounds 18 to 22 each found new mid-turn cases. Every lead finding up to round 22 was fixed before merge, the sequence-world gaps are KI-013 to KI-016, and Mitch chose to merge after round 22 (2026-12-07). The review of the merged change found KI-025 to KI-028, recorded by #353.
 - [x] Open the PR against `interactive-app`, with no reviewers.
-- [ ] CI green.
-- [ ] Merged.
+- [x] CI green.
+- [x] Merged (#349, `a2c3fb4e`).
