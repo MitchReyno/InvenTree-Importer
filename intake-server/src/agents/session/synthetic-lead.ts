@@ -1021,15 +1021,20 @@ export async function syntheticLeadTurn(
 
       // A removal makes an identity citing the photo stale, so Undo states it again; checked
       // again after note checks, which can find a removal.
+      // A removal made the stated identity stale, and a `/6` estimate with it, which is sent again
+      // once it can be.
+      const forgetRemoved = async () => {
+        forgetStated(lotId)
+        if (!stageInput && memory.estimateFrom![lotId] && !dueFrom(lotId)) {
+          memory.estimateDue![lotId] = memory.estimateFrom![lotId]
+        }
+        await checkpoint()
+      }
+
       const forgetIfHidden = async () => {
         const statedIds = stated()?.split('@')[2]?.split(',') ?? []
         if ([...hiddenNow()].some((observation) => statedIds.includes(observation.id))) {
-          forgetStated(lotId)
-          // The removal made a `/6` estimate stale too, so it is sent again once it can be.
-          if (!stageInput && memory.estimateFrom![lotId] && !dueFrom(lotId)) {
-            memory.estimateDue![lotId] = memory.estimateFrom![lotId]
-          }
-          await checkpoint()
+          await forgetRemoved()
         }
       }
 
@@ -1150,9 +1155,11 @@ export async function syntheticLeadTurn(
       }
       // A note that could not be read may pass: the lot stays pending for a replacement attempt.
       // One the citation limits would leave out anyway changes nothing.
-      const unreadCited = selected([...cited, ...unread]).some((observation) =>
-        unread.includes(observation),
+      const checked = candidates.filter(
+        (observation) =>
+          (cited.includes(observation) || unread.includes(observation)) && !isHidden(observation),
       )
+      const unreadCited = selected(checked).some((observation) => unread.includes(observation))
       if (unreadCited) {
         await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
         return
@@ -1194,7 +1201,7 @@ export async function syntheticLeadTurn(
         // identity that cited the removed note is forgotten and the readings kept new, so Undo
         // states the identity and any estimate again.
         if (fallbackRemoved) {
-          forgetStated(lotId)
+          await forgetRemoved()
           await settle(lotId, new Set(lotReadings(lotId)), true)
           return
         }

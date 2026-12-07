@@ -3719,13 +3719,9 @@ test('a /6 estimate refused for a removal states the identity again, though Undo
 
 test('a /6 count due after a removal is sent after Undo, though another photo gave one meanwhile', async () => {
   await withCwd(async (cwd) => {
-    // The photo recorded last gives the first estimate, and is the one removed.
+    // Photos are read in version order, so the second gives the first estimate; it is removed.
     const fewer = pinned('4', 'LED 0603 red ×5')
-    const more: Photo = {
-      evidenceId: randomUUID(),
-      versionId: randomUUID(),
-      note: 'LED 0603 red ×10',
-    }
+    const more = pinned('5', 'LED 0603 red ×10')
     const [survivor, removedReading] = [randomUUID(), randomUUID()]
     let removed = false
     const {
@@ -3948,5 +3944,108 @@ test('a /6 note that cannot be read for a reading the limits leave out does not 
 
     assert.equal(proposals.length, 1)
     assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a /6 note that cannot be read for a reading the identity would cite keeps the lot pending', async () => {
+  await withCwd(async (cwd) => {
+    const photos = notedPhotos(
+      Array.from({ length: 100 }, () => LONG_MARKING),
+      'abcd',
+    )
+    const head = photos[0]
+    let formed = false
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      notes: notesOf(photos),
+    })
+    const call = viewing(
+      async (tool, args) => {
+        if (formed && tool === 'fetch_evidence' && args.version_id === head.versionId) {
+          return TOOL_FAILED
+        }
+        const reply = await scripts(tool, args)
+        formed ||= tool === 'propose_lot'
+        return reply
+      },
+      server,
+      () => batchView('1'),
+    )
+
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput(photos, 6), cwd, []),
+      /synthetic_note_unread/,
+    )
+
+    assert.equal(proposals.length, 0)
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+  })
+})
+
+test('a capped /6 label-only lot whose fallback note is removed sends its estimate after Undo', async () => {
+  await withCwd(async (cwd) => {
+    // Spacing makes a label long without changing the marking that groups it.
+    const spaced = `LED${' '.repeat(230)}0603 red`
+    const counted = pinned('1', '')
+    const sealed = pinned('2', 'Resistor 10k')
+    const later = Array.from({ length: 70 }, () => ({
+      evidenceId: randomUUID(),
+      versionId: randomUUID(),
+    }))
+    const otherLot = randomUUID()
+    let removed = false
+    let version = '1'
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: otherLot, revision: '3' },
+      ],
+      notes: { [sealed.versionId]: sealed.note },
+      labels: {
+        [counted.versionId]: 'Photo 1: LED 0603 red ×7',
+        ...Object.fromEntries(
+          later.map((photo, index) => [photo.versionId, `Photo ${index + 3}: ${spaced}`]),
+        ),
+      },
+    })
+    const call = removing(
+      viewing(scripts, server, () => ({
+        ok: true,
+        batch: {
+          revision: '3',
+          lots: [
+            { id: lotId, observation_set_version: version },
+            { id: otherLot, observation_set_version: '1' },
+          ],
+        },
+      })),
+      sealed.versionId,
+      () => removed,
+    )
+    const quantities = () =>
+      proposals.flatMap((proposal) =>
+        'quantity' in proposal ? [(proposal.quantity as { value: string }).value] : [],
+      )
+    await syntheticLeadTurn(call, leadInput([counted, sealed], 6), cwd, [])
+    assert.deepEqual(quantities(), ['7'])
+
+    // Seventy uncounted photos extend the lot past the citation budget as the fallback note's
+    // photo is removed.
+    removed = true
+    version = '2'
+    await syntheticLeadTurn(call, leadInput([counted, sealed], 6), cwd, later.map(deliveredNotice))
+    assert.ok((await saved(cwd)).pending.includes(lotId))
+
+    removed = false
+    await syntheticLeadTurn(call, leadInput([counted, sealed], 6), cwd, [])
+
+    assert.deepEqual(quantities(), ['7', '7'])
   })
 })

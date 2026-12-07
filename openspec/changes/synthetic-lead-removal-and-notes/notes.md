@@ -64,6 +64,11 @@ None yet.
   - The reading a due `/6` estimate needs is selected first, so a capped lot sends it after Undo.
   - A note that cannot be read fails the lot only when its reading would be cited.
   - The capped-lot fixtures put long markings in labels the tool contract caps at 256 characters; they now use sealed notes across several photos. The round 5 unchanged-turn test runs under `/6`, which fetches each cited note, so it still fails on the commit before its fix.
+- **2026-12-08T02:30+11:00, review round 13:** two important findings and one minor, all fixed.
+  - Unread notes are checked against the selection in candidate order, leaving out hidden readings, so an early failed read keeps the lot pending rather than dropping that reading.
+  - A fallback-note removal that forgets a `/6` identity marks its estimate due, as a hidden reading does, so a capped lot sends it after Undo.
+  - The design states the `/6` and `/7` rules for an unlisted reading separately.
+  - "a /6 count due after a removal…" was flaky: photos are read in version order and one photo had a random version. Both are pinned now.
 
 ## Open items
 
