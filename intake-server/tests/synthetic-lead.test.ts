@@ -3678,3 +3678,149 @@ test('a /6 estimate that fails after Undo restores its identity is retried on th
     assert.deepEqual((await saved(cwd)).pending, [])
   })
 })
+
+test('a /6 estimate refused for a removal states the identity again, though Undo came first', async () => {
+  await withCwd(async (cwd) => {
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted(
+      [],
+      [batchView(), batchView()],
+      [{ ok: true }, { ok: false, error: 'media_evidence_removed' }],
+    )
+    // Undo lands before the lead reads again, so the read shows the photo back.
+    const call = viewing(scripts, server, () => batchView('1'))
+
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+
+    assert.equal(proposals.length, 3)
+    assert.equal('quantity' in proposals[1], false)
+    assert.deepEqual(proposals[2].quantity, { value: '5', status: 'estimated' })
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a /6 count due after a removal is sent after Undo, though another photo gave one meanwhile', async () => {
+  await withCwd(async (cwd) => {
+    // The photo recorded last gives the first estimate, and is the one removed.
+    const fewer = pinned('4', 'LED 0603 red ×5')
+    const more: Photo = {
+      evidenceId: randomUUID(),
+      versionId: randomUUID(),
+      note: 'LED 0603 red ×10',
+    }
+    const [survivor, removedReading] = [randomUUID(), randomUUID()]
+    let removed = false
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      recordReplies: [
+        { ok: true, id: survivor, revision: '2' },
+        { ok: true, id: removedReading, revision: '2' },
+      ],
+      notes: { [fewer.versionId]: fewer.note, [more.versionId]: more.note },
+    })
+    const call = removing(
+      viewing(scripts, server, () =>
+        removed
+          ? {
+              ok: true,
+              batch: {
+                revision: '6',
+                lots: [{ id: lotId, observation_set_version: '2', observation_ids: [survivor] }],
+                observations: [{ id: survivor, operator_edited: false }],
+              },
+            }
+          : batchView('1'),
+      ),
+      more.versionId,
+      () => removed,
+    )
+    const quantities = () =>
+      proposals.flatMap((proposal) =>
+        'quantity' in proposal ? [(proposal.quantity as { value: string }).value] : [],
+      )
+    await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [])
+    assert.deepEqual(quantities(), ['10'])
+
+    removed = true
+    await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [legacyNotice()])
+    // The surviving photo's count stands in meanwhile.
+    assert.deepEqual(quantities(), ['10', '5'])
+
+    removed = false
+    await syntheticLeadTurn(call, leadInput([fewer, more], 6), cwd, [])
+
+    assert.equal(quantities().at(-1), '10')
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a capped lot waiting for Undo keeps what it cites on an unchanged turn', async () => {
+  await withCwd(async (cwd) => {
+    // Spacing makes a reading long without changing the marking that groups it.
+    const long = `LED${' '.repeat(3000)}0603 red`
+    const [first, second] = [pinned('1', ''), pinned('2', '')]
+    const sealed = pinned('3', 'Resistor 10k')
+    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const otherLot = randomUUID()
+    const [kept, removedReading, resistor] = [randomUUID(), randomUUID(), randomUUID()]
+    let removed = false
+    let version = '1'
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [EMPTY_BATCH], [], {
+      recordReplies: [
+        { ok: true, id: kept, revision: '2' },
+        { ok: true, id: removedReading, revision: '2' },
+        { ok: true, id: resistor, revision: '2' },
+      ],
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: otherLot, revision: '3' },
+      ],
+      notes: { [sealed.versionId]: sealed.note },
+      labels: {
+        [first.versionId]: 'Photo 1: LED 0603 red',
+        [second.versionId]: 'Photo 2: LED 0603 red',
+        [later.versionId]: `Photo 4: ${Array.from({ length: 10 }, () => long).join('; ')}`,
+      },
+    })
+    const call = removing(
+      viewing(scripts, server, () => {
+        if (removed) {
+          server.observations.delete(removedReading)
+          server.members.set(
+            lotId,
+            (server.members.get(lotId) ?? []).filter((id) => id !== removedReading),
+          )
+        }
+        return page('5', [
+          { kind: 'lot', lot_id: lotId, observation_set_version: version },
+          { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
+        ])
+      }),
+      second.versionId,
+      () => removed,
+    )
+    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+
+    // The second photo is removed as ten long readings extend the lot past the citation budget.
+    removed = true
+    version = '2'
+    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [deliveredNotice(later)])
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+    const stated = proposals.length
+
+    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+
+    assert.equal(proposals.length, stated)
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+  })
+})

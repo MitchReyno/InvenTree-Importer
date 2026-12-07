@@ -56,6 +56,10 @@ None yet.
   - Under `/7`, a reading no read lists is hidden only once a fetch of its photo is refused as removed, or fails; a live reading in no lot no longer holds its lot. The removal tests now refuse the removed photo's fetch, as the server does.
   - Counts in a checkpoint from an earlier release are checked against the quantity contract on load.
 - **2026-12-07T23:15+11:00, review round 10:** two important findings, both fixed with a checkpointed `estimateDue` mark for `/6` lots. A partial removal of a lot's counted photo now resends the estimate after Undo, and an estimate that fails after its identity is restated is retried on the next turn; both no-write checks honour the mark.
+- **2026-12-08T00:15+11:00, review round 11:** three important findings, all fixed.
+  - A `/6` estimate refused as removed forgets its identity before the replan, so Undo before the fresh read restates both.
+  - `estimateDue` now records the reading the estimate is due from, so a count from another photo standing in during a removal does not clear it; Undo sends the removed photo's count.
+  - An unchanged lot keeps the selection its identity was stated from (`selectedFrom`), so settling a capped lot cannot change what the next unchanged turn cites.
 
 ## Open items
 

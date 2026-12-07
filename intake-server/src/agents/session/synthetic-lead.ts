@@ -58,8 +58,13 @@ interface Memory {
   itemFromNote?: Record<string, boolean>
   /** The reading whose count a lot's last `/7` identity stated, kept while that reading is cited. */
   estimateFrom?: Record<string, string>
-  /** `/6` lots whose estimate is still to send, as an identity is restated or after a removal. */
-  estimateDue?: string[]
+  /**
+   * `/6` lots whose estimate is still to send, as an identity is restated or after a removal: the
+   * reading whose count is to be sent.
+   */
+  estimateDue?: Record<string, string>
+  /** The readings each lot's stated identity was selected from, so the selection can be kept. */
+  selectedFrom?: Record<string, string>
   /** The lot each of the lead's proposals is for, so a stale notice can name the lot. */
   proposalLots?: Record<string, string>
 }
@@ -142,6 +147,12 @@ function withinLimits<
   }
   return kept
 }
+
+const idsOf = (readings: { id: string }[]) =>
+  readings
+    .map((reading) => reading.id)
+    .sort()
+    .join(',')
 
 const keyOf = (marking: string) => marking.toLowerCase().replace(/\s+/g, ' ')
 
@@ -389,7 +400,9 @@ export async function syntheticLeadTurn(
   memory.itemFromNote ??= {}
   memory.estimateFrom ??= {}
   memory.proposalLots ??= {}
-  memory.estimateDue ??= []
+  memory.selectedFrom ??= {}
+  // A checkpoint from before the reading was kept listed only lots; theirs is sent anew.
+  memory.estimateDue = Array.isArray(memory.estimateDue) ? {} : (memory.estimateDue ?? {})
   // An earlier release kept counts the quantity contract refuses; they are dropped on load.
   for (const item of [
     ...Object.values(memory.items).flat(),
@@ -750,14 +763,11 @@ export async function syntheticLeadTurn(
     }
   }
 
-  const estimateDue = (lotId: string) => memory.estimateDue!.includes(lotId)
+  const dueFrom = (lotId: string): string | undefined => memory.estimateDue![lotId]
 
-  const markEstimateDue = (lotId: string, due: boolean) => {
-    memory.estimateDue = memory.estimateDue!.filter((id) => id !== lotId)
-    if (due) {
-      memory.estimateDue.push(lotId)
-    }
-  }
+  // A due estimate holds the lot open only while the reading it is due from can be cited.
+  const estimateDueAmong = (lotId: string, readings: Observation[]) =>
+    readings.some((observation) => observation.id === dueFrom(lotId))
 
   // A settled lot leaves the checkpoint, so a later turn never publishes it twice. A lot with
   // `hidden` readings stays pending, with the identity it last stated, so Undo can bring them back.
@@ -951,9 +961,15 @@ export async function syntheticLeadTurn(
 
       // A write refused because Review removed evidence after the read is planned again from a
       // fresh one, which leaves the removed evidence out or waits for Undo.
-      const replanned = async (reply: Record<string, unknown>) => {
+      // A refused `/6` estimate means its identity cites what was removed, so that is forgotten
+      // too: Undo before the fresh read must not leave it stale.
+      const replanned = async (reply: Record<string, unknown>, identityStale = false) => {
         if (reply.error !== 'media_evidence_removed') {
           return false
+        }
+        if (identityStale) {
+          forgetStated(lotId)
+          await checkpoint()
         }
         publicationRead = await readBatchLots(call, manifest)
         await publishLot(lotId, attempt + 1)
@@ -1010,8 +1026,8 @@ export async function syntheticLeadTurn(
         if ([...hiddenNow()].some((observation) => statedIds.includes(observation.id))) {
           forgetStated(lotId)
           // The removal made a `/6` estimate stale too, so it is sent again once it can be.
-          if (!stageInput && memory.estimateFrom![lotId]) {
-            markEstimateDue(lotId, true)
+          if (!stageInput && memory.estimateFrom![lotId] && !dueFrom(lotId)) {
+            memory.estimateDue![lotId] = memory.estimateFrom![lotId]
           }
           await checkpoint()
         }
@@ -1074,10 +1090,21 @@ export async function syntheticLeadTurn(
       // The readings an identity cites, within the server's limits: new ones first, then those
       // the last identity cited, so an unchanged lot cites the same ones again.
       // The newest new count comes first, so a capped lot still states it.
+      // A lot with nothing new keeps the selection its identity stated while all of it can still
+      // be cited, so settling never changes what an unchanged lot cites.
       const selected = (readings: Observation[]) => {
         const statedIds = stated()?.split('@')[2]?.split(',') ?? []
         const earlier = readings.filter((observation) => observation.published)
         const newer = readings.filter((observation) => !observation.published)
+        const kept = earlier.filter((observation) => statedIds.includes(observation.id))
+        if (
+          !newer.length &&
+          kept.length &&
+          kept.length === statedIds.length &&
+          memory.selectedFrom![lotId] === idsOf(readings)
+        ) {
+          return kept
+        }
         const counted = newer.findLast(counts)
         return withinLimits(
           [
@@ -1094,7 +1121,7 @@ export async function syntheticLeadTurn(
       // fetched, and a lot waiting for Undo cannot fail the turn.
       if (
         !candidates.some((observation) => !observation.published) &&
-        !estimateDue(lotId) &&
+        !estimateDueAmong(lotId, candidates) &&
         stated()?.startsWith(`${keyOf(selected(candidates))}@`)
       ) {
         await settle(lotId, hiddenNow())
@@ -1123,6 +1150,7 @@ export async function syntheticLeadTurn(
       // cited first, so a lot too large for one identity still states its latest.
       const live = cited.filter((observation) => !isHidden(observation))
       cited.splice(0, cited.length, ...selected(live))
+      const selectedFrom = idsOf(live)
       await forgetIfHidden()
       if (!cited.length) {
         await settle(lotId, hiddenNow())
@@ -1173,13 +1201,15 @@ export async function syntheticLeadTurn(
         (observation) =>
           cited.includes(observation) && !observation.published && counts(observation),
       )
+      // The reading an estimate is due from comes first, then the one the last estimate used.
       const carried =
-        cited.find(
-          (observation) => observation.id === memory.estimateFrom![lotId] && counts(observation),
-        ) ?? cited.find(counts)
+        [dueFrom(lotId), memory.estimateFrom![lotId]]
+          .map((id) => cited.find((observation) => observation.id === id && counts(observation)))
+          .find(Boolean) ?? cited.find(counts)
       // A `/6` estimate stands until the identity is forgotten, as a removal does; restating it then
       // sends the estimate again.
-      const counted = fresh ?? (stageInput || !stated() || estimateDue(lotId) ? carried : undefined)
+      const counted =
+        fresh ?? (stageInput || !stated() || dueFrom(lotId) !== undefined ? carried : undefined)
       const quantity = counted?.quantity
       const basis = quantity ? basisOf(cited) : undefined
       const lotSources = [
@@ -1203,12 +1233,13 @@ export async function syntheticLeadTurn(
       const recordStated = async () => {
         forgetStated(lotId)
         memory.identityPublished!.push(published)
+        memory.selectedFrom![lotId] = selectedFrom
         await checkpoint()
       }
 
       if (
         published === stated() &&
-        !estimateDue(lotId) &&
+        !estimateDueAmong(lotId, cited) &&
         !cited.some((observation) => !observation.published)
       ) {
         await settle(lotId, hiddenNow())
@@ -1245,12 +1276,13 @@ export async function syntheticLeadTurn(
         // One checkpoint, so a stop between writes never leaves the new identity's readings new.
         forgetStated(lotId)
         memory.identityPublished!.push(published)
+        memory.selectedFrom![lotId] = selectedFrom
         await settle(lotId, hiddenNow())
         return
       }
       // Saved with the identity, so a failed estimate is retried on a later turn.
-      if (quantity) {
-        markEstimateDue(lotId, true)
+      if (counted) {
+        memory.estimateDue![lotId] ??= counted.id
       }
       if (published !== stated()) {
         const identity = await call('propose', {
@@ -1319,16 +1351,18 @@ export async function syntheticLeadTurn(
           },
         })
         if (!estimate.ok) {
-          if (!(await replanned(estimate))) {
+          if (!(await replanned(estimate, true))) {
             await unpublishable(lotId, 'synthetic_estimate_refused', estimate)
           }
           return
         }
         memory.estimateFrom![lotId] = counted!.id
-        markEstimateDue(lotId, false)
-      } else if (!hiddenNow().size) {
-        // No count is left to send, and no removal Undo could bring one back.
-        markEstimateDue(lotId, false)
+      }
+      // Done once the count it was due from is sent, or that reading is no longer hidden for Undo
+      // to bring back.
+      const waiting = [...hiddenNow()].some((observation) => observation.id === dueFrom(lotId))
+      if (dueFrom(lotId) === counted?.id || !waiting) {
+        delete memory.estimateDue![lotId]
       }
       await settle(lotId, hiddenNow())
     }
