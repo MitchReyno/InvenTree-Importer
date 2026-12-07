@@ -33,7 +33,7 @@ A status may be followed by details in brackets or after a dash, such as `Planne
 
 ## Adding an entry
 
-Add an entry when the defect exists in the branch you will merge into, or arrives with your PR. A limit of planned behaviour waits for the PR that builds it; until then it lives in the plan's open items.
+Add an entry when the defect exists in the branch you will merge into, or arrives with your PR. A limit of planned behaviour waits for the PR that builds it; until then it lives under the plan's "Risks and open decisions" in `design.md`, and behaviour still unbuilt at archive links its owning follow-up instead.
 
 1. Take the next free ID: one above the highest entry on the branch you will merge into. Fetch it first, since other branches add entries too.
 2. Create `docs/known-issues/KI-###.md` in the format above, with a priority from the scale.
