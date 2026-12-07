@@ -164,13 +164,14 @@ function finishLogin(ending: Generation, login: Promise<LoginToFinish>) {
         loginId = found.state === 'pending' ? found.loginId : undefined
       }
       if (!loginId) {
-        return
+        return false
       }
       // TODO(KI-018): may cancel another tab's pending login, not one this dialog started.
       const final = await callRunner(transport, holder.key, 'status', loginId)
       if (final.state === 'pending') {
         await callRunner(transport, holder.key, 'cancel', loginId)
       }
+      return true
     })
     .finally(() => {
       holder.key = ''
@@ -219,7 +220,8 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     const pending =
       inFlightOps.current.size > 0 ||
       unconfirmedOps.current.size > 0 ||
-      pendingLogin.current !== undefined
+      pendingLogin.current !== undefined ||
+      startUnconfirmed.current
     draft.set(pending)
     setHasPending(pending)
     setHasUnconfirmed(unconfirmedOps.current.size > 0)
@@ -235,16 +237,21 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     return opId
   }
 
+  const isRetiredByHistory = () => {
+    const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
+    return (
+      latestGate !== undefined &&
+      (isBoundaryBlock(latestGate.blocked()) || latestGate.epoch() !== mountEpoch)
+    )
+  }
+
   const finishTrackedOp = (
     opId: number,
     mine: Generation,
     outcome: { ok: true } | { ok: false; error: unknown },
   ) => {
     inFlightOps.current.delete(opId)
-    const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
-    const retiredByHistory =
-      latestGate !== undefined &&
-      (isBoundaryBlock(latestGate.blocked()) || latestGate.epoch() !== mountEpoch)
+    const retiredByHistory = isRetiredByHistory()
     if (outcome.ok) {
       if (mine.ended && retiredByHistory) {
         unconfirmedOps.current.add(opId)
@@ -324,9 +331,10 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     const generations = generation
     generations.current = { ended: false, key: '', transport }
     const waiting = pause
+    const onUnmount = latestRetire
     return () => {
       clearTimeout(waiting.current)
-      retire()
+      onUnmount.current(true)
     }
   }, [transport])
 
@@ -334,8 +342,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    * Ends the current generation. A login it started is finished or cancelled with its key, ahead
    * of anything the next generation sends; then the key is gone.
    */
-  function retire() {
+  function retire(unmounting = false) {
     const ending = generation.current
+    const opDraft = draft.capture()
     const loginId = pendingLogin.current
     const started = startCall.current
     const unconfirmed = startUnconfirmed.current
@@ -359,9 +368,36 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       }
       if (outstanding) {
         void callbacks.current.onChanged()
+        const cleanupOpId = ++nextOpId.current
+        inFlightOps.current.add(cleanupOpId)
+        if (!unmounting) {
+          syncPending()
+        }
         void finishLogin(ending, outstanding)
-          .catch(() => undefined)
+          .then(
+            (cleaned) => {
+              if (opDraft?.isRetired()) {
+                return
+              }
+              inFlightOps.current.delete(cleanupOpId)
+              if (cleaned && isRetiredByHistory()) {
+                unconfirmedOps.current.add(cleanupOpId)
+              }
+              syncPending()
+            },
+            (error: unknown) => {
+              if (opDraft?.isRetired()) {
+                return
+              }
+              inFlightOps.current.delete(cleanupOpId)
+              if (isRetiredByHistory() || (error instanceof HistoryChanged && error.dispatched)) {
+                unconfirmedOps.current.add(cleanupOpId)
+              }
+              syncPending()
+            },
+          )
           .finally(() => {
+            inFlightOps.current.delete(cleanupOpId)
             const latest = ownerRef.current
             if (
               !latest.gate ||
@@ -486,6 +522,13 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       if (opDraft?.isRetired()) {
         return
       }
+      const dispatchedBoundary = error instanceof HistoryChanged && error.dispatched
+      const answered = error instanceof Error && error.message === 'runner_refused'
+      const sent = !(error instanceof DroppedCall)
+      const preDispatchWritesBlocked = error instanceof WritesBlocked && !dispatchedBoundary
+      if (!mine.ended && action === 'start' && sent && !answered && !preDispatchWritesBlocked) {
+        startUnconfirmed.current = true
+      }
       const { preDispatchBlocked } = finishTrackedOp(opId, mine, { ok: false, error })
       if (preDispatchBlocked) {
         // Refused before sending: nothing changed, so nothing is read again or left unconfirmed.
@@ -494,13 +537,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         }
         return
       }
-      const dispatchedBoundary = error instanceof HistoryChanged && error.dispatched
       if (!mine.ended) {
-        const answered = error instanceof Error && error.message === 'runner_refused'
-        const sent = !(error instanceof DroppedCall)
-        if (action === 'start' && sent && !answered) {
-          startUnconfirmed.current = true
-        }
         if (action !== 'status' && sent && !answered && !dispatchedBoundary) {
           // It may have applied before its answer was lost, so the card reads the VM again.
           void callbacks.current.onChanged()
@@ -544,8 +581,10 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
 
   // The key's pause ends after later renders; it reads the protected status through the newest one.
   const latestRequest = useRef(request)
+  const latestRetire = useRef(retire)
   useLayoutEffect(() => {
     latestRequest.current = request
+    latestRetire.current = retire
   })
 
   return {
