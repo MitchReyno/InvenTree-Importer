@@ -17,6 +17,7 @@ const { randomUUID } = require('node:crypto')
 const {
   closeSync,
   existsSync,
+  fstatSync,
   linkSync,
   mkdirSync,
   openSync,
@@ -36,6 +37,7 @@ const { ENTRIES, parseRegister, readRegister } = require('./register.cjs')
 const CLAIMS_VERSION = 3
 const LOCK_WAIT_MS = 10_000
 const LOCK_RETRY_MS = 50
+const PID_START_SLACK_S = 2
 const DEFAULT_BASES = ['origin/interactive-app', 'origin/main']
 
 function claimsFile() {
@@ -69,6 +71,7 @@ function realOrResolved(path) {
  * One key per repository for an `origin` URL: `host/owner/repo` for a network remote in https,
  * ssh or scp form, and the real path for a local one, given as a path or a `file://` URL.
  */
+// TODO(KI-052): ssh host aliases and scp URLs without a user key the same repository differently.
 function normalizeRemote(url, root = process.cwd()) {
   const trimmed = url.trim().replace(/\/$/, '')
   if (trimmed.startsWith('file://')) {
@@ -105,6 +108,7 @@ function claimState(claim, facts) {
   if (facts.inBase) {
     return { state: 'merged', reason: `${claim.id} is in ${facts.base}` }
   }
+  // TODO(KI-051): a claim whose branch was renamed before its entry was written counts as stale.
   if (facts.branch !== 'no' || facts.entryInWorktree) {
     return { state: 'live' }
   }
@@ -132,15 +136,55 @@ function processAlive(pid) {
   }
 }
 
+/** How long `pid` has run, in whole seconds, from `ps`; undefined when `ps` cannot say. */
+function processAgeSeconds(pid) {
+  const result = spawnSync('ps', ['-o', 'etime=', '-p', String(pid)], { encoding: 'utf8' })
+  const match = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec((result.stdout ?? '').trim())
+  if (result.status !== 0 || !match) {
+    return undefined
+  }
+  const [days, hours, minutes, seconds] = match.slice(1).map((part) => Number(part ?? 0))
+  return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+}
+
+/**
+ * Whether the lock's holder still runs. A pid that is alive but started more than
+ * PID_START_SLACK_S after the lock was written is a later process reusing the pid, so the holder
+ * has exited. When `ps` cannot say, the
+ * holder counts as running.
+ */
+function holderRunning(holder) {
+  if (!processAlive(holder.pid)) {
+    return false
+  }
+  // Read before `ps` runs, so a pause after it cannot make the start look later than it was.
+  const now = Date.now()
+  const age = processAgeSeconds(holder.pid)
+  if (age === undefined) {
+    return true
+  }
+  // `ps` rounds the age down to a second; one more second covers clock granularity.
+  // TODO(KI-055): a wall-clock step while the lock is held makes a live holder look reused.
+  const earliestStart = now - (age + PID_START_SLACK_S) * 1000
+  return earliestStart <= holder.writtenAt
+}
+
+/** The lock's pid, token and the time it was written, read through one handle. */
 function readLock(path) {
+  let handle
   try {
-    const [pid, token] = readFileSync(path, 'utf8').trim().split(' ')
-    return { pid: Number(pid), token }
+    handle = openSync(path, 'r')
   } catch (error) {
     if (error.code === 'ENOENT') {
       return undefined
     }
     throw error
+  }
+  try {
+    const [pid, token] = readFileSync(handle, 'utf8').trim().split(' ')
+    return { pid: Number(pid), token, writtenAt: fstatSync(handle).mtimeMs }
+  } finally {
+    closeSync(handle)
   }
 }
 
@@ -173,7 +217,7 @@ function withLock(lockPath, fn) {
       }
     }
     const holder = readLock(lockPath)
-    if (holder && !processAlive(holder.pid)) {
+    if (holder && !holderRunning(holder)) {
       throw new Error(
         `known_issue_claims_lock_abandoned: ${lockPath} was left by pid ${holder.pid}, which has exited; run \`pnpm known-issues:claim unlock\``,
       )
@@ -199,10 +243,11 @@ function unlockCommand() {
   if (!holder) {
     return 'No lock.\n'
   }
-  if (processAlive(holder.pid)) {
+  if (holderRunning(holder)) {
     throw new Error(`${path} is held by pid ${holder.pid}, which is still running`)
   }
   // Moved aside first, so a lock taken since the check is put back instead of deleted.
+  // TODO(KI-050): a second concurrent unlock can delete a live claimer's lock if the put-back fails.
   const aside = `${path}.${process.pid}.${randomUUID()}.removed`
   renameSync(path, aside)
   if (readLock(aside)?.token !== holder.token) {
@@ -311,51 +356,63 @@ function localNumbers(root) {
   return [...parseRegister(readRegister(root)).entries.values()].map((entry) => entry.number)
 }
 
+/** A `rev-parse --verify --quiet` of `ref` in `gitDir`: `yes`, `no` or `unknown`. */
+function refState({ gitDir }, ref) {
+  const result = git(['--git-dir', gitDir, 'rev-parse', '--verify', '--quiet', ref])
+  if (result.status === 0) {
+    return 'yes'
+  }
+  return result.status === 1 ? 'no' : 'unknown'
+}
+
+/** The git directory of a local repository keyed by its real path: bare, or with a `.git` inside. */
+function localGitDir(path) {
+  const dotGit = join(path, '.git')
+  return existsSync(dotGit) ? dotGit : path
+}
+
+/**
+ * Asks the remote whether the claim's branch exists. A local repository is read at the real path
+ * its claims are keyed by, with no working directory or URL rewriting that could name another
+ * repository. A network one is asked through the claimant's `origin` while its git directory
+ * exists, otherwise through the `origin` of the checkout at `root`, which has the same repository.
+ */
+function remoteBranchState(claim, hasGitDir, root) {
+  if (isAbsolute(claim.repository)) {
+    const gitDir = localGitDir(claim.repository)
+    return refState({ gitDir }, `refs/heads/${claim.branch}`)
+  }
+  const where = hasGitDir ? ['--git-dir', claim.gitDir] : []
+  const result = git([...where, 'ls-remote', '--exit-code', '--heads', 'origin', claim.branch], {
+    cwd: root,
+  })
+  if (result.status === 0) {
+    return 'yes'
+  }
+  // ls-remote --exit-code returns 2 when nothing matches.
+  return result.status === 2 ? 'no' : 'unknown'
+}
+
 /**
  * Whether the claim's branch exists: `yes`, `no`, or `unknown` when git cannot tell. With
- * `remote`, the remote itself is asked; otherwise its remote-tracking ref stands in for it.
+ * `remoteFrom`, the remote itself is asked, through that checkout once the claim's own git
+ * directory is gone; otherwise the claim's remote-tracking ref stands in for it.
  */
-function branchState(claim, { remote = false } = {}) {
-  if (!existsSync(claim.gitDir)) {
+function branchState(claim, { remoteFrom } = {}) {
+  const hasGitDir = existsSync(claim.gitDir)
+  if (hasGitDir) {
+    const local = refState(claim, `refs/heads/${claim.branch}`)
+    if (local !== 'no') {
+      return local
+    }
+  }
+  if (remoteFrom) {
+    return remoteBranchState(claim, hasGitDir, remoteFrom)
+  }
+  if (!hasGitDir) {
     return 'no'
   }
-  const local = git([
-    '--git-dir',
-    claim.gitDir,
-    'rev-parse',
-    '--verify',
-    '--quiet',
-    `refs/heads/${claim.branch}`,
-  ])
-  if (local.status === 0) {
-    return 'yes'
-  }
-  if (local.status !== 1) {
-    return 'unknown'
-  }
-  const onRemote = remote
-    ? git([
-        '--git-dir',
-        claim.gitDir,
-        'ls-remote',
-        '--exit-code',
-        '--heads',
-        'origin',
-        claim.branch,
-      ])
-    : git([
-        '--git-dir',
-        claim.gitDir,
-        'rev-parse',
-        '--verify',
-        '--quiet',
-        `refs/remotes/origin/${claim.branch}`,
-      ])
-  if (onRemote.status === 0) {
-    return 'yes'
-  }
-  // ls-remote --exit-code returns 2 when nothing matches; rev-parse --quiet returns 1.
-  return onRemote.status === (remote ? 2 : 1) ? 'no' : 'unknown'
+  return refState(claim, `refs/remotes/origin/${claim.branch}`)
 }
 
 function entryInWorktree(claim) {
@@ -446,7 +503,7 @@ function reclaimCommand(here, id, options) {
       throw new Error(`${id} has no claim to reclaim; only a recorded stale claim can be checked`)
     }
     const inUse = new Set([...numbersAt(here.root, base), ...localNumbers(here.root)])
-    const assessed = assessOne(claim, inUse, base, { remote: true })
+    const assessed = assessOne(claim, inUse, base, { remoteFrom: here.root })
     if (assessed.state !== 'stale') {
       const why = assessed.reason ? `: ${assessed.reason}` : ''
       throw new Error(`${id} is ${assessed.state === 'merged' ? 'in use' : 'live'}${why}`)
