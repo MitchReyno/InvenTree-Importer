@@ -270,7 +270,7 @@ test('reclaim asks the remote, not the remote-tracking refs, whether a pushed br
 })
 
 test("reclaim asks the remote even once the claimant's clone is gone", (t) => {
-  const { clone } = world(t)
+  const { clone, seed } = world(t)
   const owner = clone('owner', 'fix/pushed')
   const other = clone('other', 'fix/other')
   claim(owner, 'Pushed, then the clone deleted')
@@ -278,6 +278,8 @@ test("reclaim asks the remote even once the claimant's clone is gone", (t) => {
   rmSync(owner, { recursive: true, force: true })
 
   assert.throws(() => reclaim(other, 'KI-002', 'x'), /KI-002 is live/)
+  git(seed, 'push', '--quiet', 'origin', '--delete', 'fix/pushed')
+  assert.equal(reclaim(other, 'KI-002', 'Taken over'), 'KI-002')
 })
 
 test('a claim on a renamed branch stays live while its worktree has the entry', (t) => {

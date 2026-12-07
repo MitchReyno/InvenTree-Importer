@@ -148,20 +148,23 @@ function processAgeSeconds(pid) {
 }
 
 /**
- * Whether the lock's holder still runs. A pid that is alive but started after the lock was
- * written is a later process reusing the pid, so the holder has exited. When `ps` cannot say, the
+ * Whether the lock's holder still runs. A pid that is alive but started more than
+ * PID_START_SLACK_S after the lock was written is a later process reusing the pid, so the holder
+ * has exited. When `ps` cannot say, the
  * holder counts as running.
  */
 function holderRunning(holder) {
   if (!processAlive(holder.pid)) {
     return false
   }
+  // Read before `ps` runs, so a pause after it cannot make the start look later than it was.
+  const now = Date.now()
   const age = processAgeSeconds(holder.pid)
   if (age === undefined) {
     return true
   }
   // `ps` rounds the age down to a second; one more second covers clock granularity.
-  const earliestStart = Date.now() - (age + PID_START_SLACK_S) * 1000
+  const earliestStart = now - (age + PID_START_SLACK_S) * 1000
   return earliestStart <= holder.writtenAt
 }
 
@@ -361,9 +364,15 @@ function refState(claim, ref) {
   return result.status === 1 ? 'no' : 'unknown'
 }
 
-/** Asks the `origin` of the checkout at `root`, which is the claim's repository, for its branch. */
-function remoteBranchState(claim, root) {
-  const result = git(['ls-remote', '--exit-code', '--heads', 'origin', claim.branch], { cwd: root })
+/**
+ * Asks `origin` whether the claim's branch exists: the claimant's own remote while its git
+ * directory exists, otherwise the remote of the checkout at `root`, which has the same repository.
+ */
+function remoteBranchState(claim, hasGitDir, root) {
+  const where = hasGitDir ? ['--git-dir', claim.gitDir] : []
+  const result = git([...where, 'ls-remote', '--exit-code', '--heads', 'origin', claim.branch], {
+    cwd: root,
+  })
   if (result.status === 0) {
     return 'yes'
   }
@@ -373,7 +382,7 @@ function remoteBranchState(claim, root) {
 
 /**
  * Whether the claim's branch exists: `yes`, `no`, or `unknown` when git cannot tell. With
- * `remoteFrom`, the remote itself is asked through that checkout, even when the claim's own git
+ * `remoteFrom`, the remote itself is asked, through that checkout once the claim's own git
  * directory is gone; otherwise the claim's remote-tracking ref stands in for it.
  */
 function branchState(claim, { remoteFrom } = {}) {
@@ -385,7 +394,7 @@ function branchState(claim, { remoteFrom } = {}) {
     }
   }
   if (remoteFrom) {
-    return remoteBranchState(claim, remoteFrom)
+    return remoteBranchState(claim, hasGitDir, remoteFrom)
   }
   if (!hasGitDir) {
     return 'no'
