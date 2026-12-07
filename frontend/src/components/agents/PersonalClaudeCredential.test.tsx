@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { deferred } from '#/test/deferred'
 import { PersonalClaudeCredential } from './PersonalClaudeCredential'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
@@ -962,6 +962,57 @@ it('holds an unanswered remove when follow-up status also fails, then clears onc
     await screen.findByText('No token is saved.')
     expect(hasUnsavedDrafts()).toBe(false)
   } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('keeps unconfirmed remove held when a concurrent readStatus started before remove failed', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removeOp = deferred<Response>()
+  const rekeyStatus = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removeOp.promise)
+    .mockReturnValueOnce(rekeyStatus.promise)
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey('key-1')
+    await screen.findByText('A token is saved.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+
+    await enterKey('key-2')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+
+    await act(async () => {
+      removeOp.reject(new TypeError('network_failed'))
+    })
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    await act(async () => {
+      rekeyStatus.resolve(Response.json({ configured: true, revision: 'one' }))
+    })
+    await screen.findByText('A token is saved.')
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => {
+      gate.latch('update_required')
+    })
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+  } finally {
+    removeOp.resolve(Response.json({ configured: false, revision: 'two' }))
+    rekeyStatus.resolve(Response.json({ configured: true, revision: 'one' }))
     view.unmount()
     clearUnsavedDrafts()
   }

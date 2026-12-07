@@ -238,11 +238,15 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   /** The fresh protected read that enables Save and Remove for this generation. */
   async function readStatus(mine: number) {
     setPhase('checking')
+    const eligibleToClear =
+      inFlightOps.current.size === 0 ? new Set(unconfirmedOps.current) : undefined
     try {
       const next = await request('status')
       if (mine === generation.current) {
-        if (!isBoundaryBlock(gate?.blocked() ?? null)) {
-          unconfirmedOps.current.clear()
+        if (!isBoundaryBlock(gate?.blocked() ?? null) && eligibleToClear) {
+          for (const opId of eligibleToClear) {
+            unconfirmedOps.current.delete(opId)
+          }
         }
         updateDraft()
         setStatus(next)
@@ -297,6 +301,8 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     }
     const mine = generation.current
     const opId = ++nextOpId.current
+    const eligibleToClear =
+      inFlightOps.current.size === 0 ? new Set(unconfirmedOps.current) : undefined
     const opDraft = draft.capture()
     setPhase(action === 'save' ? 'saving' : 'removing')
     setMessage('')
@@ -334,7 +340,12 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
         tokenPresent.current = false
       }
       if (!isBoundaryBlock(gate?.blocked() ?? null)) {
-        unconfirmedOps.current.clear()
+        unconfirmedOps.current.delete(opId)
+        if (eligibleToClear) {
+          for (const prevOpId of eligibleToClear) {
+            unconfirmedOps.current.delete(prevOpId)
+          }
+        }
       }
       // Confirmed once the change's effects are recorded, such as the model list marked stale.
       const marked = await onChanged(next.configured)

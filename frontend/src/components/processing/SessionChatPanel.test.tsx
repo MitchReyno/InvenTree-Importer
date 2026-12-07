@@ -1,4 +1,5 @@
 import { StrictMode } from 'react'
+import { processingClient } from '@invimport/contracts/client'
 import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -455,4 +456,52 @@ test('restores the draft to pending-messages without marking unconfirmed on a pr
   expect(screen.queryByText(/was not confirmed/)).not.toBeInTheDocument()
   expect(box).toHaveValue('Draft kept on refusal')
   expect(pendingMessage('draft:batch:pre-dispatch-race').text).toBe('Draft kept on refusal')
+})
+
+test('a Retry hitting a pre-dispatch WritesBlocked race via the real client keeps the unconfirmed send and draft intact', async () => {
+  const transport = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error('offline'))
+  const gate = createWriteGate(transport)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const client = processingClient(location.origin, 'a'.repeat(64), gate.bound())
+  let calls = 0
+  const send = vi.fn(async (text: string, key: string) => {
+    calls += 1
+    if (calls === 2) {
+      gate.latch('update_required')
+    }
+    return client.chat(
+      '10000000-0000-4000-8000-000000000001',
+      '30000000-0000-4000-8000-000000000003',
+      { idempotency_key: key, text },
+      key,
+    )
+  })
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <SessionChat
+        storeKey="batch:retry-blocked-race"
+        batchId="10000000-0000-4000-8000-000000000001"
+        jobId="30000000-0000-4000-8000-000000000003"
+        state="running"
+        send={send}
+        startFresh={vi.fn()}
+      />
+    </WriteGateContext.Provider>,
+  )
+
+  const box = screen.getByLabelText('Message this session')
+  fireEvent.change(box, { target: { value: 'First unconfirmed message' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await screen.findByText(/was not confirmed/)
+
+  fireEvent.change(box, { target: { value: 'Separate draft stays in box' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
+
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  expect(transport).toHaveBeenCalledTimes(1)
+  expect(screen.getByText(/First unconfirmed message/)).toBeVisible()
+  expect(screen.getByText(/was not confirmed/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Retry this message' })).toBeDisabled()
+  expect(box).toHaveValue('Separate draft stays in box')
+  expect(pendingMessage('draft:batch:retry-blocked-race').text).toBe('Separate draft stays in box')
 })

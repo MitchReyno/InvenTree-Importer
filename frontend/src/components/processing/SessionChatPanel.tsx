@@ -78,9 +78,13 @@ async function deliver(
     refresh?.()
     return true
   } catch (error) {
-    if (error instanceof WritesBlocked && !(error instanceof HistoryChanged && error.dispatched)) {
+    if (
+      onPreDispatchRefusal !== undefined &&
+      error instanceof WritesBlocked &&
+      !(error instanceof HistoryChanged && error.dispatched)
+    ) {
       dropPendingSend(session.storeKey, key)
-      onPreDispatchRefusal?.(text)
+      onPreDispatchRefusal(text)
       return false
     }
     settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })

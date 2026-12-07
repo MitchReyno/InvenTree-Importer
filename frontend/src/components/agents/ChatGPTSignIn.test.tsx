@@ -780,11 +780,15 @@ it('retains unconfirmed dismissal lock across update_required when rekeyed after
 })
 
 it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch, and late settlement', async () => {
-  const seeds = [0x13579bdf, 0x31415927, 0x27182818, 0x9e3779b9, 0x7f4a7c15, 0xfeedface]
+  const seeds = [
+    0x13579bdf, 0x31415926, 0x27182818, 0x9e3779b9, 0x7f4a7c15, 0xfeedface, 0x12345678, 0x87654321,
+    0xdeadbeef, 0xcafebabe,
+  ]
   let sawPending = false
   let sawCancel = false
   let sawConnected = false
   let sawNoIdCleanup = false
+  let sawPendingRefusal = false
 
   for (const seed of seeds) {
     let rng = seed
@@ -803,10 +807,11 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
 
     const gate = createWriteGate(send)
     gate.observeHistory('70000000-0000-4000-8000-00000000000a')
-    // Model matches intake-server/src/agents/shared-vm/codex-login.ts:528-571.
+    // Model matches intake-server/src/agents/shared-vm/codex-login.ts:528-581.
     let vmState: 'disconnected' | 'pending' | 'connected' =
       seed % 2 === 0 ? 'connected' : 'disconnected'
     let pendingLoginId: string | undefined
+    let lastStatusLogin: string | undefined
     const inflight: Array<{
       action: 'disconnect' | 'start' | 'cancel' | 'status'
       loginId?: string
@@ -857,13 +862,20 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
         if (screen.queryByText('TEST-CODE')) {
           choices.push('poll')
         }
-        if (blockNow === null && step >= 6) {
+        if (blockNow === null && step >= 12) {
           choices.push('latch_update', 'mark_boundary')
         } else if (blockNow === 'update_required') {
           choices.push('mark_boundary')
         }
         if (inflight.length > 0) {
           choices.push('resolve_late', 'reject_late')
+          const head = inflight[0]
+          if (
+            (head.action === 'disconnect' && vmState === 'connected') ||
+            (head.action === 'status' && head.loginId !== undefined && vmState === 'pending')
+          ) {
+            choices.push('vm_state_shift')
+          }
         }
         const action = choices[nextInt(choices.length)]
         sequence.push(`${action}@${blockNow ?? 'clear'}`)
@@ -927,6 +939,9 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
                 clientHasUnresolved = true
                 item.reply.resolve(challenge(pendingLoginId))
               } else {
+                if (!isBlocked) {
+                  clientHasUnresolved = true
+                }
                 item.reply.resolve(new Response('{}', { status: 409 }))
               }
             } else if (item.action === 'cancel') {
@@ -937,32 +952,66 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
                 clientHasUnresolved = false
                 item.reply.resolve(signedOut())
               } else {
+                if (!isBlocked) {
+                  clientHasUnresolved = true
+                }
                 item.reply.resolve(new Response('{}', { status: 409 }))
               }
             } else if (item.action === 'disconnect') {
-              vmState = 'disconnected'
-              pendingLoginId = undefined
-              clientHasUnresolved = false
-              item.reply.resolve(signedOut())
-            } else if (vmState === 'pending') {
-              if (!item.loginId) {
-                sawNoIdCleanup = true
-              }
-              // Matches codex-login.ts:554-571: either status form can stay pending or promote to connected.
-              if (nextInt(2) === 0) {
-                vmState = 'connected'
-                pendingLoginId = undefined
-                sawConnected = true
-                clientHasUnresolved = false
-                item.reply.resolve(Response.json({ state: 'connected' }))
+              if (vmState === 'pending') {
+                sawPendingRefusal = true
+                if (!isBlocked) {
+                  clientHasUnresolved = true
+                }
+                item.reply.resolve(new Response('{}', { status: 409 }))
               } else {
-                item.reply.resolve(challenge(pendingLoginId))
+                vmState = 'disconnected'
+                pendingLoginId = undefined
+                clientHasUnresolved = false
+                item.reply.resolve(signedOut())
               }
+            } else if (vmState === 'pending') {
+              if (item.loginId !== undefined && item.loginId !== pendingLoginId) {
+                sawPendingRefusal = true
+                if (!isBlocked) {
+                  clientHasUnresolved = true
+                }
+                item.reply.resolve(new Response('{}', { status: 409 }))
+              } else {
+                if (!item.loginId) {
+                  sawNoIdCleanup = true
+                }
+                // Matches codex-login.ts:554-571: either status form can stay pending or promote to connected.
+                if (nextInt(2) === 0) {
+                  vmState = 'connected'
+                  lastStatusLogin = pendingLoginId
+                  pendingLoginId = undefined
+                  sawConnected = true
+                  clientHasUnresolved = false
+                  item.reply.resolve(Response.json({ state: 'connected' }))
+                } else {
+                  item.reply.resolve(challenge(pendingLoginId))
+                }
+              }
+            } else if (item.loginId !== undefined && item.loginId !== lastStatusLogin) {
+              sawPendingRefusal = true
+              if (!isBlocked) {
+                clientHasUnresolved = true
+              }
+              item.reply.resolve(new Response('{}', { status: 409 }))
             } else {
               clientHasUnresolved = false
               item.reply.resolve(Response.json({ state: vmState }))
             }
           })
+        } else if (action === 'vm_state_shift') {
+          if (vmState === 'connected') {
+            vmState = 'pending'
+            pendingLoginId = 'other-device'
+          } else if (vmState === 'pending') {
+            vmState = 'disconnected'
+            pendingLoginId = undefined
+          }
         } else if (action === 'reject_late') {
           const item = inflight.shift()!
           if (!isBlocked) {
@@ -1005,11 +1054,12 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
     }
   }
 
-  expect({ sawPending, sawCancel, sawConnected, sawNoIdCleanup }).toEqual({
+  expect({ sawPending, sawCancel, sawConnected, sawNoIdCleanup, sawPendingRefusal }).toEqual({
     sawPending: true,
     sawCancel: true,
     sawConnected: true,
     sawNoIdCleanup: true,
+    sawPendingRefusal: true,
   })
 })
 
@@ -1317,3 +1367,67 @@ for (const boundaryKind of ['history_changed', 'update_required'] as const) {
     }
   })
 }
+
+it('treats a 409 disconnect refusal as unconfirmed across a boundary', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  send
+    .mockResolvedValueOnce(Response.json({ state: 'connected' }))
+    .mockResolvedValueOnce(new Response('{}', { status: 409 }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    await enterKey('key-1')
+    onChanged.mockClear()
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect ChatGPT' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm sign-in status')
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => gate.latch('update_required'))
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('treats a 502 runner failure as unconfirmed across a boundary', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  send
+    .mockResolvedValueOnce(Response.json({ state: 'connected' }))
+    .mockResolvedValueOnce(new Response('', { status: 502 }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    await enterKey('key-1')
+    onChanged.mockClear()
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect ChatGPT' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not confirm sign-in status')
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => gate.observeHistory('70000000-0000-4000-8000-00000000000b'))
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})

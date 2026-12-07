@@ -97,6 +97,23 @@ async function callRunner(
   }
 }
 
+class RunnerHttpError extends Error {
+  readonly status: number
+
+  constructor(status: number) {
+    super('runner_refused')
+    this.name = 'RunnerHttpError'
+    this.status = status
+  }
+}
+
+function isPreEffectHttpRefusal(error: unknown): boolean {
+  return (
+    error instanceof RunnerHttpError &&
+    (error.status === 400 || error.status === 403 || error.status === 413)
+  )
+}
+
 async function sendRunnerCall(
   transport: typeof fetch,
   managementKey: string,
@@ -118,7 +135,7 @@ async function sendRunnerCall(
     signal,
   })
   if (!r.ok) {
-    throw new Error('runner_refused')
+    throw new RunnerHttpError(r.status)
   }
   const next = await r.json()
   if (
@@ -264,7 +281,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       return { preDispatchBlocked: true }
     }
     const sent = !(error instanceof DroppedCall)
-    const answered = error instanceof Error && error.message === 'runner_refused'
+    const answered = isPreEffectHttpRefusal(error)
     if (sent && !answered) {
       unconfirmedOps.current.add(opId)
     }
@@ -390,7 +407,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
               }
               inFlightOps.current.delete(cleanupOpId)
               const sent = !(error instanceof DroppedCall)
-              const answered = error instanceof Error && error.message === 'runner_refused'
+              const answered = isPreEffectHttpRefusal(error)
               if (
                 sent &&
                 !answered &&
@@ -531,10 +548,19 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         return
       }
       const dispatchedBoundary = error instanceof HistoryChanged && error.dispatched
-      const answered = error instanceof Error && error.message === 'runner_refused'
+      const answered = isPreEffectHttpRefusal(error)
+      const isStartConflict =
+        action === 'start' && error instanceof RunnerHttpError && error.status === 409
       const sent = !(error instanceof DroppedCall)
       const preDispatchWritesBlocked = error instanceof WritesBlocked && !dispatchedBoundary
-      if (!mine.ended && action === 'start' && sent && !answered && !preDispatchWritesBlocked) {
+      if (
+        !mine.ended &&
+        action === 'start' &&
+        sent &&
+        !answered &&
+        !isStartConflict &&
+        !preDispatchWritesBlocked
+      ) {
         startUnconfirmed.current = true
       }
       const { preDispatchBlocked } = finishTrackedOp(opId, mine, { ok: false, error })
@@ -546,7 +572,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         return
       }
       if (!mine.ended) {
-        if (action !== 'status' && sent && !answered && !dispatchedBoundary) {
+        if (action !== 'status' && sent && !answered && !isStartConflict && !dispatchedBoundary) {
           // It may have applied before its answer was lost, so the card reads the VM again.
           void callbacks.current.onChanged()
         }
