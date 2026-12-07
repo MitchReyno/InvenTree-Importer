@@ -178,7 +178,7 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 
 ### Requirement: Deployment logins have one kind across every source
 
-Before any migration or password change, `provision` MUST refuse a login named under two kinds across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login is named with its kind and gets no grant. It MUST be refused if it holds the marker but is declared as another kind, or is declared `agent-writer` with privileges or owned objects in another database, directly or through a role it is a member of; no other login check applies.
+Before any migration or password change, `provision` MUST refuse a login named under two kinds across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login is named with its kind and gets no grant. It MUST be refused if it holds the marker but is declared as another kind, or is declared `agent-writer` with access in another database, directly or through a role it reaches, predefined roles included; no other login check applies.
 
 #### Scenario: A retained writer redeclared as a hand-managed coordinator
 
@@ -189,6 +189,12 @@ Before any migration or password change, `provision` MUST refuse a login named u
 #### Scenario: A hand-managed writer reaching another database through a group
 
 - **GIVEN** a hand-managed `agent-writer` login that inherits a group role holding a privilege in a second database
+- **WHEN** `provision` runs
+- **THEN** it refuses with `access_writer_login_shared`, and the migration ledger, the `intake_api` password and every privilege are unchanged
+
+#### Scenario: A hand-managed writer reaching a predefined data role
+
+- **GIVEN** a hand-managed `agent-writer` login that inherits a group with no grant in a second database but membership in `pg_read_all_data`
 - **WHEN** `provision` runs
 - **THEN** it refuses with `access_writer_login_shared`, and the migration ledger, the `intake_api` password and every privilege are unchanged
 
@@ -226,7 +232,7 @@ After an archive is restored, a trusted step SHALL, once it has verified the res
 
 ### Requirement: The post-restore step verifies that the restore completed
 
-Before any change, the post-restore step SHALL verify a quarantined `intake_restore_*` destination with the gate disabled, an archive bound to that gate and to the destination's store identity, and restore's completion record naming this archive, its blob root and a restore identifier the destination holds. It SHALL recheck the same disabled gate binding just before its changes and before commit. It MUST refuse any other database or a changed gate without changing it.
+Before any change, the post-restore step SHALL verify an `intake_restore_*` destination with the gate disabled, an archive bound to that gate and to the destination's store identity, and restore's receipt naming this archive, its blob root and the identifier the destination holds. It MUST refuse any other database unchanged. Under exclusive maintenance, it SHALL recheck the gate before its changes and before commit, rolling back if it sees it enabled or rebound.
 
 #### Scenario: Pointed at the live source
 
@@ -254,6 +260,6 @@ Before any change, the post-restore step SHALL verify a quarantined `intake_rest
 
 #### Scenario: The gate changes during inspection
 
-- **GIVEN** a verified restore destination whose gate is enabled or rebound while the step inspects the archive
-- **WHEN** the step reaches its changes
-- **THEN** it refuses with `external_activation_changed`, and that database's function privileges and owners are unchanged
+- **GIVEN** a verified restore destination whose gate is enabled, or rebound while still disabled, after the step's first database change or before its final check
+- **WHEN** the step rechecks the gate
+- **THEN** it refuses with `externally_disabled_apply_required` for an enabled gate or `external_activation_changed` for a rebound one, rolls back, and that database's function privileges and owners are unchanged

@@ -85,7 +85,7 @@ Recommendation: extend the existing TypeScript provisioning. The contract that m
 
 ### Modified capabilities
 
-None. `operations-backup-restore`'s "Operations explicit migration step" requirement already forbids web startup and workers from provisioning grants, and this change keeps that.
+- `operations-backup-restore`: "Operations quarantined restore" gains a prerequisite, that the restoring role owns the destination database or is a superuser, and completion evidence: a restore identifier in the database's comment and a receipt in the new blob root, which the post-restore step verifies. Its "Operations explicit migration step" requirement already forbids web startup and workers from provisioning grants, and this change keeps that.
 
 ## Impact and dependencies
 
