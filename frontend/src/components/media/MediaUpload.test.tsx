@@ -4,7 +4,8 @@ import { createRef } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import { HistoryChanged } from '#/lifecycle/write-gate'
+import { WriteGateContext } from '#/context'
+import { createWriteGate, HistoryChanged } from '#/lifecycle/write-gate'
 import { render } from '#/test/render'
 import { uploadProgress, useUploadQueue, type UploadQueuePorts } from '#/media/useUploadQueue'
 import { MediaUpload, type EvidenceUploadHandle } from './MediaUpload'
@@ -683,5 +684,37 @@ test('a history boundary while reading current revision leaves queued files wait
     expect(result.current.items.map((item) => item.status)).toEqual(['waiting', 'waiting']),
   )
   expect(queue.upload).not.toHaveBeenCalled()
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+})
+
+test('finish returning false after a boundary keeps the upload unread and stops draining remaining files', async () => {
+  const onDirtyChange = vi.fn()
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const finishResult = deferred<boolean>()
+  const queue = ports({
+    currentRevision: vi.fn(async () => 'rev-1'),
+    upload: vi.fn(async () => receipt('first')),
+    finish: vi.fn(() => finishResult.promise),
+    onDirtyChange,
+  })
+  const { result } = renderHook(() => useUploadQueue(queue), {
+    wrapper: ({ children }) => (
+      <WriteGateContext.Provider value={gate}>{children}</WriteGateContext.Provider>
+    ),
+  })
+
+  act(() => result.current.add([photo('first.png'), photo('second.png')], 'photos', 'group-1'))
+  await waitFor(() => expect(queue.finish).toHaveBeenCalledOnce())
+
+  await act(async () => {
+    gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+    finishResult.resolve(false)
+  })
+
+  await waitFor(() =>
+    expect(result.current.items.map((item) => item.status)).toEqual(['unread', 'waiting']),
+  )
+  expect(queue.upload).toHaveBeenCalledOnce()
   expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 })

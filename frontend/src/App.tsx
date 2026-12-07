@@ -228,9 +228,9 @@ export default function App() {
       const resolvedHistory =
         value.history_id ?? (headerHistory?.kind === 'history' ? headerHistory.id : undefined)
       if (!resolvedHistory) {
-        if (value.status === 'configured' || wasBoundary) {
-          // A configured server (or boundary replacement) names its history; one that doesn't is
-          // from another build, and this tab must not adopt its state or token.
+        if (value.status === 'configured' || wasBoundary || writeGate.hasObserved()) {
+          // A configured server (or any refresh once a history or no-database was observed) names
+          // its history; one that doesn't is from another build and must not replace state.
           writeGate.latch('update_required')
         }
         return value

@@ -3268,3 +3268,36 @@ test('an open Claude subscription token dialog keeps entered token across a rest
     vi.unstubAllGlobals()
   }
 }, 30_000)
+
+test('an open dirty tab rolled back to a legacy setup_required server latches update_required without remounting', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+  try {
+    await user.clear(title)
+    await user.type(title, 'UNSAVED across legacy setup rollback')
+    const baseServe = vi.mocked(fetch).getMockImplementation()!
+    const writesBeforeRollback = sentWrites().length
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const path = new URL(String(input)).pathname
+      const original = await baseServe(input, init)
+      if (!path.endsWith('/bootstrap')) {
+        return original
+      }
+      const { history_id: _omitted, ...legacy } = await original.json()
+      return new Response(
+        JSON.stringify({ ...legacy, status: 'setup_required', csrf_token: null }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    })
+
+    act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1006 }))
+    expect(await screen.findByText(/This app needs an update/)).toBeVisible()
+    await pastSaveDebounce()
+    expect(screen.getByLabelText('Batch title')).toBe(title)
+    expect(title).toHaveValue('UNSAVED across legacy setup rollback')
+    expect(sentWrites()).toHaveLength(writesBeforeRollback)
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)

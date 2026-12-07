@@ -1,5 +1,6 @@
 import styled from 'styled-components'
 import { Button, Dialog } from '#/components/ui'
+import { useWritesBlocked } from '#/context'
 import { TextField } from '#/forms'
 import { color, space } from '#/theme/generated/tokens'
 import { useChatGPTSignIn } from './useChatGPTSignIn'
@@ -24,6 +25,7 @@ export function ChatGPTSignInDialog({
   settling = false,
   listNotMarked = false,
 }: Props) {
+  const writesBlocked = useWritesBlocked()
   const signIn = useChatGPTSignIn({ onConfirmed, onChanged })
   const { busy, shown, shownMessage, request, editKey } = signIn
   const blocked = signIn.blocked || settling || signIn.recording
@@ -78,7 +80,11 @@ export function ChatGPTSignInDialog({
   }
 
   return (
-    <Dialog title="Sign in to ChatGPT" onClose={onClose}>
+    <Dialog
+      title="Sign in to ChatGPT"
+      onClose={onClose}
+      closeDisabled={writesBlocked === 'history_changed' && signIn.hasPending}
+    >
       <Body>
         <p>
           Enable device code sign-in for Codex in{' '}

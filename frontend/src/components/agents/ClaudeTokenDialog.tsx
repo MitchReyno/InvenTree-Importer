@@ -1,5 +1,6 @@
 import styled from 'styled-components'
 import { Button, Dialog } from '#/components/ui'
+import { useWritesBlocked } from '#/context'
 import { TextField } from '#/forms'
 import { color, space } from '#/theme/generated/tokens'
 import { usePersonalClaudeCredential } from './usePersonalClaudeCredential'
@@ -12,11 +13,23 @@ type Props = {
 
 /** The Claude subscription token dialog: the management key, the token, Save and Remove. */
 export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
-  const { token, status, phase, message, notice, readError, editKey, editToken, save, remove } =
-    usePersonalClaudeCredential({
-      onChanged,
-      onClose,
-    })
+  const blocked = useWritesBlocked()
+  const {
+    token,
+    status,
+    phase,
+    hasUnsaved,
+    message,
+    notice,
+    readError,
+    editKey,
+    editToken,
+    save,
+    remove,
+  } = usePersonalClaudeCredential({
+    onChanged,
+    onClose,
+  })
   const ready = status !== undefined && phase === 'idle'
 
   let state = 'Enter the management key to read the token’s status.'
@@ -27,7 +40,11 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
   }
 
   return (
-    <Dialog title="Claude subscription token" onClose={onClose}>
+    <Dialog
+      title="Claude subscription token"
+      onClose={onClose}
+      closeDisabled={blocked === 'history_changed' && hasUnsaved}
+    >
       <Form
         onSubmit={(event) => {
           event.preventDefault()

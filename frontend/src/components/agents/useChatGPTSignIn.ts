@@ -2,8 +2,9 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useQuery } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useServerScope, useWriteGate } from '#/context'
+import { createDraftHandle } from '#/lifecycle/unsaved-drafts'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
-import { WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
+import { HistoryChanged, WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
 type Account = {
   state: 'pending' | 'connected' | 'disconnected' | 'denied'
@@ -201,7 +202,19 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   const gate = useWriteGate()
   const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
   const transport = useMemo(() => (gate ? gate.bound(ownerEpoch) : fetch), [gate, ownerEpoch])
+  const draftId = useId()
+  const draft = useMemo(() => createDraftHandle(draftId), [draftId])
+  const inFlight = useRef(false)
+  const unconfirmedBoundary = useRef(false)
+  const [hasPending, setHasPending] = useState(false)
   const generation = useRef<Generation>({ ended: false, key: '', transport })
+
+  const syncPending = () => {
+    const pending = inFlight.current || unconfirmedBoundary.current
+    draft.set(pending)
+    setHasPending(pending)
+  }
+
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
   // The login a closing dialog must finish or cancel, or a start whose answer will name it.
   const pendingLogin = useRef<string | undefined>(undefined)
@@ -259,8 +272,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     return () => {
       clearTimeout(waiting.current)
       retire()
+      draft.retire()
     }
-  }, [transport])
+  }, [draft, transport])
 
   /**
    * Ends the current generation. A login it started is finished or cancelled with its key, ahead
@@ -357,7 +371,13 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       return
     }
     const mine = generation.current
+    const tracksMutation = action !== 'status'
     setBusy(true)
+    if (tracksMutation) {
+      inFlight.current = true
+      unconfirmedBoundary.current = false
+      syncPending()
+    }
     try {
       const call = queueCall(mine, action, loginId)
       if (action === 'start') {
@@ -369,6 +389,10 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         }
       })
       if (mine.ended) {
+        if (tracksMutation) {
+          inFlight.current = false
+          syncPending()
+        }
         return
       }
       adopt(next)
@@ -387,8 +411,19 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       } else if (action !== 'status') {
         void callbacks.current.onChanged()
       }
+      if (tracksMutation) {
+        inFlight.current = false
+        syncPending()
+      }
     } catch (error) {
-      if (error instanceof WritesBlocked) {
+      if (tracksMutation) {
+        inFlight.current = false
+      }
+      if (
+        error instanceof WritesBlocked &&
+        !(error instanceof HistoryChanged && error.status !== null)
+      ) {
+        syncPending()
         // Refused before sending: nothing changed, so nothing is read again or left unconfirmed.
         if (!mine.ended) {
           setMessage(blockedMessage(error.reason))
@@ -398,15 +433,22 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       if (!mine.ended) {
         const answered = error instanceof Error && error.message === 'runner_refused'
         const sent = !(error instanceof DroppedCall)
+        const dispatchedBoundary = error instanceof HistoryChanged && error.status !== null
         if (action === 'start' && sent && !answered) {
           startUnconfirmed.current = true
         }
-        if (action !== 'status' && sent && !answered) {
+        if (dispatchedBoundary && tracksMutation) {
+          unconfirmedBoundary.current = true
+        }
+        syncPending()
+        if (action !== 'status' && sent && !answered && !dispatchedBoundary) {
           // It may have applied before its answer was lost, so the card reads the VM again.
           void callbacks.current.onChanged()
         }
         setAccount(undefined)
         setMessage(FAILED)
+      } else {
+        syncPending()
       }
     } finally {
       if (!mine.ended) {
@@ -421,6 +463,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    */
   function editKey(value: string) {
     retire()
+    inFlight.current = false
+    unconfirmedBoundary.current = false
+    syncPending()
     const next: Generation = { ended: false, key: value, transport }
     generation.current = next
     clearTimeout(pause.current)
@@ -447,6 +492,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   return {
     listNotMarked,
     recording,
+    hasPending,
     busy,
     blocked,
     shown,

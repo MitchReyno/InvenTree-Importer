@@ -289,6 +289,7 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
       blocked === 'update_required' ? 'update_required' : boundary ? 'history_changed' : blocked,
     latch,
     history: () => (observed.kind === 'history' ? observed.id : undefined),
+    hasObserved: () => observed.kind !== 'unobserved',
     boundary: () => boundary,
     epoch: () => epoch,
     generation: () => generation,

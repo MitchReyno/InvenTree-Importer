@@ -276,6 +276,10 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
     const dispatchedGen = gate?.generation()
     try {
       const grouped = await latest.current.finish(receipt, groupId)
+      if (hitBoundary(undefined, dispatchedGen)) {
+        update(id, { status: 'unread' })
+        return false
+      }
       if (grouped) {
         remove(id)
       } else {

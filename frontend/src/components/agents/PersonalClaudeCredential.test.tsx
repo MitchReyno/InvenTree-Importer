@@ -5,6 +5,7 @@ import { PersonalClaudeCredential } from './PersonalClaudeCredential'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
 import { BoundaryHandoffContext, WriteGateContext } from '#/context'
 import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { createDraftHandle } from '#/lifecycle/unsaved-drafts'
 import { createWriteGate, type WriteBlock } from '#/lifecycle/write-gate'
 
 const TOKEN = 'sk-ant-oat01-abcdefghijklmnop'
@@ -444,4 +445,99 @@ it('registers unsaved token input and saving state synchronously and offers boun
     view.unmount()
     clearUnsavedDrafts()
   }
+})
+
+it('keeps unsaved-drafts clear when a late fenced save rejects after discard and unmount', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const stored = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+    .mockReturnValueOnce(stored.promise)
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('No token is saved.')
+    typeToken(TOKEN)
+    fireEvent.click(save())
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => {
+      clearUnsavedDrafts()
+      gate.adoptHistory('70000000-0000-4000-8000-00000000000b')
+    })
+    view.unmount()
+    expect(hasUnsavedDrafts()).toBe(false)
+
+    await act(async () => stored.reject(new TypeError('network_failed')))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(hasUnsavedDrafts()).toBe(false)
+    expect(onChanged).not.toHaveBeenCalled()
+  } finally {
+    clearUnsavedDrafts()
+  }
+})
+
+it('disables modal Close, Escape and backdrop during a boundary with a token or unconfirmed remove', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removed = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removed.promise)
+  const onLoad = vi.fn()
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad, onRetry: vi.fn() }}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+
+    // Restore arrives after remove was dispatched: fence throws HistoryChanged(200), not pre-dispatch refusal.
+    act(() => {
+      gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+      removed.resolve(Response.json({ configured: false, revision: 'two' }))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(await screen.findByText(/agent VM didn’t confirm the change/)).toBeVisible()
+    expect(screen.queryByText(/Nothing was sent/)).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Claude subscription token' })).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Discard unsaved input and load the restored data' }),
+    ).toBeEnabled()
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('createDraftHandle ignores writes after retire', () => {
+  clearUnsavedDrafts()
+  const handle = createDraftHandle('retired-handle-test')
+  handle.set(true)
+  expect(hasUnsavedDrafts()).toBe(true)
+  handle.retire()
+  expect(hasUnsavedDrafts()).toBe(false)
+  handle.set(true)
+  expect(hasUnsavedDrafts()).toBe(false)
 })

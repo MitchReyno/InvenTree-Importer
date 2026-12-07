@@ -35,6 +35,28 @@ export function hasUnsavedDrafts() {
   return holders.size > 0
 }
 
+/**
+ * Creates a handle for one mounted draft owner. Once retired on unmount, late async callbacks
+ * from that mount can never re-register the draft after an operator discard.
+ */
+export function createDraftHandle(id: string) {
+  let retired = false
+  return {
+    set(present: boolean) {
+      if (!retired) {
+        markUnsavedDraft(id, present)
+      }
+    },
+    retire() {
+      if (retired) {
+        return
+      }
+      retired = true
+      markUnsavedDraft(id, false)
+    },
+  }
+}
+
 /** The operator discarded every unsaved draft. */
 export function clearUnsavedDrafts() {
   if (holders.size === 0) {
