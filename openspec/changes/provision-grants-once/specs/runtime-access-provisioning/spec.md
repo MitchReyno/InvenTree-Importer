@@ -178,7 +178,7 @@ The deployment's `provision` step SHALL validate its manifest of login names and
 
 ### Requirement: Deployment logins have one kind across every source
 
-Before any migration or password change, `provision` MUST refuse a login named under two kinds anywhere across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login MUST be named with its kind, and MUST pass the same read-only login checks as a manifest login of that kind; only grants are skipped for it.
+Before any migration or password change, `provision` MUST refuse a login named under two kinds anywhere across `intake_api`, the manifest, the hand-managed entries and the enabled overlays' declarations. Each hand-managed login MUST be named with its kind. It MUST be refused if it holds the agent-writer marker but is declared as another kind, or is declared `agent-writer` but has privileges or owned objects in another database. No other login check and no grant applies to it.
 
 #### Scenario: A retained writer redeclared as a hand-managed coordinator
 
