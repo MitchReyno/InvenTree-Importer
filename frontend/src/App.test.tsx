@@ -9,6 +9,7 @@ import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
 import { fixtureHistory, fixtureScope } from './test/render'
 import { hasUnsavedDrafts, markUnsavedDraft } from './lifecycle/unsaved-drafts'
+import { clearPending, editPending } from './processing/pending-messages'
 import { render } from './test/render'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -3930,6 +3931,176 @@ test('a held chat send remains copyable in the restore handoff even after leavin
     )
   } finally {
     heldInbox.resolve(new Response('{}', { status: 500 }))
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a late history-A chat receipt arriving after rollback latches update_required does not clear Unconfirmed messages', async () => {
+  const user = userEvent.setup()
+  history.replaceState(null, '', `#${batchId}/processing/research/sessions/${H.job}`)
+  navigationServer()
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  const heldInbox = deferred<Response>()
+  let rolledBack = false
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (!rolledBack) {
+      if (path.endsWith(`/batches/${batchId}/processing`)) {
+        return response({
+          batch_id: batchId,
+          capture_revision: fixture.revision,
+          runner_status: 'native_unverified',
+          cursor: fixture.cursor,
+          jobs: [
+            {
+              id: H.job,
+              subject_id: lotId,
+              stage: 'research',
+              revision: '2',
+              state: 'running',
+              session_state: 'running',
+              attempt_id: H.attempt,
+              input_sha256: 'a'.repeat(64),
+              attempt_number: '1',
+              qualification: 'native_unverified',
+              proposals: [],
+              questions: [],
+            },
+          ],
+        })
+      }
+      if (path.endsWith(`/batches/${batchId}/processing/${H.job}/history`)) {
+        return response(sessionHistoryDto([sessionStatusEntry(1, 1, 'Working')]))
+      }
+      if (path.endsWith(`/batches/${batchId}/attention`)) {
+        return response({
+          batch_id: batchId,
+          revision: fixture.revision,
+          processing: {
+            questions: 0,
+            failed: 0,
+            running: 1,
+            lots: 1,
+            paused: false,
+            steps: {
+              examine: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+              research: { jobs: 1, running: 1, failed: 0, questions: 0, ready_lots: 0 },
+              images: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+              match: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+            },
+          },
+        })
+      }
+      if (path.endsWith(`/batches/${batchId}/processing/${H.job}/inbox`)) {
+        return heldInbox.promise
+      }
+      return baseServe(input, init)
+    }
+    if (path.endsWith('/bootstrap')) {
+      const original = await baseServe(input, init)
+      const { history_id: _omitted, ...legacy } = await original.json()
+      return new Response(JSON.stringify(legacy), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    const original = await baseServe(input, init)
+    const headers = new Headers(original.headers)
+    headers.delete('x-intake-history')
+    return new Response(await original.text(), { status: original.status, headers })
+  })
+
+  const view = render(<App />)
+  try {
+    const composer = await screen.findByRole('textbox', { name: 'Message Research' })
+    await user.type(composer, 'Late receipt must not vanish after rollback')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() =>
+      expect(sentWrites().some(([input]) => String(input).endsWith('/inbox'))).toBe(true),
+    )
+
+    // Roll back to pre-PR-B2 so unmarked bootstrap latches update_required BEFORE A's reply returns.
+    rolledBack = true
+    act(() => HandSocket.opened.at(-1)!.onclose?.({ code: 1006 }))
+    expect(
+      await screen.findByText(/This app needs an update/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+
+    // Now release the valid 200 receipt from history A: fenced as HistoryChanged, kept in Unconfirmed messages.
+    heldInbox.resolve(
+      new Response(JSON.stringify({ item_id: 'inbox-a-late', seq: '2' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'x-intake-history': fixtureHistory },
+      }),
+    )
+    await pastSaveDebounce()
+    const unconfirmedRegion = screen.getByRole('region', { name: 'Unconfirmed messages' })
+    expect(
+      within(unconfirmedRegion).getByText('Late receipt must not vanish after rollback'),
+    ).toBeVisible()
+  } finally {
+    heldInbox.resolve(new Response('{}', { status: 500 }))
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a kept pending-messages draft hidden outside its composer stays copyable in the restore handoff until discarded', async () => {
+  const user = userEvent.setup()
+  const { view } = await batchWithSockets()
+  try {
+    // Simulate a TellExamine or hidden composer draft held in pending-messages when its UI hides.
+    act(() => {
+      editPending('examine:hidden:lot-1', 'Hidden examine instruction to copy')
+    })
+
+    const baseServe = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const original = await baseServe(input, init)
+      const headers = new Headers(original.headers)
+      headers.set('x-intake-history', restoredHistory)
+      const text = await original.text()
+      try {
+        const value = JSON.parse(text) as Record<string, unknown>
+        if ('history_id' in value) {
+          value.history_id = restoredHistory
+        }
+        return new Response(JSON.stringify(value), { status: original.status, headers })
+      } catch {
+        return new Response(text, { status: original.status, headers })
+      }
+    })
+
+    act(() =>
+      HandSocket.opened.at(-1)!.onmessage?.({
+        data: JSON.stringify({
+          type: 'ready',
+          protocol: LIVE_PROTOCOL,
+          cursors: [{ stream_id: fixture.cursor.stream_id, sequence: '3', batch_id: batchId }],
+          truncated: false,
+          history_id: restoredHistory,
+        }),
+      }),
+    )
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    const draftsRegion = screen.getByRole('region', { name: 'Unsent drafts' })
+    expect(within(draftsRegion).getByText('Hidden examine instruction to copy')).toBeVisible()
+
+    const load = screen.getByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled(), { timeout: 8000 })
+    await user.click(load)
+
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Unsent drafts' })).toBeNull())
+  } finally {
+    clearPending('')
     view.unmount()
     vi.unstubAllGlobals()
   }

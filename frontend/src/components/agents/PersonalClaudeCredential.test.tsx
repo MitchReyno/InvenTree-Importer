@@ -673,3 +673,36 @@ it('holds lock across boundary when management key was edited while remove was a
     clearUnsavedDrafts()
   }
 })
+
+it('guards modal dismissal across update_required with a dirty token until explicitly discarded', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  send.mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('No token is saved.')
+    typeToken(TOKEN)
+
+    act(() => gate.latch('update_required'))
+    const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Claude subscription token' })).toBeVisible()
+    expect(screen.getByLabelText('Subscription token')).toHaveValue(TOKEN)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+    expect(screen.queryByRole('dialog', { name: 'Claude subscription token' })).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})

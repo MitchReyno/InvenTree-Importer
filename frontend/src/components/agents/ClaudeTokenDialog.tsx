@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import { Button, Dialog } from '#/components/ui'
 import { useWritesBlocked } from '#/context'
+import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import { TextField } from '#/forms'
 import { color, space } from '#/theme/generated/tokens'
 import { usePersonalClaudeCredential } from './usePersonalClaudeCredential'
@@ -44,7 +45,7 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
     <Dialog
       title="Claude subscription token"
       onClose={onClose}
-      closeDisabled={blocked === 'history_changed' && hasUnsaved}
+      closeDisabled={isBoundaryBlock(blocked) && hasUnsaved}
     >
       <Form
         onSubmit={(event) => {
@@ -84,6 +85,11 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
           {status?.configured && (
             <Button disabled={!ready} onClick={remove}>
               {phase === 'removing' ? 'Removing…' : 'Remove token'}
+            </Button>
+          )}
+          {blocked === 'update_required' && hasUnsaved && (
+            <Button variant="ghost" onClick={onClose}>
+              Discard and close
             </Button>
           )}
         </Actions>

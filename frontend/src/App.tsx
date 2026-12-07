@@ -147,13 +147,14 @@ export default function App() {
   const history = useSyncExternalStore(writeGate.subscribe, writeGate.history)
   const historyEpoch = useSyncExternalStore(writeGate.subscribe, writeGate.epoch)
   const historyBoundary = useSyncExternalStore(writeGate.subscribe, writeGate.boundary)
-  const historyGeneration = useSyncExternalStore(writeGate.subscribe, writeGate.generation)
+  const historyGeneration = useSyncExternalStore(writeGate.subscribe, writeGate.boundaryGeneration)
   const pendingSendActive = useSyncExternalStore(subscribePendingSends, hasAnyPendingSend)
   const unsavedDraftActive = useSyncExternalStore(subscribeUnsavedDrafts, hasUnsavedDrafts)
   const bootstrapSeq = useRef(0)
   const [prepared, setPrepared] = useState<PreparedBootstrap | null>(null)
   const bootstrapQuery = useQuery({
     queryKey: ['bootstrap', location.origin, historyGeneration],
+    enabled: writesBlocked !== 'update_required',
     queryFn: async ({ signal }) => {
       bootstrapSeq.current += 1
       const seq = bootstrapSeq.current
@@ -412,8 +413,10 @@ export default function App() {
   }, [writeGate])
 
   const refreshBootstrap = useCallback(() => {
-    void refetchBootstrap({ cancelRefetch: false })
-  }, [refetchBootstrap])
+    if (writeGate.blocked() !== 'update_required') {
+      void refetchBootstrap({ cancelRefetch: false })
+    }
+  }, [refetchBootstrap, writeGate])
 
   const bootstrapUnavailable = bootstrapQuery.isError || bootstrapQuery.fetchStatus === 'paused'
   const bootstrap = adopted ?? (historyBoundary ? undefined : bootstrapQuery.data)

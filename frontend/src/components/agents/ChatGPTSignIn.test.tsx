@@ -697,3 +697,39 @@ it('holds lock across boundary when management key was edited while disconnect w
     clearUnsavedDrafts()
   }
 })
+
+it('guards modal dismissal across update_required with an in-flight action until Discard and close', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const disconnected = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ state: 'connected' }))
+    .mockReturnValueOnce(disconnected.promise)
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+    await enterKey()
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect ChatGPT' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+
+    act(() => gate.latch('update_required'))
+    const dialog = screen.getByRole('dialog', { name: 'Sign in to ChatGPT' })
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Sign in to ChatGPT' })).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+    expect(screen.queryByRole('dialog', { name: 'Sign in to ChatGPT' })).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    disconnected.resolve(Response.json({ state: 'connected' }))
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})

@@ -1,6 +1,7 @@
 import styled from 'styled-components'
 import { Button, Dialog } from '#/components/ui'
 import { useWritesBlocked } from '#/context'
+import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import { TextField } from '#/forms'
 import { color, space } from '#/theme/generated/tokens'
 import { useChatGPTSignIn } from './useChatGPTSignIn'
@@ -83,7 +84,7 @@ export function ChatGPTSignInDialog({
     <Dialog
       title="Sign in to ChatGPT"
       onClose={onClose}
-      closeDisabled={writesBlocked === 'history_changed' && signIn.hasPending}
+      closeDisabled={isBoundaryBlock(writesBlocked) && signIn.hasPending}
     >
       <Body>
         <p>
@@ -112,6 +113,11 @@ export function ChatGPTSignInDialog({
           </Alert>
         )}
         {shownMessage && <Alert role="alert">{shownMessage}</Alert>}
+        {writesBlocked === 'update_required' && signIn.hasPending && (
+          <Button variant="ghost" onClick={onClose}>
+            Discard and close
+          </Button>
+        )}
       </Body>
     </Dialog>
   )

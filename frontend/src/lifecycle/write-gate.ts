@@ -7,6 +7,11 @@ import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
  */
 export type WriteBlock = 'update_required' | 'no_database' | 'history_changed'
 
+/** Whether a block stops dismissal without explicit discard because writes can no longer reach the current view. */
+export function isBoundaryBlock(reason: WriteBlock | null) {
+  return reason === 'history_changed' || reason === 'update_required'
+}
+
 /** The response header naming the database history, or `none` for a server without a database. */
 export const NO_DATABASE_HEADER = HISTORY_HEADER
 
@@ -106,8 +111,10 @@ export function createWriteGate(
   let pendingCandidate: { kind: 'history'; id: string } | { kind: 'none' } | undefined
   // Set from the moment another history (or a head moving backwards) is seen until it is adopted.
   let boundary = false
-  // Bumped at each boundary; a response to a request sent under an earlier one is never used.
+  // Bumped at each boundary or update_required latch so pre-event responses are fenced.
   let generation = 0
+  // Bumped only on restore boundaries so bootstrap restarts independently without resetting cold update_required.
+  let boundaryGeneration = 0
   // Bumped at each adoption, so the page's server state remounts even for the same history.
   let epoch = 0
 
@@ -120,6 +127,7 @@ export function createWriteGate(
   /** Earlier reads, queued writes and waiters belong to the history before this point. */
   const markBoundary = (candidate?: { kind: 'history'; id: string } | { kind: 'none' }) => {
     generation += 1
+    boundaryGeneration += 1
     boundary = true
     pendingCandidate = candidate
     notify()
@@ -183,12 +191,15 @@ export function createWriteGate(
     notify()
   }
 
-  /** Latches writes off; update-required replaces a no-database latch, and nothing reopens them. */
+  /** Latches writes off; update-required replaces no-database, invalidates in-flight responses, and stays latched. */
   const latch = (reason: WriteBlock) => {
     if (blocked === reason || blocked === 'update_required') {
       return
     }
     blocked = reason
+    if (reason === 'update_required') {
+      generation += 1
+    }
     notify()
   }
 
@@ -372,6 +383,7 @@ export function createWriteGate(
     boundary: () => boundary,
     epoch: () => epoch,
     generation: () => generation,
+    boundaryGeneration: () => boundaryGeneration,
     bound,
     observeHistory,
     observeNoDatabase,

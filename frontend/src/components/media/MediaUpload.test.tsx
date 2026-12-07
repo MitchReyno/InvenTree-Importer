@@ -854,18 +854,23 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
 
   const nextInt = (max: number) => {
     rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
-    return rng % max
+    return (rng >>> 16) % max
   }
 
   let dirty = false
   const gate = createWriteGate()
   const histories = ['70000000-0000-4000-8000-00000000000a', '70000000-0000-4000-8000-00000000000b']
   let seq = 0
-  const pending: Array<{
+  type Checkpoint = {
     phase: 'rev' | 'upload' | 'finish'
     fileName?: string
+    retired?: boolean
     deferred: ReturnType<typeof deferred<unknown>>
-  }> = []
+  }
+  const pending: Checkpoint[] = []
+  const retired: Checkpoint[] = []
+  const settledPhases = new Set<string>()
+  let activeEpoch = 0
 
   const queuePorts = ports({
     currentRevision: vi.fn(() => {
@@ -903,19 +908,14 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
   const unsaved = new Set(['waiting', 'uploading', 'preparing', 'paused', 'unconfirmed', 'unread'])
   const log: string[] = []
   try {
-    for (let step = 0; step < 80; step += 1) {
-      const action = nextInt(8)
-      if (action === 0) {
-        log.push('add')
-        act(() => {
-          view.result.current.add([photo(`f${step}a.png`), photo(`f${step}b.png`)], 'photos')
-        })
-      } else if (action === 1 && pending.length > 0) {
+    for (let step = 0; step < 160; step += 1) {
+      if (pending.length > 0 && nextInt(100) < 55) {
         const nextPending = pending.shift()!
-        const outcome = nextInt(4)
-        log.push(`settle:${nextPending.phase}:${outcome}`)
+        const roll = nextInt(100)
+        log.push(`settle:${nextPending.phase}:${roll}`)
         await act(async () => {
-          if (outcome === 0) {
+          if (roll < 60) {
+            settledPhases.add(nextPending.phase)
             if (nextPending.phase === 'rev') {
               nextPending.deferred.resolve(`rev-${++seq}`)
             } else if (nextPending.phase === 'upload') {
@@ -923,13 +923,14 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
             } else {
               nextPending.deferred.resolve(true)
             }
-          } else if (outcome === 1) {
+          } else if (roll < 75) {
             if (nextPending.phase === 'finish') {
+              settledPhases.add('finish')
               nextPending.deferred.resolve(false)
             } else {
               nextPending.deferred.reject(new UnqualifiedHistory(502))
             }
-          } else if (outcome === 2) {
+          } else if (roll < 90) {
             nextPending.deferred.reject(
               nextPending.phase === 'rev' ? new TypeError('Failed to fetch') : new Error('timeout'),
             )
@@ -941,42 +942,61 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
           }
           await Promise.resolve()
         })
-      } else if (action === 2) {
-        const paused = view.result.current.items.find((item) => item.status === 'paused')
-        if (paused) {
-          log.push('resume')
-          act(() => view.result.current.resume(paused.id))
-        }
-      } else if (action === 3) {
-        const unconfirmed = view.result.current.items.find((item) => item.status === 'unconfirmed')
-        if (unconfirmed) {
-          log.push('retry')
-          act(() => view.result.current.retry(unconfirmed.id))
-        }
-      } else if (action === 4) {
-        const unread = view.result.current.items.find((item) => item.status === 'unread')
-        if (unread) {
-          log.push('readAgain')
-          act(() => view.result.current.readAgain(unread.id))
-        }
-      } else if (action === 5) {
-        const dismissible = view.result.current.items.find((item) =>
-          ['paused', 'not_added', 'ungrouped'].includes(item.status),
-        )
-        if (dismissible) {
-          log.push('dismiss')
-          act(() => view.result.current.dismiss(dismissible.id))
-        }
-      } else if (action === 6) {
-        log.push('boundary')
-        gate.observeHistory(histories[nextInt(2)]!)
       } else {
-        log.push('adopt-remount')
-        pending.length = 0
-        view.unmount()
-        dirty = false
-        gate.adoptHistory(histories[nextInt(2)]!)
-        view = mountQueue()
+        const roll = nextInt(100)
+        if (roll < 25) {
+          log.push('add')
+          act(() => {
+            view.result.current.add([photo(`f${step}a.png`), photo(`f${step}b.png`)], 'photos')
+          })
+        } else if (roll < 55) {
+          const paused = view.result.current.items.find((item) => item.status === 'paused')
+          const unconfirmed = view.result.current.items.find(
+            (item) => item.status === 'unconfirmed',
+          )
+          const unread = view.result.current.items.find((item) => item.status === 'unread')
+          if (paused && !gate.boundary()) {
+            log.push('resume')
+            act(() => view.result.current.resume(paused.id))
+          } else if (unconfirmed && !gate.boundary()) {
+            log.push('retry')
+            act(() => view.result.current.retry(unconfirmed.id))
+          } else if (unread && !gate.boundary()) {
+            log.push('readAgain')
+            act(() => view.result.current.readAgain(unread.id))
+          } else if (retired.length > 0) {
+            const stale = retired.shift()!
+            log.push(`settle:retired:${stale.phase}`)
+            await act(async () => {
+              stale.deferred.reject(new HistoryChanged(stale.phase === 'rev' ? null : 200))
+              await Promise.resolve()
+            })
+          }
+        } else if (roll < 70) {
+          log.push('boundary')
+          gate.observeHistory(histories[nextInt(2)]!)
+        } else if (
+          roll < 85 &&
+          (gate.boundary() || activeEpoch > 0 || view.result.current.items.length > 0)
+        ) {
+          log.push('adopt-remount')
+          activeEpoch += 1
+          while (pending.length > 0) {
+            retired.push({ ...pending.shift()!, retired: true })
+          }
+          view.unmount()
+          dirty = false
+          gate.adoptHistory(histories[nextInt(2)]!)
+          view = mountQueue()
+        } else {
+          const dismissible = view.result.current.items.find((item) =>
+            ['paused', 'not_added', 'ungrouped'].includes(item.status),
+          )
+          if (dismissible) {
+            log.push('dismiss')
+            act(() => view.result.current.dismiss(dismissible.id))
+          }
+        }
       }
       await act(async () => {
         await Promise.resolve()
@@ -996,6 +1016,7 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
         items.some((item) => unsaved.has(item.status)),
       )
     }
+    expect(settledPhases).toEqual(new Set(['rev', 'upload', 'finish']))
   } finally {
     view.unmount()
   }

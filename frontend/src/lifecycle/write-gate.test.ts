@@ -635,3 +635,22 @@ test('after a history is observed, unmarked Intake responses throw UnqualifiedHi
   const runnerRes = await openGate.fetch('/personal-runner/claude', { method: 'POST' })
   expect(runnerRes.status).toBe(200)
 })
+
+test('latching update_required invalidates in-flight responses from before the latch', async () => {
+  let resolveHeld!: (res: Response) => void
+  const held = new Promise<Response>((resolve) => {
+    resolveHeld = resolve
+  })
+  const gate = createWriteGate(vi.fn<typeof fetch>(() => held))
+  gate.observeHistory(HISTORY_A)
+
+  const sent = gate.fetch('/api/v1/batches/b/processing/s/inbox', { method: 'POST' })
+  gate.latch('update_required')
+  resolveHeld(named(HISTORY_A, { status: 200 }))
+
+  await expect(sent).rejects.toMatchObject({
+    reason: 'history_changed',
+    status: 200,
+    dispatched: true,
+  })
+})
