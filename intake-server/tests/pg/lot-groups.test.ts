@@ -290,7 +290,7 @@ async function sessionList(fixture: Fixture, filter = 'all') {
 /** Each row's session page, and each folded attempt's, opens the row's session and shows it. */
 /**
  * Everything the list and the Processing read point at is on the page they point to: a row's job
- * opens its session; a folded attempt with a session is on its lot's page, and one without (the
+ * opens its session, naming the same lots in the same states; a folded attempt with a session is on its lot's page, and one without (the
  * earlier native runner's) is on none, so the list gives it no link; and each step card counts the
  * earlier sessions its job's page lists.
  */
@@ -301,7 +301,11 @@ async function assertPagesShowRows(fixture: Fixture, batchId: string, list: Agen
         .value as SessionHistoryDto
     ).session
   for (const row of list.sessions) {
-    assert.equal((await page(row.job_id)).current_attempt_id, row.attempt_id)
+    const opened = await page(row.job_id)
+    assert.equal(opened.current_attempt_id, row.attempt_id)
+    // The page names the row's lots, each as the row has it.
+    const shown = opened.attempts.find((attempt) => attempt.id === row.attempt_id)
+    assert.deepEqual(shown?.lots ?? [], row.lots ?? [], `lots of ${row.attempt_id}`)
     for (const earlier of row.earlier_attempts) {
       const shown = await page(earlier.job_id)
       assert.equal(shown.current_attempt_id, row.attempt_id)
@@ -358,6 +362,27 @@ test('lots claimed again one by one leave each group a row whose lot opens that 
   )
   assert.equal(working.counts.working, 1)
   assert.equal(working.totals.slots_in_use, 1)
+  // b's item after it left g1 is on b's page only, not on c's, which still shows g1.
+  await transaction(fixture.api.pool, (client) =>
+    appendSessionInbox(client, {
+      binding: fixture.config,
+      lineageId: b,
+      actorId: fixture.config.actorId,
+      idempotencyKey: randomUUID(),
+      kind: 'chat',
+      payload: { text: 'Only for the second group.' },
+    }),
+  )
+  const chatted = async (jobId: string) =>
+    (
+      (await fixture.http(`/batches/${batchId}/processing/${jobId}/history`))
+        .value as SessionHistoryDto
+    ).entries.some(
+      (entry) =>
+        entry.details.kind === 'chat' && entry.details.text === 'Only for the second group.',
+    )
+  assert.equal(await chatted(b), true)
+  assert.equal(await chatted(c), false)
 })
 
 test('a folded session names the lot whose page shows it, though another lot keys its row', async (t) => {
@@ -732,6 +757,19 @@ test('a synthetic group turn publishes for every lot, and a lot’s item reaches
       payload: { text: 'Check the second lot again.' },
     }),
   )
+  // Every lot's page shows the session's items, whichever lot's lineage holds them.
+  for (const job of research) {
+    const page = (await fixture.http(`/batches/${batchId}/processing/${job.job_id}/history`))
+      .value as SessionHistoryDto
+    assert.equal(page.session.current_attempt_id, attemptId)
+    assert.ok(
+      page.entries.some(
+        (entry) =>
+          entry.details.kind === 'chat' && entry.details.text === 'Check the second lot again.',
+      ),
+      `page of ${job.job_id}`,
+    )
+  }
   const scheduler = { getWorkflow: async () => null, enqueue: async () => undefined }
   await wakePendingSessions(fixture.db.pool, fixture.config, scheduler as never)
   const state = await fixture.db.pool.query<{ session_state: string }>(

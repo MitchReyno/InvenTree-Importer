@@ -274,6 +274,20 @@ async function inboxCursor(client: PoolClient, jobId: string) {
   return BigInt(rows.rows[0]?.acked_seq ?? '0')
 }
 
+/** Each lineage's acknowledged inbox position. */
+async function inboxCursors(client: PoolClient, lineageIds: readonly string[]) {
+  if (!lineageIds.length) {
+    return []
+  }
+  const rows = await client.query<{ session_lineage_id: string; acked_seq: string }>(
+    `SELECT session_lineage_id, acked_seq::text FROM public.agent_session_cursor
+      WHERE session_lineage_id = ANY($1::uuid[])`,
+    [lineageIds],
+  )
+  const acked = new Map(rows.rows.map((row) => [row.session_lineage_id, BigInt(row.acked_seq)]))
+  return lineageIds.map((id) => [id, acked.get(id) ?? 0n] as const)
+}
+
 /** A stored inbox or outbox row as the history queries select it. */
 export interface StoredHistoryRow {
   stream: number
@@ -286,6 +300,8 @@ export interface StoredHistoryRow {
   item_id: string | null
   actor_id: string | null
   idempotency_key: string | null
+  /** The inbox row's lineage, when the query spans more than the job's own. */
+  lineage_id?: string | null
 }
 
 /** Validates a stored row against its stream's contract. */
@@ -317,7 +333,8 @@ export function storedHistoryRow(row: StoredHistoryRow, jobId: string): HistoryR
   validate('SessionInboxItem', item)
   return {
     stream: 'inbox',
-    jobId,
+    // Another lot's item is read against its own lineage's cursor.
+    jobId: row.lineage_id ?? jobId,
     item: item as SessionInboxItemDto,
     actorId: row.actor_id,
     idempotencyKey: row.idempotency_key!,
@@ -328,10 +345,10 @@ export function storedHistoryRow(row: StoredHistoryRow, jobId: string): HistoryR
 async function historyRows(client: PoolClient, jobId: string, before?: HistoryPosition) {
   const rows = await client.query<StoredHistoryRow>(
     `SELECT h.stream, h.attempt_id, h.attempt_number, h.seq::text, h.kind, h.payload,
-            h.created_at, h.item_id, h.actor_id, h.idempotency_key
+            h.created_at, h.item_id, h.actor_id, h.idempotency_key, h.lineage_id
        FROM (
          SELECT ${OUTBOX_STREAM} AS stream, o.session_id AS attempt_id,
-                o.session_id AS order_attempt, a.number::text AS attempt_number, o.seq, o.kind,
+                o.session_id AS order_attempt, NULL::uuid AS lineage_id, a.number::text AS attempt_number, o.seq, o.kind,
                 o.payload, o.created_at, NULL::uuid AS item_id, NULL::uuid AS actor_id,
                 NULL::text AS idempotency_key
            FROM public.agent_session_outbox o
@@ -342,10 +359,20 @@ async function historyRows(client: PoolClient, jobId: string, before?: HistoryPo
             AND o.kind<>'photo_release'
             AND (o.kind<>'proposal' OR public.processing_proposal_job((o.payload->>'proposal_id')::uuid)=m.job_id)
          UNION ALL
-         SELECT ${INBOX_STREAM}, NULL, '${INBOX_ORDER_ATTEMPT}'::uuid, NULL, i.seq, i.kind,
-                i.payload, i.created_at, i.id, i.actor_id, i.idempotency_key
+         SELECT ${INBOX_STREAM}, NULL, i.session_lineage_id, i.session_lineage_id, NULL, i.seq,
+                i.kind, i.payload, i.created_at, i.id, i.actor_id, i.idempotency_key
            FROM public.agent_session_inbox i
-          WHERE i.session_lineage_id=$1
+          -- The job's own items, and another lot's while both lots were in one of its sessions.
+          WHERE (i.session_lineage_id=$1 OR i.id IN (
+                  SELECT peer_item.id
+                    FROM public.processing_attempt_lot mine
+                    JOIN public.processing_attempt_lot peer
+                      ON peer.attempt_id=mine.attempt_id AND peer.job_id<>mine.job_id
+                    JOIN public.agent_session_inbox peer_item ON peer_item.session_lineage_id=peer.job_id
+                   WHERE mine.job_id=$1
+                     AND peer_item.created_at >= GREATEST(mine.joined_at, peer.joined_at)
+                     AND peer_item.created_at < LEAST(COALESCE(mine.ended_at, 'infinity'),
+                                                      COALESCE(peer.ended_at, 'infinity'))))
             -- A withdrawn item not given to any attempt was never part of the conversation.
             AND (NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=i.id)
               OR EXISTS (SELECT 1 FROM public.agent_session_inbox_release r WHERE r.item_id=i.id))
@@ -379,7 +406,8 @@ function positionOf(row: HistoryRow): HistoryPosition {
   return {
     at: row.item.created_at,
     stream: INBOX_STREAM,
-    attemptId: INBOX_ORDER_ATTEMPT,
+    // Lineages number their items separately, so the lineage breaks ties between them.
+    attemptId: row.jobId,
     seq: row.item.seq,
   }
 }
@@ -408,11 +436,13 @@ export async function readSessionHistory(
     const ackedSeq = await inboxCursor(client, jobId)
     const rows = await historyRows(client, jobId, before)
     const page = rows.slice(0, SESSION_HISTORY_PAGE_SIZE)
+    const peers = new Set(page.filter((row) => row.stream === 'inbox').map((row) => row.jobId))
+    peers.delete(jobId)
     const context = {
       batchId: job.batchId,
       jobs: new Map([[job.id, job]]),
       capture: snapshot,
-      ackedSeq: new Map([[job.id, ackedSeq]]),
+      ackedSeq: new Map([[job.id, ackedSeq], ...(await inboxCursors(client, [...peers]))]),
     }
     const entries = await resolveHistoryEntries(client, context, page)
     const oldest = page.at(-1)

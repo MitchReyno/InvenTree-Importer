@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import type { ProcessingJobDto, SessionHistoryAttemptDto } from '@invimport/contracts'
+import type { ProcessingJobDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
@@ -11,7 +11,7 @@ import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
 import { space } from '#/theme/generated/tokens'
 import { startFreshReason } from '#/processing/start-fresh'
-import { lotStatus, sessionSubject, shownLots, type SessionLot } from '#/processing/source'
+import { groupLots, sessionSubject, shownLots } from '#/processing/source'
 import { SessionChatPanel } from './SessionChatPanel'
 import {
   newestInboxSeq,
@@ -48,8 +48,8 @@ type Props = {
   /** The batch's agents are paused, so a lot's queued work reads Paused. */
   paused?: boolean
   answerForm: (questionId: string) => ReactNode
-  /** The session's answered questions, folded below its open ones. */
-  answered?: ReactNode
+  /** The answered questions its sessions asked, from every lot, folded below the open ones. */
+  answered?: (attemptIds: ReadonlySet<string>) => ReactNode
   /** A question's answer form on this page holds an unsaved draft. */
   isAnswerDirty: (questionId: string) => boolean
   /** Why a message can't be sent now; absent when it can. */
@@ -63,18 +63,6 @@ type Props = {
 const isNotFound = (error: unknown) =>
   error instanceof IntakeRequestError &&
   (error.code === 'session_not_found' || error.status === 404)
-
-/** The current attempt's lots when it serves a lot group, labelled from the batch. */
-function groupLots(
-  attempt: SessionHistoryAttemptDto | undefined,
-  subjectLabel: (id: string | null) => string,
-): SessionLot[] | undefined {
-  return attempt?.lots?.map((lot) => ({
-    lotId: lot.lot_id,
-    label: subjectLabel(lot.lot_id),
-    status: lotStatus(lot),
-  }))
-}
 
 /**
  * A session's page inside its batch's Processing: its whole history as one conversation, oldest
@@ -190,7 +178,7 @@ export function SessionPage(props: Props) {
               reason: freshReason,
             }}
           />
-          {props.answered}
+          {props.answered?.(new Set(session.attempts.map((attempt) => attempt.id)))}
           <SessionChatPanel
             storeKey={storeKey}
             batchId={batchId}

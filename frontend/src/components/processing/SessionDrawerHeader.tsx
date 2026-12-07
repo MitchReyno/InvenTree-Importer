@@ -5,7 +5,9 @@ import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
 import { workState } from '#/header/workSegments'
 import { modelName } from '#/processing/model-name'
 import { attemptsOldestFirst, earlierAttemptsOf } from '#/processing/session-history'
+import type { SessionLot } from '#/processing/source'
 import { color, space, typeVar } from '#/theme/generated/tokens'
+import { SessionLots } from './SessionLots'
 
 type Metadata = SessionHistoryDto['session']
 type Attempt = Metadata['attempts'][number]
@@ -50,9 +52,14 @@ function sameDay(a: string, b: string) {
 export function SessionDrawerHeader({
   session,
   fullSession,
+  lots,
+  paused = false,
 }: {
   session: Metadata
   fullSession: string
+  /** The shown session's lots when it serves a lot group of more than one, or while Match holds one. */
+  lots?: readonly SessionLot[]
+  paused?: boolean
 }) {
   const ordered = attemptsOldestFirst(session.attempts)
   const first = ordered[0]
@@ -60,9 +67,9 @@ export function SessionDrawerHeader({
     session.attempts.find((attempt) => attempt.id === session.current_attempt_id) ??
     ordered[ordered.length - 1]
   const end = current.ended?.at
-  // The attempts before the one shown; after a switch to a profile without sessions the shown
-  // attempt is the newest retained one, which the job's current attempt doesn't name.
-  const earlier = earlierAttemptsOf(session).filter((attempt) => attempt.number < current.number)
+  // Every other attempt is earlier: after a switch to a profile without sessions the shown
+  // attempt is the newest retained one. Numbers repeat across a group's anchor lots, IDs don't.
+  const earlier = earlierAttemptsOf(session).filter((attempt) => attempt.id !== current.id)
 
   return (
     <Header aria-label="Session details">
@@ -87,6 +94,7 @@ export function SessionDrawerHeader({
         )}
         <Link href={fullSession}>Open full session</Link>
       </Attempts>
+      {lots && <SessionLots lots={lots} paused={paused} label="Lots in this session" />}
     </Header>
   )
 }

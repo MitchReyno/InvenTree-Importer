@@ -12,6 +12,7 @@ import {
   validate,
   type AgentModelCatalogDto,
   type CaptureSnapshotDto,
+  type ProcessingQuestionDto,
   type ProcessingSnapshotDto,
 } from '@invimport/contracts'
 import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
@@ -2481,48 +2482,75 @@ test('a step page drops the pill while the list is from an earlier sign-in, and 
   expect(await screen.findByRole('link', { name: /Not offered: Opus 4\.6/ })).toBeVisible()
 })
 
-test('a group’s drawer, opened from one lot, answers another lot’s question', async () => {
-  const user = userEvent.setup()
-  const otherLot = 'f1000000-0000-4000-8000-00000000000f'
-  const otherJob = 'f2000000-0000-4000-8000-00000000000f'
-  const twoLots: CaptureSnapshotDto = {
-    ...batch,
-    lots: [...batch.lots, { ...batch.lots[0], id: otherLot, label: 'Packet B' }],
-  }
+const otherLot = 'f1000000-0000-4000-8000-00000000000f'
+const otherJob = 'f2000000-0000-4000-8000-00000000000f'
+const earlierAttempt = 'f4000000-0000-4000-8000-00000000000f'
+const twoLots: CaptureSnapshotDto = {
+  ...batch,
+  lots: [...batch.lots, { ...batch.lots[0], id: otherLot, label: 'Packet B' }],
+}
 
-  const research = (id: string, lot: string) => ({
+/** Lot B's question, asked by the group's session unless another attempt is named. */
+function packetBQuestion(
+  prompt: string,
+  state: 'open' | 'answered',
+  { id = questionId, attempt = attemptId } = {},
+): ProcessingQuestionDto {
+  return {
+    ...snapshot.jobs[0].questions[0],
+    id,
+    job_id: otherJob,
+    attempt_id: attempt,
+    subject_id: otherLot,
+    state,
+    spec: { kind: 'clarification', prompt, reason: 'Two labels.' },
+  }
+}
+
+/** Packets A and B in one Research session; the read keys each lot's questions to its own job. */
+function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
+  const research = (id: string, lot: string, questions: ProcessingQuestionDto[]) => ({
     ...snapshot.jobs[0],
     id,
     subject_id: lot,
     stage: 'research' as const,
-    state: 'waiting_for_user' as const,
-    session_state: 'waiting_input' as const,
-    questions: [],
+    state: waiting ? ('waiting_for_user' as const) : ('running' as const),
+    session_state: waiting ? ('waiting_input' as const) : ('running' as const),
+    questions,
   })
 
   const read: ProcessingSnapshotDto = {
     ...snapshot,
-    jobs: [
-      research(jobId, subjectId),
-      {
-        ...research(otherJob, otherLot),
-        questions: [
-          {
-            ...snapshot.jobs[0].questions[0],
-            job_id: otherJob,
-            subject_id: otherLot,
-            spec: { kind: 'clarification', prompt: 'Is Packet B a reel?', reason: 'Two labels.' },
-          },
-        ],
-      },
-    ],
+    jobs: [research(jobId, subjectId, []), research(otherJob, otherLot, otherQuestions)],
   }
   validate('CaptureSnapshot', twoLots)
   validate('ProcessingSnapshot', read)
+  return read
+}
+
+/** Research with the group's read, its drawer open on lot A or its page for lot A. */
+function mountGroup(read: ProcessingSnapshotDto, { page = false } = {}) {
   const client = {
     ...clientFixture(),
     read: vi.fn().mockResolvedValue(read),
-    history: vi.fn().mockResolvedValue(waitingHistory()),
+    history: vi.fn().mockResolvedValue(
+      sessionHistory([], {
+        attempts: [
+          attemptHeader({
+            id: attemptId,
+            state: 'running',
+            session_state: 'running',
+            lots: [jobId, otherJob].map((job, index) => ({
+              job_id: job,
+              lot_id: [subjectId, otherLot][index],
+              state: 'running' as const,
+              membership: 'active' as const,
+              held: false,
+            })),
+          }),
+        ],
+      }),
+    ),
     chat: vi.fn(),
   } satisfies ProcessingClient
   render(
@@ -2531,18 +2559,32 @@ test('a group’s drawer, opened from one lot, answers another lot’s question'
         batch={twoLots}
         client={client}
         view="research"
-        sessionId={jobId}
+        {...(page ? { sessionPageJobId: jobId } : { sessionId: jobId })}
         navigate={vi.fn()}
         onDirtyChange={vi.fn()}
         onSaved={vi.fn().mockResolvedValue(undefined)}
       />
     </ServerStateProvider>,
   )
+  return client
+}
 
-  const drawer = await screen.findByRole('dialog')
+test('a group’s drawer, opened from one lot, answers another lot’s question', async () => {
+  const user = userEvent.setup()
+  const client = mountGroup(groupRead([packetBQuestion('Is Packet B a reel?', 'open')]))
+
+  // The drawer names the session as its row does, and each form names its lot.
+  const drawer = await screen.findByRole('dialog', { name: 'Research · 2 lots' })
+  const lots = within(drawer).getByRole('list', { name: 'Lots in this session' })
+  expect(
+    within(lots)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual([expect.stringContaining('Packet A'), expect.stringContaining('Packet B')])
   const form = await within(drawer).findByRole('form', {
-    name: 'Session question: Is Packet B a reel?',
+    name: 'Session question for Packet B: Is Packet B a reel?',
   })
+  expect(form).toHaveTextContent('Packet B')
   await user.type(within(form).getByRole('textbox', { name: 'Clarification' }), 'Yes, a reel')
   await user.click(within(form).getByRole('button', { name: 'Save answer and queue continuation' }))
   expect(client.answer).toHaveBeenCalledWith(
@@ -2553,64 +2595,32 @@ test('a group’s drawer, opened from one lot, answers another lot’s question'
   )
 })
 
-test('a group’s drawer lists another lot’s answered question under Answered', async () => {
-  const otherLot = 'f1000000-0000-4000-8000-00000000000f'
-  const otherJob = 'f2000000-0000-4000-8000-00000000000f'
-  const twoLots: CaptureSnapshotDto = {
-    ...batch,
-    lots: [...batch.lots, { ...batch.lots[0], id: otherLot, label: 'Packet B' }],
-  }
-
-  const research = (id: string, lot: string) => ({
-    ...snapshot.jobs[0],
-    id,
-    subject_id: lot,
-    stage: 'research' as const,
-    state: 'running' as const,
-    session_state: 'running' as const,
-    questions: [],
-  })
-
-  const read: ProcessingSnapshotDto = {
-    ...snapshot,
-    jobs: [
-      research(jobId, subjectId),
-      {
-        ...research(otherJob, otherLot),
-        questions: [
-          {
-            ...snapshot.jobs[0].questions[0],
-            job_id: otherJob,
-            subject_id: otherLot,
-            state: 'answered',
-            spec: { kind: 'clarification', prompt: 'Is Packet B a reel?', reason: 'Two labels.' },
-          },
-        ],
-      },
+// One session's questions, from every lot it served; an earlier session's stay on their own pages.
+const sessionAnswers = () =>
+  groupRead(
+    [
+      packetBQuestion('Is Packet B a reel?', 'answered'),
+      packetBQuestion('Is Packet B new?', 'answered', {
+        id: 'f3000000-0000-4000-8000-00000000000f',
+        attempt: earlierAttempt,
+      }),
     ],
-  }
-  validate('ProcessingSnapshot', read)
-  const client = {
-    ...clientFixture(),
-    read: vi.fn().mockResolvedValue(read),
-    history: vi.fn().mockResolvedValue(waitingHistory()),
-    chat: vi.fn(),
-  } satisfies ProcessingClient
-  render(
-    <ServerStateProvider scope={scope} client={createServerQueryClient()}>
-      <ProcessingWorkspace
-        batch={twoLots}
-        client={client}
-        view="research"
-        sessionId={jobId}
-        navigate={vi.fn()}
-        onDirtyChange={vi.fn()}
-        onSaved={vi.fn().mockResolvedValue(undefined)}
-      />
-    </ServerStateProvider>,
+    false,
   )
+
+test('a group’s drawer lists its session’s answered questions from every lot, and no other session’s', async () => {
+  mountGroup(sessionAnswers())
 
   const drawer = await screen.findByRole('dialog')
   const answered = await within(drawer).findByRole('region', { name: 'Answered' })
   expect(answered).toHaveTextContent('Is Packet B a reel?')
+  expect(answered).not.toHaveTextContent('Is Packet B new?')
+})
+
+test('a group’s page lists its sessions’ answered questions from every lot, and no other session’s', async () => {
+  mountGroup(sessionAnswers(), { page: true })
+
+  const answered = await screen.findByRole('region', { name: 'Answered' })
+  expect(answered).toHaveTextContent('Is Packet B a reel?')
+  expect(answered).not.toHaveTextContent('Is Packet B new?')
 })

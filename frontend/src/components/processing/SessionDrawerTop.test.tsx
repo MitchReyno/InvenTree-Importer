@@ -14,9 +14,17 @@ const job = {
 } as ProcessingJobDto
 
 function mount(read: () => Promise<SessionHistoryDto>) {
-  render(<SessionDrawerTop batchId={H.batch} job={job} read={vi.fn(read)} />, {
-    cache: createServerQueryClient(),
-  })
+  render(
+    <SessionDrawerTop
+      batchId={H.batch}
+      job={job}
+      read={vi.fn(read)}
+      subjectLabel={(id) => (id === null ? 'Batch' : 'Lot')}
+    />,
+    {
+      cache: createServerQueryClient(),
+    },
+  )
 }
 
 test('the header says where a retried session stands, from its history', async () => {
@@ -123,4 +131,22 @@ test('a replaced attempt shown after a profile switch reads as replaced, not que
   const header = await screen.findByRole('region', { name: 'Session details' })
   expect(header).toHaveTextContent('Replaced')
   expect(header).not.toHaveTextContent('Queued')
+})
+
+test('an earlier session numbered like the shown one still counts, told apart by its attempt', async () => {
+  // Attempts number per anchor lot, so a lot's earlier group and its own first session are both 1.
+  const attempts = [
+    attemptHeader({ number: 1, queued_at: at(5) }),
+    attemptHeader({
+      id: '00000000-0000-4000-8000-0000000000c1',
+      number: 1,
+      state: 'failed',
+      session_state: 'failed',
+      ended: { at: at(4), source: 'transition' },
+    }),
+  ]
+  mount(() => Promise.resolve(history([], { attempts })))
+
+  const header = await screen.findByRole('region', { name: 'Session details' })
+  expect(within(header).getByText('1 earlier failed')).toBeVisible()
 })

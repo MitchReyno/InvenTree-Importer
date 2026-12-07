@@ -2,9 +2,11 @@ import {
   oldestQuestionFirst,
   questionView,
   type AgentSessionDto,
+  type ProcessingJobDto,
   type ProcessingSnapshotDto,
   type SessionFailureSummaryDto,
   type SessionGroupLotDto,
+  type SessionHistoryAttemptDto,
 } from '@invimport/contracts'
 import { earlierFromList, type EarlierAttempt } from '#/agents/session-list'
 import { assumptionLine, questionKindLabel, stepKinds } from './question-summary'
@@ -90,6 +92,22 @@ export type SessionLotStatus =
   | { kind: 'job'; state: Job['state'] }
   | { kind: 'held' }
   | { kind: 'left'; how: 'released' | 'finished' | 'cancelled' | 'failed' }
+
+/**
+ * The jobs' questions asked in the given sessions, each job keeping only those. A session view
+ * shows what its attempts asked, whichever lot's job holds it and whichever lot routed to it.
+ */
+export function questionsInSessions(
+  jobs: readonly ProcessingJobDto[],
+  attemptIds: ReadonlySet<string>,
+): ProcessingJobDto[] {
+  return jobs
+    .map((job) => ({
+      ...job,
+      questions: job.questions.filter((question) => attemptIds.has(question.attempt_id)),
+    }))
+    .filter((job) => job.questions.length > 0)
+}
 
 /** The lots a row lists: a group's, or a lone lot's while Match holds it, which its title can't say. */
 export function shownLots(lots: readonly SessionLot[] | undefined) {
@@ -317,6 +335,18 @@ export function listedLots(
 }
 
 /** Where a listed lot stands in its session, from its membership, Match and its own job. */
+/** An attempt's lots when it serves a lot group, labelled from the batch. */
+export function groupLots(
+  attempt: SessionHistoryAttemptDto | undefined,
+  subjectLabel: (id: string | null) => string,
+): SessionLot[] | undefined {
+  return attempt?.lots?.map((lot) => ({
+    lotId: lot.lot_id,
+    label: subjectLabel(lot.lot_id),
+    status: lotStatus(lot),
+  }))
+}
+
 export function lotStatus(lot: SessionGroupLotDto): SessionLotStatus {
   if (lot.membership !== 'active') {
     return { kind: 'left', how: lot.membership }
