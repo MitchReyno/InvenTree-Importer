@@ -2,14 +2,14 @@
 
 const assert = require('node:assert/strict')
 const { spawnSync } = require('node:child_process')
-const { chmodSync, mkdtempSync, readdirSync, rmSync, writeFileSync } = require('node:fs')
+const { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const test = require('node:test')
 
 const { checkKnownIssues, readTracked } = require('../known-issues/check.cjs')
 const { formatRegister } = require('../known-issues/list.cjs')
-const { parseRegister } = require('../known-issues/register.cjs')
+const { parseRegister, readRegister } = require('../known-issues/register.cjs')
 
 const ROOT = resolve(__dirname, '../..')
 
@@ -165,12 +165,33 @@ test('the list command prints every repository entry', () => {
   const script = resolve(ROOT, 'tooling/known-issues/list.cjs')
   const run = spawnSync(process.execPath, [script], { encoding: 'utf8' })
   const listed = [...run.stdout.matchAll(/^ {2}(KI-\d{3,}) /gm)].map((match) => match[1]).sort()
-  const files = readdirSync(join(ROOT, 'docs/known-issues')).map((name) =>
-    name.replace(/\.md$/, ''),
-  )
+  const files = readRegister(ROOT).map(({ name }) => name.replace(/\.md$/, ''))
 
   assert.equal(run.status, 0, run.stderr)
+  assert.ok(files.length > 0)
   assert.deepEqual(listed, files.sort())
+})
+
+test('the register skips files git ignores and tracked entries deleted from the working tree', () => {
+  const root = mkdtempSync(join(tmpdir(), 'known-issues-'))
+  const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+  try {
+    git('init', '-q')
+    mkdirSync(join(root, 'docs/known-issues'), { recursive: true })
+    writeFileSync(join(root, '.gitignore'), '.DS_Store\n')
+    for (const name of ['KI-001.md', 'KI-002.md', '.DS_Store']) {
+      writeFileSync(join(root, 'docs/known-issues', name), entry(name).text)
+    }
+    git('add', 'docs/known-issues/KI-002.md')
+    rmSync(join(root, 'docs/known-issues/KI-002.md'))
+
+    assert.deepEqual(
+      readRegister(root).map(({ name }) => name),
+      ['KI-001.md'],
+    )
+  } finally {
+    rmSync(root, { recursive: true })
+  }
 })
 
 test('the list command refuses an unknown priority', () => {

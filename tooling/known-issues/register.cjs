@@ -2,7 +2,8 @@
 // filename holds the ID so two branches taking the same ID conflict in git.
 'use strict'
 
-const { readdirSync, readFileSync } = require('node:fs')
+const { spawnSync } = require('node:child_process')
+const { existsSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 const ENTRIES = 'docs/known-issues'
@@ -111,14 +112,26 @@ function parseRegister(files) {
   return { entries, problems }
 }
 
+/** Tracked and new files in the register; ignored ones such as `.DS_Store` are not entries. */
+function registerNames(root) {
+  const listed = spawnSync(
+    'git',
+    ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ENTRIES],
+    { cwd: root, encoding: 'utf8' },
+  )
+  if (listed.status !== 0) {
+    throw new Error(`git ls-files failed: ${listed.stderr}`)
+  }
+  const paths = listed.stdout.split('\0').filter(Boolean)
+  // A tracked entry deleted in the working tree is gone from the register.
+  const present = paths.filter((path) => existsSync(join(root, path)))
+  return present.map((path) => path.slice(ENTRIES.length + 1))
+}
+
 /** The register's files, each `{ name, text }`, sorted by name. */
 function readRegister(root) {
-  const directory = join(root, ENTRIES)
-  return readdirSync(directory, { withFileTypes: true })
-    .map((item) => ({
-      name: item.name,
-      text: item.isFile() ? readFileSync(join(directory, item.name), 'utf8') : '',
-    }))
+  return [...new Set(registerNames(root))]
+    .map((name) => ({ name, text: readFileSync(join(root, ENTRIES, name), 'utf8') }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 

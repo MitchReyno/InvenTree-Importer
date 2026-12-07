@@ -47,7 +47,7 @@ Edit the entry's file in place. To close it, set its status to Fixed with the cl
 
 `pnpm test:known-issues`, which CI runs on every change, fails when:
 
-- a file in `docs/known-issues/` is not named `KI-` followed by three or more digits and `.md`, or has extra leading zeros;
+- a file in `docs/known-issues/` that git does not ignore is not named `KI-` followed by three or more digits and `.md`, or has extra leading zeros;
 - an entry has no `#` title, or its header lacks a valid status or priority, or repeats one;
 - the IDs do not run from KI-001 with no gaps, which usually means a renumbering slip;
 - a `TODO(KI-…)` in a tracked file names an entry that is missing or closed.
