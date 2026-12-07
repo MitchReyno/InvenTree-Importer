@@ -1,12 +1,17 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, test, vi } from 'vitest'
+import { createRef } from 'react'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { render } from '#/test/render'
 import { uploadProgress, useUploadQueue, type UploadQueuePorts } from '#/media/useUploadQueue'
-import { MediaUpload } from './MediaUpload'
+import { MediaUpload, type EvidenceUploadHandle } from './MediaUpload'
 import { UploadTile } from './UploadTile'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 type HarnessProps = UploadQueuePorts & { disabled: boolean }
 
@@ -488,4 +493,126 @@ test('a mixed set is typed per file and counted as one pick', async () => {
   expect(items.map((item) => item.status)).toEqual(['uploading', 'waiting', 'waiting', 'not_added'])
   expect(items[3].reason).toMatch(/JPEG or PNG photo, or a PDF/)
   expect(uploadProgress(items)).toEqual({ current: 2, total: 4 })
+})
+
+const ANDROID_CHROME =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+
+function renderPickers({ android, disabled = false }: { android: boolean; disabled?: boolean }) {
+  if (android) {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ANDROID_CHROME)
+  }
+  // A modal leaves the page behind it inert, and an inert input may not open its picker.
+  const inertWhenClicked: boolean[] = []
+  const clicked = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (
+    this: HTMLInputElement,
+  ) {
+    inertWhenClicked.push(this.closest('[inert]') !== null)
+  })
+  const queue = { add: vi.fn() }
+  const handle = createRef<EvidenceUploadHandle>()
+  const view = render(
+    <MediaUpload ref={handle} chooseDisabled={disabled} noteDisabled={false} queue={queue} />,
+  )
+  return { clicked, inertWhenClicked, queue, handle, view }
+}
+
+function clickedInputs(clicked: ReturnType<typeof renderPickers>['clicked']) {
+  return clicked.mock.contexts
+}
+
+test('on Android, Take photos offers Camera or Photo library before opening a picker', async () => {
+  const user = userEvent.setup()
+  const { clicked } = renderPickers({ android: true })
+
+  await user.click(screen.getByRole('button', { name: 'Take photos' }))
+
+  const choice = screen.getByRole('dialog', { name: 'Take photos' })
+  expect(within(choice).getByRole('button', { name: 'Camera' })).toBeEnabled()
+  expect(within(choice).getByRole('button', { name: 'Photo library' })).toBeEnabled()
+  expect(clicked).not.toHaveBeenCalled()
+})
+
+test('on Android, Camera opens a JPEG or PNG camera input and its photo goes to the chosen group', async () => {
+  const user = userEvent.setup()
+  const { clicked, inertWhenClicked, queue, handle } = renderPickers({ android: true })
+
+  act(() => handle.current?.choose('photos', 'group-1'))
+  await user.click(screen.getByRole('button', { name: 'Camera' }))
+
+  const camera = screen.getByLabelText('Take a photo')
+  expect(clickedInputs(clicked)).toEqual([camera])
+  expect(inertWhenClicked).toEqual([false])
+  expect(camera).toHaveAttribute('capture', 'environment')
+  expect(camera).toHaveAttribute('accept', 'image/jpeg,image/png')
+  expect(camera).not.toHaveAttribute('multiple')
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  const taken = photo('camera.jpg')
+  fireEvent.change(camera, { target: { files: [taken] } })
+  expect(queue.add).toHaveBeenCalledWith([taken], 'photos', 'group-1')
+})
+
+test('on Android, Photo library opens the several-photo input without capture', async () => {
+  const user = userEvent.setup()
+  const { clicked, inertWhenClicked, queue, handle } = renderPickers({ android: true })
+
+  act(() => handle.current?.choose('photos', 'group-2'))
+  await user.click(screen.getByRole('button', { name: 'Photo library' }))
+
+  const library = screen.getByLabelText('Choose photos')
+  expect(clickedInputs(clicked)).toEqual([library])
+  expect(inertWhenClicked).toEqual([false])
+  expect(library).toHaveAttribute('multiple')
+  expect(library).not.toHaveAttribute('capture')
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  const picked = [photo('a.png'), photo('b.png')]
+  fireEvent.change(library, { target: { files: picked } })
+  expect(queue.add).toHaveBeenCalledWith(picked, 'photos', 'group-2')
+})
+
+test('elsewhere, Take photos opens the photos input directly, as before', async () => {
+  const user = userEvent.setup()
+  const { clicked } = renderPickers({ android: false })
+
+  await user.click(screen.getByRole('button', { name: 'Take photos' }))
+
+  expect(screen.queryByRole('dialog')).toBeNull()
+  const library = screen.getByLabelText('Choose photos')
+  expect(clickedInputs(clicked)).toEqual([library])
+  expect(library).not.toHaveAttribute('capture')
+})
+
+test('on Android, Add document still opens the document input directly', async () => {
+  const user = userEvent.setup()
+  const { clicked } = renderPickers({ android: true })
+
+  await user.click(screen.getByRole('button', { name: 'Add document' }))
+
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(clickedInputs(clicked)).toEqual([screen.getByLabelText('Choose document')])
+})
+
+test('while picking is disabled, Take photos opens neither the choice nor a picker', () => {
+  const { clicked, handle } = renderPickers({ android: true, disabled: true })
+
+  expect(screen.getByRole('button', { name: 'Take photos' })).toBeDisabled()
+  act(() => handle.current?.choose('photos', 'group-1'))
+
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(clicked).not.toHaveBeenCalled()
+})
+
+test('a choice left open when picking becomes disabled opens no picker', async () => {
+  const user = userEvent.setup()
+  const { clicked, handle, view, queue } = renderPickers({ android: true })
+
+  act(() => handle.current?.choose('photos'))
+  view.rerender(<MediaUpload ref={handle} chooseDisabled noteDisabled={false} queue={queue} />)
+
+  expect(screen.getByRole('button', { name: 'Camera' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Photo library' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  expect(clicked).not.toHaveBeenCalled()
 })
