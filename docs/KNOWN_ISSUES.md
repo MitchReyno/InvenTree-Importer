@@ -19,7 +19,7 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 
 #### KI-001 — `/6` proposals are kept on a lot set that has moved
 
-- **Status:** Open
+- **Status:** Planned — PR-E of [catch-version-skew-early](../openspec/changes/catch-version-skew-early/).
 - **Area:** `intake-server/src/agents/tools/handlers.ts` (`requireCurrentReliance`), `intake-server/src/processing/stable-identity.ts`
 - **Reached by:** a `/6` session reads a lot, Review changes the lot's observation set, and the session then proposes an identity or estimate citing the earlier set version.
 - **Impact:** the tool replies `ok`, and the server marks the proposal stale and starts no successors, so the writer records as published a proposal that is not current. Removing a cited photo and then undoing it restores the set version without clearing the stale marker, so a pending `/6` estimate can be published against a stale identity. This affects every `/6` agent, which is every deployed session.
@@ -222,6 +222,15 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** add a test that observes the report before the decoder starts.
 - **Found in:** `run-test-decodes-on-host`.
 
+#### KI-037 — A preview's committed render requests are lost when guest staging fails
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/shared-vm/stage-evidence.ts`, `intake-server/src/agents/shared-vm/mcp-proxy.ts`; [processing-agent-sessions](../openspec/specs/processing-agent-sessions/spec.md).
+- **Reached by:** a VM agent calls `ask` with `preview: true`, the host commits the render requests and answers, and the guest then fails to stage an image or proxies a bare 502.
+- **Impact:** once [catch-version-skew-early](../openspec/changes/catch-version-skew-early/) lands, the host response reports the committed render requests, but the agent gets the guest's error instead, so it can ask again and queue a second set.
+- **Direction:** carry the host's outcome through guest staging failures, or dedupe the retry with the operation ID of KI-003.
+- **Found in:** `catch-version-skew-early` plan review.
+
 ### Low
 
 #### KI-008 — The synthetic lead keeps an identity made stale without a notice
@@ -294,6 +303,15 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Impact:** the camera and library routes, including #344's Android Camera / Photo library choice, were checked on simulators, and picking several photos from the library was not recorded separately. Mitch accepted the task on that basis.
 - **Direction:** repeat the check on real phones.
 - **Found in:** `polish-ui-styling-and-loading`, task 9.4.
+
+#### KI-036 — The synthetic lead leaves an uncertain write it treated as final unreconciled
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/session/synthetic-lead.ts`
+- **Reached by:** once [catch-version-skew-early](../openspec/changes/catch-version-skew-early/) lands, a lead write answers `outcome_uncertain` and in fact committed.
+- **Impact:** the lead treats the write as final and does not resend it, so a landed observation is never grouped, a landed lot is never reused, or a landed proposal is never followed up; the operator sees it in Review.
+- **Direction:** reconcile through the server-side operation ID of KI-003; lead-side reconciliation was tried in the plan review and kept leaving holes.
+- **Found in:** `catch-version-skew-early` plan review.
 
 ## Closed
 
