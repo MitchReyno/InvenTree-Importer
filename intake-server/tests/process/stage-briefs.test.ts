@@ -271,12 +271,12 @@ test(
 
     // The worker comes back with the switch on, and new evidence reaches the retained lead.
     fixture.config.stageInputs = 'local'
-    // Read from the label: a note delivered after the lead sealed cannot be cited.
+    // Read from the label, since a note delivered after sealing is not citable (KI-004).
     await seedPhoto(
       fixture,
       batchId,
       { width: 768, height: 512 },
-      'Bag: 10k resistor',
+      '10k resistor',
       READY_SECONDS_AGO,
     )
     const after = await startWorker(fixture, root, true)
