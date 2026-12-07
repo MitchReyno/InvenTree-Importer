@@ -1009,6 +1009,32 @@ test('a drawer draft survives its question being answered elsewhere', async () =
   )
 })
 
+test('a drawer closes when its job moves on to another session, rather than showing that one', async () => {
+  history.replaceState(null, '', `#${batchId}/processing/inventory?session=${jobId}`)
+  const { client, cache, key } = mountInventoryDrawer(inventorySnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
+
+  // The session failed and was requeued; the job's next attempt asks something else.
+  const next = inventorySnapshot('9')
+  next.jobs[0] = {
+    ...next.jobs[0],
+    attempt_id: 'f5000000-0000-4000-8000-00000000000f',
+    attempt_number: '2',
+    session_state: 'waiting_input',
+    questions: next.jobs[0].questions.map((question) => ({
+      ...question,
+      id: 'f6000000-0000-4000-8000-00000000000f',
+      attempt_id: 'f5000000-0000-4000-8000-00000000000f',
+    })),
+  }
+  client.read.mockResolvedValue(next)
+  await act(async () => {
+    await cache.refetchQueries({ queryKey: key })
+  })
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+
 test('a drawer draft survives its session leaving the read', async () => {
   const user = userEvent.setup()
   history.replaceState(null, '', `#${batchId}/processing/inventory?session=${jobId}`)
@@ -2490,7 +2516,11 @@ const twoLots: CaptureSnapshotDto = {
   lots: [...batch.lots, { ...batch.lots[0], id: otherLot, label: 'Packet B' }],
 }
 
-/** Lot B's question, asked by the group's session unless another attempt is named. */
+/**
+ * Lot B's question, asked by the group's session unless another attempt is named. A group's
+ * question is stored under its lot's job (`principalForLot` in intake-server's
+ * `agents/tools/capability.ts`, inserted with `principal.jobId` in `agents/tools/handlers.ts`).
+ */
 function packetBQuestion(
   prompt: string,
   state: 'open' | 'answered',
@@ -2507,7 +2537,10 @@ function packetBQuestion(
   }
 }
 
-/** Packets A and B in one Research session; the read keys each lot's questions to its own job. */
+/**
+ * Packets A and B in one Research session. The read lists each lot's questions under its own job
+ * (`questionsByJob` in intake-server's `processing/read.ts`).
+ */
 function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
   const research = (id: string, lot: string, questions: ProcessingQuestionDto[]) => ({
     ...snapshot.jobs[0],
@@ -2528,7 +2561,11 @@ function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
   return read
 }
 
-/** Research with the group's read, its drawer open on lot A or its page for lot A. */
+/**
+ * Research with the group's read, its drawer open on lot A or its page for lot A. The history names
+ * the attempt's lots as `historyAttempts` does, from `readSessionLots` (intake-server's
+ * `agents/tools/history.ts` and `agents/session/session-lots.ts`).
+ */
 function mountGroup(read: ProcessingSnapshotDto, { page = false } = {}) {
   const client = {
     ...clientFixture(),

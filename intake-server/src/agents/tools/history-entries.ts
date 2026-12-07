@@ -77,8 +77,12 @@ function outboxEntryId(item: SessionOutboxItemDto) {
   return `outbox:${item.session_id}:${item.seq}`
 }
 
-function inboxEntryId(item: SessionInboxItemDto) {
-  return `inbox:${item.seq}`
+/**
+ * An inbox row's entry ID. A row of another lot's lineage than the read's own jobs names that
+ * lineage, since each lineage numbers its rows from 1.
+ */
+function inboxEntryId(item: SessionInboxItemDto, lineageId: string, own: boolean) {
+  return own ? `inbox:${item.seq}` : `inbox:${lineageId}:${item.seq}`
 }
 
 /** IDs each kind on the page refers to, gathered before one query per kind. */
@@ -965,7 +969,7 @@ export async function resolveHistoryEntries(
       continue
     }
     entries.push({
-      id: inboxEntryId(row.item),
+      id: inboxEntryId(row.item, row.jobId, context.jobs.has(row.jobId)),
       at: row.item.created_at,
       read: BigInt(row.item.seq) <= (context.ackedSeq.get(row.jobId) ?? 0n),
       ...inboxEntry(resolved, row),

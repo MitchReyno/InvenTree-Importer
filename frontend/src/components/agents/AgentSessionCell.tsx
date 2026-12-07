@@ -104,7 +104,8 @@ export function AgentSessionCell({ session, title, subject, lots, names, loadFai
                 view: 'lots',
                 lotId: session.subject_id!,
               })}
-              aria-label={`Open lot in Review: ${subject}`}
+              // The link opens the row's own lot, which a group's title doesn't name.
+              aria-label={`Open lot in Review: ${lots?.find((lot) => lot.lotId === session.subject_id)?.label ?? subject}`}
             >
               Open lot in Review
             </Link>

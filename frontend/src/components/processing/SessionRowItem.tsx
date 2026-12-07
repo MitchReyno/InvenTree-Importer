@@ -122,7 +122,11 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
             </Button>
           )}
           {recovery.lotHref && (
-            <Link href={recovery.lotHref} aria-label={`Open lot in Review: ${session.subject}`}>
+            <Link
+              href={recovery.lotHref}
+              // The link opens the row's own lot, which a group's subject doesn't name.
+              aria-label={`Open lot in Review: ${session.lots?.find((lot) => lot.lotId === session.lotId)?.label ?? session.subject}`}
+            >
               Open lot in Review
             </Link>
           )}

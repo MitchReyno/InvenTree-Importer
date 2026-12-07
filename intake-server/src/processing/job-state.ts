@@ -147,7 +147,8 @@ export function currentJobState(job: SelectedJob, currency: InputCurrency): Proc
  */
 export function staleOpenQuestion(
   question: { state: string; attemptId: string },
-  job: { state: ProcessingStateDto; attemptId: string },
+  // An unclaimed job has no attempt, so every question it kept is from an earlier one.
+  job: { state: ProcessingStateDto; attemptId: string | null },
 ) {
   return (
     question.state === 'open' &&

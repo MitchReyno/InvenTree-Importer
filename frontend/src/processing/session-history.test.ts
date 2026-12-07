@@ -5,6 +5,7 @@ import {
   citedSources,
   conversation,
   drawerItems,
+  leftSessionReason,
   mergeNewestPage,
   shownUnder,
   viewedPhotos,
@@ -396,5 +397,33 @@ describe('the brief a session started from', () => {
     const held = mergeNewestPage(undefined, history([status(1, 2, 'Started')]))
 
     expect(conversation(held).map((item) => item.kind)).toEqual(['attempt', 'entry'])
+  })
+})
+
+describe('who can message a session', () => {
+  const other = 'f6000000-0000-4000-8000-00000000000f'
+
+  const lot = (job: string, membership: 'active' | 'finished' | 'cancelled') => ({
+    job_id: job,
+    lot_id: job,
+    state: membership === 'active' ? ('running' as const) : ('ready' as const),
+    membership,
+    held: false,
+  })
+
+  const session = (...lots: ReturnType<typeof lot>[]) =>
+    history([], { attempts: [attemptHeader({ lots })] }).session
+
+  it('a lot that left a group still running can’t, and is told why', () => {
+    expect(leftSessionReason(session(lot(H.job, 'cancelled'), lot(other, 'active')))).toMatch(
+      /has left this session/,
+    )
+  })
+
+  it('a lot whose session has ended for every lot still can, as any ended session', () => {
+    expect(leftSessionReason(session(lot(H.job, 'finished')))).toBeUndefined()
+    expect(
+      leftSessionReason(session(lot(H.job, 'finished'), lot(other, 'finished'))),
+    ).toBeUndefined()
   })
 })

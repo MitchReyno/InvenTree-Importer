@@ -271,6 +271,37 @@ test('a lot group’s page names the lots its session serves and where each stan
   ).toEqual(['ATmega328P⟳Working', expect.stringMatching(/…Waiting on Match$/)])
 })
 
+test('a lot that left a still-running group can’t message it from its page, and says why', async () => {
+  const other = 'f6000000-0000-4000-8000-00000000000f'
+  const lots = [
+    {
+      job_id: H.job,
+      lot_id: H.lot,
+      state: 'cancelled' as const,
+      membership: 'cancelled' as const,
+      held: false,
+    },
+    {
+      job_id: other,
+      lot_id: other,
+      state: 'running' as const,
+      membership: 'active' as const,
+      held: false,
+    },
+  ]
+  const processing = client(
+    history([status(1, 5, 'Reading the other lot')], { attempts: [attemptHeader({ lots })] }),
+  )
+  mount(processing)
+
+  const composer = await screen.findByRole('textbox', { name: /^Message/ })
+  await userEvent.type(composer, 'Check again{Enter}')
+  expect(processing.chat).not.toHaveBeenCalled()
+  expect(
+    screen.getByText('This lot has left this session. Send messages from a lot still in it.'),
+  ).toBeVisible()
+})
+
 test('a one-lot group’s page keeps its lot’s title and says when Match holds the lot', async () => {
   const lots = [
     {

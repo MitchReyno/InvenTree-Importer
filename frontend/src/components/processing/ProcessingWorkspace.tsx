@@ -56,7 +56,8 @@ import { AnsweredQuestion } from './AnsweredQuestion'
 import { ClosedQuestion } from './ClosedQuestion'
 import { ProcessingJobCard } from './ProcessingJobCard'
 import { SessionPanel } from './SessionPanel'
-import { SessionDrawerSubject, SessionDrawerTop } from './SessionDrawerTop'
+import { SessionDrawerSubject } from './SessionDrawerSubject'
+import { SessionDrawerTop } from './SessionDrawerTop'
 import { RecentActivity } from './RecentActivity'
 import { useBatchActivity } from '#/processing/useBatchActivity'
 import { JobEarlierAttempts } from './JobEarlierAttempts'
@@ -203,14 +204,24 @@ export function ProcessingWorkspace({
 
     return pending && pending.route === route ? pending : null
   })
-  const [drawer, setDrawer] = useState({ route, jobId: sessionId ?? restored?.jobId ?? null })
+  // The drawer shows one session: its job, and the attempt it opened on (or, from a session link,
+  // the first that a read holds live), so a requeue never swaps in the job's next session.
+  const [drawer, setDrawer] = useState<{
+    route: string
+    jobId: string | null
+    attemptId: string | null
+  }>({
+    route,
+    jobId: sessionId ?? restored?.jobId ?? null,
+    attemptId: restored?.attemptId ?? null,
+  })
   if (drawer.route !== route) {
-    setDrawer({ route, jobId: sessionId })
+    setDrawer({ route, jobId: sessionId, attemptId: null })
   }
   const sessionJobId = drawer.route === route ? drawer.jobId : sessionId
 
-  function setSessionJobId(jobId: string | null) {
-    setDrawer({ route, jobId })
+  function setSessionJobId(jobId: string | null, attemptId: string | null = null) {
+    setDrawer({ route, jobId, attemptId })
   }
 
   // Every mount clears the store once its state has read it, matching route or not. Unmounting
@@ -487,7 +498,12 @@ export function ProcessingWorkspace({
       if (sessionJobId === null) {
         drawerRestore?.disarm()
       } else {
-        drawerRestore?.set({ route, jobId: sessionJobId, focusNext: fromDrawer })
+        drawerRestore?.set({
+          route,
+          jobId: sessionJobId,
+          attemptId: drawer.attemptId,
+          focusNext: fromDrawer,
+        })
       }
       // The batch says so itself when its saved values can't be read.
       await onSaved()
@@ -782,7 +798,14 @@ export function ProcessingWorkspace({
       target.scrollIntoView?.({ block: 'center' })
     }
   }, [focusKey, loaded])
-  const liveSessionJob = snapshot?.jobs.find((job) => job.id === sessionJobId && job.session_state)
+  const drawerJob = snapshot?.jobs.find((job) => job.id === sessionJobId && job.session_state)
+  if (drawer.route === route && drawer.jobId !== null && drawer.attemptId === null && drawerJob) {
+    setDrawer({ ...drawer, attemptId: drawerJob.attempt_id ?? null })
+  }
+  const liveSessionJob =
+    drawerJob && (drawer.attemptId === null || drawerJob.attempt_id === drawer.attemptId)
+      ? drawerJob
+      : undefined
 
   /**
    * Opens a job's session in the drawer while this read holds it live, and the row's attempt if it
@@ -799,7 +822,7 @@ export function ProcessingWorkspace({
       location.hash = page
       return
     }
-    setSessionJobId(jobId)
+    setSessionJobId(jobId, row?.attemptId ?? job?.attempt_id ?? null)
   }
 
   // The page's answer has folded; focus follows once its target has rendered, even after a
@@ -931,7 +954,7 @@ export function ProcessingWorkspace({
   // Each leave is its own event, so a session that leaves again has its link cleared again.
   const [leave, setLeave] = useState<{ jobId: string } | null>(null)
   if (sessionLeft) {
-    setDrawer({ route, jobId: null })
+    setDrawer({ route, jobId: null, attemptId: null })
     setCloseBlocked(false)
     setLeave({ jobId: sessionJobId })
   }

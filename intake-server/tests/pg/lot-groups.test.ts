@@ -757,6 +757,46 @@ test('a synthetic group turn publishes for every lot, and a lot’s item reaches
       payload: { text: 'Check the second lot again.' },
     }),
   )
+  // Two lots' items with the same sequence are two entries on every page that shows both.
+  const chat = (lineageId: string, text: string) =>
+    transaction(fixture.api.pool, (client) =>
+      appendSessionInbox(client, {
+        binding: fixture.config,
+        lineageId,
+        actorId: fixture.config.actorId,
+        idempotencyKey: randomUUID(),
+        kind: 'chat',
+        payload: { text },
+      }),
+    )
+  const nextSeq = async (lineageId: string) =>
+    Number(
+      (
+        await fixture.db.pool.query<{ seq: string }>(
+          'SELECT coalesce(max(seq),0)::text AS seq FROM agent_session_inbox WHERE session_lineage_id=$1',
+          [lineageId],
+        )
+      ).rows[0].seq,
+    ) + 1
+  const [first, second] = [research[0].job_id, research[1].job_id]
+  while ((await nextSeq(first)) !== (await nextSeq(second))) {
+    const behind = (await nextSeq(first)) < (await nextSeq(second)) ? first : second
+    await chat(behind, 'Catching up.')
+  }
+  await chat(first, 'Same number, first lot.')
+  await chat(second, 'Same number, second lot.')
+  for (const job of research) {
+    const page = (await fixture.http(`/batches/${batchId}/processing/${job.job_id}/history`))
+      .value as SessionHistoryDto
+    const ids = page.entries.map((entry) => entry.id)
+    assert.equal(new Set(ids).size, ids.length, `page of ${job.job_id}`)
+    const texts = page.entries.flatMap((entry) =>
+      entry.details.kind === 'chat' ? [entry.details.text] : [],
+    )
+    assert.ok(
+      texts.includes('Same number, first lot.') && texts.includes('Same number, second lot.'),
+    )
+  }
   // Every lot's page shows the session's items, whichever lot's lineage holds them.
   for (const job of research) {
     const page = (await fixture.http(`/batches/${batchId}/processing/${job.job_id}/history`))
@@ -1826,4 +1866,58 @@ test('a claim that only takes a retired lot out of its group reports a Processin
     [attemptId, research[0].job_id],
   )
   assert.equal(membership.rows[0].state, 'cancelled')
+})
+
+test('a group whose anchor lot was cancelled is routed through a lot still in it', async (t) => {
+  const { fixture, batchId } = await groupBatch(t, { research: 5, images: 8 })
+  const images = await stageJobs(fixture, batchId, 'images')
+  const g1 = images[0].attempt_id!
+  const a = await anchorOf(fixture, g1)
+  const revision = await fixture.db.pool.query<{ revision: string }>(
+    'SELECT revision::text FROM processing_job WHERE id=$1',
+    [a],
+  )
+  await cancelProcessing(fixture.api.pool, fixture.config, batchId, a, randomUUID(), {
+    expected_revision: revision.rows[0].revision,
+    attempt_id: g1,
+  })
+
+  const list = await sessionList(fixture)
+  const row = list.sessions.find((session) => session.attempt_id === g1)!
+  assert.notEqual(row.job_id, a)
+  assert.equal(row.lots?.find((lot) => lot.job_id === row.job_id)?.membership, 'active')
+  await assertPagesShowRows(fixture, batchId, list)
+})
+
+test('a lot back in the queue keeps the questions its earlier session asked in the read', async (t) => {
+  const batch = await groupBatch(t, { research: 5, images: 8 })
+  const { fixture, batchId } = batch
+  const research = await stageJobs(fixture, batchId, 'research')
+  const attemptId = research[0].attempt_id!
+  await runSessionTurn(batch.deps, attemptId, new AbortController().signal)
+  const lot = research[1].job_id
+  const asked = await fixture.db.pool.query<{ id: string }>(
+    'SELECT id FROM processing_question WHERE job_id=$1 AND attempt_id=$2',
+    [lot, attemptId],
+  )
+  assert.ok(asked.rows.length > 0)
+  // Released back to the queue, as a failed group requeues its lots.
+  await transaction(fixture.writer.pool, async (client) => {
+    await supersedeJobAttempts(client, lot)
+    await client.query(
+      `UPDATE processing_job SET current_attempt_id=NULL, state='unclaimed', unclaimed_since=now(),
+         revision=revision+1 WHERE id=$1`,
+      [lot],
+    )
+  })
+
+  const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
+    .value as ProcessingSnapshotDto
+  const job = snapshot.jobs.find((item) => item.id === lot)!
+  assert.equal(job.state, 'unclaimed')
+  assert.deepEqual(
+    job.questions.map((question) => [question.id, question.attempt_id]).sort(),
+    asked.rows.map((row) => [row.id, attemptId]).sort(),
+  )
+  assert.ok(job.questions.every((question) => question.state !== 'open'))
 })

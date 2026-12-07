@@ -401,6 +401,29 @@ test('a failed row in Processing’s session list offers Start fresh, its failur
   await waitFor(() => expect(api.processing.replaceSession).toHaveBeenCalledTimes(1))
 })
 
+test('a failed group’s row in Processing names the lot its Review link opens', async () => {
+  const other = 'f7000000-0000-4000-8000-00000000000f'
+  const row = sessionRow({
+    attempt_id: H.attempt,
+    batch_id: H.batch,
+    job_id: H.job,
+    subject_id: H.lot,
+    state: 'failed',
+    session_state: 'failed',
+    lots: [
+      { job_id: H.job, lot_id: H.lot, state: 'failed', membership: 'failed', held: false },
+      { job_id: other, lot_id: other, state: 'failed', membership: 'failed', held: false },
+    ],
+  })
+  mount(clients(failedJob(), sessionList({ sessions: [row] })), 'overview')
+
+  const card = await screen.findByRole('region', { name: 'Agent sessions' })
+  const recovery = await within(card).findByRole('group', { name: 'Recover Research · 2 lots' })
+  expect(
+    within(recovery).getByRole('link', { name: 'Open lot in Review: GE S2CN1 diodes' }),
+  ).toHaveAttribute('href', `#${H.batch}/review/lots/${H.lot}`)
+})
+
 test('Start fresh sends the capture revision of the read that gave the job’s revision', async () => {
   const api = clients(failedJob())
   // The batch prop still holds revision 8; this mount's Processing read is at 9.

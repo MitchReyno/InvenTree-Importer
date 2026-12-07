@@ -13,6 +13,8 @@ export type DrawerRestore = {
   /** The Processing route the drawer was open on. */
   route: string
   jobId: string
+  /** The session the drawer showed; a job that moved on to another closes it instead. */
+  attemptId: string | null
   /** Focus moves to the drawer's next question, as it would have without the remount. */
   focusNext: boolean
 }

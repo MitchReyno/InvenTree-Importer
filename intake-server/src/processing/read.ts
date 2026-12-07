@@ -300,7 +300,7 @@ async function projectProposalsForJob(
 }
 
 function projectQuestionsForJob(
-  job: SelectedJob,
+  job: { attemptId: string | null; subjectId: string | null },
   questions: readonly RetainedQuestionRow[],
   currentState: ProcessingStateDto,
   batchSubjects: ReadonlySet<string>,
@@ -398,14 +398,16 @@ export async function processingSnapshot(
     client,
     retainedJobs.map((job) => job.id),
   )
+  // A lot back in the queue keeps the questions its earlier sessions asked, for their Answered folds.
+  const waiting = await unclaimedJobs(client, capture.id)
   const groupedQuestions = sessions
     ? await questionsByJob(
         client,
-        retainedJobs.map((job) => job.id),
+        [...retainedJobs, ...waiting].map((job) => job.id),
       )
     : new Map<string, RetainedQuestionRow[]>()
   const allQuestionIds: string[] = []
-  for (const job of retainedJobs) {
+  for (const job of [...retainedJobs, ...waiting]) {
     const jobQuestions = groupedQuestions.get(job.id)
     if (!jobQuestions) {
       continue
@@ -494,7 +496,8 @@ export async function processingSnapshot(
       questions,
     })
   }
-  for (const job of await unclaimedJobs(client, capture.id)) {
+  // TODO(KI-069): a lot whose queue entry was cancelled before a claim is in neither list.
+  for (const job of waiting) {
     jobs.push({
       id: job.id,
       subject_id: job.subjectId,
@@ -504,7 +507,13 @@ export async function processingSnapshot(
       // Cancel takes an unclaimed lot by its job and revision.
       can_cancel: !capture.archived,
       proposals: [],
-      questions: [],
+      questions: projectQuestionsForJob(
+        { attemptId: null, subjectId: job.subjectId },
+        groupedQuestions.get(job.id) ?? [],
+        'unclaimed',
+        batchSubjects,
+        figureStates,
+      ),
     })
   }
   const configured = Buffer.byteLength(config.channelSecret) >= MIN_CHANNEL_SECRET_BYTES

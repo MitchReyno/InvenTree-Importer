@@ -413,6 +413,20 @@ function positionOf(row: HistoryRow): HistoryPosition {
 }
 
 /**
+ * A `before` cursor as a position. One issued before inbox rows were ordered by lineage holds the
+ * nil UUID; the rows it paged were the job's own, so it continues from the job's own lineage.
+ */
+function readCursor(before: string | undefined, jobId: string) {
+  if (before === undefined) {
+    return undefined
+  }
+  const position = decodeHistoryCursor(before)
+  const legacy = position.stream === INBOX_STREAM && position.attemptId === INBOX_ORDER_ATTEMPT
+
+  return legacy ? { ...position, attemptId: jobId } : position
+}
+
+/**
  * A job's session history: the newest page without `before`, the next older page with it. The
  * page, its cursor and the session metadata come from one repeatable-read snapshot, scoped to
  * the batch and the caller's account.
@@ -424,7 +438,7 @@ export async function readSessionHistory(
   jobId: string,
   options: { before?: string } = {},
 ): Promise<SessionHistoryDto> {
-  const before = options.before === undefined ? undefined : decodeHistoryCursor(options.before)
+  const before = readCursor(options.before, jobId)
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const job = await scopedSessionJob(client, config, batchId, jobId)

@@ -5,7 +5,12 @@ import type { ProcessingJobDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
-import { conversation, filterCount, type ConversationFilter } from '#/processing/session-history'
+import {
+  conversation,
+  filterCount,
+  leftSessionReason,
+  type ConversationFilter,
+} from '#/processing/session-history'
 import { useSessionPageHistory } from '#/processing/useSessionHistory'
 import { useQuestionsWithDrafts } from '#/processing/useQuestionsWithDrafts'
 import type { ProcessingClient } from '#/processing/types'
@@ -190,7 +195,7 @@ export function SessionPage(props: Props) {
             refresh={() => void query.refetch()}
             startFresh={props.startFresh}
             freshReason={freshReason}
-            sendUnavailable={props.sendUnavailable}
+            sendUnavailable={props.sendUnavailable ?? leftSessionReason(session)}
             freshDisabled={
               props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id
             }

@@ -172,3 +172,36 @@ test('a group’s folded attempts link to the lot page that shows them, and name
   expect(attempts.getAllByRole('listitem')[0]).not.toHaveTextContent(/slot/)
   expect(screen.getByText('1 older attempt is on the session pages of its lots.')).toBeVisible()
 })
+
+test('a failed group’s Review link names the lot it opens, not the group', () => {
+  render(
+    <AgentSessionTable
+      caption="Resistor batch"
+      names={{ ...names, liveLots: new Set([S.lot(1), S.lot(2)]) }}
+      rows={[
+        sessionRow({
+          state: 'failed',
+          session_state: 'failed',
+          lots: [
+            {
+              job_id: S.job(1),
+              lot_id: S.lot(1),
+              state: 'failed',
+              membership: 'failed',
+              held: false,
+            },
+            {
+              job_id: S.job(2),
+              lot_id: S.lot(2),
+              state: 'failed',
+              membership: 'failed',
+              held: false,
+            },
+          ],
+        }),
+      ]}
+    />,
+  )
+
+  expect(screen.getByRole('link', { name: 'Open lot in Review: Crystal' })).toBeVisible()
+})

@@ -824,7 +824,8 @@ const ENTRY_UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[
 /** `outbox:<attempt>:<seq>` or `inbox:<seq>`; a web read adds `:web:<source index>`. */
 export const SessionHistoryEntryId = Type.String({
   maxLength: 80,
-  pattern: `^(inbox:${ENTRY_SEQ}|outbox:${ENTRY_UUID}:${ENTRY_SEQ}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])`,
+  // Another lot's inbox row names its lineage, since each lineage numbers its own rows.
+  pattern: `^(inbox:(${ENTRY_UUID}:)?${ENTRY_SEQ}|outbox:${ENTRY_UUID}:${ENTRY_SEQ}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])`,
 })
 /** The oldest row of a page, opaque to clients; pass it back as `before` for the next older page. */
 export const SessionHistoryCursor = Type.String({

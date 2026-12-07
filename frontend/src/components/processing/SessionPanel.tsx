@@ -5,7 +5,7 @@ import {
 } from '#/components/agents/SessionFailureDetails'
 import type { ProcessingJobDto } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
-import { drawerItems } from '#/processing/session-history'
+import { drawerItems, leftSessionReason } from '#/processing/session-history'
 import {
   newestInboxSeq,
   unreadPendingSends,
@@ -109,6 +109,7 @@ export function SessionPanel({
         label={`Message ${STEP_LABEL[step] ?? 'Processing'}`}
         state={sessionState}
         newestInboxSeq={newestInboxSeq(entries)}
+        sendUnavailable={leftSessionReason(session)}
         send={(text, key) => client.chat(batchId, job.id, { idempotency_key: key, text }, key)}
         refresh={() => void history.refetch()}
         startFresh={startFresh}

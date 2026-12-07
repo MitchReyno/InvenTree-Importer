@@ -138,15 +138,17 @@ const CLASSIFIED_SESSIONS = `
               COALESCE(j.current_attempt_id=scoped.attempt_id, false) DESC,
               m.joined_at DESC, scoped.number DESC, scoped.attempt_id DESC
   ),
-  -- One row per newest session, keyed by its anchor job while it is the anchor's newest, else by
-  -- the first lot whose newest it is, so each job keys at most one row and opens that session.
+  -- One row per newest session, keyed by a lot still in it before one that left, so its drawer and
+  -- page send to a lot the session reads; then by its anchor job while that is the anchor's newest,
+  -- else by the first lot whose newest it is. Each job keys at most one row and opens that session.
   listed AS (
     SELECT DISTINCT ON (served.attempt_id) served.attempt_id, served.job_id
       FROM served
       JOIN scoped ON scoped.attempt_id=served.attempt_id
       JOIN public.processing_attempt_lot m
         ON m.attempt_id=served.attempt_id AND m.job_id=served.job_id
-     ORDER BY served.attempt_id, served.job_id=scoped.job_id DESC, m.joined_at, served.job_id
+     ORDER BY served.attempt_id, m.state='active' DESC, served.job_id=scoped.job_id DESC,
+              m.joined_at, served.job_id
   ),
   newest AS (
     SELECT scoped.attempt_id, listed.job_id, scoped.batch_id,
