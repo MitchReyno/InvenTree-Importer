@@ -117,14 +117,9 @@ test('a missing, repeated or invalid header field fails', () => {
   ])
 })
 
-test('a gap in the IDs fails', () => {
-  const files = [entry('KI-002.md'), entry('KI-003.md'), entry('KI-006.md')]
-
-  assert.deepEqual(parseRegister(files).problems, [
-    'docs/known-issues: KI-001 is missing; IDs run from KI-001 with no gaps',
-    'docs/known-issues: KI-004 is missing; IDs run from KI-001 with no gaps',
-    'docs/known-issues: KI-005 is missing; IDs run from KI-001 with no gaps',
-  ])
+test('IDs may have gaps, since claimed IDs can merge out of order', () => {
+  const { problems } = parseRegister([entry('KI-002.md'), entry('KI-005.md')])
+  assert.deepEqual(problems, [])
 })
 
 test('the list groups entries by priority, then ID, and can keep only open ones', () => {
