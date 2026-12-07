@@ -463,11 +463,37 @@ export async function syntheticLeadTurn(
     }
   }
 
+  // Photo versions any read or fetch this turn showed removed: the removal made stale what relied
+  // on them, even once Undo brings them back. Planning uses `removedNow` and the latest read.
+  const seenRemoved = new Set<string>()
+  const listedThisTurn = new Set<string>()
+
+  // A reading listed before and missing now was removed. A photo refused as removed whose readings
+  // a later read lists again was restored, so it is planned with, though its removal still counts.
+  const observe = (read: BatchLots) => {
+    for (const [key, observation] of Object.entries(observations)) {
+      if (!observation) {
+        continue
+      }
+      const versionId = key.split('#')[0]
+      if (read.observed.has(observation.id)) {
+        listedThisTurn.add(observation.id)
+        if (removedNow.delete(versionId)) {
+          seenRemoved.add(versionId)
+        }
+      } else if (observation.published || listedThisTurn.has(observation.id)) {
+        seenRemoved.add(versionId)
+      }
+    }
+  }
+
+  observe(view)
   await keepEdits(view)
 
-  // Every later read keeps the edits it shows, so a decision made from it sees them too.
+  // Every later read keeps the edits and removals it shows, so a decision made from it sees them.
   const readBatch = async () => {
     const read = await readBatchLots(call, manifest)
+    observe(read)
     await keepEdits(read)
     return read
   }
@@ -937,9 +963,6 @@ export async function syntheticLeadTurn(
     const rejectedFallbacks = new Set<Sealed>()
     // Notes relied on that Review has removed or replaced, found this turn, as `note id:`.
     const goneNotes = new Set<string>()
-    // Photo versions any read this turn showed removed: the removal made stale what relied on
-    // them, even if Undo has brought them back since.
-    const seenRemoved = new Set<string>()
 
     // Whether a sealed note's photo is still there with the text it was sealed with.
     const sealedNoteState = async (sealed: Sealed): Promise<NoteState> => {

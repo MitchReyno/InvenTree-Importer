@@ -105,6 +105,33 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** keep delivered photos that are not yet examined in the checkpoint until they are, as sealed ones are.
 - **Found in:** `synthetic-lead-removal-and-notes`.
 
+#### KI-013 — The synthetic lead's sequence world models `/7` proposal currentness too narrowly
+
+- **Status:** Open
+- **Area:** `intake-server/tests/synthetic-lead.test.ts` (`reviewWorld`)
+- **Reached by:** a `/7` sequence where Review corrects a note an identity cites, or removes a lot member the identity did not cite.
+- **Impact:** the server treats a replaced note as no longer current when read (`processing/identity-basis.ts`), stales proposals relying on the lot's observation set, and matches every past note on a removed photo (`processing/currentness.ts`); the world does none of these, and logs a violation where the server would refuse a write citing a replaced note (`agents/tools/handlers.ts`). A `/7` lead bug on these paths could pass the sequence test.
+- **Direction:** model effective currentness apart from explicit stale notices, keep note IDs by saved revision, apply removal to set and past-note reliance, and return the server's `stale` refusal.
+- **Found in:** `synthetic-lead-removal-and-notes`.
+
+#### KI-014 — The synthetic lead's sequence world does not send Undo or `/7` correction notices
+
+- **Status:** Open
+- **Area:** `intake-server/tests/synthetic-lead.test.ts` (`reviewWorld`)
+- **Reached by:** any sequence with Undo, or a `/7` operator edit that stales no modelled proposal.
+- **Impact:** the server sends restored originals to the lead as evidence notices, and tells a `/7` lead of every correction with its revision metadata (`processing/currentness.ts`). The world sends neither, and runs a turn on every step whether or not anything woke it, so the lead's handling of those notices, and of turns that only a notice would start, is untested.
+- **Direction:** queue the server's notices in its order and validate their shape; tell a turn woken by a notice from a retry or idle probe; inject Undo between turns and between tool calls.
+- **Found in:** `synthetic-lead-removal-and-notes`.
+
+#### KI-015 — The synthetic lead's sequence oracle exempts more than the cases it names
+
+- **Status:** Open
+- **Area:** `intake-server/tests/synthetic-lead.test.ts` (`settledViolations`)
+- **Reached by:** a multi-lot sequence with an edit the server does not announce, a raced removal, or an operator-owned count.
+- **Impact:** an unannounced edit exempts every lot from the citation and count checks until each writes again; a raced removal exempts the whole lot, even if a later read saw it; and a `/6` lot with no count to state is not checked for a stand-in written over the operator's. A wrong write in an exempt lot, or one repaired later, can pass.
+- **Direction:** scope each exemption to the proposal and the removal or edit it is for, and check each accepted count against what the lead could see when it was written. Inject at read and fetch boundaries too.
+- **Found in:** `synthetic-lead-removal-and-notes`.
+
 ### Low
 
 #### KI-008 — The synthetic lead keeps an identity made stale without a notice
@@ -123,6 +150,15 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Reached by:** Review corrects the sealed note of every reading a lot could cite, or the fallback note a label-only lot relies on, so the lot settles with no identity, and later edits that note back to exactly the text sealed.
 - **Impact:** nothing requeues a lot with no stated identity, so it stays without an identity although a reading or note can be cited again. Correcting a note is common; correcting it back to the sealed text is not.
 - **Direction:** requeue lots left without an identity on a revision notice, with note fetches that cannot fail the lot; making such lots wait instead would keep every corrected lot pending and fetching on each turn.
+- **Found in:** `synthetic-lead-removal-and-notes`.
+
+#### KI-016 — The synthetic lead's sequence world always forms lots as asked
+
+- **Status:** Open
+- **Area:** `intake-server/tests/synthetic-lead.test.ts` (`reviewWorld`, `propose_lot`)
+- **Reached by:** Review editing an observation after it is recorded and before the lead proposes its lot.
+- **Impact:** the server can refuse the lot write as `stale` and, after a re-read, suggest the observation rather than add it (`capture/evidence-observations.ts`). The world always adds active members at the old revision, so the lead's retry and suggestion paths are not exercised by the sequence test.
+- **Direction:** advance write revisions, model the server's stale and suggested outcomes with citations, and inject an operator edit between recording and lot formation.
 - **Found in:** `synthetic-lead-removal-and-notes`.
 
 ## Closed

@@ -133,6 +133,17 @@ None yet.
     - `seenRemoved` only adds to what `forgetIfHidden` forgets; selection and hiding still use the current read, so it cannot make the lead cite a removed photo or hide a restored one. It lasts one turn.
     - Searched `readBatch()`: seven calls. Lot formation's count check and stale-reply re-read, the no-note lot check, the first publication read, the re-read after a write refused for a removal, the re-read when the estimate check finds a removal, and the estimate's last read. Only the last decides a write without planning the lot again, so only it needed the membership check.
 
+- **2026-12-07, review round 21** (at `fe94007b`): two important findings in the lead and four in the sequence world.
+  - Lead, one rule broken in two places: the lead used one record of removal both to decide what a removal made stale and to plan new writes.
+    - A removal seen only by the turn's opening read, undone before the publication read, left the identity and estimate the removal made stale in place.
+    - A photo a note fetch found removed stayed excluded after a later read listed it again, so the lead wrote the stand-in count.
+    - Fixed by keeping the two apart: every read and fetch adds to the turn's removal history (`observe`), which only decides what is stale, and a read that lists a refused photo's readings again restores it for planning. Regressions check what was written; both are RED on the previous lead.
+  - World: rounds 19 to 21 all found mid-turn timing cases, and checking the world against the server code surfaced four more fixture gaps. Mitch chose to fix the lead findings, record the world gaps for follow-up and move to merge: KI-013 (`/7` currentness), KI-014 (Undo and `/7` correction notices), KI-015 (oracle exemptions scoped too wide), all Medium, and KI-016 (lot formation outcomes), Low.
+  - Impact check:
+    - Searched `removedNow` (13 uses): recording (`listed`, the fetch refusals while examining photos), the fallback and sealed-note checks, `isHidden`, the `/7` unlisted fetch and the estimate check. `observe` only deletes from it when a read lists the photo's readings, which means the photo is live; each reader then treats it as live, which matches the server.
+    - `seenRemoved` is read only by `forgetIfHidden`, which only forgets; it now also takes the opening read and every later read.
+    - Searched `readBatch()` and the opening `view`: all eight reads go through `observe`.
+
 ## Open items
 
 Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
@@ -142,6 +153,10 @@ Recorded in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md):
 - KI-004 (Medium): notes delivered after sealing cannot be cited.
 - KI-001 and KI-002 (High): the server-side gaps from `synthetic-lead-review-edits`.
 - KI-011 (Medium): a photo delivered by notice and removed before the lead first reads it is never read after Undo.
+- KI-013 (Medium): the sequence world models `/7` proposal currentness too narrowly.
+- KI-014 (Medium): the sequence world does not send Undo or `/7` correction notices.
+- KI-015 (Medium): the sequence oracle exempts more than the cases it names.
+- KI-016 (Low): the sequence world always forms lots as asked.
 - KI-012 (Low): a note corrected back to its sealed text does not bring a settled lot back.
 - KI-010 (Medium): a frontend test that fails at this branch's base, unrelated to the change.
 - KI-006 and KI-007 (Medium): unrelated intermittent tests seen during this change.

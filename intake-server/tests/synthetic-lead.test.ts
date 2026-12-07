@@ -4923,6 +4923,7 @@ function reviewWorld(rng: ReturnType<typeof seeded>, log: string[], mode: 6 | 7)
         return { ok: true, id, revision: String(revision) }
       }
       case 'propose_lot': {
+        // TODO(KI-016): always forms the lot as asked; the server can refuse as stale or suggest.
         const existing = args.lot_id ? String(args.lot_id) : lotOfKey.get(String(args.label))
         const id = existing ?? (lots.size ? randomUUID() : lotId)
         lotOfKey.set(String(args.label ?? ''), id)
@@ -5429,5 +5430,66 @@ test('a /6 estimate does not send the stand-in count when Undo lands during publ
 
     assert.deepEqual(estimates(), ['9', '9'])
     assert.deepEqual([...world.violations, ...world.settledViolations()], [])
+  })
+})
+
+test('a /6 removal seen by the opening read makes the identity stale though Undo lands before publication', async () => {
+  await withCwd(async (cwd) => {
+    const older = pinned('1', 'LED 0603 red ×5')
+    const newer = pinned('2', 'LED 0603 red ×9')
+    const { world, turn, estimates, log } = drivenWorld(cwd, [older, newer])
+    await turn([])
+    assert.deepEqual(estimates(), ['9'])
+    const identities = () => log.filter((line) => line.includes('→ identity')).length
+
+    // The removal turn's opening read sees the photo gone; Undo lands before the next read.
+    world.remove(newer.versionId)
+    const call = world.call
+    world.call = async (name, args) => {
+      const reply = await call(name, args)
+      if (name === 'read_batch') {
+        world.restore(newer.versionId)
+        world.call = call
+      }
+      return reply
+    }
+    await turn([])
+
+    assert.equal(identities(), 2)
+    assert.deepEqual(estimates(), ['9', '9'])
+    assert.deepEqual([...world.violations, ...world.settledViolations()], [])
+  })
+})
+
+test('a /6 estimate never writes the stand-in count when Undo follows a fetch that found the photo removed', async () => {
+  await withCwd(async (cwd) => {
+    const older = pinned('1', 'LED 0603 red ×5')
+    const newer = pinned('2', 'LED 0603 red ×9')
+    const { world, turn, estimates } = drivenWorld(cwd, [older, newer])
+    // Review removes the newer photo once the identity is written, and Undo restores it just after
+    // the estimate check's fetch is refused as removed.
+    const call = world.call
+    let stage: 'identity' | 'fetch' | 'done' = 'identity'
+    world.call = async (name, args) => {
+      const reply = await call(name, args)
+      const proposal = (args as { proposal?: { quantity?: unknown } }).proposal
+      if (stage === 'identity' && name === 'propose' && proposal && !proposal.quantity) {
+        world.remove(newer.versionId)
+        stage = 'fetch'
+      } else if (
+        stage === 'fetch' &&
+        name === 'fetch_evidence' &&
+        String(args.version_id) === newer.versionId
+      ) {
+        world.restore(newer.versionId)
+        stage = 'done'
+      }
+      return reply
+    }
+    await turn([])
+
+    assert.equal(stage, 'done')
+    assert.ok(!estimates().includes('5'), `estimates written: ${estimates().join(', ')}`)
+    assert.equal(estimates().at(-1), '9')
   })
 })
