@@ -249,12 +249,12 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** give local request refusals their own code or category, separately from thread and turn requests.
 - **Found in:** `name-agent-failure-causes` plan review.
 
-#### KI-035 — A lost VM final report is recovered only against a fake guest in tests
+#### KI-035 — A lost VM final report is recovered only against a test peer
 
 - **Status:** Open — [`name-agent-failure-causes`](../openspec/changes/name-agent-failure-causes/) task 6 records the limit.
 - **Area:** `intake-server/tests/process/shared-vm-terminal.test.ts`, `tooling/deployment/tests/`; [shared-vm-execution](../openspec/specs/shared-vm-execution/spec.md).
 - **Reached by:** verifying journal recovery of a turn's cause and provider error.
-- **Impact:** the probe path with journal detail is exercised against `tests/support/fake-vm-guest.ts`, and the qualification scripts check only outcome replay across images, so a real paired guest recovering detail after a dropped connection is untested.
+- **Impact:** the lost-report path is exercised by an inline peer in `intake-server/tests/process/shared-vm-terminal.test.ts`, which the plan extends to answer the probe with journal detail, and the qualification scripts check only outcome replay across images, so a real paired guest recovering detail after a dropped connection is untested.
 - **Direction:** add a qualification run that drops the connection after a failed turn on a real paired guest and checks the stored cause.
 - **Found in:** `name-agent-failure-causes` plan review.
 
