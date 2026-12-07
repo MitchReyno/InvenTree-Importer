@@ -122,11 +122,17 @@ In both branches, never create the root as a side effect: do not run `openspec i
    `docs/KNOWN_ISSUES.md` (one `docs/known-issues/KI-###.md` file per entry;
    the guide describes the format, and `pnpm known-issues` lists them):
 
-   - Every open item in the change's `notes.md` that the change did not
-     resolve has a register entry, cited by its `KI-###` ID. Add any that are
-     missing as new entry files, each with an ID claimed through
-     `pnpm known-issues:claim claim --subject "<subject>"`, with a priority
-     from the register's scale.
+   - Collect the change's unresolved items from the final `notes.md` open
+     items, the deferred limits in `design.md`'s "Risks and open decisions",
+     and the plan PR's body.
+   - Each one that is a defect in merged behaviour, including a deferred
+     limit whose behaviour this change built, has a register entry cited by
+     its `KI-###` ID. Add any that are missing as new entry files, each with
+     an ID claimed through `pnpm known-issues:claim claim --subject
+     "<subject>"`, with a priority from the register's scale.
+   - Each one about behaviour still unbuilt is not registered: the final
+     notes link the follow-up plan or backlog item that owns it. Add any
+     missing links.
    - Every entry the change fixed is marked Fixed in its file with the change
      named, and its `TODO(KI-###)` comments are gone; run
      `pnpm test:known-issues`.

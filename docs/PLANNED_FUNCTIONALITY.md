@@ -355,6 +355,26 @@ Before this change, PG and process tests that only need decoded media as setup d
 - Prerequisites: The technical debt register (#326), merged.
 - OpenSpec: [run-test-decodes-on-host](../openspec/changes/archive/2026-12-07-run-test-decodes-on-host/)
 
+#### BI-031 — Make agent turn lifecycle state explicit
+
+An agent turn's lifecycle is spread across flags, timers and call sites that must agree, so recent fixes in these files took many review rounds over the order of events, and relay, admission and capacity failures were found only in real batches. The agent child gets one transition function over an explicit state, the synthetic lead one for its saved state, and the session runner one place deciding what a settled turn keeps, each refactor behind characterization tests. An operator message refused by an exiting CLI stops discarding the output the CLI completed. The opt-in real-VM smoke suite gains relay capacity, admission and cancellation scenarios.
+
+- Change: `explicit-agent-turn-state`
+- Status: Planned
+- Size: L — two state machines, a settlement retention table, one behaviour fix and three real-VM smoke scenarios, in six PRs.
+- Prerequisites: BI-029 (`capture-agent-raw-output`, plan merged in #329) PR-A before the agent child refactor and PR-B before the settlement refactor; not yet satisfied. No other BI item is a prerequisite; within BI-031 the child refactor and the refused-write fix follow its characterization PR.
+- OpenSpec: [explicit-agent-turn-state](../openspec/changes/explicit-agent-turn-state/)
+
+#### BI-032 — Name the cause of agent failures
+
+Agent failures are often reported under the wrong reason or none: a VM turn that crashed reads as a provider connection problem, a turn recovered after a lost connection loses its cause, and a failed operator-message delivery can hide the error the CLI had already reported. One codec carries a VM turn's outcome, provider error and cause through every hop, the guest journals them beside the outcome, one function decides a session turn's error, failures take the category and guidance of where they came from, and the development decoder's summary names the error that stopped it.
+
+- Change: `name-agent-failure-causes`
+- Status: Planned
+- Size: M — a failure-model table, a precedence function, a frame codec and a journal detail record, in five PRs.
+- Prerequisites: None. Either order with BI-029 (`capture-agent-raw-output`, plan merged in #329), whose task 4 already supports the codec landing before or after its PR-C (codec first preferred), and with BI-031 (`explicit-agent-turn-state`, plan merged in #337) PR-D.
+- OpenSpec: [name-agent-failure-causes](../openspec/changes/name-agent-failure-causes/)
+
 ### Medium
 
 #### BI-011 — Remove unused legacy code

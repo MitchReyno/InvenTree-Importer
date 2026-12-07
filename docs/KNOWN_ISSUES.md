@@ -1,6 +1,6 @@
 # Known issues
 
-The known-issues register lists defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped. A finding fixed before its change merges is recorded in that change, not here. Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [planned functionality index](PLANNED_FUNCTIONALITY.md); entries cross-link where they overlap.
+The known-issues register lists defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped. A finding fixed before its change merges is recorded in that change, not here. Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour adds its entry (see [Adding an entry](#adding-an-entry)). Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [planned functionality index](PLANNED_FUNCTIONALITY.md); entries cross-link where they overlap.
 
 Each entry is its own file in [known-issues/](known-issues/), named by its ID, such as `known-issues/KI-025.md`. Two branches that take the same ID both add the same path, so git reports an add/add conflict and the second cannot merge unnoticed. No list of entries is committed, since one would make every pair of branches adding entries conflict.
 
@@ -33,9 +33,11 @@ A status may be followed by details in brackets or after a dash, such as `Planne
 
 ## Adding an entry
 
+Add an entry when the defect exists in the branch you will merge into, or arrives with your PR. A limit of planned behaviour waits for the PR that builds it; until then it is recorded where [AGENTS.md](../AGENTS.md#known-issues) says, and behaviour still unbuilt at archive links its owning follow-up instead.
+
 1. Claim the next ID from the branch the entry is for: `pnpm known-issues:claim claim --subject "<what the entry is about>"`. It prints the ID, such as `KI-036`.
 2. Create `docs/known-issues/KI-###.md` in the format above, with a priority from the scale.
-3. Mark a defect that sits at one code site with `TODO(KI-###): <what is wrong here>`, and list the ID in the change's `notes.md` open items and in the PR body.
+3. Mark a defect that sits at one code site with `TODO(KI-###): <what is wrong here>`, and list the ID in the PR body and, for an OpenSpec change, in its `notes.md` open items.
 
 If git reports an add/add conflict on your entry's file when you rebase or merge, another branch took that ID first, from another machine or without a claim. Keep their file, claim a new ID for yours, release the old claim with `pnpm known-issues:claim release <KI-###>`, and update your `TODO(KI-###)` comments, notes and PR body to match. A rebase leaves HEAD detached while it stops on the conflict, and `claim` needs a branch, so move your entry aside, finish the rebase, then claim.
 
