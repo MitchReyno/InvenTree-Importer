@@ -1132,3 +1132,52 @@ test('finalizing dense frames yields to the capture wait within a slice', async 
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.equal(built, undefined, 'finalization ran to the end past the wait')
 })
+
+test('an escaped property name is classified as the name it is kept as', async () => {
+  const rec = recorder()
+  line(rec, toolResult(JSON.stringify({ 't\\u0079pe': 'thinking', thinking: 'NAMEDTHOUGHT' })))
+  line(
+    rec,
+    toolResult(
+      JSON.stringify({
+        'm\\u0065thod': 'item/reasoning/textDelta',
+        params: { delta: 'NAMEDDELTA' },
+      }),
+    ),
+  )
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!record.stdout.text.includes('NAMEDTHOUGHT'))
+  assert.ok(!record.stdout.text.includes('NAMEDDELTA'))
+})
+
+test('a preview reaching past a token prefix is withheld', async () => {
+  const token = 'sk-ant-oat01-PRIVATEtokenvalue123'
+  const rec = recorder({ secrets: [{ value: token, label: 'CLAUDE_CODE_OAUTH_TOKEN' }] })
+  line(rec, toolResult(`token starts ${token.slice(10, 22)}...`))
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!record.stdout.text.includes('01-PRIVATEto'))
+  assert.match(record.stdout.text, /line withheld/)
+})
+
+test('a value escaped twice is found, and one escaped too deeply is not kept', async () => {
+  const secret = 'opaque-nested-secret-value'
+  let deep = secret
+  for (let layer = 0; layer < 6; layer += 1) {
+    deep = unicodeEscaped(deep)
+  }
+  const rec = recorder({ secrets: [{ value: secret, label: 'SECRET' }] })
+  line(rec, toolResult(`twice ${unicodeEscaped(unicodeEscaped(secret))}`))
+  line(rec, toolResult(`deep ${deep.slice(0, 20_000)}`))
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  assert.match(record.stdout.text, /twice \[redacted: SECRET\]/)
+  // Withheld by whichever check reaches it first; none of its text is kept.
+  assert.ok(!record.stdout.text.includes('deep '))
+})
+
+test('a property name that decodes to __proto__ refuses its frame', async () => {
+  const rec = recorder()
+  line(rec, toolResult(JSON.stringify({ '__pr\\u006fto__': { a: 1 }, kept: 'sibling' })))
+  const record = (await finish(rec)) as RawOutputCaptureDto
+  assert.ok(!record.stdout.text.includes('sibling'))
+  assert.match(record.stdout.text, /frame not inspected/)
+})

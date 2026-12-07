@@ -105,6 +105,30 @@ export function environmentSecrets(env: NodeJS.ProcessEnv): KnownSecret[] {
 }
 
 /** Undoes `\uXXXX` and `\/` escapes in text kept as written, so redaction sees the characters. */
+/** The most layers of escapes undone before text counts as too deeply escaped to inspect. */
+export const ESCAPE_LAYERS = 4
+
+/**
+ * Text with `\uXXXX` and `\/` escapes undone until none remain: the one form every check reads
+ * and the record keeps. Undefined past `ESCAPE_LAYERS` layers.
+ */
+export function decodedFully(text: string): string | undefined {
+  let current = text
+  for (let layer = 0; layer <= ESCAPE_LAYERS; layer += 1) {
+    const next = unescapeJson(current)
+    if (next === current) {
+      return current
+    }
+    current = next
+  }
+  return undefined
+}
+
+/** The fixed marker for text escaped more deeply than redaction inspects. */
+export function tooDeeplyEscaped(text: string) {
+  return `[raw-output: too deeply escaped, ${new TextEncoder().encode(text).byteLength} bytes]`
+}
+
 export function unescapeJson(text: string) {
   return text
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
@@ -215,7 +239,10 @@ export class Redactor {
    */
   redact(text: string): string {
     // Escapes undone first, so a value written as `\uXXXX` runs is still found.
-    const decoded = unescapeJson(text)
+    const decoded = decodedFully(text)
+    if (decoded === undefined) {
+      return tooDeeplyEscaped(text)
+    }
     return this.withoutHome(this.replaced(decoded, this.spans(decoded)))
   }
 
@@ -299,9 +326,12 @@ export class Redactor {
     }
     const pieces = new Set<string>()
     for (const form of this.labels.keys()) {
-      const secret = form.slice(PUBLIC_PREFIX.exec(form)?.[0].length ?? 0)
-      for (let index = 0; index + LEAK_WINDOW <= secret.length; index += 1) {
-        pieces.add(secret.slice(index, index + LEAK_WINDOW))
+      // Only a window wholly inside the public prefix is exempt; one crossing it is secret.
+      const prefix = PUBLIC_PREFIX.exec(form)?.[0].length ?? 0
+      for (let index = 0; index + LEAK_WINDOW <= form.length; index += 1) {
+        if (index + LEAK_WINDOW > prefix) {
+          pieces.add(form.slice(index, index + LEAK_WINDOW))
+        }
       }
     }
     this.pieces = pieces

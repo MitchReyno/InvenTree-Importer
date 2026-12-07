@@ -11,7 +11,7 @@ import {
   type RawOutputProvider,
   type WorkBudget,
 } from './raw-output-frames.ts'
-import { Redactor, unescapeJson, type KnownSecret } from './raw-output-redaction.ts'
+import { decodedFully, Redactor, type KnownSecret } from './raw-output-redaction.ts'
 
 export type { RawOutputProvider } from './raw-output-frames.ts'
 
@@ -140,15 +140,18 @@ function slicer(lost: () => boolean): Slicer {
   }
 }
 
+/** A view that can't be decoded; the last check treats it as a leak. */
+const TOO_DEEP = '\u0000too deeply escaped'
+
 /** Every string and property name in a parsed value, each also with its escapes undone. */
 function collectStrings(value: unknown, into: string[]) {
   if (typeof value === 'string') {
-    into.push(value, unescapeJson(value))
+    into.push(value, decodedFully(value) ?? TOO_DEEP)
   } else if (Array.isArray(value)) {
     value.forEach((item) => collectStrings(item, into))
   } else if (value && typeof value === 'object') {
     for (const [key, item] of Object.entries(value)) {
-      into.push(key)
+      into.push(key, decodedFully(key) ?? TOO_DEEP)
       collectStrings(item, into)
     }
   }
@@ -604,18 +607,18 @@ export class RawOutputRecorder implements ChildOutputTap {
   }
 
   private leaksIn(line: string) {
-    const views = [line, unescapeJson(line)]
+    const views = [line, decodedFully(line) ?? TOO_DEEP]
     try {
       collectStrings(JSON.parse(line), views)
     } catch {
       /* Not JSON: its text views are enough. */
     }
-    return views.some((view) => this.redactor.leaks(view))
+    return views.some((view) => view === TOO_DEEP || this.redactor.leaks(view))
   }
 
   private stderrText() {
     // Escapes undone first, so redaction sees the characters a `\uXXXX` run spells.
-    let text = unescapeJson(Buffer.concat(this.stderr).toString('utf8'))
+    let text = Buffer.concat(this.stderr).toString('utf8')
     // Charged once for the suffix scan and once for redaction, before either runs.
     if (!this.budget.charge(Math.min(2 * utf8Bytes(text), STEP_MAX_BYTES))) {
       this.incomplete = true

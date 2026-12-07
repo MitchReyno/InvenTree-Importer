@@ -88,3 +88,19 @@ Check of what the round-5 fixes could break, before round 6:
 - The notification's `params` is now walked as an object with `delta` held, instead of being rebuilt with `delta` emptied, so its other keys go through the same key check and collision rule as every object.
 - The slicer: the tail, head rescan and last check all return no record once the capture is lost, at each slice, so a discard or cutoff during the last check now drops the record where it used to finish building it; the sink would have dropped it anyway. The first yield now comes after 4 ms rather than before the first line, so a short finalization runs without yielding.
 - `stderrText` stays one pass over at most 128 KiB, so it runs between slices without a yield of its own.
+
+Round 6 (on `ab7d2bb3`; a first run reviewed the planning commits by mistake and was repeated) found three blocking cases and one follow-up:
+
+- A property name written with an escape, such as `t\u0079pe`, was looked up under its literal spelling, while the key writer decoded it, so a thinking block was kept. The same class as round 5.
+- A value written with two layers of escapes was decoded one layer by redaction and one by the last check, so the kept text still decoded to the token. The same class.
+- The last check built its 10-character windows after removing a credential's public prefix, so a preview crossing the prefix, such as `01-` and nine private characters, was missed.
+- Out of scope, fixed: a name decoding to `__proto__` set the walked object's prototype instead of a property.
+
+Two rounds in a row found escape cases, so the design changed instead of the cases: one decoder, `decodedFully`, undoes escapes to a fixed point at most four layers deep, and classification, redaction, the residue check and the last check all read its result. Text deeper than that keeps only its size; a property name or discriminator that deep refuses its frame. The last check's windows now cover the whole value and exempt only those wholly inside the public prefix. The seeded property test decodes without a limit, so it is stricter than the recorder, and now generates nested escapes, escaped property names and discriminators, and previews that cross a prefix; it fails if the decoder undoes one layer, if windows skip the prefix, or if classification reads raw names.
+
+Check of what the round-6 fixes could break, before round 7:
+
+- Readers of `decodedFully`: `redact` (frame and embedded strings and keys, tool text, stderr), `reasoningKeys`, `named`, `key`, the residue check and the last check. Stderr was decoded once before `redact` and once inside it; now only inside, so its kept form is the same fixed point as every other text.
+- A real CLI frame has no literal `\u` sequences in its strings, so its classification and kept text are unchanged. Text a tool prints with literal `\u` sequences is now kept decoded to the fixed point rather than one layer.
+- `reasoningKeys` now reads every property name and throws on one too deeply escaped, before the per-key loop's collision check; either way the frame keeps only its size.
+- The windows change adds pieces that start inside a public prefix; a kept line holding only the prefix itself is still exempt, so `sk-ant-oat01-` in prose is not withheld.

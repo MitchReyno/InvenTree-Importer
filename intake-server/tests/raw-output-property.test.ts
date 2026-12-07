@@ -47,37 +47,58 @@ function secrets(random: Random) {
 const unicodeEscaped = (text: string) =>
   [...text].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`).join('')
 
+/** Escapes undone until none remain, with no limit: stricter than the recorder's decoder. */
+function decoded(text: string) {
+  let current = text
+  for (let next = unescapeJson(current); next !== current; next = unescapeJson(current)) {
+    current = next
+  }
+  return current
+}
+
 /** One secret as some printed form a CLI or tool could produce. */
-function printed(random: Random, value: string) {
+function printed(random: Random, value: string, previews: boolean) {
   const forms = [
     value,
     `Bearer ${value}`,
     `${value}${random.word(6)}`,
     JSON.stringify(value).slice(1, -1),
     unicodeEscaped(value),
+    unicodeEscaped(unicodeEscaped(value)),
   ]
+  if (previews) {
+    // A diagnostic preview of 12 characters, starting anywhere, perhaps inside a public prefix.
+    const at = random.int(value.length - 11)
+    forms.push(`preview ${value.slice(at, at + 12)}...`)
+  }
   return random.pick(forms)
 }
 
+/** A property name as printed, perhaps with an escaped letter. */
+function spelled(random: Random, name: string) {
+  return random.pick([name, `${name[0]}${unicodeEscaped(name.slice(1, 2))}${name.slice(2)}`])
+}
+
 /** Tool output text: prose, secrets, and embedded JSON that may carry reasoning. */
-function toolText(random: Random, known: readonly { value: string }[]) {
+function toolText(random: Random, known: readonly { value: string }[], previews: boolean) {
+  const printed_ = (value: string) => printed(random, value, previews)
   const parts: string[] = []
   for (let n = random.int(5) + 1; n > 0; n -= 1) {
     const secret = random.pick(known).value
     const reasoning = {
-      type: 'thinking',
-      thinking: `${REASONING} ${random.word(8)}`,
+      [spelled(random, 'type')]: random.pick(['thinking', unicodeEscaped('thinking')]),
+      [spelled(random, 'thinking')]: `${REASONING} ${random.word(8)}`,
       signature: 's',
     }
-    const embedded = { [printed(random, secret)]: printed(random, secret), block: reasoning }
+    const embedded = { [printed_(secret)]: printed_(secret), block: reasoning }
     parts.push(
       random.pick([
         `log line ${random.word(5)}`,
-        `token=${printed(random, secret)}`,
+        `token=${printed_(secret)}`,
         JSON.stringify(embedded),
         `prefix ${JSON.stringify(embedded)} suffix`,
         JSON.stringify(embedded, null, 2),
-        JSON.stringify({ [JSON.stringify(reasoning)]: printed(random, secret) }),
+        JSON.stringify({ [JSON.stringify(reasoning)]: printed_(secret) }),
         JSON.stringify({
           structuredContent: {
             method: 'item/reasoning/textDelta',
@@ -90,8 +111,13 @@ function toolText(random: Random, known: readonly { value: string }[]) {
   return parts.join(random.pick(['\n', ' ', '\n\n']))
 }
 
-function frame(random: Random, provider: RawOutputProvider, known: readonly { value: string }[]) {
-  const text = toolText(random, known)
+function frame(
+  random: Random,
+  provider: RawOutputProvider,
+  known: readonly { value: string }[],
+  previews: boolean,
+) {
+  const text = toolText(random, known, previews)
   if (provider === 'claude') {
     return random.pick([
       {
@@ -106,7 +132,7 @@ function frame(random: Random, provider: RawOutputProvider, known: readonly { va
         message: {
           content: [
             { type: 'thinking', thinking: `${REASONING} ${random.word(4)}`, signature: 'sig' },
-            { type: 'text', text: `said ${printed(random, random.pick(known).value)}` },
+            { type: 'text', text: `said ${printed(random, random.pick(known).value, previews)}` },
           ],
         },
       },
@@ -130,18 +156,18 @@ function views(record: RawOutputCaptureDto) {
   const all: string[] = []
   const strings = (value: unknown) => {
     if (typeof value === 'string') {
-      all.push(value, unescapeJson(value))
+      all.push(value, decoded(value))
     } else if (Array.isArray(value)) {
       value.forEach(strings)
     } else if (value && typeof value === 'object') {
       for (const [key, item] of Object.entries(value)) {
-        all.push(key)
+        all.push(key, decoded(key))
         strings(item)
       }
     }
   }
   for (const line of [...record.stdout.text.split('\n'), ...record.stderr.text.split('\n')]) {
-    all.push(line, unescapeJson(line))
+    all.push(line, decoded(line))
     try {
       strings(JSON.parse(line))
     } catch {
@@ -151,24 +177,26 @@ function views(record: RawOutputCaptureDto) {
   return all
 }
 
-/** The parts of a secret that are secret: past a credential's public format prefix. */
+/** Every run of a secret's characters that reaches past its public format prefix. */
 function pieces(value: string) {
-  const secret = value.replace(/^(?:sk-ant-[a-z]+\d*-|sk-(?:proj-)?)/, '')
+  const prefix = /^(?:sk-ant-[a-z]+\d*-|sk-(?:proj-)?)/.exec(value)?.[0].length ?? 0
   const found: string[] = []
-  for (let index = 0; index + LEAK_WINDOW <= secret.length; index += 1) {
-    found.push(secret.slice(index, index + LEAK_WINDOW))
+  for (let index = 0; index + LEAK_WINDOW <= value.length; index += 1) {
+    if (index + LEAK_WINDOW > prefix) {
+      found.push(value.slice(index, index + LEAK_WINDOW))
+    }
   }
   return found
 }
 
-async function turn(seed: number) {
+async function turn(seed: number, previews: boolean) {
   const random = generator(seed)
   const known = secrets(random)
   const provider = random.pick(['claude', 'codex'] as const)
   const rec = new RawOutputRecorder({ provider, route: { kind: 'text' }, secrets: known })
   rec.providerStarted()
   for (let n = random.int(6) + 1; n > 0; n -= 1) {
-    const raw = Buffer.from(JSON.stringify(frame(random, provider, known)))
+    const raw = Buffer.from(JSON.stringify(frame(random, provider, known, previews)))
     rec.stdoutChunk(raw.length + 1)
     rec.stdoutLine(raw, JSON.parse(raw.toString()))
   }
@@ -176,7 +204,7 @@ async function turn(seed: number) {
   const ending = random.pick(['clean', 'early', 'refused'] as const)
   const lines = Array.from(
     { length: random.int(4) + 1 },
-    () => `err ${printed(random, random.pick(known).value)}`,
+    () => `err ${printed(random, random.pick(known).value, previews)}`,
   )
   const unfinished = random.pick(known).value
   const half = random.int(unfinished.length - 4) + 2
@@ -201,7 +229,7 @@ async function turn(seed: number) {
 
 test('no piece of a known secret and no reasoning text reaches the record', async () => {
   for (let seed = 1; seed <= SEEDS; seed += 1) {
-    const { record, known } = await turn(seed)
+    const { record, known } = await turn(seed, true)
     const texts = views(record)
     for (const { value, label } of known) {
       for (const piece of pieces(value)) {
@@ -220,7 +248,8 @@ test('no piece of a known secret and no reasoning text reaches the record', asyn
 
 test('the redaction steps hold the rule without the final check withholding a line', async () => {
   for (let seed = 1; seed <= SEEDS; seed += 1) {
-    const { record } = await turn(seed)
+    // Previews are left out: no value matcher can find part of a value, so only the last check can.
+    const { record } = await turn(seed, false)
     const text = `${record.stdout.text}\n${record.stderr.text}`
     assert.ok(
       !text.includes('line withheld'),

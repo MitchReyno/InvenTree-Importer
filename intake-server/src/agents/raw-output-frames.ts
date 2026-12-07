@@ -1,5 +1,5 @@
 import { strictJson } from '@invimport/contracts/json'
-import { unescapeJson, type Redactor } from './raw-output-redaction.ts'
+import { decodedFully, type Redactor } from './raw-output-redaction.ts'
 
 export type RawOutputProvider = 'claude' | 'codex'
 
@@ -127,17 +127,37 @@ const REASONING_FIELDS = new Map<string, readonly string[]>([
  * notification's `params` holds its text in `delta`.
  */
 function reasoningKeys(value: Record<string, unknown>) {
-  const type = typeof value.type === 'string' ? unescapeJson(value.type) : ''
-  const method = typeof value.method === 'string' ? unescapeJson(value.method) : ''
+  let type = ''
+  let method = ''
+  for (const [key, item] of Object.entries(value)) {
+    const name = decodedName(key)
+    if ((name === 'type' || name === 'method') && typeof item === 'string') {
+      const decoded = decodedName(item)
+      type = name === 'type' ? decoded : type
+      method = name === 'method' ? decoded : method
+    }
+  }
   return {
     fields: REASONING_FIELDS.get(type) ?? [],
     notification: CODEX_REASONING_DELTAS.has(method),
   }
 }
 
-/** Whether a property name, with escapes undone, is one of `names`. */
+/**
+ * A property name or discriminator in the one form the record keeps. One escaped too deeply to
+ * read can't be classified, so its frame keeps only its size.
+ */
+function decodedName(text: string) {
+  const decoded = decodedFully(text)
+  if (decoded === undefined) {
+    throw new WalkRefused('escape_depth')
+  }
+  return decoded
+}
+
+/** Whether a property name, decoded, is one of `names`. */
 function named(key: string, names: readonly string[]) {
-  return names.includes(unescapeJson(key))
+  return names.includes(decodedName(key))
 }
 
 /**
@@ -147,11 +167,12 @@ function named(key: string, names: readonly string[]) {
 const REASONING_RESIDUE =
   /"type"\s*:\s*"(?:thinking|redacted_thinking|reasoning|thinking_delta|signature_delta)"|item\/reasoning\//
 
-/** Text with JSON string escapes undone and other backslashes dropped, for the residue check. */
+/**
+ * Text decoded as the record keeps it, with other backslashes dropped, for the residue check.
+ * Text escaped too deeply to decode counts as residue.
+ */
 function unescaped(text: string) {
-  return text
-    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-    .replace(/\\/g, '')
+  return decodedFully(text)?.replace(/\\/g, '')
 }
 
 /** How many times a span search may start again after a bracket that never closed. */
@@ -223,7 +244,8 @@ function bracketSpans(text: string, from: number, spans: [number, number][]) {
 }
 
 function hasReasoningResidue(text: string) {
-  return REASONING_RESIDUE.test(unescaped(text))
+  const decoded = unescaped(text)
+  return decoded === undefined || REASONING_RESIDUE.test(decoded)
 }
 
 /**
@@ -684,6 +706,10 @@ class FrameWalk {
     this.charge(utf8Bytes(key))
     if (hasReasoningResidue(key)) {
       throw new WalkRefused('reasoning_key')
+    }
+    // Assigning this name to a plain object sets its prototype instead of keeping the value.
+    if (decodedName(key) === '__proto__') {
+      throw new WalkRefused('reserved_key')
     }
     return this.redacted(key)
   }
