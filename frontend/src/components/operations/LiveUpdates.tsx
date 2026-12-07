@@ -81,9 +81,16 @@ export function LiveUpdates({
     let attempt = 0
     let lastFrame = Date.now()
     const registry = freshReads(queryClient)
+    // A socket of an earlier history no longer speaks for the page, even to require an update.
+    const generation = gate?.generation()
+
+    const sameHistory = () => gate === undefined || gate.generation() === generation
 
     /** The server speaks a newer protocol: stop for good and refuse every write from now on. */
     const requireUpdate = () => {
+      if (!sameHistory()) {
+        return
+      }
       setHealth({ state: 'update_required', observedAt: Date.now() })
       stopped = true
       clearInterval(deadline)
@@ -96,7 +103,7 @@ export function LiveUpdates({
      * mismatch still latches the page, which the replacement may not report before a write.
      */
     const retiredClose = (event: { code: number }) => {
-      if (event.code === 1002) {
+      if (event.code === 1002 && sameHistory()) {
         gate?.latch('update_required')
       }
     }
@@ -244,8 +251,9 @@ export function LiveUpdates({
         )
       }
       current.onmessage = (event) => {
-        // A frame after the deadline arrives on a socket that no longer covers the scope.
-        if (stopped || checkDeadline()) {
+        // A frame after the deadline arrives on a socket that no longer covers the scope, and
+        // one after a boundary describes the earlier history.
+        if (stopped || !sameHistory() || gate?.boundary() || checkDeadline()) {
           return
         }
         try {

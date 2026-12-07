@@ -29,6 +29,8 @@ export class HistoryChanged extends WritesBlocked {
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const INTAKE_API = /^\/api\/v1\//
+/** Statuses whose responses can't carry a body. */
+const NULL_BODY_STATUS = new Set([101, 204, 205, 304])
 
 /** The audited POSTs that only read: the Records existing-record lookup. */
 const READ_ONLY_POSTS = [/^\/api\/v1\/batches\/[^/]+\/records\/existing\/lookup$/]
@@ -100,8 +102,11 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     }
   }
 
-  /** The page starts again on this history: its server state remounts and requests resume. */
-  const adoptHistory = (id: string) => {
+  /**
+   * The page starts again on this history (none from a server without a database, or from an
+   * earlier build): its server state remounts and requests resume.
+   */
+  const adoptHistory = (id: string | undefined) => {
     history = id
     boundary = false
     epoch += 1
@@ -140,11 +145,15 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     } else {
       response = await transport(input, init)
     }
+    // Sent under an earlier history: neither its body, its refusal nor its history header
+    // describes this one, and a history it names must not start another boundary.
+    if (generation !== dispatched) {
+      throw new HistoryChanged(response.status)
+    }
     const named = intake ? response.headers.get(HISTORY_HEADER) : null
     if (named !== null && named !== 'none') {
       observeHistory(named)
     }
-    // Sent under an earlier history: neither its body nor its refusal describes this one.
     if (generation !== dispatched) {
       throw new HistoryChanged(response.status)
     }
@@ -153,8 +162,39 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
       latch('update_required')
       throw new WritesBlocked('update_required')
     }
+    if (!intake) {
+      return response
+    }
 
-    return response
+    // The body is read here, so one that arrives after a boundary never reaches its caller.
+    const body = NULL_BODY_STATUS.has(response.status) ? null : await response.arrayBuffer()
+    if (generation !== dispatched) {
+      throw new HistoryChanged(response.status)
+    }
+
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    })
+  }
+
+  /**
+   * A fetch for one server-state mount: once the page adopts another history it refuses to
+   * send, so a continuation left from the earlier mount can't write to the new history.
+   */
+  const bound = (owner = epoch): typeof fetch => {
+    return async (input, init) => {
+      if (owner !== epoch) {
+        throw new HistoryChanged()
+      }
+      const response = await gatedFetch(input, init)
+      if (owner !== epoch) {
+        throw new HistoryChanged(response.status)
+      }
+
+      return response
+    }
   }
 
   return {
@@ -163,6 +203,8 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
     history: () => history,
     boundary: () => boundary,
     epoch: () => epoch,
+    generation: () => generation,
+    bound,
     observeHistory,
     markBoundary,
     adoptHistory,

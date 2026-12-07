@@ -167,7 +167,8 @@ test('a response from another history is a boundary: nothing sent before it, or 
   const late = await save.catch((error: unknown) => error)
   expect(late).toBeInstanceOf(HistoryChanged)
   expect((late as HistoryChanged).status).toBe(200)
-  expect(classifyFailure(late)).toEqual({ kind: 'rejected', code: 'history_changed' })
+  // Acknowledged on the earlier history: not a refusal, but not applied to this one either.
+  expect(classifyFailure(late)).toEqual({ kind: 'rejected', code: 'saved_before_restore' })
 
   // Until the page adopts the restored history, it sends nothing, reads included.
   await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
@@ -210,4 +211,70 @@ test('a no-database response names no history and starts no boundary', async () 
   await gate.fetch('/api/v1/header-work')
   expect(gate.history()).toBeUndefined()
   expect(gate.boundary()).toBe(false)
+})
+
+test('a response from the earlier history arriving after adoption starts no second boundary', async () => {
+  let release: (response: Response) => void = () => undefined
+
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        release = resolve
+      }),
+    )
+    .mockResolvedValue(named(HISTORY_B))
+  const gate = createWriteGate(transport)
+  gate.observeHistory(HISTORY_A)
+  const held = gate.fetch('/api/v1/header-work')
+  gate.observeHistory(HISTORY_B)
+  gate.adoptHistory(HISTORY_B)
+
+  release(named(HISTORY_A))
+  await expect(held).rejects.toBeInstanceOf(HistoryChanged)
+  expect(gate.boundary()).toBe(false)
+  expect(gate.blocked()).toBeNull()
+})
+
+test('a body still arriving when the boundary comes never reaches its caller', async () => {
+  let finish: () => void = () => undefined
+
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"saved":'))
+      finish = () => {
+        controller.enqueue(new TextEncoder().encode('true}'))
+        controller.close()
+      }
+    },
+  })
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValue(new Response(body, { headers: { [HISTORY_HEADER]: HISTORY_A } }))
+  const gate = createWriteGate(transport)
+  gate.observeHistory(HISTORY_A)
+  const save = gate.fetch('/api/v1/batches/b', { method: 'PATCH' })
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
+  gate.markBoundary()
+  finish()
+  await expect(save).rejects.toBeInstanceOf(HistoryChanged)
+})
+
+test('a fetch bound to one mount refuses to send once the page adopts another history', async () => {
+  let served = HISTORY_A
+  const transport = vi.fn<typeof fetch>(async () => named(served))
+  const gate = createWriteGate(transport)
+  gate.observeHistory(HISTORY_A)
+  const earlier = gate.bound()
+  await earlier('/api/v1/header-work')
+
+  served = HISTORY_B
+  gate.markBoundary()
+  gate.adoptHistory(HISTORY_B)
+  await expect(earlier('/api/v1/batches/b', { method: 'PATCH' })).rejects.toBeInstanceOf(
+    HistoryChanged,
+  )
+  expect(transport).toHaveBeenCalledOnce()
+  await gate.bound()('/api/v1/header-work')
+  expect(transport).toHaveBeenCalledTimes(2)
 })

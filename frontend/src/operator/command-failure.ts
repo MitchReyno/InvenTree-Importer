@@ -16,7 +16,8 @@ export interface CommandFailure {
 export function classifyFailure(error: unknown): CommandFailure {
   // Sent before a restore: never resent, since its key and revision describe the earlier history.
   if (error instanceof HistoryChanged) {
-    return { kind: 'rejected', code: 'history_changed' }
+    const saved = error.status !== null && error.status >= 200 && error.status < 300
+    return { kind: 'rejected', code: saved ? 'saved_before_restore' : 'history_changed' }
   }
   if (error instanceof IntakeRequestError) {
     if (error.status >= 500) {
@@ -43,6 +44,8 @@ const REJECTION_MESSAGES: Record<string, string> = {
   batch_archived: 'Resume this batch before changing it.',
   history_changed:
     'The database was restored before this was confirmed, so it was not applied here. Your input is kept; compare it with the restored data before sending it again.',
+  saved_before_restore:
+    'This was saved just before the database was restored from a backup, and the restored data doesn’t include it. Your input is kept; compare it with the restored data before sending it again.',
 }
 
 export function failureMessage(failure: CommandFailure): string {

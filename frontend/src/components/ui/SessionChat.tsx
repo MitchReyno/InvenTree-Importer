@@ -1,7 +1,8 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent, type KeyboardEvent } from 'react'
 import styled from 'styled-components'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
 import { Button } from './Button'
+import { markUnsavedDraft } from '#/lifecycle/unsaved-drafts'
 
 export type ChatMessage = { id: string; who: string; text: string; mine: boolean }
 
@@ -34,6 +35,14 @@ export function SessionChat({
   const hintId = useId()
   const [draft, setDraft] = useState('')
 
+  // An unsent message is unsaved input: a restore waits for the operator rather than drop it.
+  const editDraft = (text: string) => {
+    setDraft(text)
+    markUnsavedDraft(inputId, text.trim() !== '')
+  }
+
+  useEffect(() => () => markUnsavedDraft(inputId, false), [inputId])
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const text = draft.trim()
@@ -41,7 +50,7 @@ export function SessionChat({
       return
     }
     onSend(text)
-    setDraft('')
+    editDraft('')
   }
 
   // Enter sends; Shift+Enter, and Enter while an input method is composing, stay in the box.
@@ -75,7 +84,7 @@ export function SessionChat({
           aria-describedby={hintId}
           maxLength={maxLength}
           disabled={disabled}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => editDraft(event.target.value)}
           onKeyDown={handleKeyDown}
         />
         <Button

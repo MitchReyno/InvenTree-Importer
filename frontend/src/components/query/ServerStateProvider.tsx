@@ -12,19 +12,10 @@ interface Props {
   children: ReactNode
   scope?: ServerScope
   client?: QueryClient
-  /** Mounted after a restored-history boundary: no persisted snapshot predates it. */
-  restored?: boolean
 }
 
 /** Mount a separate keyed provider for each private actor/target/context lifetime. */
-export function ServerStateProvider({ children, scope, client, restored = false }: Props) {
-  // Before any page reads its snapshot: a head that moved backwards keeps the history's id, so
-  // the tag alone can't refuse the earlier snapshots.
-  useState(() => {
-    if (restored) {
-      snapshots.clear()
-    }
-  })
+export function ServerStateProvider({ children, scope, client }: Props) {
   const [ownedClient] = useState(createServerQueryClient)
   const queryClient = client ?? ownedClient
   // The fresh-read registry belongs to the client: made with it, so it follows the cache before
@@ -46,6 +37,11 @@ export function ServerStateProvider({ children, scope, client, restored = false 
     const keep = () => {
       if (gate.blocked() === 'update_required') {
         keepClosedLookups(queryClient)
+      }
+      // A boundary drops every snapshot at once, before a reload could show one: a head that
+      // moved backwards keeps the history's id, so the tag alone can't refuse them.
+      if (gate.boundary()) {
+        snapshots.clear()
       }
     }
 

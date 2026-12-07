@@ -8,6 +8,7 @@ import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
 import { fixtureHistory, fixtureScope } from './test/render'
+import { hasUnsavedDrafts, markUnsavedDraft } from './lifecycle/unsaved-drafts'
 import { render } from './test/render'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -1839,7 +1840,10 @@ const restoredHistory = '70000000-0000-4000-8000-0000000000bb'
  * history, the batch has another title, and a write naming the earlier history is refused as the
  * server refuses it. Returns the writes the restored server accepted.
  */
-function restoreServer() {
+function restoreServer({
+  targetContextId,
+  failBootstrap = false,
+}: { targetContextId?: string; failBootstrap?: boolean } = {}) {
   const serve = vi.mocked(fetch).getMockImplementation()!
   const accepted: string[] = []
   vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -1867,12 +1871,18 @@ function restoreServer() {
     if (!['GET', 'HEAD'].includes(method)) {
       accepted.push(new URL(String(request?.url ?? input)).pathname)
     }
+    if (failBootstrap && String(input).endsWith('/bootstrap')) {
+      return new Response('{}', { status: 503, headers: { 'x-intake-history': restoredHistory } })
+    }
     const original = await serve(input, init)
     let body = await original.text()
     try {
       const value = JSON.parse(body)
       if (value.history_id) {
         value.history_id = restoredHistory
+        if (targetContextId) {
+          value.target_context_id = targetContextId
+        }
       }
       if (value.id === batchId && typeof value.title === 'string') {
         value.title = 'Restored title'
@@ -1885,7 +1895,13 @@ function restoreServer() {
     headers.set('x-intake-history', restoredHistory)
     return new Response(body, { status: original.status, headers })
   })
-  return accepted
+  return {
+    accepted,
+    /** The bootstrap read succeeds again. */
+    recover: () => {
+      failBootstrap = false
+    },
+  }
 }
 
 /** The bootstrap reads sent so far. */
@@ -1929,7 +1945,7 @@ test('a clean page that reads from a restored database starts again on its histo
   try {
     const earlier = HandSocket.opened.at(-1)!
     const readsBefore = bootstrapReads()
-    const accepted = restoreServer()
+    const { accepted } = restoreServer()
     // An ordinary read (the page polls until a socket is ready) sees the restored history first.
     expect(await screen.findByDisplayValue('Restored title', undefined, { timeout: 8000 })).toBe(
       screen.getByLabelText('Batch title'),
@@ -1949,7 +1965,7 @@ test('unsaved input across a restore is kept, never sent onto the restored histo
   const user = userEvent.setup()
   const { view, title } = await batchWithSockets()
   try {
-    const accepted = restoreServer()
+    const { accepted } = restoreServer()
     await user.clear(title)
     await user.type(title, 'UNSAVED across a restore')
     expect(
@@ -2004,6 +2020,128 @@ test('a ready naming another history, or a head below the page’s cursor, start
     // The new mount's socket opens in an Effect after the restored data renders.
     await waitFor(() => expect(HandSocket.opened.at(-1)).not.toBe(second))
     expect(sentWrites()).toEqual([])
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a restored server with another context replaces nothing under unsaved input until the operator chooses', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+  try {
+    const { accepted } = restoreServer({
+      targetContextId: '60000000-0000-4000-8000-0000000000cc',
+    })
+    await user.clear(title)
+    await user.type(title, 'UNSAVED before another context')
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Discard unsaved input and load the restored data' }),
+      ).toBeEnabled(),
+    )
+    // The restored bootstrap is read, but the workspace and its input stay as they were.
+    expect(screen.getByLabelText('Batch title')).toBe(title)
+    expect(title).toHaveValue('UNSAVED before another context')
+    expect(accepted).toEqual([])
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('when the restored bootstrap can’t be read the page offers a retry and adopts nothing until it is', async () => {
+  const user = userEvent.setup()
+  const { view } = await batchWithSockets()
+  try {
+    const { recover } = restoreServer({ failBootstrap: true })
+    const retry = await screen.findByRole('button', { name: 'Retry connection' }, { timeout: 8000 })
+    expect(screen.getByText(/database was restored/)).toBeVisible()
+    recover()
+    await user.click(retry)
+    expect(await screen.findByDisplayValue('Restored title', undefined, { timeout: 8000 })).toBe(
+      screen.getByLabelText('Batch title'),
+    )
+    expect(screen.queryByText(/database was restored/)).toBeNull()
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('an unsent message the navigation guard doesn’t track still holds the page for the operator', async () => {
+  const { view } = await batchWithSockets()
+  try {
+    markUnsavedDraft('composer', true)
+    restoreServer()
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    const load = screen.getByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled())
+    expect(screen.queryByDisplayValue('Restored title')).toBeNull()
+    await userEvent.setup().click(load)
+    expect(await screen.findByDisplayValue('Restored title', undefined, { timeout: 8000 })).toBe(
+      screen.getByLabelText('Batch title'),
+    )
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    markUnsavedDraft('composer', false)
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a head moving backwards drops stored snapshots at once, before any reload could show them', async () => {
+  const user = userEvent.setup()
+  const { view, title } = await batchWithSockets()
+  try {
+    await waitFor(() => expect(Object.keys(sessionStorage).length).toBeGreaterThan(0), {
+      timeout: 5000,
+    })
+    await user.clear(title)
+    await user.type(title, 'UNSAVED over a regression')
+    const socket = HandSocket.opened.at(-1)!
+
+    const ready = (sequence: string) =>
+      JSON.stringify({
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [{ stream_id: fixture.cursor.stream_id, sequence, batch_id: batchId }],
+        truncated: false,
+        history_id: fixtureHistory,
+      })
+
+    act(() => socket.onmessage?.({ data: ready('8') }))
+    act(() => socket.onmessage?.({ data: ready('7') }))
+    // Unsaved input holds the page, but the snapshots are already gone.
+    expect(await screen.findByText(/database was restored/)).toBeVisible()
+    expect(Object.keys(sessionStorage).filter((key) => key.includes('snapshot'))).toEqual([])
+    await pastSaveDebounce()
+    expect(Object.keys(sessionStorage).filter((key) => key.includes('snapshot'))).toEqual([])
+    expect(title).toHaveValue('UNSAVED over a regression')
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a socket of the earlier history closing with 1002 after a restore doesn’t latch the restored page', async () => {
+  const { view } = await batchWithSockets()
+  try {
+    const earlier = HandSocket.opened.at(-1)!
+    restoreServer()
+    expect(await screen.findByDisplayValue('Restored title', undefined, { timeout: 8000 })).toBe(
+      screen.getByLabelText('Batch title'),
+    )
+    act(() => earlier.onclose?.({ code: 1002 }))
+    await pastSaveDebounce()
+    expect(screen.queryByText(/This app needs an update/)).toBeNull()
   } finally {
     view.unmount()
     vi.unstubAllGlobals()

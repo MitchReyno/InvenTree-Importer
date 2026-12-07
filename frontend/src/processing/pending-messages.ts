@@ -31,6 +31,11 @@ export function confirmPending(storeKey: string) {
   pending.delete(storeKey)
 }
 
+/** Whether any message is still unsent. */
+export function hasPendingMessages() {
+  return pending.size > 0
+}
+
 /** Drops every unsent message whose key starts with `prefix`, when its drafts are discarded. */
 export function clearPending(prefix: string) {
   for (const key of [...pending.keys()]) {

@@ -33,6 +33,8 @@ import {
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { IntakeConnectionProvider, WriteGateContext } from '#/context'
 import { createWriteGate, NO_DATABASE_HEADER } from './lifecycle/write-gate'
+import { clearUnsavedDrafts, hasUnsavedDrafts } from './lifecycle/unsaved-drafts'
+import { clearPending, hasPendingMessages } from './processing/pending-messages'
 import { IntakeConnectionLabel } from './components/masthead/IntakeConnectionLabel'
 import { LiveUpdates } from './components/operations/LiveUpdates'
 import { PageDebugPanel } from './components/operations/PageDebugPanel'
@@ -124,44 +126,90 @@ export default function App() {
     refetchOnMount: false,
   })
   const refetchBootstrap = bootstrapQuery.refetch
+  type BootstrapRead = NonNullable<typeof bootstrapQuery.data>
 
-  // After a restore (or a head moving backwards) the page reads bootstrap again for the new
-  // history and its token, then remounts its server state on it, at once unless input is unsaved.
-  const [restored, setRestored] = useState<string | null>(null)
+  // The bootstrap the page's server state is built on. During a boundary it stays the earlier
+  // one, so a refetched token, scope or history replaces nothing until the page adopts it.
+  const [adopted, setAdopted] = useState<BootstrapRead>()
   useEffect(() => {
-    setRestored(null)
-    if (!historyBoundary) {
-      return
+    if (!historyBoundary && bootstrapQuery.data) {
+      setAdopted(bootstrapQuery.data)
     }
-    let current = true
-    void refetchBootstrap().then((result) => {
-      if (current && result.data?.history_id) {
-        setRestored(result.data.history_id)
-      }
-    })
-    return () => {
-      current = false
+  }, [historyBoundary, bootstrapQuery.data])
+
+  // After a restore (or a head moving backwards) the page reads bootstrap again. Only a read that
+  // succeeds after the boundary began is adopted (a refetch cancels any read already out); the
+  // page then remounts on it, at once unless input is unsaved.
+  const [boundaryAt, setBoundaryAt] = useState(0)
+  useEffect(() => {
+    if (historyBoundary) {
+      setBoundaryAt(Date.now())
+      void refetchBootstrap()
+    } else {
+      setBoundaryAt(0)
     }
   }, [historyBoundary, refetchBootstrap])
+  const readRestored = useCallback(() => {
+    void refetchBootstrap()
+  }, [refetchBootstrap])
+  const restored:
+    { state: 'reading' } | { state: 'failed' } | { state: 'read'; value: BootstrapRead } =
+    !historyBoundary || boundaryAt === 0 || bootstrapQuery.isFetching
+      ? { state: 'reading' }
+      : bootstrapQuery.isSuccess && bootstrapQuery.dataUpdatedAt >= boundaryAt
+        ? { state: 'read', value: bootstrapQuery.data }
+        : bootstrapQuery.errorUpdatedAt >= boundaryAt
+          ? { state: 'failed' }
+          : { state: 'reading' }
+  const restoredValue = restored.state === 'read' ? restored.value : undefined
+  const adoptRestored = useCallback(
+    (value: BootstrapRead) => {
+      setAdopted(value)
+      writeGate.adoptHistory(value.history_id)
+    },
+    [writeGate],
+  )
   const loadRestored = useCallback(() => {
-    if (restored) {
-      // The remount discards the unsaved input the operator chose to leave.
+    if (restoredValue) {
+      // The remount discards the unsaved input the operator chose to leave, kept drafts included.
       onDirtyChange(false)
-      writeGate.adoptHistory(restored)
+      clearUnsavedDrafts()
+      clearPending('')
+      adoptRestored(restoredValue)
     }
-  }, [restored, onDirtyChange, writeGate])
+  }, [restoredValue, onDirtyChange, adoptRestored])
   useEffect(() => {
-    if (restored && !hasUnsavedInput()) {
-      loadRestored()
+    if (
+      historyBoundary &&
+      restoredValue &&
+      !hasUnsavedInput() &&
+      !hasUnsavedDrafts() &&
+      !hasPendingMessages()
+    ) {
+      adoptRestored(restoredValue)
     }
-  }, [restored, hasUnsavedInput, loadRestored])
+  }, [historyBoundary, restoredValue, hasUnsavedInput, adoptRestored])
+
+  // Recovery probes aren't blocked by a boundary, but one that sees another history reports it.
+  const readHealth = useCallback(
+    () =>
+      intakeClient(location.origin, async (input, init) => {
+        const response = await fetch(input, init)
+        const named = response.headers.get(NO_DATABASE_HEADER)
+        if (named !== null && named !== 'none') {
+          writeGate.observeHistory(named)
+        }
+        return response
+      }).health(),
+    [writeGate],
+  )
 
   const refreshBootstrap = useCallback(() => {
     void refetchBootstrap()
   }, [refetchBootstrap])
 
   const bootstrapUnavailable = bootstrapQuery.isError || bootstrapQuery.fetchStatus === 'paused'
-  const bootstrap = bootstrapQuery.data
+  const bootstrap = historyBoundary ? adopted : (bootstrapQuery.data ?? adopted)
   const actorId = bootstrap?.actor_id
   const targetId = bootstrap?.target_id
   const targetContextId = bootstrap?.target_context_id
@@ -178,85 +226,87 @@ export default function App() {
         : undefined,
     [actorId, targetId, targetContextId, history],
   )
+  // Clients send through a fetch bound to this server-state mount, so none outlives a restore.
+  const scopedFetch = useMemo(() => writeGate.bound(historyEpoch), [writeGate, historyEpoch])
   const client = useMemo(
     () =>
       bootstrap?.csrf_token
         ? {
-            ...captureClient(location.origin, bootstrap.csrf_token, writeGate.fetch),
-            ...inboxClient(location.origin, bootstrap.csrf_token, writeGate.fetch),
+            ...captureClient(location.origin, bootstrap.csrf_token, scopedFetch),
+            ...inboxClient(location.origin, bootstrap.csrf_token, scopedFetch),
           }
         : null,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const agents = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? agentsClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? agentsClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : null,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const manual = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? manualClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? manualClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : null,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const processing = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? processingClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? processingClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const operator = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? operatorReviewClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? operatorReviewClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const catalogue = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? catalogueClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? catalogueClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const batchDefaults = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? batchDefaultsClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? batchDefaultsClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const media = useMemo(
     () =>
       bootstrap?.csrf_token && bootstrap.media_enabled === true
-        ? mediaClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? mediaClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap, writeGate],
+    [bootstrap, scopedFetch],
   )
   const attention = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? attentionClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? attentionClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap?.csrf_token, writeGate],
+    [bootstrap?.csrf_token, scopedFetch],
   )
   const records = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? recordsClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? recordsClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : undefined,
-    [bootstrap?.csrf_token, writeGate],
+    [bootstrap?.csrf_token, scopedFetch],
   )
   const header = useMemo(
     () =>
       bootstrap?.csrf_token
-        ? headerClient(location.origin, bootstrap.csrf_token, writeGate.fetch)
+        ? headerClient(location.origin, bootstrap.csrf_token, scopedFetch)
         : null,
-    [bootstrap?.csrf_token, writeGate],
+    [bootstrap?.csrf_token, scopedFetch],
   )
   const apiClients = useMemo<ApiClients>(
     () => ({
@@ -382,7 +432,6 @@ export default function App() {
         <ServerStateProvider
           key={scope ? `${serverScopeIdentity(scope)}:${history ?? ''}:${historyEpoch}` : 'setup'}
           scope={scope}
-          restored={historyEpoch > 0}
         >
           <ConfirmationProvider>
             <ApiClientsProvider value={apiClients}>
@@ -393,6 +442,7 @@ export default function App() {
                 refreshBootstrap={refreshBootstrap}
               >
                 <IntakeConnectionProvider
+                  read={readHealth}
                   bootstrapFailed={bootstrapUnavailable}
                   refreshBootstrap={refreshBootstrap}
                 >
@@ -435,11 +485,17 @@ export default function App() {
                             writesBlocked) && (
                             <PageContent $width={width}>
                               <WritesBlockedNotice />
-                              {writesBlocked === 'history_changed' && (
-                                <Button onClick={loadRestored} disabled={!restored}>
-                                  Discard unsaved input and load the restored data
-                                </Button>
-                              )}
+                              {writesBlocked === 'history_changed' &&
+                                (restored.state === 'failed' ? (
+                                  <Button onClick={readRestored}>Retry connection</Button>
+                                ) : (
+                                  <Button
+                                    onClick={loadRestored}
+                                    disabled={restored.state !== 'read'}
+                                  >
+                                    Discard unsaved input and load the restored data
+                                  </Button>
+                                ))}
                               {bootstrapUnavailable && bootstrap && (
                                 <div role="alert">
                                   <Banner tone="warn">
