@@ -62,9 +62,9 @@ A guest SHALL advertise in its capability map the highest manifest revision it a
 
 #### Scenario: The isolated tool worker agrees with the guest
 
-- **GIVEN** a tool-worker turn with a revision-2 `shared-vm-agent/3` manifest, and separately one with a wrong profile
+- **GIVEN** a tool-worker turn with a revision-2 `shared-vm-agent/3` manifest, both readers given a newer test-only schema that refuses it, and separately a turn with a wrong profile
 - **WHEN** the guest checks each and forwards the first to the isolated tool worker
-- **THEN** both accept the first after their own route checks, and the wrong profile is refused
+- **THEN** both accept the first through revision 2 after their own route checks, and the wrong profile is refused
 
 #### Scenario: Retained manifests stay readable
 

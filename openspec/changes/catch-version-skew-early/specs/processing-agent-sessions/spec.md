@@ -68,6 +68,12 @@ A tool that writes a durable effect SHALL answer `tool_failed`, marked `rolled_b
 - **WHEN** the tool answers
 - **THEN** it reports that the render requests were stored and no question was created, with the original reason (`validation_failed`) or the delivery failure, not a bare refusal
 
+#### Scenario: The photo is removed after a ready render was read
+
+- **GIVEN** an `ask` with `preview: true` whose render requests have committed and whose ready render was read, and Review removing the photo before delivery is rechecked
+- **WHEN** the tool answers through the host MCP response
+- **THEN** it returns the original refusal with the committed render requests, and no question was created
+
 #### Scenario: A preview not ready or expired
 
 - **GIVEN** an `ask` with `preview: true` whose render requests have committed, and whose render is still pending at the wait's end or was expired by the sweep
@@ -112,7 +118,7 @@ A `/6` session's `publish` SHALL decide, under the Capture lock and before any p
 
 #### Scenario: Each superseded source
 
-- **GIVEN** a `/6` proposal resting, in turn, on a relied-on proposal no longer current, one published under a moved Match outcome, an observation not active at the cited revision, a replaced note, and a retired lot
+- **GIVEN** a `/6` proposal resting, in turn, on a relied-on proposal no longer current, an observation not active at the cited revision, a replaced note, and a retired lot
 - **WHEN** the session publishes it
 - **THEN** each is stored stale with `source_superseded` and the session receives a revision notice
 
