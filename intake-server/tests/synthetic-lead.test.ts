@@ -3570,3 +3570,111 @@ test('a count the quantity contract refuses, kept by an earlier release, is not 
     assert.equal('quantity' in proposals[0], false)
   })
 })
+
+const legacyNotice = () => ({
+  id: randomUUID(),
+  seq: '2',
+  kind: 'revision',
+  payload: { fields: ['identity'], reason: 'The operator deleted evidence from this batch.' },
+})
+
+test('a /6 estimate made stale by removing its counted photo is sent again after Undo', async () => {
+  await withCwd(async (cwd) => {
+    const second: Photo = {
+      evidenceId: randomUUID(),
+      versionId: randomUUID(),
+      note: 'LED 0603 red',
+    }
+    const [counted, survivor] = [randomUUID(), randomUUID()]
+    let removed = false
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      recordReplies: [
+        { ok: true, id: counted, revision: '2' },
+        { ok: true, id: survivor, revision: '2' },
+      ],
+      notes: { [second.versionId]: second.note },
+    })
+    const call = removing(
+      viewing(scripts, server, () =>
+        removed
+          ? {
+              ok: true,
+              batch: {
+                revision: '6',
+                lots: [{ id: lotId, observation_set_version: '2', observation_ids: [survivor] }],
+                observations: [{ id: survivor, operator_edited: false }],
+              },
+            }
+          : batchView('1'),
+      ),
+      PHOTO.versionId,
+      () => removed,
+    )
+    await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
+    assert.ok(proposals.some((proposal) => 'quantity' in proposal))
+
+    removed = true
+    await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [legacyNotice()])
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+    const before = proposals.length
+
+    removed = false
+    await syntheticLeadTurn(call, leadInput([PHOTO, second], 6), cwd, [])
+
+    const restated = proposals.slice(before)
+    assert.equal(restated.length, 2)
+    assert.deepEqual(restated[1].quantity, { value: '5', status: 'estimated' })
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a /6 estimate that fails after Undo restores its identity is retried on the next turn', async () => {
+  await withCwd(async (cwd) => {
+    let removed = false
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted(
+      [],
+      [batchView(), batchView()],
+      [{ ok: true }, { ok: true }, { ok: true }, TOOL_FAILED],
+    )
+    const call = removing(
+      viewing(scripts, server, () =>
+        removed
+          ? {
+              ok: true,
+              batch: {
+                revision: '6',
+                lots: [{ id: lotId, observation_set_version: '1', observation_ids: [] }],
+                observations: [],
+              },
+            }
+          : batchView('1'),
+      ),
+      PHOTO.versionId,
+      () => removed,
+    )
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+    removed = true
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [legacyNotice()])
+    removed = false
+    await assert.rejects(
+      syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, []),
+      /synthetic_estimate_refused/,
+    )
+    const before = proposals.length
+
+    await syntheticLeadTurn(call, leadInput([PHOTO], 6), cwd, [])
+
+    const retried = proposals.slice(before)
+    assert.equal(retried.length, 1)
+    assert.deepEqual(retried[0].quantity, { value: '5', status: 'estimated' })
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})

@@ -55,6 +55,7 @@ None yet.
   - A removal that makes the lead forget a `/6` identity also makes its estimate due again, from the reading the last estimate used.
   - Under `/7`, a reading no read lists is hidden only once a fetch of its photo is refused as removed, or fails; a live reading in no lot no longer holds its lot. The removal tests now refuse the removed photo's fetch, as the server does.
   - Counts in a checkpoint from an earlier release are checked against the quantity contract on load.
+- **2026-12-07T23:15+11:00, review round 10:** two important findings, both fixed with a checkpointed `estimateDue` mark for `/6` lots. A partial removal of a lot's counted photo now resends the estimate after Undo, and an estimate that fails after its identity is restated is retried on the next turn; both no-write checks honour the mark.
 
 ## Open items
 

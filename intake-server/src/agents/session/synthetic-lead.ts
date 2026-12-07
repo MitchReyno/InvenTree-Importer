@@ -58,6 +58,8 @@ interface Memory {
   itemFromNote?: Record<string, boolean>
   /** The reading whose count a lot's last `/7` identity stated, kept while that reading is cited. */
   estimateFrom?: Record<string, string>
+  /** `/6` lots whose estimate is still to send, as an identity is restated or after a removal. */
+  estimateDue?: string[]
   /** The lot each of the lead's proposals is for, so a stale notice can name the lot. */
   proposalLots?: Record<string, string>
 }
@@ -387,6 +389,7 @@ export async function syntheticLeadTurn(
   memory.itemFromNote ??= {}
   memory.estimateFrom ??= {}
   memory.proposalLots ??= {}
+  memory.estimateDue ??= []
   // An earlier release kept counts the quantity contract refuses; they are dropped on load.
   for (const item of [
     ...Object.values(memory.items).flat(),
@@ -747,6 +750,15 @@ export async function syntheticLeadTurn(
     }
   }
 
+  const estimateDue = (lotId: string) => memory.estimateDue!.includes(lotId)
+
+  const markEstimateDue = (lotId: string, due: boolean) => {
+    memory.estimateDue = memory.estimateDue!.filter((id) => id !== lotId)
+    if (due) {
+      memory.estimateDue.push(lotId)
+    }
+  }
+
   // A settled lot leaves the checkpoint, so a later turn never publishes it twice. A lot with
   // `hidden` readings stays pending, with the identity it last stated, so Undo can bring them back.
   // `held` keeps the lot pending with no hidden reading, while Undo can restore its fallback note.
@@ -997,6 +1009,10 @@ export async function syntheticLeadTurn(
         const statedIds = stated()?.split('@')[2]?.split(',') ?? []
         if ([...hiddenNow()].some((observation) => statedIds.includes(observation.id))) {
           forgetStated(lotId)
+          // The removal made a `/6` estimate stale too, so it is sent again once it can be.
+          if (!stageInput && memory.estimateFrom![lotId]) {
+            markEstimateDue(lotId, true)
+          }
           await checkpoint()
         }
       }
@@ -1078,6 +1094,7 @@ export async function syntheticLeadTurn(
       // fetched, and a lot waiting for Undo cannot fail the turn.
       if (
         !candidates.some((observation) => !observation.published) &&
+        !estimateDue(lotId) &&
         stated()?.startsWith(`${keyOf(selected(candidates))}@`)
       ) {
         await settle(lotId, hiddenNow())
@@ -1162,7 +1179,7 @@ export async function syntheticLeadTurn(
         ) ?? cited.find(counts)
       // A `/6` estimate stands until the identity is forgotten, as a removal does; restating it then
       // sends the estimate again.
-      const counted = fresh ?? (stageInput || !stated() ? carried : undefined)
+      const counted = fresh ?? (stageInput || !stated() || estimateDue(lotId) ? carried : undefined)
       const quantity = counted?.quantity
       const basis = quantity ? basisOf(cited) : undefined
       const lotSources = [
@@ -1189,7 +1206,11 @@ export async function syntheticLeadTurn(
         await checkpoint()
       }
 
-      if (published === stated() && !cited.some((observation) => !observation.published)) {
+      if (
+        published === stated() &&
+        !estimateDue(lotId) &&
+        !cited.some((observation) => !observation.published)
+      ) {
         await settle(lotId, hiddenNow())
         return
       }
@@ -1226,6 +1247,10 @@ export async function syntheticLeadTurn(
         memory.identityPublished!.push(published)
         await settle(lotId, hiddenNow())
         return
+      }
+      // Saved with the identity, so a failed estimate is retried on a later turn.
+      if (quantity) {
+        markEstimateDue(lotId, true)
       }
       if (published !== stated()) {
         const identity = await call('propose', {
@@ -1300,6 +1325,10 @@ export async function syntheticLeadTurn(
           return
         }
         memory.estimateFrom![lotId] = counted!.id
+        markEstimateDue(lotId, false)
+      } else if (!hiddenNow().size) {
+        // No count is left to send, and no removal Undo could bring one back.
+        markEstimateDue(lotId, false)
       }
       await settle(lotId, hiddenNow())
     }
