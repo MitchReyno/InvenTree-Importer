@@ -80,7 +80,7 @@ Only the authenticated personal operator SHALL be able to set, replace and remov
 #### Scenario: Save and reopen
 
 - **WHEN** an authorized operator explicitly saves a token over the protected management connection
-- **THEN** the input clears after acknowledgement, reopening shows Configured, and the value is absent from read responses, browser persistence, events, logs, traces, app databases, backups and images.
+- **THEN** the input clears after acknowledgement, reopening shows "Token saved", and the value is absent from read responses, browser persistence, events, logs, traces, app databases, backups and images.
 
 #### Scenario: Replace or remove safely
 
@@ -99,7 +99,7 @@ Only the authenticated personal operator SHALL be able to set, replace and remov
 
 ### Requirement: ChatGPT sign-in for the runner
 
-Agent Settings SHALL support a runner-owned Codex device-code sign-in. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry or cancellation. Browser and application storage SHALL receive no provider access or refresh token.
+Agent Settings SHALL support a runner-owned Codex device-code sign-in. The operator SHALL see the verification URL and temporary user code, polling or receiving status until completion, expiry, cancellation or the sign-in dialog closing. Closing the dialog SHALL first make one final protected poll, which completes a login already approved, then cancel a login still pending, so none is left for the read-only status to report as signing in indefinitely. Browser and application storage SHALL receive no provider access or refresh token.
 
 #### Scenario: Approve from a different device
 
@@ -110,6 +110,12 @@ Agent Settings SHALL support a runner-owned Codex device-code sign-in. The opera
 
 - **WHEN** a sign-in is denied, expires, is cancelled or reports completion for a superseded login ID
 - **THEN** it cannot mark the selected worker connected or trigger inference or a billing fallback.
+
+#### Scenario: Closing the dialog mid-sign-in
+
+- **GIVEN** a Codex device sign-in in progress in its dialog
+- **WHEN** the operator closes the dialog
+- **THEN** one final protected poll runs, an approved login is completed, a login still pending is cancelled, and the card then reads the result.
 
 ### Requirement: Claude VM tool surface
 
@@ -486,3 +492,131 @@ The Lima template SHALL size the development agent VM at 4 CPUs, 4 GiB of memory
 - **GIVEN** a running agent VM with 2 CPUs and 2 GiB
 - **WHEN** `pnpm vm:setup` runs
 - **THEN** it leaves the VM running at its size, says to stop it and run setup again to resize, and completes the other steps
+
+### Requirement: Read-only provider sign-in status
+
+The intake server SHALL be able to read each VM provider's sign-in status without the management key: whether a Claude subscription token is stored (with its revision, and its save time where recorded), and whether Codex has a committed ChatGPT account or a sign-in in progress. Each known state SHALL say when it was checked. The answer SHALL carry no token, account identifier, key or pairing material.
+
+#### Scenario: Status without the key
+
+- **GIVEN** a paired agent VM with a saved Claude token and Codex signed out
+- **WHEN** the server reads provider status
+- **THEN** it reports Claude saved with its revision and time, and Codex not signed in, and the response holds no token or account detail.
+
+#### Scenario: VM unreachable
+
+- **GIVEN** the agent VM is stopped or unpaired
+- **WHEN** the server reads provider status
+- **THEN** it reports the VM as unreachable rather than any provider as signed out.
+
+### Requirement: Status reads never change the guest
+
+Each provider's status read SHALL reach that provider's credential process through a status-only endpoint that accepts only the authenticated paired worker, needs no management key and offers no mutating action. A timed-out read SHALL be abandoned on both sides. A provider whose service is missing, older, busy or times out SHALL read as unknown, independently of the other, never as signed out.
+
+#### Scenario: Older guest
+
+- **GIVEN** a paired guest image without the status capability
+- **WHEN** the server reads provider status
+- **THEN** it reports the status as unknown with the reason, and changes nothing on the guest.
+
+#### Scenario: Reading leaves sign-in untouched
+
+- **GIVEN** a Codex device sign-in that has expired but not been cancelled
+- **WHEN** the server reads provider status
+- **THEN** it reports the sign-in state without cancelling, completing or otherwise changing the login.
+
+#### Scenario: Before any turn
+
+- **GIVEN** a paired VM that has run no turns, with a Codex sign-in pending
+- **WHEN** the server reads provider status
+- **THEN** it reports Codex as signing in, and Claude's token as stored or not.
+
+#### Scenario: Older image after an upgrade
+
+- **GIVEN** a guest store that recorded a save time, rolled back to an older guest image which then replaces the token
+- **WHEN** the store is opened again by the newer image
+- **THEN** it opens, the replaced token works, and no save time is shown, because the recorded time belongs to an older revision.
+
+#### Scenario: Not reachable from the browser
+
+- **GIVEN** the browser-facing management listener, or a process in another namespace
+- **WHEN** it sends a request to a status-only path
+- **THEN** it is refused, and only the authenticated paired worker reaches the status endpoints.
+
+#### Scenario: One provider times out
+
+- **GIVEN** a deployment running both providers, where Codex's credential process doesn't answer
+- **WHEN** the server reads provider status
+- **THEN** Claude's status is reported, Codex reads as unknown because it timed out, and the abandoned Codex request's own work stops on the guest; only a background Codex check keeps running, until its own timeout.
+
+### Requirement: Codex status answered from the last check
+
+Codex SHALL answer each read at once from its last completed check, with its time and whether a newer one runs. A read SHALL start one background check, never two at once, when there is no result or the last check ended over the freshness window ago; Check again SHALL start one when none runs and the interval since the last start has passed. While a check runs and none has succeeded, Codex SHALL read as unknown because it is checking, never signed out.
+
+#### Scenario: Codex check slower than the read
+
+- **GIVEN** a signed-in Codex whose account check takes longer than the status read's budget
+- **WHEN** the server reads provider status before any check has finished, and again after one has
+- **THEN** the first read answers within its budget with Codex checking, and the later read reports Codex signed in with the time it was checked.
+
+#### Scenario: Stale result
+
+- **GIVEN** a Codex result whose last check ended longer ago than the freshness window
+- **WHEN** several reads arrive together
+- **THEN** each reports that result with its time, and exactly one new check starts.
+
+#### Scenario: Check again
+
+- **GIVEN** a fresh Codex result
+- **WHEN** the operator chooses Check again, twice in quick succession
+- **THEN** each answer comes at once with the last result marked as refreshing, one new check starts, and the second request within the interval starts none.
+
+### Requirement: Codex checks stop and are forgotten
+
+A background Codex check SHALL stop at its own timeout, its account process killed and reaped. A failed check SHALL keep the previous result with its time, or read as unknown when there is none. A sign-in change (a completed, cancelled or expired login, or a sign-out) SHALL stop a running check rather than wait for it, and SHALL discard the last result so the next read checks again.
+
+#### Scenario: A Codex check times out
+
+- **GIVEN** a Codex account check that never answers
+- **WHEN** its timeout passes
+- **THEN** its account process is gone, and Codex reads as its previous result with that result's time, or as unknown because it timed out when there was none.
+
+#### Scenario: Sign-in change during a check
+
+- **GIVEN** a Codex check in progress
+- **WHEN** the operator signs out
+- **THEN** the sign-out runs without waiting for the check, the check's result is never reported, and the next read after signing in again checks afresh.
+
+### Requirement: Model lists read without a provider turn
+
+For a shared-VM profile, the session worker SHALL read each signed-in subscription's model list in the guest, from the pinned CLI with the credentials turns use, sending only the CLI's catalogue requests and no user message. An API-key mode SHALL keep the built-in list, since its key never reaches the guest. The read SHALL be bounded in time and size, and SHALL change no sign-in state.
+
+#### Scenario: Codex with a ChatGPT sign-in
+
+- **GIVEN** Codex signed in with ChatGPT in the guest
+- **WHEN** the worker reads Codex's models
+- **THEN** the guest answers from app-server `model/list` with each model's name, hidden flag, default effort and accepted efforts, no turn starts and the sign-in is unchanged.
+
+#### Scenario: Claude with a subscription
+
+- **GIVEN** a Claude subscription token saved in the guest
+- **WHEN** the worker reads Claude's models
+- **THEN** the guest starts the pinned Claude CLI, sends only `initialize`, reads `models[]` with each model's accepted effort levels, and stops it; no user message is sent. A reply that names models, all valid and none by its exact ID, which the pinned CLI gives for a setup token, is recorded as listing no models for this sign-in, and the built-in list is shown; an empty or invalid reply fails as before.
+
+#### Scenario: Claude with an API key
+
+- **GIVEN** Claude set to an API key
+- **WHEN** the worker reads Claude's models
+- **THEN** on a host profile the read calls Anthropic's models API with the worker's key, and the subscription token is never sent there; in the shared VM, where no API key reaches the guest, no read runs and the built-in list is shown.
+
+#### Scenario: Guest without the catalogue read
+
+- **GIVEN** a guest image older than this change
+- **WHEN** the worker asks it for a model list
+- **THEN** the read is recorded as unavailable from an outdated guest, and Settings shows the last stored or built-in list.
+
+#### Scenario: Oversized or slow answer
+
+- **GIVEN** a guest answer over the catalogue frame limit, or none within the read's time limit
+- **WHEN** the worker reads it
+- **THEN** the read fails, the reader process is stopped, and the last good list is kept.

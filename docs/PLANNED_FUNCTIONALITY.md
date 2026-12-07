@@ -12,7 +12,7 @@ Every OpenSpec change has one short descriptive kebab-case name, such as `add-bu
 
 ## Item format and grouping
 
-Group items by type below, then by **Critical**, **High**, **Normal**, **Low**, **Unassessed** priority. Add priority subheadings only where populated. Priority expresses importance, not a delivery date.
+Group items by type below, then by **Critical**, **High**, **Medium**, **Low**, **Unassessed** priority. Add priority subheadings only where populated. Priority expresses importance, not a delivery date.
 
 ```markdown
 ### High
@@ -31,7 +31,7 @@ A two-to-five sentence description of the problem and intended outcome. Explain 
 | Field         | Values and meaning                                                                                                                                                                                                                                                                     |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Type          | Feature: new capability; Fix: incorrect behavior; Improvement: better existing behavior; Maintenance: technical upkeep. Choose one primary type.                                                                                                                                       |
-| Priority      | Critical: blocks essential use or risks data integrity; High: major impact; Normal: useful standard work; Low: limited impact or polish; Unassessed: importance not yet assessed.                                                                                                      |
+| Priority      | Critical: blocks essential use or risks data integrity; High: major impact; Medium: useful standard work; Low: limited impact or polish; Unassessed: importance not yet assessed.                                                                                                      |
 | Status        | Proposed: captured, not committed; Planned: accepted for future work; In progress: implementation underway; Blocked: cannot proceed, with a current blocker; In review: implementation awaiting review/checks; Done: accepted and merged with evidence; Cancelled: no longer intended. |
 | Size          | XS: localized change; S: small change within one area; M: several related changes; L: substantial cross-area work; XL: broad work needing decomposition; Unknown: not assessed. These are relative estimates, not time commitments.                                                    |
 | Prerequisites | Link prerequisite BI items or OpenSpec changes and describe specific external requirements. Use None only after assessment, or Unknown when unassessed. State whether known prerequisites are satisfied.                                                                               |
@@ -121,23 +121,13 @@ Give each processing agent its own job, the context earlier stages found, and an
 
 #### BI-023 — Exact agent models, effort and step instructions
 
-Each step in Settings › Agents gets optional instructions of up to 1,000 characters, sealed into each new session of that step as operator guidance, kept apart from the profile and stage instruction packs. The model pickers list the exact models each provider offers this sign-in, by name and exact ID, read from the provider's own CLI in the agent VM (or its models API with an API key) and kept with the time they were read. An Effort select beside every model picker lists the levels the chosen model accepts, and the chosen level is sealed into each session and passed to the CLI; Default sends none. The list shows its loading, failed, built-in and no-longer-offered states, and a saved model the provider dropped stays selected with a warning.
+Each step in Settings › Agents gets optional instructions of up to 1,000 characters, sealed into each new session of that step as operator guidance, kept apart from the profile and stage instruction packs. The model pickers list each provider's models by name and exact ID, read from its own CLI (or, on a host profile, Claude's models API with an API key) and kept with the time they were read. Codex with an API key lists its built-in catalogue and marks the models the key can't use, and where no list can be read, as for a Claude setup token or an API key in the shared VM, the built-in list shows. An Effort select beside every model picker lists the levels the chosen model accepts, and the chosen level is sealed into each session and passed to the CLI; Default sends none. The list shows its loading, failed, built-in and no-longer-offered states, and a saved model the provider dropped stays selected with a warning.
 
 - Change: `agent-model-catalog-and-step-instructions`
-- Status: Done; the change is not yet archived.
-  - Merged:
-    - the plan in #278;
-    - PR-A (effort saved, sealed and sent to both CLIs) in #291;
-    - PR-B (each provider's model list read, stored and served, with the built-in fallback) in #293;
-    - PR-C (the pickers listing each provider's models, an Effort select beside each, the list's states and the Processing "Not offered" pill) in #295;
-    - PR-D (instructions for Examine, Research and Images, sealed into each attempt and given as operator guidance in the `/6` opening and the `/7` brief) in #296;
-    - PR-E (the live check) in #297;
-    - PR-G (Claude's setup-token list state) in #300;
-    - PR-F (each queued lot keeps its step text, and a lot group takes only lots queued with the same text) in #331.
-  - Remaining, with no implementation PR left: marking R3, R4 and R5 Built in the design log, syncing the specs (after `polish-ui-styling-and-loading`'s app-settings sync) and the archive.
+- Status: Done — plan merged in #278; PR-A (effort saved, sealed and sent to both CLIs) in #291, PR-B (each provider's model list read, stored and served, with the built-in fallback) in #293, PR-C (the pickers, the Effort select, the list's states and the Processing "Not offered" pill) in #295, PR-D (instructions for Examine, Research and Images) in #296, PR-F (each queued lot keeps its step text) in #331, and PR-G (Claude's setup-token list state) in #300, with the live check in #297. R3, R4 and R5 are Built in the design log. Open items, none blocking, stay in the archived notes.
 - Size: L — settings and sealed-input fields, effort passed by both session adapters, a model catalogue read in the guest with its own connection, table, schedule and API, the pickers and their states, and the step instruction editor, in six PRs after the plan (PR-A to PR-D, PR-F and the setup-token fix PR-G) plus a live check (PR-E); the multi-lot part followed BI-022 PR-I1 (#320).
-- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only.
-- OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/agent-model-catalog-and-step-instructions/)
+- Prerequisites: [BI-022](#bi-022--agent-stage-inputs-and-outputs) (`agent-stage-inputs-outputs`) PR-A (#275, sealed briefs), before the step instructions PR only (satisfied).
+- OpenSpec: [agent-model-catalog-and-step-instructions](../openspec/changes/archive/2026-12-07-agent-model-catalog-and-step-instructions/)
 
 #### BI-017 — Simple web access and setup for VM agents
 
@@ -227,7 +217,7 @@ Carry the refined design and design system into the app: a calmer masthead and b
 - Prerequisites: BI-008 (`redesign-batch-workspace`) is Done and archived.
 - OpenSpec: [apply-design-refresh](../openspec/changes/archive/2026-11-18-apply-design-refresh/)
 
-### Normal
+### Medium
 
 #### BI-009 — Local development InvenTree
 
@@ -266,10 +256,10 @@ Make working with agents smoother. Clicking the dimmed page beside the session d
 Fix a selected row losing its top border in Review › Records, give every page one even spacing between sections, and remove the out-of-design Batch context disclosure and the outdated "live provider not qualified" agent profile notices. Replace the brief "Verifying current…" banners and about 20 one-off loading lines with one pattern: a skeleton on a first visit, cached data shown at once with a quiet background refresh, a progress line only when a refresh is noticeable, and commands disabled with a reason until a fresh read lands. Cached reads are kept in session storage so a reload shows the last data at once. Status reads the same everywhere: one set of state words, times that say which day, a masthead that names what failed (or says no agents are working), a Processing Needs you that agrees with the header, a per-lot stage table, and step pages that count their own step. Capture takes several files at once from any source: the phone's library with multi-select, and drag-and-drop or paste on desktop. Settings › Appearance gets a switch to stop the masthead's electronics animation while keeping the chosen masthead style. Settings › Agents saves switches and choices as they change, keeping Save only for text. A read that a live update cancelled and replaced no longer raises a false "unsaved edits" alarm: a real failure shows a calm notice, and Discard appears only for real unsaved changes. The Agents sub-nav follows the page as it scrolls, and the Settings nav lets the masthead's electronics show through, with only its words backed. Provider cards match the design, with a sign-in status read from the agent VM without the management key, switches, one searchable model picker across both providers, and sign-in in dialogs that check a token's shape and confirm the VM stored it. Dropdowns follow one guideline: the searchable picker for records and growing lists, and a segmented control or native select for short fixed lists, chosen case by case.
 
 - Change: `polish-ui-styling-and-loading`
-- Status: In progress — plan merged in #247 and #248; PR-A (#250), PR-B (#254), PR-C (#259), PR-D (#255), PR-E (#253), PR-F (#256), PR-G (#264), PR-H (#267), PR-G2 (#268), PR-I (#270) and PR-J (#271) merged; PR-K (the Settings nav) is underway, with PR-G's live VM check and PR-H's real-VM Settings check still open.
-- Size: XL — a page layout primitive applied to every page, small fixes, a shared freshness and persistence layer adopted by every screen, one state and time vocabulary, multi-file capture, agent settings autosave with save receipts, a read-only provider status from the agent VM, a dropdown sweep, calm handling of replaced and failed reads, and a Settings nav that follows the scroll and shows the electronics, in eleven PRs after the plan.
-- Prerequisites: None. Coordinate Processing and drawer edits with `improve-agent-interaction` (BI-019). The provider status's live check needs Mitch's go-ahead.
-- OpenSpec: [polish-ui-styling-and-loading](../openspec/changes/polish-ui-styling-and-loading/)
+- Status: Done — plan merged in #247 and #248; PR-A to PR-K merged in #250, #254, #259, #255, #253, #256, #264, #267, #268 (PR-G2), #270, #271 and #289. The live VM check, PR-H's real-VM Settings check and the running-app Settings captures are in #343. Mitch accepted task 9.4 on 2026-12-07 after checking the phones on simulators (with Android's Camera / Photo library choice in #344) and drop and paste on desktop. Non-blocking follow-ups stay open in the archived notes, among them the Subscription cards' host sign-in hint on a VM profile.
+- Size: XL — a page layout primitive applied to every page, small fixes, a shared freshness and persistence layer adopted by every screen, one state and time vocabulary, multi-file capture, agent settings autosave with save receipts, a read-only provider status from the agent VM, a dropdown sweep, calm handling of replaced and failed reads, and a Settings nav that follows the scroll and shows the electronics, in twelve PRs after the plan.
+- Prerequisites: None. Coordinate Processing and drawer edits with `improve-agent-interaction` (BI-019).
+- OpenSpec: [polish-ui-styling-and-loading](../openspec/changes/archive/2026-12-07-polish-ui-styling-and-loading/)
 
 #### BI-021 — Trust live-confirmed reads for commands
 
@@ -278,7 +268,7 @@ On a return visit, let an audited set of commands become available at once when 
 - Change: `trust-live-confirmed-reads`
 - Status: Proposed — captured as a follow-up; planned in full when picked up.
 - Size: M — a freshness rule over the live channel with tests for every way it can break.
-- Prerequisites: BI-020 (`polish-ui-styling-and-loading`), for its freshness hook.
+- Prerequisites: [BI-020](#bi-020--ui-polish-and-calm-loading) (`polish-ui-styling-and-loading`), for its freshness hook (satisfied).
 - OpenSpec: [trust-live-confirmed-reads](../openspec/changes/trust-live-confirmed-reads/)
 
 #### BI-016 — Settings rows, independent providers and debug mode
@@ -341,19 +331,29 @@ While agents work, the browser polls the session list, Settings session totals, 
 - Prerequisites: None. Shares hint relevance with BI-021 (`trust-live-confirmed-reads`); whichever lands second adopts the other's rule as the design describes.
 - OpenSpec: [push-agent-activity-live](../openspec/changes/push-agent-activity-live/)
 
+#### BI-029 — Show raw agent output
+
+Today the app throws away what the provider CLI prints, so a failed or surprising turn can only be explained by reproducing it by hand. Eligible turns will keep the start and end of their stdout and the end of their stderr, with secrets, image data and structured reasoning redacted where the CLI runs, for 14 days; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
+
+- Change: `capture-agent-raw-output`
+- Status: Proposed — plan written and reviewed; not started.
+- Size: L — a bounded, redacted recorder in the agent child, storage at turn settlement with a retention sweep, a separate, negotiated, optional trailing frame carried through the VM worker, guest and coordinator, two scoped reads and a dialog, in four PRs.
+- Prerequisites: None.
+- OpenSpec: [capture-agent-raw-output](../openspec/changes/capture-agent-raw-output/)
+
 ## Maintenance
 
 ### High
 
 #### BI-030 — Run test media decodes on the host
 
-PG and process tests that only need decoded media as setup decode through the host-wide Docker decoder, so they slow down, fail or hang when other test runs hold it, and skip or fail without a built decoder image. Each of these test files gets its own dispatcher that runs the real decoder program on the host, so they need no decoder container, image or shared dispatcher. Tests about the decoder, its isolation, admission or the media pipeline keep Docker.
+Before this change, PG and process tests that only need decoded media as setup decoded through the host-wide Docker decoder, so they slowed down, failed or hung when other test runs held it, and skipped or failed without a built decoder image. Each of these test files gets its own dispatcher that runs the real decoder program on the host, so they need no decoder container, image or shared dispatcher. Tests about the decoder, its isolation, admission or the media pipeline keep Docker.
 
 - Change: `run-test-decodes-on-host`
-- Status: Planned
+- Status: Done — the plan merged in #330 and PR-A (the host decoder, the eleven moved test files and the documentation) in #342.
 - Size: M — a test helper plus moving eleven test files onto it.
-- Prerequisites: The technical debt register (#326) merged before implementation, since the change updates it; not yet satisfied. The plan itself has none.
-- OpenSpec: [run-test-decodes-on-host](../openspec/changes/run-test-decodes-on-host/)
+- Prerequisites: The technical debt register (#326), merged.
+- OpenSpec: [run-test-decodes-on-host](../openspec/changes/archive/2026-12-07-run-test-decodes-on-host/)
 
 #### BI-032 — Name the cause of agent failures
 
@@ -362,10 +362,10 @@ Agent failures are often reported under the wrong reason or none: a VM turn that
 - Change: `name-agent-failure-causes`
 - Status: Planned
 - Size: M — a failure-model table, a precedence function, a frame codec and a journal detail record, in five PRs.
-- Prerequisites: None. Either order with BI-029 (`capture-agent-raw-output`, plan in open PR #329), whose task 4 already supports the codec landing before or after its PR-C (codec first preferred), and with BI-031 (`explicit-agent-turn-state`, plan in open PR #337) PR-D.
+- Prerequisites: None. Either order with BI-029 (`capture-agent-raw-output`, plan merged in #329), whose task 4 already supports the codec landing before or after its PR-C (codec first preferred), and with BI-031 (`explicit-agent-turn-state`, plan in open PR #337) PR-D.
 - OpenSpec: [name-agent-failure-causes](../openspec/changes/name-agent-failure-causes/)
 
-### Normal
+### Medium
 
 #### BI-011 — Remove unused legacy code
 

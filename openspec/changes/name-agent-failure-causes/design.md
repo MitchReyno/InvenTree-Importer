@@ -331,9 +331,21 @@ Rollout:
 
 Rollback: each PR reverts alone. Detail records left behind are ignored by an older guest. Stored failures stay readable by an older build.
 
+## Plan-wide rules
+
+Earlier review rounds kept finding cases of the same few classes. Each class is one rule here, and every decision above follows it; a new case is fixed by applying the rule, not by a separate patch.
+
+1. **"As today" holds in every ordering.** A claim that a result is unchanged is checked against the code in every ordering of the events involved (provider result, child failure, delivery poll or write, stop, abort). Where any ordering's result changes, the change is stated as intended, with the code and the host state it settles to, and a regression forces that ordering.
+2. **A recorded fact is read when it is used.** A failure or success that decides precedence is read at the moment the latch records, after any await, never from a sample taken before it; a success already accepted is checked before any later lookup.
+3. **Recovery uses only what a read finds.** A journal probe or replay keeps a cause or provider error only when a valid record is present when it reads; no promise depends on a write, rename, removal or sync the guest could not confirm.
+4. **Every mixed-version claim names its hop.** Compatibility is stated separately for a first report, a probe answer, a command replay and the raw-output trailer, against the decoder an older peer actually runs.
+5. **Tests compare what the spec defines and hold in either merge order.** A test asserts only the fields the requirement specifies, compares a category that another PR changes with the equivalent path rather than a literal, and forces race orderings deterministically.
+6. **Every main-spec requirement a change contradicts gets a delta**, in whichever capability owns it.
+
 ## Risks and open decisions
 
 - **A remap someone relies on.** Nothing in the app branches on a category (only `failure-model.ts` and the debug display read it), but an operator used to `provider_network` for a crash will see `interrupted`. Accepted; the guidance is the point.
 - **The precedence change moves some host sessions from `interrupted` to `failed`.** Only when the turn had failed on its own before the delivery failed, which is the state that failure has without a delivery. One race moves the other way: a Claude write refused after stopping won goes from `failed` to `interrupted`, so the same refusal settles the same way whichever promise settles first. Both are stated in the spec delta.
 - **A detail record written but never needed.** Small files in the session directory, as journals are. Accepted.
+- **Known issues left open** (in [docs/KNOWN_ISSUES.md](../../../docs/KNOWN_ISSUES.md)): KI-032, a journal outcome line whose `fsync` failed can still be read as complete; KI-033, a late refused Claude write loses a queued later failure until BI-031 PR-D; KI-034, `agent_request_refused` reads as a provider failure for local Codex requests; KI-035, lost-report recovery is tested only against a fake guest. Overlapping entries: KI-005 and KI-006, intermittent failures in `agent-child.test.ts` and `session-effort.test.ts` memory-kill tests that PR-B's adapter tests extend.
 - **Open decisions** (also in the [proposal](proposal.md#open-decisions-and-assumptions)): the codec before BI-029 PR-C; whether a VM crash should settle `interrupted` like a host one, as a separate item.

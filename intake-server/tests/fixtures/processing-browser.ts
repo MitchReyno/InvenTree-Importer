@@ -162,7 +162,7 @@ async function main() {
     media = await processingMediaFixture(fixture, capture.batch.id)
     await fixture.start({ port, assets, mediaStore: media.store, readOnlyInventoryActivity: true })
     await media.upload(capture.partId, 'SYNTHETIC one-pixel media descriptor fixture.png')
-    await media.decodeNext()
+    await media.decodeNext(image)
     if (stopRequested) {
       return
     }

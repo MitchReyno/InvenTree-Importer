@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -51,14 +50,9 @@ export async function processingMediaFixture(fixture: Fixture, batchId: string) 
       })
       return receipt
     },
-    async decodeNext() {
-      const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-      assert.match(
-        image ?? '',
-        /^sha256:[a-f0-9]{64}$/,
-        'Explicit immutable decoder image is required',
-      )
-      await decodeQueuedMedia(fixture.db.pool, store, fixture.config, image!)
+    /** Decodes the next queued upload with `image`, through whichever decoder the caller set up. */
+    async decodeNext(image: string) {
+      await decodeQueuedMedia(fixture.db.pool, store, fixture.config, image)
     },
     dispose: () => rm(root, { recursive: true, force: true }),
   }

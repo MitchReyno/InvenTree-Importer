@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import {
@@ -13,6 +13,17 @@ import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQImWP4ICLHdUIDAAhZAh0cg3OhAAAAAElFTkSuQmCC',
@@ -117,12 +128,8 @@ async function requestRecovery(fixture: Fixture, runId: string) {
   return latestDispatch(fixture, runId)
 }
 
-test('attachment no-effect repair preserves original approval and performs no second stock POST', async (context) => {
-  const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  if (!image) {
-    context.skip('explicit isolated decoder image required')
-    return
-  }
+test('attachment no-effect repair preserves original approval and performs no second stock POST', async () => {
+  const image = hostDecoder.image
   const fixture = await manualFixture({ media: true })
   try {
     const { runId } = await preparedAttachment(fixture, image)
@@ -168,12 +175,8 @@ test('attachment no-effect repair preserves original approval and performs no se
   }
 })
 
-test('lost attachment ACK stays unknown until explicit hash-and-destination verification, never replacement', async (context) => {
-  const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  if (!image) {
-    context.skip('explicit isolated decoder image required')
-    return
-  }
+test('lost attachment ACK stays unknown until explicit hash-and-destination verification, never replacement', async () => {
+  const image = hostDecoder.image
   const fixture = await manualFixture({ media: true })
   try {
     const { runId } = await preparedAttachment(fixture, image)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import sharp from 'sharp'
 import type { MediaReceiptDto, ProcessingSnapshotDto } from '@invimport/contracts'
@@ -11,6 +11,17 @@ import { literalResearchPdf } from '../support/research-input.ts'
 import { processingCheckpoint } from '../support/processing-process.ts'
 import { decodeQueuedMedia } from '../support/media-decode.ts'
 import { clientLevel } from '../support/client-level.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 type Fixture = Awaited<ReturnType<typeof researchProcessingFixture>>
 type Capture = Awaited<ReturnType<Fixture['seedCapture']>>
@@ -60,7 +71,7 @@ async function retainArtifacts(fixture: Fixture, capture: Capture, image: string
       },
     })
     assert.equal(linked.status, 200)
-    await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image!)
+    await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image)
   }
   const readyMedia = await fixture.http(`/batches/${capture.batch.id}/media`)
   assert.equal(readyMedia.status, 200)
@@ -71,12 +82,7 @@ test(
   'public HTTP and real DBOS deliver exact retained PNG/PDF through a controlled child, human continuation and restart',
   { timeout: 90000 },
   async () => {
-    const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-    assert.match(
-      image ?? '',
-      /^sha256:[a-f0-9]{64}$/,
-      'Explicit immutable decoder image is required',
-    )
+    const image = hostDecoder.image
     const fixture = await researchProcessingFixture()
     let scheduler: DBOSClient | undefined
     try {

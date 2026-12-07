@@ -5,7 +5,7 @@
 - Change: `name-agent-failure-causes`, delivering [BI-032](../../../docs/PLANNED_FUNCTIONALITY.md#bi-032--name-the-cause-of-agent-failures) and ranked item 3 of the [technical debt register](../../../docs/tech-debt.md#3-failure-causes-are-lost-or-reported-generically).
 - Plan: [proposal](proposal.md), [design](design.md) and the [`processing-agent-sessions`](specs/processing-agent-sessions/spec.md) and [`shared-vm-execution`](specs/shared-vm-execution/spec.md) deltas. The reuse recommendation is a custom codec over the existing normalizers, with no new dependency.
 - Every branch and commit or PR subject carries the exact change name. Implementers read the shared and intake-server code guidelines, `intake-server/TESTING.md` and `intake-server/src/agents/ARCHITECTURE.md` first, as `AGENTS.md` requires.
-- Adjacent plans: BI-029 (`capture-agent-raw-output`, PR #329) and BI-031 (`explicit-agent-turn-state`, PR #337). The design's [order table](design.md#order-against-bi-029-and-bi-031) says which of their slices each PR here must follow or should precede.
+- Adjacent plans: BI-029 (`capture-agent-raw-output`, plan merged in #329) and BI-031 (`explicit-agent-turn-state`, PR #337). The design's [order table](design.md#order-against-bi-029-and-bi-031) says which of their slices each PR here must follow or should precede.
 
 ## Completion and commit ordering
 

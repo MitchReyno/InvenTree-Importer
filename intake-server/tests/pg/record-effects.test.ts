@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
@@ -14,6 +14,17 @@ const png = Buffer.from(
 )
 import { companyCreateKey, locationCreateKey } from '#/execution/effects/effects-plan.ts'
 import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 type Fixture = Awaited<ReturnType<typeof manualFixture>>
 
@@ -773,12 +784,8 @@ test(
 test(
   'a new supplier logo is sent once as the company image and confirmed from the output',
   { timeout: 120000 },
-  async (context) => {
-    const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-    if (!image) {
-      context.skip('explicit isolated decoder image required')
-      return
-    }
+  async () => {
+    const image = hostDecoder.image
     const fixture = await manualFixture({ records: true, media: true })
     try {
       const { capture, companyDraft } = await draftedBatch(fixture, '43', async (batchId) => {
@@ -841,12 +848,8 @@ test(
 test(
   'a stock attachment completes on stock placed in a location created by the same run',
   { timeout: 120000 },
-  async (context) => {
-    const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-    if (!image) {
-      context.skip('explicit isolated decoder image required')
-      return
-    }
+  async () => {
+    const image = hostDecoder.image
     const fixture = await manualFixture({ records: true, media: true })
     try {
       const { capture } = await draftedBatch(fixture)
