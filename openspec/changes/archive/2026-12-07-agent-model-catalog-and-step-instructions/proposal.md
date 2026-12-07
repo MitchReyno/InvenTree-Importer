@@ -20,7 +20,7 @@ The outcome:
 ## Change identity and linked items
 
 - **Change name:** `agent-model-catalog-and-step-instructions`. Branches are `feat/agent-model-catalog-and-step-instructions-<suffix>`, and subjects `type(agent-model-catalog-and-step-instructions): …`.
-- **Item:** [BI-023](../../../docs/PLANNED_FUNCTIONALITY.md#bi-023--exact-agent-models-effort-and-step-instructions), allocated here as the next free number (BI-022 is the highest in the index and in Git history).
+- **Item:** [BI-023](../../../../docs/PLANNED_FUNCTIONALITY.md#bi-023--exact-agent-models-effort-and-step-instructions), allocated here as the next free number (BI-022 is the highest in the index and in Git history).
 - **Related:** R1 and R2 from the same approval are planned in `polish-ui-styling-and-loading` (BI-020) as tasks 16 and 17. The boards tag R3 to `agent-stage-inputs-outputs` and R4–R5 to a `provider-model-catalog` change; Mitch's planning brief put R3–R5 together in this new change instead, because they share the step rows, the settings contract and the sealing of the session's input.
 
 ## Current behavior and evidence
