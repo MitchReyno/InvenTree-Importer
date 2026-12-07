@@ -42,7 +42,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - PR delivery: PR-A.
 - Outcome: a contracts test that fails when a browser write operation's effective contract changes without `CLIENT_LEVEL` moving, with a ledger at the current level; a CI step that refuses a PR which edits or removes an earlier entry of any ledger.
-- Scope and approach: `contracts/tests/client-level.test.ts`, `contracts/tests/fixtures/client-write-levels.json`, `tooling/ci/check-ledgers.cjs` and its test, and a step in the contracts job of `.github/workflows/test.yml` on pull requests. The projection covers path-item and operation parameters merged, `requestBody.required`, each media entry's schema and `x-intake-*` constraints, each success response's status, media types and schemas, and `ErrorDto` once, as the design lists, plus the frozen inbox receipt response (`contracts/tests/fixtures/inbox-receipt-response.json`, under the history check), and strips annotations only at schema-keyword positions, never inside `properties` maps. The history script takes a list of ledger paths, checked as unchanged prefixes, and corpus directories, checked by comparing each base file's blob with the head's at the same path; task 5 adds its own. Keep `CLIENT_LEVEL`, `CLIENT_LEVEL_HEADER` and `UPDATE_REQUIRED_HEADER` unchanged; add a line to the `CLIENT_LEVEL` comment naming the ledger.
+- Scope and approach: `contracts/tests/client-level.test.ts`, `contracts/tests/fixtures/client-write-levels.json`, `tooling/ci/check-ledgers.cjs` and its test, and a step in the contracts job of `.github/workflows/test.yml` on pull requests. The projection covers path-item and operation parameters merged, `requestBody.required`, each media entry's schema and `x-intake-*` constraints, each success response's status, media types and schemas, and `ErrorDto` once, as the design lists, plus the frozen inbox replay request and receipt response (`contracts/tests/fixtures/inbox-replay-request.json` and `inbox-receipt-response.json`, under the history check), and strips annotations only at schema-keyword positions, never inside `properties` maps. The history script takes a list of ledger paths, checked as unchanged prefixes, and corpus directories, checked by comparing each base file's blob with the head's at the same path; task 5 adds its own. Keep `CLIENT_LEVEL`, `CLIENT_LEVEL_HEADER` and `UPDATE_REQUIRED_HEADER` unchanged; add a line to the `CLIENT_LEVEL` comment naming the ledger.
 - Prerequisites: None.
 - Acceptance: the digest matches the ledger at level 2; each negative control fails with a message naming the fix; equal digests at two levels pass; the history script passes an appended entry and fails an edited entry, a corpus file edited at the same path and a removed corpus file.
 - TDD approach: write the test against an empty ledger and see it fail with the computed digest; record it; then negative controls on temporary copies of the document; then script tests on temporary ledger pairs.
@@ -60,7 +60,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 1.4.5 A changed constraint on a `properties.title` or `properties.description` field, which annotation stripping must not hide.
   - [ ] 1.4.6 An added field in a write's success response schema.
   - [ ] 1.4.7 A changed `ErrorDto` schema.
-  - [ ] 1.4.8 A changed inbox receipt response against its frozen copy; and a cross-level test validating a replayed receipt from the current server with the frozen validator.
+  - [ ] 1.4.8 A changed inbox request or receipt response against its frozen copy; and a cross-level test sending a committed send's frozen old request through the current HTTP route and decoding the replayed receipt with the frozen response validator.
 - [ ] 1.5 The history script, its tests and the CI step.
 - [ ] 1.6 Run the checks above and record results.
 
@@ -186,6 +186,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 7.2.6 `08007`, and a connection-class error during `COMMIT`: `outcome_uncertain`.
   - [ ] 7.2.7 `fetch_evidence`'s photo-view receipt and `withBriefRead`'s retained view with a lost acknowledgement, and an unmarked error at the catch-all: never "changed nothing".
   - [ ] 7.2.8 Guest staging failing after the host answered an `ask` preview: the agent may get the guest's error, as the spec states.
+  - [ ] 7.2.9 A multi-page brief whose retention `COMMIT` is dropped before PostgreSQL receives it: the page with no continuation token and an `incomplete` note to restart the read.
 - [ ] 7.3 RED: the lead's publication guard: a lot `propose` formed this turn answering `outcome_uncertain` is settled, and a replacement attempt that reuses the checkpoint does not publish it again; task 3's `record_observation` and `propose_lot` cases still pass.
 - [ ] 7.4 GREEN: the wrapper, the post-commit reporting, the contract field and the guard.
 - [ ] 7.5 Update `intake-server/src/agents/ARCHITECTURE.md` for the outcome answers.
@@ -194,16 +195,16 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 ## 8. `/6` proposals stored stale
 
 - PR delivery: PR-E.
-- Outcome: as the design's "`/6` proposals with a superseded source are stored stale": a `/6` session's `publish` decides currentness under the Capture lock before any publication effect; when any of the six checks holds it stores the proposal stale with `source_superseded` and sends the usual revision notice, but queues or revises no successors, applies no estimate and writes no render, all inside `publish`, the only `/6` publication path.
+- Outcome: as the design's "`/6` proposals with a superseded source are stored stale": a `/6` session's `publish` decides currentness under the Capture lock before any publication effect; when any of the six checks holds it stores the proposal stale with `source_superseded` (a lead identity on a moved observation set keeps today's `lot_regrouped`) and sends the usual revision notice, but queues or revises no successors, applies no estimate and writes no render, all inside `publish`, the only `/6` publication path.
 - Scope and approach: `agents/tools/handlers.ts` (`publish` split into a decision and its effects, `requireCurrentReliance`'s checks reused for `/6` as a decision rather than a refusal), `processing/currentness.ts` if the stale marker needs it.
 - Prerequisites: None.
 - Acceptance: spec "A `/6` proposal with a superseded source is stored stale", all scenarios.
-- TDD approach: RED with a `/6` proposal for each of the six, each accepted as current today: a relied-on proposal that is no longer current; one published under a moved Match outcome (on a batch upgraded across PR-G2's cutover, if the fixtures can build one, otherwise recorded in `notes.md` as not reachable for `/6`); a cited observation at an old revision; a moved observation set; a replaced note; a retired relied-on lot. Then, through `propose`, a `/6` identity proposal with an estimate whose observation set is current and which cites a replaced note (not a moved set, which `onLeadIdentity` already marks stale): the proposal and its notice are kept and no successor, estimate or render is written; and a current `/6` proposal publishes as today. GREEN with the decision and the gated effects.
+- TDD approach: RED with a `/6` proposal for each of the five checks accepted as current today: a relied-on proposal that is no longer current; one published under a moved Match outcome, built by a fixture that records the Match outcome and then moves it (required, not optional); a cited observation at an old revision; a replaced note; a retired relied-on lot. A lead identity on a moved observation set is already stored stale with `lot_regrouped` (`stable-identity.ts:81-102`); pin that it keeps `lot_regrouped` and runs no effect. Then, through `propose`, a `/6` identity proposal with an estimate whose observation set is current and which cites a replaced note (not a moved set, which `onLeadIdentity` already marks stale): the proposal and its notice are kept and no successor, estimate or render is written; and a current `/6` proposal publishes as today. GREEN with the decision and the gated effects.
 - Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
 - Risks and decisions: the stale marker and notice must accept a proposal stored stale in its own publishing transaction; 8.1 confirms it before the split.
 
 - [ ] 8.1 Confirm the stale marker and revision notice accept a proposal stored stale in its own transaction, and where `publish`'s effects start.
-- [ ] 8.2 RED: the six reliance cases on a `/6` session, stored stale with a notice.
+- [ ] 8.2 RED: the five reliance cases on a `/6` session, including the moved-Match fixture, stored stale with `source_superseded` and a notice; the moved observation set keeps `lot_regrouped`.
 - [ ] 8.3 RED: no successor, estimate or render for a stale proposal; a current proposal unchanged.
 - [ ] 8.4 GREEN: the decision under the Capture lock and the gated effects.
 - [ ] 8.5 Run the checks above and record results.

@@ -50,6 +50,12 @@ A tool that writes a durable effect SHALL answer `tool_failed`, marked `rolled_b
 - **WHEN** the tool answers
 - **THEN** it answers `outcome_uncertain`, or the read's result with an `incomplete` note, never that nothing changed
 
+#### Scenario: A brief read whose retained view is uncertain
+
+- **GIVEN** a multi-page brief read whose retained-view `COMMIT` is dropped before PostgreSQL receives it
+- **WHEN** the tool answers
+- **THEN** it returns the page with no continuation token and an `incomplete` note telling the agent to restart the read
+
 #### Scenario: A step after the commit fails
 
 - **GIVEN** an `ask` with `preview: true` whose render requests have committed and whose render succeeds, but whose image is then refused as too large, or whose delivery throws
@@ -94,9 +100,15 @@ A `/6` session's `publish` SHALL decide, under the Capture lock and before any p
 
 #### Scenario: Each superseded source
 
-- **GIVEN** a `/6` proposal resting, in turn, on a relied-on proposal no longer current, one published under a moved Match outcome, an observation not active at the cited revision, a lot whose observation set moved, a replaced note, and a retired lot
+- **GIVEN** a `/6` proposal resting, in turn, on a relied-on proposal no longer current, one published under a moved Match outcome, an observation not active at the cited revision, a replaced note, and a retired lot
 - **WHEN** the session publishes it
 - **THEN** each is stored stale with `source_superseded` and the session receives a revision notice
+
+#### Scenario: A lead identity on a moved observation set
+
+- **GIVEN** a `/6` lead identity proposal whose lot's observation set moved since the cited version
+- **WHEN** the session publishes it
+- **THEN** it is stored stale with `lot_regrouped`, as today, and no publication effect runs
 
 #### Scenario: No downstream effect
 
