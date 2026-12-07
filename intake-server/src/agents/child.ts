@@ -128,8 +128,11 @@ export class AgentChild {
     this.child.once('exit', (_code, exitSignal) => {
       this.exitSeen = true
       this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
-      if (this.exitedForMemory) {
+      if (exitSignal) {
+        // A signal can end the CLI partway through writing a secret, whatever sent it.
         this.tap((tap) => tap.endedEarly())
+      }
+      if (this.exitedForMemory) {
         // A waiting read ends once the output drains or the drain time passes, whichever is
         // first; 'close' may wait on a descendant until the app reaps it.
         this.memoryDrainDeadline = performance.now() + MEMORY_EXIT_DRAIN_MS

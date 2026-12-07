@@ -135,6 +135,81 @@ function unescaped(text: string) {
     .replace(/\\/g, '')
 }
 
+/** Undoes `\uXXXX` and `\/` escapes in text kept as written, so redaction sees the characters. */
+function unescapeJson(text: string) {
+  return text
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/\\\//g, '/')
+}
+
+/** How many times a span search may start again after a bracket that never closed. */
+const SPAN_RESTARTS = 8
+
+/**
+ * Where JSON values may sit in tool text: each top-level balanced bracket span, found in one
+ * pass. Quotes count as strings only inside brackets, as prose may hold a stray one. A bracket
+ * that never closes starts the search again just after it, a bounded number of times, each pass
+ * charged first; past that the spans are unknown and the result is undefined.
+ */
+function jsonSpans(text: string, charge: (units: number) => boolean) {
+  const spans: [number, number][] = []
+  let from = 0
+  for (let pass = 0; from < text.length; pass += 1) {
+    if (pass > SPAN_RESTARTS || !charge(text.length - from)) {
+      return undefined
+    }
+    const unclosed = bracketSpans(text, from, spans)
+    if (unclosed === -1) {
+      return spans
+    }
+    from = unclosed + 1
+  }
+  return spans
+}
+
+/** Adds the closed top-level spans from `from` on; returns where an unclosed one starts, or -1. */
+function bracketSpans(text: string, from: number, spans: [number, number][]) {
+  const closers: string[] = []
+  let start = -1
+  let inString = false
+  let escaped = false
+  for (let index = from; index < text.length; index += 1) {
+    const char = text[index]!
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (char === '\\') {
+        escaped = true
+      } else if (char === '"') {
+        inString = false
+      }
+      continue
+    }
+    if (char === '{' || char === '[') {
+      if (!closers.length) {
+        start = index
+      }
+      closers.push(char === '{' ? '}' : ']')
+    } else if (char === '}' || char === ']') {
+      if (!closers.length) {
+        continue
+      }
+      if (closers.at(-1) !== char) {
+        // Not JSON; the search goes on after it.
+        closers.length = 0
+        continue
+      }
+      closers.pop()
+      if (!closers.length) {
+        spans.push([start, index + 1])
+      }
+    } else if (char === '"' && closers.length) {
+      inString = true
+    }
+  }
+  return closers.length ? start : -1
+}
+
 function hasReasoningResidue(text: string) {
   return REASONING_RESIDUE.test(unescaped(text))
 }
@@ -394,6 +469,8 @@ class FrameWalk {
 
   private object(value: Record<string, unknown>, depth: number, context: Context, level: number) {
     const reasoning = REASONING_FIELDS[String(value.type)] ?? []
+    // A Codex reasoning notification anywhere, such as inside a tool's structured result.
+    const delta = CODEX_REASONING_DELTAS.has(String(value.method))
     const result: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(value)) {
       const name = this.redacted(key)
@@ -403,6 +480,14 @@ class FrameWalk {
       if (reasoning.includes(key)) {
         this.count(depth + 1)
         result[name] = this.reasoningValue(item)
+        continue
+      }
+      if (delta && key === 'params' && isRecord(item) && 'delta' in item) {
+        const rest = this.value({ ...item, delta: '' }, depth + 1, context, level)
+        result[name] = {
+          ...(rest as Record<string, unknown>),
+          delta: this.reasoningValue(item.delta),
+        }
         continue
       }
       const child =
@@ -435,43 +520,46 @@ class FrameWalk {
     return this.redacted(this.toolText(text, level))
   }
 
-  /** Tool output with any reasoning block in embedded JSON replaced; see the design's limit. */
+  /**
+   * Tool output with every embedded JSON value scanned, wherever it sits among other text, and
+   * the text around them unescaped so redaction sees the characters escapes spell. Each pass over
+   * the text is charged before it runs; see the design's limit for reasoning in plain text.
+   */
   private toolText(text: string, level: number): string {
+    this.charge(utf8Bytes(text))
     if (level >= EMBEDDED_MAX_LEVELS) {
-      return hasReasoningResidue(text) ? withheldToolText(text, 'reasoning') : text
+      return hasReasoningResidue(text) ? withheldToolText(text, 'reasoning') : unescapeJson(text)
     }
-    const whole = this.embedded(text.trim(), level)
-    if (whole.parsed) {
-      return whole.text ?? text
-    }
-    if (whole.skipped) {
+    const spans = jsonSpans(text, (units) => this.budget.charge(units))
+    if (!spans) {
       return withheldToolText(text, 'uninspected')
     }
-    // Text no parse covered is checked for reasoning-shaped JSON left in it.
-    const uncovered: string[] = []
-    let uninspected = false
-    const result = text
-      .split('\n')
-      .map((line) => {
-        const start = line.search(/[{[]/)
-        if (start === -1) {
-          uncovered.push(line)
-          return line
-        }
-        const scanned = this.embedded(line.slice(start).trimEnd(), level)
-        uninspected ||= scanned.skipped === true
-        if (!scanned.parsed) {
-          uncovered.push(line)
-          return line
-        }
-        uncovered.push(line.slice(0, start))
-        return scanned.text === undefined ? line : line.slice(0, start) + scanned.text
-      })
-      .join('\n')
-    if (uninspected) {
-      return withheldToolText(text, 'uninspected')
+    let result = ''
+    let uncovered = ''
+    let from = 0
+    for (const [start, end] of spans) {
+      const scanned = this.embedded(text.slice(start, end), level)
+      if (scanned.skipped) {
+        return withheldToolText(text, 'uninspected')
+      }
+      if (!scanned.parsed) {
+        continue
+      }
+      // Kept apart, so the text before and after a span can't join into a match.
+      uncovered += `${text.slice(from, start)}\n`
+      result += unescapeJson(text.slice(from, start)) + (scanned.text ?? text.slice(start, end))
+      from = end
     }
-    return hasReasoningResidue(uncovered.join('\n')) ? withheldToolText(text, 'reasoning') : result
+    uncovered += text.slice(from)
+    result += unescapeJson(text.slice(from))
+    this.charge(utf8Bytes(uncovered))
+    return hasReasoningResidue(uncovered) ? withheldToolText(text, 'reasoning') : result
+  }
+
+  private charge(bytes: number) {
+    if (!this.budget.charge(bytes)) {
+      throw new WalkRefused('budget')
+    }
   }
 
   /**
@@ -506,8 +594,14 @@ class FrameWalk {
     }
     const before = this.embeddedChanges
     const scrubbed = new EmbeddedScrub(this, level + 1).value(parsed)
-    const changed = this.embeddedChanges !== before
-    return changed ? { parsed: true, text: JSON.stringify(scrubbed) } : { parsed: true }
+    if (this.embeddedChanges === before) {
+      return { parsed: true }
+    }
+    // Re-serializing writes about as much as was parsed; charged before it runs.
+    if (!this.budget.charge(bytes)) {
+      return { parsed: false, skipped: true }
+    }
+    return { parsed: true, text: JSON.stringify(scrubbed) }
   }
 
   /** Counts a change an embedded scan made, so its value is re-serialized. */
@@ -647,6 +741,9 @@ export function frameText(
     throw error
   }
   if (utf8Bytes(text) > STEP_MAX_BYTES) {
+    return sizeMarker(bytes, 'frame')
+  }
+  if (!budget.charge(utf8Bytes(text))) {
     return sizeMarker(bytes, 'frame')
   }
   return redactor.patternRemains(text) ? sizeMarker(bytes, 'frame') : text

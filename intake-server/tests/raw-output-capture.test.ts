@@ -745,3 +745,17 @@ for (const mode of ['normal', 'claude-api-error'] as const) {
     assert.ok(record!.stdout.text.length > 0)
   })
 }
+
+test('a child killed by a signal after writing half a secret keeps only a cut marker', async () => {
+  const secret = 'opaque-signal-canary-0123456789abcdef'
+  const rec = new RawOutputRecorder({
+    provider: 'claude',
+    route: { kind: 'text' },
+    secrets: [{ value: secret, label: 'SECRET_X' }],
+  })
+  const script = `process.stderr.write('note ${secret.slice(0, 16)}', () => process.kill(process.pid, 'SIGKILL'))`
+  const { error, record } = await capture(script, { rec })
+  assert.equal(codeOf(error), 'agent_process_failed')
+  assert.ok(!record!.stderr.text.includes(secret.slice(0, 12)))
+  assert.match(record!.stderr.text, /^note \[raw-output: cut: 16 bytes\]$/)
+})

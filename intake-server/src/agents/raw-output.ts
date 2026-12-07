@@ -584,6 +584,7 @@ export class RawOutputSink {
       this.discard()
       return undefined
     }
+    const until = this.now() + limit
     let timer: ReturnType<typeof setTimeout> | undefined
     let onDiscard: (() => void) | undefined
     // Ends the wait at the limit, or at once when the capture is discarded.
@@ -594,8 +595,10 @@ export class RawOutputSink {
     })
     try {
       const record = await Promise.race([pending, given])
-      // A record that wins the race just after the cutoff, or after a discard, is still dropped.
-      if (record === undefined || this.stop.signal.aborted || this.now() >= this.cutoff) {
+      // Finalization can hold the thread past the timer, so a record that wins the race after
+      // the wait, the cutoff or a discard is still dropped.
+      const late = this.now() > until || this.now() >= this.cutoff
+      if (record === undefined || this.stop.signal.aborted || late) {
         this.discard()
         return undefined
       }

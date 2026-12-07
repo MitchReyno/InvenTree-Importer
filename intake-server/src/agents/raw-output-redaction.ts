@@ -13,7 +13,9 @@ const SECRET_ENV_NAME = /TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL/i
 
 interface Pattern {
   pattern: RegExp
-  replace: (match: string) => string
+  label: string
+  /** Keeps the matched `Bearer` word in front of the placeholder. */
+  bearer?: boolean
 }
 
 /**
@@ -21,17 +23,44 @@ interface Pattern {
  * `sk-ant-` rule, so a Claude token saved during a turn is caught even if no read saw it.
  */
 const PATTERNS: readonly Pattern[] = [
-  { pattern: /sk-ant-[A-Za-z0-9_-]{10,}/g, replace: () => '[redacted: anthropic key]' },
-  { pattern: /\bsk-[A-Za-z0-9_-]{16,}/g, replace: () => '[redacted: api key]' },
-  {
-    pattern: /\b(Bearer)(\s+)[A-Za-z0-9._~+/=-]{8,}/gi,
-    replace: (match) => `${match.slice(0, match.search(/\s/))} [redacted: bearer]`,
-  },
-  {
-    pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
-    replace: () => '[redacted: jwt]',
-  },
+  { pattern: /sk-ant-[A-Za-z0-9_-]{10,}/g, label: 'anthropic key' },
+  { pattern: /\bsk-[A-Za-z0-9_-]{16,}/g, label: 'api key' },
+  { pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, label: 'bearer', bearer: true },
+  { pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, label: 'jwt' },
 ]
+
+/** One stretch of text to replace, from a known value, a credential pattern or base64. */
+interface SecretSpan {
+  start: number
+  end: number
+  /** 2 for a known value, 1 for a pattern, 0 for base64; overlapping spans take the highest. */
+  rank: number
+  label: string
+  /** Where a `Bearer` word starts the span, its length, so it is kept. */
+  bearerWord: number
+}
+
+/** Spans sorted by start, with overlapping or touching ones merged into one. */
+function mergeSpans(found: SecretSpan[]) {
+  found.sort((a, b) => a.start - b.start || b.end - a.end)
+  const merged: SecretSpan[] = []
+  for (const span of found) {
+    const last = merged.at(-1)
+    if (!last || span.start >= last.end) {
+      merged.push({ ...span })
+      continue
+    }
+    last.end = Math.max(last.end, span.end)
+    if (span.rank > last.rank) {
+      last.rank = span.rank
+      last.label = span.label
+    }
+    if (span.start === last.start) {
+      last.bearerWord = Math.max(last.bearerWord, span.bearerWord)
+    }
+  }
+  return merged
+}
 
 const BASE64_RUN = new RegExp(`[A-Za-z0-9+/_-]{${BASE64_MIN_BYTES},}={0,2}`, 'g')
 
@@ -113,20 +142,54 @@ export class Redactor {
     })
   }
 
-  /** Redacts one decoded string from a parsed frame, or a block of plain text. */
+  /**
+   * Redacts one decoded string from a parsed frame, or a block of plain text. Known values,
+   * patterns and base64 are all found in the original text and overlapping matches are replaced
+   * as one, so no replacement leaves part of a larger credential behind.
+   */
   redact(text: string): string {
-    let result = this.redactValues(text)
-    for (const { pattern, replace } of PATTERNS) {
-      result = result.replace(pattern, (match) => {
-        this.replacements += 1
-        return replace(match)
-      })
-    }
-    result = result.replace(BASE64_RUN, (match) => {
+    let result = ''
+    let from = 0
+    for (const span of this.spans(text)) {
       this.replacements += 1
-      return `[base64: ${match.length} bytes]`
-    })
-    return this.withoutHome(result)
+      const bearer = text.slice(span.start, span.start + span.bearerWord)
+      const placeholder =
+        span.rank === 0
+          ? `[base64: ${span.end - span.start} bytes]`
+          : `${bearer ? `${bearer} ` : ''}[redacted: ${span.label}]`
+      result += text.slice(from, span.start) + placeholder
+      from = span.end
+    }
+    return this.withoutHome(result + text.slice(from))
+  }
+
+  /** Every secret span in `text`, merged. */
+  private spans(text: string) {
+    const found: SecretSpan[] = []
+
+    const add = (match: RegExpMatchArray, rank: number, label: string, bearerWord = 0) =>
+      found.push({
+        start: match.index!,
+        end: match.index! + match[0].length,
+        rank,
+        label,
+        bearerWord,
+      })
+
+    if (this.exact) {
+      for (const match of text.matchAll(this.exact)) {
+        add(match, 2, this.labels.get(match[0]) ?? 'secret')
+      }
+    }
+    for (const { pattern, label, bearer } of PATTERNS) {
+      for (const match of text.matchAll(pattern)) {
+        add(match, 1, label, bearer ? 'Bearer'.length : 0)
+      }
+    }
+    for (const match of text.matchAll(BASE64_RUN)) {
+      add(match, 0, 'base64')
+    }
+    return mergeSpans(found)
   }
 
   /** Whether any credential pattern still matches, as a check over a serialized frame. */
@@ -160,32 +223,9 @@ export class Redactor {
         }
       }
     }
-    return this.beforeSplitSecrets(text, start)
-  }
-
-  /** Moves a cut back to the start of any known value or credential pattern it falls inside. */
-  private beforeSplitSecrets(text: string, cut: number) {
-    let start = cut
-    let moved = true
-    while (moved) {
-      moved = false
-      for (const form of this.labels.keys()) {
-        const found = text.indexOf(form, Math.max(0, start - form.length + 1))
-        if (found !== -1 && found < start) {
-          start = found
-          moved = true
-        }
-      }
-      for (const { pattern } of PATTERNS) {
-        for (const match of text.matchAll(new RegExp(pattern.source, pattern.flags))) {
-          if (match.index < start && match.index + match[0].length > start) {
-            start = match.index
-            moved = true
-          }
-        }
-      }
-    }
-    return start
+    // Merged spans don't overlap, so moving back to the start of the one split is enough.
+    const split = this.spans(text).find((span) => span.start < start && span.end > start)
+    return split ? split.start : start
   }
 }
 

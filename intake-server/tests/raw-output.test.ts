@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
 import { performance } from 'node:perf_hooks'
 import type { RawOutputCaptureDto } from '@invimport/contracts'
+import { frameText, type WorkBudget } from '#/agents/raw-output-frames.ts'
 import {
   RAW_OUTPUT_LIMITS,
   RawOutputRecorder,
@@ -10,7 +11,7 @@ import {
   type RawOutputRecorderOptions,
   type RawOutputRoute,
 } from '#/agents/raw-output.ts'
-import { environmentSecrets } from '#/agents/raw-output-redaction.ts'
+import { environmentSecrets, Redactor } from '#/agents/raw-output-redaction.ts'
 import { sessionRawOutputRecorder } from '#/agents/session/session-raw-output.ts'
 import {
   CANARY,
@@ -463,8 +464,8 @@ test('reasoning shapes inside tool output are found with whitespace and escaping
   assert.match(contents[0], /\[reasoning: 20 bytes\]/)
   assert.match(contents[1], /\[reasoning: 20 bytes\]/)
   assert.match(contents[2], /\[reasoning: 20 bytes\]/)
-  // A pretty-printed block inside prose can't be parsed out, so the whole string is withheld.
-  assert.match(contents[3], /^\[tool output: \d+ bytes, reasoning not separable\]$/)
+  // A pretty-printed block inside prose is found by its brackets and scanned too.
+  assert.match(contents[3], /^some text\n.*\[reasoning: 20 bytes\].*\nmore text$/s)
 })
 
 // 1.2.7 Credential routes.
@@ -877,4 +878,99 @@ test('a session turn without HOME still shows the runtime home as ~', async () =
   err(rec, `open ${homedir()}/x\n`)
   const record = await finish(rec)
   assert.equal(record.stderr.text, 'open ~/x\n')
+})
+
+// Review round 2 regressions.
+
+test('a JSON value followed by log text on the same line is still scanned', async () => {
+  const rec = recorder()
+  const escaped = unicodeEscaped(CANARY.capability)
+  line(rec, claude.toolResult(`{"token": "${escaped}"} then ordinary log text`))
+  line(rec, claude.toolResult(`[1/3 done {"token": "${escaped}"} trailing`))
+  const record = await finish(rec)
+  noCanary(record, CANARY.capability)
+})
+
+test('a Codex reasoning notification inside a structured tool result loses its text', async () => {
+  const rec = recorder({ provider: 'codex' })
+  line(rec, {
+    method: 'item/completed',
+    params: {
+      threadId: 't',
+      turnId: 'u',
+      item: {
+        type: 'mcpToolCall',
+        id: 'call_1',
+        result: {
+          structuredContent: {
+            method: 'item/reasoning/textDelta',
+            params: { itemId: 'rs_1', delta: 'structured reasoning' },
+          },
+        },
+      },
+    },
+  })
+  const record = await finish(rec)
+  assert.ok(!record.stdout.text.includes('structured reasoning'))
+  assert.match(record.stdout.text, /\[reasoning: 20 bytes\]/)
+})
+
+test('a credential that begins with a known value is redacted whole', async () => {
+  const rec = recorder({ secrets: [{ value: CANARY.opaque, label: 'SECRET_X' }] })
+  line(rec, claude.toolResult(`Authorization: Bearer ${CANARY.opaque}suffixPart99`))
+  err(rec, `Authorization: Bearer ${CANARY.opaque}suffixPart99\n`)
+  const record = await finish(rec)
+  assert.ok(!record.stdout.text.includes('suffixPart99'))
+  assert.equal(record.stderr.text, 'Authorization: Bearer [redacted: SECRET_X]\n')
+})
+
+test('the early-output cut stays linear with overlapping known values', async () => {
+  const rec = recorder({ secrets: [{ value: 'xy'.repeat(10), label: 'SECRET_X' }] })
+  err(rec, `${'xy'.repeat(60 * KIB)}x`)
+  rec.endedEarly()
+  const started = performance.now()
+  const record = await finish(rec)
+  assert.ok(performance.now() - started < 300)
+  assert.ok(!record.stderr.text.includes('xyxy'))
+})
+
+test('a record whose finalization holds the thread past the wait is dropped', async () => {
+  let clock = 0
+  const sink = new RawOutputSink(60_000, () => clock)
+  const record = await finish(recorder())
+  // Finalization that held the thread for 60 ms: the record arrives before the wait's real timer
+  // fires, but after the wait it was given.
+  const blocking = {
+    finalize: async () => {
+      clock += 60
+      return record
+    },
+  } as unknown as RawOutputRecorder
+  sink.collect(blocking)
+  assert.equal(await sink.take(10), undefined)
+})
+
+test('work stops at the first refused charge', () => {
+  let granted = 0
+  let afterRefusal = 0
+  let refused = false
+  const budget: WorkBudget = {
+    charge: () => {
+      if (refused) {
+        afterRefusal += 1
+        return false
+      }
+      if (granted >= 3) {
+        refused = true
+        return false
+      }
+      granted += 1
+      return true
+    },
+  }
+  const frame = claude.toolResult(`${'{"n":1} '.repeat(50)}${transcriptLine}`)
+  const text = frameText('claude', frame, 100, new Redactor([], []), budget)
+  assert.match(text, /^\[raw-output: frame not inspected, 100 bytes\]$/)
+  assert.ok(refused)
+  assert.equal(afterRefusal, 0)
 })
