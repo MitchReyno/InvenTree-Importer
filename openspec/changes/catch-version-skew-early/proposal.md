@@ -96,7 +96,7 @@ None.
 ### Modified capabilities
 
 - `shared-vm-execution`: added requirements "Turn greetings carry a capability map", "The coordinator reads turn greetings through one parser", "Guests advertise a cumulative manifest revision", "A manifest schema no revision reads is refused as invalid input", "A manifest the guest can't read is refused before dispatch" and "Probes keep reaching guests that can answer them"; modified "Relays start guests only on demand".
-- `processing-agent-sessions`: added requirements "An outdated agent VM is its own failure", "Write tools report what is known about their outcome", "The synthetic lead does not resend an uncertain write" and "A `/6` proposal with a superseded source is stored stale"; modified "A turn without a free VM connection goes back to the queue".
+- `processing-agent-sessions`: added requirements "An outdated agent VM is its own failure", "Write tools report what is known about their outcome", "Outcome reports reach the agent through the host response", "The synthetic lead does not resend an uncertain write" and "A `/6` proposal with a superseded source is stored stale"; modified "A turn without a free VM connection goes back to the queue".
 
 The browser-write test changes no runtime behaviour, so it has no delta; BI-028's `live-updates` delta owns the client-level requirement. 
 

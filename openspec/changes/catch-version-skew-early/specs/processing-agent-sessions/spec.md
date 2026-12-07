@@ -18,7 +18,7 @@ A VM turn refused because its route's guests cannot read its manifest SHALL fail
 
 ### Requirement: Write tools report what is known about their outcome
 
-A write tool SHALL answer `tool_failed`, marked `rolled_back`, only on affirmative evidence of rollback. Otherwise, once `COMMIT` was sent, it SHALL answer `outcome_uncertain`, saying the outcome is unknown and to read the current state before retrying. This applies to every session. When the commit is known to have succeeded and a later step failed, it SHALL report the committed result and name the failed step.
+A tool that writes a durable effect SHALL answer `tool_failed`, marked `rolled_back`, only on affirmative evidence of rollback. Otherwise, once `COMMIT` was sent, it SHALL answer `outcome_uncertain`, saying the outcome is unknown and to read the current state before retrying. This applies to every session. When the commit is known to have succeeded and a later step failed, it SHALL report the committed result and name the failed step.
 
 #### Scenario: Commit acknowledgement lost
 
@@ -44,6 +44,12 @@ A write tool SHALL answer `tool_failed`, marked `rolled_back`, only on affirmati
 - **WHEN** the tool answers
 - **THEN** the answer is `outcome_uncertain`
 
+#### Scenario: A read tool's retained view
+
+- **GIVEN** a `fetch_evidence` photo-view receipt, or a brief read's retained view, whose `COMMIT` loses its acknowledgement
+- **WHEN** the tool answers
+- **THEN** it answers `outcome_uncertain`, or the read's result with an `incomplete` note, never that nothing changed
+
 #### Scenario: A step after the commit fails
 
 - **GIVEN** an `ask` with `preview: true` whose render requests have committed and whose render succeeds, but whose image is then refused as too large, or whose delivery throws
@@ -55,6 +61,16 @@ A write tool SHALL answer `tool_failed`, marked `rolled_back`, only on affirmati
 - **GIVEN** a `publish` whose queueing of the lot's successors fails
 - **WHEN** the tool answers
 - **THEN** the answer is `tool_failed` and no proposal is stored
+
+### Requirement: Outcome reports reach the agent through the host response
+
+The outcome a tool reports SHALL be carried in the host MCP response. A failure after it, while the guest stages evidence or proxies the response (`stage-evidence.ts`, `mcp-proxy.ts`), MAY reach the agent without it; that limit remains until operation IDs.
+
+#### Scenario: Guest staging fails after the host answered
+
+- **GIVEN** an `ask` with `preview: true` whose host response reports the stored render requests, and a guest whose image staging then fails
+- **WHEN** the agent receives the answer
+- **THEN** it may receive the guest's own error without the stored render requests
 
 ### Requirement: The synthetic lead does not resend an uncertain write
 
@@ -84,9 +100,9 @@ A `/6` session's `publish` SHALL decide, under the Capture lock and before any p
 
 #### Scenario: No downstream effect
 
-- **GIVEN** a stale `/6` identity proposal with an estimate and images
-- **WHEN** it is published through `propose_images`
-- **THEN** no successor is queued or revised, the estimate is not applied and the render queue is unchanged
+- **GIVEN** a `/6` identity proposal with an estimate, whose observation set is current but which cites a replaced note
+- **WHEN** it is published through `propose`
+- **THEN** it is stored stale, and no successor, estimate or render is written
 
 #### Scenario: A current `/6` proposal
 

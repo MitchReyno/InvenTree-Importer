@@ -78,7 +78,7 @@ The coordinator SHALL claim only a guest connection whose advertised manifest re
 
 - **GIVEN** a route whose relay runs an image that sends no map, and an attempt whose `bench-intake-input/6` manifest carries step instructions
 - **WHEN** the session worker runs the turn and the relay starts a guest for it
-- **THEN** the turn fails with `agent_vm_outdated` before any command is recorded or sent, the freshly greeted guest is not closed and stays available for other turns, at most one guest was started for this wait, and the slot is released
+- **THEN** the turn fails with `agent_vm_outdated` before any command is recorded or sent, the wait did not close the freshly greeted guest, no guest was started after its greeting, and the slot is released
 
 #### Scenario: A manifest within the guest's revision
 

@@ -22,7 +22,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 | 4. Greeting module and capability map | Behaviour (additive) | None | "Turn greetings carry a capability map"; "The coordinator reads turn greetings through one parser" |
 | 5. Cumulative manifest revision, frozen schemas and corpus | Behaviour (additive) | Tasks 1 (history check), 4 | "Guests advertise a cumulative manifest revision" |
 | 6. Claim a compatible guest; `agent_vm_outdated` | Behaviour | Tasks 2, 4, 5 | "A manifest schema no revision reads is refused as invalid input"; "A manifest the guest can't read is refused before dispatch"; "Probes keep reaching guests that can answer them"; "An outdated agent VM is its own failure"; modified "Relays start guests only on demand" and "A turn without a free VM connection goes back to the queue" |
-| 7. Outcome classification and the lead's publication guard | Behaviour | Task 3 | "Write tools report what is known about their outcome"; "The synthetic lead does not resend an uncertain write" |
+| 7. Outcome classification and the lead's publication guard | Behaviour | Task 3 | "Write tools report what is known about their outcome"; "Outcome reports reach the agent through the host response"; "The synthetic lead does not resend an uncertain write" |
 | 8. `/6` proposals stored stale | Behaviour | None | "A `/6` proposal with a superseded source is stored stale" |
 
 ## PR delivery map
@@ -42,7 +42,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - PR delivery: PR-A.
 - Outcome: a contracts test that fails when a browser write operation's effective contract changes without `CLIENT_LEVEL` moving, with a ledger at the current level; a CI step that refuses a PR which edits or removes an earlier entry of any ledger.
-- Scope and approach: `contracts/tests/client-level.test.ts`, `contracts/tests/fixtures/client-write-levels.json`, `tooling/ci/check-ledgers.cjs` and its test, and a step in the contracts job of `.github/workflows/test.yml` on pull requests. The projection covers path-item and operation parameters merged, `requestBody.required`, each media entry's schema and `x-intake-*` constraints, each success response's status, media types and schemas, and `ErrorDto` once, as the design lists, and strips annotations only at schema-keyword positions, never inside `properties` maps. The history script takes a list of ledger paths, checked as unchanged prefixes, and corpus directories, checked by comparing each base file's blob with the head's at the same path; task 5 adds its own. Keep `CLIENT_LEVEL`, `CLIENT_LEVEL_HEADER` and `UPDATE_REQUIRED_HEADER` unchanged; add a line to the `CLIENT_LEVEL` comment naming the ledger.
+- Scope and approach: `contracts/tests/client-level.test.ts`, `contracts/tests/fixtures/client-write-levels.json`, `tooling/ci/check-ledgers.cjs` and its test, and a step in the contracts job of `.github/workflows/test.yml` on pull requests. The projection covers path-item and operation parameters merged, `requestBody.required`, each media entry's schema and `x-intake-*` constraints, each success response's status, media types and schemas, and `ErrorDto` once, as the design lists, plus the frozen inbox receipt response (`contracts/tests/fixtures/inbox-receipt-response.json`, under the history check), and strips annotations only at schema-keyword positions, never inside `properties` maps. The history script takes a list of ledger paths, checked as unchanged prefixes, and corpus directories, checked by comparing each base file's blob with the head's at the same path; task 5 adds its own. Keep `CLIENT_LEVEL`, `CLIENT_LEVEL_HEADER` and `UPDATE_REQUIRED_HEADER` unchanged; add a line to the `CLIENT_LEVEL` comment naming the ledger.
 - Prerequisites: None.
 - Acceptance: the digest matches the ledger at level 2; each negative control fails with a message naming the fix; equal digests at two levels pass; the history script passes an appended entry and fails an edited entry, a corpus file edited at the same path and a removed corpus file.
 - TDD approach: write the test against an empty ledger and see it fail with the computed digest; record it; then negative controls on temporary copies of the document; then script tests on temporary ledger pairs.
@@ -60,6 +60,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 1.4.5 A changed constraint on a `properties.title` or `properties.description` field, which annotation stripping must not hide.
   - [ ] 1.4.6 An added field in a write's success response schema.
   - [ ] 1.4.7 A changed `ErrorDto` schema.
+  - [ ] 1.4.8 A changed inbox receipt response against its frozen copy; and a cross-level test validating a replayed receipt from the current server with the frozen validator.
 - [ ] 1.5 The history script, its tests and the CI step.
 - [ ] 1.6 Run the checks above and record results.
 
@@ -158,7 +159,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 6.2.8 A busy revision-2 connection and a fresh revision-1 greeting: the capacity requeue, not `agent_vm_outdated`.
   - [ ] 6.2.6 A `/7` manifest: `agent_input_invalid` before any claim.
   - [ ] 6.2.7 Probes: a capable no-map peer returns the removal proof for a recorded revision-2 command; an incompatible peer refuses and the outcome stays unconfirmed.
-  - [ ] 6.2.10 A one-lane relay still on an old image: count starts; at most one per wait, the freshly greeted older guest is kept, and the turn fails with `agent_vm_outdated`.
+  - [ ] 6.2.10 A one-lane relay still on an old image, on a 45 s tool-worker wait, whose guest greets early so the 30 s unclaimed timer closes it within the wait: count starts and evictions separately; no guest starts after the greeting, the wait closes none, and the turn fails with `agent_vm_outdated`.
 - [ ] 6.3 GREEN: the claim, `demand`'s eligibility, the per-wait evidence and the failure code.
 - [ ] 6.4 Failure text in contracts and its frontend rendering test.
 - [ ] 6.5 Update the deployment guide and the agents architecture.
@@ -170,12 +171,12 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Outcome: for every session, write tools answer `tool_failed` with `rolled_back: true` only on affirmative rollback evidence, `outcome_uncertain` otherwise once `COMMIT` was sent (with a message that the outcome is unknown and to read the current state before retrying), and the committed result with an `incomplete` note for a known commit whose later step failed; the synthetic lead settles a lot whose `propose` answers `outcome_uncertain`, so it is not published again.
 - Scope and approach: a wrapper around `transaction()` that reports whether the work returned and whether `COMMIT` was answered, used by `withSession` and `withLeadSession`; `rolled_back: true` on known-rollback `tool_failed`; `ask` with `preview: true` reporting its committed render requests for every outcome after the enqueue, with the original reason; `queueSuccessors` kept inside `publish`'s transaction; the `incomplete` result field in the tool result contract; `unpublishable` in `synthetic-lead.ts` settling on `outcome_uncertain`; a mode of `commit-ack-proxy.ts` that drops `COMMIT` before PostgreSQL receives it.
 - Prerequisites: Task 3.
-- Acceptance: spec "Write tools report what is known about their outcome" and "The synthetic lead does not resend an uncertain write", all scenarios.
+- Acceptance: spec "Write tools report what is known about their outcome", "Outcome reports reach the agent through the host response" and "The synthetic lead does not resend an uncertain write", all scenarios.
 - TDD approach: flip task 3's expectations (RED); add the uncommitted case, the constraint rejection, `08007` and connection-class cases, and the publication guard; GREEN with the wrapper, the post-commit reporting and the guard.
 - Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
 - Risks and decisions: a write that landed while the lead treated it as final stays in Review as an extra observation, an unused lot or an unfollowed proposal. The guard reaches VM routes only with a refreshed image, older images and lost checkpoints can still resend, and guest-side preview staging failures still reach the agent without the committed result; the operation ID follow-up and the register cover these.
 
-- [ ] 7.1 Confirm which steps in each write tool run after the commit, and the lead's handling of each write's errors against the design.
+- [ ] 7.1 List every durable effect a tool writes (each `transaction(` call in `handlers.ts`, `fetch_evidence`'s photo-view receipt, `withBriefRead`'s retained view, `ask`'s render requests), which steps run after each commit, and the lead's handling of each write's errors against the design.
 - [ ] 7.2 RED: classification cases.
   - [ ] 7.2.1 Committed, acknowledgement lost: `outcome_uncertain`, with its message asserted as text.
   - [ ] 7.2.2 `COMMIT` dropped before PostgreSQL: `outcome_uncertain`, and no row.
@@ -183,6 +184,8 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 7.2.4 `ask` with `preview: true`: removed evidence, an oversized image, lost delivery authority, an exhausted image budget, a failed render and a thrown delivery error each report, in the host MCP response, the stored render requests and `incomplete` with the original reason, with zero question rows; a typed refusal after a successful render among them; `preview_not_ready` unchanged.
   - [ ] 7.2.5 `publish` whose `queueSuccessors` fails: `tool_failed` and no proposal.
   - [ ] 7.2.6 `08007`, and a connection-class error during `COMMIT`: `outcome_uncertain`.
+  - [ ] 7.2.7 `fetch_evidence`'s photo-view receipt and `withBriefRead`'s retained view with a lost acknowledgement, and an unmarked error at the catch-all: never "changed nothing".
+  - [ ] 7.2.8 Guest staging failing after the host answered an `ask` preview: the agent may get the guest's error, as the spec states.
 - [ ] 7.3 RED: the lead's publication guard: a lot `propose` formed this turn answering `outcome_uncertain` is settled, and a replacement attempt that reuses the checkpoint does not publish it again; task 3's `record_observation` and `propose_lot` cases still pass.
 - [ ] 7.4 GREEN: the wrapper, the post-commit reporting, the contract field and the guard.
 - [ ] 7.5 Update `intake-server/src/agents/ARCHITECTURE.md` for the outcome answers.
@@ -191,11 +194,11 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 ## 8. `/6` proposals stored stale
 
 - PR delivery: PR-E.
-- Outcome: as the design's "`/6` proposals with a superseded source are stored stale": a `/6` session's `publish` decides currentness under the Capture lock before any publication effect; when any of the six checks holds it stores the proposal stale with `source_superseded` and sends the usual revision notice, but queues or revises no successors, applies no estimate and, through the decision `publish` returns, queues no renders from `propose_images`.
-- Scope and approach: `agents/tools/handlers.ts` (`publish` split into a decision and its effects, `requireCurrentReliance`'s checks reused for `/6` as a decision rather than a refusal, `propose_images`), `processing/currentness.ts` if the stale marker needs it.
+- Outcome: as the design's "`/6` proposals with a superseded source are stored stale": a `/6` session's `publish` decides currentness under the Capture lock before any publication effect; when any of the six checks holds it stores the proposal stale with `source_superseded` and sends the usual revision notice, but queues or revises no successors, applies no estimate and writes no render, all inside `publish`, the only `/6` publication path.
+- Scope and approach: `agents/tools/handlers.ts` (`publish` split into a decision and its effects, `requireCurrentReliance`'s checks reused for `/6` as a decision rather than a refusal), `processing/currentness.ts` if the stale marker needs it.
 - Prerequisites: None.
 - Acceptance: spec "A `/6` proposal with a superseded source is stored stale", all scenarios.
-- TDD approach: RED with a `/6` proposal for each of the six, each accepted as current today: a relied-on proposal that is no longer current; one published under a moved Match outcome (on a batch upgraded across PR-G2's cutover, if the fixtures can build one, otherwise recorded in `notes.md` as not reachable for `/6`); a cited observation at an old revision; a moved observation set; a replaced note; a retired relied-on lot. Then assert the stale proposal and its notice are kept while no successor is queued or revised, the estimate is not applied and the render queue is unchanged after `propose_images`; and a current `/6` proposal publishes as today. GREEN with the decision and the gated effects.
+- TDD approach: RED with a `/6` proposal for each of the six, each accepted as current today: a relied-on proposal that is no longer current; one published under a moved Match outcome (on a batch upgraded across PR-G2's cutover, if the fixtures can build one, otherwise recorded in `notes.md` as not reachable for `/6`); a cited observation at an old revision; a moved observation set; a replaced note; a retired relied-on lot. Then, through `propose`, a `/6` identity proposal with an estimate whose observation set is current and which cites a replaced note (not a moved set, which `onLeadIdentity` already marks stale): the proposal and its notice are kept and no successor, estimate or render is written; and a current `/6` proposal publishes as today. GREEN with the decision and the gated effects.
 - Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
 - Risks and decisions: the stale marker and notice must accept a proposal stored stale in its own publishing transaction; 8.1 confirms it before the split.
 
