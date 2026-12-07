@@ -138378,6 +138378,30 @@
           }
         }
       },
+      "LiveReadyCursor": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stream_id",
+          "sequence",
+          "batch_id"
+        ],
+        "properties": {
+          "stream_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "sequence": {
+            "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+            "format": "int64",
+            "type": "string"
+          },
+          "batch_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      },
       "LiveSubscribe": {
         "additionalProperties": false,
         "type": "object",
@@ -138394,7 +138418,7 @@
             "type": "string"
           },
           "protocol": {
-            "const": "bench-intake-live/1",
+            "const": "bench-intake-live/2",
             "type": "string"
           },
           "csrf_token": {
@@ -138455,7 +138479,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/1",
+                "const": "bench-intake-live/2",
                 "type": "string"
               },
               "cursors": {
@@ -138467,7 +138491,8 @@
                   "type": "object",
                   "required": [
                     "stream_id",
-                    "sequence"
+                    "sequence",
+                    "batch_id"
                   ],
                   "properties": {
                     "stream_id": {
@@ -138478,12 +138503,20 @@
                       "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
                       "format": "int64",
                       "type": "string"
+                    },
+                    "batch_id": {
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                      "type": "string"
                     }
                   }
                 }
               },
               "truncated": {
                 "type": "boolean"
+              },
+              "history_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
               }
             }
           },
@@ -138496,7 +138529,10 @@
               "batch_id",
               "stream_id",
               "sequence",
-              "reset"
+              "reset",
+              "topics",
+              "progress_count",
+              "status_covered"
             ],
             "properties": {
               "type": {
@@ -138504,7 +138540,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/1",
+                "const": "bench-intake-live/2",
                 "type": "string"
               },
               "batch_id": {
@@ -138521,7 +138557,253 @@
                 "type": "string"
               },
               "reset": {
+                "const": false,
                 "type": "boolean"
+              },
+              "topics": {
+                "minItems": 1,
+                "maxItems": 6,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "capture",
+                      "type": "string"
+                    },
+                    {
+                      "const": "media",
+                      "type": "string"
+                    },
+                    {
+                      "const": "processing",
+                      "type": "string"
+                    },
+                    {
+                      "const": "review",
+                      "type": "string"
+                    },
+                    {
+                      "const": "sessions",
+                      "type": "string"
+                    },
+                    {
+                      "const": "status",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "progress_count": {
+                "minimum": 0,
+                "maximum": 16,
+                "type": "integer"
+              },
+              "status_covered": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "type",
+              "protocol",
+              "batch_id",
+              "stream_id",
+              "sequence",
+              "reset",
+              "topics",
+              "progress_count",
+              "status_covered"
+            ],
+            "properties": {
+              "type": {
+                "const": "changed",
+                "type": "string"
+              },
+              "protocol": {
+                "const": "bench-intake-live/2",
+                "type": "string"
+              },
+              "batch_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "stream_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "sequence": {
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "reset": {
+                "const": true,
+                "type": "boolean"
+              },
+              "topics": {
+                "minItems": 6,
+                "maxItems": 6,
+                "uniqueItems": true,
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "const": "capture",
+                      "type": "string"
+                    },
+                    {
+                      "const": "media",
+                      "type": "string"
+                    },
+                    {
+                      "const": "processing",
+                      "type": "string"
+                    },
+                    {
+                      "const": "review",
+                      "type": "string"
+                    },
+                    {
+                      "const": "sessions",
+                      "type": "string"
+                    },
+                    {
+                      "const": "status",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "progress_count": {
+                "minimum": 0,
+                "maximum": 16,
+                "type": "integer"
+              },
+              "status_covered": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "type",
+              "protocol",
+              "batch_id",
+              "stream_id",
+              "sequence",
+              "session_id",
+              "status",
+              "min_sort",
+              "entries"
+            ],
+            "properties": {
+              "type": {
+                "const": "progress",
+                "type": "string"
+              },
+              "protocol": {
+                "const": "bench-intake-live/2",
+                "type": "string"
+              },
+              "batch_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "stream_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "sequence": {
+                "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                "format": "int64",
+                "type": "string"
+              },
+              "session_id": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "seq",
+                      "text",
+                      "at"
+                    ],
+                    "properties": {
+                      "seq": {
+                        "pattern": "^(0|[1-9][0-9]{0,18})(?![\\s\\S])",
+                        "format": "int64",
+                        "type": "string"
+                      },
+                      "text": {
+                        "minLength": 1,
+                        "maxLength": 120,
+                        "pattern": "^[^\\r\\n\\u2028\\u2029]*$",
+                        "type": "string"
+                      },
+                      "at": {
+                        "maxLength": 40,
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "min_sort": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "maxLength": 160,
+                    "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "entries": {
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "at",
+                    "summary"
+                  ],
+                  "properties": {
+                    "id": {
+                      "maxLength": 80,
+                      "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "at": {
+                      "maxLength": 40,
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
+                      "type": "string"
+                    },
+                    "summary": {
+                      "minLength": 1,
+                      "maxLength": 300,
+                      "type": "string"
+                    }
+                  }
+                }
               }
             }
           },
@@ -138538,7 +138820,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/1",
+                "const": "bench-intake-live/2",
                 "type": "string"
               }
             }

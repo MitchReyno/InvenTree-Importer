@@ -1,5 +1,5 @@
 import { processingMediaFixture } from '../support/processing-media.ts'
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -12,6 +12,17 @@ import { singleProvider } from '../support/agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { listAgentSessions } from '#/agents/session/sessions.ts'
 import { nativeProfileId } from '#/agents/policy.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 for (const provider of ['codex', 'claude'] as const) {
   test(
@@ -24,7 +35,7 @@ for (const provider of ['codex', 'claude'] as const) {
       const media = await processingMediaFixture(fixture, capture.batch.id)
       t.after(() => media.dispose())
       await media.upload(capture.packetA.id, 'Synthetic image for native staging')
-      await media.decodeNext()
+      await media.decodeNext(hostDecoder.image)
       const root = await mkdtemp(join(tmpdir(), 'native-worker-test-'))
       const executable = join(root, 'provider.cjs')
       await writeFile(

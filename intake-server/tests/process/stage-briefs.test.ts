@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
 import { seedPhoto } from '../support/sessions.ts'
+import { ownedResources, stoppable } from '../support/owned-resources.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 
 type Fixture = Awaited<ReturnType<typeof processingFixture>>
@@ -40,32 +41,6 @@ async function workerRoot() {
   const root = await mkdtemp(join(tmpdir(), 'stage-briefs-process-'))
   await mkdir(join(root, 'state'), { mode: 0o700 })
   return root
-}
-
-/**
- * What a test owns, released in reverse: workers stop (and their children are reaped) before
- * the fixture's database goes and the worker root is removed. Registered as soon as the
- * fixture exists, so a failure during setup still releases what was acquired; a worker whose
- * exit can't be confirmed stops the release there.
- */
-function ownedResources(t: { after: (fn: () => Promise<void>) => void }) {
-  const releases: (() => Promise<void>)[] = []
-  t.after(async () => {
-    // A release that fails (a worker whose exit isn't confirmed) keeps everything acquired
-    // before it, such as the database that worker may still use, and the test reports it.
-    const ordered = releases.reverse()
-    for (const [index, release] of ordered.entries()) {
-      try {
-        await release()
-      } catch (error) {
-        throw new Error(
-          `stage_briefs_cleanup_stopped: ${ordered.length - index - 1} earlier resources kept`,
-          { cause: error },
-        )
-      }
-    }
-  })
-  return (release: () => Promise<void>) => releases.push(release)
 }
 
 /** A session worker child for the fixture's actor; `stop` sends SIGTERM and waits for its exit. */
@@ -124,30 +99,7 @@ async function startWorker(
     return value
   }
 
-  // SIGTERM, then SIGKILL if the worker hasn't exited within the grace period; either way the
-  // child is reaped before this returns.
-  const stop = async () => {
-    if (worker.exitCode !== null || worker.signalCode !== null) {
-      return
-    }
-    worker.kill('SIGTERM')
-    const graceful = await Promise.race([
-      exited.then(() => true),
-      delay(STOP_GRACE_MS).then(() => false),
-    ])
-    if (graceful) {
-      return
-    }
-    worker.kill('SIGKILL')
-    const reaped = await Promise.race([
-      exited.then(() => true),
-      delay(STOP_GRACE_MS).then(() => false),
-    ])
-    // An unreaped child isn't safe to tear its database down under; say so instead.
-    if (!reaped) {
-      throw new Error(`worker_not_reaped:${worker.pid}`)
-    }
-  }
+  const stop = stoppable(worker, STOP_GRACE_MS)
 
   /** The worker's exit, within `WAIT_MS`, with everything it wrote. */
   const exit = async () => {
@@ -319,7 +271,14 @@ test(
 
     // The worker comes back with the switch on, and new evidence reaches the retained lead.
     fixture.config.stageInputs = 'local'
-    await notedPhoto(fixture, batchId, 'Bag', '10k resistor')
+    // Read from the label, since a note delivered after sealing is not citable (KI-004).
+    await seedPhoto(
+      fixture,
+      batchId,
+      { width: 768, height: 512 },
+      '10k resistor',
+      READY_SECONDS_AGO,
+    )
     const after = await startWorker(fixture, root, true)
     own(() => after.stop())
     const queued = await after.until(

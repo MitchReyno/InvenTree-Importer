@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type {
   CaptureSnapshotDto,
@@ -18,6 +18,17 @@ import { executeManualDispatch } from '#/review/runner.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
 import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQImWP4ICLHdUIDAAhZAh0cg3OhAAAAAElFTkSuQmCC',
@@ -538,12 +549,8 @@ function effect(current: ManualRunDto, kind: string) {
 }
 
 for (const stage of [false, true]) {
-  test(`created Part attachment on ${stage ? '/3' : '/2'} with a later independent Capture subject`, async (context) => {
-    const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-    if (!image) {
-      context.skip('explicit isolated decoder image required')
-      return
-    }
+  test(`created Part attachment on ${stage ? '/3' : '/2'} with a later independent Capture subject`, async () => {
+    const image = hostDecoder.image
     const fixture = await manualFixture({ media: true, records: true, stage })
     try {
       const capture = await createChoice(fixture)
@@ -704,12 +711,8 @@ for (const stage of [false, true]) {
   })
 }
 
-test('a missing prior Part attachment blocks a later round without another upload', async (context) => {
-  const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  if (!image) {
-    context.skip('explicit isolated decoder image required')
-    return
-  }
+test('a missing prior Part attachment blocks a later round without another upload', async () => {
+  const image = hostDecoder.image
   const fixture = await manualFixture({ media: true, effects: true })
   try {
     const capture = await createChoice(fixture)
@@ -739,12 +742,8 @@ test('a missing prior Part attachment blocks a later round without another uploa
   }
 })
 
-test('a Part attachment on a media-only deployment is a typed issue, never a silent omission', async (context) => {
-  const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-  if (!image) {
-    context.skip('explicit isolated decoder image required')
-    return
-  }
+test('a Part attachment on a media-only deployment is a typed issue, never a silent omission', async () => {
+  const image = hostDecoder.image
   const fixture = await manualFixture({ media: true })
   try {
     const capture = await fixture.seedCapture()

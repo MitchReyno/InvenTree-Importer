@@ -3,8 +3,23 @@ import type { Duplex } from 'node:stream'
 
 // An authorized 8 MiB image expands to 10.7 MiB in base64, plus MCP metadata.
 export const evidenceReplyLimit = 12 * 1024 * 1024
+// INTAKE_VM_EVIDENCE_IMAGE=original sends whole photos of any size, so their replies have no limit.
+const unlimited = Number.POSITIVE_INFINITY
+// The guest isn't told the image mode, so it reads whatever evidence reply the coordinator sends.
+export const guestEvidenceReplyLimit = unlimited
 const limit = 4 * 1024 * 1024
+
+/** The largest evidence reply the coordinator reads from its tools and sends to the guest. */
+export function coordinatorEvidenceReplyLimit(evidenceImage: 'original' | 'preview') {
+  if (evidenceImage === 'original') {
+    // TODO(KI-059): the 20 MiB upload limit is the only bound; nothing here caps guest memory.
+    return unlimited
+  }
+  return evidenceReplyLimit
+}
+
 export const protocol = 'bench-vm-turn/1'
+// TODO(KI-057): frame errors are plain Errors with no failure code, so a diagnostic can't name the limit.
 export class Frames {
   private readonly chunks: AsyncIterator<Buffer>
   private remainder = Buffer.alloc(0)

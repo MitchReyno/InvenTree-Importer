@@ -13,7 +13,12 @@ import { evidenceRequest } from '#/agents/shared-vm/evidence-request.ts'
 import { evidenceFormatHeader } from '#/agents/shared-vm/evidence-release.ts'
 import { stageToolImage } from '#/agents/shared-vm/stage-evidence.ts'
 import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
-import { evidenceReplyLimit, Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import {
+  evidenceReplyLimit,
+  Frames,
+  guestEvidenceReplyLimit,
+  protocol,
+} from '#/agents/shared-vm/frames.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
@@ -264,38 +269,64 @@ const CLAUDE_TOOL_GUEST = {
   modelCatalog: true,
 }
 
-test('the coordinator carries a montage over the normal frame limit and prepares no release for it', async (t) => {
+/**
+ * A fetch_evidence reply delivering `image` whole, as original mode sends a JPEG original, in the
+ * tool server's shape (`tools/server.ts` `toolResult`, `tools/handlers.ts` fetch result).
+ */
+function fetchReply(id: number, image: Buffer) {
+  const digest = sha(image)
+  const structured = {
+    ok: true,
+    id: 'v1',
+    pages: [{ page: 1, width: 8160, height: 6144 }],
+    pending_inbox: 0,
+    source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256: digest },
+    delivered: {
+      page: 1,
+      width: 8160,
+      height: 6144,
+      scale: 1,
+      media_type: 'image/jpeg',
+      sha256: digest,
+    },
+  }
+  return JSON.stringify({
+    jsonrpc: '2.0',
+    id,
+    result: {
+      content: [
+        { type: 'text', text: JSON.stringify(structured) },
+        { type: 'image', mimeType: 'image/jpeg', data: image.toString('base64') },
+      ],
+      structuredContent: structured,
+      isError: false,
+    },
+  })
+}
+
+/**
+ * A Claude tool turn through a real coordinator: the tool server answers `fetch_evidence` with
+ * `fetchBody` and any other tool with `otherBody`, and the test drives the paired guest's side.
+ */
+async function bridgeTurn(
+  t: TestContext,
+  replies: { fetchBody: string; otherBody?: string },
+  options: { evidenceImage?: 'original' | 'preview'; greeting?: Record<string, unknown> } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), 'bench-tool-image-bridge-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
 
-  // A montage whose base64 is larger than an ordinary 4 MiB frame.
-  const montage = { bytes: Buffer.alloc(3_600_000, 23), mediaType: 'image/png' }
-  const montageBody = toolImageReply(11, { crops: [{ name: 'front' }] }, montage)
-  assert.ok(Buffer.byteLength(montageBody) > 4 * 1024 * 1024)
-  assert.ok(Buffer.byteLength(montageBody) < evidenceReplyLimit)
-  const fetched = Buffer.from('fetched')
-  const fetchBody = JSON.stringify({
-    jsonrpc: '2.0',
-    id: 12,
-    result: {
-      content: [{ type: 'image', mimeType: 'image/png', data: fetched.toString('base64') }],
-      structuredContent: {
-        ok: true,
-        source: { kind: 'media_version', version_id: 'v1', sha256: sha(fetched) },
-      },
-    },
-  })
   const tools = createServer((req, res) => {
     const chunks: Buffer[] = []
     req.on('data', (chunk: Buffer) => chunks.push(chunk))
     req.on('end', () => {
       const name = JSON.parse(Buffer.concat(chunks).toString()).params.name
       if (name === 'fetch_evidence') {
-        res.writeHead(200, { [evidenceFormatHeader]: 'current' }).end(fetchBody)
+        res.writeHead(200, { [evidenceFormatHeader]: 'current' }).end(replies.fetchBody)
         return
       }
-      res.writeHead(200).end(montageBody)
+      res.writeHead(200).end(replies.otherBody ?? '')
     })
   })
   tools.listen(0, '127.0.0.1')
@@ -307,6 +338,7 @@ test('the coordinator carries a montage over the normal frame limit and prepares
   const confirmed: string[] = []
   const port = await freePort()
   const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+    evidenceImage: options.evidenceImage,
     protectedHosts: [],
     confirmEvidence: (_job, version) => confirmed.push(version),
   })
@@ -320,7 +352,7 @@ test('the coordinator carries a montage over the normal frame limit and prepares
   t.after(() => socket.destroy())
   await once(socket, 'secureConnect')
   const frames = new Frames(socket)
-  await frames.send(CLAUDE_TOOL_GUEST)
+  await frames.send(options.greeting ?? CLAUDE_TOOL_GUEST)
 
   const manifest = {
     profile_id: 'shared-vm-agent/3',
@@ -345,19 +377,68 @@ test('the coordinator carries a montage over the normal frame limit and prepares
     recordChild: async () => {},
   }
   const running = bridge.driver(turn, context)
-
+  // The guest reads the turn's opening before it calls tools.
   await frames.read()
+  return { frames, running, confirmed }
+}
+
+test('the coordinator carries a montage over the normal frame limit and prepares no release for it', async (t) => {
+  // A montage whose base64 is larger than an ordinary 4 MiB frame.
+  const montage = { bytes: Buffer.alloc(3_600_000, 23), mediaType: 'image/png' }
+  const montageBody = toolImageReply(11, { crops: [{ name: 'front' }] }, montage)
+  assert.ok(Buffer.byteLength(montageBody) > 4 * 1024 * 1024)
+  assert.ok(Buffer.byteLength(montageBody) < evidenceReplyLimit)
+  const { frames, running, confirmed } = await bridgeTurn(t, {
+    fetchBody: fetchReply(12, Buffer.from('fetched')),
+    otherBody: montageBody,
+  })
+
   await frames.send({ mcp: toolCall(11, 'preview_images') })
-  const montageReply = await frames.read(evidenceReplyLimit)
+  const montageReply = await frames.read(guestEvidenceReplyLimit)
   assert.equal(montageReply.status, 200)
   assert.equal(montageReply.body, montageBody)
   assert.equal(montageReply.releaseId, undefined)
   assert.equal(montageReply.evidenceFormat, undefined)
   // A fetched image in the same turn still gets its release envelope.
-  await frames.send({ mcp: toolCall(12, 'fetch_evidence') })
-  const fetchReply = await frames.read(evidenceReplyLimit)
-  assert.equal(typeof fetchReply.releaseId, 'string')
+  await frames.send({ mcp: toolCall(12, 'fetch_evidence', { evidence_id: 'e1' }) })
+  const fetchedReply = await frames.read(guestEvidenceReplyLimit)
+  assert.equal(typeof fetchedReply.releaseId, 'string')
   await frames.send({ done: true })
   await running
   assert.deepEqual(confirmed, [])
+})
+
+// An original whose base64 reply is just over the preview mode's evidence frame; uploads allow 20 MiB.
+const LARGE_ORIGINAL = Buffer.alloc(Math.ceil((evidenceReplyLimit * 3) / 4) + 1024, 31)
+
+test('in original mode the coordinator carries a fetched original over the preview limit', async (t) => {
+  const fetchBody = fetchReply(13, LARGE_ORIGINAL)
+  assert.ok(Buffer.byteLength(fetchBody) > evidenceReplyLimit)
+  const { frames, running } = await bridgeTurn(t, { fetchBody }, { evidenceImage: 'original' })
+
+  await frames.send({ mcp: toolCall(13, 'fetch_evidence', { evidence_id: 'e1' }) })
+  const reply = await frames.read(guestEvidenceReplyLimit)
+  assert.equal(reply.status, 200)
+  assert.equal(reply.body, fetchBody)
+  assert.equal(typeof reply.releaseId, 'string')
+  await frames.send({ done: true })
+  await running
+})
+
+test('in preview mode the coordinator refuses a fetched reply over the evidence frame', async (t) => {
+  // A transport-boundary check: in preview mode the tool server bounds each image to 1.25 MiB, so
+  // only a misbehaving server sends a reply this size.
+  // Without a terminal probe the coordinator fails the turn at once rather than awaiting a probe.
+  const { frames, running } = await bridgeTurn(
+    t,
+    { fetchBody: fetchReply(14, LARGE_ORIGINAL) },
+    { evidenceImage: 'preview', greeting: { ...CLAUDE_TOOL_GUEST, terminalProbe: false } },
+  )
+
+  // TODO(KI-056): the turn should fail with the frame limit as its cause, not an unconfirmed reap.
+  const refused = assert.rejects(running, /research_reap_unconfirmed/)
+
+  await frames.send({ mcp: toolCall(14, 'fetch_evidence', { evidence_id: 'e1' }) })
+  await assert.rejects(frames.read(guestEvidenceReplyLimit), /runner_disconnected/)
+  await refused
 })

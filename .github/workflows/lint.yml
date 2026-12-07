@@ -15,6 +15,9 @@ on:
       markdown:
         type: boolean
         required: true
+      formatting:
+        type: boolean
+        required: true
 
 jobs:
   backend:
@@ -72,3 +75,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Lint Markdown
         run: pnpm lint:markdown
+
+  formatting:
+    name: Formatting
+    if: ${{ inputs.formatting }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Check web and code formatting
+        run: pnpm format:check

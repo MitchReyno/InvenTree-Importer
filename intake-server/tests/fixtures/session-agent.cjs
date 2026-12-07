@@ -46,6 +46,16 @@ const log = (entry) => {
   }
 }
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n')
+/** Every credential the CLI's environment holds, as a tool could print them. */
+const canarySecrets = () =>
+  [
+    process.env.INTAKE_TOOL_CAPABILITY,
+    process.env.ANTHROPIC_API_KEY,
+    process.env.OPENAI_API_KEY,
+    process.env.CLAUDE_CODE_OAUTH_TOKEN,
+  ]
+    .filter(Boolean)
+    .join(' ')
 const sessionsDir = path.join(process.cwd(), 'fake-sessions')
 const TOOLS = settings.tools ?? [
   'ask',
@@ -426,6 +436,31 @@ if (args[0] === 'app-server') {
           },
         })
       }
+      // Reasoning and the credentials the CLI can see, for raw output capture.
+      if (mode === 'raw-output-canary') {
+        send({
+          method: 'item/completed',
+          params: {
+            threadId,
+            turnId,
+            item: { type: 'reasoning', id: 'rs_1', summary: ['canary reasoning'], content: [] },
+          },
+        })
+        send({
+          method: 'item/agentMessage/delta',
+          params: { threadId, turnId, itemId: 'm1', delta: `printed ${canarySecrets()}` },
+        })
+        // As the real CLI does, the completed item carries the whole message after its deltas.
+        send({
+          method: 'item/completed',
+          params: {
+            threadId,
+            turnId,
+            item: { type: 'agentMessage', id: 'm1', text: `printed ${canarySecrets()}` },
+          },
+        })
+        process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+      }
       await work(() => deliveries.next(), frame.params.input[0].text)
       send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'completed' } } })
     }
@@ -443,6 +478,21 @@ if (args[0] === 'app-server') {
   const deliveries = inbox()
   const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : undefined
   const sessionId = resume ?? args[args.indexOf('--session-id') + 1]
+  // As Claude Code 2.1.319 does with no transcript for --resume: it answers no control request,
+  // reports the error in a result frame and exits.
+  if (resume && (mode === 'resume-missing' || !persisted(resume))) {
+    log({ event: 'resume', id: resume })
+    process.stderr.write(`No conversation found with session ID: ${resume}\n`)
+    send({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      num_turns: 0,
+      session_id: resume,
+    })
+    process.stdout.write('', () => process.exit(1))
+    return
+  }
   let started = false
   const lines = readline.createInterface({ input: process.stdin })
   lines.on('line', async (line) => {
@@ -492,10 +542,6 @@ if (args[0] === 'app-server') {
     started = true
     if (resume) {
       log({ event: 'resume', id: resume })
-      if (mode === 'resume-missing' || !persisted(resume)) {
-        process.stderr.write('No conversation found with session ID\n')
-        process.exit(1)
-      }
     }
     persist(sessionId)
     // A guest tool session reports the built-in tools it was started with, as the real CLI does,
@@ -537,6 +583,19 @@ if (args[0] === 'app-server') {
     log({ event: 'opening', text })
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
     log({ event: 'claude-args', model: flag('--model'), effort: flag('--effort'), resume })
+    // Reasoning and the credentials the CLI can see, for raw output capture.
+    if (mode === 'raw-output-canary') {
+      send({
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'thinking', thinking: 'canary reasoning', signature: 'sig' },
+            { type: 'text', text: `printed ${canarySecrets()}` },
+          ],
+        },
+      })
+      process.stderr.write(`Authorization: Bearer ${process.env.INTAKE_TOOL_CAPABILITY}\n`)
+    }
     // Claude echoes each tool result, an image included, as one stream-json line.
     if (mode === 'image-echo' || mode === 'guest-image-echo') {
       for (let n = 0; n < 2; n++) {

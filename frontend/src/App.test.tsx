@@ -30,6 +30,7 @@ beforeAll(async () => {
     import('./components/settings/Settings'),
     import('./components/agents/AgentSessions'),
   ])
+  await warmUpBatchRoute()
 })
 
 /** The revision behind a "<label>: Saved" status; the number is kept off the visible text. */
@@ -142,6 +143,55 @@ function headerRead(path: string) {
   return undefined
 }
 
+// TODO(KI-033): five mocks below still copy this body, and one the 404 body, instead of these helpers.
+function bootstrapRead() {
+  return response({
+    mode: 'development-key',
+    banner: 'Single-operator development mode — not a verified human session',
+    status: 'configured',
+    actor_id: fixture.actor_id,
+    target_id: 'a0000000-0000-4000-8000-00000000000a',
+    target_context_id: fixture.target_context_id,
+    mutation_enabled: false,
+    permission_gate: 'deferred_T11',
+    csrf_token: 'a'.repeat(64),
+  })
+}
+
+const notFound = () =>
+  response({ code: 'not_found', message: 'Not found', correlation_id: 'test' }, 404)
+
+/** The warm-up's own wait: it pays the cost that findBy's 1 s default no longer has to. */
+const WARM_UP_TIMEOUT_MS = 8000
+
+/**
+ * The file's first App mount on a batch compiles contract validators and injects its component
+ * styles, which jsdom re-parses per rule. Paying that here keeps it out of the first App test's
+ * findBy and test timeouts.
+ */
+async function warmUpBatchRoute() {
+  location.hash = batchId
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const path = new URL(String(input)).pathname
+    if (path.endsWith('bootstrap')) {
+      return bootstrapRead()
+    }
+    if (path.endsWith(batchId)) {
+      return response(fixture)
+    }
+    return headerRead(path) ?? notFound()
+  })
+  try {
+    render(<App />)
+    await screen.findByRole('heading', { name: fixture.title }, { timeout: WARM_UP_TIMEOUT_MS })
+  } finally {
+    cleanup()
+    fetchSpy.mockRestore()
+    sessionStorage.clear()
+    history.replaceState(null, '', location.pathname + location.search)
+  }
+}
+
 async function clickOriginalRun(user: ReturnType<typeof userEvent.setup>) {
   if (!screen.queryByRole('link', { name: 'Open original run' })) {
     await user.click(screen.getByRole('button', { name: 'Workflow activity' }))
@@ -215,17 +265,7 @@ test('refresh URL resumes server batch and a 412 preserves local inputs while sh
       return response({ runs: [], truncated: false })
     }
     if (path.endsWith('bootstrap')) {
-      return response({
-        mode: 'development-key',
-        banner: 'Single-operator development mode — not a verified human session',
-        status: 'configured',
-        actor_id: fixture.actor_id,
-        target_id: 'a0000000-0000-4000-8000-00000000000a',
-        target_context_id: fixture.target_context_id,
-        mutation_enabled: false,
-        permission_gate: 'deferred_T11',
-        csrf_token: 'a'.repeat(64),
-      })
+      return bootstrapRead()
     }
     if (path.endsWith('/edits')) {
       sent.push(JSON.parse(String(init?.body)))
@@ -238,6 +278,10 @@ test('refresh URL resumes server batch and a 412 preserves local inputs while sh
         },
         412,
       )
+    }
+    // Only the batch read counts, so its first answer never depends on request order.
+    if (!path.endsWith(batchId)) {
+      return notFound()
     }
     reads++
     return response(

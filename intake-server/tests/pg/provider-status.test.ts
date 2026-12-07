@@ -131,6 +131,7 @@ test(
     requests.payloads.length = 0
     replies.payloads.length = 0
     assert.deepEqual(await requestProviderStatus(fixture.api.pool, fixture.config), display)
+    // TODO(KI-041): the eavesdropping LISTEN may not have received the request yet, so this can be undefined.
     const original = requests.payloads[0]
     for (let i = 0; i < 3; i++) {
       await fixture.db.pool.query('SELECT pg_notify($1, $2)', [STATUS_REQUEST_CHANNEL, original])

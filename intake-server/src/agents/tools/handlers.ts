@@ -1748,6 +1748,7 @@ async function requireCurrentReliance(
   principal: SessionPrincipal,
   proposal: RetainedSessionProposalDto,
 ) {
+  // TODO(KI-001): a `/6` proposal citing a moved lot set is kept, then marked stale, not refused.
   if (principal.manifest.schema_version !== 'bench-intake-input/7') {
     return
   }
@@ -3170,12 +3171,15 @@ export function sessionTools(context: SessionToolContext) {
             `Status lines are limited to one every ${Math.ceil(context.statusIntervalMs / 1000)} seconds.`,
           )
         }
-        await appendSessionOutbox(client, principal.attemptId, {
+        const seq = await appendSessionOutbox(client, principal.attemptId, {
           kind: 'status',
           payload: { text },
         })
-        await appendEvent(client, await batchStream(client, principal.batchId), 'session_changed', {
+        // Names its outbox row, so the live projection can find the line it announces.
+        await appendEvent(client, await batchStream(client, principal.batchId), 'session_status', {
           batch_id: principal.batchId,
+          session_id: principal.attemptId,
+          seq: seq.toString(),
         })
         return ok(client, principal)
       }),

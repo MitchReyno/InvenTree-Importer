@@ -16,6 +16,7 @@ const {
 const {
   VmSetupError,
   browserPolicyCurrent,
+  guestMemoryCurrent,
   buildImages,
   checkHostIdentityAlone,
   checkOperatorKey,
@@ -23,6 +24,7 @@ const {
   checkPrerequisites,
   checkRunnerTag,
   ensureBrowserPolicy,
+  ensureGuestMemory,
   ensureGuestServices,
   ensureOperatorKey,
   ensurePairing,
@@ -148,6 +150,7 @@ async function provisionGuest(context) {
   await step('Pairing', write, () => ensurePairing(context), signal)
   await step('Operator key', write, () => ensureOperatorKey(context), signal)
   await step('Browser policy', write, () => ensureBrowserPolicy(context), signal)
+  await step('Guest memory', write, () => ensureGuestMemory(context), signal)
   await step('Guest services', write, () => ensureGuestServices(context), signal)
   // The services now run the current image, so the one they ran before is unused.
   await reclaimSuperseded(context)
@@ -277,9 +280,10 @@ async function refreshRunner({
   context.digest = await digestOf(repository)
   const imageCurrent = (await guestImageDigest(context)) === context.digest
   const policyCurrent = !plan.tools || (await browserPolicyCurrent(context))
+  const memoryCurrent = await guestMemoryCurrent(context)
   const services = await servicesState(context)
   const servicesCurrent = Object.values(services).every(({ state }) => state === 'current')
-  if (imageCurrent && policyCurrent && servicesCurrent) {
+  if (imageCurrent && policyCurrent && memoryCurrent && servicesCurrent) {
     return false
   }
   // A key mismatch stops the refresh before anything is built, loaded or reprovisioned. Only setup
@@ -316,6 +320,16 @@ async function refreshRunner({
       await ensureBrowserPolicy(context)
     } catch (error) {
       throw new VmSetupError('vm_setup_step_failed', `browser policy in ${plan.name}:${guestDir}`, {
+        cause: error,
+      })
+    }
+  }
+  signal?.throwIfAborted()
+  if (!memoryCurrent) {
+    try {
+      await ensureGuestMemory(context)
+    } catch (error) {
+      throw new VmSetupError('vm_setup_step_failed', `guest memory in ${plan.name}`, {
         cause: error,
       })
     }

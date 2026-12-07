@@ -4,6 +4,7 @@ import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { captureProcess } from '../support/capture-process.ts'
+import { clientLevel } from '../support/client-level.ts'
 
 test('actual capture web process restart retains two same-Part lots and rotates command token', async () => {
   const reservation = createServer()
@@ -22,6 +23,7 @@ test('actual capture web process restart retains two same-Part lots and rotates 
         method: 'POST',
         headers: {
           origin: h.origin,
+          ...clientLevel,
           'x-intake-csrf': token,
           'idempotency-key': randomUUID(),
           'content-type': 'application/json',
@@ -75,6 +77,7 @@ test('actual capture web process restart retains two same-Part lots and rotates 
       method: 'POST',
       headers: {
         origin: h.origin,
+        ...clientLevel,
         'x-intake-csrf': oldToken,
         'idempotency-key': randomUUID(),
         'content-type': 'application/json',

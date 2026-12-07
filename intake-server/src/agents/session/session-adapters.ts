@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import type { AgentEffortDto, AgentSelectionDto } from '@invimport/contracts'
 import { AgentChild, DEFAULT_LIMITS, record, TOOL_SESSION_LIMITS } from '#/agents/child.ts'
 import type { NativeAgentHost } from '#/agents/environment.ts'
-import { admitClaudeSession } from './claude-session-admission.ts'
+import type { RawOutputSink } from '#/agents/raw-output.ts'
+import { sessionRawOutputRecorder } from './session-raw-output.ts'
+import { admitClaudeSession, ClaudeEndedBeforeAdmission } from './claude-session-admission.ts'
 import { CODEX_CONFIG, rejectHostCustomizations } from '#/agents/codex.ts'
 import {
   hasAdmission,
@@ -48,6 +50,19 @@ export class SessionResumeUnavailable extends NativeSessionError {
   constructor() {
     super('resume_unavailable')
   }
+}
+
+/**
+ * Whether a turn's error shows the Claude CLI stopped before init. A resumed CLI that has no
+ * transcript stops there: CLI 2.1.319 sends a result frame during admission and exits, so the
+ * turn sees that frame, the exit or, when the exit beats a write, its closed input.
+ */
+export function cliEndedBeforeInit(error: unknown) {
+  if (error instanceof ClaudeEndedBeforeAdmission) {
+    return true
+  }
+  const code = error instanceof NativeSessionError ? error.code : undefined
+  return code === 'agent_process_failed' || code === 'agent_input_closed'
 }
 
 /**
@@ -121,6 +136,7 @@ export async function runClaudeSession(
   cwd: string,
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
+  rawOutput?: RawOutputSink,
 ) {
   if (turn.resume && !(await hasAdmission(cwd, selection, turn.resume))) {
     throw new SessionResumeUnavailable()
@@ -186,15 +202,19 @@ export async function runClaudeSession(
   const turnSignal = AbortSignal.any([signal, local.signal])
   let failed = false
   let turnError: unknown
+  let resumeEndedEarly = false
+  const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
+  const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
   const child = new AgentChild(
     host.claudeExecutable,
     args,
     cwd,
-    { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability },
+    childEnv,
     turnSignal,
     'lines',
     host.guestTools ? TOOL_SESSION_LIMITS : DEFAULT_LIMITS,
     host.containerOomKills,
+    recorder && { tap: recorder, providerIsChild: true },
   )
   const expectedTools = [
     ...builtins,
@@ -319,18 +339,35 @@ export async function runClaudeSession(
     if (deliveryFailure) {
       turnError = new NativeSessionError('agent_delivery_failed')
     }
-    // A resume the CLI cannot honour exits before init, for example with a missing transcript.
-    const exitedBeforeInit = error instanceof Error && error.message === 'agent_process_failed'
-    if (!deliveryFailure && !initialized && turn.resume && exitedBeforeInit) {
-      turnError = new SessionResumeUnavailable()
-    }
+    resumeEndedEarly =
+      !deliveryFailure && !initialized && Boolean(turn.resume) && cliEndedBeforeInit(error)
   } finally {
     await stopDelivery?.()
     await child.close()
   }
+  // Only once the child is reaped; the record is finished after the caller has the result.
+  if (recorder) {
+    rawOutput?.collect(recorder)
+  }
   if (failed) {
+    // Read once the child is reaped, so a memory kill keeps its own cause.
+    if (resumeEndedEarly && !child.killedForMemory) {
+      throw new SessionResumeUnavailable()
+    }
     throw memoryKillOr(turnError, deliveryWriteFailed, child)
   }
+}
+
+function turnRecorder(
+  host: NativeAgentHost,
+  selection: AgentSelectionDto,
+  childEnv: NodeJS.ProcessEnv,
+  capability: string,
+) {
+  return sessionRawOutputRecorder(host, selection, childEnv, {
+    variable: SESSION_CAPABILITY_VARIABLE,
+    value: capability,
+  })
 }
 
 /**
@@ -368,6 +405,7 @@ export async function runCodexSession(
   cwd: string,
   env: NodeJS.ProcessEnv,
   signal: AbortSignal,
+  rawOutput?: RawOutputSink,
 ) {
   if (turn.resume && !(await hasAdmission(cwd, selection, turn.resume))) {
     throw new SessionResumeUnavailable()
@@ -417,14 +455,22 @@ export async function runCodexSession(
   }
 
   const turnSignal = AbortSignal.any([signal, local.signal])
+  const childEnv = { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability }
+  const recorder = rawOutput && turnRecorder(host, selection, childEnv, turn.capability)
+  // The subscription route launches through `flock`, whose spawn doesn't prove Codex started.
+  const launchedByWrapper = host.guestCodexSubscription === true
   const child = new AgentChild(
-    host.guestCodexSubscription ? 'flock' : host.codexExecutable,
-    host.guestCodexSubscription
+    launchedByWrapper ? 'flock' : host.codexExecutable,
+    launchedByWrapper
       ? ['-s', '-n', '-F', '/run/codex-state/use.lock', host.codexExecutable, ...args]
       : args,
     cwd,
-    { ...env, [SESSION_CAPABILITY_VARIABLE]: turn.capability },
+    childEnv,
     turnSignal,
+    'lines',
+    DEFAULT_LIMITS,
+    undefined,
+    recorder && { tap: recorder, providerIsChild: !launchedByWrapper },
   )
   let sequence = 0
   const pending = new Map<number, (message: Record<string, unknown>) => void>()
@@ -621,6 +667,10 @@ export async function runCodexSession(
     await stopDelivery?.()
     child.endInput()
     await child.close()
+    // Only once the child is reaped; the record is finished after the caller has the result.
+    if (recorder) {
+      rawOutput?.collect(recorder)
+    }
   }
 }
 

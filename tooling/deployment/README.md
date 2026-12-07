@@ -182,10 +182,11 @@ Select `INTAKE_PROCESSING_PROFILE=shared-vm-agent/3` on both the API and coordin
 
 The coordinator also needs `INTAKE_AGENT_PROTECTED_ORIGINS` in `INTAKE_COORDINATOR_ENV`: a comma-separated list of the absolute origins the app is served under and the InvenTree origins it reads or writes, such as `https://bench.example.com,https://inventory.example.com`. `pnpm dev` sets it automatically. The coordinator turns each origin into a protected host and sends them with every tool turn. Each turn's provider tunnel refuses those hosts, their subdomains and their public addresses. Without the setting, or with an origin it can't represent, the coordinator refuses to start with `session_agent_configuration_required`.
 
-After provisioning pairing and provider access, install the guest browser policy. There is no separate document reader: each tool turn's egress proxy enforces the turn's web policy.
+After provisioning pairing and provider access, install the guest browser policy and the [guest memory](#guest-memory) setup. There is no separate document reader: each tool turn's egress proxy enforces the turn's web policy.
 
 ```sh
 bash tooling/deployment/bridge/browser-policy.sh "$vm" "$guest_directory"
+bash tooling/deployment/bridge/guest-memory.sh "$vm"
 INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1 \
   node tooling/deployment/bridge/relay.mjs "$vm" "$port" "$guest_directory" "$runner_image"
 ```
@@ -285,6 +286,17 @@ For concurrent cancellation qualification, build the runner Dockerfile's `contro
 
 The qualification exercises two simultaneous controlled turns on each installation. The configured worker ceilings are 640 MiB for the tool worker, 256 MiB for its paired supervisor and 64 MiB for its provider tunnel. Chromium shares the worker's 128-task limit. VM memory and deployment load determine available headroom for real sessions. The physical qualification measurements and tested image identities are recorded on the deployment PR.
 
+### Guest memory
+
+`guest-memory.sh` runs `tooling/deployment/guest/memory.sh` as root in the guest. It is safe to run again, and `pnpm vm:setup` and `pnpm dev` run it whenever the guest's installed copy (`/usr/local/sbin/bench-guest-memory`, moved into place only after a successful run) differs from the checkout's. It sets up:
+
+- **Compressed swap:** a zram device of half the VM's memory, lz4, at priority 100, recreated at every boot by OpenRC's `local` service. A worker over its memory ceiling, or a VM short of memory, swaps idle pages instead of having a process killed. Each container's swap allowance equals its memory ceiling, because the containers set `--memory` without `--memory-swap`. Swap doesn't change the turn capacity, which is computed from `MemTotal`.
+- **Swappiness 100** (`/etc/sysctl.d/90-swap.conf`): zram swap-in costs CPU, not disk reads, so idle pages are swapped in preference to dropping file cache.
+- **A memory-pressure log:** the `mem-pressure` service appends one line every 10 s to `/var/log/mem-pressure.log`, which rolls over to `.1` at 20 MiB. Each line has the VM's pressure stall averages, swap-in and swap-out counters, `MemAvailable`, `SwapFree` and zram's original and compressed sizes, then each container's `full` pressure, swap in use and `oom_kill` count. Read it with `limactl shell "$vm" tail -f /var/log/mem-pressure.log`.
+- **`psi=1` on the kernel command line** in `/boot/limine/limine.conf`. Alpine's `virt` kernel builds pressure stall information but leaves it off, so the log reads `psi:off` until the VM next restarts.
+
+Sustained swap-in, or a `full` average above about 5 %, means the working set doesn't fit and the VM needs more memory rather than more swap.
+
 ### Sizing the agent VM
 
 The coordinator runs at most as many VM turns at once as the VM holds at their ceilings, whatever **Sessions at once** says. Each turn's guest reports the VM's total memory (`MemTotal`) in its greeting. The coordinator keeps 768 MiB for what always runs (Docker, each provider's egress and management containers, Claude's catalogue container and the kernel) and divides the rest by a tool turn's 960 MiB (`intake-server/src/agents/shared-vm/turn-capacity.ts`). Sessions past that stay queued; they don't fail. Until a guest has reported, and with a runner image older than this build, the VM is taken to hold one turn. The coordinator logs `vm_turn_capacity` with the memory and turns whenever they change.
@@ -310,4 +322,4 @@ The development launcher forwards the selected mode to the session coordinator a
 
 File mode verifies and saves the same image bytes and returns citation metadata and a local path, with instructions to open it through the provider's image/file tool, and not to load it into a script or image library. The path lasts only for that turn; a later turn must fetch again. Photo-view history still means prepared for delivery, not confirmed visual inspection. File mode avoids base64 image data in the response the model sees. One tool reply still has to fit the evidence frame, and a provider image-view notification can still be too large for that provider.
 
-Set `INTAKE_VM_EVIDENCE_IMAGE=original` in the development environment or the deployed coordinator environment to send whole JPEG and PNG photos byte for byte, including embedded metadata. The default is `preview`. Restart the coordinator to apply. Both settings support file and inline delivery. In inline delivery, an original that exceeds the remaining 8 MiB run budget returns metadata only. File delivery sends that original as a path without applying the budget. Regions and PDF pages use the bounded preview.
+Set `INTAKE_VM_EVIDENCE_IMAGE=original` in the development environment or the deployed coordinator environment to send whole JPEG and PNG photos byte for byte, including embedded metadata. The default is `preview`. Restart the coordinator to apply. Both settings support file and inline delivery. In inline delivery, an original that exceeds the remaining 8 MiB run budget returns metadata only. File delivery sends that original as a path without applying the budget. In `original` mode the VM relay sets no frame limit on an evidence reply; the 20 MiB upload limit bounds an original, whose reply is then at most about 27 MiB of base64. The paired supervisor holds that reply several times over while forwarding it, within its 256 MiB ceiling (KI-059). In `preview` mode an evidence reply keeps its 12 MiB frame. Regions and PDF pages use the bounded preview.

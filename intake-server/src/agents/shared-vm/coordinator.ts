@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { SessionDriver, SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { ResearchReapPendingError } from '#/research/errors.ts'
-import { evidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
+import { coordinatorEvidenceReplyLimit, Frames, protocol, readBounded } from './frames.ts'
 import {
   SessionCapacityUnavailable,
   SessionResumeUnavailable,
@@ -46,6 +46,8 @@ export interface SessionBridgeOptions {
     version: string,
     delivered?: { attemptId: string; page: number },
   ) => void
+  /** `INTAKE_VM_EVIDENCE_IMAGE`; `original` lifts the evidence reply limit. */
+  evidenceImage?: 'original' | 'preview'
   protectedHosts: readonly string[]
 }
 
@@ -185,6 +187,7 @@ export async function startSessionBridge(
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('invalid_bridge_port')
   }
+  const evidenceReplyMaxBytes = coordinatorEvidenceReplyLimit(options?.evidenceImage ?? 'preview')
   const idle = new Map<TLSSocket, Frames>()
   // Turn connections that reached the idle pool and are still open, idle or busy.
   const admittedTurns = new Set<TLSSocket>()
@@ -986,7 +989,8 @@ export async function startSessionBridge(
             },
             body: msg.mcp,
           })
-          const maxBytes = toolWorker && evidenceRequest(msg.mcp) ? evidenceReplyLimit : undefined
+          const maxBytes =
+            toolWorker && evidenceRequest(msg.mcp) ? evidenceReplyMaxBytes : undefined
           const body = response.body
             ? await readBounded(response.body as unknown as AsyncIterable<Uint8Array>, maxBytes)
             : ''
@@ -1069,6 +1073,7 @@ export async function startSessionBridge(
             throw new NativeSessionError(failure)
           }
         }
+        // TODO(KI-056): the caught error is dropped, so the turn is recorded as an interruption without its cause.
         throw new ResearchReapPendingError()
       }
       throw error

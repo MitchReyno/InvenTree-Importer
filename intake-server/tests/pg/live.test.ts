@@ -3,7 +3,14 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import WebSocket from 'ws'
-import { LIVE_PROTOCOL, validate, type LiveFrameDto } from '@invimport/contracts'
+import type { PoolClient } from 'pg'
+import {
+  LIVE_PROTOCOL,
+  LIVE_REPLAY_WINDOW,
+  LIVE_TOPICS,
+  validate,
+  type LiveFrameDto,
+} from '@invimport/contracts'
 import { manualFixture } from '../support/manual.ts'
 import { until } from '../support/manual-process.ts'
 import { appendEvent } from '#/db/authority.ts'
@@ -128,12 +135,19 @@ test('actual WebSocket publishes committed edits, reconnects from retained curso
     assert.equal(changed.type, 'changed')
     assert.equal(changed.sequence, edited.value.cursor.sequence)
     assert.equal(changed.reset, false)
+    assert.deepEqual(changed.topics, ['capture'])
+    assert.equal(changed.progress_count, 0)
+    assert.equal(changed.status_covered, false)
     assert.equal('payload' in changed, false)
     socket.close()
     await once(socket, 'close')
     const second = await connect(fixture)
     socket = second.socket
-    second.subscribe(capture.batch.id, ready.cursors)
+    // A subscription names cursors without the batch binding `ready` adds.
+    second.subscribe(
+      capture.batch.id,
+      ready.cursors.map(({ stream_id, sequence }) => ({ stream_id, sequence })),
+    )
     await until(
       async () => second.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
@@ -175,6 +189,17 @@ test('WebSocket rejects cross-origin upgrades, bad authorization, stale protocol
         1008,
       ],
       [{ type: 'subscribe', protocol: 'bench-intake-live/0' }, 1002],
+      // A tab from before topics speaks /1 and is told to update.
+      [
+        {
+          type: 'subscribe',
+          protocol: 'bench-intake-live/1',
+          csrf_token: '0'.repeat(64),
+          batch_id: null,
+          cursors: [],
+        },
+        1002,
+      ],
       [{ type: 'cancel', run_id: randomUUID() }, 1008],
     ] as const) {
       const { socket } = await connect(fixture)
@@ -296,7 +321,251 @@ test('a retained event of a kind this server does not map still hints its stream
       capture.batch.cursor,
     ])
     assert.equal(BigInt(projected.heads[0].sequence), before + 1n)
+    // A kind this server can't map is a reset, so the browser rereads everything.
+    assert.equal(projected.heads[0].reset, true)
+    assert.deepEqual(projected.heads[0].topics, [...LIVE_TOPICS])
   } finally {
+    await fixture.dispose()
+  }
+})
+
+test('a short window with a missing row is a reset naming every topic', async () => {
+  const fixture = await manualFixture()
+  try {
+    const capture = await fixture.seedCapture()
+    const stream = capture.batch.cursor.stream_id
+    // Test-only: the head moves two but only the second row exists.
+    await fixture.db.pool.query(
+      `WITH head AS (UPDATE ui_stream SET head=head+2 WHERE id=$1 RETURNING head)
+       INSERT INTO ui_event(stream_id,sequence,kind,public_bytes)
+       SELECT $1, head, 'capture_changed', convert_to('{}','UTF8') FROM head`,
+      [stream],
+    )
+    const projected = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
+      capture.batch.cursor,
+    ])
+    assert.equal(BigInt(projected.heads[0].sequence), BigInt(capture.batch.cursor.sequence) + 2n)
+    assert.equal(projected.heads[0].reset, true)
+    assert.deepEqual(projected.heads[0].topics, [...LIVE_TOPICS])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+/**
+ * Moves a batch to a fresh context of the same target, so it leaves the live scope. A batch's
+ * identity is immutable, so this test-only move runs with triggers off in its transaction.
+ */
+async function leaveScope(client: PoolClient, targetId: string, batchId: string) {
+  const context = randomUUID()
+  await client.query('SET LOCAL session_replication_role = replica')
+  await client.query(
+    `INSERT INTO target_context(id,target_id,generation,context_digest)
+     SELECT $1,$2,max(generation)+1,decode(repeat('ab',32),'hex') FROM target_context
+     WHERE target_id=$2`,
+    [context, targetId],
+  )
+  await client.query('UPDATE capture_batch SET target_context_id=$2 WHERE id=$1', [
+    batchId,
+    context,
+  ])
+}
+
+async function streamOf(fixture: Awaited<ReturnType<typeof manualFixture>>, batchId: string) {
+  const row = await fixture.db.pool.query<{ stream_id: string }>(
+    'SELECT stream_id FROM capture_batch WHERE id=$1',
+    [batchId],
+  )
+  return row.rows[0].stream_id
+}
+
+test('a window names the topics of its committed kinds; a reset names every topic', async () => {
+  const fixture = await manualFixture()
+  const client = await fixture.db.pool.connect()
+  try {
+    const capture = await fixture.seedCapture()
+    const stream = capture.batch.cursor.stream_id
+    const from = [capture.batch.cursor]
+    await client.query('BEGIN')
+    await appendEvent(client, stream, 'capture_changed', {})
+    await appendEvent(client, stream, 'session_status', {
+      batch_id: capture.batch.id,
+      session_id: randomUUID(),
+      seq: '1',
+    })
+    await appendEvent(client, stream, 'capture_observation', {})
+    await client.query('COMMIT')
+    const mixed = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, from)
+    assert.equal(mixed.heads[0].reset, false)
+    assert.deepEqual(mixed.heads[0].topics, ['capture', 'status'])
+
+    await client.query('BEGIN')
+    for (let index = 0; index <= LIVE_REPLAY_WINDOW; index++) {
+      await appendEvent(client, stream, 'session_changed', {})
+    }
+    await client.query('COMMIT')
+    const overflow = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, from)
+    assert.equal(overflow.heads[0].reset, true)
+    assert.deepEqual(overflow.heads[0].topics, [...LIVE_TOPICS])
+
+    const unknown = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
+      { stream_id: stream, sequence: '0' },
+    ])
+    assert.equal(unknown.heads[0].reset, true)
+    assert.deepEqual(unknown.heads[0].topics, [...LIVE_TOPICS])
+  } finally {
+    await client.query('ROLLBACK').catch(() => undefined)
+    client.release()
+    await fixture.dispose()
+  }
+})
+
+test('an edit committed before the initial ready is in its cursor; one after it is a changed frame', async () => {
+  const fixture = await manualFixture()
+  let socket: WebSocket | undefined
+  try {
+    const capture = await fixture.seedCapture()
+    const before = await fixture.http(`/batches/${capture.batch.id}/edits`, {
+      expected_revision: capture.batch.revision,
+      change: { kind: 'batch', title: 'Edited before subscribing' },
+    })
+    assert.equal(before.status, 200)
+    const live = await connect(fixture)
+    socket = live.socket
+    live.subscribe(capture.batch.id, [capture.batch.cursor])
+    await until(
+      async () => live.frames,
+      (frames) => frames.some((frame) => frame.type === 'ready'),
+    )
+    const ready = live.frames.find((frame) => frame.type === 'ready')!
+    assert.equal(ready.type, 'ready')
+    assert.deepEqual(ready.cursors, [{ ...before.value.cursor, batch_id: capture.batch.id }])
+    const after = await fixture.http(`/batches/${capture.batch.id}/edits`, {
+      expected_revision: before.value.revision,
+      change: { kind: 'batch', title: 'Edited after subscribing' },
+    })
+    assert.equal(after.status, 200)
+    await until(
+      async () => live.frames,
+      (frames) => frames.some((frame) => frame.type === 'changed'),
+    )
+    const changed = live.frames.filter((frame) => frame.type === 'changed')
+    assert.deepEqual(changed, [
+      {
+        type: 'changed',
+        protocol: LIVE_PROTOCOL,
+        batch_id: capture.batch.id,
+        stream_id: capture.batch.cursor.stream_id,
+        sequence: after.value.cursor.sequence,
+        reset: false,
+        topics: ['capture'],
+        progress_count: 0,
+        status_covered: false,
+      },
+    ])
+  } finally {
+    socket?.terminate()
+    await fixture.dispose()
+  }
+})
+
+test('a stream leaving a subscription that stays authorized gets one replacement ready', async () => {
+  const fixture = await manualFixture()
+  let socket: WebSocket | undefined
+  try {
+    const first = await fixture.seedCapture()
+    const extra = async (title: string) => {
+      const created = await fixture.http('/batches', { title, note: 'Leaves scope.' })
+      assert.equal(created.status, 201)
+      const id = (created.value as { id: string }).id
+      return { id, stream: await streamOf(fixture, id) }
+    }
+    const other = await extra('Second batch')
+    const third = await extra('Third batch')
+    const stream = first.batch.cursor.stream_id
+    const live = await connect(fixture)
+    socket = live.socket
+    live.subscribe(null)
+    await until(
+      async () => live.frames,
+      (frames) => frames.some((frame) => frame.type === 'ready'),
+    )
+    const ready = live.frames.find((frame) => frame.type === 'ready')!
+    assert.equal(ready.type, 'ready')
+    const batchOf = new Map([
+      [stream, first.batch.id],
+      [other.stream, other.id],
+      [third.stream, third.id],
+    ])
+    assert.deepEqual(
+      new Set(ready.cursors.map((cursor) => cursor.stream_id)),
+      new Set(batchOf.keys()),
+    )
+    for (const cursor of ready.cursors) {
+      assert.equal(cursor.batch_id, batchOf.get(cursor.stream_id))
+    }
+    const seen = live.frames.length
+    const readies = () => live.frames.slice(seen).filter((frame) => frame.type === 'ready')
+    const commit = async (work: (client: PoolClient) => Promise<string | void>) => {
+      const client = await fixture.db.pool.connect()
+      try {
+        await client.query('BEGIN')
+        const result = await work(client)
+        await client.query('COMMIT')
+        return result
+      } finally {
+        client.release()
+      }
+    }
+
+    // In one commit the first stream advances and the second leaves scope.
+    const head = (await commit(async (client) => {
+      const next = await appendEvent(client, stream, 'capture_changed', {})
+      await leaveScope(client, fixture.config.targetId, other.id)
+      return next
+    })) as string
+    await until(
+      async () => readies(),
+      (frames) => frames.length === 1,
+    )
+    const replacement = readies()[0]
+    assert.equal(replacement.type, 'ready')
+    assert.deepEqual(
+      new Set(replacement.cursors.map((cursor) => `${cursor.stream_id}@${cursor.sequence}`)),
+      new Set([
+        `${stream}@${head}`,
+        `${third.stream}@${ready.cursors.find((c) => c.stream_id === third.stream)!.sequence}`,
+      ]),
+    )
+
+    // A removal alone, with every surviving head unchanged, still sends one.
+    await commit((client) => leaveScope(client, fixture.config.targetId, third.id))
+    await until(
+      async () => readies(),
+      (frames) => frames.length === 2,
+    )
+    const alone = readies()[1]
+    assert.equal(alone.type, 'ready')
+    assert.deepEqual(alone.cursors, [
+      { stream_id: stream, sequence: head, batch_id: first.batch.id },
+    ])
+
+    // A later pass hints the next edit and repeats neither replacement.
+    const next = (await commit((client) =>
+      appendEvent(client, stream, 'capture_changed', {}),
+    )) as string
+    await until(
+      async () => live.frames.slice(seen),
+      (frames) => frames.some((frame) => frame.type === 'changed'),
+    )
+    const after = live.frames.slice(seen)
+    assert.equal(readies().length, 2)
+    assert.deepEqual(
+      after.filter((frame) => frame.type === 'changed').map((frame) => frame.sequence),
+      [next],
+    )
+  } finally {
+    socket?.terminate()
     await fixture.dispose()
   }
 })

@@ -23,6 +23,7 @@ jobs:
       markdown: ${{ steps.paths.outputs.markdown }}
       workflow-sync: ${{ steps.paths.outputs.workflow_sync }}
       intake: ${{ steps.paths.outputs.intake }}
+      formatting: ${{ steps.paths.outputs.formatting }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,6 +31,9 @@ jobs:
           persist-credentials: false
       - name: Test path selection
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+      # Runs on every change, since a register entry or a TODO can be added in any path.
+      - name: Check the known-issues register and its TODOs
+        run: node --test tooling/tests/known-issues.test.cjs tooling/tests/known-issue-claims.test.cjs
       - name: Select checks
         id: paths
         run: python3 .github/scripts/ci_paths.py
@@ -53,3 +57,4 @@ jobs:
       frontend: ${{ needs.changes.outputs.frontend == 'true' }}
       markdown: ${{ needs.changes.outputs.markdown == 'true' }}
       intake: ${{ needs.changes.outputs.intake == 'true' }}
+      formatting: ${{ needs.changes.outputs.formatting == 'true' }}
