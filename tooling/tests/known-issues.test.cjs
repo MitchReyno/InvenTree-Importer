@@ -24,6 +24,7 @@ const register = `# Known issues
 - **Status:** Planned
 `
 
+// TODO(KI-028): the repository scan reads this file's fixture TODOs as live, so closing KI-001 fails it.
 test('a TODO naming an open or planned entry passes', () => {
   const files = [{ path: 'a.ts', text: '// TODO(KI-001): wrong\n// TODO(KI-003): later' }]
 

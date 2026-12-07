@@ -1506,6 +1506,7 @@ export async function syntheticLeadTurn(
           rejectedFallbacks.add(fallback)
         }
         // Review may also have edited or moved a cited observation since the identity.
+        // TODO(KI-026): a `/6` read has no note revisions, so a note corrected since the fetch passes.
         publicationRead = await readBatch()
         const now = publicationRead.lots.find((lot) => lot.id === lotId)
         // The lot is planned again from this read unless that would start from the same readings:
