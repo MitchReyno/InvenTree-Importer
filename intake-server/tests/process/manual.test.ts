@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
@@ -14,6 +14,17 @@ import { approvePreparation } from '#/review/approve-preparation.ts'
 import { executeManualDispatch } from '#/review/runner.ts'
 import { ExternalGate } from '#/execution/ownership.ts'
 import { seedPartAttachment, PART_ATTACHMENT_PNG } from '../support/part-attachment.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 async function prepared(
   fixture: Awaited<ReturnType<typeof manualFixture>>,
@@ -41,8 +52,7 @@ test(
   'separate web and runner retain a selected Part attachment across inspection, restart and a later round',
   { timeout: 90000 },
   async () => {
-    const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-    assert.ok(image, 'Full process qualification requires the explicit decoder image')
+    const image = hostDecoder.image
     const fixture = await manualProcess(undefined, { media: true, effects: true })
     try {
       await fixture.startWeb()

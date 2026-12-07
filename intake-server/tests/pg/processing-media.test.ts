@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { ProcessingEnvelopeV2Dto } from '@invimport/contracts'
@@ -9,6 +9,17 @@ import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
 import { decodeMediaInputs } from '#/media/inputs.ts'
 import { readCommandMediaInputs } from '#/media/command-inputs.ts'
 import { transaction } from '#/db/database.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 async function claim(fixture: Awaited<ReturnType<typeof processingFixture>>, attemptId: string) {
   const commands = await fixture.db.pool.query(
@@ -83,7 +94,7 @@ test(
       await edit({ kind: 'lot', id: lotA.id, quantity: { mode: 'set', value: '17.000001' } })
       media = await processingMediaFixture(fixture, batch.id)
       const ready = await media.upload(partId, 'Synthetic retained Part evidence')
-      await media.decodeNext()
+      await media.decodeNext(hostDecoder.image)
       assert.equal((await media.snapshot()).evidence[0].versions[0].state, 'ready')
       const bootstrap = await fetch(`${fixture.config.origin}/api/v1/bootstrap`)
       assert.equal((await bootstrap.json()).media_enabled, false)

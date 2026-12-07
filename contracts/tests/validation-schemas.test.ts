@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import { Ajv2020, type ValidateFunction } from 'ajv/dist/2020.js'
 import { Type } from '@sinclair/typebox'
-import { schemas, validate, validationIssues } from '../src/index.ts'
+import { LIVE_PROTOCOL, schemas, validate, validationIssues } from '../src/index.ts'
 import { validInt64 } from '../src/scalars.ts'
 import { copyValidationIssues } from '../src/validation-issues.ts'
 import { sharedValidationSchemas } from '../src/validation-schemas.ts'
@@ -1237,7 +1237,7 @@ test('a live subscription with a repeated cursor or over 100 cursors is refused'
   const cursor = (id: string) => ({ stream_id: id, sequence: '1' })
   const subscription = (cursors: unknown[]) => ({
     type: 'subscribe',
-    protocol: 'bench-intake-live/1',
+    protocol: LIVE_PROTOCOL,
     csrf_token: 'a'.repeat(64),
     batch_id: null,
     cursors,

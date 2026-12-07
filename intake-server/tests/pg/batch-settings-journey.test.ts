@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, ManualPreviewDto, ManualRunDto } from '@invimport/contracts'
@@ -9,6 +9,17 @@ import { acceptEnvelope, claimProcessingCommand } from '#/processing/runner.ts'
 import { mediaRepository } from '#/media/repository.ts'
 import { editMedia } from '#/media/edit.ts'
 import { decodeQueuedMedia } from '../support/media-decode.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAD0lEQVQImWP4ICLHdUIDAAhZAh0cg3OhAAAAAElFTkSuQmCC',
@@ -18,12 +29,8 @@ const png = Buffer.from(
 test(
   'one connected journey: autosave conflict and reconnect, location resolution, estimate review and supervised record creation',
   { timeout: 180000 },
-  async (context) => {
-    const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-    if (!image) {
-      context.skip('explicit isolated decoder image required')
-      return
-    }
+  async () => {
+    const image = hostDecoder.image
     const fixture = await manualFixture({ records: true, media: true, processing: true })
     try {
       const capture = await fixture.seedCapture()

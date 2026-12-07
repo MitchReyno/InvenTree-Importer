@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerHeader } from '#/header/routes.ts'
+import { clientLevel } from './support/client-level.ts'
 
 const config = devConfig({
   INTAKE_ORIGIN: 'http://127.0.0.1:4333',
@@ -73,6 +74,57 @@ test('header reads use the existing host/origin gate and serialize only scoped c
       headers: { host: '127.0.0.1:4333' },
     })
     assert.equal(unknown.statusCode, 400)
+  } finally {
+    await app.close()
+  }
+})
+
+test('header work serializes a session status line with its outbox sequence', async () => {
+  const app = createServer(config)
+  const latest = { text: 'Reading the label', at: '2026-11-03T00:00:00.000Z', seq: '42' }
+  registerHeader(
+    app,
+    config,
+    reader(async () => {
+      throw new Error('not read')
+    }),
+    async () => ({
+      actor_id: config.actorId,
+      target_id: config.targetId,
+      target_context_id: config.targetContextId,
+      observed_at: '2026-11-03T00:00:00Z',
+      work: [],
+      active_sessions: [
+        {
+          attempt_id: '00000000-0000-4000-8000-000000000011',
+          batch_id: '00000000-0000-4000-8000-000000000012',
+          job_id: '00000000-0000-4000-8000-000000000013',
+          stage: 'research',
+          state: 'running',
+          selection: null,
+          actual_model: null,
+          progress: 'responding',
+          occupies_lane: false,
+          session_state: 'waiting_input',
+          latest_status: latest,
+          current: true,
+        },
+      ],
+      paused_batches: [],
+      paused_truncated: false,
+      work_truncated: false,
+      sessions_truncated: false,
+      lane_occupied: false,
+    }),
+  )
+  try {
+    const result = await app.inject({
+      method: 'GET',
+      url: '/api/v1/header-work',
+      headers: { host: '127.0.0.1:4333' },
+    })
+    assert.equal(result.statusCode, 200, result.body)
+    assert.deepEqual(result.json().active_sessions[0].latest_status, latest)
   } finally {
     await app.close()
   }
@@ -179,7 +231,7 @@ test('Check connection now forces the reader through a CSRF-protected command', 
     const checked = await app.inject({
       method: 'POST',
       url: '/api/v1/connection-status/check',
-      headers: { ...headers, origin: config.origin, 'x-intake-csrf': token },
+      headers: { ...headers, origin: config.origin, ...clientLevel, 'x-intake-csrf': token },
     })
     assert.equal(checked.statusCode, 200)
     assert.equal(checked.json().target.failure_code, 'unauthorized')

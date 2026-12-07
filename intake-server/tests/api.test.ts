@@ -1,10 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import Fastify from 'fastify'
-import { schemas } from '@invimport/contracts'
+import { CLIENT_LEVEL_HEADER, schemas, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
 import { intakeClient } from '@invimport/contracts/client'
+import type { Pool } from 'pg'
 import { createServer, installContracts } from '#/api/server.ts'
+import { registerProcessing } from '#/processing/routes.ts'
+import type { LockCapture } from '#/processing/capture.ts'
 import { devConfig, processingConfig } from '#/config.ts'
+import { clientLevel } from './support/client-level.ts'
 
 const id = '00000000-0000-4000-8000-000000000001'
 const secondId = '00000000-0000-4000-8000-000000000002'
@@ -217,6 +221,7 @@ test('bootstrap stable attribution, safe missing-key state, redaction, Host/Orig
     const commandHeaders = {
       ...headers,
       origin: config.origin,
+      ...clientLevel,
       'x-intake-csrf': response.json().csrf_token,
     }
     assert.equal(
@@ -241,6 +246,35 @@ test('bootstrap stable attribution, safe missing-key state, redaction, Host/Orig
       ).statusCode,
       403,
     )
+    // A write from a browser build this server doesn't support, older or newer, is refused
+    // before its route runs, and marked so the page latches update-required.
+    const { [CLIENT_LEVEL_HEADER]: _level, ...unleveled } = commandHeaders
+    for (const level of [{}, { [CLIENT_LEVEL_HEADER]: '1' }, { [CLIENT_LEVEL_HEADER]: '3' }]) {
+      const refused = await app.inject({
+        method: 'POST',
+        url: '/fixture',
+        headers: { ...unleveled, ...level },
+        payload: examples.BatchCreate,
+      })
+      assert.equal(refused.statusCode, 409)
+      assert.equal(refused.headers[UPDATE_REQUIRED_HEADER], '1')
+      assert.deepEqual(
+        { code: refused.json().code, recovery: refused.json().recovery },
+        { code: 'update_required', recovery: 'refresh' },
+      )
+    }
+    // Reads need no level, and operator chat goes on to its route, which replays receipts only.
+    assert.equal(
+      (await app.inject({ url: '/api/v1/bootstrap', headers: unleveled })).statusCode,
+      200,
+    )
+    const chat = await app.inject({
+      method: 'POST',
+      url: `/api/v1/batches/${id}/processing/${id}/inbox`,
+      headers: unleveled,
+      payload: { idempotency_key: id, text: 'Hello' },
+    })
+    assert.equal(chat.statusCode, 404)
   } finally {
     await app.close()
   }
@@ -256,6 +290,55 @@ test('bootstrap stable attribution, safe missing-key state, redaction, Host/Orig
     await missing.close()
   }
 })
+test('a chat body an outdated tab shaped differently is update-required, not a validation error', async () => {
+  const config = devConfig({
+    INTAKE_DEV_API_KEY: 'fake-test-key-only',
+    INTAKE_CREDENTIAL_REF: 'fixture-v1',
+  })
+  const app = createServer(config)
+  // Schema validation refuses these bodies before any query, so no database is reached.
+  registerProcessing(app, {} as Pool, processingConfig(config, {}), (async () => {
+    throw new Error('not reached')
+  }) as unknown as LockCapture)
+  try {
+    const host = { host: '127.0.0.1:4310' }
+    const csrf = (await app.inject({ url: '/api/v1/bootstrap', headers: host })).json().csrf_token
+    const headers = { ...host, origin: config.origin, 'x-intake-csrf': csrf }
+    const newer = { idempotency_key: id, text: 'Hello', attempt_id: secondId }
+    const url = `/api/v1/batches/${id}/processing/${thirdId}/inbox`
+    for (const level of [{}, { [CLIENT_LEVEL_HEADER]: '3' }]) {
+      const refused = await app.inject({
+        method: 'POST',
+        url,
+        headers: { ...headers, ...level },
+        payload: newer,
+      })
+      assert.equal(refused.statusCode, 409, refused.body)
+      assert.equal(refused.headers[UPDATE_REQUIRED_HEADER], '1')
+      assert.equal(refused.json().code, 'update_required')
+    }
+    // A failed read, from any level, keeps its own refusal.
+    const head = await app.inject({
+      method: 'HEAD',
+      url: '/api/v1/batches/not-an-id/processing',
+      headers: host,
+    })
+    assert.equal(head.statusCode, 400)
+    assert.equal(head.headers[UPDATE_REQUIRED_HEADER], undefined)
+    // A current tab's malformed body is still an ordinary validation error.
+    const invalid = await app.inject({
+      method: 'POST',
+      url,
+      headers: { ...headers, ...clientLevel },
+      payload: newer,
+    })
+    assert.equal(invalid.statusCode, 400)
+    assert.equal(invalid.headers[UPDATE_REQUIRED_HEADER], undefined)
+  } finally {
+    await app.close()
+  }
+})
+
 test('generated typed client consumes actual loopback bootstrap API', async () => {
   const app = createServer(devConfig({ INTAKE_ORIGIN: 'http://127.0.0.1:4319' }))
   try {

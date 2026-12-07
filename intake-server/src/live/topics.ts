@@ -1,8 +1,10 @@
+import { LIVE_TOPICS, type LiveTopicDto } from '@invimport/contracts'
+
 /**
  * The topics a batch-stream event changes. A browser refetches the reads of an event's topics;
- * every topic but `sessions` covers all of its batch's reads.
+ * every topic but `sessions` and `status` covers all of its batch's reads.
  */
-export type LiveTopic = 'capture' | 'media' | 'processing' | 'review' | 'sessions'
+export type LiveTopic = LiveTopicDto
 
 /**
  * Every kind a batch-stream event may have, with the topics it changes. `appendEvent` accepts
@@ -30,6 +32,8 @@ export const EVENT_KIND_TOPICS = {
   session_changed: ['sessions'],
   session_inbox_changed: ['sessions'],
   session_slot_released: ['sessions'],
+  /** A status line; its payload names the outbox row (`batch_id`, `session_id`, `seq`). */
+  session_status: ['status'],
 } as const satisfies Record<string, readonly LiveTopic[]>
 
 export type EventKind = keyof typeof EVENT_KIND_TOPICS
@@ -37,4 +41,21 @@ export type EventKind = keyof typeof EVENT_KIND_TOPICS
 /** Whether a retained or trigger-written kind is one this server maps to topics. */
 export function isEventKind(kind: string): kind is EventKind {
   return Object.hasOwn(EVENT_KIND_TOPICS, kind)
+}
+
+/**
+ * The topics of a window's retained kinds, in the contract's order, or null when a kind has no
+ * mapping, so the window goes out as a reset.
+ */
+export function windowTopics(kinds: readonly string[]): LiveTopic[] | null {
+  const touched = new Set<LiveTopic>()
+  for (const kind of kinds) {
+    if (!isEventKind(kind)) {
+      return null
+    }
+    for (const topic of EVENT_KIND_TOPICS[kind]) {
+      touched.add(topic)
+    }
+  }
+  return LIVE_TOPICS.filter((topic) => touched.has(topic))
 }

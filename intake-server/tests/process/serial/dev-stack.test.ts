@@ -16,6 +16,7 @@ import { LIVE_PROTOCOL } from '@invimport/contracts'
 import { processingCheckpoint } from '../../support/processing-process.ts'
 import { database } from '#/db/database.ts'
 import { provisionLegacyDevApi } from '../../support/dev-legacy.ts'
+import { clientLevel } from '../../support/client-level.ts'
 
 const repository = fileURLToPath(new URL('../../../../', import.meta.url))
 type Running = { supervisor: number; origin: string; children: { name: string; pid: number }[] }
@@ -88,6 +89,7 @@ test(
         headers: {
           origin,
           'content-type': 'application/json',
+          ...clientLevel,
           'x-intake-csrf': token,
           'idempotency-key': randomUUID(),
         },
@@ -134,6 +136,7 @@ test(
         method: 'POST',
         headers: {
           origin,
+          ...clientLevel,
           'x-intake-csrf': token,
           'idempotency-key': randomUUID(),
           'content-type': 'application/octet-stream',
@@ -332,6 +335,7 @@ test(
           method: 'POST',
           headers: {
             origin,
+            ...clientLevel,
             'x-intake-csrf': token,
             'idempotency-key': upgradeUploadKey,
             'content-type': 'application/octet-stream',
@@ -359,6 +363,7 @@ test(
           method: 'POST',
           headers: {
             origin,
+            ...clientLevel,
             'x-intake-csrf': token,
             'idempotency-key': upgradeUploadKey,
             'content-type': 'application/octet-stream',

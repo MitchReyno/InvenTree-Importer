@@ -1,7 +1,9 @@
-import { useImperativeHandle, useRef, type Ref } from 'react'
+import { useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { flushSync } from 'react-dom'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
-import { Small } from '#/components/ui'
+import { Button, Dialog, Small } from '#/components/ui'
+import { isAndroid } from '#/browser/platform'
 import { CaptureActions } from '#/components/capture/CaptureActions'
 import type { UploadKind, UploadQueue } from '#/media/useUploadQueue'
 
@@ -19,19 +21,32 @@ interface Props {
 /** Picked files upload at once; their tiles show in the target group's grid. */
 export function MediaUpload({ ref, chooseDisabled, noteDisabled, onWriteNote, queue }: Props) {
   const photos = useRef<HTMLInputElement>(null)
+  const camera = useRef<HTMLInputElement>(null)
   const document = useRef<HTMLInputElement>(null)
   const destination = useRef<string | undefined>(undefined)
+  const area = useRef<HTMLDivElement>(null)
+  const [photoSourceOpen, setPhotoSourceOpen] = useState(false)
 
   function choose(kind: UploadKind, groupId?: string) {
     if (chooseDisabled) {
       return
     }
     destination.current = groupId
-    const input = kind === 'photos' ? photos.current : document.current
-    if (input) {
-      input.value = ''
-      input.click()
+    // Android Chrome's sheet for the photos input offers only the photo library, not the camera.
+    if (kind === 'photos' && isAndroid(navigator)) {
+      setPhotoSourceOpen(true)
+      return
     }
+    openPicker(kind === 'photos' ? photos.current : document.current)
+  }
+
+  // The choice closes first: while it is open the page behind it is inert.
+  function pickPhotosFrom(input: HTMLInputElement | null) {
+    flushSync(() => setPhotoSourceOpen(false))
+    if (chooseDisabled) {
+      return
+    }
+    openPicker(input)
   }
 
   useImperativeHandle(ref, () => ({ choose }))
@@ -42,7 +57,8 @@ export function MediaUpload({ ref, chooseDisabled, noteDisabled, onWriteNote, qu
   }
 
   return (
-    <UploadArea>
+    // Focusable by script, for when the choice closes after its opener was disabled.
+    <UploadArea ref={area} tabIndex={-1}>
       <CaptureActions
         mediaDisabled={chooseDisabled}
         noteDisabled={noteDisabled}
@@ -61,6 +77,16 @@ export function MediaUpload({ ref, chooseDisabled, noteDisabled, onWriteNote, qu
         onChange={(event) => selected(event.target.files, 'photos')}
       />
       <input
+        ref={camera}
+        hidden
+        aria-label="Take a photo"
+        type="file"
+        accept="image/jpeg,image/png"
+        capture="environment"
+        disabled={chooseDisabled}
+        onChange={(event) => selected(event.target.files, 'photos')}
+      />
+      <input
         ref={document}
         hidden
         aria-label="Choose document"
@@ -71,9 +97,47 @@ export function MediaUpload({ ref, chooseDisabled, noteDisabled, onWriteNote, qu
         onChange={(event) => selected(event.target.files, 'document')}
       />
       <Small>JPEG, PNG or PDF · up to 20 MiB each. Originals stay private and unchanged.</Small>
+      {photoSourceOpen && (
+        <Dialog
+          title="Take photos"
+          onClose={() => setPhotoSourceOpen(false)}
+          returnFocus={() => area.current}
+        >
+          <PhotoSources>
+            <Button
+              size="lg"
+              icon="◉"
+              disabled={chooseDisabled}
+              onClick={() => pickPhotosFrom(camera.current)}
+            >
+              Camera
+            </Button>
+            <Button
+              size="lg"
+              icon="▦"
+              disabled={chooseDisabled}
+              onClick={() => pickPhotosFrom(photos.current)}
+            >
+              Photo library
+            </Button>
+          </PhotoSources>
+        </Dialog>
+      )}
     </UploadArea>
   )
 }
+
+function openPicker(input: HTMLInputElement | null) {
+  if (input) {
+    input.value = ''
+    input.click()
+  }
+}
+
+const PhotoSources = styled.div`
+  display: grid;
+  gap: ${space[4]};
+`
 
 const UploadArea = styled.div`
   display: grid;

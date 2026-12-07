@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useQuery } from '@tanstack/react-query'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { LIVE_PROTOCOL, type ProviderStatusDto } from '@invimport/contracts'
+import { LIVE_PROTOCOL, LIVE_TOPICS, validate, type ProviderStatusDto } from '@invimport/contracts'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
@@ -103,7 +103,7 @@ test('live invalidations suppress idle polling, preserve drafts and restore poll
     socket.frame({
       type: 'ready',
       protocol: LIVE_PROTOCOL,
-      cursors: [{ stream_id: stream, sequence: '9007199254740992' }],
+      cursors: [{ stream_id: stream, sequence: '9007199254740992', batch_id: batch }],
       truncated: false,
     })
   })
@@ -127,6 +127,9 @@ test('live invalidations suppress idle polling, preserve drafts and restore poll
       stream_id: stream,
       sequence: '9007199254740993',
       reset: false,
+      topics: ['capture'],
+      progress_count: 0,
+      status_covered: false,
     }),
   )
   await act(async () => {
@@ -156,7 +159,7 @@ test('regressing or incompatible frames fail closed without replacing unsaved in
     socket.frame({
       type: 'ready',
       protocol: LIVE_PROTOCOL,
-      cursors: [{ stream_id: stream, sequence: '12' }],
+      cursors: [{ stream_id: stream, sequence: '12', batch_id: batch }],
       truncated: false,
     })
     socket.frame({
@@ -166,6 +169,9 @@ test('regressing or incompatible frames fail closed without replacing unsaved in
       stream_id: stream,
       sequence: '11',
       reset: false,
+      topics: ['capture'],
+      progress_count: 0,
+      status_covered: false,
     })
   })
   expect(screen.getByText(/Application update required/)).toBeInTheDocument()
@@ -177,6 +183,176 @@ test('regressing or incompatible frames fail closed without replacing unsaved in
   })
   expect(Socket.instances).toHaveLength(1)
   view.unmount()
+})
+
+const otherBatch = '20000000-0000-4000-8000-000000000003'
+const session = '30000000-0000-4000-8000-000000000004'
+
+function changedFrame(sequence: string, overrides: Record<string, unknown> = {}) {
+  return {
+    type: 'changed',
+    protocol: LIVE_PROTOCOL,
+    batch_id: batch,
+    stream_id: stream,
+    sequence,
+    reset: false,
+    topics: ['status'],
+    progress_count: 0,
+    status_covered: false,
+    ...overrides,
+  }
+}
+
+function progressFrame(sequence: string, overrides: Record<string, unknown> = {}) {
+  return {
+    type: 'progress',
+    protocol: LIVE_PROTOCOL,
+    batch_id: batch,
+    stream_id: stream,
+    sequence,
+    session_id: session,
+    status: { seq: '4', text: 'Reading the label', at: '2026-12-06T01:00:00.000Z' },
+    min_sort: null,
+    entries: [],
+    ...overrides,
+  }
+}
+
+const entry = (index: number) => ({
+  id: `outbox:${session}:${index + 1}`,
+  at: '2026-12-06T01:00:00.000Z',
+  summary: 'Proposed a part',
+})
+
+describe('protocol /2 frames are checked against the ready binding', () => {
+  test.each([
+    ['a hint for another batch than its stream', changedFrame('13', { batch_id: otherBatch })],
+    ['a hint repeating the current sequence', changedFrame('12')],
+    ['a hint for an unknown stream', changedFrame('13', { stream_id: otherBatch })],
+    ['progress for another batch than its stream', progressFrame('13', { batch_id: otherBatch })],
+    ['progress not ahead of the cursor', progressFrame('12')],
+    ['progress for an unknown stream', progressFrame('13', { stream_id: otherBatch })],
+    [
+      'progress with a status line over 120 characters',
+      progressFrame('13', {
+        status: { seq: '4', text: 'x'.repeat(121), at: '2026-12-06T01:00:00.000Z' },
+      }),
+    ],
+    [
+      'progress with more than eight entries',
+      progressFrame('13', { entries: Array.from({ length: 9 }, (_, index) => entry(index)) }),
+    ],
+  ])('%s is invalid: update required, no reconnect, drafts kept', async (_case, frame) => {
+    const { socket, read, view } = setup()
+    act(() => {
+      socket.onopen?.()
+      socket.frame({
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [{ stream_id: stream, sequence: '12', batch_id: batch }],
+        truncated: false,
+      })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    fireEvent.change(screen.getByLabelText('Human draft'), { target: { value: 'Counted 40' } })
+    act(() => socket.frame(frame))
+
+    expect(screen.getByText(/Application update required/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Human draft')).toHaveValue('Counted 40')
+    expect(socket.closed).toBe(true)
+    // Reads go on by fallback polling, but the socket never reconnects before a reload.
+    expect(screen.getByLabelText('Poll interval')).toHaveTextContent('2000')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32000)
+    })
+    expect(Socket.instances).toHaveLength(1)
+    expect(read.mock.calls.length).toBeGreaterThan(1)
+    view.unmount()
+  })
+
+  test('valid progress is discarded: it refetches nothing, and its window hint still applies', async () => {
+    const { socket, read, view } = setup()
+    act(() => {
+      socket.onopen?.()
+      socket.frame({
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [{ stream_id: stream, sequence: '12', batch_id: batch }],
+        truncated: false,
+      })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    const settled = read.mock.calls.length
+
+    act(() => socket.frame(progressFrame('13', { entries: [entry(0)] })))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(read).toHaveBeenCalledTimes(settled)
+    expect(screen.getByLabelText('Poll interval')).toHaveTextContent('false')
+
+    act(() => socket.frame(changedFrame('13', { progress_count: 1 })))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    // This build still reconciles the whole scope on every hint, status-only ones included.
+    expect(read).toHaveBeenCalledTimes(settled + 1)
+    expect(socket.closed).toBe(false)
+    view.unmount()
+  })
+
+  test("a new socket checks frames against its own ready, not the last socket's", async () => {
+    const { socket, view } = setup()
+    act(() => {
+      socket.onopen?.()
+      socket.frame({
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [{ stream_id: stream, sequence: '12', batch_id: batch }],
+        truncated: false,
+      })
+      socket.onclose?.({ code: 1012 })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    const replacement = Socket.instances[1]
+    act(() => {
+      replacement.onopen?.()
+      replacement.frame(changedFrame('13'))
+    })
+    expect(screen.getByText(/Application update required/)).toBeInTheDocument()
+    expect(replacement.closed).toBe(true)
+    view.unmount()
+  })
+
+  test('a reconnect subscribes with the ready cursors, without their batch binding', async () => {
+    const { socket, view } = setup()
+    act(() => {
+      socket.onopen?.()
+      socket.frame({
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [{ stream_id: stream, sequence: '12', batch_id: batch }],
+        truncated: false,
+      })
+      socket.frame(changedFrame('13'))
+      socket.onclose?.({ code: 1012 })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000)
+    })
+    const replacement = Socket.instances[1]
+    act(() => replacement.onopen?.())
+    const subscription: unknown = JSON.parse(replacement.sent[0])
+    expect(() => validate('LiveSubscribe', subscription)).not.toThrow()
+    expect(subscription).toMatchObject({ cursors: [{ stream_id: stream, sequence: '13' }] })
+    view.unmount()
+  })
 })
 
 test('server restart requests new bootstrap authorization and truncated subscriptions retain bounded polling', () => {
@@ -207,7 +383,7 @@ test('a live hint during the initial read forces a newer snapshot and ignores th
     socket.frame({
       type: 'ready',
       protocol: LIVE_PROTOCOL,
-      cursors: [{ stream_id: stream, sequence: '12' }],
+      cursors: [{ stream_id: stream, sequence: '12', batch_id: batch }],
       truncated: false,
     }),
   )
@@ -311,7 +487,7 @@ test('reconciliation keeps a settled read verified, never adopts the cancelled r
     socket.frame({
       type: 'ready',
       protocol: LIVE_PROTOCOL,
-      cursors: [{ stream_id: stream, sequence: '1' }],
+      cursors: [{ stream_id: stream, sequence: '1', batch_id: batch }],
       truncated: false,
     })
   })
@@ -329,6 +505,9 @@ test('reconciliation keeps a settled read verified, never adopts the cancelled r
       stream_id: stream,
       sequence: '2',
       reset: false,
+      topics: ['capture'],
+      progress_count: 0,
+      status_covered: false,
     }),
   )
   expect(screen.getByLabelText('Settled')).toHaveTextContent('true false settled')
@@ -356,6 +535,7 @@ test('reconciliation keeps a settled read verified, never adopts the cancelled r
 describe('coverage loss retires the whole scope', () => {
   const token = 'a'.repeat(64)
   const otherBatch = '20000000-0000-4000-8000-000000000003'
+  const otherStream = '20000000-0000-4000-8000-000000000004'
 
   /**
    * A live page with one tracked read and a revisionless command checked at dispatch. Reads after
@@ -528,6 +708,57 @@ describe('coverage loss retires the whole scope', () => {
     },
   )
 
+  test.each([
+    ['drops a stream', [0]],
+    ['adds a stream while another moves on', [0, 1, 2]],
+    ['keeps the same streams', [0, 1]],
+  ])(
+    'a replacement ready that %s holds revisionless commands until a read after it settles',
+    async (_case, kept) => {
+      const gate = liveGate()
+      const socket = Socket.instances[0]
+      const streams = [
+        { stream_id: stream, sequence: '12', batch_id: batch },
+        { stream_id: otherBatch, sequence: '3', batch_id: otherBatch },
+        { stream_id: otherStream, sequence: '5', batch_id: otherStream },
+      ]
+      await act(async () => {
+        socket.onopen?.()
+        socket.frame({
+          type: 'ready',
+          protocol: LIVE_PROTOCOL,
+          cursors: streams.slice(0, 2),
+          truncated: false,
+        })
+        await vi.advanceTimersByTimeAsync(200)
+      })
+      expect(gate.afterLoss()).toBe(true)
+
+      gate.holdReads()
+      // The surviving first stream may have moved past a window no `changed` frame described.
+      const replacement = kept.map((index) =>
+        index === 0 ? { ...streams[0], sequence: '20' } : streams[index],
+      )
+      act(() =>
+        socket.frame({
+          type: 'ready',
+          protocol: LIVE_PROTOCOL,
+          cursors: replacement,
+          truncated: false,
+        }),
+      )
+      expect(gate.afterLoss()).toBe(false)
+      press()
+      expect(gate.sent).not.toHaveBeenCalled()
+
+      await gate.releaseReads()
+      expect(gate.afterLoss()).toBe(true)
+      press()
+      expect(gate.sent).toHaveBeenCalledTimes(1)
+      expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
+    },
+  )
+
   test('a 1002 close is a coverage loss too, so the shown read stops standing for now', async () => {
     const gate = liveGate()
     await goLive(Socket.instances[0])
@@ -642,7 +873,7 @@ test('a hint refreshes each read on its own, so one held read never holds back a
     socket.frame({
       type: 'ready',
       protocol: LIVE_PROTOCOL,
-      cursors: [{ stream_id: stream, sequence: '1' }],
+      cursors: [{ stream_id: stream, sequence: '1', batch_id: batch }],
       truncated: false,
     })
     await vi.advanceTimersByTimeAsync(200)
@@ -659,6 +890,9 @@ test('a hint refreshes each read on its own, so one held read never holds back a
       stream_id: stream,
       sequence: '2',
       reset: false,
+      topics: ['capture'],
+      progress_count: 0,
+      status_covered: false,
     })
     await vi.advanceTimersByTimeAsync(200)
   })
@@ -720,7 +954,7 @@ test('ready, reset and hints refresh the sign-in failure line without reading pr
     socket.frame({
       type: 'ready',
       protocol: LIVE_PROTOCOL,
-      cursors: [{ stream_id: stream, sequence: '1' }],
+      cursors: [{ stream_id: stream, sequence: '1', batch_id: batch }],
       truncated: false,
     })
     await vi.advanceTimersByTimeAsync(200)
@@ -734,8 +968,11 @@ test('ready, reset and hints refresh the sign-in failure line without reading pr
       protocol: LIVE_PROTOCOL,
       batch_id: batch,
       stream_id: stream,
-      sequence: '1',
+      sequence: '2',
       reset: true,
+      topics: [...LIVE_TOPICS],
+      progress_count: 0,
+      status_covered: false,
     })
     await vi.advanceTimersByTimeAsync(200)
     socket.frame({
@@ -743,8 +980,11 @@ test('ready, reset and hints refresh the sign-in failure line without reading pr
       protocol: LIVE_PROTOCOL,
       batch_id: batch,
       stream_id: stream,
-      sequence: '2',
+      sequence: '3',
       reset: false,
+      topics: ['capture'],
+      progress_count: 0,
+      status_covered: false,
     })
     await vi.advanceTimersByTimeAsync(200)
   })

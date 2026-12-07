@@ -266,9 +266,9 @@ Make working with agents smoother. Clicking the dimmed page beside the session d
 Fix a selected row losing its top border in Review › Records, give every page one even spacing between sections, and remove the out-of-design Batch context disclosure and the outdated "live provider not qualified" agent profile notices. Replace the brief "Verifying current…" banners and about 20 one-off loading lines with one pattern: a skeleton on a first visit, cached data shown at once with a quiet background refresh, a progress line only when a refresh is noticeable, and commands disabled with a reason until a fresh read lands. Cached reads are kept in session storage so a reload shows the last data at once. Status reads the same everywhere: one set of state words, times that say which day, a masthead that names what failed (or says no agents are working), a Processing Needs you that agrees with the header, a per-lot stage table, and step pages that count their own step. Capture takes several files at once from any source: the phone's library with multi-select, and drag-and-drop or paste on desktop. Settings › Appearance gets a switch to stop the masthead's electronics animation while keeping the chosen masthead style. Settings › Agents saves switches and choices as they change, keeping Save only for text. A read that a live update cancelled and replaced no longer raises a false "unsaved edits" alarm: a real failure shows a calm notice, and Discard appears only for real unsaved changes. The Agents sub-nav follows the page as it scrolls, and the Settings nav lets the masthead's electronics show through, with only its words backed. Provider cards match the design, with a sign-in status read from the agent VM without the management key, switches, one searchable model picker across both providers, and sign-in in dialogs that check a token's shape and confirm the VM stored it. Dropdowns follow one guideline: the searchable picker for records and growing lists, and a segmented control or native select for short fixed lists, chosen case by case.
 
 - Change: `polish-ui-styling-and-loading`
-- Status: In progress — plan merged in #247 and #248; PR-A (#250), PR-B (#254), PR-C (#259), PR-D (#255), PR-E (#253), PR-F (#256), PR-G (#264), PR-H (#267), PR-G2 (#268), PR-I (#270) and PR-J (#271) merged; PR-K (the Settings nav) is underway, with PR-G's live VM check and PR-H's real-VM Settings check still open.
-- Size: XL — a page layout primitive applied to every page, small fixes, a shared freshness and persistence layer adopted by every screen, one state and time vocabulary, multi-file capture, agent settings autosave with save receipts, a read-only provider status from the agent VM, a dropdown sweep, calm handling of replaced and failed reads, and a Settings nav that follows the scroll and shows the electronics, in eleven PRs after the plan.
-- Prerequisites: None. Coordinate Processing and drawer edits with `improve-agent-interaction` (BI-019). The provider status's live check needs Mitch's go-ahead.
+- Status: In progress — plan merged in #247 and #248; every implementation PR has merged: PR-A (#250), PR-B (#254), PR-C (#259), PR-D (#255), PR-E (#253), PR-F (#256), PR-G (#264), PR-H (#267), PR-G2 (#268), PR-I (#270), PR-J (#271) and PR-K (#289). The live VM check, PR-H's real-VM Settings check and the running-app Settings captures ran in #343. Mitch accepted task 9.4 on 2026-12-07, after checking the phones on simulators (Android's Camera / Photo library choice was added in #344) and drop and paste on desktop; the change's `notes.md` records what wasn't checked. Every implementation task is done; the specs sync and archive are next. A non-blocking follow-up: the Subscription cards' host sign-in hint on a VM profile.
+- Size: XL — a page layout primitive applied to every page, small fixes, a shared freshness and persistence layer adopted by every screen, one state and time vocabulary, multi-file capture, agent settings autosave with save receipts, a read-only provider status from the agent VM, a dropdown sweep, calm handling of replaced and failed reads, and a Settings nav that follows the scroll and shows the electronics, in twelve PRs after the plan.
+- Prerequisites: None. Coordinate Processing and drawer edits with `improve-agent-interaction` (BI-019).
 - OpenSpec: [polish-ui-styling-and-loading](../openspec/changes/polish-ui-styling-and-loading/)
 
 #### BI-021 — Trust live-confirmed reads for commands
@@ -336,10 +336,20 @@ Replace technical selection modes and explicit settings saves with concise reusa
 While agents work, the browser polls the session list, Settings session totals, header work and Processing status lines on their own timers. It also refetches every mounted read on every live hint, so one status line refetches the whole page. Hints gain coarse topics. One shared classification decides which reads a hint refetches, while display freshness and command readiness keep separate cutoffs, so status-only traffic refreshes status text without holding commands. While the channel is healthy and complete, Processing status lines, the session list and Settings totals stop polling, and header work, which shows the actor-wide lane, drops to one 45-second verification read. An agent's newest status line and a short tail of its new transcript entries are pushed to the page as display-only progress that never gates a command, so for healthy readers with complete progress a status line needs no summary read.
 
 - Change: `push-agent-activity-live`
-- Status: Proposed — plan written and reviewed; not started.
-- Size: L — typed event kinds and a hint audit, a live protocol bump with topics, relevance-scoped reconciliation and command cutoffs, and display-only progress frames with a client overlay, in three PRs.
+- Status: In progress — PR-A (tasks 1–2: typed event kinds, hint coverage, header verification interval and live safety) merged as #321; PR-B, split into PR-B1 to PR-B5 (tasks 3–7: topics on `/2`, the restored-history boundary, targeted reconciliation, inbox attempt binding, and command and renderer qualification), and PR-C (display-only progress, tasks 8–9) remain.
+- Size: L — typed event kinds and a hint audit, a live protocol bump with topics, relevance-scoped reconciliation and command cutoffs, and display-only progress frames with a client overlay, in seven PRs (PR-A, PR-B1 to PR-B5, PR-C).
 - Prerequisites: None. Shares hint relevance with BI-021 (`trust-live-confirmed-reads`); whichever lands second adopts the other's rule as the design describes.
 - OpenSpec: [push-agent-activity-live](../openspec/changes/push-agent-activity-live/)
+
+#### BI-029 — Show raw agent output
+
+Today the app throws away what the provider CLI prints, so a failed or surprising turn can only be explained by reproducing it by hand. Eligible turns will keep the start and end of their stdout and the end of their stderr, with secrets, image data and structured reasoning redacted where the CLI runs, for 14 days; some routes keep only totals, and a turn can have no record. A Raw output button opens it in a dialog: on any failed session whether or not debug mode is on, and on any session from its page's debug block in debug mode.
+
+- Change: `capture-agent-raw-output`
+- Status: Proposed — plan written and reviewed; not started.
+- Size: L — a bounded, redacted recorder in the agent child, storage at turn settlement with a retention sweep, a separate, negotiated, optional trailing frame carried through the VM worker, guest and coordinator, two scoped reads and a dialog, in four PRs.
+- Prerequisites: None.
+- OpenSpec: [capture-agent-raw-output](../openspec/changes/capture-agent-raw-output/)
 
 ## Maintenance
 
@@ -350,9 +360,9 @@ While agents work, the browser polls the session list, Settings session totals, 
 PG and process tests that only need decoded media as setup decode through the host-wide Docker decoder, so they slow down, fail or hang when other test runs hold it, and skip or fail without a built decoder image. Each of these test files gets its own dispatcher that runs the real decoder program on the host, so they need no decoder container, image or shared dispatcher. Tests about the decoder, its isolation, admission or the media pipeline keep Docker.
 
 - Change: `run-test-decodes-on-host`
-- Status: Planned
+- Status: In review — the plan merged in #330; PR-A (the host decoder, the eleven moved test files and the documentation) awaits review.
 - Size: M — a test helper plus moving eleven test files onto it.
-- Prerequisites: The technical debt register (#326) merged before implementation, since the change updates it; not yet satisfied. The plan itself has none.
+- Prerequisites: The technical debt register (#326), merged.
 - OpenSpec: [run-test-decodes-on-host](../openspec/changes/run-test-decodes-on-host/)
 
 #### BI-031 — Make agent turn lifecycle state explicit

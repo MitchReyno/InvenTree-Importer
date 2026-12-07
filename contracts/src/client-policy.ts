@@ -1,6 +1,7 @@
 import type { Middleware } from 'openapi-fetch'
 import { clientOperations } from '../generated/operations.ts'
 import { schemas, validate } from './index.ts'
+import { CLIENT_LEVEL, CLIENT_LEVEL_HEADER } from './client-level.ts'
 
 type SchemaName = keyof typeof schemas
 
@@ -64,6 +65,7 @@ export function contractMiddleware(csrfToken?: string): Middleware {
       const boundedRequest = new Request(request, {
         signal: eitherSignal(request.signal, AbortSignal.timeout(operation.timeoutMs)),
       })
+      boundedRequest.headers.set(CLIENT_LEVEL_HEADER, String(CLIENT_LEVEL))
       if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
         boundedRequest.headers.set('x-intake-csrf', csrfToken ?? '')
       }
