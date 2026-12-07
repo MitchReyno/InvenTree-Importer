@@ -13,7 +13,7 @@
 ## 2026-12-07T00:28+11:00 — Task 2: PG files
 
 - **The `interrupted` case has its own file,** `tests/pg/host-decoder.test.ts`, with a nearby control: the same known-good upload decoded by the working host decoder is stored `ready` and its `decoder_build` ends with `HOST_TEST_DECODER_IMAGE`. RED was the failing case run with the working launcher in place of the failing one: it read `ready`, not `interrupted`.
-- **"Decoder launch unavailable" in the direct runs** means `INTAKE_MEDIA_DECODER_IMAGE`, `INTAKE_MEDIA_PROBE_IMAGE` and `INTAKE_MEDIA_DISPATCH_SOCKET` unset and a `docker` first on `PATH` that always fails, so any decode reaching the container route would be interrupted.
+- **"Decoder launch unavailable" in the direct runs** means `INTAKE_MEDIA_DECODER_IMAGE`, `INTAKE_MEDIA_PROBE_IMAGE` and `INTAKE_MEDIA_DISPATCH_SOCKET` unset and a `docker` first on `PATH` that always fails. A decode that started its own Docker launch would be interrupted. It does not rule out a decode reaching a host-wide launcher another worktree had already started with a working Docker; that was not checked during these runs.
 - **Machine load differed between runs.** The full-tier baseline and branch runs had varying, higher loads (about 12–26 and 24 falling to 6 per #342), so the full-tier comparison is unverified (KI-029). The paired per-file runs ran back to back at load 5–8, so they compare base and branch under the same load.
 
 ## 2026-12-07T00:41+11:00 — Tasks 3 and 4
@@ -88,12 +88,7 @@
 ## 2026-12-07T15:21+11:00 — Completion review
 
 - **Full-tier speed is unverified.** The design's speed check compares full-tier totals under comparable load. That was not achieved, so it is deferred as tasks 2.6.1 and 3.4.1. The paired per-file runs above measure each moved file but not aggregate contention at default concurrency.
-- **Open item: failure-path cleanup does not confirm that the decoder's process groups have gone.** Each path waits only for something else:
-  - `runControlled` in `tests/host-decoder.test.ts`, when its watchdog wins, returns without waiting for the launch to settle; `groupsGone` runs only when the launch settles first.
-  - `tests/process/serial/host-decoder-supervisor.test.ts` signals the decoder and supervisor groups and waits for the watcher and the stand-in.
-  - `tests/qualification/host-decoder-contention.ts` signals only its two test runs' groups and waits for those children to close; the detached decoder groups rely on the supervisor's cleanup.
-
-  A follow-up adds a bounded check that the groups are gone on each path and fails if they remain.
+- **Open item: failure-path cleanup does not confirm that the decoder's process groups have gone.** Every failure-path `finally` in the host decoder tests that signals a process group then waits for something else or nothing, never for the group to disappear. [KI-030](../../../../docs/KNOWN_ISSUES.md#ki-030--host-decoder-test-cleanup-does-not-confirm-the-decoders-process-groups-have-gone) lists the sites, including `runControlled`, the stopped-supervisor case, the serial supervisor test and the contention check, which signals only its test runs' groups.
 - **Open item: the report-then-go order is not covered by a test.** The supervisor writes the decoder's group ID to the runner before it sends the go byte, which shipped as designed, but #342 recorded that reversing the two was not caught by any test.
 - **A stale helper comment is corrected.** `tests/support/media-decode.ts` said every test process on the host shares the decoder; it now says the helper retries busy or deferred work whichever dispatcher the caller uses.
 - **Register IDs.** These open items are [KI-029, KI-030 and KI-031](../../../../docs/KNOWN_ISSUES.md#medium): the deferred full-tier timing comparison, the unconfirmed process-group cleanup and the untested report-then-go order.

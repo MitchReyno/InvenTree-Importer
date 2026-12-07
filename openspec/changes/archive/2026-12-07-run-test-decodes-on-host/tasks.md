@@ -94,7 +94,7 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [x] 2.4 Add a PG case: a known-good upload whose host decode is made to fail (the launcher configured with a child script that exits non-zero) is stored as `interrupted`; it fails while the decode succeeds.
 
-- [x] 2.5 Run the moved files directly against an explicitly allocated PostgreSQL with `INTAKE_MEDIA_DECODER_IMAGE` unset and the decoder launch unavailable; compare counts and durations with the baseline.
+- [x] 2.5 Run the moved files directly against an explicitly allocated PostgreSQL with `INTAKE_MEDIA_DECODER_IMAGE` unset and the decoder launch unavailable (a failing `docker` first on `PATH`; see `notes.md` for what that does not rule out); compare counts and durations with the baseline.
 
 - [x] 2.6 Run the full PG tier with the real decoder and probe images configured and report any skips; no deadline was hit. Compare the moved files' durations in paired per-file runs under the same load (`notes.md`).
 

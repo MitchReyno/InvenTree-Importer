@@ -207,10 +207,10 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 #### KI-030 — Host decoder test cleanup does not confirm the decoder's process groups have gone
 
 - **Status:** Open
-- **Area:** `intake-server/tests/host-decoder.test.ts` (`runControlled`), `tests/process/serial/host-decoder-supervisor.test.ts`, `tests/qualification/host-decoder-contention.ts`
-- **Reached by:** a host decoder test fails or its watchdog wins while a decoder is running.
-- **Impact:** a decoder could outlive a failed run unnoticed. When the fast test's watchdog wins, `runControlled` signals the known groups but does not await the launch. The serial supervisor test signals the decoder and supervisor groups and waits for the watcher and the stand-in. The contention check signals only its two test runs' groups, waits for those children, and leaves the detached decoder groups to the supervisor's cleanup. None checks that the decoder's groups have gone.
-- **Direction:** add a bounded check on each path that the groups are gone, and fail if they remain.
+- **Area:** every failure-path `finally` in the host decoder tests that signals a process group with `killProcessGroup` or `endGroup`: `intake-server/tests/host-decoder.test.ts` (`runControlled`, the two bootstrap cases, the failed-report case, the stopped-supervisor case and the dispatcher-exit case), `tests/process/serial/host-decoder-supervisor.test.ts` and `tests/qualification/host-decoder-contention.ts`.
+- **Reached by:** a host decoder test fails, or its watchdog wins, while a decoder is running.
+- **Impact:** a decoder could outlive a failed run unnoticed. Each of these paths signals the groups it knows and then waits for something else, or nothing: the launch, the watcher and stand-in, or the direct children. The contention check signals only its test runs' groups and leaves the detached decoder groups to the supervisor. None checks that the decoder's groups have gone.
+- **Direction:** give the tests one cleanup helper that signals the known groups and waits, within a bound, for them to disappear, and fails if they remain; use it on every such path.
 - **Found in:** `run-test-decodes-on-host`.
 
 #### KI-031 — No test catches the supervisor starting the decoder before reporting its group
