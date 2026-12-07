@@ -461,7 +461,7 @@
 - [x] PR-I: implement task 14, review the exact head, publish with the audit, captures and the demo, CI green, merge. Merged as #270 at `2636a105`.
 - [x] PR-J: implement task 15, review the exact head, publish with the demo, CI green, merge. Merged as #271 at `14c71673`.
 - [x] PR-K: implement tasks 16 and 17, review the exact head, publish with the captures, contrast table and demo, CI green, merge. Merged as #289 at `90caeb1a`; the running-app captures of task 17.4 are in #343.
-- [ ] Update BI-020 as PRs merge. It is Done only after every implementation PR (PR-A to PR-K) merges and its acceptance is evidenced.
+- [x] Update BI-020 as PRs merge. It is Done only after every implementation PR (PR-A to PR-K) merges and its acceptance is evidenced.
 - [x] Mark this change's "Fixes: before and after" entries (S5, S7, O1–O5, O7–O11, R1 and R2) in the design log as Built, with their PRs. Done in the design log outside the repository: S5, S7, O1–O5 and O7–O11 as they merged, and R1 and R2 with #289 on 2026-12-07.
-- [ ] Before syncing: re-run strict validation and `pnpm openspec:overlap --change polish-ui-styling-and-loading`. If another change has synced an edit to "Agent settings section" or "Masthead and electronics current in both themes" first, rebase this change's MODIFIED block onto the synced text, in full.
-- [ ] Before archiving, run `pnpm openspec:overlap --change polish-ui-styling-and-loading`, sync the specs and record open items in `notes.md`.
+- [x] Before syncing: re-run strict validation and `pnpm openspec:overlap --change polish-ui-styling-and-loading`. If another change has synced an edit to "Agent settings section" or "Masthead and electronics current in both themes" first, rebase this change's MODIFIED block onto the synced text, in full.
+- [x] Before archiving, run `pnpm openspec:overlap --change polish-ui-styling-and-loading`, sync the specs and record open items in `notes.md`.

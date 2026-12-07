@@ -105,12 +105,22 @@ jobs:
         run: pnpm --filter @invimport/intake-server test
 
   intake-pg:
-    name: Intake PostgreSQL and process
-    # Disabled: these long-running tiers exceed the included free Actions minutes. Run
-    # `pnpm db:intake test` and `pnpm db:intake test:process` locally instead (see intake-server/TESTING.md).
-    if: ${{ false && inputs.intake }}
+    name: Intake ${{ matrix.tier.name }}
+    if: ${{ inputs.intake }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      # Let every shard finish so one failure does not hide another.
+      fail-fast: false
+      matrix:
+        tier:
+          - { name: 'PostgreSQL 1/4', script: 'test:pg', shard: '1/4' }
+          - { name: 'PostgreSQL 2/4', script: 'test:pg', shard: '2/4' }
+          - { name: 'PostgreSQL 3/4', script: 'test:pg', shard: '3/4' }
+          - { name: 'PostgreSQL 4/4', script: 'test:pg', shard: '4/4' }
+          - { name: 'process 1/2', script: 'test:process:parallel', shard: '1/2' }
+          - { name: 'process 2/2', script: 'test:process:parallel', shard: '2/2' }
+          - { name: 'process serial', script: 'test:process:serial', shard: '' }
     services:
       postgres:
         image: postgres:17
@@ -147,11 +157,9 @@ jobs:
             printf 'INTAKE_MEDIA_DECODER_IMAGE=%s\n' "$INTAKE_MEDIA_DECODER_IMAGE"
             printf 'INTAKE_MEDIA_PROBE_IMAGE=%s\n' "$INTAKE_MEDIA_PROBE_IMAGE"
           } >> "$GITHUB_ENV"
-      - name: Test reviewed migrations, transactions, grants and exact bytes
+      - name: Run ${{ matrix.tier.script }} ${{ matrix.tier.shard }}
         env:
           INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
-        run: pnpm --filter @invimport/intake-server test:pg
-      - name: Qualify DBOS public API across actual worker crash and version changes
-        env:
-          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
-        run: pnpm --filter @invimport/intake-server test:process
+          INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
+          TIER_SCRIPT: ${{ matrix.tier.script }}
+        run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"

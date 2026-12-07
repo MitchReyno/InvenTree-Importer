@@ -13,8 +13,8 @@
 ## 2026-12-07T00:28+11:00 — Task 2: PG files
 
 - **The `interrupted` case has its own file,** `tests/pg/host-decoder.test.ts`, with a nearby control: the same known-good upload decoded by the working host decoder is stored `ready` and its `decoder_build` ends with `HOST_TEST_DECODER_IMAGE`. RED was the failing case run with the working launcher in place of the failing one: it read `ready`, not `interrupted`.
-- **"Decoder launch unavailable" in the direct runs** means `INTAKE_MEDIA_DECODER_IMAGE`, `INTAKE_MEDIA_PROBE_IMAGE` and `INTAKE_MEDIA_DISPATCH_SOCKET` unset and a `docker` first on `PATH` that always fails, so any decode reaching the container route would be interrupted.
-- **The baselines ran while the machine was loaded** (load average 22–27 on 10 cores, from other sessions), so per-file durations before and after are indicative, not a benchmark.
+- **"Decoder launch unavailable" in the direct runs** means `INTAKE_MEDIA_DECODER_IMAGE`, `INTAKE_MEDIA_PROBE_IMAGE` and `INTAKE_MEDIA_DISPATCH_SOCKET` unset and a `docker` first on `PATH` that always fails. A decode that started its own Docker launch would be interrupted. It does not rule out a decode reaching a host-wide launcher another worktree had already started with a working Docker; that was not checked during these runs.
+- **Machine load differed between runs.** The full-tier baseline and branch runs had varying, higher loads (about 12–26 and 24 falling to 6 per #342), so the full-tier comparison is unverified (KI-029). The paired per-file runs ran back to back at load 5–8, so they compare base and branch under the same load.
 
 ## 2026-12-07T00:41+11:00 — Tasks 3 and 4
 
@@ -66,7 +66,7 @@
 
 ## 2026-12-07T13:20+11:00 — Review round 6
 
-- **Cleanup no longer waits on a stalled restore without a bound.** The in-flight restore helper ends the recorded decoder first, then waits at most 5 seconds for the dispatcher to shut down, and fails if it did not. The test checks that the launch settled and the decoder ended straight after the `restore()` under test, before cleanup could do either. The other cases that restore a dispatcher in `finally` or `after` also bound the wait, at the 10-second child watchdog, and fail if it runs out.
+- **Cleanup no longer waits on a stalled restore without a bound.** The in-flight restore helper ends the recorded decoder first, then waits at most 5 seconds for the dispatcher to shut down, and fails if it did not. The test checks that the launch settled and the decoder ended straight after the `restore()` under test, before cleanup could do either. The other cases in `tests/host-decoder.test.ts` that restore a dispatcher in `finally` or `after` also bound the wait, at the 10-second child watchdog, and fail if it runs out. The parity qualification and `tests/pg/host-decoder.test.ts` await `restore()` without that bound.
 
 ## 2026-12-07T13:45+11:00 — Review round 7
 
@@ -75,8 +75,21 @@
 
 ## 2026-12-07T14:40+11:00 — Review round 8
 
-- **The bootstrap becomes the decoder instead of starting it.** After the go byte it replaces itself with the decoder through `process.execve`, so the decoder keeps the bootstrap's process ID and group and is the supervisor's own child. Every way the supervisor ends a decode (deadline, SIGTERM, parent loss, a failed report) now kills a group whose leader the supervisor reaps itself. Before, the group kill took the bootstrap and the decoder together, the supervisor could reap only the bootstrap, and on Linux with a PID 1 that does not reap orphans the decoder stayed a zombie. This replaces the reviewer's suggested design: there is no process between the supervisor and the decoder left to orphan it. The bootstrap still exits without starting anything if its pipe closes first. Losing the supervisor after the go byte is covered by the supervisor's own parent check and by the runner, which knows the group.
+- **The bootstrap becomes the decoder instead of starting it.** After the go byte it replaces itself with the decoder through `process.execve`, so the decoder keeps the bootstrap's process ID and group and is the supervisor's own child. Every way the supervisor ends a decode (deadline, SIGTERM, parent loss, a failed report) now kills a group whose leader the supervisor reaps itself. Before, the group kill took the bootstrap and the decoder together, the supervisor could reap only the bootstrap, and on Linux with a PID 1 that does not reap orphans the decoder stayed a zombie. This replaces the reviewer's suggested design: there is no process between the supervisor and the decoder left to orphan it. The bootstrap still exits without starting anything if its pipe closes first. Losing the supervisor after the go byte is covered only by a live runner, which knows the group; the supervisor's parent check covers loss of the test process, not of the supervisor. A supervisor and runner lost together can leave the decoder running.
 - **The supervisor accepts PID 1 as its parent.** It refused it before, so it could not run at all when the test process was PID 1.
 - **Zombies count as not gone.** `processGone`, `groupsGone` and `processGroupAlive` treat a killed but unreaped process as still there.
 - **Linux check, with the test process as PID 1.** The host-decoder fast file was run in a `node:24` container with a fresh install. 27 of 29 cases passed, including the deadline, abort, failed-report, in-flight restore and stalled-restore cases. Two failed because a process was orphaned to PID 1 and left a zombie, which only PID 1 can reap: the descendant that outlives a decoder that exited, and the decoder of a supervisor the runner had to kill because it stopped responding. On macOS, and in a container started with `--init`, PID 1 reaps them.
 - **Accepted as a documented limit.** Local runs and the GitHub Ubuntu runners have an init that reaps orphans, so the two cases stay as they are. `intake-server/TESTING.md` says to start a container with `--init`.
+
+## 2026-12-07T19:03+11:00 — CI runs the PG and process tiers again
+
+- **Departure from the rollout plan.** The design's rollout says the CI PG and process job stays disabled, so the moved files are verified only locally. After this change merged, the `ci/reenable-intake-pg` PR re-enabled that job as sharded matrix jobs, so the moved files also run in CI whenever the intake checks are selected.
+
+## 2026-12-07T15:21+11:00 — Completion review
+
+- **Full-tier speed is unverified.** The design's speed check compares full-tier totals under comparable load. That was not achieved, so it is deferred as tasks 2.6.1 and 3.4.1. The paired per-file runs above measure each moved file but not aggregate contention at default concurrency.
+- **Open item: failure-path cleanup does not confirm that the decoder's process groups have gone.** Every failure-path `finally` in the host decoder tests that signals a process group then waits for something else or nothing, never for the group to disappear. [KI-030](../../../../docs/KNOWN_ISSUES.md#ki-030--host-decoder-test-cleanup-does-not-confirm-the-decoders-process-groups-have-gone) lists the sites, including `runControlled`, the stopped-supervisor case, the serial supervisor test and the contention check, which signals only its test runs' groups.
+- **Open item: the report-then-go order is not covered by a test.** The supervisor writes the decoder's group ID to the runner before it sends the go byte, which shipped as designed, but #342 recorded that reversing the two was not caught by any test.
+- **A stale helper comment is corrected.** `tests/support/media-decode.ts` said every test process on the host shares the decoder; it now says the helper retries busy or deferred work whichever dispatcher the caller uses.
+- **Register IDs.** These open items are [KI-029, KI-030 and KI-031](../../../../docs/KNOWN_ISSUES.md#medium): the deferred full-tier timing comparison, the unconfirmed process-group cleanup and the untested report-then-go order.
+- **Plan review.** The five rounds on #330 ran through `125da316`; the published plan head `7ef8a207` changed the contention verification and was not reviewed again.
