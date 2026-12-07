@@ -269,8 +269,9 @@ const CLAUDE_TOOL_GUEST = {
   modelCatalog: true,
 }
 
-/** A fetch_evidence reply whose image, a whole original, is `image` bytes long. */
+/** A fetch_evidence reply delivering `image` whole, as original mode sends a JPEG original. */
 function fetchReply(id: number, image: Buffer) {
+  const digest = sha(image)
   return JSON.stringify({
     jsonrpc: '2.0',
     id,
@@ -278,7 +279,15 @@ function fetchReply(id: number, image: Buffer) {
       content: [{ type: 'image', mimeType: 'image/jpeg', data: image.toString('base64') }],
       structuredContent: {
         ok: true,
-        source: { kind: 'media_version', version_id: 'v1', sha256: sha(image) },
+        source: { kind: 'media_version', evidence_id: 'e1', version_id: 'v1', sha256: digest },
+        delivered: {
+          page: 1,
+          width: 8160,
+          height: 6144,
+          scale: 1,
+          media_type: 'image/jpeg',
+          sha256: digest,
+        },
       },
     },
   })
@@ -388,7 +397,7 @@ test('the coordinator carries a montage over the normal frame limit and prepares
   assert.deepEqual(confirmed, [])
 })
 
-// An original whose base64 reply is just over the preview mode's evidence frame.
+// An original whose base64 reply is just over the preview mode's evidence frame; uploads allow 20 MiB.
 const LARGE_ORIGINAL = Buffer.alloc(Math.ceil((evidenceReplyLimit * 3) / 4) + 1024, 31)
 
 test('in original mode the coordinator carries a fetched original over the preview limit', async (t) => {
@@ -406,6 +415,8 @@ test('in original mode the coordinator carries a fetched original over the previ
 })
 
 test('in preview mode the coordinator refuses a fetched reply over the evidence frame', async (t) => {
+  // A transport-boundary check: in preview mode the tool server bounds each image to 1.25 MiB, so
+  // only a misbehaving server sends a reply this size.
   // Without a terminal probe the coordinator fails the turn at once rather than awaiting a probe.
   const { frames, running } = await bridgeTurn(
     t,

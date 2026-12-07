@@ -77,11 +77,17 @@ rc-service mem-pressure restart >/dev/null 2>&1 || rc-service mem-pressure start
 
 # --- Alpine's virt kernel builds pressure stall information but leaves it off without psi=1.
 # limine-efi-updater copies only the EFI binary, so this edit survives kernel updates.
+# Limine names the line `cmdline:` or `kernel_cmdline:`; every entry must end up with psi=1.
 conf=/boot/limine/limine.conf
 if [ ! -f "$conf" ]; then
-  echo "memory pressure metrics need psi=1 on the kernel command line; $conf was not found" >&2
-elif ! grep -q 'cmdline:.* psi=1' "$conf"; then
-  sed -i 's/^\([[:space:]]*cmdline: .*\)$/\1 psi=1/' "$conf"
+  echo "guest_memory_psi_unset: $conf was not found" >&2
+  exit 1
+fi
+sed -i -E '/^[[:space:]]*(kernel_)?cmdline:/{/(^|[[:space:]])psi=1([[:space:]]|$)/!s/$/ psi=1/}' "$conf"
+if ! grep -qE '^[[:space:]]*(kernel_)?cmdline:' "$conf" ||
+  grep -E '^[[:space:]]*(kernel_)?cmdline:' "$conf" | grep -qvE '(^|[[:space:]])psi=1([[:space:]]|$)'; then
+  echo "guest_memory_psi_unset: no kernel command line in $conf took psi=1" >&2
+  exit 1
 fi
 if [ ! -r /proc/pressure/memory ]; then
   echo "memory pressure metrics start after the VM next restarts" >&2

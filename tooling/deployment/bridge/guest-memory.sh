@@ -6,6 +6,11 @@ vm=${1:?VM name}
 [[ $vm =~ ^[a-z0-9][a-z0-9-]*$ ]]
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
 installed=/usr/local/sbin/bench-guest-memory
-guest install -D -m 0755 /dev/stdin "$installed.new" < "$(dirname "$0")/../guest/memory.sh"
-guest sh "$installed.new"
-guest mv "$installed.new" "$installed"
+# Each run stages its own copy, so two overlapping runs never run or publish each other's.
+staged="$installed.new.$$"
+guest install -D -m 0755 /dev/stdin "$staged" < "$(dirname "$0")/../guest/memory.sh"
+if ! guest sh "$staged"; then
+  guest rm -f "$staged"
+  exit 1
+fi
+guest mv "$staged" "$installed"

@@ -12,7 +12,7 @@ const limit = 4 * 1024 * 1024
 /** The largest evidence reply the coordinator reads from its tools and sends to the guest. */
 export function coordinatorEvidenceReplyLimit(evidenceImage: 'original' | 'preview') {
   if (evidenceImage === 'original') {
-    // TODO(KI-059): an original too large for the guest supervisor's memory or a V8 string still ends the turn.
+    // TODO(KI-059): the 20 MiB upload limit is the only bound; nothing here caps guest memory.
     return unlimited
   }
   return evidenceReplyLimit
