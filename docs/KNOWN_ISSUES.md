@@ -1,6 +1,6 @@
 # Known issues
 
-The known-issues register lists defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped. A finding fixed before its change merges is recorded in that change, not here. Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [planned functionality index](PLANNED_FUNCTIONALITY.md); entries cross-link where they overlap.
+The known-issues register lists defects and unhandled cases that a change found and deliberately left for follow-up, so none is lost when a review loop is scoped. A finding fixed before its change merges is recorded in that change, not here. Neither is a limit of a plan or unmerged PR: prefer fixing it in the plan, and if it is deferred, the PR that builds the behaviour adds its entry (see [Adding an entry](#adding-an-entry)). Design and maintenance cost belongs in the [technical debt register](tech-debt.md), and planned features in the [planned functionality index](PLANNED_FUNCTIONALITY.md); entries cross-link where they overlap.
 
 Each entry is its own file in [known-issues/](known-issues/), named by its ID, such as `known-issues/KI-025.md`. Two branches that take the same ID both add the same path, so git reports an add/add conflict and the second cannot merge unnoticed. No list of entries is committed, since one would make every pair of branches adding entries conflict.
 
@@ -32,6 +32,8 @@ The ID lives only in the filename. The file starts with the entry's title as a `
 A status may be followed by details in brackets or after a dash, such as `Planned (openspec/changes/example)` or `Fixed — closed by #123`. Links in an entry are relative to `docs/known-issues/`.
 
 ## Adding an entry
+
+Add an entry when the defect exists in the branch you will merge into, or arrives with your PR. A limit of planned behaviour waits for the PR that builds it; until then it lives in the plan's open items.
 
 1. Take the next free ID: one above the highest entry on the branch you will merge into. Fetch it first, since other branches add entries too.
 2. Create `docs/known-issues/KI-###.md` in the format above, with a priority from the scale.
