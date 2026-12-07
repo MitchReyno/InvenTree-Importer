@@ -24,7 +24,18 @@ Nontrivial changes have multiple substantive tasks, each with outcome, scope, ap
 
 Before committing completed work, check off the corresponding completed actions in `tasks.md` and stage that update with the work. Keep unrelated or incomplete actions unchecked. Do not claim a review, published PR, passing CI or merge before the event actually occurs; record those events only after they are evidenced. Completion tracking and commit ordering do not relax verification or exact-head review requirements.
 
-The task plan also supplies an explicit PR delivery map with scope, included tasks/checklist work, rationale, real dependencies, branch names and gates. Each top-level task belongs wholly to exactly one PR; never split its subtasks or checklist work across PRs. A PR may include one or several whole top-level tasks. If a task is too broad for a sensible PR, refine it into meaningful top-level tasks before assigning bundles. PR grouping is a reasoned delivery decision; do not infer a fixed one-task/one-PR mapping. Implementation completion, independent review, publication, merge, current item Done and archival remain separate facts. The index's Done status requires accepted and merged implementation, and its OpenSpec links are updated when an authorized archive moves the change.
+The task plan also supplies an explicit PR delivery map with scope, included tasks/checklist work, rationale, real dependencies, branch names and gates. Each top-level task belongs wholly to exactly one PR; never split its subtasks or checklist work across PRs. A PR may include one or several whole top-level tasks. If a task is too broad for a sensible PR, refine it into meaningful top-level tasks before assigning bundles. PR grouping is a reasoned delivery decision; do not infer a fixed one-task/one-PR mapping. Implementation completion, independent review, publication, merge, current item Done and archival remain separate facts. The index's Done status requires accepted and merged implementation, and its OpenSpec links are updated when the archive moves the change.
+
+### Final step: sync and archive
+
+Every change ends with a sync-and-archive task, delivered as the last PR once every other task is complete and its PRs have merged. The PR is named `docs(change-name): sync specs and archive`. Authorization to deliver the change covers it unless the user holds it.
+
+Before syncing and archiving, make sure every box in `tasks.md` is checked:
+
+- If an unchecked line describes an action that has already been done, check it in the sync-and-archive PR itself.
+- Never check work that has not been done. Finish it first, or stop and ask the user how to handle it.
+
+The PR then runs the overlap check below, syncs the delta specs (a `skip_specs` change has none), records the final open items in `notes.md`, archives the change and updates its index links.
 
 ## Agent and CLI entry points
 

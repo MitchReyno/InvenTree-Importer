@@ -5,8 +5,10 @@ This project-local OpenSpec schema supplies planning and delivery guidance to th
 ## Structure and lifecycle
 
 ```text
-proposal → specs → design → tasks → apply (notes)
+proposal → specs → design → tasks → apply (notes) → sync and archive
 ```
+
+Every change ends with a sync-and-archive task in its own final PR, after every other task is complete and its PRs have merged. That PR syncs the delta specs into the main specs and archives the change. Before it does, every box in `tasks.md` must be checked. An unchecked line whose action has already been done is checked in that same PR. Work that has not been done is never checked to clear the list: finish it, or stop and ask the user.
 
 `notes.md` is written during and after implementation, not during planning. It is the change's historical record: departures from the plan, unexpected challenges, decisions the design left open and remaining limitations. It replaces handover documents; do not write one under `docs/handovers/` or elsewhere. Each entry starts with a full timestamp in ISO 8601 with the UTC offset, such as `2026-11-07T14:32+11:00`, not a bare date. Keep it short, and keep review logs, test output, CI results and evidence in the PR description; evidence is attached there, not committed ([evidence goes on the PR](../../../CODE_GUIDELINES.md#evidence-goes-on-the-pr)). When a departure changes the plan, update the affected artifact as well, so the plan stays current and the note keeps the history. `openspec archive` warns when a change has no `notes.md`.
 
@@ -92,7 +94,7 @@ Before committing completed checklist work, verify the result, mark its checkbox
 
 Before raising or updating a PR, follow the repository's required independent review of the exact candidate commit. Re-review a changed candidate or establish unchanged reviewed patches using the governing process. Use the existing Git/PR skills, conventional branches, current implementation notes and selected CI. Schema instructions do not replace branch protection or the user's merge decision.
 
-Keep these facts distinct: a task implemented and verified, a plan ready, a PR under review, an implementation merged, and a change archived. Check a task only for its own completed deliverable. Keep publication or merge tasks pending while held. Mark a linked BI item Done only after acceptance and merged implementation are evidenced. Update current metadata in the repository index and update its OpenSpec links when archival moves a change. Keep only current item status.
+Keep these facts distinct: a task implemented and verified, a plan ready, a PR under review, an implementation merged, and a change archived. Check a task only for its own completed deliverable. The final sync-and-archive task checks off lines whose actions were done but left unticked; it never checks work that was not done. Keep publication or merge tasks pending while held. Mark a linked BI item Done only after acceptance and merged implementation are evidenced. Update current metadata in the repository index and update its OpenSpec links when archival moves a change. Keep only current item status.
 
 ## Maintenance and qualification
 
