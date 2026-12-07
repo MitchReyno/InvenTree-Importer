@@ -284,19 +284,26 @@ test("reclaim asks the remote even once the claimant's clone is gone", (t) => {
 
 test('reclaim asks a local repository at the path its claims are keyed by, not a relative origin', (t) => {
   const { root, origin, clone } = world(t)
-  // From the reclaimer's directory, ../origin.git is another repository without the branch.
-  mkdirSync(join(root, 'nested'))
-  git(root, 'clone', '--quiet', '--bare', origin, join(root, 'nested', 'origin.git'))
-  const owner = clone('owner', 'fix/relative')
-  git(owner, 'remote', 'set-url', 'origin', '../origin.git')
-  claim(owner, 'Relative origin')
-  git(owner, 'push', '--quiet', 'origin', 'fix/relative')
-  dropBranch(owner, 'fix/relative', 'fix/elsewhere')
-  const other = join(root, 'nested', 'other')
-  git(root, 'clone', '--quiet', origin, other)
-  git(other, 'switch', '--quiet', '-c', 'fix/other')
+  // `../origin.git` names `real` from the linked worktree, but `origin` from the main checkout and
+  // from the reclaimer, and `origin` never gets the branch.
+  const real = join(root, 'a', 'origin.git')
+  git(root, 'clone', '--quiet', '--bare', origin, real)
+  const main = clone('main', 'fix/main')
+  git(main, 'remote', 'set-url', 'origin', '../origin.git')
+  const linked = join(root, 'a', 'linked')
+  git(main, 'worktree', 'add', '--quiet', '-b', 'fix/relative', linked)
+  claim(linked, 'Relative origin')
+  git(linked, 'push', '--quiet', 'origin', 'fix/relative')
+  git(main, 'worktree', 'remove', linked)
+  git(main, 'branch', '--quiet', '-D', 'fix/relative')
+  const other = clone('other', 'fix/other', pathToFileURL(real).href)
+  // A rewrite of the bare path, which the reclaimer's own file URL does not match, must not
+  // redirect the lookup either.
+  git(other, 'config', `url.${origin}.insteadOf`, real)
 
   assert.throws(() => reclaim(other, 'KI-002', 'x'), /KI-002 is live/)
+  git(root, '--git-dir', real, 'branch', '--quiet', '-D', 'fix/relative')
+  assert.equal(reclaim(other, 'KI-002', 'Taken over'), 'KI-002')
 })
 
 test('a claim on a renamed branch stays live while its worktree has the entry', (t) => {

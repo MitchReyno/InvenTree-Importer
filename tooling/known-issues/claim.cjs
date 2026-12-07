@@ -355,26 +355,34 @@ function localNumbers(root) {
   return [...parseRegister(readRegister(root)).entries.values()].map((entry) => entry.number)
 }
 
-/** A `rev-parse --verify --quiet` of `ref` in the claim's git directory: `yes`, `no` or `unknown`. */
-function refState(claim, ref) {
-  const result = git(['--git-dir', claim.gitDir, 'rev-parse', '--verify', '--quiet', ref])
+/** A `rev-parse --verify --quiet` of `ref` in `gitDir`: `yes`, `no` or `unknown`. */
+function refState({ gitDir }, ref) {
+  const result = git(['--git-dir', gitDir, 'rev-parse', '--verify', '--quiet', ref])
   if (result.status === 0) {
     return 'yes'
   }
   return result.status === 1 ? 'no' : 'unknown'
 }
 
+/** The git directory of a local repository keyed by its real path: bare, or with a `.git` inside. */
+function localGitDir(path) {
+  const dotGit = join(path, '.git')
+  return existsSync(dotGit) ? dotGit : path
+}
+
 /**
- * Asks the remote whether the claim's branch exists. A local repository is asked at the real path
- * it is keyed by, since a relative `origin` would resolve differently from another directory. A
- * network one is asked through the claimant's `origin` while its git directory exists, otherwise
- * through the `origin` of the checkout at `root`, which has the same repository.
+ * Asks the remote whether the claim's branch exists. A local repository is read at the real path
+ * its claims are keyed by, with no working directory or URL rewriting that could name another
+ * repository. A network one is asked through the claimant's `origin` while its git directory
+ * exists, otherwise through the `origin` of the checkout at `root`, which has the same repository.
  */
 function remoteBranchState(claim, hasGitDir, root) {
-  const local = isAbsolute(claim.repository)
-  const where = hasGitDir && !local ? ['--git-dir', claim.gitDir] : []
-  const remote = local ? claim.repository : 'origin'
-  const result = git([...where, 'ls-remote', '--exit-code', '--heads', remote, claim.branch], {
+  if (isAbsolute(claim.repository)) {
+    const gitDir = localGitDir(claim.repository)
+    return refState({ gitDir }, `refs/heads/${claim.branch}`)
+  }
+  const where = hasGitDir ? ['--git-dir', claim.gitDir] : []
+  const result = git([...where, 'ls-remote', '--exit-code', '--heads', 'origin', claim.branch], {
     cwd: root,
   })
   if (result.status === 0) {
