@@ -35,6 +35,15 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** refuse removed observations at the write boundary, and check the note an estimate was read from.
 - **Found in:** `synthetic-lead-review-edits`.
 
+#### KI-017 — A VM profile's Subscription cards show host sign-in steps
+
+- **Status:** Open
+- **Area:** `frontend/src/components/settings/agents/SignInHelp.tsx`; [app-settings](../openspec/specs/app-settings/spec.md), "Subscription sign-in in a dialog".
+- **Reached by:** opening Settings › Agents on a profile whose agents run in the agent VM, which `pnpm dev` uses, with a provider's sign-in set to Subscription.
+- **Impact:** under each card's sign-in choice, `SignInHelp` tells the operator to run `claude auth login` on the host or `codex login` with `CODEX_HOME`. Neither applies in the VM, where sign-in goes through the card's dialog, so the card gives steps that do nothing.
+- **Direction:** show the VM's own wording on a VM profile, or nothing beside the sign-in dialog.
+- **Found in:** `polish-ui-styling-and-loading`, PR-H's real-VM Settings check (#343).
+
 ### Medium
 
 #### KI-003 — A retried agent write can be applied twice
@@ -132,6 +141,24 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Direction:** scope each exemption to the proposal and the removal or edit it is for, and check each accepted count against what the lead could see when it was written. Inject at read and fetch boundaries too.
 - **Found in:** `synthetic-lead-removal-and-notes`.
 
+#### KI-018 — Closing a Codex sign-in dialog can cancel another tab's sign-in
+
+- **Status:** Open
+- **Area:** `frontend/src/components/agents/useChatGPTSignIn.ts` (`finishLogin`, `adopt`) and the guest's ChatGPT sign-in `start` action; [shared-vm-execution](../openspec/specs/shared-vm-execution/spec.md), "ChatGPT sign-in for the runner".
+- **Reached by:** one tab's ChatGPT sign-in is pending when another tab's Codex dialog closes or has its key edited. The second dialog takes the pending login as its own when a status read names it, or looks it up that way when its own `start` has no usable answer (the answer was lost, or the guest refused the `start` because the first login was pending).
+- **Impact:** the closing dialog cancels whichever login is pending, so the first tab's sign-in ends and has to start again.
+- **Direction:** cancel automatically only a login this dialog started, which needs a caller-supplied attempt ID in the guest's `start` and the dialog to track the ID it started rather than any login a status read names.
+- **Found in:** `polish-ui-styling-and-loading`, PR-H.
+
+#### KI-023 — Batch-level test gaps left by BI-020's PR-B and PR-D
+
+- **Status:** Open
+- **Area:** `frontend/src/components/batches/` and `frontend/src/App.test.tsx`.
+- **Reached by:** the frontend suite, which has no test for these cases.
+- **Impact:** untested: an `App`-level reload with bootstrap and Capture held separately, Review acceptance during a Processing refresh (PR-B), the Overview withholding the previous revision's attention read while the next lands, and a real `?lot=` hash through `Batch` with a restored snapshot and a delayed Capture read (PR-D). Their parts are tested at the workspace, route and hook levels.
+- **Direction:** add a `Batch`-level harness with a revision change and cover them.
+- **Found in:** `polish-ui-styling-and-loading`, PR-B and PR-D.
+
 ### Low
 
 #### KI-008 — The synthetic lead keeps an identity made stale without a notice
@@ -160,6 +187,50 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Impact:** the server can refuse the lot write as `stale` and, after a re-read, suggest the observation rather than add it (`capture/evidence-observations.ts`). The world always adds active members at the old revision, so the lead's retry and suggestion paths are not exercised by the sequence test.
 - **Direction:** advance write revisions, model the server's stale and suggested outcomes with citations, and inject an operator edit between recording and lot formation.
 - **Found in:** `synthetic-lead-removal-and-notes`.
+
+#### KI-019 — "Models listed from each provider" claims more than ships
+
+- **Status:** Open
+- **Area:** [app-settings](../openspec/specs/app-settings/spec.md), "Models listed from each provider"; `intake-server/src/agents/model-catalog/readers.ts`.
+- **Reached by:** reading the requirement against the readers.
+- **Impact:** the requirement says every list holds the exact models the provider offers for the current sign-in, kept with the CLI version of the read. A host Claude API-key read records no CLI version, Codex with an API key lists its built-in catalogue rather than only the models the key offers (the requirement's own scenario says so), and the shared VM's API-key fallback shows the generic built-in notice rather than a specific reason.
+- **Direction:** reword the requirement to match what ships.
+- **Found in:** `agent-model-catalog-and-step-instructions`.
+
+#### KI-020 — The stored row and Settings for a Claude setup-token list are unchecked
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/model-catalog/` (the stored catalogue row) and the Claude card in Settings; [app-settings](../openspec/specs/app-settings/spec.md), "A provider that lists no models for its sign-in".
+- **Reached by:** a live catalogue read of Claude signed in with a setup token, on the merged stack.
+- **Impact:** task 8.4 checked only that the guest replies with the aliases and that the merged worker's reader classes the reply as not listed. Whether the stored row records `not_listed` and Settings shows the built-in list with that reason has not been seen live.
+- **Direction:** read the stored row and open Settings after the next live Claude read.
+- **Found in:** `agent-model-catalog-and-step-instructions`, PR-G (#300).
+
+#### KI-021 — The effort each provider applies is unverified
+
+- **Status:** Open
+- **Area:** [processing-agent-sessions](../openspec/specs/processing-agent-sessions/spec.md), "Sessions run at the sealed effort".
+- **Reached by:** any session run at a chosen effort.
+- **Impact:** the session records the sealed and sent effort, but neither CLI reports the effort it applied, so a level the provider ignores or changes would go unnoticed. PR-E's live check confirmed only `sent_effort`.
+- **Direction:** verify it if either CLI or provider starts reporting the applied effort.
+- **Found in:** `agent-model-catalog-and-step-instructions`, PR-E.
+
+#### KI-022 — "Codex checks stop and are forgotten" was not observed live
+
+- **Status:** Open
+- **Area:** [shared-vm-execution](../openspec/specs/shared-vm-execution/spec.md), "Codex checks stop and are forgotten"; `intake-server/tests/shared-vm-provider-status.test.ts`.
+- **Reached by:** a Codex sign-in check that runs past 10 s, or a sign-out during a check.
+- **Impact:** neither scenario happened in task 12.4's live check: every check finished in about 1–2 s, and signing out would have ended the live ChatGPT sign-in. Only PR-G2's guest tests cover them.
+- **Found in:** `polish-ui-styling-and-loading`, task 12.4 (#343).
+
+#### KI-024 — Task 9.4's phone checks ran on simulators only
+
+- **Status:** Open
+- **Area:** [capture-grouped-evidence](../openspec/specs/capture-grouped-evidence/spec.md), "Several photos from a phone in one go".
+- **Reached by:** Take photos on a real iOS Safari or Android Chrome phone.
+- **Impact:** the camera and library routes, including #344's Android Camera / Photo library choice, were checked on simulators, and picking several photos from the library was not recorded separately. Mitch accepted the task on that basis.
+- **Direction:** repeat the check on real phones.
+- **Found in:** `polish-ui-styling-and-loading`, task 9.4.
 
 ## Closed
 
