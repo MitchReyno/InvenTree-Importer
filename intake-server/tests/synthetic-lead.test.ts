@@ -1182,7 +1182,7 @@ test('a lot is formed from the observations whose photos Review kept', async () 
   })
 })
 
-test('a carried identity refused for a removed photo is published from the photo kept', async () => {
+test('a carried identity refused for a removed photo is published from the photo kept, in the same turn', async () => {
   await withCwd(async (cwd) => {
     const second: Photo = {
       evidenceId: randomUUID(),
@@ -1194,28 +1194,33 @@ test('a carried identity refused for a removed photo is published from the photo
     const survived = page('5', [
       { kind: 'lot', lot_id: lotId, observation_set_version: '2', observation_ids: [kept] },
     ])
-    const { call, proposals } = scripted(
-      [LOT_PAGE, LOT_PAGE, LOT_PAGE, LOT_PAGE, survived],
-      [EMPTY_BATCH],
-      [TOOL_FAILED, { ok: false, error: 'media_evidence_removed' }],
-      {
-        recordReplies: [
-          { ok: true, id: kept, revision: '2' },
-          { ok: true, id: removed, revision: '2' },
-        ],
-        notes: { [second.versionId]: second.note },
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [EMPTY_BATCH], [TOOL_FAILED, { ok: false, error: 'media_evidence_removed' }], {
+      recordReplies: [
+        { ok: true, id: kept, revision: '2' },
+        { ok: true, id: removed, revision: '2' },
+      ],
+      notes: { [second.versionId]: second.note },
+    })
+    let removedYet = false
+    const call = viewing(
+      async (tool, args) => {
+        const reply = await scripts(tool, args)
+        removedYet ||= reply.error === 'media_evidence_removed'
+        return reply
       },
+      server,
+      () => (removedYet ? survived : LOT_PAGE),
     )
     await assert.rejects(
       syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, []),
       /synthetic_identity_refused/,
     )
-    await assert.rejects(
-      syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, []),
-      /synthetic_identity_refused/,
-    )
-    assert.deepEqual((await saved(cwd)).pending, [lotId])
 
+    // The retry is refused as Review removes the photo, and is planned again in the same turn.
     await syntheticLeadTurn(call, leadInput([PHOTO, second]), cwd, [])
 
     assert.equal(proposals.length, 1)
@@ -3311,5 +3316,108 @@ test('a /7 reading moved to another lot and withheld is not kept waiting for Und
 
     assert.equal(proposals.length, 0)
     assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a capped /7 lot whose only count is on its newest reading states that count', async () => {
+  await withCwd(async (cwd) => {
+    const marking = `LED 0603 red ${'x'.repeat(226)}`
+    const [first, second] = [pinned('1', ''), pinned('2', '')]
+    const sealed = pinned('3', 'Resistor 10k')
+    const otherLot = randomUUID()
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [EMPTY_BATCH], [], {
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: otherLot, revision: '3' },
+      ],
+      notes: { [sealed.versionId]: sealed.note },
+      labels: {
+        [first.versionId]: `Photo 1: ${Array.from({ length: 99 }, () => marking).join('; ')}`,
+        [second.versionId]: `Photo 2: ${marking} ×9`,
+      },
+    })
+    const call = viewing(scripts, server, () =>
+      page('5', [
+        { kind: 'lot', lot_id: lotId, observation_set_version: '1' },
+        { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
+      ]),
+    )
+
+    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+
+    const identity = proposals.find((proposal) => proposal.subject_id === lotId)!
+    assert.ok(citedIn(identity).length < 100)
+    assert.equal((identity.quantity as { value: string }).value, '9')
+  })
+})
+
+test('a /6 estimate stopped by a removed fallback note is sent with its identity after Undo', async () => {
+  await withCwd(async (cwd) => {
+    const labelled = pinned('1', '')
+    const sealed = pinned('2', 'Resistor 10k')
+    const later = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const otherLot = randomUUID()
+    let version = '1'
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView(), batchView()], [], {
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: otherLot, revision: '3' },
+      ],
+      notes: { [sealed.versionId]: sealed.note },
+      labels: {
+        [labelled.versionId]: 'Photo 1: Crystal 16 MHz',
+        [later.versionId]: 'Photo 3: Crystal 16 MHz ×4',
+      },
+    })
+    let extending = false
+    let removed = false
+    const call = viewing(
+      async (tool, args) => {
+        if (removed && tool === 'fetch_evidence' && args.version_id === sealed.versionId) {
+          return { ok: false, error: 'media_evidence_removed' }
+        }
+        const reply = await scripts(tool, args)
+        // Review removes the fallback note's photo once the extended identity is accepted.
+        const proposal = args.proposal as { subject_id?: string } | undefined
+        if (extending && tool === 'propose' && proposal?.subject_id === lotId) {
+          removed = true
+        }
+        return reply
+      },
+      server,
+      () => ({
+        ok: true,
+        batch: {
+          revision: '3',
+          lots: [
+            { id: lotId, observation_set_version: version },
+            { id: otherLot, observation_set_version: '1' },
+          ],
+        },
+      }),
+    )
+    await syntheticLeadTurn(call, leadInput([labelled, sealed], 6), cwd, [])
+
+    extending = true
+    version = '2'
+    await syntheticLeadTurn(call, leadInput([labelled, sealed], 6), cwd, [deliveredNotice(later)])
+    assert.ok((await saved(cwd)).pending.includes(lotId))
+    const before = proposals.length
+
+    extending = false
+    removed = false
+    await syntheticLeadTurn(call, leadInput([labelled, sealed], 6), cwd, [])
+
+    const after = proposals.slice(before).filter((proposal) => proposal.subject_id === lotId)
+    assert.equal(after.length, 2)
+    assert.equal((after[1].quantity as { value: string }).value, '4')
   })
 })

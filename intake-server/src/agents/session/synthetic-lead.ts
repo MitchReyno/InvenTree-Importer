@@ -917,12 +917,27 @@ export async function syntheticLeadTurn(
       return null
     }
 
+    // Zero is not an estimate the contract takes; a checkpoint from before counts were checked may
+    // hold one.
+    const counts = (observation: Observation) => /[1-9]/.test(observation.quantity ?? '')
+
     const publishLot = async (lotId: string, attempt = 0): Promise<void> => {
       // Each pass leaves out at least one more reading or fallback note.
       if (attempt > lotReadings(lotId).length + noteOf.size) {
         throw new Error('synthetic_note_unsettled')
       }
       const { lots, operatorEdited } = publicationRead
+
+      // A write refused because Review removed evidence after the read is planned again from a
+      // fresh one, which leaves the removed evidence out or waits for Undo.
+      const replanned = async (reply: Record<string, unknown>) => {
+        if (reply.error !== 'media_evidence_removed') {
+          return false
+        }
+        publicationRead = await readBatchLots(call, manifest)
+        await publishLot(lotId, attempt + 1)
+        return true
+      }
 
       // Readings on a photo Review removed are not listed, or are refused when fetched. They
       // wait, with their lot, for Undo; checked again as the lot settles, since a note check
@@ -1009,12 +1024,16 @@ export async function syntheticLeadTurn(
 
       // The readings an identity cites, within the server's limits: new ones first, then those
       // the last identity cited, so an unchanged lot cites the same ones again.
+      // The newest new count comes first, so a capped lot still states it.
       const selected = (readings: Observation[]) => {
         const statedIds = stated()?.split('@')[2]?.split(',') ?? []
         const earlier = readings.filter((observation) => observation.published)
+        const newer = readings.filter((observation) => !observation.published)
+        const counted = newer.findLast(counts)
         return withinLimits(
           [
-            ...readings.filter((observation) => !observation.published),
+            ...(counted ? [counted] : []),
+            ...newer.filter((observation) => observation !== counted),
             ...earlier.filter((observation) => statedIds.includes(observation.id)),
             ...earlier.filter((observation) => !statedIds.includes(observation.id)),
           ],
@@ -1082,8 +1101,15 @@ export async function syntheticLeadTurn(
         return
       }
       if (!citedNotes.length && !fallback) {
-        // No note is left to cite: as for a batch with none, unless Undo can restore one.
-        await settle(lotId, hiddenNow(), fallbackRemoved)
+        // No note is left to cite: as for a batch with none, unless Undo can restore one. The
+        // identity that cited the removed note is forgotten and the readings kept new, so Undo
+        // states the identity and any estimate again.
+        if (fallbackRemoved) {
+          forgetStated(lotId)
+          await settle(lotId, new Set(lotReadings(lotId)), true)
+          return
+        }
+        await settle(lotId, hiddenNow())
         return
       }
       const noteSources = (citedNotes.length ? citedNotes : [fallback!]).map(sourceOf)
@@ -1091,12 +1117,12 @@ export async function syntheticLeadTurn(
       // A count read since the last identity is the estimate. A `/7` identity replaces its last,
       // so when nothing newer gives one it keeps the count it last stated, from the same reading
       // while that is cited; a `/6` estimate is its own proposal, which stands.
-      // Zero is not an estimate the contract takes.
-
-      const counts = (observation: Observation) => /[1-9]/.test(observation.quantity ?? '')
 
       // The newest, should earlier readings still be unpublished after an interrupted turn.
-      const fresh = cited.findLast((observation) => !observation.published && counts(observation))
+      const fresh = lotReadings(lotId).findLast(
+        (observation) =>
+          cited.includes(observation) && !observation.published && counts(observation),
+      )
       const carried =
         cited.find(
           (observation) => observation.id === memory.estimateFrom![lotId] && counts(observation),
@@ -1151,7 +1177,9 @@ export async function syntheticLeadTurn(
         })
         // A refused identity fails the turn rather than leaving the lot without one unseen.
         if (!identity.ok) {
-          await unpublishable(lotId, 'synthetic_identity_refused', identity)
+          if (!(await replanned(identity))) {
+            await unpublishable(lotId, 'synthetic_identity_refused', identity)
+          }
           return
         }
         ownIdentity(lotId, identity.id)
@@ -1175,7 +1203,9 @@ export async function syntheticLeadTurn(
           },
         })
         if (!identity.ok) {
-          await unpublishable(lotId, 'synthetic_identity_refused', identity)
+          if (!(await replanned(identity))) {
+            await unpublishable(lotId, 'synthetic_identity_refused', identity)
+          }
           return
         }
         ownIdentity(lotId, identity.id)
@@ -1229,7 +1259,9 @@ export async function syntheticLeadTurn(
           },
         })
         if (!estimate.ok) {
-          await unpublishable(lotId, 'synthetic_estimate_refused', estimate)
+          if (!(await replanned(estimate))) {
+            await unpublishable(lotId, 'synthetic_estimate_refused', estimate)
+          }
           return
         }
       }

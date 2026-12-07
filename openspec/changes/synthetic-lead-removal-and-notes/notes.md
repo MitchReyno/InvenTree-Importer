@@ -45,6 +45,11 @@ None yet.
   - The newest unpublished count wins, and a `/7` identity is saved with its readings' flags in one checkpoint, so a turn stopped after the server accepted an identity does not carry the older count forward.
   - Counts are parsed against the quantity contract, so `/6` lot formation no longer sends a zero count.
   - Any lot listing a reading shows its photo is live.
+- **2026-12-07T21:30+11:00, review round 8:** three important findings, all fixed.
+  - A lot held for a removed fallback forgets its stated identity and keeps its readings new, so Undo sends a `/6` estimate the removal stopped.
+  - A write refused with `media_evidence_removed` is planned again from a fresh read in the same turn; the test that expected the turn to fail now expects recovery.
+  - The newest new counted reading is selected first, so the citation cap cannot drop the lot's only new count.
+- **2026-12-07T21:45+11:00, unrelated flaky test:** `shared-vm-codex-catalog.test.ts` "a sign-in change waits for a running catalogue read to stop and reap" failed once in the fast suite and passed three reruns alone.
 
 ## Open items
 
