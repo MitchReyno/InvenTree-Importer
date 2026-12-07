@@ -885,6 +885,9 @@ export function ProcessingWorkspace({
   }
 
   function closeDrawer() {
+    if (sessionJobId) {
+      clearPending(`draft:${pendingSendKey(scope, batch.id, sessionJobId)}`)
+    }
     drawerRestore?.disarm()
     setCloseBlocked(false)
     setSessionJobId(null)
@@ -1426,18 +1429,7 @@ export function ProcessingWorkspace({
                         <Banner
                           tone="warn"
                           action={
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => {
-                                if (hasChatDraft && sessionJob) {
-                                  clearPending(
-                                    `draft:${pendingSendKey(scope, batch.id, sessionJob.id)}`,
-                                  )
-                                }
-                                closeDrawer()
-                              }}
-                            >
+                            <Button size="sm" variant="ghost" onClick={closeDrawer}>
                               {unsavedInDrawer && hasChatDraft
                                 ? 'Discard answer and message and close'
                                 : unsavedInDrawer

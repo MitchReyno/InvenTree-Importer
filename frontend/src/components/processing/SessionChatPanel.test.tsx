@@ -353,10 +353,19 @@ test('a typed chat draft survives switching to cancelled and remains in pending-
   )
 
   const box = screen.getByLabelText('Message this session')
-  expect(box).toBeDisabled()
+  expect(box).toHaveAttribute('readonly')
+  expect(box).not.toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   expect(box).toHaveValue('Keep across cancellation')
   expect(hasPendingMessages()).toBe(true)
+  expect(hasUnsavedDrafts()).toBe(true)
   expect(pendingMessage('draft:batch:cancel-draft').text).toBe('Keep across cancellation')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Discard draft' }))
+  expect(box).toHaveValue('')
+  expect(box).toBeDisabled()
+  expect(hasPendingMessages()).toBe(false)
+  expect(hasUnsavedDrafts()).toBe(false)
 })
 
 test('a decoded receipt arriving after update_required latches stays unconfirmed and triggers no refresh', async () => {

@@ -197,6 +197,13 @@ export function SessionChatPanel({
         showLog={false}
         maxLength={4096}
       />
+      {cancelled && draft.trim() !== '' && (
+        <Paragraph>
+          <Button type="button" variant="ghost" onClick={() => setDraft('')}>
+            Discard draft
+          </Button>
+        </Paragraph>
+      )}
       {!cancelled && pending?.status === 'unconfirmed' && (
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
       )}

@@ -217,17 +217,17 @@ The browser SHALL pause routine polling while the channel is live and refetch re
 
 ### Requirement: Writes without a history identity are refused
 
-Once the server reports a history identity, it SHALL refuse an Intake API write that carries no history identity, with update-required and no mutation. The only exception is legacy chat replay of a matching committed receipt.
+Once the server reports a history identity, it SHALL allow a missing `X-Intake-History` header on an Intake API write only far enough for legacy chat exact-receipt replay (refusing any other missing-history write as update-required with no mutation), and SHALL always refuse an explicitly mismatched `X-Intake-History` before receipt replay.
 
 #### Scenario: Old tab writes before its socket closes
 
 - **GIVEN** an open tab from before history identities, whose `1002` close is held and which has obtained a valid write token
 - **WHEN** it sends a write with no history identity
-- **THEN** the server refuses it with update-required and changes nothing; a legacy chat retry matching a committed receipt still returns that receipt.
+- **THEN** the server refuses it with update-required and changes nothing; a legacy chat retry matching a committed receipt still returns that receipt, whereas any explicit mismatched `X-Intake-History` header is refused before replay.
 
 ### Requirement: Writes from an outdated client are refused
 
-Every Intake API request SHALL carry the client's API level. The server SHALL refuse a write whose level it doesn't support (missing, older or newer) with update-required and no mutation, except exact replay of a committed chat receipt. A server whose write contract changes SHALL change the levels it supports. The client SHALL treat the refusal as update-required and keep its drafts.
+Every Intake API request SHALL carry the client's API level. The server SHALL refuse a write whose level it doesn't support (missing, older or newer) with update-required and no mutation, except exact replay of a committed chat receipt. A server whose write contract changes SHALL change the levels it supports. When a refusal carries only the update-required signal (or matches the client's history), the client SHALL treat it as update-required and keep its drafts; if the response also carries a different qualified history identity, that history takes precedence and puts the client into the restored-history boundary instead.
 
 #### Scenario: Tab left open across a deploy
 

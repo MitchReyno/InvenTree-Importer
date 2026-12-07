@@ -216,10 +216,58 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   const generation = useRef<Generation>({ ended: false, key: '', transport })
 
   const syncPending = () => {
-    const pending = inFlightOps.current.size > 0 || unconfirmedOps.current.size > 0
+    const pending =
+      inFlightOps.current.size > 0 ||
+      unconfirmedOps.current.size > 0 ||
+      pendingLogin.current !== undefined
     draft.set(pending)
     setHasPending(pending)
     setHasUnconfirmed(unconfirmedOps.current.size > 0)
+  }
+
+  const beginOp = () => {
+    const opId = ++nextOpId.current
+    inFlightOps.current.add(opId)
+    if (!isBoundaryBlock(ownerRef.current.gate?.blocked() ?? null)) {
+      unconfirmedOps.current.clear()
+    }
+    syncPending()
+    return opId
+  }
+
+  const finishTrackedOp = (
+    opId: number,
+    mine: Generation,
+    outcome: { ok: true } | { ok: false; error: unknown },
+  ) => {
+    inFlightOps.current.delete(opId)
+    const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
+    const retiredByHistory =
+      latestGate !== undefined &&
+      (isBoundaryBlock(latestGate.blocked()) || latestGate.epoch() !== mountEpoch)
+    if (outcome.ok) {
+      if (mine.ended && retiredByHistory) {
+        unconfirmedOps.current.add(opId)
+      }
+      syncPending()
+      return { preDispatchBlocked: false }
+    }
+    const { error } = outcome
+    if (error instanceof WritesBlocked && !(error instanceof HistoryChanged && error.dispatched)) {
+      syncPending()
+      return { preDispatchBlocked: true }
+    }
+    const dispatchedBoundary = error instanceof HistoryChanged && error.dispatched
+    const sent = !(error instanceof DroppedCall)
+    if (mine.ended) {
+      if (sent && (dispatchedBoundary || retiredByHistory)) {
+        unconfirmedOps.current.add(opId)
+      }
+    } else if (dispatchedBoundary) {
+      unconfirmedOps.current.add(opId)
+    }
+    syncPending()
+    return { preDispatchBlocked: false }
   }
 
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -298,7 +346,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     const historyRetired =
       ownerGate !== undefined &&
       (ownerGate.epoch() !== mountEpoch || isBoundaryBlock(ownerGate.blocked()))
-    if (!historyRetired) {
+    if (historyRetired && (loginId || started || unconfirmed)) {
+      unconfirmedOps.current.add(++nextOpId.current)
+    } else if (!historyRetired) {
       let outstanding: Promise<LoginToFinish> | undefined
       if (loginId) {
         outstanding = Promise.resolve(loginId)
@@ -336,12 +386,26 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       return statusCall.current.call
     }
     const mine = generation.current
-    const call = queueCall(mine, 'status', loginId).then((next) => {
-      if (!mine.ended) {
-        adopt(next)
-      }
-      return next
-    })
+    const opDraft = draft.capture()
+    const opId = beginOp()
+    const call = queueCall(mine, 'status', loginId).then(
+      (next) => {
+        if (opDraft?.isRetired()) {
+          return next
+        }
+        finishTrackedOp(opId, mine, { ok: true })
+        if (!mine.ended) {
+          adopt(next)
+        }
+        return next
+      },
+      (error: unknown) => {
+        if (!opDraft?.isRetired()) {
+          finishTrackedOp(opId, mine, { ok: false, error })
+        }
+        throw error
+      },
+    )
     const entry = { id, call }
     statusCall.current = entry
     void call
@@ -363,6 +427,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     startUnconfirmed.current = false
     const wasSigningIn = pendingLogin.current !== undefined
     pendingLogin.current = next.state === 'pending' ? next.loginId : undefined
+    syncPending()
     if (!wasSigningIn || next.state === 'pending') {
       return
     }
@@ -379,16 +444,8 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     }
     const mine = generation.current
     const opDraft = draft.capture()
-    const tracksMutation = action !== 'status'
-    const opId = tracksMutation ? ++nextOpId.current : 0
+    const opId = beginOp()
     setBusy(true)
-    if (tracksMutation) {
-      inFlightOps.current.add(opId)
-      if (!isBoundaryBlock(ownerRef.current.gate?.blocked() ?? null)) {
-        unconfirmedOps.current.clear()
-      }
-      syncPending()
-    }
     try {
       const call = queueCall(mine, action, loginId)
       if (action === 'start') {
@@ -402,18 +459,8 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       if (opDraft?.isRetired()) {
         return
       }
+      finishTrackedOp(opId, mine, { ok: true })
       if (mine.ended) {
-        if (tracksMutation) {
-          inFlightOps.current.delete(opId)
-          const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
-          if (
-            latestGate &&
-            (isBoundaryBlock(latestGate.blocked()) || latestGate.epoch() !== mountEpoch)
-          ) {
-            unconfirmedOps.current.add(opId)
-          }
-          syncPending()
-        }
         return
       }
       adopt(next)
@@ -435,24 +482,14 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       } else if (action !== 'status') {
         void callbacks.current.onChanged()
       }
-      if (tracksMutation) {
-        inFlightOps.current.delete(opId)
-        syncPending()
-      }
     } catch (error) {
       if (opDraft?.isRetired()) {
         return
       }
-      if (tracksMutation) {
-        inFlightOps.current.delete(opId)
-      }
-      if (
-        error instanceof WritesBlocked &&
-        !(error instanceof HistoryChanged && error.dispatched)
-      ) {
-        syncPending()
+      const { preDispatchBlocked } = finishTrackedOp(opId, mine, { ok: false, error })
+      if (preDispatchBlocked) {
         // Refused before sending: nothing changed, so nothing is read again or left unconfirmed.
-        if (!mine.ended) {
+        if (!mine.ended && error instanceof WritesBlocked) {
           setMessage(blockedMessage(error.reason))
         }
         return
@@ -464,29 +501,12 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         if (action === 'start' && sent && !answered) {
           startUnconfirmed.current = true
         }
-        if (dispatchedBoundary && tracksMutation) {
-          unconfirmedOps.current.add(opId)
-        }
-        syncPending()
         if (action !== 'status' && sent && !answered && !dispatchedBoundary) {
           // It may have applied before its answer was lost, so the card reads the VM again.
           void callbacks.current.onChanged()
         }
         setAccount(undefined)
         setMessage(FAILED)
-      } else {
-        const sent = !(error instanceof DroppedCall)
-        const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
-        if (
-          tracksMutation &&
-          sent &&
-          (dispatchedBoundary ||
-            (latestGate !== undefined &&
-              (isBoundaryBlock(latestGate.blocked()) || latestGate.epoch() !== mountEpoch)))
-        ) {
-          unconfirmedOps.current.add(opId)
-        }
-        syncPending()
       }
     } finally {
       if (!mine.ended) {

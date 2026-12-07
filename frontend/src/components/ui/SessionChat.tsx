@@ -96,8 +96,13 @@ export function SessionChat({
           placeholder={PLACEHOLDER}
           aria-describedby={hintId}
           maxLength={maxLength}
-          disabled={disabled}
-          onChange={(event) => editDraft(event.target.value)}
+          disabled={disabled && draft.trim() === ''}
+          readOnly={disabled && draft.trim() !== ''}
+          onChange={(event) => {
+            if (!disabled) {
+              editDraft(event.target.value)
+            }
+          }}
           onKeyDown={handleKeyDown}
         />
         <Button

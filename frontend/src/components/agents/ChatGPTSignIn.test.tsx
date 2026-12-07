@@ -798,15 +798,21 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
 
     const gate = createWriteGate(send)
     gate.observeHistory('70000000-0000-4000-8000-00000000000a')
-    const inflight: Array<ReturnType<typeof deferred<Response>>> = []
+    const inflight: Array<{
+      action: 'disconnect' | 'start' | 'poll'
+      reply: ReturnType<typeof deferred<Response>>
+    }> = []
+    let vmConnected = seed % 2 === 0
     send.mockImplementation(async (_input, init) => {
-      const body = JSON.parse(String(init?.body)) as { action: string }
-      if (body.action === 'status') {
-        return Response.json({ state: 'connected' })
+      const body = JSON.parse(String(init?.body)) as { action: string; loginId?: string }
+      if (body.action === 'status' && !body.loginId) {
+        return Response.json({ state: vmConnected ? 'connected' : 'disconnected' })
       }
-      const pending = deferred<Response>()
-      inflight.push(pending)
-      return pending.promise
+      const kind =
+        body.action === 'disconnect' ? 'disconnect' : body.action === 'start' ? 'start' : 'poll'
+      const reply = deferred<Response>()
+      inflight.push({ action: kind, reply })
+      return reply.promise
     })
 
     const view = render(
@@ -819,10 +825,13 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
       fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
       await enterKey('seed-key-0')
 
-      for (let step = 0; step < 18; step++) {
+      for (let step = 0; step < 22; step++) {
         const blockNow = gate.blocked()
         const isBlocked = blockNow === 'history_changed' || blockNow === 'update_required'
-        const choices: string[] = ['editKey', 'disconnect']
+        const choices: string[] = ['editKey', 'disconnect', 'start']
+        if (screen.queryByText('TEST-CODE')) {
+          choices.push('poll')
+        }
         if (blockNow === null) {
           choices.push('latch_update', 'mark_boundary')
         } else if (blockNow === 'update_required') {
@@ -846,25 +855,49 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
               boundaryReached = true
             }
           }
+        } else if (action === 'start') {
+          const button = screen.queryByRole('button', { name: 'Sign in with ChatGPT' })
+          if (button && !button.hasAttribute('disabled')) {
+            const before = inflight.length
+            fireEvent.click(button)
+            await wait(0)
+            if (inflight.length > before && isBlocked) {
+              boundaryReached = true
+            }
+          }
+        } else if (action === 'poll') {
+          const before = inflight.length
+          await wait(POLL_MS)
+          if (inflight.length > before && isBlocked) {
+            boundaryReached = true
+          }
         } else if (action === 'latch_update') {
           act(() => gate.latch('update_required'))
-          if (inflight.length > 0) {
+          if (inflight.length > 0 || screen.queryByText('TEST-CODE')) {
             boundaryReached = true
           }
         } else if (action === 'mark_boundary') {
           act(() => gate.markBoundary())
-          if (inflight.length > 0) {
+          if (inflight.length > 0 || screen.queryByText('TEST-CODE')) {
             boundaryReached = true
           }
         } else if (action === 'resolve_late') {
           const item = inflight.shift()!
           await act(async () => {
-            item.resolve(Response.json({ state: 'disconnected' }))
+            if (item.action === 'start') {
+              item.reply.resolve(challenge())
+            } else if (item.action === 'poll') {
+              vmConnected = true
+              item.reply.resolve(Response.json({ state: 'connected' }))
+            } else {
+              vmConnected = false
+              item.reply.resolve(Response.json({ state: 'disconnected' }))
+            }
           })
         } else if (action === 'reject_late') {
           const item = inflight.shift()!
           await act(async () => {
-            item.reject(new TypeError('network_failed'))
+            item.reply.reject(new TypeError('network_failed'))
           })
         }
 
@@ -884,10 +917,74 @@ it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch,
       }
     } finally {
       for (const pending of inflight) {
-        pending.resolve(Response.json({ state: 'disconnected' }))
+        pending.reply.resolve(Response.json({ state: 'disconnected' }))
       }
       view.unmount()
       clearUnsavedDrafts()
     }
   }
 })
+
+for (const boundaryKind of ['history_changed', 'update_required'] as const) {
+  it(`holds an active device-login poll across ${boundaryKind} when the poll confirms connected`, async () => {
+    clearUnsavedDrafts()
+    const gate = createWriteGate(send)
+    gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+    const pollReply = deferred<Response>()
+    send
+      .mockResolvedValueOnce(signedOut())
+      .mockResolvedValueOnce(challenge())
+      .mockReturnValueOnce(pollReply.promise)
+
+    const onLoad = vi.fn()
+    const view = render(
+      <WriteGateContext.Provider value={gate}>
+        <BoundaryHandoffContext.Provider
+          value={
+            boundaryKind === 'history_changed' ? { state: 'read', onLoad, onRetry: vi.fn() } : null
+          }
+        >
+          <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+        </BoundaryHandoffContext.Provider>
+      </WriteGateContext.Provider>,
+    )
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+      await enterKey()
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+      expect(await screen.findByText('TEST-CODE')).toBeVisible()
+
+      await wait(POLL_MS)
+      expect(send).toHaveBeenCalledTimes(3)
+
+      act(() => {
+        if (boundaryKind === 'history_changed') {
+          gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+        } else {
+          gate.latch('update_required')
+        }
+      })
+
+      await act(async () => {
+        pollReply.resolve(Response.json({ state: 'connected' }))
+      })
+
+      expect(onConfirmed).not.toHaveBeenCalled()
+      expect(hasUnsavedDrafts()).toBe(true)
+      const dialog = screen.getByRole('dialog', { name: 'Sign in to ChatGPT' })
+      expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+      fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+      expect(screen.getByRole('dialog', { name: 'Sign in to ChatGPT' })).toBeVisible()
+
+      if (boundaryKind === 'update_required') {
+        fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+        expect(screen.queryByRole('dialog', { name: 'Sign in to ChatGPT' })).toBeNull()
+        expect(hasUnsavedDrafts()).toBe(false)
+      }
+    } finally {
+      pollReply.resolve(Response.json({ state: 'disconnected' }))
+      view.unmount()
+      clearUnsavedDrafts()
+    }
+  })
+}

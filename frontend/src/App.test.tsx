@@ -4146,12 +4146,21 @@ test('a typed session chat message survives a fallback cancelled read after upda
       await screen.findByText(/This session was cancelled\./, undefined, { timeout: 6000 }),
     ).toBeVisible()
 
-    expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
-    expect(screen.getByRole('textbox', { name: 'Message Research' })).toHaveValue(
-      'Unsent question kept across cancellation',
-    )
+    const box = screen.getByRole('textbox', { name: 'Message Research' })
+    expect(box).toHaveAttribute('readonly')
+    expect(box).not.toBeDisabled()
+    expect(box).toHaveValue('Unsent question kept across cancellation')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
     const draftsRegion = screen.getByRole('region', { name: 'Unsent drafts' })
     expect(within(draftsRegion).getByText('Unsent question kept across cancellation')).toBeVisible()
+
+    // Discarding the kept draft from the cancelled session frees navigation off the session page.
+    await user.click(screen.getByRole('button', { name: 'Discard draft' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Unsent drafts' })).toBeNull())
+    expect(screen.getByRole('textbox', { name: 'Message Research' })).toHaveValue('')
+    expect(screen.getByRole('textbox', { name: 'Message Research' })).toBeDisabled()
+    await user.click(screen.getByRole('link', { name: 'Back to Research' }))
+    await waitFor(() => expect(location.hash).toBe(`#${batchId}/processing/research`))
   } finally {
     clearPending('')
     view.unmount()
