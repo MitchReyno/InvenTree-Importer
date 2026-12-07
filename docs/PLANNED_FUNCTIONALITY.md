@@ -347,13 +347,13 @@ Today the app throws away what the provider CLI prints, so a failed or surprisin
 
 #### BI-030 — Run test media decodes on the host
 
-PG and process tests that only need decoded media as setup decode through the host-wide Docker decoder, so they slow down, fail or hang when other test runs hold it, and skip or fail without a built decoder image. Each of these test files gets its own dispatcher that runs the real decoder program on the host, so they need no decoder container, image or shared dispatcher. Tests about the decoder, its isolation, admission or the media pipeline keep Docker.
+Before this change, PG and process tests that only need decoded media as setup decoded through the host-wide Docker decoder, so they slowed down, failed or hung when other test runs held it, and skipped or failed without a built decoder image. Each of these test files gets its own dispatcher that runs the real decoder program on the host, so they need no decoder container, image or shared dispatcher. Tests about the decoder, its isolation, admission or the media pipeline keep Docker.
 
 - Change: `run-test-decodes-on-host`
-- Status: In review — the plan merged in #330; PR-A (the host decoder, the eleven moved test files and the documentation) awaits review.
+- Status: Done — the plan merged in #330 and PR-A (the host decoder, the eleven moved test files and the documentation) in #342.
 - Size: M — a test helper plus moving eleven test files onto it.
 - Prerequisites: The technical debt register (#326), merged.
-- OpenSpec: [run-test-decodes-on-host](../openspec/changes/run-test-decodes-on-host/)
+- OpenSpec: [run-test-decodes-on-host](../openspec/changes/archive/2026-12-07-run-test-decodes-on-host/)
 
 ### Medium
 

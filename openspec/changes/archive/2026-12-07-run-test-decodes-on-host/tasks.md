@@ -47,22 +47,22 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - Risks and decisions: host and container output could differ for unusual inputs; the fixtures are the decoder package's own.
 
-- [x] 1.1 From a separate checkout at the base commit, before any change, record the baseline: every moved PG and process file's pass and skip counts and durations, and the full PG and process tier durations at default concurrency. Then confirm the fixtures the decoder package's tests decode on the host, including an image and the Research PDF, and which exercise decode, renditions and a view.
+- [x] 1.1 From a separate checkout at the base commit, record the baseline: every moved PG and process file's pass and skip counts and durations, and the full PG and process tier durations at default concurrency. The recorded evidence (#342) is the full-tier baseline at `9f02c8c7` and paired per-file runs of base against branch; a separate per-file record taken before any change is not recorded. Then confirm the fixtures: the decoder package's bench photo (`media-decoder/tests/fixtures/parity/bench-photo.png`) and Intake's Research PDF (`literalResearchPdf()`), which `tests/support/decoder-samples.ts` uses for decode, renditions and a view in Intake's fast and parity checks.
 
-- [x] 1.2 RED: add `tests/host-decoder.test.ts` and run it; it fails for the missing helper.
+- [x] 1.2 RED: add `tests/host-decoder.test.ts`. It landed with the helper in one commit, and no run against a missing helper is recorded; the recorded RED evidence is the per-check mutations in 1.2.5.
   - [x] 1.2.1 Decode, rendition and view, once unreserved and once under each of the `decode`, `backfill` and `figure` reservations, with the launcher recording every request it serves.
 
-  - [x] 1.2.2 The launcher called directly: a foreign image is refused; a malformed packet, an early child exit, a stdin write error, output past the cap and a deadline overrun each throw `decoder_interrupted` and leave no child running. Each case that starts a child that would not end by itself (the deadline overrun) has its own watchdog, well beyond the test-sized deadline, that fails the test, and kills and reaps the owned process group in `finally`.
+  - [x] 1.2.2 Called directly: `hostLaunch` refuses a foreign image; the child runner (`runDecoderChild`, through the test's `runControlled`) throws `decoder_interrupted` and leaves no child running for a malformed packet, an early child exit, a stdin write error, output past the cap and a deadline overrun. Each case that starts a child that would not end by itself (the deadline overrun) has its own watchdog, well beyond the test-sized deadline, that fails the test, and signals the owned process groups in `finally`. That path does not wait for the groups to disappear (`notes.md`).
 
   - [x] 1.2.3 At the socket: a launcher failure is a 502, and the client reports `decoder_dispatch_refused`.
 
-  - [x] 1.2.4 In the serial process tier (`tests/process/serial/host-decoder-supervisor.test.ts`, since it measures wall-clock time): with a long decode deadline, killing only the test process while a controlled never-ending child runs leaves no decoder running within a much shorter parent-loss window. An independent outer timeout bounds the test, and `finally` reaps the owned process group, including during the mutation runs of 1.2.5. Cases 1.2.1–1.2.3 stay in the fast suite, which needs no Docker; the host cases there assert the expected readiness, page count, dimensions and rendition sizes directly.
+  - [x] 1.2.4 In the serial process tier (`tests/process/serial/host-decoder-supervisor.test.ts`, since it measures wall-clock time): with a long decode deadline, killing only the test process while a controlled never-ending child runs leaves no decoder running within a much shorter parent-loss window. An independent outer timeout bounds the test, and `finally` signals the decoder and supervisor groups and waits for the watcher and the stand-in to end. It does not wait for those two groups to disappear (`notes.md`). That bounded cleanup is the shipped test's; in the 1.2.5 mutation of the pre-fix serial test, marker polling was not abortable and the file ran until an external 90-second bound killed it (#342). Cases 1.2.1–1.2.3 stay in the fast suite, which needs no Docker; the host cases there assert the expected readiness, page count, dimensions and rendition sizes directly.
 
-  - [x] 1.2.5 Prove each failure case catches its fault: run it with that check disabled in the runner and see it fail, then restore the check. With the deadline disabled, the overrun case must fail within its watchdog, not hang the suite.
+  - [x] 1.2.5 Prove each failure case catches its fault: run it with that check disabled and see it fail, then restore the check. The check lives in the component that enforces it: the exit, output-cap, stdin and pipe-bound checks in the child runner (`decoder-child.ts`), the deadline, parent-loss and descendant checks in the supervisor (`host-decoder-supervisor.ts`), and image refusal in `host-decoder.ts`. With the supervisor's deadline disabled, the overrun case must fail within its watchdog, not hang the suite. The mutations and their failing cases are tabled on #342; reversing the PID report and the go byte was not caught (KI-031).
 
 - [x] 1.3 GREEN: generalise the child runner in `decoder-child.ts` to a whole packet following `launchDecoder`'s contract, add `host-decoder.ts`, and make the fast test pass.
 
-- [x] 1.3.1 Qualification, run locally once the fast test passes and before any test moves, with the real decoder image required: the same PNG and Research PDF through Docker and through the host decoder agree on readiness, page count, dimensions and rendition sizes (image bytes may differ). Record the result on the PR; it is not part of the fast suite, which needs no Docker.
+- [x] 1.3.1 Qualification, run locally once the fast test passes and before any test moves, with the real decoder image required: the same PNG and Research PDF through Docker and through the host decoder agree on readiness, page count, dimensions and rendition sizes (image bytes may differ). Record the result on the PR; it is not part of the fast suite, which needs no Docker. #342 records a complete matching result but not when it ran, so that it ran before any test moved is not recorded.
 
 - [x] 1.4 Move the existing grid, preview and logo operations onto the shared runner; run `pg/image-tools` and `pg/lot-groups`, their current users.
 
@@ -94,9 +94,11 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [x] 2.4 Add a PG case: a known-good upload whose host decode is made to fail (the launcher configured with a child script that exits non-zero) is stored as `interrupted`; it fails while the decode succeeds.
 
-- [x] 2.5 Run the moved files directly against an explicitly allocated PostgreSQL with `INTAKE_MEDIA_DECODER_IMAGE` unset and the decoder launch unavailable; compare counts and durations with the baseline.
+- [x] 2.5 Run the moved files directly against an explicitly allocated PostgreSQL with `INTAKE_MEDIA_DECODER_IMAGE` unset and the decoder launch unavailable (a failing `docker` first on `PATH`; see `notes.md` for what that does not rule out); compare counts and durations with the baseline.
 
-- [x] 2.6 Run the full PG tier with the real decoder and probe images configured, report any skips, and compare its duration with the baseline on the same host and PostgreSQL allocation; lower the per-file capacity to 1 if it regressed or a deadline was hit.
+- [x] 2.6 Run the full PG tier with the real decoder and probe images configured and report any skips; no deadline was hit. Compare the moved files' durations in paired per-file runs under the same load (`notes.md`).
+
+- [ ] 2.6.1 Deferred: compare the full PG tier's duration with the baseline under comparable load. The before and after totals ran under different load, so full-tier speed is unverified.
 
 ## 3. Move the process setup-only tests
 
@@ -122,7 +124,9 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [x] 3.3 Run the moved files directly against an explicitly allocated PostgreSQL with the image unset; compare with the baseline.
 
-- [x] 3.4 Run the full process tier with the real decoder and probe images configured, report any skips, and compare its duration with the baseline as in 2.6.
+- [x] 3.4 Run the full process tier with the real decoder and probe images configured and report any skips; no deadline was hit.
+
+- [ ] 3.4.1 Deferred: compare the full process tier's duration with the baseline under comparable load, as in 2.6.1.
 
 ## 4. Documentation and the register
 
@@ -146,24 +150,24 @@ Task 1 records the baselines for both tiers from an unmodified checkout first. T
 
 - [x] 4.2 Update the register's item 1, and set BI-030 to In review.
 
-- [x] 4.3 Contention check: from two worktrees, run one moved case each at the same time with the launcher made to hold each request open until both have arrived, and confirm each completes through its own socket. The rendezvous has its own timeout that rejects the launch when the other run does not arrive, and the whole check runs under an outer bound whose `finally` stops both runs and reaps their process groups. Record it for the PR description; full-tier runs stay separate regression evidence.
+- [x] 4.3 Contention check: from two worktrees, run one moved case each at the same time with the launcher made to hold each request open until both have arrived, and confirm each completes through its own socket. It ran and passed at `34490d91` (#342); the check's group signalling and the dispatcher's shutdown changed before the merged `6e30f144`, and it was not rerun on that head, so the cleanup described next is confirmed by reading the code, not by that run. The rendezvous has its own timeout that rejects the launch when the other run does not arrive, and the whole check runs under an outer bound whose `finally` signals both test runs' process groups and waits, within a bound, for the two direct children to close. The detached decoder groups rely on the supervisor's cleanup; that they have gone is not checked (`notes.md`). Record it for the PR description; full-tier runs stay separate regression evidence.
 
 - [x] 4.4 Write `notes.md` entries for any departure from this plan.
 
 ## Delivery evidence and lifecycle follow-up
 
-- [x] Plan: independent review of the exact plan commit (five rounds, recorded on #330).
+- [x] Plan: five independent review rounds, through `125da316`, recorded on #330. The published head `7ef8a207`, which changed the contention verification in the design and tasks, was not reviewed again.
 
 - [x] Plan: published as #330 with CI green (path detection and Markdown lint; the other jobs skipped for a docs-only change).
 
 - [x] Plan: merged (#330, `8febbce3`).
 
-- [ ] PR-A: independent review of the exact head commit is clean.
+- [x] PR-A: independent review of the exact head commit is clean (round 9 of nine, `e6bf654b`, recorded on #342).
 
-- [ ] PR-A: local PG and process results, contention and parity checks recorded in the PR description.
+- [x] PR-A: local PG and process results, contention and parity checks recorded in the PR description (#342).
 
-- [ ] PR-A: CI green.
+- [x] PR-A: CI green.
 
-- [ ] PR-A: merged.
+- [x] PR-A: merged (#342, `6e30f144`).
 
-- [ ] Done bundle: after PR-A merges, set BI-030 to Done, update the register, and archive the change if authorized.
+- [x] Done bundle: after PR-A merges, set BI-030 to Done, update the register, and archive the change.
