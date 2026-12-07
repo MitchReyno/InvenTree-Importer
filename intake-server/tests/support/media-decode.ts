@@ -9,9 +9,8 @@ const DECODE_WAIT_MS = 60_000
 const BUSY_PAUSE_MS = 100
 
 /**
- * Decodes the next queued media command. The decoder is shared by every test process on the
- * host, so a run may find it busy or defer the command it claimed; both leave the command queued
- * for the next run. Fails when nothing is queued or the decoder stays busy. The window limits
+ * Decodes the next queued media command. Whichever dispatcher the caller uses, a run may find
+ * it busy or defer the command it claimed; both leave the command queued for the next run. Fails when nothing is queued or the decoder stays busy. The window limits
  * when a try may start; each try is bounded by the worker's own decode limits, so one started
  * just inside the window may end after it.
  * `decoded` means the command reached a terminal result; callers check the state they need.
