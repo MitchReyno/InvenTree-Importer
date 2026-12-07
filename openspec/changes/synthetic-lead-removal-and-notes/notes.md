@@ -69,6 +69,10 @@ None yet.
   - A fallback-note removal that forgets a `/6` identity marks its estimate due, as a hidden reading does, so a capped lot sends it after Undo.
   - The design states the `/6` and `/7` rules for an unlisted reading separately.
   - "a /6 count due after a removal…" was flaky: photos are read in version order and one photo had a random version. Both are pinned now.
+- **2026-12-08T03:15+11:00, review round 14:** two important findings and one minor.
+  - Fixed: at the `/6` estimate check, an unread note on a photo another fetch found removed leads to a replan rather than failing the turn.
+  - Declined: a count from a reading new since the last identity is sent ahead of a due estimate's count when both are cited, as it would be without the removal; the design now says so. Sending the restored photo's older count instead would state a count older than the newest evidence.
+  - The design now separates sending no replacement `/6` estimate from whether the earlier estimate stays current, which the server decides.
 
 ## Open items
 

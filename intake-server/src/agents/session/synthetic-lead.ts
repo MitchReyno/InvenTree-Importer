@@ -1326,7 +1326,12 @@ export async function syntheticLeadTurn(
       // readings that still hold, each pass leaving out at least one more.
       if (quantity) {
         const states = await Promise.all(cited.map((observation) => noteState(observation)))
-        if (states.includes('unread')) {
+        // An unread note on a photo another fetch found removed is planned around, not failed on.
+        const unreadLive = cited.some(
+          (observation, index) =>
+            states[index] === 'unread' && !removedNow.has(versionOf(observation) ?? ''),
+        )
+        if (unreadLive) {
           await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
           return
         }

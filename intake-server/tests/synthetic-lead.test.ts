@@ -4049,3 +4049,39 @@ test('a capped /6 label-only lot whose fallback note is removed sends its estima
     assert.deepEqual(quantities(), ['7', '7'])
   })
 })
+
+test('a /6 estimate check that finds a photo removed replans, though another read of it failed', async () => {
+  await withCwd(async (cwd) => {
+    // Two readings of one photo: Review removes it after the identity, and one of the two
+    // estimate-time fetches fails outright.
+    const twice: Photo = { ...pinned('6', ''), note: 'LED 0603 red ×5; LED 0603 red' }
+    let identified = false
+    let fetched = 0
+    const {
+      call: scripts,
+      proposals,
+      server,
+    } = scripted([], [batchView(), batchView()], [], {
+      notes: { [twice.versionId]: twice.note },
+    })
+    const call = viewing(
+      async (tool, args) => {
+        if (identified && tool === 'fetch_evidence') {
+          fetched += 1
+          return fetched === 1 ? TOOL_FAILED : { ok: false, error: 'media_evidence_removed' }
+        }
+        const reply = await scripts(tool, args)
+        identified ||= tool === 'propose'
+        return reply
+      },
+      server,
+      () => batchView('1'),
+    )
+
+    await syntheticLeadTurn(call, leadInput([twice], 6), cwd, [])
+
+    assert.equal(proposals.length, 1)
+    assert.equal('quantity' in proposals[0], false)
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+  })
+})
