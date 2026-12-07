@@ -236,7 +236,7 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 - **Status:** Open
 - **Area:** `tooling/deployment/tests/dispatch/smoke.sh`, the VM tool worker and `intake-server/src/agents/child.ts`; [processing-agent-sessions](../openspec/specs/processing-agent-sessions/spec.md), "Memory exhaustion is its own failure".
 - **Reached by:** a change that breaks reading the worker container's out-of-memory count or recognizing the kernel's `SIGKILL` inside the guest.
-- **Impact:** only unit tests, a fake guest and a manual memory measurement cover it, so a guest-side regression would reach real batches as a generic process failure. The smoke modes BI-031 adds use controlled workers and fake CLIs without memory pressure.
+- **Impact:** only unit tests and a fake guest cover it, so a guest-side regression would reach real batches as a generic process failure. BI-031's manual sampler records `memory.peak` and `MemAvailable` as sizing evidence; a sampling run need not include a kernel kill or a stored memory diagnostic, so it does not cover kill recognition. The smoke modes BI-031 adds use controlled workers and fake CLIs without memory pressure.
 - **Direction:** add a controlled tool-worker target that runs a fake Claude CLI on the subscription route and exceeds its memory limit, and a smoke mode that checks the stored cause.
 - **Found in:** `explicit-agent-turn-state` plan review.
 
