@@ -201,6 +201,7 @@ export class SnapshotStore {
       clearTimeout(pending.timer)
     }
     this.#pending.clear()
+    this.#lastWrite.clear()
     for (const key of this.#snapshotKeys()) {
       this.#remove(key)
     }

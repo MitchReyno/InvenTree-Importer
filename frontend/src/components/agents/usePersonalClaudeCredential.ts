@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWriteGate } from '#/context'
 import { WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
 
@@ -53,6 +53,9 @@ function reasonFor(error: unknown) {
   if (status === 'no_database') {
     return 'Intake is running without its database, so the token can’t be changed. Nothing was sent.'
   }
+  if (status === 'history_changed') {
+    return 'Intake’s database was restored, so the token can’t be changed until the restored data loads. Nothing was sent.'
+  }
   if (status === 400) {
     return 'The agent VM refused the token. The saved token is unchanged.'
   }
@@ -63,7 +66,9 @@ function reasonFor(error: unknown) {
 function blockedHere(error: unknown) {
   return (
     error instanceof CredentialRequestError &&
-    (error.status === 'update_required' || error.status === 'no_database')
+    (error.status === 'update_required' ||
+      error.status === 'no_database' ||
+      error.status === 'history_changed')
   )
 }
 
@@ -76,7 +81,8 @@ function refused(error: unknown) {
       error.status === 409 ||
       error.status === 'insecure' ||
       error.status === 'update_required' ||
-      error.status === 'no_database')
+      error.status === 'no_database' ||
+      error.status === 'history_changed')
   )
 }
 
@@ -111,6 +117,8 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   // Held only while the dialog is open, for the requests this generation sends.
   const key = useRef('')
   const gate = useWriteGate()
+  const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
+  const transport = useMemo(() => (gate ? gate.bound(ownerEpoch) : fetch), [gate, ownerEpoch])
   const token = useRef<HTMLInputElement>(null)
   const generation = useRef(0)
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -141,10 +149,12 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       held.current = ''
       if (sent.current) {
         sent.current = false
-        void notify.current(undefined)
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined)
+        }
       }
     }
-  }, [])
+  }, [gate, ownerEpoch])
 
   async function request(action: CredentialAction, revision?: string, value?: string) {
     if (!window.isSecureContext) {
@@ -156,7 +166,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     const timer = setTimeout(() => deadline.abort(), MANAGEMENT_TIMEOUT_MS)
     try {
       // The page's write gate refuses it, at send time, once the page needs an update.
-      response = await (gate?.fetch ?? fetch)('/personal-runner/claude', {
+      response = await transport('/personal-runner/claude', {
         method: 'POST',
         cache: 'no-store',
         credentials: 'omit',
@@ -247,7 +257,9 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       const next = await request(action, status.revision, value)
       if (mine !== generation.current) {
         // Closed or rekeyed meanwhile: the change is done now, so the card reads the VM again.
-        void notify.current(undefined, true)
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined, true)
+        }
         return
       }
       changing.current = false
@@ -280,7 +292,9 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
         return
       }
       if (mine !== generation.current) {
-        void notify.current(undefined, true)
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined, true)
+        }
         return
       }
       changing.current = false

@@ -70,6 +70,8 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
   const listeners = new Set<() => void>()
   // The database history this page's state was built on, sent with every Intake API request.
   let history: string | undefined
+  // The replacement history observed during a pending boundary, or undefined for a same-id head regression.
+  let pendingHistory: string | undefined
   // Set from the moment another history (or a head moving backwards) is seen until it is adopted.
   let boundary = false
   // Bumped at each boundary; a response to a request sent under an earlier one is never used.
@@ -84,21 +86,36 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
   }
 
   /** Earlier reads, queued writes and waiters belong to the history before this point. */
-  const markBoundary = () => {
+  const markBoundary = (candidate?: string) => {
     generation += 1
-    if (!boundary) {
-      boundary = true
-      notify()
-    }
+    boundary = true
+    pendingHistory = candidate
+    notify()
   }
 
   /** Records a history a response, bootstrap or `ready` named; another one is a boundary. */
   const observeHistory = (id: string) => {
-    if (history === undefined) {
-      history = id
-      notify()
-    } else if (id !== history) {
-      markBoundary()
+    if (!boundary) {
+      if (history === undefined) {
+        history = id
+        notify()
+        return
+      }
+      if (id !== history) {
+        markBoundary(id)
+      }
+      return
+    }
+    if (pendingHistory === undefined) {
+      if (id !== history) {
+        markBoundary(id)
+      } else {
+        pendingHistory = id
+      }
+      return
+    }
+    if (id !== pendingHistory) {
+      markBoundary(id)
     }
   }
 
@@ -108,6 +125,7 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
    */
   const adoptHistory = (id: string | undefined) => {
     history = id
+    pendingHistory = undefined
     boundary = false
     epoch += 1
     notify()
@@ -198,7 +216,8 @@ export function createWriteGate(transport: typeof fetch = (...args) => fetch(...
   }
 
   return {
-    blocked: () => blocked ?? (boundary ? 'history_changed' : null),
+    blocked: () =>
+      blocked === 'update_required' ? 'update_required' : boundary ? 'history_changed' : blocked,
     latch,
     history: () => history,
     boundary: () => boundary,

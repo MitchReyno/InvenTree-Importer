@@ -536,3 +536,26 @@ it('a start the page refuses after it needs an update says nothing was sent and 
   expect(sent()).toEqual([{ action: 'status' }])
   expect(onChanged).not.toHaveBeenCalled()
 })
+
+it('unmounting on a restore adoption dispatches no status or cancel call to the restored page', async () => {
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  send.mockResolvedValueOnce(signedOut()).mockResolvedValueOnce(challenge())
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <ChatGPTSignIn onConfirmed={onConfirmed} onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT…' }))
+  await enterKey()
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with ChatGPT' }))
+  expect(await screen.findByText('TEST-CODE')).toBeVisible()
+  onChanged.mockClear()
+  const sentBeforeAdoption = send.mock.calls.length
+
+  act(() => gate.adoptHistory('70000000-0000-4000-8000-00000000000b'))
+  view.unmount()
+  await wait(10_000)
+  expect(send).toHaveBeenCalledTimes(sentBeforeAdoption)
+  expect(onChanged).not.toHaveBeenCalled()
+})

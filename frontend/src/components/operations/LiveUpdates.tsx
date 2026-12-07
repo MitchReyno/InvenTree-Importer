@@ -278,12 +278,14 @@ export function LiveUpdates({
             }
             // This page's cursors only ever come from this server, so a lower head means the
             // stream's history moved backwards even under the same id.
-            const regressed = frame.cursors.some((cursor) => {
-              const held = cursors.current.find((known) => known.stream_id === cursor.stream_id)
-              return held !== undefined && BigInt(cursor.sequence) < BigInt(held.sequence)
-            })
-            if (regressed) {
-              gate?.markBoundary()
+            if (!gate?.boundary()) {
+              const regressed = frame.cursors.some((cursor) => {
+                const held = cursors.current.find((known) => known.stream_id === cursor.stream_id)
+                return held !== undefined && BigInt(cursor.sequence) < BigInt(held.sequence)
+              })
+              if (regressed) {
+                gate?.markBoundary()
+              }
             }
             if (gate?.boundary()) {
               // The Effect retires this socket; its frames no longer describe this page's state.

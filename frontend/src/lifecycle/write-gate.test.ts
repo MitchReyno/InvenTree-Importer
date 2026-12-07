@@ -167,8 +167,8 @@ test('a response from another history is a boundary: nothing sent before it, or 
   const late = await save.catch((error: unknown) => error)
   expect(late).toBeInstanceOf(HistoryChanged)
   expect((late as HistoryChanged).status).toBe(200)
-  // Acknowledged on the earlier history: not a refusal, but not applied to this one either.
-  expect(classifyFailure(late)).toEqual({ kind: 'rejected', code: 'saved_before_restore' })
+  // Outcome in the restored history is unknown without validating a receipt against B.
+  expect(classifyFailure(late)).toEqual({ kind: 'rejected', code: 'history_changed' })
 
   // Until the page adopts the restored history, it sends nothing, reads included.
   await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
@@ -277,4 +277,137 @@ test('a fetch bound to one mount refuses to send once the page adopts another hi
   expect(transport).toHaveBeenCalledOnce()
   await gate.bound()('/api/v1/header-work')
   expect(transport).toHaveBeenCalledTimes(2)
+})
+
+const HISTORY_C = '70000000-0000-4000-8000-00000000000c'
+
+test('observing a second replacement during a pending boundary bumps generation and notifies listeners', () => {
+  const gate = createWriteGate()
+  const listener = vi.fn()
+  gate.observeHistory(HISTORY_A)
+  gate.subscribe(listener)
+
+  gate.observeHistory(HISTORY_B)
+  const genB = gate.generation()
+  expect(gate.boundary()).toBe(true)
+  expect(listener).toHaveBeenCalledOnce()
+
+  // Observing the same candidate B again keeps the prepared generation intact.
+  gate.observeHistory(HISTORY_B)
+  expect(gate.generation()).toBe(genB)
+  expect(listener).toHaveBeenCalledOnce()
+
+  // Observing a newer replacement C invalidates B's generation and notifies listeners.
+  gate.observeHistory(HISTORY_C)
+  expect(gate.generation()).toBe(genB + 1)
+  expect(listener).toHaveBeenCalledTimes(2)
+})
+
+test('a no-database latch does not mask a pending boundary, while update-required does', () => {
+  const gate = createWriteGate()
+  gate.observeHistory(HISTORY_A)
+  gate.observeHistory(HISTORY_B)
+  expect(gate.blocked()).toBe('history_changed')
+
+  gate.latch('no_database')
+  expect(gate.blocked()).toBe('history_changed')
+
+  gate.latch('update_required')
+  expect(gate.blocked()).toBe('update_required')
+})
+
+test('seeded random sequence keeps boundary, latch priority and epoch-bound invariants', async () => {
+  const seed = 20261207
+  let state = seed >>> 0
+
+  const nextInt = (max: number) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    return state % max
+  }
+
+  const histories = [HISTORY_A, HISTORY_B, HISTORY_C] as const
+  const transport = vi.fn<typeof fetch>(async () => named(HISTORY_A))
+  const gate = createWriteGate(transport)
+  const log: string[] = []
+  let expectedUpdateRequired = false
+  let expectedNoDatabase = false
+  let expectedBoundary = false
+  let expectedHistory: string | undefined
+  let expectedEpoch = 0
+  let staleBound = gate.bound(0)
+
+  try {
+    for (let step = 0; step < 100; step += 1) {
+      const action = nextInt(6)
+      if (action === 0) {
+        const id = histories[nextInt(histories.length)]!
+        log.push(`observe:${id.slice(-1)}`)
+        const prevGen = gate.generation()
+        gate.observeHistory(id)
+        if (!expectedBoundary) {
+          if (expectedHistory === undefined) {
+            expectedHistory = id
+          } else if (id !== expectedHistory) {
+            expectedBoundary = true
+            expect(gate.generation()).toBe(prevGen + 1)
+          }
+        }
+      } else if (action === 1) {
+        log.push('markBoundary')
+        const prevGen = gate.generation()
+        gate.markBoundary()
+        expectedBoundary = true
+        expect(gate.generation()).toBe(prevGen + 1)
+      } else if (action === 2) {
+        const id = nextInt(4) === 3 ? undefined : histories[nextInt(histories.length)]!
+        log.push(`adopt:${id ? id.slice(-1) : 'none'}`)
+        gate.adoptHistory(id)
+        expectedHistory = id
+        expectedBoundary = false
+        expectedEpoch += 1
+        staleBound = gate.bound(expectedEpoch - 1)
+      } else if (action === 3) {
+        log.push('latch:no_database')
+        gate.latch('no_database')
+        if (!expectedUpdateRequired) {
+          expectedNoDatabase = true
+        }
+      } else if (action === 4) {
+        log.push('latch:update_required')
+        gate.latch('update_required')
+        expectedUpdateRequired = true
+      } else {
+        log.push('fetch')
+        const callsBefore = transport.mock.calls.length
+        if (expectedEpoch > 0) {
+          await expect(staleBound('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
+          expect(transport).toHaveBeenCalledTimes(callsBefore)
+        }
+        if (expectedBoundary) {
+          await expect(gate.fetch('/api/v1/header-work')).rejects.toBeInstanceOf(HistoryChanged)
+          expect(transport).toHaveBeenCalledTimes(callsBefore)
+        }
+        if (expectedUpdateRequired || expectedNoDatabase || expectedBoundary) {
+          await expect(gate.fetch('/api/v1/agents/pause', { method: 'PUT' })).rejects.toThrow()
+          expect(transport).toHaveBeenCalledTimes(callsBefore)
+        }
+      }
+
+      const expectedBlock = expectedUpdateRequired
+        ? 'update_required'
+        : expectedBoundary
+          ? 'history_changed'
+          : expectedNoDatabase
+            ? 'no_database'
+            : null
+      expect(gate.blocked()).toBe(expectedBlock)
+      expect(gate.boundary()).toBe(expectedBoundary)
+      expect(gate.history()).toBe(expectedHistory)
+      expect(gate.epoch()).toBe(expectedEpoch)
+    }
+  } catch (error) {
+    throw new Error(`Seed ${seed} failed after [${log.join(', ')}]: ${String(error)}`, {
+      cause: error,
+    })
+  }
 })

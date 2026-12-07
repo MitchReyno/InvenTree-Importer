@@ -39,15 +39,17 @@ export function ServerStateProvider({ children, scope, client }: Props) {
         keepClosedLookups(queryClient)
       }
       // A boundary drops every snapshot at once, before a reload could show one: a head that
-      // moved backwards keeps the history's id, so the tag alone can't refuse them.
+      // moved backwards keeps the history's id, so the tag alone can't refuse them. It also
+      // revokes verification proof synchronously while keeping cached data for comparison.
       if (gate.boundary()) {
         snapshots.clear()
+        registry.revokeAllVerification()
       }
     }
 
     keep()
     return gate.subscribe(keep)
-  }, [gate, queryClient])
+  }, [gate, queryClient, registry])
 
   // Session storage keeps snapshots for this scope only: the next scope deletes the others when it
   // starts, and a scope that ends drops its waiting writes. Replaying this Effect keeps them.

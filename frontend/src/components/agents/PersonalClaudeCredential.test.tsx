@@ -370,3 +370,29 @@ it('a save the page refuses after the status was read says so once and reads not
   expect(sent()).toEqual([{ action: 'status' }])
   expect(onChanged).not.toHaveBeenCalled()
 })
+
+it('unmounting on a restore adoption sends nothing and drops late answers from the earlier history', async () => {
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const stored = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+    .mockReturnValueOnce(stored.promise)
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+  await enterKey()
+  await screen.findByText('No token is saved.')
+  typeToken(TOKEN)
+  fireEvent.click(save())
+
+  act(() => gate.adoptHistory('70000000-0000-4000-8000-00000000000b'))
+  view.unmount()
+  await act(async () => stored.resolve(Response.json({ configured: true, revision: 'two' })))
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(sent()).toEqual([{ action: 'status' }, { action: 'save', revision: 'one', token: TOKEN }])
+  expect(onChanged).not.toHaveBeenCalled()
+})

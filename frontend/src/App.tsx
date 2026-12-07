@@ -10,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -35,6 +36,11 @@ import { IntakeConnectionProvider, WriteGateContext } from '#/context'
 import { createWriteGate, NO_DATABASE_HEADER } from './lifecycle/write-gate'
 import { clearUnsavedDrafts, hasUnsavedDrafts } from './lifecycle/unsaved-drafts'
 import { clearPending, hasPendingMessages } from './processing/pending-messages'
+import {
+  clearPendingSends,
+  hasAnyPendingSend,
+  subscribePendingSends,
+} from './processing/pending-sends'
 import { IntakeConnectionLabel } from './components/masthead/IntakeConnectionLabel'
 import { LiveUpdates } from './components/operations/LiveUpdates'
 import { PageDebugPanel } from './components/operations/PageDebugPanel'
@@ -81,6 +87,40 @@ function createRouteChunks() {
 
 const initialRouteChunks = createRouteChunks()
 
+const HISTORY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+type BootstrapRead = Awaited<ReturnType<ReturnType<typeof intakeClient>['bootstrap']>>
+
+type PreparedBootstrap =
+  | {
+      generation: number
+      state: 'read'
+      value: BootstrapRead
+      noDatabase: boolean
+    }
+  | { generation: number; state: 'failed' }
+
+function isValidHistoryUuid(value: unknown): value is string {
+  return typeof value === 'string' && HISTORY_UUID.test(value)
+}
+
+async function hasInvalidConfiguredHistory(response: Response | undefined) {
+  if (!response) {
+    return false
+  }
+  const body: unknown = await response.json().catch(() => undefined)
+  if (typeof body !== 'object' || body === null) {
+    return false
+  }
+  const record = body as Record<string, unknown>
+  return (
+    record.status === 'configured' &&
+    'history_id' in record &&
+    record.history_id !== undefined &&
+    !isValidHistoryUuid(record.history_id)
+  )
+}
+
 export default function App() {
   const {
     route,
@@ -99,117 +139,204 @@ export default function App() {
   const history = useSyncExternalStore(writeGate.subscribe, writeGate.history)
   const historyEpoch = useSyncExternalStore(writeGate.subscribe, writeGate.epoch)
   const historyBoundary = useSyncExternalStore(writeGate.subscribe, writeGate.boundary)
+  const historyGeneration = useSyncExternalStore(writeGate.subscribe, writeGate.generation)
+  const pendingSendActive = useSyncExternalStore(subscribePendingSends, hasAnyPendingSend)
+  const bootstrapSeq = useRef(0)
+  const [prepared, setPrepared] = useState<PreparedBootstrap | null>(null)
   const bootstrapQuery = useQuery({
     queryKey: ['bootstrap', location.origin],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      bootstrapSeq.current += 1
+      const seq = bootstrapSeq.current
+      const startGen = writeGate.generation()
+      const startEpoch = writeGate.epoch()
+      const wasBoundary = writeGate.boundary()
+
+      const isCurrent = () =>
+        !signal.aborted && seq === bootstrapSeq.current && writeGate.epoch() === startEpoch
+
       let noDatabase = false
-      const value = await intakeClient(location.origin, async (input, init) => {
-        const response = await fetch(input, init)
-        if (response.headers.get(NO_DATABASE_HEADER) === 'none') {
-          noDatabase = true
-          writeGate.latch('no_database')
+      let invalidHistory = false
+      let rawOkResponse: Response | undefined
+      let value: BootstrapRead
+      try {
+        value = await intakeClient(location.origin, async (input, init) => {
+          const response = await fetch(input, {
+            ...init,
+            signal: init?.signal ?? signal,
+          })
+          const historyHeader = response.headers.get(NO_DATABASE_HEADER)
+          if (historyHeader === 'none') {
+            noDatabase = true
+          } else if (historyHeader !== null && !isValidHistoryUuid(historyHeader)) {
+            invalidHistory = true
+          }
+          if (response.ok && typeof response.clone === 'function') {
+            rawOkResponse = response.clone()
+          }
+          return response
+        }).bootstrap()
+      } catch (error) {
+        if (isCurrent()) {
+          if (invalidHistory || (await hasInvalidConfiguredHistory(rawOkResponse))) {
+            writeGate.latch('update_required')
+          } else if (wasBoundary && writeGate.generation() === startGen) {
+            setPrepared({ generation: startGen, state: 'failed' })
+          }
         }
-        return response
-      }).bootstrap()
-      // A configured server names its history; one that doesn't is from another build, and this
-      // tab must not adopt its token for writes.
-      if (!noDatabase && value.status === 'configured') {
-        if (value.history_id) {
-          writeGate.observeHistory(value.history_id)
-        } else {
-          writeGate.latch('update_required')
-        }
+        throw error
       }
+
+      if (!isCurrent()) {
+        return value
+      }
+      if (invalidHistory) {
+        writeGate.latch('update_required')
+        return value
+      }
+      if (!wasBoundary) {
+        if (writeGate.generation() !== startGen) {
+          return value
+        }
+        if (noDatabase) {
+          writeGate.latch('no_database')
+        } else if (value.status === 'configured') {
+          // A configured server names its history; one that doesn't is from another build, and
+          // this tab must not adopt its token for writes.
+          if (value.history_id) {
+            writeGate.observeHistory(value.history_id)
+          } else {
+            writeGate.latch('update_required')
+          }
+        }
+        return value
+      }
+
+      if (writeGate.generation() !== startGen) {
+        return value
+      }
+      if (noDatabase) {
+        setPrepared({ generation: startGen, state: 'read', value, noDatabase: true })
+        return value
+      }
+      if (value.status === 'configured') {
+        if (!value.history_id) {
+          writeGate.latch('update_required')
+          return value
+        }
+        writeGate.observeHistory(value.history_id)
+        if (writeGate.generation() === startGen) {
+          setPrepared({ generation: startGen, state: 'read', value, noDatabase: false })
+        }
+        return value
+      }
+      setPrepared({ generation: startGen, state: 'read', value, noDatabase: false })
       return value
     },
     staleTime: Infinity,
     refetchOnMount: false,
   })
   const refetchBootstrap = bootstrapQuery.refetch
-  type BootstrapRead = NonNullable<typeof bootstrapQuery.data>
 
-  // The bootstrap the page's server state is built on. During a boundary it stays the earlier
-  // one, so a refetched token, scope or history replaces nothing until the page adopts it.
+  // The bootstrap the page's server state is built on. During a boundary (or once update-required
+  // / no-database latches on a later read) it stays the earlier one, so a refetched token, scope
+  // or history replaces nothing until the page adopts it.
   const [adopted, setAdopted] = useState<BootstrapRead>()
   useEffect(() => {
-    if (!historyBoundary && bootstrapQuery.data) {
+    if (bootstrapQuery.data && (!adopted || (!historyBoundary && writesBlocked === null))) {
       setAdopted(bootstrapQuery.data)
     }
-  }, [historyBoundary, bootstrapQuery.data])
+  }, [adopted, historyBoundary, bootstrapQuery.data, writesBlocked])
 
   // After a restore (or a head moving backwards) the page reads bootstrap again. Only a read that
-  // succeeds after the boundary began is adopted (a refetch cancels any read already out); the
-  // page then remounts on it, at once unless input is unsaved.
-  const [boundaryAt, setBoundaryAt] = useState(0)
+  // succeeds for the current boundary generation is adopted; the page then remounts on it, at once
+  // unless input or an in-flight chat send is unsaved.
   useEffect(() => {
     if (historyBoundary) {
-      setBoundaryAt(Date.now())
       void refetchBootstrap()
     } else {
-      setBoundaryAt(0)
+      setPrepared(null)
     }
-  }, [historyBoundary, refetchBootstrap])
+  }, [historyBoundary, historyGeneration, refetchBootstrap])
   const readRestored = useCallback(() => {
     void refetchBootstrap()
   }, [refetchBootstrap])
-  const restored:
-    { state: 'reading' } | { state: 'failed' } | { state: 'read'; value: BootstrapRead } =
-    !historyBoundary || boundaryAt === 0 || bootstrapQuery.isFetching
-      ? { state: 'reading' }
-      : bootstrapQuery.isSuccess && bootstrapQuery.dataUpdatedAt >= boundaryAt
-        ? { state: 'read', value: bootstrapQuery.data }
-        : bootstrapQuery.errorUpdatedAt >= boundaryAt
-          ? { state: 'failed' }
-          : { state: 'reading' }
-  const restoredValue = restored.state === 'read' ? restored.value : undefined
+  const restored = useMemo<
+    | { state: 'reading' }
+    | { state: 'failed' }
+    | { state: 'read'; value: BootstrapRead; noDatabase: boolean }
+  >(
+    () =>
+      !historyBoundary ||
+      bootstrapQuery.isFetching ||
+      !prepared ||
+      prepared.generation !== historyGeneration
+        ? { state: 'reading' }
+        : prepared,
+    [historyBoundary, bootstrapQuery.isFetching, prepared, historyGeneration],
+  )
   const adoptRestored = useCallback(
-    (value: BootstrapRead) => {
+    (value: BootstrapRead, noDatabase: boolean) => {
       setAdopted(value)
-      writeGate.adoptHistory(value.history_id)
+      if (noDatabase) {
+        writeGate.latch('no_database')
+      }
+      writeGate.adoptHistory(noDatabase ? undefined : value.history_id)
     },
     [writeGate],
   )
   const loadRestored = useCallback(() => {
-    if (restoredValue) {
-      // The remount discards the unsaved input the operator chose to leave, kept drafts included.
+    if (restored.state === 'read') {
+      // The remount discards the unsaved input the operator chose to leave, kept drafts and sends included.
       onDirtyChange(false)
       clearUnsavedDrafts()
       clearPending('')
-      adoptRestored(restoredValue)
+      clearPendingSends()
+      adoptRestored(restored.value, restored.noDatabase)
     }
-  }, [restoredValue, onDirtyChange, adoptRestored])
+  }, [restored, onDirtyChange, adoptRestored])
   useEffect(() => {
     if (
       historyBoundary &&
-      restoredValue &&
+      restored.state === 'read' &&
+      writesBlocked !== 'update_required' &&
       !hasUnsavedInput() &&
       !hasUnsavedDrafts() &&
-      !hasPendingMessages()
+      !hasPendingMessages() &&
+      !pendingSendActive
     ) {
-      adoptRestored(restoredValue)
+      adoptRestored(restored.value, restored.noDatabase)
     }
-  }, [historyBoundary, restoredValue, hasUnsavedInput, adoptRestored])
+  }, [historyBoundary, restored, writesBlocked, hasUnsavedInput, pendingSendActive, adoptRestored])
 
-  // Recovery probes aren't blocked by a boundary, but one that sees another history reports it.
-  const readHealth = useCallback(
-    () =>
-      intakeClient(location.origin, async (input, init) => {
-        const response = await fetch(input, init)
-        const named = response.headers.get(NO_DATABASE_HEADER)
-        if (named !== null && named !== 'none') {
-          writeGate.observeHistory(named)
-        }
+  // Recovery probes aren't blocked by a boundary, but one that sees another history reports it
+  // only if the page is still on the generation and epoch that started the probe.
+  const readHealth = useCallback(() => {
+    const dispatchedGen = writeGate.generation()
+    const dispatchedEpoch = writeGate.epoch()
+    return intakeClient(location.origin, async (input, init) => {
+      const response = await fetch(input, init)
+      if (writeGate.generation() !== dispatchedGen || writeGate.epoch() !== dispatchedEpoch) {
         return response
-      }).health(),
-    [writeGate],
-  )
+      }
+      const named = response.headers.get(NO_DATABASE_HEADER)
+      if (named !== null && named !== 'none') {
+        if (isValidHistoryUuid(named)) {
+          writeGate.observeHistory(named)
+        } else {
+          writeGate.latch('update_required')
+        }
+      }
+      return response
+    }).health()
+  }, [writeGate])
 
   const refreshBootstrap = useCallback(() => {
     void refetchBootstrap()
   }, [refetchBootstrap])
 
   const bootstrapUnavailable = bootstrapQuery.isError || bootstrapQuery.fetchStatus === 'paused'
-  const bootstrap = historyBoundary ? adopted : (bootstrapQuery.data ?? adopted)
+  const bootstrap = adopted ?? (historyBoundary ? undefined : bootstrapQuery.data)
   const actorId = bootstrap?.actor_id
   const targetId = bootstrap?.target_id
   const targetContextId = bootstrap?.target_context_id
@@ -485,7 +612,8 @@ export default function App() {
                             writesBlocked) && (
                             <PageContent $width={width}>
                               <WritesBlockedNotice />
-                              {writesBlocked === 'history_changed' &&
+                              {historyBoundary &&
+                                writesBlocked !== 'update_required' &&
                                 (restored.state === 'failed' ? (
                                   <Button onClick={readRestored}>Retry connection</Button>
                                 ) : (

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useServerScope, useWriteGate } from '#/context'
@@ -33,9 +33,13 @@ const MOST_GUEST_RPCS = 4
 const RUNNER_TIMEOUT_MS = GUEST_RPC_LIMIT_MS * MOST_GUEST_RPCS + 10_000
 
 function blockedMessage(reason: WriteBlock) {
-  return reason === 'update_required'
-    ? 'This app needs an update before it can reach the Codex runner. Nothing was sent.'
-    : 'Intake is running without its database, so the Codex sign-in can’t be changed. Nothing was sent.'
+  if (reason === 'update_required') {
+    return 'This app needs an update before it can reach the Codex runner. Nothing was sent.'
+  }
+  if (reason === 'history_changed') {
+    return 'Intake’s database was restored, so the Codex sign-in can’t be changed until the restored data loads. Nothing was sent.'
+  }
+  return 'Intake is running without its database, so the Codex sign-in can’t be changed. Nothing was sent.'
 }
 
 const FAILED =
@@ -195,7 +199,8 @@ type Options = {
 export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   // The current generation, holding the key only while the dialog is open.
   const gate = useWriteGate()
-  const transport = gate?.fetch ?? fetch
+  const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
+  const transport = useMemo(() => (gate ? gate.bound(ownerEpoch) : fetch), [gate, ownerEpoch])
   const generation = useRef<Generation>({ ended: false, key: '', transport })
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
   // The login a closing dialog must finish or cancel, or a start whose answer will name it.
@@ -204,8 +209,10 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   // A start that got no answer may have made a login only a status read can name.
   const startUnconfirmed = useRef(false)
   const callbacks = useRef({ onConfirmed, onChanged })
+  const ownerRef = useRef({ gate, ownerEpoch })
   useLayoutEffect(() => {
     callbacks.current = { onConfirmed, onChanged }
+    ownerRef.current = { gate, ownerEpoch }
   })
   const scope = useServerScope()
   // Generations restart with each mount; this keeps an earlier mount's entry out of the key.
@@ -244,7 +251,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   })
 
   // The dialog is open while mounted. Closing ends its generation, drops the key, and finishes
-  // or cancels a login still pending with one final poll.
+  // or cancels a login still pending with one final poll, unless this mount's history ended.
   useEffect(() => {
     const generations = generation
     generations.current = { ended: false, key: '', transport }
@@ -267,19 +274,32 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
     pendingLogin.current = undefined
     startCall.current = undefined
     startUnconfirmed.current = false
-    let outstanding: Promise<LoginToFinish> | undefined
-    if (loginId) {
-      outstanding = Promise.resolve(loginId)
-    } else if (started) {
-      outstanding = startedLogin(started)
-    } else if (unconfirmed) {
-      outstanding = Promise.resolve('unknown')
-    }
-    if (outstanding) {
-      void callbacks.current.onChanged()
-      void finishLogin(ending, outstanding)
-        .catch(() => undefined)
-        .finally(() => void callbacks.current.onChanged())
+    const { gate: ownerGate, ownerEpoch: mountEpoch } = ownerRef.current
+    const historyRetired =
+      ownerGate !== undefined && (ownerGate.epoch() !== mountEpoch || ownerGate.boundary())
+    if (!historyRetired) {
+      let outstanding: Promise<LoginToFinish> | undefined
+      if (loginId) {
+        outstanding = Promise.resolve(loginId)
+      } else if (started) {
+        outstanding = startedLogin(started)
+      } else if (unconfirmed) {
+        outstanding = Promise.resolve('unknown')
+      }
+      if (outstanding) {
+        void callbacks.current.onChanged()
+        void finishLogin(ending, outstanding)
+          .catch(() => undefined)
+          .finally(() => {
+            const latest = ownerRef.current
+            if (
+              !latest.gate ||
+              (latest.gate.epoch() === latest.ownerEpoch && !latest.gate.boundary())
+            ) {
+              void callbacks.current.onChanged()
+            }
+          })
+      }
     }
     endGeneration(ending)
   }

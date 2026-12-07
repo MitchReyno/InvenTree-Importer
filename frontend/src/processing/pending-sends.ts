@@ -34,7 +34,7 @@ let order = 0
 const listeners = new Set<() => void>()
 const NONE: readonly PendingSend[] = []
 
-function subscribe(listener: () => void) {
+export function subscribePendingSends(listener: () => void) {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
@@ -153,9 +153,31 @@ export function hasPendingSend(storeKey: string) {
   return (pendingSends.get(storeKey) ?? NONE).some((send) => send.status !== 'saved')
 }
 
+/** Whether any session still has a chat send in flight or unconfirmed. */
+export function hasAnyPendingSend() {
+  for (const sends of pendingSends.values()) {
+    if (sends.some((send) => send.status !== 'saved')) {
+      return true
+    }
+  }
+
+  return false
+}
+
+/** Discards every held send and floor across sessions when the operator abandons unsaved work. */
+export function clearPendingSends() {
+  const hadAny = pendingSends.size > 0 || sessions.size > 0 || floors.size > 0
+  pendingSends.clear()
+  sessions.clear()
+  floors.clear()
+  if (hadAny) {
+    listeners.forEach((listener) => listener())
+  }
+}
+
 /** The session's sends, oldest first. */
 export function usePendingSends(storeKey: string) {
-  return useSyncExternalStore(subscribe, () => pendingSends.get(storeKey) ?? NONE)
+  return useSyncExternalStore(subscribePendingSends, () => pendingSends.get(storeKey) ?? NONE)
 }
 
 type HistoryRow = { id: string; who: string; details: { kind: string; text?: string } }
