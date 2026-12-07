@@ -14,7 +14,7 @@
 
 - **The `interrupted` case has its own file,** `tests/pg/host-decoder.test.ts`, with a nearby control: the same known-good upload decoded by the working host decoder is stored `ready` and its `decoder_build` ends with `HOST_TEST_DECODER_IMAGE`. RED was the failing case run with the working launcher in place of the failing one: it read `ready`, not `interrupted`.
 - **"Decoder launch unavailable" in the direct runs** means `INTAKE_MEDIA_DECODER_IMAGE`, `INTAKE_MEDIA_PROBE_IMAGE` and `INTAKE_MEDIA_DISPATCH_SOCKET` unset and a `docker` first on `PATH` that always fails, so any decode reaching the container route would be interrupted.
-- **The baselines ran while the machine was loaded** (load average 22–27 on 10 cores, from other sessions), so per-file durations before and after are indicative, not a benchmark.
+- **Machine load differed between runs.** The full-tier baseline and branch runs had varying, higher loads (about 12–26 and 24 falling to 6 per #342), so the full-tier comparison is unverified (KI-029). The paired per-file runs ran back to back at load 5–8, so they compare base and branch under the same load.
 
 ## 2026-12-07T00:41+11:00 — Tasks 3 and 4
 
@@ -81,7 +81,7 @@
 - **Linux check, with the test process as PID 1.** The host-decoder fast file was run in a `node:24` container with a fresh install. 27 of 29 cases passed, including the deadline, abort, failed-report, in-flight restore and stalled-restore cases. Two failed because a process was orphaned to PID 1 and left a zombie, which only PID 1 can reap: the descendant that outlives a decoder that exited, and the decoder of a supervisor the runner had to kill because it stopped responding. On macOS, and in a container started with `--init`, PID 1 reaps them.
 - **Accepted as a documented limit.** Local runs and the GitHub Ubuntu runners have an init that reaps orphans, so the two cases stay as they are. `intake-server/TESTING.md` says to start a container with `--init`.
 
-## 2026-12-07 — CI runs the PG and process tiers again
+## 2026-12-07T19:03+11:00 — CI runs the PG and process tiers again
 
 - **Departure from the rollout plan.** The design's rollout says the CI PG and process job stays disabled, so the moved files are verified only locally. After this change merged, the `ci/reenable-intake-pg` PR re-enabled that job as sharded matrix jobs, so the moved files also run in CI whenever the intake checks are selected.
 
