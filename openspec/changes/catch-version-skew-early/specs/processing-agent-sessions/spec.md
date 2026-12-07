@@ -88,7 +88,7 @@ A tool that writes a durable effect SHALL answer `tool_failed`, marked `rolled_b
 
 ### Requirement: Outcome reports reach the agent through the host response
 
-The outcome a tool reports SHALL be carried in the host MCP response, and a guest built with this change SHALL pass it through: when staging the host's images fails, it SHALL return the host's structured result without the images and with an `incomplete` note, releasing nothing for citation; when no host reply arrived, it SHALL answer `outcome_uncertain`.
+The outcome a tool reports SHALL be carried in the host MCP response, including a successful preview's committed render requests and that no question was created. A guest built with this change SHALL pass it through a staging failure, without the images, with an `incomplete` note and releasing nothing. While the paired channel is live, a lost host reply SHALL reach the agent as `outcome_uncertain`. Once the channel is gone, no reply is promised.
 
 #### Scenario: Guest staging fails after the host answered
 
@@ -98,9 +98,15 @@ The outcome a tool reports SHALL be carried in the host MCP response, and a gues
 
 #### Scenario: The host reply never arrives
 
-- **GIVEN** a tool call the guest forwards, whose host reply is lost
-- **WHEN** the agent receives the answer
-- **THEN** it is `outcome_uncertain`, not a bare HTTP error
+- **GIVEN** a tool call forwarded on a live paired channel, whose host fetch or reply body fails at the coordinator
+- **WHEN** the agent receives the answer, on the plain route or through the isolated tool worker
+- **THEN** it is `outcome_uncertain`, not a bare HTTP error or a closed connection
+
+#### Scenario: The paired channel is gone
+
+- **GIVEN** a tool call whose paired channel closes before any reply
+- **WHEN** the turn ends
+- **THEN** today's interruption handling applies, and no tool reply is promised
 
 ### Requirement: The synthetic lead does not resend an uncertain write
 

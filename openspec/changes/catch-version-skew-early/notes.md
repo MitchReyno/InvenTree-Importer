@@ -52,4 +52,4 @@ None yet.
 - **Deferred, the lead's unreconciled uncertain writes (Low, fixture agent).** The lead's guard treats an uncertain write that committed as final, leaving an extra observation, an unused lot or an unfollowed proposal in Review. Only server-side dedupe by operation ID closes it (KI-003's follow-up); rounds 3 to 8 showed lead-side reconciliation cannot, so the fix is out of proportion here. Task 7.6 registers it when PR-D merges.
 - [KI-035](../../../docs/known-issues/KI-035.md) (Low), in today's code: the local `/7` synthetic driver loses a committed fetch when its photo release fails.
 - [KI-003](../../../docs/known-issues/KI-003.md): operation IDs, descoped from this change; older lead images and lost checkpoints can still resend.
-- [KI-028](../../../docs/known-issues/KI-028.md) must be closed before or with PR-E, which closes [KI-001](../../../docs/known-issues/KI-001.md).
+- PR-E closes [KI-001](../../../docs/known-issues/KI-001.md); its prerequisite [KI-028](../../../docs/known-issues/KI-028.md) is already Fixed.
