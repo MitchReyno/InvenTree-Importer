@@ -54,11 +54,17 @@ A guest SHALL advertise in its capability map the highest manifest revision it a
 - **WHEN** a turn is started
 - **THEN** no command is recorded and the guest receives nothing
 
+#### Scenario: Cumulative fallback on the plain route
+
+- **GIVEN** a plain-route manifest that only revision 1's frozen schema accepts
+- **WHEN** the current guest checks it
+- **THEN** it accepts it
+
 #### Scenario: The isolated tool worker agrees with the guest
 
-- **GIVEN** a tool-worker turn whose manifest only revision 1's frozen schema accepts
-- **WHEN** the guest accepts it and forwards it to the isolated tool worker
-- **THEN** the tool worker accepts it too, after its own route checks
+- **GIVEN** a tool-worker turn with a revision-2 `shared-vm-agent/3` manifest, and separately one with a wrong profile
+- **WHEN** the guest checks each and forwards the first to the isolated tool worker
+- **THEN** both accept the first after their own route checks, and the wrong profile is refused
 
 #### Scenario: Retained manifests stay readable
 
@@ -88,7 +94,7 @@ The coordinator SHALL claim only a guest connection whose advertised manifest re
 
 #### Scenario: A manifest within the guest's revision
 
-- **GIVEN** the same older guest and a `/6` manifest with no effort and no step instructions
+- **GIVEN** an older plain-route guest with no map and a plain-route `/6` manifest that revision 1's frozen validator accepts
 - **WHEN** the session worker runs the turn
 - **THEN** the turn runs as today
 

@@ -29,7 +29,7 @@ Complete and verify a checkbox action, then mark it checked before committing it
 
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
-| PR-A | A contracts test fails when a write operation's effective contract changes without a new client level; CI refuses edits to earlier ledger entries | Task 1 | Test and CI only, independent; it must exist before BI-028's first real bump | None. Land before or with BI-028 PR-B2 | `interactive-app`, `test/catch-version-skew-early-client-level`, `test(catch-version-skew-early): tie the client level to the write contracts` | `pnpm --filter @invimport/contracts test`, `pnpm contracts:check`, `pnpm typecheck`, `pnpm lint:readability`, `pnpm format:check`; negative controls on the PR; independent review; CI |
+| PR-A | A contracts test fails when a write operation's effective contract changes without a new client level; CI refuses edits to earlier ledger entries | Task 1 | Test and CI only, independent; it must exist before BI-028's first real bump | None. Land before or with BI-028 PR-B2 | `interactive-app`, `test/catch-version-skew-early-client-level`, `test(catch-version-skew-early): tie the client level to the write contracts` | `pnpm --filter @invimport/contracts test`, `pnpm contracts:check`, `pnpm typecheck`, `pnpm lint:readability`, `pnpm format:check`; `pnpm db:intake test` recorded (CI skips PG); negative controls on the PR; independent review; CI |
 | PR-B | Today's late guest failure and write answers, pinned by tests | Tasks 2, 3 | Characterization before behaviour changes, so reviewers of PR-C2 and PR-D see each assertion flip | None. Merges before PR-C2 and PR-D | `interactive-app`, `test/catch-version-skew-early-characterize`, `test(catch-version-skew-early): pin late manifest failures and write answers` | `pnpm test:intake`, `pnpm db:intake test` run locally and recorded (CI skips PG); review; CI |
 | PR-C1 | The turn greeting carries a capability map read through one parser; guests advertise cumulative manifest revision 2; the corpus and frozen revision schemas | Tasks 4, 5 | Additive and safe alone: nothing is refused yet, older coordinators ignore the map | After PR-A (its history check covers the new ledger). BI-029 coordination as task 4 describes. Before BI-022 PR-G2 if possible | `interactive-app`, `feat/catch-version-skew-early-greeting`, `feat(catch-version-skew-early): advertise guest capabilities and manifest revision` | `pnpm test:intake`, `pnpm contracts:check`, `pnpm typecheck`, lint and format; `pnpm db:intake test:process` for the shared-VM process tests; review; CI |
 | PR-C2 | The coordinator claims only a compatible guest and reports `agent_vm_outdated` from current evidence; deployment guide and architecture updated | Task 6 | The one behaviour change for guests, with its failure code and docs | After PR-B and PR-C1. Coordinate with BI-032 and BI-031 | `interactive-app`, `feat/catch-version-skew-early-claim-check`, `feat(catch-version-skew-early): claim only guests that can read the manifest` | As PR-C1 plus `pnpm test:frontend`, `pnpm lint:frontend`, `pnpm build`; optional real-VM greeting check; review; CI |
@@ -46,7 +46,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Prerequisites: None.
 - Acceptance: the digest matches the ledger at level 2; each negative control fails with a message naming the fix; equal digests at two levels pass; the history script passes an appended entry and fails an edited entry, a corpus file edited at the same path and a removed corpus file.
 - TDD approach: write the test against an empty ledger and see it fail with the computed digest; record it; then negative controls on temporary copies of the document; then script tests on temporary ledger pairs.
-- Verification: `pnpm --filter @invimport/contracts test`, `pnpm contracts:check`, `pnpm typecheck`, `pnpm lint:readability`, `pnpm format:check`; the CI step's first run on the PR.
+- Verification: `pnpm --filter @invimport/contracts test`, `pnpm contracts:check`, `pnpm typecheck`, `pnpm lint:readability`, `pnpm format:check`; `pnpm db:intake test` for the PG replay case, recorded in the PR (CI skips the PG tier); the CI step's first run on the PR.
 - Risks and decisions: the history check compares with the base as fetched at the start of the run, so two PRs appending the same level both pass until one merges; a TypeBox upgrade that reorders output changes digests, which then needs a bump.
 
 - [ ] 1.1 Confirm which operations are non-GET, and how `generate.cjs` emits path-item parameters, operation parameters, request bodies, media constraints and success responses.
@@ -60,7 +60,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
   - [ ] 1.4.5 A changed constraint on a `properties.title` or `properties.description` field, which annotation stripping must not hide.
   - [ ] 1.4.6 An added field in a write's success response schema.
   - [ ] 1.4.7 A changed `ErrorDto` schema.
-  - [ ] 1.4.8 A changed inbox request or receipt response against its frozen copy; and a cross-level test sending a committed send's frozen old request through the current HTTP route and decoding the replayed receipt with the frozen response validator.
+  - [ ] 1.4.8 A changed inbox request or receipt response against its frozen copy; and a cross-level test sending a committed send's frozen old request through the current HTTP route and decoding the replayed receipt with the frozen response validator, by extending the existing PG replay case in `intake-server/tests/pg/session-tools.test.ts:516` with the frozen request and response validators.
 - [ ] 1.5 The history script, its tests and the CI step.
 - [ ] 1.6 Run the checks above and record results.
 
@@ -133,7 +133,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - [ ] 5.5 Negative controls on temporary copies; record them for the PR.
   - [ ] 5.5.1 Two new optional fields, a bumped revision and a frozen schema with only one of them: the test fails.
   - [ ] 5.5.2 The latest schema narrowed where no corpus manifest reaches: a manifest revision 1's frozen schema accepts is still accepted, and the test fails if `acceptManifest` checks only the latest schema.
-  - [ ] 5.5.3 The isolated tool worker path: a manifest accepted only by revision 1's frozen schema is accepted by both the guest and the tool worker, each keeping its own route checks.
+  - [ ] 5.5.3 Cumulative fallback with a plain-route manifest only revision 1's frozen schema accepts (the 21e8eb19 schema predates `shared-vm-agent/3`, so no tool-worker manifest can be revision 1); guest and isolated tool worker agreement with a real revision-2 `shared-vm-agent/3` manifest; a wrong-profile manifest still refused.
 - [ ] 5.6 Add the frozen schema and corpus paths to the history check.
 - [ ] 5.7 Run the checks above and record results.
 
@@ -150,7 +150,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 
 - [ ] 6.1 Confirm the pre-dispatch failure handling releases the slot for a `NativeSessionError` thrown before `recordChild`, and how `LaneOffers` decides a waiter is satisfied.
 - [ ] 6.2 RED: flip the characterization test and add the new cases.
-  - [ ] 6.2.1 A no-map relay and a step-instruction turn: refused, nothing recorded, the connection reusable by a plain `/6` turn.
+  - [ ] 6.2.1 A no-map plain-route relay and a step-instruction turn: refused, nothing recorded, the connection reusable by a plain-route `/6` turn whose manifest revision 1's frozen validator accepts.
   - [ ] 6.2.2 A relay switched to a revision-2 image while the bridge runs: the next revision-2 turn is served without restarting the bridge.
   - [ ] 6.2.3 A mixed pool: the compatible connection is claimed and the older one stays idle.
   - [ ] 6.2.4 A full relay whose only idle connection is incompatible and was admitted before the wait: it is closed and a new guest starts.
