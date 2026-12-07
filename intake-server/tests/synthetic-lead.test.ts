@@ -2678,20 +2678,35 @@ test('a /6 photo found removed on its second reading leaves its first uncited', 
   })
 })
 
-test('a /7 identity extended by a newer count states that count', async () => {
+test('a /7 identity extended by a newer count states that count, and keeps it after', async () => {
   await withCwd(async (cwd) => {
     const later = { evidenceId: randomUUID(), versionId: randomUUID() }
-    const extended = page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: '2' }])
-    const { call, proposals } = scripted([LOT_PAGE, LOT_PAGE, extended], [EMPTY_BATCH], [], {
-      labels: { [later.versionId]: 'Photo 2: LED 0603 red ×7' },
-    })
+    const last = { evidenceId: randomUUID(), versionId: randomUUID() }
+    const set = (version: string) =>
+      page('5', [{ kind: 'lot', lot_id: lotId, observation_set_version: version }])
+    const { call, proposals } = scripted(
+      [LOT_PAGE, LOT_PAGE, set('2'), set('2'), set('3')],
+      [EMPTY_BATCH],
+      [],
+      {
+        labels: {
+          [later.versionId]: 'Photo 2: LED 0603 red ×7',
+          [last.versionId]: 'Photo 3: LED 0603 red',
+        },
+      },
+    )
+    const counted = (index: number) => (proposals[index].quantity as { value: string }).value
     await syntheticLeadTurn(call, leadInput(), cwd, [])
-    assert.equal((proposals[0].quantity as { value: string }).value, '5')
+    assert.equal(counted(0), '5')
 
     await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(later)])
+    assert.equal(counted(1), '7')
 
-    assert.equal(proposals.length, 2)
-    assert.equal((proposals[1].quantity as { value: string }).value, '7')
+    // A photo with no count replaces the identity, which keeps the count it last stated.
+    await syntheticLeadTurn(call, leadInput(), cwd, [deliveredNotice(last)])
+
+    assert.equal(proposals.length, 3)
+    assert.equal(counted(2), '7')
   })
 })
 
@@ -2744,5 +2759,81 @@ test('a lot too large for one identity cites its readings within the envelope li
     assert.ok(cited.length > 0 && cited.length < 100)
     // The proposal leaves room for the sealed envelope around it.
     assert.ok(Buffer.byteLength(JSON.stringify(large)) < 30 * 1024)
+  })
+})
+
+test('a /7 member the brief withholds is left uncited without waiting for Undo', async () => {
+  await withCwd(async (cwd) => {
+    const reading = randomUUID()
+    // The lot still lists the observation, but the brief withholds its entry.
+    const withheld: Reply = {
+      exact: true,
+      ok: true,
+      brief: {
+        revision: '4',
+        entries: [
+          {
+            kind: 'lot',
+            lot_id: lotId,
+            observation_set_version: '1',
+            observation_ids: [reading],
+          },
+        ],
+        next_page_token: null,
+      },
+    }
+    const { call, proposals } = scripted([withheld], [EMPTY_BATCH], [], {
+      recordReplies: [{ ok: true, id: reading, revision: '2' }],
+    })
+
+    await syntheticLeadTurn(call, leadInput(), cwd, [])
+
+    assert.equal(proposals.length, 0)
+    assert.deepEqual((await saved(cwd)).pending, [])
+  })
+})
+
+test('a capped lot waiting for Undo states nothing and fetches nothing on an unchanged turn', async () => {
+  await withCwd(async (cwd) => {
+    const marking = `LED 0603 red ${'x'.repeat(226)}`
+    const [first, second] = [pinned('1', ''), pinned('2', '')]
+    const sealed = pinned('3', 'Resistor 10k')
+    const otherLot = randomUUID()
+    const ids = Array.from({ length: 100 }, () => randomUUID())
+    const resistor = randomUUID()
+    // The second photo's one reading is removed before publication, and stays removed.
+    const shown = ids.slice(0, 99)
+    const partial = page('5', [
+      { kind: 'lot', lot_id: lotId, observation_set_version: '1', observation_ids: shown },
+      { kind: 'lot', lot_id: otherLot, observation_set_version: '1' },
+      ...[...shown, resistor].map((id) => ({
+        kind: 'observation',
+        observation: { id, revision: '2' },
+      })),
+    ])
+    const { call: scripts, proposals } = scripted([partial, partial, partial], [EMPTY_BATCH], [], {
+      recordReplies: [...ids, resistor].map((id) => ({ ok: true, id, revision: '2' })),
+      lotReplies: [
+        { ok: true, id: lotId, revision: '3' },
+        { ok: true, id: otherLot, revision: '3' },
+      ],
+      notes: { [sealed.versionId]: sealed.note },
+      labels: {
+        [first.versionId]: `Photo 1: ${Array.from({ length: 99 }, () => marking).join('; ')}`,
+        [second.versionId]: `Photo 2: ${marking}`,
+      },
+    })
+    let fetchFails = false
+    const call: typeof scripts = async (tool, args) =>
+      fetchFails && tool === 'fetch_evidence' ? TOOL_FAILED : scripts(tool, args)
+    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+    const stated = proposals.length
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
+
+    fetchFails = true
+    await syntheticLeadTurn(call, leadInput([first, second, sealed]), cwd, [])
+
+    assert.equal(proposals.length, stated)
+    assert.deepEqual((await saved(cwd)).pending, [lotId])
   })
 })

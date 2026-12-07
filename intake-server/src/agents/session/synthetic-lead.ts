@@ -56,6 +56,8 @@ interface Memory {
   itemTexts?: Record<string, string>
   /** Whether each photo version's items were read from its note rather than its label. */
   itemFromNote?: Record<string, boolean>
+  /** The reading whose count a lot's last `/7` identity stated, kept while that reading is cited. */
+  estimateFrom?: Record<string, string>
 }
 
 interface Item {
@@ -352,6 +354,7 @@ export async function syntheticLeadTurn(
   memory.items ??= {}
   memory.itemTexts ??= {}
   memory.itemFromNote ??= {}
+  memory.estimateFrom ??= {}
   const itemsRead = memory.items
   // Set when a server failure left work undone; the turn then fails once it has published what it
   // could, leaving its notices unacknowledged for a replacement attempt.
@@ -828,10 +831,15 @@ export async function syntheticLeadTurn(
 
       // Readings on a photo Review removed are not listed, or are refused when fetched. They
       // wait, with their lot, for Undo; checked again as the lot settles, since a note check
-      // can find a removal.
+      // can find a removal. Both forms drop a removed photo's observations from lot members too;
+      // the brief can withhold a live member whose text names removed evidence, which is left
+      // uncited without waiting.
       const isHidden = (observation: Observation) =>
         removedNow.has(versionOf(observation) ?? '') ||
-        !publicationRead.observed.has(observation.id)
+        (!publicationRead.observed.has(observation.id) &&
+          !publicationRead.lots
+            .find((lot) => lot.id === lotId)
+            ?.observation_ids.includes(observation.id))
 
       const hiddenNow = () => new Set(lotReadings(lotId).filter(isHidden))
 
@@ -887,6 +895,7 @@ export async function syntheticLeadTurn(
       const candidates = lotReadings(lotId).filter(
         (observation) =>
           !isHidden(observation) &&
+          publicationRead.observed.has(observation.id) &&
           citable(observation) &&
           members.has(observation.id) &&
           asRecorded(observation) &&
@@ -900,11 +909,26 @@ export async function syntheticLeadTurn(
           .sort()
           .join(',')}`
 
+      // The readings an identity cites, within the server's limits: new ones first, then those
+      // the last identity cited, so an unchanged lot cites the same ones again.
+      const selected = (readings: Observation[]) => {
+        const statedIds = stated()?.split('@')[2]?.split(',') ?? []
+        const earlier = readings.filter((observation) => observation.published)
+        return withinLimits(
+          [
+            ...readings.filter((observation) => !observation.published),
+            ...earlier.filter((observation) => statedIds.includes(observation.id)),
+            ...earlier.filter((observation) => !statedIds.includes(observation.id)),
+          ],
+          noteOf,
+        )
+      }
+
       // Nothing new, on the set the identity last stated cites: no write is due, so no note is
       // fetched, and a lot waiting for Undo cannot fail the turn.
       if (
         !candidates.some((observation) => !observation.published) &&
-        stated()?.startsWith(`${keyOf(candidates)}@`)
+        stated()?.startsWith(`${keyOf(selected(candidates))}@`)
       ) {
         await settle(lotId, hiddenNow())
         return
@@ -931,17 +955,7 @@ export async function syntheticLeadTurn(
       // A later check can find the photo of a reading already checked removed. New readings are
       // cited first, so a lot too large for one identity still states its latest.
       const live = cited.filter((observation) => !isHidden(observation))
-      cited.splice(
-        0,
-        cited.length,
-        ...withinLimits(
-          [
-            ...live.filter((observation) => !observation.published),
-            ...live.filter((observation) => observation.published),
-          ],
-          noteOf,
-        ),
-      )
+      cited.splice(0, cited.length, ...selected(live))
       await forgetIfHidden()
       if (!cited.length) {
         await settle(lotId, hiddenNow())
@@ -977,12 +991,15 @@ export async function syntheticLeadTurn(
       const noteSources = (citedNotes.length ? citedNotes : [fallback!]).map(sourceOf)
       const marking = cited[0].key
       // A count read since the last identity is the estimate. A `/7` identity replaces its last,
-      // so it keeps the last count when nothing newer gives one; a `/6` estimate is its own
-      // proposal, which stands.
+      // so when nothing newer gives one it keeps the count it last stated, from the same reading
+      // while that is cited; a `/6` estimate is its own proposal, which stands.
       const fresh = cited.find((observation) => !observation.published && observation.quantity)
-      const quantity =
-        fresh?.quantity ??
-        (stageInput ? cited.find((observation) => observation.quantity)?.quantity : undefined)
+      const carried =
+        cited.find(
+          (observation) => observation.id === memory.estimateFrom![lotId] && observation.quantity,
+        ) ?? cited.find((observation) => observation.quantity)
+      const counted = fresh ?? (stageInput ? carried : undefined)
+      const quantity = counted?.quantity
       const basis = quantity ? basisOf(cited) : undefined
       const lotSources = [
         { kind: 'observation_set', lot_id: lotId, version },
@@ -1033,6 +1050,9 @@ export async function syntheticLeadTurn(
         if (!identity.ok) {
           await unpublishable(lotId, 'synthetic_identity_refused', identity)
           return
+        }
+        if (counted) {
+          memory.estimateFrom![lotId] = counted.id
         }
         await recordStated()
         await settle(lotId, hiddenNow())

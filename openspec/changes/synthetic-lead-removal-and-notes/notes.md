@@ -31,6 +31,10 @@ None yet.
   - Fixed: the estimate comes from a reading new since the last identity, and `/7` keeps the last count only when nothing newer gives one. Identities cite within the server's limits, new readings first. The checkpoint comment describes the key's lifetime.
   - Not a defect: the claim that the `/7` brief withholds observations whose text names removed evidence. `deliverable` drops an observation only for a removed version; that filter applies to pinned identities. The design's round 3 caveat said otherwise and was corrected.
   - Accepted: a checkpoint from the previous release has no key for a settled lot, so a suggestion-only extension after the upgrade states its identity once more.
+- **2026-12-07T16:30+11:00, review round 5:** three important findings, all fixed.
+  - Round 4's rejection was wrong: after `deliverable`, `withoutRemovedMedia` also withholds any entry whose text names removed evidence, so the brief can withhold a live observation. A reading is now hidden only when it is neither listed nor a lot member; a withheld member is left uncited without waiting.
+  - Citations are selected new first, then those the last identity cited, so a capped lot selects the same readings on an unchanged turn, and the no-fetch check compares that selection.
+  - A `/7` identity with no new count keeps the count it last stated, from the reading recorded in `estimateFrom`.
 
 ## Open items
 
