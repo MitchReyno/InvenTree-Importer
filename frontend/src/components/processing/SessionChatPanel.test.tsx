@@ -535,3 +535,35 @@ test('keeps the draft when submit runs after the gate latches but before compose
     'Kept if gate latches before re-render',
   )
 })
+
+test('preserves a newer composer draft when a delayed send refusal lands', async () => {
+  const firstReply = deferred<{ seq: string }>()
+  const send = vi.fn().mockReturnValueOnce(firstReply.promise)
+  render(
+    <SessionChat
+      storeKey="batch:delayed-refusal-preserves-next"
+      batchId="batch"
+      jobId="job"
+      state="running"
+      send={send}
+      startFresh={vi.fn()}
+    />,
+  )
+
+  const box = screen.getByLabelText('Message this session')
+  fireEvent.change(box, { target: { value: 'Message A' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+
+  fireEvent.change(box, { target: { value: 'Message B in progress' } })
+
+  await act(async () => {
+    firstReply.reject(new WritesBlocked('update_required'))
+  })
+
+  expect(box).toHaveValue('Message B in progress')
+  expect(pendingMessage('draft:batch:delayed-refusal-preserves-next').text).toBe(
+    'Message B in progress',
+  )
+  expect(await screen.findByText(/Sending “Message A” was not confirmed/)).toBeVisible()
+})

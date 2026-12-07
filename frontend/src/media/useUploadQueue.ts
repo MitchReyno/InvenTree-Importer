@@ -337,11 +337,12 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       return false
     }
     if (outcome.kind === 'boundary') {
+      const keptRequest = outcome.request ?? entry.request
       update(
         entry.id,
-        outcome.unconfirmed && outcome.request
-          ? { status: 'unconfirmed', request: outcome.request }
-          : { status: 'paused', request: outcome.request ?? entry.request },
+        (outcome.unconfirmed || entry.request !== undefined) && keptRequest
+          ? { status: 'unconfirmed', request: keptRequest }
+          : { status: 'paused', request: keptRequest },
       )
       return false
     }
@@ -368,7 +369,9 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       return
     }
     entries.current = entries.current.map((entry) =>
-      entry.status === 'waiting' ? { ...entry, status: 'paused' } : entry,
+      entry.status === 'waiting'
+        ? { ...entry, status: entry.request ? 'unconfirmed' : 'paused' }
+        : entry,
     )
     publish()
   }

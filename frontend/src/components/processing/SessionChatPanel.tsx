@@ -10,7 +10,7 @@ import {
   type WriteGate,
 } from '#/lifecycle/write-gate'
 import { SessionChat, Paragraph, Small, Button } from '#/components/ui'
-import { editPending, usePendingMessage } from '#/processing/pending-messages'
+import { editPending, pendingMessage, usePendingMessage } from '#/processing/pending-messages'
 import {
   dropPendingSend,
   hasPendingSend,
@@ -50,7 +50,7 @@ async function deliver(
   send: Props['send'],
   refresh: Props['refresh'],
   gate: WriteGate | undefined,
-  onPreDispatchRefusal?: (text: string) => void,
+  onPreDispatchRefusal?: (text: string) => boolean,
 ): Promise<boolean> {
   const { text, key, after } = item
   const dispatchedGen = gate?.generation()
@@ -81,10 +81,10 @@ async function deliver(
     if (
       onPreDispatchRefusal !== undefined &&
       error instanceof WritesBlocked &&
-      !(error instanceof HistoryChanged && error.dispatched)
+      !(error instanceof HistoryChanged && error.dispatched) &&
+      onPreDispatchRefusal(text)
     ) {
       dropPendingSend(session.storeKey, key)
-      onPreDispatchRefusal(text)
       return false
     }
     settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
@@ -157,7 +157,13 @@ export function SessionChatPanel({
       send,
       refresh,
       gate,
-      (rejected) => editPending(draftKey, rejected),
+      (rejected) => {
+        if (pendingMessage(draftKey).text.trim() !== '') {
+          return false
+        }
+        editPending(draftKey, rejected)
+        return true
+      },
     ).then((ok) => ok && confirmed())
     return true
   }

@@ -1021,3 +1021,53 @@ test('seeded random sequence interrupts live checkpoints across phases, remounts
     view.unmount()
   }
 })
+
+test('a queued retry of an unconfirmed upload returns to unconfirmed when a boundary halts the active file', async () => {
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const secondUpload = deferred<MediaReceiptDto>()
+  const queuePorts = ports({
+    upload: vi.fn(async (file: File) =>
+      file.name === 'a.png' ? Promise.reject(new TypeError('network_lost')) : secondUpload.promise,
+    ),
+  })
+
+  const { result, unmount } = renderHook(() => useUploadQueue(queuePorts), {
+    wrapper: ({ children }) => (
+      <WriteGateContext.Provider value={gate}>{children}</WriteGateContext.Provider>
+    ),
+  })
+  try {
+    act(() => {
+      result.current.add([photo('a.png'), photo('b.png')], 'photos')
+    })
+
+    await waitFor(() => {
+      const a = result.current.items.find((item) => item.name === 'a.png')
+      const b = result.current.items.find((item) => item.name === 'b.png')
+      expect(a?.status).toBe('unconfirmed')
+      expect(b?.status).toBe('uploading')
+    })
+
+    act(() => {
+      const a = result.current.items.find((item) => item.name === 'a.png')!
+      result.current.retry(a.id)
+      result.current.add([photo('c.png')], 'photos')
+    })
+    expect(result.current.items.find((item) => item.name === 'a.png')?.status).toBe('waiting')
+    expect(result.current.items.find((item) => item.name === 'c.png')?.status).toBe('waiting')
+
+    act(() => {
+      gate.observeHistory('80000000-0000-4000-8000-00000000000b')
+    })
+    await act(async () => {
+      secondUpload.reject(new HistoryChanged(200))
+    })
+
+    expect(result.current.items.find((item) => item.name === 'a.png')?.status).toBe('unconfirmed')
+    expect(result.current.items.find((item) => item.name === 'b.png')?.status).toBe('unconfirmed')
+    expect(result.current.items.find((item) => item.name === 'c.png')?.status).toBe('paused')
+  } finally {
+    unmount()
+  }
+})
