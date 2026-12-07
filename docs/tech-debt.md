@@ -64,7 +64,7 @@ The fix is a shared authorized-headers helper in `intake-server/tests/support`, 
 - **Why it matters:** Each new edge case is a potential race, and the real-VM failures seen in batches were not caught by any automated test.
 - **Direction:** Explicit state machines with one transition function for `AgentChild` and the synthetic lead; one place in the runner that decides what a settled turn retains; extend the real-VM smoke suite to the scenarios that failed in batches.
 - **Size:** L.
-- **Status:** Proposed.
+- **Status:** Planned as BI-031 ([`explicit-agent-turn-state`](../openspec/changes/explicit-agent-turn-state/)). The `deliveryFailure` precedence and the cause lost in journal recovery stay with item 3.
 
 ### 3. Failure causes are lost or reported generically
 
@@ -74,7 +74,7 @@ The fix is a shared authorized-headers helper in `intake-server/tests/support`, 
 - **Why it matters:** Operators see the wrong reason, or none, and failures have to be reproduced by hand.
 - **Direction:** One shared codec for the outcome frame; journal the cause with the outcome; decide error precedence in one place; review the category mapping; make the decoder's summary name the cause it already logs. Keeping each turn's raw output is a separate candidate change.
 - **Size:** M.
-- **Status:** Proposed.
+- **Status:** Planned as BI-032 ([`name-agent-failure-causes`](../openspec/changes/name-agent-failure-causes/)).
 
 ### 4. Grant provisioning is spread out
 
