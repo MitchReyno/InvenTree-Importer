@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { isMediaLabel, isMediaSourceSize, type MediaReceiptDto } from '@invimport/contracts'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { useWriteGate } from '#/context'
 import {
   HistoryChanged,
@@ -249,10 +250,15 @@ export function useUploadQueue(ports: UploadQueuePorts): UploadQueue {
       const revision = await latest.current.currentRevision()
       return { kind: 'ok', request: { key: crypto.randomUUID(), revision } }
     } catch (error) {
-      if (haltsQueue(error, dispatchedGen)) {
-        return { kind: 'boundary' }
+      if (
+        !haltsQueue(error, dispatchedGen) &&
+        error instanceof IntakeRequestError &&
+        error.status >= 400 &&
+        error.status < 500
+      ) {
+        return { kind: 'unreadable' }
       }
-      return { kind: 'unreadable' }
+      return { kind: 'boundary' }
     }
   }
 

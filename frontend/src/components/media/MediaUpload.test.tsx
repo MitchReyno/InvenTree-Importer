@@ -5,12 +5,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { MediaReceiptDto } from '@invimport/contracts'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import { WriteGateContext } from '#/context'
-import {
-  createWriteGate,
-  HistoryChanged,
-  UnqualifiedHistory,
-  type WriteBlock,
-} from '#/lifecycle/write-gate'
+import { createWriteGate, HistoryChanged, UnqualifiedHistory } from '#/lifecycle/write-gate'
 import { render } from '#/test/render'
 import { uploadProgress, useUploadQueue, type UploadQueuePorts } from '#/media/useUploadQueue'
 import { MediaUpload, type EvidenceUploadHandle } from './MediaUpload'
@@ -389,7 +384,11 @@ test('a file over 20 MiB is not sent', async () => {
 
 test('a failed revision read leaves the file unsent and Not added', async () => {
   const user = userEvent.setup()
-  const queue = ports({ currentRevision: vi.fn(async () => Promise.reject(new Error('offline'))) })
+  const queue = ports({
+    currentRevision: vi.fn(async () =>
+      Promise.reject(new IntakeRequestError(404, 'batch_not_found')),
+    ),
+  })
   render(<Harness {...queue} disabled={false} />)
 
   await user.upload(screen.getByLabelText('Choose photos'), photo('a.png'))
@@ -813,8 +812,44 @@ test('UploadTile exposes Resume and Discard on paused uploads and resumes after 
   expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })
 
-test('seeded random sequence keeps gate errors out of not_added, never leaves waiting after halt, and syncs dirty state', async () => {
-  const seed = 20261208
+test('a response-less transport failure on revision read before a boundary pauses files instead of settling not_added', async () => {
+  const user = userEvent.setup()
+  const gate = createWriteGate()
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const onDirtyChange = vi.fn()
+  let failRead = true
+  const queuePorts = ports({
+    currentRevision: vi.fn(async () => {
+      if (failRead) {
+        throw new TypeError('Failed to fetch')
+      }
+      return 'rev-recovered'
+    }),
+    onDirtyChange,
+  })
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <Harness {...queuePorts} disabled={false} />
+    </WriteGateContext.Provider>,
+  )
+
+  await user.upload(screen.getByLabelText('Choose photos'), [
+    photo('first.png'),
+    photo('second.png'),
+  ])
+  expect(await screen.findByRole('button', { name: 'Resume first.png' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Discard second.png' })).toBeEnabled()
+  expect(screen.queryByText(/Not added/i)).toBeNull()
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  // Recovering on the same history lets Resume upload the kept files.
+  failRead = false
+  await user.click(screen.getByRole('button', { name: 'Resume first.png' }))
+  await waitFor(() => expect(queuePorts.upload).toHaveBeenCalledOnce())
+})
+
+test('seeded random sequence interrupts live checkpoints across phases, remounts on adopt, and syncs dirty state', async () => {
+  const seed = 20261209
   let rng = seed >>> 0
 
   const nextInt = (max: number) => {
@@ -823,124 +858,145 @@ test('seeded random sequence keeps gate errors out of not_added, never leaves wa
   }
 
   let dirty = false
-  let mode: 'ok' | 'unqualified' | 'boundary' | 'update_required' | 'uncertain' = 'ok'
   const gate = createWriteGate()
   const histories = ['70000000-0000-4000-8000-00000000000a', '70000000-0000-4000-8000-00000000000b']
   let seq = 0
+  const pending: Array<{
+    phase: 'rev' | 'upload' | 'finish'
+    fileName?: string
+    deferred: ReturnType<typeof deferred<unknown>>
+  }> = []
+
   const queuePorts = ports({
-    currentRevision: vi.fn(async () => {
-      if (mode === 'unqualified') {
-        throw new UnqualifiedHistory(502)
-      }
-      if (mode === 'boundary') {
-        throw new HistoryChanged()
-      }
-      return `rev-${++seq}`
+    currentRevision: vi.fn(() => {
+      const d = deferred<string>()
+      pending.push({ phase: 'rev', deferred: d as ReturnType<typeof deferred<unknown>> })
+      return d.promise
     }),
-    upload: vi.fn(async (file) => {
-      if (mode === 'unqualified') {
-        throw new UnqualifiedHistory(502)
-      }
-      if (mode === 'boundary') {
-        throw new HistoryChanged(200)
-      }
-      if (mode === 'uncertain') {
-        throw new Error('network_timeout')
-      }
-      return receipt(file.name)
+    upload: vi.fn((file) => {
+      const d = deferred<MediaReceiptDto>()
+      pending.push({
+        phase: 'upload',
+        fileName: file.name,
+        deferred: d as ReturnType<typeof deferred<unknown>>,
+      })
+      return d.promise
     }),
-    finish: vi.fn(async () => mode === 'ok'),
+    finish: vi.fn(() => {
+      const d = deferred<boolean>()
+      pending.push({ phase: 'finish', deferred: d as ReturnType<typeof deferred<unknown>> })
+      return d.promise
+    }),
     onDirtyChange: (next) => {
       dirty = next
     },
   })
 
-  const { result, unmount } = renderHook(() => useUploadQueue(queuePorts), {
-    wrapper: ({ children }) => (
-      <WriteGateContext.Provider value={gate}>{children}</WriteGateContext.Provider>
-    ),
-  })
+  const mountQueue = () =>
+    renderHook(() => useUploadQueue(queuePorts), {
+      wrapper: ({ children }) => (
+        <WriteGateContext.Provider value={gate}>{children}</WriteGateContext.Provider>
+      ),
+    })
 
+  let view = mountQueue()
   const unsaved = new Set(['waiting', 'uploading', 'preparing', 'paused', 'unconfirmed', 'unread'])
   const log: string[] = []
   try {
-    for (let step = 0; step < 60; step += 1) {
-      const action = nextInt(7)
+    for (let step = 0; step < 80; step += 1) {
+      const action = nextInt(8)
       if (action === 0) {
         log.push('add')
+        act(() => {
+          view.result.current.add([photo(`f${step}a.png`), photo(`f${step}b.png`)], 'photos')
+        })
+      } else if (action === 1 && pending.length > 0) {
+        const nextPending = pending.shift()!
+        const outcome = nextInt(4)
+        log.push(`settle:${nextPending.phase}:${outcome}`)
         await act(async () => {
-          result.current.add([photo(`f${step}a.png`), photo(`f${step}b.png`)], 'photos')
+          if (outcome === 0) {
+            if (nextPending.phase === 'rev') {
+              nextPending.deferred.resolve(`rev-${++seq}`)
+            } else if (nextPending.phase === 'upload') {
+              nextPending.deferred.resolve(receipt(nextPending.fileName ?? 'file.png'))
+            } else {
+              nextPending.deferred.resolve(true)
+            }
+          } else if (outcome === 1) {
+            if (nextPending.phase === 'finish') {
+              nextPending.deferred.resolve(false)
+            } else {
+              nextPending.deferred.reject(new UnqualifiedHistory(502))
+            }
+          } else if (outcome === 2) {
+            nextPending.deferred.reject(
+              nextPending.phase === 'rev' ? new TypeError('Failed to fetch') : new Error('timeout'),
+            )
+          } else {
+            gate.observeHistory(histories[nextInt(2)]!)
+            nextPending.deferred.reject(
+              new HistoryChanged(nextPending.phase === 'rev' ? null : 200),
+            )
+          }
           await Promise.resolve()
         })
-      } else if (action === 1) {
-        const nextMode = (['ok', 'unqualified', 'boundary', 'uncertain'] as const)[nextInt(4)]!
-        mode = nextMode
-        log.push(`mode:${mode}`)
-        if (mode === 'boundary') {
-          gate.observeHistory(histories[nextInt(2)]!)
-        }
       } else if (action === 2) {
-        const paused = result.current.items.find((item) => item.status === 'paused')
+        const paused = view.result.current.items.find((item) => item.status === 'paused')
         if (paused) {
           log.push('resume')
-          await act(async () => {
-            result.current.resume(paused.id)
-            await Promise.resolve()
-          })
+          act(() => view.result.current.resume(paused.id))
         }
       } else if (action === 3) {
-        const unconfirmed = result.current.items.find((item) => item.status === 'unconfirmed')
+        const unconfirmed = view.result.current.items.find((item) => item.status === 'unconfirmed')
         if (unconfirmed) {
           log.push('retry')
-          await act(async () => {
-            result.current.retry(unconfirmed.id)
-            await Promise.resolve()
-          })
+          act(() => view.result.current.retry(unconfirmed.id))
         }
       } else if (action === 4) {
-        const unread = result.current.items.find((item) => item.status === 'unread')
+        const unread = view.result.current.items.find((item) => item.status === 'unread')
         if (unread) {
           log.push('readAgain')
-          await act(async () => {
-            result.current.readAgain(unread.id)
-            await Promise.resolve()
-          })
+          act(() => view.result.current.readAgain(unread.id))
         }
       } else if (action === 5) {
-        const dismissible = result.current.items.find((item) =>
+        const dismissible = view.result.current.items.find((item) =>
           ['paused', 'not_added', 'ungrouped'].includes(item.status),
         )
         if (dismissible) {
           log.push('dismiss')
-          act(() => result.current.dismiss(dismissible.id))
+          act(() => view.result.current.dismiss(dismissible.id))
         }
+      } else if (action === 6) {
+        log.push('boundary')
+        gate.observeHistory(histories[nextInt(2)]!)
       } else {
-        const block = (['none', 'no_database'] as const)[nextInt(2)]!
-        if (block === 'no_database') {
-          log.push('latch:no_db')
-          gate.latch('no_database' satisfies WriteBlock)
-        } else {
-          log.push('adopt')
-          gate.adoptHistory(histories[nextInt(2)]!)
-        }
+        log.push('adopt-remount')
+        pending.length = 0
+        view.unmount()
+        dirty = false
+        gate.adoptHistory(histories[nextInt(2)]!)
+        view = mountQueue()
       }
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0))
+        await Promise.resolve()
       })
-      const items = result.current.items
+      const items = view.result.current.items
       expect(
         items.some((item) => item.status === 'not_added'),
         `Sequence ${log.join(',')} marked valid file not_added`,
       ).toBe(false)
-      expect(
-        items.some((item) => item.status === 'waiting'),
-        `Sequence ${log.join(',')} left waiting item after drain settled`,
-      ).toBe(false)
+      if (pending.length === 0) {
+        expect(
+          items.some((item) => item.status === 'waiting'),
+          `Sequence ${log.join(',')} left waiting item with no active request`,
+        ).toBe(false)
+      }
       expect(dirty, `Sequence ${log.join(',')} dirty mismatch`).toBe(
         items.some((item) => unsaved.has(item.status)),
       )
     }
   } finally {
-    unmount()
+    view.unmount()
   }
 })

@@ -1,4 +1,5 @@
 import { useBoundaryHandoff, useWritesBlocked } from '#/context/WriteGateContext'
+import { useHeldPendingSends } from '#/processing/pending-sends'
 import { Banner } from './Banner'
 import { Button } from './Button'
 
@@ -9,6 +10,7 @@ import { Button } from './Button'
 export function WritesBlockedNotice() {
   const blocked = useWritesBlocked()
   const handoff = useBoundaryHandoff()
+  const heldSends = useHeldPendingSends()
   if (blocked === null) {
     return null
   }
@@ -22,6 +24,16 @@ export function WritesBlockedNotice() {
             ? 'Intake’s database was restored from a backup, so this page’s data is out of date and nothing can be saved. Copy any unsaved input you need, then load the restored data.'
             : 'Intake is running without its database, so changes can’t be saved. Copy any input you need to keep.'}
       </Banner>
+      {(blocked === 'history_changed' || blocked === 'update_required') && heldSends.length > 0 && (
+        <div role="region" aria-label="Unconfirmed messages">
+          <p>Unconfirmed messages (copy any text you need before discarding):</p>
+          <ul>
+            {heldSends.map((send) => (
+              <li key={send.key}>{send.text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {handoff &&
         (handoff.state === 'failed' ? (
           <Button onClick={handoff.onRetry}>Retry connection</Button>

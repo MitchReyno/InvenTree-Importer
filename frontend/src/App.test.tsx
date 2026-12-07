@@ -2287,8 +2287,12 @@ test('an in-flight chat send through the session composer holds the boundary unt
       name: 'Discard unsaved input and load the restored data',
     })
     await waitFor(() => expect(load).toBeEnabled())
-    // The in-flight send stays held on screen and is never silently dropped.
-    expect(screen.getByText('Hold this message across restore')).toBeVisible()
+    // The in-flight send stays held on screen (and in the handoff notice) and is never silently dropped.
+    expect(
+      within(screen.getByRole('region', { name: 'Unconfirmed messages' })).getByText(
+        'Hold this message across restore',
+      ),
+    ).toBeVisible()
     expect(screen.queryByText('Restored session status')).toBeNull()
 
     await user.click(load)
@@ -3781,6 +3785,151 @@ test('a health response whose body finishes decoding after a boundary is still d
     expect(title).toHaveValue('Keep draft while stale health body drops')
   } finally {
     finishHealthBody()
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+}, 30_000)
+
+test('a held chat send remains copyable in the restore handoff even after leaving the session page', async () => {
+  const user = userEvent.setup()
+  history.replaceState(null, '', `#${batchId}/processing/research/sessions/${H.job}`)
+  navigationServer()
+  HandSocket.opened = []
+  vi.stubGlobal('WebSocket', HandSocket)
+
+  const baseServe = vi.mocked(fetch).getMockImplementation()!
+  const heldInbox = deferred<Response>()
+  let restored = false
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const path = new URL(String(input)).pathname
+    const historyId = restored ? restoredHistory : fixtureHistory
+    const headers = { 'content-type': 'application/json', 'x-intake-history': historyId }
+    if (path.endsWith(`/batches/${batchId}/processing`)) {
+      return new Response(
+        JSON.stringify({
+          batch_id: batchId,
+          capture_revision: fixture.revision,
+          runner_status: 'native_unverified',
+          cursor: fixture.cursor,
+          jobs: [
+            {
+              id: H.job,
+              subject_id: lotId,
+              stage: 'research',
+              revision: '2',
+              state: 'running',
+              session_state: 'running',
+              attempt_id: H.attempt,
+              input_sha256: 'a'.repeat(64),
+              attempt_number: '1',
+              qualification: 'native_unverified',
+              proposals: [],
+              questions: [],
+            },
+          ],
+        }),
+        { status: 200, headers },
+      )
+    }
+    if (path.endsWith(`/batches/${batchId}/processing/${H.job}/history`)) {
+      return new Response(
+        JSON.stringify(sessionHistoryDto([sessionStatusEntry(1, 1, 'Working')])),
+        { status: 200, headers },
+      )
+    }
+    if (path.endsWith(`/batches/${batchId}/attention`)) {
+      return new Response(
+        JSON.stringify({
+          batch_id: batchId,
+          revision: fixture.revision,
+          processing: {
+            questions: 0,
+            failed: 0,
+            running: 1,
+            lots: 1,
+            paused: false,
+            steps: {
+              examine: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+              research: { jobs: 1, running: 1, failed: 0, questions: 0, ready_lots: 0 },
+              images: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+              match: { jobs: 0, running: 0, failed: 0, questions: 0, ready_lots: 0 },
+            },
+          },
+        }),
+        { status: 200, headers },
+      )
+    }
+    if (path.endsWith(`/batches/${batchId}/processing/${H.job}/inbox`)) {
+      return heldInbox.promise
+    }
+    const original = await baseServe(input, init)
+    if (!restored) {
+      return original
+    }
+    let body = await original.text()
+    try {
+      const value = JSON.parse(body)
+      if (value.history_id) {
+        value.history_id = restoredHistory
+      }
+      body = JSON.stringify(value)
+    } catch {
+      // Non-JSON response.
+    }
+    return new Response(body, { status: original.status, headers })
+  })
+
+  const view = render(<App />)
+  try {
+    const composer = await screen.findByRole('textbox', { name: 'Message Research' })
+    await user.type(composer, 'Copyable message after leaving session')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() =>
+      expect(sentWrites().some(([input]) => String(input).endsWith('/inbox'))).toBe(true),
+    )
+
+    // Operator leaves the session while the send is still unconfirmed.
+    await user.click(screen.getByRole('link', { name: 'Back to Research' }))
+    await waitFor(() => expect(location.hash).toBe(`#${batchId}/processing/research`))
+
+    // Restore is detected away from the session page: the handoff shows the copyable message.
+    restored = true
+    act(() =>
+      HandSocket.opened.at(-1)!.onmessage?.({
+        data: JSON.stringify({
+          type: 'ready',
+          protocol: LIVE_PROTOCOL,
+          cursors: [{ stream_id: fixture.cursor.stream_id, sequence: '3', batch_id: batchId }],
+          truncated: false,
+          history_id: restoredHistory,
+        }),
+      }),
+    )
+    expect(
+      await screen.findByText(/database was restored/, undefined, { timeout: 8000 }),
+    ).toBeVisible()
+    const unconfirmedRegion = screen.getByRole('region', { name: 'Unconfirmed messages' })
+    expect(
+      within(unconfirmedRegion).getByText('Copyable message after leaving session'),
+    ).toBeVisible()
+
+    heldInbox.resolve(
+      new Response(JSON.stringify({ item_id: 'inbox-late', seq: '2' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'x-intake-history': fixtureHistory },
+      }),
+    )
+    const load = screen.getByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    await waitFor(() => expect(load).toBeEnabled(), { timeout: 8000 })
+    await user.click(load)
+
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Unconfirmed messages' })).toBeNull(),
+    )
+  } finally {
+    heldInbox.resolve(new Response('{}', { status: 500 }))
     view.unmount()
     vi.unstubAllGlobals()
   }

@@ -34,6 +34,20 @@ let order = 0
 const listeners = new Set<() => void>()
 const NONE: readonly PendingSend[] = []
 
+let heldSnapshot: readonly PendingSend[] = NONE
+
+function refreshHeldSnapshot() {
+  const next: PendingSend[] = []
+  for (const sends of pendingSends.values()) {
+    for (const send of sends) {
+      if (send.status === 'sending' || send.status === 'unconfirmed') {
+        next.push(send)
+      }
+    }
+  }
+  heldSnapshot = next.length ? next : NONE
+}
+
 export function subscribePendingSends(listener: () => void) {
   listeners.add(listener)
   return () => {
@@ -52,6 +66,7 @@ function publish(storeKey: string, sends: readonly PendingSend[]) {
   if (savedSeqs.length) {
     floors.set(storeKey, Math.max(floors.get(storeKey) ?? 0, ...savedSeqs))
   }
+  refreshHeldSnapshot()
   listeners.forEach((listener) => listener())
 }
 
@@ -85,6 +100,7 @@ export function dropScopeSends(scope: ServerScope) {
     sessions.delete(key)
   })
   if (ended.length) {
+    refreshHeldSnapshot()
     listeners.forEach((listener) => listener())
   }
 }
@@ -171,8 +187,14 @@ export function clearPendingSends() {
   sessions.clear()
   floors.clear()
   if (hadAny) {
+    heldSnapshot = NONE
     listeners.forEach((listener) => listener())
   }
+}
+
+/** In-flight or unconfirmed chat sends across sessions, kept readable independent of transcript cache. */
+export function useHeldPendingSends(): readonly PendingSend[] {
+  return useSyncExternalStore(subscribePendingSends, () => heldSnapshot)
 }
 
 /** The session's sends, oldest first. */
