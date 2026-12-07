@@ -64,19 +64,25 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 
-A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
+A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed host inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
+
+#### Scenario: An inbox read fails during a VM turn
+
+- **GIVEN** a running VM turn whose host inbox read fails
+- **WHEN** the turn ends
+- **THEN** the turn's connection closes and it settles through the journal probe, as before
 
 #### Scenario: The provider's error comes first
 
-- **GIVEN** a running session whose CLI reports a failed result with a provider error kind, and whose delivery then fails before the turn ends
+- **GIVEN** a running host session whose CLI reports a failed result with a provider error kind, and whose inbox read then fails before the turn ends
 - **WHEN** the turn settles
-- **THEN** its failure is `agent_turn_failed` with that provider error kind, not `agent_delivery_failed`, and the session settles as that failure does without a delivery failure: on a host, `failed` rather than `interrupted`
+- **THEN** its failure is `agent_turn_failed` with that provider error kind, not `agent_delivery_failed`, and the session is `failed`, as before
 
 #### Scenario: The provider's success comes first
 
-- **GIVEN** a running session whose CLI reports a successful result, and whose inbox read then fails before the turn ends
+- **GIVEN** a running host session whose CLI reports a successful result, and whose inbox read then fails before the turn ends
 - **WHEN** the turn settles
-- **THEN** it settles as a successful turn when the CLI's remaining output and exit pass the usual checks, and the operator message the delivery didn't acknowledge stays pending
+- **THEN** it settles as a successful turn when the CLI's remaining output and exit pass the usual checks, rather than `agent_delivery_failed` and `interrupted` as before, and the operator message the delivery didn't acknowledge stays pending
 
 #### Scenario: A failure after the provider's success
 
@@ -98,7 +104,7 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 #### Scenario: A Codex inbox read that fails during teardown after a success
 
-- **GIVEN** a Codex session whose CLI reports a successful result while an inbox read is in flight, and whose child records a failure during teardown before that read fails
+- **GIVEN** a Codex host session whose CLI reports a successful result while an inbox read is in flight, and whose child records a failure during teardown before that read fails
 - **WHEN** the turn settles
 - **THEN** it settles as a successful turn, as before
 
@@ -110,7 +116,7 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 #### Scenario: The delivery fails first while a result is buffered
 
-- **GIVEN** a running session whose inbox read fails while a successful result the CLI has already written is still unread
+- **GIVEN** a running host session whose inbox read fails while a successful result the CLI has already written is still unread
 - **WHEN** the turn is stopped and settles
 - **THEN** its failure is `agent_delivery_failed`, and a host session is `interrupted` as before
 
@@ -126,17 +132,11 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 - **WHEN** the turn settles
 - **THEN** it waits for login, as it would without the write
 
-#### Scenario: Reading the inbox fails while the CLI is killed for memory
-
-- **GIVEN** a Claude VM tool session whose inbox read fails, with no earlier result, while the kernel kills the CLI for memory
-- **WHEN** the turn settles
-- **THEN** its failure stays `agent_delivery_failed`, as before
-
 #### Scenario: An earlier child failure
 
-- **GIVEN** a running session whose CLI exceeds the frame limit before its delivery fails, including while that delivery's inbox read is in flight and before the turn has read the child's failure
+- **GIVEN** a running host session whose CLI exceeds the frame limit before its inbox read fails, including while that delivery's inbox read is in flight and before the turn has read the child's failure
 - **WHEN** the turn settles
-- **THEN** its failure is `agent_frame_capacity`, and the session settles as that failure does: on a host, `failed` rather than `interrupted`
+- **THEN** its failure is `agent_frame_capacity` and the session is `failed`, rather than `agent_delivery_failed` and `interrupted` as before when the inbox read's failure was handled before the turn read the child's
 
 #### Scenario: Cancelled while a delivery fails
 
@@ -190,10 +190,16 @@ When a VM turn settled from the guest's turn journal failed, and the guest's rec
 - **WHEN** the coordinator probes it
 - **THEN** the older guest answers with the recorded outcome, as it does for its own entries
 
+#### Scenario: No detail recorded
+
+- **GIVEN** a complete journal entry with no recorded cause beside it, such as one a guest from before this change wrote
+- **WHEN** the journal probe answers or a command is replayed
+- **THEN** the turn settles from its outcome alone, and nothing is logged
+
 #### Scenario: Detail that can't be read
 
-- **GIVEN** a complete journal entry whose recorded cause is missing, malformed, for a different command or not a registered code
-- **WHEN** the journal probe answers
+- **GIVEN** a complete journal entry whose recorded cause is present but malformed, oversized, for a different command or not a registered code
+- **WHEN** the journal probe answers or a command is replayed
 - **THEN** the turn settles from its outcome alone, the dropped detail is logged with a fixed event and reason, and no detail text is logged
 
 #### Scenario: The cause can't be recorded

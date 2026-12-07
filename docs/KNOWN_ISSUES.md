@@ -224,7 +224,7 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 
 #### KI-032 — A journal outcome line whose `fsync` failed can still be read as complete
 
-- **Status:** Planned — [`name-agent-failure-causes`](../openspec/changes/name-agent-failure-causes/) keeps it as a known limit.
+- **Status:** Open — [`name-agent-failure-causes`](../openspec/changes/name-agent-failure-causes/) keeps it as a known limit.
 - **Area:** `intake-server/src/agents/shared-vm/journal.ts` (`journalTurn`); [shared-vm-execution](../openspec/specs/shared-vm-execution/spec.md), "Guest-reported provider error".
 - **Reached by:** the guest appends a turn's whole outcome line, its `fsync` fails, and a later journal probe or replayed command reads the entry before the line is lost.
 - **Impact:** the error propagates, but the entry reads as complete, with any detail record published beside it, so the turn can settle from an outcome the guest never confirmed on disk.
@@ -251,11 +251,20 @@ A defect that sits at one code site is marked there with `TODO(KI-###): <what is
 
 #### KI-035 — A lost VM final report is recovered only against a fake guest in tests
 
-- **Status:** Planned — [`name-agent-failure-causes`](../openspec/changes/name-agent-failure-causes/) task 6 records the limit.
+- **Status:** Open — [`name-agent-failure-causes`](../openspec/changes/name-agent-failure-causes/) task 6 records the limit.
 - **Area:** `intake-server/tests/process/shared-vm-terminal.test.ts`, `tooling/deployment/tests/`; [shared-vm-execution](../openspec/specs/shared-vm-execution/spec.md).
 - **Reached by:** verifying journal recovery of a turn's cause and provider error.
 - **Impact:** the probe path with journal detail is exercised against `tests/support/fake-vm-guest.ts`, and the qualification scripts check only outcome replay across images, so a real paired guest recovering detail after a dropped connection is untested.
 - **Direction:** add a qualification run that drops the connection after a failed turn on a real paired guest and checks the stored cause.
+- **Found in:** `name-agent-failure-causes` plan review.
+
+#### KI-043 — A VM turn whose host inbox read fails settles through the journal probe, not by precedence
+
+- **Status:** Open
+- **Area:** `intake-server/src/agents/shared-vm/coordinator.ts` (the `nextDelivery` request), `intake-server/src/agents/shared-vm/guest-turn.ts`, `intake-server/src/agents/shared-vm/journal.ts`; [processing-agent-sessions](../openspec/specs/processing-agent-sessions/spec.md).
+- **Reached by:** a running VM turn polls its inbox and the host's database read rejects.
+- **Impact:** the coordinator throws before replying and closes the connection, and the guest treats the lost reply as an abort and doesn't append its outcome, so the turn goes to reconciliation. A provider result the CLI had already reached is not kept, and the failure is not reported as `agent_delivery_failed`.
+- **Direction:** answer the guest with a versioned inbox-failure reply that its adapter records as a delivery failure, and test it through both relay paths.
 - **Found in:** `name-agent-failure-causes` plan review.
 
 ### Low
