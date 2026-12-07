@@ -8,8 +8,8 @@ None yet.
 
 ## Unexpected challenges
 
-- **2026-12-07T09:30+11:00, task 2:** three existing tests cited readings from photos delivered by notice. The scripted server gives those photos notes, so under the new rule their readings were no longer cited. The tests check redelivery, failed recordings and retired lots, so their delivered photos are now read from labels.
-- **2026-12-07T15:20+11:00, review round 4:** one fast-suite run failed `session-effort.test.ts` ("a failure the turn already had is kept when the kernel then kills the CLI": `agent_memory_exhausted` instead of `agent_frame_capacity`). It passed three reruns alone. It is a timing-dependent memory-kill test this change does not touch, like the intermittent `agent-child.test.ts` hang recorded in `synthetic-lead-review-edits`.
+- **2026-12-07, task 2:** three existing tests cited readings from photos delivered by notice. The scripted server gives those photos notes, so under the new rule their readings were no longer cited. The tests check redelivery, failed recordings and retired lots, so their delivered photos are now read from labels.
+- **2026-12-07, review round 4:** one fast-suite run failed `session-effort.test.ts` ("a failure the turn already had is kept when the kernel then kills the CLI": `agent_memory_exhausted` instead of `agent_frame_capacity`). It passed three reruns alone. It is a timing-dependent memory-kill test this change does not touch, like the intermittent `agent-child.test.ts` hang recorded in `synthetic-lead-review-edits`.
 - **2026-12-07, tier tests after merge:** two tier tests failed once CI ran the PostgreSQL and process tiers again: "a retained /6 lead never gets /7 successors" (`tests/pg/stage-briefs.test.ts`) and "a retained /6 lead keeps queueing /6 successors after its worker restarts" (`tests/process/stage-briefs.test.ts`). Those tiers were skipped in CI when this change merged, so neither ran on it.
   - Both pass at `9c904522`, the commit before the merge, and fail at `a2c3fb4e`. Each adds a photo after the lead sealed its input, with the marking only in that photo's note, and expects the lot's identity to queue successors. Under "Readings from unsealed notes are not cited", the lot settles with no identity, so nothing is queued. Disabling only that rule at `a2c3fb4e` made the PostgreSQL test pass.
   - The tests relied on behaviour the design removed on purpose, so the lead is unchanged. As for the three fast tests in the 09:30 entry, the added photo is now read from its label. The tests still check which input version the successors seal.
@@ -17,80 +17,80 @@ None yet.
 
 ## Decisions made during implementation
 
-- **2026-12-07T10:30+11:00, review round 1:** four findings, all fixed.
+- **2026-12-07, review round 1:** four findings, all fixed.
   - Hidden readings are worked out as the lot settles, so a removal a note check finds keeps the reading.
   - A new identity replaces the lot's last, so it cites every reading that still holds, not only new ones. It is published only when one of them is new. Two tests now expect the full identity.
   - Settling drops a lot's `/6` identity keys even while it waits, so Undo states a stale identity again.
   - A retired lot settles in full.
-- **2026-12-07T12:00+11:00, review round 2:** five findings, all fixed. The `published` flag alone could not tell whether a lot's identity was current, so the lead now records the identity it last stated for each pending lot and compares against it.
+- **2026-12-07, review round 2:** five findings, all fixed. The `published` flag alone could not tell whether a lot's identity was current, so the lead now records the identity it last stated for each pending lot and compares against it.
   - A set extended only by an uncitable reading gets a new identity from the readings it can cite.
   - A lot waits for Undo when any of its readings is hidden, including published ones.
   - A removal found while checking a fallback note is recorded, so a later lot does not cite the photo.
   - A lot waiting for Undo with nothing new fetches no notes, so it cannot fail the turn.
   - The `/6` retry budget counts all the lot's readings.
-- **2026-12-07T13:30+11:00, review round 3:** four important and two minor findings.
+- **2026-12-07, review round 3:** four important and two minor findings.
   - Fixed: a lot keeps its stated identity after it settles, so a suggestion-only extension states nothing new. Removals found by note checks forget a stale stated identity and drop already-checked readings of that photo. The newest key per lot is used and all of a lot's keys are cleared together. The design says what an unlisted observation proves.
   - Open: the server can stale an identity in ways the key does not show, such as removing the photo of its fallback note. Closing it needs a read that reports whether the lead's own proposals are stale.
-- **2026-12-07T15:00+11:00, review round 4:** four important and one minor finding.
+- **2026-12-07, review round 4:** four important and one minor finding.
   - Fixed: the estimate comes from a reading new since the last identity, and `/7` keeps the last count only when nothing newer gives one. Identities cite within the server's limits, new readings first. The checkpoint comment describes the key's lifetime.
   - Not a defect: the claim that the `/7` brief withholds observations whose text names removed evidence. `deliverable` drops an observation only for a removed version; that filter applies to pinned identities. The design's round 3 caveat said otherwise and was corrected.
   - Accepted: a checkpoint from the previous release has no key for a settled lot, so a suggestion-only extension after the upgrade states its identity once more.
-- **2026-12-07T16:30+11:00, review round 5:** three important findings, all fixed.
+- **2026-12-07, review round 5:** three important findings, all fixed.
   - Round 4's rejection was wrong: after `deliverable`, `withoutRemovedMedia` also withholds any entry whose text names removed evidence, so the brief can withhold a live observation. A reading is now hidden only when it is neither listed nor a lot member; a withheld member is left uncited without waiting.
   - Citations are selected new first, then those the last identity cited, so a capped lot selects the same readings on an unchanged turn, and the no-fetch check compares that selection.
   - A `/7` identity with no new count keeps the count it last stated, from the reading recorded in `estimateFrom`.
-- **2026-12-07T18:00+11:00, review round 6:** five important findings.
+- **2026-12-07, review round 6:** five important findings.
   - Fixed: a `/7` page reporting `newer` starts paging over; a reading suggested for its lot is live; a label-only lot whose only fallback note is on a removed photo waits; removal notices requeue lots with readings on the removed evidence and forget identities they made stale, which also covers the removed-fallback part of round 3's open item; zero counts are not estimates.
   - Accepted: a lot entry the brief withholds whole, because the lead's own marking text names removed evidence, is treated as gone.
-- **2026-12-07T20:00+11:00, review round 7:** five important findings and one minor, all fixed.
+- **2026-12-07, review round 7:** five important findings and one minor, all fixed.
   - A label-only lot whose fallback note is removed stays pending even with every reading published, including when the `/6` estimate check finds the removal.
   - Only each lot's current identity is mapped for stale notices, so a redelivered notice about a replaced identity changes nothing.
   - `/6` revision notices carry no changes, so they recheck every lot with a stated identity; the round 6 removal-notice handling only reached `/7`.
   - The newest unpublished count wins, and a `/7` identity is saved with its readings' flags in one checkpoint, so a turn stopped after the server accepted an identity does not carry the older count forward.
   - Counts are parsed against the quantity contract, so `/6` lot formation no longer sends a zero count.
   - Any lot listing a reading shows its photo is live.
-- **2026-12-07T21:30+11:00, review round 8:** three important findings, all fixed.
+- **2026-12-07, review round 8:** three important findings, all fixed.
   - A lot held for a removed fallback forgets its stated identity and keeps its readings new, so Undo sends a `/6` estimate the removal stopped.
   - A write refused with `media_evidence_removed` is planned again from a fresh read in the same turn; the test that expected the turn to fail now expects recovery.
   - The newest new counted reading is selected first, so the citation cap cannot drop the lot's only new count.
-- **2026-12-07T21:45+11:00, unrelated flaky test:** `shared-vm-codex-catalog.test.ts` "a sign-in change waits for a running catalogue read to stop and reap" failed once in the fast suite and passed three reruns alone.
-- **2026-12-07T22:30+11:00, review round 9:** four important findings, all fixed.
+- **2026-12-07, unrelated flaky test:** `shared-vm-codex-catalog.test.ts` "a sign-in change waits for a running catalogue read to stop and reap" failed once in the fast suite and passed three reruns alone.
+- **2026-12-07, review round 9:** four important findings, all fixed.
   - A replan takes observation revisions and notes from its own read, not the turn's first.
   - A removal that makes the lead forget a `/6` identity also makes its estimate due again, from the reading the last estimate used.
   - Under `/7`, a reading no read lists is hidden only once a fetch of its photo is refused as removed, or fails; a live reading in no lot no longer holds its lot. The removal tests now refuse the removed photo's fetch, as the server does.
   - Counts in a checkpoint from an earlier release are checked against the quantity contract on load.
-- **2026-12-07T23:15+11:00, review round 10:** two important findings, both fixed with a checkpointed `estimateDue` mark for `/6` lots. A partial removal of a lot's counted photo now resends the estimate after Undo, and an estimate that fails after its identity is restated is retried on the next turn; both no-write checks honour the mark.
-- **2026-12-08T00:15+11:00, review round 11:** three important findings, all fixed.
+- **2026-12-07, review round 10:** two important findings, both fixed with a checkpointed `estimateDue` mark for `/6` lots. A partial removal of a lot's counted photo now resends the estimate after Undo, and an estimate that fails after its identity is restated is retried on the next turn; both no-write checks honour the mark.
+- **2026-12-07, review round 11:** three important findings, all fixed.
   - A `/6` estimate refused as removed forgets its identity before the replan, so Undo before the fresh read restates both.
   - `estimateDue` now records the reading the estimate is due from, so a count from another photo standing in during a removal does not clear it; Undo sends the removed photo's count.
   - An unchanged lot keeps the selection its identity was stated from (`selectedFrom`), so settling a capped lot cannot change what the next unchanged turn cites.
-- **2026-12-08T01:30+11:00, review round 12:** two important findings and one minor, all fixed.
+- **2026-12-07, review round 12:** two important findings and one minor, all fixed.
   - The reading a due `/6` estimate needs is selected first, so a capped lot sends it after Undo.
   - A note that cannot be read fails the lot only when its reading would be cited.
   - The capped-lot fixtures put long markings in labels the tool contract caps at 256 characters; they now use sealed notes across several photos. The round 5 unchanged-turn test runs under `/6`, which fetches each cited note, so it still fails on the commit before its fix.
-- **2026-12-08T02:30+11:00, review round 13:** two important findings and one minor, all fixed.
+- **2026-12-07, review round 13:** two important findings and one minor, all fixed.
   - Unread notes are checked against the selection in candidate order, leaving out hidden readings, so an early failed read keeps the lot pending rather than dropping that reading.
   - A fallback-note removal that forgets a `/6` identity marks its estimate due, as a hidden reading does, so a capped lot sends it after Undo.
   - The design states the `/6` and `/7` rules for an unlisted reading separately.
   - "a /6 count due after a removal…" was flaky: photos are read in version order and one photo had a random version. Both are pinned now.
-- **2026-12-08T03:15+11:00, review round 14:** two important findings and one minor.
+- **2026-12-07, review round 14:** two important findings and one minor.
   - Fixed: at the `/6` estimate check, an unread note on a photo another fetch found removed leads to a replan rather than failing the turn.
   - Declined: a count from a reading new since the last identity is sent ahead of a due estimate's count when both are cited, as it would be without the removal; the design now says so. Sending the restored photo's older count instead would state a count older than the newest evidence.
   - The design now separates sending no replacement `/6` estimate from whether the earlier estimate stays current, which the server decides.
-- **2026-12-08T04:30+11:00, review round 15:** three important findings, all fixed.
+- **2026-12-07, review round 15:** three important findings, all fixed.
   - `estimateDue` carried both the Undo obligation and an unsent planned estimate, so a failed stand-in estimate was never retried while the counted photo stayed removed. The planned estimate is now `estimatePending`, cleared once sent; both hold the lot open while their reading can be cited.
   - The Undo mark is cleared before planning once its reading is neither hidden nor citable, so a reading restored corrected does not make a later count-free extension resend the stand-in count.
   - A cited reading found removed at the `/6` estimate check replans before the fallback note is fetched, so a failed fetch of a note no surviving reading needs does not fail the turn.
-- **2026-12-08T05:30+11:00, review round 16:** three important findings, all fixed.
+- **2026-12-07, review round 16:** three important findings, all fixed.
   - Removals the note checks find are reconciled before the unread decision and the citation selection, so a capped lot cites the reading its owed estimate needs.
   - A pending estimate permits a carried count only while its reading is cited, and is dropped once that reading is neither hidden nor citable, so a corrected reading's failed estimate is not replaced by an older count.
   - A fallback note on a photo already found removed this turn answers `removed` without a fetch, so a failed second fetch cannot fail the turn.
-- **2026-12-08T06:30+11:00, review round 17:** two important findings, both fixed.
+- **2026-12-07, review round 17:** two important findings, both fixed.
   - The Undo mark now has the same gate as the pending mark: it permits a carried count only while its reading is cited or hidden, and both marks are dropped straight after the note checks once their reading is neither hidden, cited nor unread. Round 16 had gated only the pending mark.
   - A `/6` estimate refused for a removal records the Undo obligation (`forgetRemoved`) before the key is forgotten, so a partial replan cannot lose it.
   - From this round on, each round's fixes get an impact check before review: consumers of the state touched, sibling state that should follow the same rule, ordering against replan and retry paths, and when the state is set and cleared. Round 17's: an unread due reading is selected first, so the lot fails before the end-of-publication clearing could drop it; neither mark is set under `/7`; a refusal caused by another reading leaves the `estimateFrom` reading cited first and cleared once published.
-- **2026-12-08T08:00+11:00, state table:** writing the table in `design.md` showed that `drop` forgot only the stated key, leaving a retired or abandoned lot's `estimateFrom`, `estimateDue`, `estimatePending`, `selectedFrom` and `proposalLots` entries behind. Nothing read them again, but `drop` now clears them all. Impact check: `drop`'s callers are a retired lot, a batch with no sealed note, a carried lot gone from the read and an identity refused outright, all of which abandon the lot, and the stated key was already forgotten in each; a later notice for the lot finds it retired or publishes it afresh, with a count still taken from its cited readings.
-- **2026-12-08T10:00+11:00, sequence test:** a seeded test now drives a `/6` lot through random removals, Undo, note edits, operator edits, extensions and injected failures, checking every proposal against what it may cite and, once everything is restored, that the lot settles with no write left and no owed count unsent. 5,000 seeds of 16 steps pass. It found three bookkeeping faults, all fixed:
+- **2026-12-07, state table:** writing the table in `design.md` showed that `drop` forgot only the stated key, leaving a retired or abandoned lot's `estimateFrom`, `estimateDue`, `estimatePending`, `selectedFrom` and `proposalLots` entries behind. Nothing read them again, but `drop` now clears them all. Impact check: `drop`'s callers are a retired lot, a batch with no sealed note, a carried lot gone from the read and an identity refused outright, all of which abandon the lot, and the stated key was already forgotten in each; a later notice for the lot finds it retired or publishes it afresh, with a count still taken from its cited readings.
+- **2026-12-07, sequence test:** a seeded test now drives a `/6` lot through random removals, Undo, note edits, operator edits, extensions and injected failures, checking every proposal against what it may cite and, once everything is restored, that the lot settles with no write left and no owed count unsent. 5,000 seeds of 16 steps pass. It found three bookkeeping faults, all fixed:
   - A newer count sent in place of the one Undo was owed never cleared the mark, so restoring the older photo later reverted the lot to the older count. The mark now ends when a count from a reading recorded after it is accepted.
   - Ending the mark on any newer-sent count would let an older reading, restored first, settle what a newer one is owed, so "newer" is by recording order.
   - A count the operator had edited could still be promoted to the Undo mark when its photo was removed, and the mark then blocked a later removal's. `estimateFrom` is now cleared once its reading is seen edited. A check in `dropRestored` for edited hidden readings was dropped as unreachable: a reading on a removed photo is not listed, so its edit is never seen while hidden. The case where the edit and the removal both land before the lead's turn is KI-009.
@@ -172,21 +172,23 @@ None yet.
 
 Open at archive, each with its entry in the register ([docs/KNOWN_ISSUES.md](../../../../docs/KNOWN_ISSUES.md)):
 
-- KI-009 (Medium): an operator edit and a removal landing before the lead's turn leave an edited count owed to Undo.
-- KI-008 (Low): the lead keeps an identity made stale by anything other than a removal notice.
-- KI-004 (Medium): notes delivered after sealing cannot be cited.
-- KI-001 and KI-002 (High): the server-side gaps from `synthetic-lead-review-edits`.
-- KI-011 (Medium): a photo delivered by notice and removed before the lead first reads it is never read after Undo.
-- KI-013 (Medium): the sequence world models `/7` proposal currentness too narrowly.
-- KI-014 (Medium): the sequence world does not send Undo or `/7` correction notices.
-- KI-015 (Medium): the sequence oracle exempts more than the cases it names.
-- KI-016 (Low): the sequence world always forms lots as asked.
-- KI-012 (Low): a note corrected back to its sealed text does not bring a settled lot back.
-- KI-010 (Medium): a frontend test that fails at this branch's base, unrelated to the change.
-- KI-006 and KI-007 (Medium): unrelated intermittent tests seen during this change.
-- KI-025 (Medium): a later lot publishes from a batch read taken before an operator edit.
-- KI-026 (Medium): a `/6` note correction can slip through the estimate's last check.
-- KI-027 (Medium): a removal the lead saw is lost if Undo lands before its lot is revisited.
+- [KI-009](../../../../docs/known-issues/KI-009.md) (Medium): The synthetic lead can send a stand-in count over an operator edit it has not seen.
+- [KI-008](../../../../docs/known-issues/KI-008.md) (Low): The synthetic lead keeps an identity made stale without a notice.
+- [KI-004](../../../../docs/known-issues/KI-004.md) (Medium): Notes delivered after sealing cannot be cited.
+- [KI-001](../../../../docs/known-issues/KI-001.md) (High): `/6` proposals are kept on a lot set that has moved.
+- [KI-002](../../../../docs/known-issues/KI-002.md) (High): A lot's estimate can come from a removed photo or a corrected note.
+- [KI-011](../../../../docs/known-issues/KI-011.md) (Medium): A delivered photo removed before the synthetic lead reads it is never read after Undo.
+- [KI-013](../../../../docs/known-issues/KI-013.md) (Medium): The synthetic lead's sequence world models `/7` proposal currentness too narrowly.
+- [KI-014](../../../../docs/known-issues/KI-014.md) (Medium): The synthetic lead's sequence world does not send Undo or `/7` correction notices.
+- [KI-015](../../../../docs/known-issues/KI-015.md) (Medium): The synthetic lead's sequence oracle exempts more than the cases it names.
+- [KI-016](../../../../docs/known-issues/KI-016.md) (Low): The synthetic lead's sequence world always forms lots as asked.
+- [KI-012](../../../../docs/known-issues/KI-012.md) (Low): A note corrected back to its sealed text does not bring a settled synthetic lot back.
+- [KI-010](../../../../docs/known-issues/KI-010.md) (Medium): `App.test.tsx` cannot find the Settings back link from a batch Review route.
+- [KI-006](../../../../docs/known-issues/KI-006.md) (Medium): Intermittent failure in `session-effort.test.ts`.
+- [KI-007](../../../../docs/known-issues/KI-007.md) (Medium): Intermittent failure in `shared-vm-codex-catalog.test.ts`.
+- [KI-025](../../../../docs/known-issues/KI-025.md) (Medium): A later synthetic lot publishes from a batch read taken before an operator edit.
+- [KI-026](../../../../docs/known-issues/KI-026.md) (Medium): A `/6` note correction can slip through the synthetic lead's last estimate check.
+- [KI-027](../../../../docs/known-issues/KI-027.md) (Medium): A removal the synthetic lead saw is lost if Undo lands before the lot is revisited.
 
 Closed since the post-merge review:
 
