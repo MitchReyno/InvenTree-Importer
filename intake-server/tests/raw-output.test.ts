@@ -629,21 +629,41 @@ test('a plain-text transcript excerpt in tool output is kept, as the documented 
 // Budgets and the sink.
 
 test('tool output packed with JSON fragments is bounded by attempts, budget and time', async () => {
-  const rec = recorder()
-  // 200 KiB of short JSON-looking lines, each a parse attempt.
+  // 200 KiB of short JSON values, each a parse attempt.
   const fragments = Array.from({ length: 12_000 }, (_, n) => `{"n":${n}}`).join('\n')
-  line(rec, claude.toolResult(fragments.slice(0, 200 * KIB)))
-  line(rec, claude.toolResult('q'.repeat(4 * KIB * KIB)))
+  const frame = claude.toolResult(fragments.slice(0, 200 * KIB))
+  // Each attempt charges its fragment twice, for the preflight and the parse. Charges of that
+  // size from the frame's own fields are counted on the same frame without fragments.
+  const counted = (value: unknown) => {
+    const budget = {
+      small: 0,
+      charged: 0,
+      charge(bytes: number) {
+        budget.charged += bytes
+        if (bytes >= 7 && bytes <= 16) {
+          budget.small += 1
+        }
+        return budget.charged <= RAW_OUTPUT_LIMITS.workBytes
+      },
+    }
+    const text = frameText('claude', value, 200 * KIB, new Redactor([], []), budget)
+    return { text, small: budget.small, charged: budget.charged }
+  }
+  const baseline = counted(claude.toolResult('x'))
   const started = performance.now()
-  const record = await finish(rec)
+  const { text, small, charged } = counted(frame)
   assert.ok(performance.now() - started < RAW_OUTPUT_LIMITS.finalizeMs)
-  assert.ok(record.stdout.bytes_kept <= 256 * KIB)
-  // Every fragment parses, so only the attempt cap can have withheld the string.
+  assert.equal(small - baseline.small, 2 * 1000)
+  assert.ok(charged <= RAW_OUTPUT_LIMITS.workBytes)
   assert.match(
-    JSON.parse(lines(record)[0]!).message.content[0].content,
+    JSON.parse(text).message.content[0].content,
     /^\[tool output: \d+ bytes, too much embedded JSON to inspect\]$/,
   )
-  assert.match(lines(record)[1]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
+  // A 4 MiB string is its size, with no attempt.
+  const rec = recorder()
+  line(rec, claude.toolResult('q'.repeat(4 * KIB * KIB)))
+  const record = await finish(rec)
+  assert.match(lines(record)[0]!, /^\[raw-output: frame not inspected, \d+ bytes\]$/)
 })
 
 test('ring entries own an allocation of exactly their length', () => {
@@ -973,4 +993,45 @@ test('work stops at the first refused charge', () => {
   assert.match(text, /^\[raw-output: frame not inspected, 100 bytes\]$/)
   assert.ok(refused)
   assert.equal(afterRefusal, 0)
+})
+
+// Review round 3 regressions.
+
+test('a known value starting inside another is redacted with it', async () => {
+  const rec = recorder({
+    secrets: [
+      { value: 'abcdefghij-canary', label: 'SECRET_A' },
+      { value: 'ghij-canary-klmnop', label: 'SECRET_B' },
+    ],
+  })
+  line(rec, claude.toolResult('x abcdefghij-canary-klmnop y'))
+  err(rec, 'x abcdefghij-canary-klmnop y\n')
+  const record = await finish(rec)
+  assert.ok(!record.stdout.text.includes('klmnop'))
+  assert.equal(record.stderr.text, 'x [redacted: SECRET_A] y\n')
+})
+
+test('Codex tool-output deltas keep only their size', async () => {
+  const rec = recorder({ provider: 'codex' })
+  line(rec, codex.outputDelta('{"ty'))
+  line(rec, codex.outputDelta('pe":"thinking","thinking":"split reasoning"}'))
+  const record = await finish(rec)
+  assert.ok(!record.stdout.text.includes('split reasoning'))
+  assert.ok(lines(record).every((text) => /\[tool output: \d+ bytes\]/.test(text)))
+})
+
+test('near-threshold base64 runs never hold the thread past the wait', async () => {
+  // Runs one byte short of the threshold, which a backtracking matcher retries at every offset.
+  const runs = Array.from({ length: 60 }, () => 'A'.repeat(2047)).join(' ')
+  let firedAfter = -1
+  const scheduled = performance.now()
+  setTimeout(() => (firedAfter = performance.now() - scheduled), 10)
+  const rec = recorder()
+  line(rec, claude.toolResult(runs))
+  err(rec, `${runs}\n`)
+  const record = await finish(rec)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.ok(firedAfter >= 0 && firedAfter < 300, `the timer fired ${firedAfter} ms late`)
+  assert.ok(record.stderr.text.includes('AAAA'))
+  assert.ok(!record.stderr.text.includes('[base64'))
 })

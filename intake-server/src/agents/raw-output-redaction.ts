@@ -62,7 +62,31 @@ function mergeSpans(found: SecretSpan[]) {
   return merged
 }
 
-const BASE64_RUN = new RegExp(`[A-Za-z0-9+/_-]{${BASE64_MIN_BYTES},}={0,2}`, 'g')
+/** Characters of a base64 or base64url run. */
+const BASE64_CHAR = /[A-Za-z0-9+/_-]/
+
+/** Base64 runs of at least `BASE64_MIN_BYTES`, with up to two `=` after, found in one pass. */
+function base64Runs(text: string) {
+  const runs: [number, number][] = []
+  let start = -1
+  for (let index = 0; index <= text.length; index += 1) {
+    if (index < text.length && BASE64_CHAR.test(text[index]!)) {
+      if (start === -1) {
+        start = index
+      }
+      continue
+    }
+    if (start !== -1 && index - start >= BASE64_MIN_BYTES) {
+      let end = index
+      while (end < text.length && end - index < 2 && text[end] === '=') {
+        end += 1
+      }
+      runs.push([start, end])
+    }
+    start = -1
+  }
+  return runs
+}
 
 /** Secret-named environment values long enough to redact, each labelled with its name. */
 export function environmentSecrets(env: NodeJS.ProcessEnv): KnownSecret[] {
@@ -91,12 +115,10 @@ function printedForms(value: string) {
 
 /**
  * Redacts known secrets, credential patterns, long base64 runs and the home directory prefix.
- * Counts each replacement. Known values are matched longest first, so a value containing another
- * is replaced whole.
+ * Counts each replacement. Overlapping matches, of any kind, are replaced as one span.
  */
 export class Redactor {
   private secrets: KnownSecret[] = []
-  private exact: RegExp | undefined
   private labels = new Map<string, string>()
   replacements = 0
 
@@ -119,8 +141,6 @@ export class Redactor {
         }
       }
     }
-    const forms = [...this.labels.keys()].sort((a, b) => b.length - a.length)
-    this.exact = forms.length ? new RegExp(forms.map(escapeRegExp).join('|'), 'g') : undefined
   }
 
   /** Every printed form of every known value, for checks against partial endings. */
@@ -133,13 +153,7 @@ export class Redactor {
    * value learned later is known.
    */
   redactValues(text: string): string {
-    if (!this.exact) {
-      return text
-    }
-    return text.replace(this.exact, (match) => {
-      this.replacements += 1
-      return `[redacted: ${this.labels.get(match) ?? 'secret'}]`
-    })
+    return this.replaced(text, this.spans(text, true))
   }
 
   /**
@@ -148,9 +162,13 @@ export class Redactor {
    * as one, so no replacement leaves part of a larger credential behind.
    */
   redact(text: string): string {
+    return this.withoutHome(this.replaced(text, this.spans(text)))
+  }
+
+  private replaced(text: string, spans: readonly SecretSpan[]) {
     let result = ''
     let from = 0
-    for (const span of this.spans(text)) {
+    for (const span of spans) {
       this.replacements += 1
       const bearer = text.slice(span.start, span.start + span.bearerWord)
       const placeholder =
@@ -160,11 +178,11 @@ export class Redactor {
       result += text.slice(from, span.start) + placeholder
       from = span.end
     }
-    return this.withoutHome(result + text.slice(from))
+    return result + text.slice(from)
   }
 
-  /** Every secret span in `text`, merged. */
-  private spans(text: string) {
+  /** Every secret span in `text`, merged; only known values when `valuesOnly`. */
+  private spans(text: string, valuesOnly = false) {
     const found: SecretSpan[] = []
 
     const add = (match: RegExpMatchArray, rank: number, label: string, bearerWord = 0) =>
@@ -176,18 +194,22 @@ export class Redactor {
         bearerWord,
       })
 
-    if (this.exact) {
-      for (const match of text.matchAll(this.exact)) {
-        add(match, 2, this.labels.get(match[0]) ?? 'secret')
+    // Each known form is searched on its own, so one starting inside another is still found.
+    for (const [form, label] of this.labels) {
+      for (let at = text.indexOf(form); at !== -1; at = text.indexOf(form, at + 1)) {
+        found.push({ start: at, end: at + form.length, rank: 2, label, bearerWord: 0 })
       }
+    }
+    if (valuesOnly) {
+      return mergeSpans(found)
     }
     for (const { pattern, label, bearer } of PATTERNS) {
       for (const match of text.matchAll(pattern)) {
         add(match, 1, label, bearer ? 'Bearer'.length : 0)
       }
     }
-    for (const match of text.matchAll(BASE64_RUN)) {
-      add(match, 0, 'base64')
+    for (const [start, end] of base64Runs(text)) {
+      found.push({ start, end, rank: 0, label: 'base64', bearerWord: 0 })
     }
     return mergeSpans(found)
   }

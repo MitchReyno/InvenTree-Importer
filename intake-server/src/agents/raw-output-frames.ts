@@ -437,9 +437,11 @@ class FrameWalk {
     const rest = this.value({ ...frame, params: { ...params, delta: '' } }, 0, 'plain', 0)
     const walkedParams = (rest as Record<string, unknown>).params as Record<string, unknown>
     if (typeof delta === 'string') {
+      // A tool-output delta is a fragment that can split any JSON inside it, so it is kept as
+      // its size; the completed item carries the whole output, which is scanned.
       walkedParams.delta = CODEX_REASONING_DELTAS.has(method)
         ? this.reasoningPlaceholder(delta)
-        : this.string(delta, 'tool', 0)
+        : `[tool output: ${utf8Bytes(delta)} bytes]`
     }
     return rest
   }
@@ -609,9 +611,9 @@ class FrameWalk {
     this.embeddedChanges += 1
   }
 
-  private reasoningPlaceholder(text: string) {
+  private reasoningPlaceholder(text: string | number) {
     this.embeddedChanges += 1
-    return `[reasoning: ${utf8Bytes(text)} bytes]`
+    return `[reasoning: ${typeof text === 'string' ? utf8Bytes(text) : text} bytes]`
   }
 
   /** A reasoning field's value: a string, or a list of strings or parts, each replaced by size. */
@@ -621,13 +623,35 @@ class FrameWalk {
     }
     if (Array.isArray(value)) {
       return value.map((item) =>
-        this.reasoningPlaceholder(typeof item === 'string' ? item : (JSON.stringify(item) ?? '')),
+        this.reasoningPlaceholder(typeof item === 'string' ? item : this.measured(item)),
       )
     }
     if (value === undefined || value === null) {
       return value
     }
-    return this.reasoningPlaceholder(JSON.stringify(value))
+    return this.reasoningPlaceholder(this.measured(value))
+  }
+
+  /**
+   * The text bytes in a non-string reasoning value, counted without serializing it: each node
+   * counts toward the walk limits and each string is charged before it is measured.
+   */
+  private measured(value: unknown, depth = 0): number {
+    this.count(depth)
+    if (typeof value === 'string') {
+      this.charge(value.length)
+      return utf8Bytes(value)
+    }
+    if (Array.isArray(value)) {
+      return value.reduce<number>((sum, item) => sum + this.measured(item, depth + 1), 0)
+    }
+    if (isRecord(value)) {
+      return Object.values(value).reduce<number>(
+        (sum, item) => sum + this.measured(item, depth + 1),
+        0,
+      )
+    }
+    return String(value).length
   }
 
   /** A string inside embedded JSON: scanned again as tool text, then redacted. */

@@ -1,7 +1,8 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
+import { closeSync, constants, openSync } from 'node:fs'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
@@ -625,47 +626,83 @@ test('a host turn that completes past its capture cutoff has no record', async (
   assert.equal(await sink.take(), undefined)
 })
 
-test('a failed turn reports its failure before a stalled finalization, and shutdown drops only the record', async (t) => {
-  const h = await harness(t)
-  await h.useMode('claude-api-error')
-  // A FIFO for the store database: the final read blocks opening it until a writer appears.
-  const store = join(h.root, 'claude-store')
+/**
+ * A store whose database is a FIFO: the reader blocks opening it, then reading it. Opening a
+ * writer without blocking succeeds only once the reader is inside `open`, which is the barrier;
+ * closing it at teardown lets the reader's thread end.
+ */
+async function stalledStore(t: TestContext, root: string) {
+  const store = join(root, 'claude-store')
   await mkdir(store)
-  await promisify(execFile)('mkfifo', [join(store, 'claude.sqlite')])
-  t.after(async () => {
-    // Unblock the stalled reader so its thread can end.
-    const writer = await open(join(store, 'claude.sqlite'), 'w').catch(() => undefined)
-    await writer?.close()
+  const fifo = join(store, 'claude.sqlite')
+  await promisify(execFile)('mkfifo', [fifo])
+  let writer: number | undefined
+  t.after(() => {
+    if (writer !== undefined) {
+      closeSync(writer)
+    }
   })
-  const host = {
-    ...h.host,
-    guestClaudeToken: 'sk-ant-oat01-fifoCanaryToken0123456789',
-    claudeStoreDirectory: store,
+  return {
+    store,
+    /** Resolves once the reader has entered its blocked read. */
+    entered: async () => {
+      const until = performance.now() + 2000
+      while (writer === undefined) {
+        try {
+          writer = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK)
+        } catch {
+          assert.ok(performance.now() < until, 'the store reader never started')
+          await new Promise((resolve) => setTimeout(resolve, 5))
+        }
+      }
+    },
   }
-  assert.equal(
-    rawOutputRoute(host, selection('claude', 'subscription')).kind,
-    'claude_vm_subscription',
-  )
-  const sink = new RawOutputSink(performance.now() + 60_000)
-  const started = performance.now()
-  const error = await settle(
-    runClaudeSession(
-      host,
-      selection('claude', 'subscription'),
-      sessionTurn(h),
-      h.cwd,
-      h.env,
-      signal(),
-      sink,
-    ),
-  )
-  // The failure is known before finalization could have read the store.
-  assert.equal(codeOf(error), 'agent_turn_failed')
-  const failedAt = performance.now() - started
-  sink.discard()
-  assert.equal(await sink.take(), undefined)
-  assert.ok(failedAt < 20_000)
-})
+}
+
+for (const { mode, end } of [
+  { mode: 'normal', end: 'timeout' },
+  { mode: 'claude-api-error', end: 'timeout' },
+  { mode: 'claude-api-error', end: 'shutdown' },
+] as const) {
+  const outcome = mode === 'normal' ? 'finished' : 'failed'
+  test(`a ${outcome} Claude VM turn with a stalled final store read: ${end}`, async (t) => {
+    const h = await harness(t)
+    await h.useMode(mode)
+    const { store, entered } = await stalledStore(t, h.root)
+    const host = {
+      ...h.host,
+      guestClaudeToken: 'sk-ant-oat01-fifoCanaryToken0123456789',
+      claudeStoreDirectory: store,
+    }
+    const sink = new RawOutputSink(performance.now() + 60_000)
+    const error = await settle(
+      runClaudeSession(
+        host,
+        selection('claude', 'subscription'),
+        sessionTurn(h),
+        h.cwd,
+        h.env,
+        signal(),
+        sink,
+      ),
+    )
+    // The outcome is known before finalization starts its read.
+    assert.equal(
+      error === undefined ? 'finished' : codeOf(error),
+      mode === 'normal' ? 'finished' : 'agent_turn_failed',
+    )
+    const taking = sink.take()
+    await entered()
+    if (end === 'shutdown') {
+      sink.discard()
+      assert.equal(await taking, undefined)
+      return
+    }
+    const record = await taking
+    assert.equal(record?.incomplete, true)
+    assert.ok(record!.stdout.text.length > 0)
+  })
+}
 
 test('the route table: text only where credentials are known', () => {
   const host = { claudeExecutable: 'c', codexExecutable: 'x', stateRoot: '/s', env: {} }
@@ -757,5 +794,18 @@ test('a child killed by a signal after writing half a secret keeps only a cut ma
   const { error, record } = await capture(script, { rec })
   assert.equal(codeOf(error), 'agent_process_failed')
   assert.ok(!record!.stderr.text.includes(secret.slice(0, 12)))
+  assert.match(record!.stderr.text, /^note \[raw-output: cut: 16 bytes\]$/)
+})
+
+test('a child that exits 1 after writing half a secret keeps only a cut marker', async () => {
+  const secret = 'opaque-exit-canary-0123456789abcdef'
+  const rec = new RawOutputRecorder({
+    provider: 'claude',
+    route: { kind: 'text' },
+    secrets: [{ value: secret, label: 'SECRET_X' }],
+  })
+  const script = `process.stderr.write('note ${secret.slice(0, 16)}', () => process.exit(1))`
+  const { error, record } = await capture(script, { rec })
+  assert.equal(codeOf(error), 'agent_process_failed')
   assert.match(record!.stderr.text, /^note \[raw-output: cut: 16 bytes\]$/)
 })

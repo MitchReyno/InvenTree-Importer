@@ -125,11 +125,11 @@ export class AgentChild {
     })
     // The CLI's own exit, which precedes 'close': a descendant holding its output open is reaped
     // later, and the app's kill of that descendant must not hide how the CLI itself ended.
-    this.child.once('exit', (_code, exitSignal) => {
+    this.child.once('exit', (code, exitSignal) => {
       this.exitSeen = true
       this.exitedForMemory = this.killedByKernelForMemory(exitSignal)
-      if (exitSignal) {
-        // A signal can end the CLI partway through writing a secret, whatever sent it.
+      if (exitSignal || code !== 0) {
+        // A failed exit can end the CLI partway through writing a secret, whatever the cause.
         this.tap((tap) => tap.endedEarly())
       }
       if (this.exitedForMemory) {

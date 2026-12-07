@@ -352,7 +352,7 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (this.withheld) {
       return this.withheldRecord()
     }
-    await this.learnFinalToken(started, stop, cutoff)
+    const learned = await this.learnFinalToken(started, stop, cutoff)
     if (lost()) {
       return undefined
     }
@@ -363,7 +363,7 @@ export class RawOutputRecorder implements ChildOutputTap {
     if (tail === undefined) {
       return undefined
     }
-    const head = this.head.map((line) => this.redactor.redactValues(line))
+    const head = learned ? this.rescannedHead() : this.head
     const stdoutText = [...head, ...tail].join('\n')
     const stderr = this.stderrText()
     const record: RawOutputCaptureDto = {
@@ -422,19 +422,34 @@ export class RawOutputRecorder implements ChildOutputTap {
   private async learnFinalToken(started: number, stop: AbortSignal, cutoff: number) {
     const route = this.options.route
     if (route.kind !== 'claude_vm_subscription') {
-      return
+      return false
     }
     const now = this.now()
     const remaining = Math.min(RAW_OUTPUT_LIMITS.finalizeMs - (now - started), cutoff - now)
     const timeoutMs = Math.max(0, Math.min(RAW_OUTPUT_LIMITS.storeReadMs, remaining))
     try {
       const token = await route.readStore(timeoutMs, stop)
+      const known = this.redactor.knownForms().length
       if (token) {
         this.redactor.add([{ value: token, label: 'claude token' }])
       }
+      return this.redactor.knownForms().length !== known
     } catch {
       this.incomplete = true
+      return false
     }
+  }
+
+  /**
+   * The head, walked before the final token was known, redacted again for it. Past the budget
+   * its lines keep only their size.
+   */
+  private rescannedHead() {
+    if (!this.budget.charge(this.headBytes)) {
+      this.incomplete = true
+      return this.head.map((line) => `[raw-output: line not rescanned, ${utf8Bytes(line)} bytes]`)
+    }
+    return this.head.map((line) => this.redactor.redactValues(line))
   }
 
   /** The tail, newest line first, then put back in order with the gap marker before it. */
