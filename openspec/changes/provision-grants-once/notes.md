@@ -60,16 +60,19 @@ None yet.
   - **2 (rule 3).** `provision check` did not run the retained `dbos` owner check that `provision` runs. Fixed: one helper shared by both; `check` reports `access_scheduler_login_conflict` and exits nonzero, and on a restored database it reports `access_scheduler_state_unowned` beside the function drift. The A-to-B regression now runs both commands; new spec scenario.
   - **3 (rule 2).** Restore leaves the source database and its writer's grants on the same cluster (`archive.ts:238-275`, `processing/grants.ts:125-172`), so reusing the source writer login after a restore is refused by `access_writer_login_shared`, correctly, with no handoff in the runbook. Fixed: the design and task 6's README bullet tell the operator to create a fresh writer login and change the manifest or hand-managed entry, `INTAKE_AGENT_WRITER_LOGIN` and the writer URL together; the round trip keeps the source and proves reuse refuses and the handoff works; new spec scenario. The writer check is unchanged.
   - **Low.** `docs/PLANNED_FUNCTIONALITY.md` BI-033 now says the added privileges reach operator-created logins enrolled in the manifest, not hand-managed ones.
-  - **Out of scope, High.** The packaged database `intake` is refused by the operations naming rule, so the default deployment cannot be backed up. Registered as KI-044.
+  - **Out of scope, High.** The packaged database `intake` is refused by the operations naming rule, so the default deployment cannot be backed up. Registered as KI-036 (first allocated as KI-044).
   - **Rejected:** none.
   - **Pre-review impact check:**
     - Lock helper: readers of `statement_timeout` after the lock are every later statement in the transaction, which get the restored value; `SET LOCAL` ends with the transaction, so a pool connection is returned unchanged. `capture-setup.cjs` takes the lock itself on its own pool and is a development script; it keeps its own statement and is left as is. Searched `grep -n -i 'migration lock\|migrate()' design.md tasks.md`: the Locks bullet, the deployment transaction, `post-restore`, task 2's scope, 2.2.7, task 3.2 and the verification row; each now names the helper or is the development script.
     - Shared owner check: `check` now exits nonzero on a restored database before `post-restore`, which it already did for function drift, so no runbook step changes.
     - Writer handoff: the new login gets the marker from `provision` as a manifest `agent-writer`, or must be hand-managed under that kind; the source writer keeps its marker, which is harmless while no declaration names it.
+- **2026-12-07T20:30+11:00, register rule:** the register now holds only defects in merged code, one file per entry, and trunk took KI-032 to KI-034, so this branch's entries were re-sorted after merging `interactive-app`:
+  - KI-038 (`post-restore` does not hold the gate): a limit of this plan, fixed in the plan. Every change the step makes narrows access (functions start with `PUBLIC` EXECUTE and the matrix only revokes; `dbos` moves to the declared scheduler), and no runtime login holds a privilege of its own on the restored database until `provision` runs after it, so a gate change missed after the final recheck cannot make the commit unsafe. The rechecks stay, to tie the step to a quarantined restore; the exclusive-maintenance precondition and the non-goal above are dropped.
+  - KI-040 (fixed list of predefined roles): a limit of this plan, fixed in the plan. The writer check refuses any reached role with an OID below 16384, which on PostgreSQL 17.10 is `postgres` and all 15 `pg_*` roles, `pg_maintain` included (checked on the test server). A `pg_maintain` case joins the task 5 regression.
+  - KI-039 (hand-managed logins): describes today's code, where no hand-provisioned login is checked; registered as KI-035.
+  - KI-044 (packaged database name): today's code; registered as KI-036.
 
 ## Open items
 
-- KI-038: `post-restore` does not hold the gate, so a gate changed after its final recheck goes unseen.
-- KI-039: hand-managed logins get only the writer checks, so their other access paths go unchecked.
-- KI-040: the writer check refuses a fixed list of predefined roles, which a later PostgreSQL release can outgrow.
-- KI-044: the packaged database name `intake` is refused by the operations backup command (out of scope; found in round 2).
+- KI-035: hand-provisioned deployment logins have their access paths unchecked; hand-managed ones keep only the writer checks this plan adds.
+- KI-036: the packaged database name `intake` is refused by the operations backup command (out of scope; found in round 2).

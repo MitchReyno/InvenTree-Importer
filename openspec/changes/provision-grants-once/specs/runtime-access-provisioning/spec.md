@@ -268,7 +268,7 @@ After an archive is restored, a trusted step SHALL, once it has verified the res
 
 ### Requirement: The post-restore step verifies that the restore completed
 
-Before any change, the post-restore step SHALL verify an `intake_restore_*` destination with the gate disabled, an archive bound to that gate and to the destination's store identity, and restore's receipt naming this archive, its blob root and the identifier the destination holds. It MUST refuse any other database unchanged. Under exclusive maintenance, it SHALL recheck the gate before its changes and before commit, rolling back if it sees it enabled or rebound.
+Before any change, the post-restore step SHALL verify an `intake_restore_*` destination with the gate disabled, an archive bound to that gate and to the destination's store identity, and restore's receipt naming this archive, its blob root and the identifier the destination holds. It MUST refuse any other database unchanged. It SHALL recheck the gate before its changes and before commit, rolling back if it sees it enabled or rebound.
 
 #### Scenario: Pointed at the live source
 
