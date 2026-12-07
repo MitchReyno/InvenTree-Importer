@@ -377,6 +377,16 @@ Agent failures are often reported under the wrong reason or none: a VM turn that
 
 ### Medium
 
+#### BI-033 — Provision database grants from one matrix
+
+Each runtime database login gets its privileges from per-area grant functions that development setup, deployment provisioning and the test fixtures compose in their own order, and a retained deployment picks up a migration's grants only through hand-written refresh steps. One role-to-privilege matrix, held as data, and one provisioning function that is safe to rerun replace them, with a PG test that fails when a migration adds an object the matrix doesn't classify. Deployment provisioning covers every runtime login named in a manifest. The matrix encodes today's grants exactly, so logins provisioned by the current code keep their privileges; an operator-created deployment login enrolled in the manifest gains any privilege its kind has and it lacked; one kept hand-managed gets no grants from `provision`. Nothing is revoked: a read-only check reports extra privileges, and the operator removes them by hand.
+
+- Change: `provision-grants-once`
+- Status: Planned
+- Size: M — a catalogue characterization test, the matrix and provisioning module, the development, Apply, deployment and post-restore entry points, and moving about 40 test files and two development scripts onto it, in four PRs.
+- Prerequisites: None for the plan or PR-1. Coordinates with BI-029 (`capture-agent-raw-output`) PR-B and BI-028 (`push-agent-activity-live`) PR-B2 and PR-B4, which add grants; whichever merges second adapts, as the design describes. BI-029 keeps its own role-settings step until this change's PR-3 has merged.
+- OpenSpec: [provision-grants-once](../openspec/changes/provision-grants-once/)
+
 #### BI-034 — Catch version skew between components early
 
 Separately deployed parts disagree late: a server that seals a manifest field an older agent VM image doesn't know sends the turn anyway, so it fails mid-turn as an interruption; nothing makes a browser write change bump the client level; and an agent write whose commit acknowledgement was lost is reported as having changed nothing. The guest's turn greeting gains a named capability map with a cumulative manifest revision, and the coordinator claims only a guest that can read the turn's manifest, failing with its own code before anything is sent when a fresh guest proves the image outdated. A contracts test and a CI history check tie the client level to the write contracts, and write tools report a known rollback, an unknown commit and a known commit apart, for every session, with one guard so a refreshed synthetic lead whose checkpoint is reused does not republish an uncertain lot proposal. Operation IDs with idempotent replay, which would let the lead reconcile uncertain writes, are a separate follow-up. A `/6` proposal resting on a source the `/7` checks would refuse is stored stale before any publication effect, and the client level also covers write success responses.
