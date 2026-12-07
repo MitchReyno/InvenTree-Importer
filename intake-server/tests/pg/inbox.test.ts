@@ -1,12 +1,23 @@
-import { test } from 'node:test'
+import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import type { CaptureSnapshotDto, InboxListDto } from '@invimport/contracts'
 import { manualFixture } from '../support/manual.ts'
 import { seedAuthority } from '../support/database.ts'
 import { captureRepository } from '#/capture/repository.ts'
+import { installHostDecoder } from '../support/host-decoder.ts'
 
 const list = (value: unknown) => value as InboxListDto
+
+let hostDecoder: Awaited<ReturnType<typeof installHostDecoder>>
+
+before(async () => {
+  hostDecoder = await installHostDecoder()
+})
+
+after(async () => {
+  await hostDecoder.restore()
+})
 
 test('inbox searches before pagination, treats wildcard text literally and scopes every result', async () => {
   const fixture = await manualFixture()
@@ -149,9 +160,7 @@ test('inbox publishes only a ready retained original preview and never sends an 
     )
     const before = list((await fixture.http('/inbox')).value).batches[0]
     assert.equal(before.workflow.thumbnail, null)
-    const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
-    assert.ok(image, 'Explicit immutable decoder image is required')
-    await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, image)
+    await decodeQueuedMedia(fixture.db.pool, fixture.store, fixture.config, hostDecoder.image)
     const media = await repository.snapshot(seeded.batch.id)
     const ready = list((await fixture.http('/inbox')).value).batches[0]
     assert.deepEqual(ready.workflow.thumbnail, {

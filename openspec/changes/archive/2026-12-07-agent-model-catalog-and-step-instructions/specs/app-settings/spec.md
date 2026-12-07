@@ -64,7 +64,7 @@ Each model picker SHALL list the exact models the provider offers for its curren
 
 ### Requirement: Model list states
 
-Before a provider's first read lands, its picker SHALL show "Reading <provider>'s models…" and keep the saved choice by its ID. A failed read SHALL keep the last list with its time, an amber note in the list and "Try again". After a sign-in change, until a list read under it lands, the earlier list SHALL be marked as from an earlier sign-in and raise no warnings. With no read stored, the built-in list SHALL show, marked "Built-in list, may be out of date", with Effort only Default.
+Before a provider's first read lands, its picker SHALL show "Reading <provider>'s models…" and keep the saved choice by its ID. A failed read SHALL keep the last list with its time, an amber note in the list and "Try again". After a sign-in change, until a list read under it lands, the earlier list SHALL be marked as from an earlier sign-in and raise no warnings. With no read stored, the built-in list SHALL show, marked "Built-in list, may be out of date", with Effort offering no new level.
 
 #### Scenario: First read
 
@@ -106,7 +106,7 @@ Before a provider's first read lands, its picker SHALL show "Reading <provider>'
 
 - **GIVEN** no list ever stored for Claude and the read failing
 - **WHEN** a Claude picker opens
-- **THEN** it lists the built-in models marked "Built-in list, may be out of date", and Effort offers only Default.
+- **THEN** it lists the built-in models marked "Built-in list, may be out of date", and Effort offers only Default and a saved level.
 
 ### Requirement: A provider that lists no models for its sign-in
 
@@ -142,7 +142,7 @@ A saved model the provider's current list doesn't offer SHALL stay selected and 
 
 ### Requirement: Effort beside every model picker
 
-Every model picker in Settings › Agents SHALL have an Effort select beside it, listing Default and the levels the chosen model accepts in the provider's order. Default SHALL send no effort; where the provider names its default level, Default SHALL name it ("Default · Low"). A model with no levels SHALL show a disabled "No effort levels". Picking a model that lacks the chosen level SHALL set Effort to Default and say so under the row.
+Every model picker in Settings › Agents SHALL have an Effort select beside it, listing Default and the levels the chosen model accepts in the provider's order. Default SHALL send no effort; where the provider names its default level, Default SHALL name it ("Default · Low"). A model with no levels and no saved effort SHALL show a disabled "No effort levels". Picking a model that the current sign-in's list says lacks the chosen level SHALL set Effort to Default and say so under the row.
 
 #### Scenario: Pick a level
 
@@ -159,12 +159,18 @@ Every model picker in Settings › Agents SHALL have an Effort select beside it,
 #### Scenario: New model lacks the level
 
 - **GIVEN** Images at Max on a model that accepts Max
-- **WHEN** the operator picks a model whose levels stop at High
+- **WHEN** the operator picks a model whose levels, in a list read under the current sign-in, stop at High
 - **THEN** Effort becomes Default, "Effort set to Default: <model> has no Max." shows under the row, and both are saved together.
+
+#### Scenario: Effort support unknown
+
+- **GIVEN** Images at Max
+- **WHEN** the operator types an exact ID, or picks a model from the built-in list or from a list read under an earlier sign-in
+- **THEN** Effort stays at Max and is saved with the new model, since nothing current says the model lacks it.
 
 #### Scenario: Model without levels
 
-- **GIVEN** a model the list says has no effort levels
+- **GIVEN** a model that a list read under the current sign-in says has no effort levels
 - **WHEN** it is chosen
 - **THEN** Effort is disabled, reads "No effort levels" and is saved as Default.
 

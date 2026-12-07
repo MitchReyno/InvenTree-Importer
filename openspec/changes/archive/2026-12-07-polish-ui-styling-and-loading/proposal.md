@@ -75,7 +75,7 @@ The outcome:
 
 The session-specific fixes from the same review (S1–S4, S6, S8 and O6: session rows, failure causes, links, the drawer header, the Agents filter, the activity feed and the message box) belong to `improve-agent-interaction`. They use this change's state words and times.
 
-Option 3 is to let reads confirmed current by the live-update stream enable commands at once. Mitch asked for it as a separate follow-up change: [`trust-live-confirmed-reads`](../trust-live-confirmed-reads/).
+Option 3 is to let reads confirmed current by the live-update stream enable commands at once. Mitch asked for it as a separate follow-up change: [`trust-live-confirmed-reads`](../../trust-live-confirmed-reads/).
 
 ## Change identity and linked items
 
