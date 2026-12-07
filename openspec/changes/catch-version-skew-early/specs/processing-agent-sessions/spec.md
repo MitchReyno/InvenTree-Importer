@@ -88,13 +88,19 @@ A tool that writes a durable effect SHALL answer `tool_failed`, marked `rolled_b
 
 ### Requirement: Outcome reports reach the agent through the host response
 
-The outcome a tool reports SHALL be carried in the host MCP response. A failure after it, while the guest stages evidence or proxies the response (`stage-evidence.ts`, `mcp-proxy.ts`), MAY reach the agent without it; that limit remains until operation IDs.
+The outcome a tool reports SHALL be carried in the host MCP response, and a guest built with this change SHALL pass it through: when staging the host's images fails, it SHALL return the host's structured result without the images and with an `incomplete` note, releasing nothing for citation; when no host reply arrived, it SHALL answer `outcome_uncertain`.
 
 #### Scenario: Guest staging fails after the host answered
 
 - **GIVEN** an `ask` with `preview: true` whose host response reports the stored render requests, and a guest whose image staging then fails
 - **WHEN** the agent receives the answer
-- **THEN** it may receive the guest's own error without the stored render requests
+- **THEN** it receives the stored render requests and that no question was created, without the images, with an `incomplete` note
+
+#### Scenario: The host reply never arrives
+
+- **GIVEN** a tool call the guest forwards, whose host reply is lost
+- **WHEN** the agent receives the answer
+- **THEN** it is `outcome_uncertain`, not a bare HTTP error
 
 ### Requirement: The synthetic lead does not resend an uncertain write
 

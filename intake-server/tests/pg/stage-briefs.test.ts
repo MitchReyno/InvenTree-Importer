@@ -1,4 +1,5 @@
 import { receiptAttempts } from '../support/stage-sessions.ts'
+import { seedPhoto } from '../support/sessions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
@@ -795,7 +796,8 @@ test('queueing follows the lead’s sealed version: a retained /6 lead never get
   const { fixture, deps, batchId, leadJob, leadAttempt } = batch
   fixture.config.stageInputs = 'local'
   // New evidence with a new item: the `/6` lead forms a lot and publishes its identity.
-  await photoWithNote(fixture, batchId, 'Bag', '10k resistor')
+  // Read from the label, since a note delivered after sealing is not citable (KI-004).
+  await seedPhoto(fixture, batchId, { width: 768, height: 512 }, '10k resistor')
   await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
   await transaction(fixture.runner.pool, (client) => queueSessionResume(client, leadJob))
   assert.equal(await runSessionTurn(deps, leadAttempt, new AbortController().signal), 'finished')
