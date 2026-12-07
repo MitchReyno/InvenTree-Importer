@@ -96,6 +96,8 @@ None.
 - `processing-agent-sessions`:
   - added: a failed VM turn is described by its cause; categories follow where a failure came from; a delivery failure doesn't replace an earlier result; a turn recovered from the guest's journal keeps its cause;
   - modified: "Memory exhaustion is its own failure" (a lost final report keeps the memory cause) and "A turn without a free VM connection goes back to the queue" (`agent_vm_unavailable` for every route without a relay, and for a connection lost before sending).
+- `shared-vm-execution`:
+  - modified: "Guest-reported provider error" (a turn settled from the journal keeps the provider error journalled beside its outcome when that record is present and valid, and settles from the outcome alone otherwise).
 
 The codec and the decoder summary change no requirement: the codec is behaviour-preserving, and the decoder summary is development tooling output.
 

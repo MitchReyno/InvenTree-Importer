@@ -64,7 +64,7 @@ The app's own output limits (`agent_output_capacity`, `agent_frame_capacity`) SH
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 
-A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL stay `agent_delivery_failed` unless it waits for the CLI's exit. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
+A turn's failure SHALL be the first recorded by the provider's output, the CLI process or the delivery. A failed inbox read SHALL NOT count after a success. For Claude, a success SHALL NOT end the checks on later output and exit, and a refused write SHALL be `agent_delivery_failed` unless it waits for the CLI's exit, also when it is refused after delivery has stopped. Codex SHALL keep its teardown after a success. Cancellation, deadlines and worker stops SHALL settle as before.
 
 #### Scenario: The provider's error comes first
 
@@ -100,7 +100,7 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 - **GIVEN** a Claude session whose write doesn't wait for the CLI's exit, whose CLI reports a successful result, and whose in-flight operator-message write is refused only after delivery has stopped
 - **WHEN** the CLI's input closes and the turn settles
-- **THEN** its failure is `agent_delivery_failed`, as before, not `agent_input_closed`
+- **THEN** its failure is `agent_delivery_failed` rather than `agent_input_closed` as before, and a host session is `interrupted` rather than `failed`, as when the same write is refused before delivery stops; the operator message stays pending
 
 #### Scenario: The delivery fails first while a result is buffered
 
@@ -140,7 +140,7 @@ A turn's failure SHALL be the first recorded by the provider's output, the CLI p
 
 ### Requirement: A turn recovered from the guest's journal keeps its cause
 
-When a VM turn settled from the guest's turn journal failed, it SHALL keep the cause and provider error the guest journalled with it, and SHALL be retained and settled as it would have been from the final report. An entry without them SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
+When a VM turn settled from the guest's turn journal failed, and the guest's record of its cause and provider error is present under its final name and valid for that entry, the turn SHALL keep them, and SHALL be retained and settled as it would have been from the final report. An entry without such a record SHALL settle from its outcome alone, as before. Raw provider output SHALL NOT be recovered from the journal.
 
 #### Scenario: Final report lost after a failure with a cause
 
@@ -193,8 +193,14 @@ When a VM turn settled from the guest's turn journal failed, it SHALL keep the c
 #### Scenario: A confirmed cause whose directory entry can't be confirmed or removed
 
 - **GIVEN** a guest that synced a failed turn's recorded cause and gave it its final name, but whose directory sync and removal of that name both failed
-- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command
+- **WHEN** the turn's outcome is recorded and later read by the journal probe or a re-sent command while that name is still present and its record is valid for the entry
 - **THEN** both return the outcome with that cause, since its contents were confirmed, and the guest logs a fixed event with a reason and no detail text
+
+#### Scenario: That directory entry lost in a crash
+
+- **GIVEN** the same failures, followed by a crash that loses the record's unconfirmed name
+- **WHEN** the journal probe or a re-sent command reads the entry
+- **THEN** both return the outcome alone, as for an entry without a record, and the turn settles from its outcome as before
 
 #### Scenario: Interrupted while recording
 
