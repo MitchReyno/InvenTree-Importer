@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
+import { ownedResources } from '../support/owned-resources.ts'
 
 type Job = {
   id: string
@@ -33,8 +34,9 @@ test(
   'the session worker runs a synthetic session, waits for an answer and resumes with it',
   { timeout: 120000 },
   async (t) => {
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     const root = await mkdtemp(join(tmpdir(), 'session-worker-test-'))
     const stateRoot = join(root, 'state')
@@ -70,7 +72,7 @@ test(
     worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
     worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
     const exited = new Promise<number | null>((resolve) => worker.once('exit', resolve))
-    t.after(async () => {
+    own(async () => {
       if (worker.exitCode === null) {
         worker.kill('SIGTERM')
         await exited
@@ -193,8 +195,9 @@ test(
   async (t) => {
     const { readFile, writeFile } = await import('node:fs/promises')
     const { existsSync } = await import('node:fs')
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'native-agent/2' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     const capture = await fixture.seedCapture()
     await capture.edit({
       kind: 'add_lot',
@@ -260,7 +263,7 @@ test(
     worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
     worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
     const exited = new Promise<number | null>((resolve) => worker.once('exit', resolve))
-    t.after(async () => {
+    own(async () => {
       if (worker.exitCode === null) {
         worker.kill('SIGTERM')
         await exited

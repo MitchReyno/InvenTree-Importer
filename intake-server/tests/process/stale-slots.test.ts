@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { connect, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
+import { ownedResources, type Own } from '../support/owned-resources.ts'
 import { freePort } from '../support/manual-process.ts'
 import { pairedCertificates } from '../support/vm-pairing.ts'
 import { singleProvider } from '../support/agent-settings.ts'
@@ -35,7 +36,7 @@ const TOOL_GUEST_GREETING = {
 
 /** A worker process for `shared-vm-agent/3` with its bridge on `port`. */
 function startWorker(
-  t: TestContext,
+  own: Own,
   fixture: Fixture,
   root: string,
   port: number,
@@ -71,7 +72,7 @@ function startWorker(
   worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
   worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
   const exited = once(worker, 'exit') as Promise<[number | null, NodeJS.Signals | null]>
-  t.after(async () => {
+  own(async () => {
     if (worker.exitCode === null && worker.signalCode === null) {
       worker.kill('SIGKILL')
       await exited
@@ -165,8 +166,9 @@ async function runningVmTurn(t: TestContext) {
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   await mkdir(join(root, 'state'), { mode: 0o700 })
+  const own = ownedResources(t)
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
-  t.after(() => fixture.dispose())
+  own(() => fixture.dispose())
   await saveAgentSettings(
     fixture.api.pool,
     fixture.config,
@@ -178,7 +180,7 @@ async function runningVmTurn(t: TestContext) {
   )
   const capture = await fixture.seedCapture()
   const port = await freePort()
-  const first = startWorker(t, fixture, root, port)
+  const first = startWorker(own, fixture, root, port)
   const guest = await guestPeer(t, root, port)
   await until(
     async () => first.output(),
@@ -202,7 +204,7 @@ async function runningVmTurn(t: TestContext) {
   assert.equal(held[0].turn_child, 'vm')
   // The record is the exact command the guest received, so a later probe can name it.
   assert.equal(held[0].vm_command, JSON.stringify(command))
-  return { root, fixture, port, first, guest, command, attemptId: held[0].attempt_id }
+  return { own, root, fixture, port, first, guest, command, attemptId: held[0].attempt_id }
 }
 
 test(
@@ -237,7 +239,7 @@ test(
   'a slot shutdown could not confirm is released by the next start once the guest confirms it',
   { timeout: 300_000 },
   async (t) => {
-    const { root, fixture, port, first, command, attemptId } = await runningVmTurn(t)
+    const { own, root, fixture, port, first, command, attemptId } = await runningVmTurn(t)
     first.worker.kill('SIGTERM')
     // The relay reconnects and gets the probe, but the guest answers only after the 30 s bound
     // (and before the bridge would close without one). A late proof must not count.
@@ -253,7 +255,7 @@ test(
     assert.equal((await session(fixture)).session_state, 'running')
 
     // `pnpm agents:reap`'s mode: the check alone, through a guest that confirms the removal.
-    const check = startWorker(t, fixture, root, port, { INTAKE_AGENT_RECOVER_ONLY: '1' })
+    const check = startWorker(own, fixture, root, port, { INTAKE_AGENT_RECOVER_ONLY: '1' })
     const prober = await guestPeer(t, root, port)
     assertSameCommand(await prober.frames.read(), command)
     await prober.frames.send({ terminalOutcome: 'worker_removed' })
@@ -270,7 +272,7 @@ test(
     // The check interrupts the session it released, in the release's transaction.
     assert.equal((await session(fixture)).session_state, 'interrupted')
 
-    const next = startWorker(t, fixture, root, port)
+    const next = startWorker(own, fixture, root, port)
     await until(
       async () => next.output(),
       (text) => text.includes('session supervisor ready'),

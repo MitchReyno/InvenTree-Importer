@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { processingFixture } from '../support/processing.ts'
 import { seedPhoto } from '../support/sessions.ts'
+import { ownedResources } from '../support/owned-resources.ts'
 import { mediaEditor } from '../support/media-removal.ts'
 import { grantMedia } from '#/media/grants.ts'
 
@@ -16,8 +17,9 @@ test(
   'the session worker’s Examine lead never sees a removed photo, and examines it once restored',
   { timeout: 150000 },
   async (t) => {
+    const own = ownedResources(t)
     const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
-    t.after(() => fixture.dispose())
+    own(() => fixture.dispose())
     await grantMedia(fixture.db.pool, fixture.api.name, 'api')
     const capture = await fixture.seedCapture()
     const batchId = capture.batch.id
@@ -69,7 +71,7 @@ test(
     worker.stdout.on('data', (bytes: Buffer) => (output += bytes.toString()))
     worker.stderr.on('data', (bytes: Buffer) => (output += bytes.toString()))
     const exited = new Promise<number | null>((resolve) => worker.once('exit', resolve))
-    t.after(async () => {
+    own(async () => {
       if (worker.exitCode === null) {
         worker.kill('SIGTERM')
         await exited
