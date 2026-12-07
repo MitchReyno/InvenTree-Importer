@@ -1,6 +1,6 @@
 # Implementation notes
 
-In progress: PR-A keeps readings hidden by a removal unpublished and leaves readings from unsealed notes uncited.
+Merged and archived: PR-A (#349) keeps readings hidden by a removal unpublished and leaves readings from unsealed notes uncited.
 
 ## Changes to the plan
 
@@ -163,7 +163,7 @@ None yet.
   - KI-025 and KI-026 are further cases of "Check the whole plan before a write" from rounds 19 to 22: a later lot planned from a read taken before an operator edit, and a `/6` note correction landing before the estimate's last read.
   - KI-027 is a different class: a removal one read saw is not carried forward, so Undo before the lot is revisited leaves its identity and estimate stale.
   - KI-028: the known-issues check reads its own test fixtures as live TODOs, so closing KI-001 fails it.
-- **2026-12-07, sync and archive:** `skip_specs`, so nothing to sync; `pnpm openspec:overlap` reports no conflicts. Mitch chose how to close the two delivery boxes that were not done as written:
+- **2026-12-07, sync and archive:** `skip_specs`, so there was nothing to sync. Mitch chose how to close the two delivery boxes that were not done as written:
   - The PG and process tiers did not run on PR-A's candidate. The box now records that, the two tier tests #357 fixed, and the passing run on `interactive-app` at `f4ed883c`.
   - No review round came back clean. The box now records the rounds, the fixes, the KI entries for what was left and Mitch's decision to merge.
   - Every open item below has an open register entry. The design's open risks are covered by KI-004 (fewer citations) and KI-008 (staleness the lead is not told of); a lot left pending by a photo never restored is a chosen trade-off, not a defect.

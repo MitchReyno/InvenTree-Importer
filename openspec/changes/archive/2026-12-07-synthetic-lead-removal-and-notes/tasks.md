@@ -60,7 +60,7 @@ Check each box when its work is verified, and commit it with that work. Review, 
 ## Delivery evidence and lifecycle follow-up
 
 - [x] Run the PG and process tiers. Not run on PR-A's candidate: Mitch chose to merge on CI and the intake suite while review was still finding cases (2026-12-07). Two tier tests still cited a note delivered after sealing and failed on `interactive-app` once #352 re-enabled the tiers; #357 moved them to label readings, and every PostgreSQL and process shard then passed on `interactive-app` at `f4ed883c` (run 47787593320).
-- [x] Run independent review rounds and fix each round's findings. No round came back clean: rounds 18 to 22 each found new mid-turn cases. Every lead finding up to round 22 was fixed before merge, the sequence-world gaps are KI-013 to KI-016, and Mitch chose to merge after round 22 (2026-12-07). The review of the merged change found KI-025 to KI-028, recorded by #353.
+- [x] Run independent review rounds and fix each round's findings. No round came back clean: rounds 18 to 22 each found new mid-turn cases. Every lead finding from rounds 18 to 22 was fixed before merge; findings deferred in earlier rounds stayed open in the register (KI-008 among them), the sequence-world gaps are KI-013 to KI-016, and Mitch chose to merge after round 22 (2026-12-07). The review of the merged change found KI-025 to KI-028, recorded by #353.
 - [x] Open the PR against `interactive-app`, with no reviewers.
 - [x] CI green.
 - [x] Merged (#349, `a2c3fb4e`).
