@@ -128,7 +128,7 @@ The app SHALL keep text only on these routes: Claude VM subscription and host AP
 
 ### Requirement: VM turns carry their raw output
 
-A VM turn's record SHALL travel with its outcome, on the tool-worker route and on the direct guest route, for finished and failed turns alike. Each sender SHALL check the record and the whole terminal frame before sending, and send the frame without the record if either check fails. Each receiver SHALL check a record inside a valid frame and drop it if it fails. A journal-recovered turn, or one whose connection is lost or cancelled before its final frame, SHALL have no record.
+A VM turn's record SHALL follow its unchanged terminal frame as a separate trailing frame, on the tool-worker route and on the direct guest route, for finished and failed turns alike. The outcome SHALL settle from the terminal frame alone; a late, invalid or oversized record SHALL be dropped. Each receiver SHALL check the record and drop it if it fails. A journal-recovered turn, or one whose connection is lost or cancelled before its final frame, SHALL have no record.
 
 #### Scenario: A failed VM tool turn
 
@@ -144,9 +144,9 @@ A VM turn's record SHALL travel with its outcome, on the tool-worker route and o
 
 #### Scenario: A record that would break the frame
 
-- **GIVEN** a tool worker or guest whose record fails its schema, or whose terminal frame with the record would exceed the frame limit
-- **WHEN** it sends the turn's outcome
-- **THEN** it sends the outcome without the record, the outcome settles as it would have, and the turn shows no saved output.
+- **GIVEN** a tool worker or guest whose record fails its schema or would exceed the frame limit, and another whose trailing record frame is stalled by the relay until the capture cutoff
+- **WHEN** each sends the turn's outcome
+- **THEN** each outcome settles from its terminal frame as it would have, and the turn shows no saved output.
 
 #### Scenario: An invalid record inside a valid frame
 
