@@ -38,6 +38,13 @@ None yet.
 - **2026-12-07T18:00+11:00, review round 6:** five important findings.
   - Fixed: a `/7` page reporting `newer` starts paging over; a reading suggested for its lot is live; a label-only lot whose only fallback note is on a removed photo waits; removal notices requeue lots with readings on the removed evidence and forget identities they made stale, which also covers the removed-fallback part of round 3's open item; zero counts are not estimates.
   - Accepted: a lot entry the brief withholds whole, because the lead's own marking text names removed evidence, is treated as gone.
+- **2026-12-07T20:00+11:00, review round 7:** five important findings and one minor, all fixed.
+  - A label-only lot whose fallback note is removed stays pending even with every reading published, including when the `/6` estimate check finds the removal.
+  - Only each lot's current identity is mapped for stale notices, so a redelivered notice about a replaced identity changes nothing.
+  - `/6` revision notices carry no changes, so they recheck every lot with a stated identity; the round 6 removal-notice handling only reached `/7`.
+  - The newest unpublished count wins, and a `/7` identity is saved with its readings' flags in one checkpoint, so a turn stopped after the server accepted an identity does not carry the older count forward.
+  - Counts are parsed against the quantity contract, so `/6` lot formation no longer sends a zero count.
+  - Any lot listing a reading shows its photo is live.
 
 ## Open items
 

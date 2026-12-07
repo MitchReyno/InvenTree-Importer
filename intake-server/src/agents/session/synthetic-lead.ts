@@ -1,7 +1,7 @@
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { SessionInputDto } from '@invimport/contracts'
+import { Quantity, type SessionInputDto } from '@invimport/contracts'
 import { decodeMediaInputs } from '#/media/inputs.ts'
 import { sha256 } from '#/db/authority.ts'
 
@@ -67,7 +67,12 @@ interface Item {
   quantity?: string
 }
 
-/** "LED 0603 red ×500; 16 MHz crystal" lists two items; a `×N` suffix is a printed count. */
+const COUNT = new RegExp(Quantity.pattern!)
+
+/**
+ * "LED 0603 red ×500; 16 MHz crystal" lists two items; a `×N` suffix is a printed count, kept only
+ * when the quantity contract takes it.
+ */
 export function scriptedItems(text: string): Item[] {
   return text
     .split(/[;\n]/)
@@ -75,7 +80,11 @@ export function scriptedItems(text: string): Item[] {
     .filter(Boolean)
     .map((part) => {
       const match = /^(.*?)\s*[×x](\d+)$/u.exec(part)
-      return match ? { marking: match[1].trim(), quantity: match[2] } : { marking: part }
+      if (!match) {
+        return { marking: part }
+      }
+      const marking = match[1].trim()
+      return COUNT.test(match[2]) ? { marking, quantity: match[2] } : { marking }
     })
 }
 
@@ -717,13 +726,30 @@ export async function syntheticLeadTurn(
     )
   }
 
+  // Only the lot's current identity is mapped, so a notice about one it replaced changes nothing.
+  const ownIdentity = (lotId: string, proposalId: unknown) => {
+    for (const [id, lot] of Object.entries(memory.proposalLots!)) {
+      if (lot === lotId) {
+        delete memory.proposalLots![id]
+      }
+    }
+    if (proposalId) {
+      memory.proposalLots![String(proposalId)] = lotId
+    }
+  }
+
   // A settled lot leaves the checkpoint, so a later turn never publishes it twice. A lot with
   // `hidden` readings stays pending, with the identity it last stated, so Undo can bring them back.
-  const settle = async (lotId: string, hidden: ReadonlySet<Observation> = new Set()) => {
+  // `held` keeps the lot pending with no hidden reading, while Undo can restore its fallback note.
+  const settle = async (
+    lotId: string,
+    hidden: ReadonlySet<Observation> = new Set(),
+    held = false,
+  ) => {
     unpublished(lotId)
       .filter((observation) => !hidden.has(observation))
       .forEach((observation) => (observation.published = true))
-    if (!hidden.size) {
+    if (!hidden.size && !held) {
       memory.pending = pending.filter((id) => id !== lotId)
       pending.splice(0, pending.length, ...memory.pending)
     }
@@ -746,6 +772,11 @@ export async function syntheticLeadTurn(
   }
 
   for (const item of inbox.filter((entry) => entry.kind === 'revision')) {
+    // A `/6` notice names no change, so every lot with an identity is checked against the batch.
+    if (!stageInput) {
+      memory.identityPublished!.forEach((published) => requeue(published.split('@')[0]))
+      continue
+    }
     const changes = (item.payload?.changes ?? []) as {
       kind: string
       evidence_id?: string
@@ -898,15 +929,15 @@ export async function syntheticLeadTurn(
       // can find a removal. Both forms drop a removed photo's observations from lot members too;
       // the brief can withhold a live member whose text names removed evidence, which is left
       // uncited without waiting.
-      const isHidden = (observation: Observation) => {
-        const lot = publicationRead.lots.find((entry) => entry.id === lotId)
-        return (
-          removedNow.has(versionOf(observation) ?? '') ||
-          (!publicationRead.observed.has(observation.id) &&
-            !lot?.observation_ids.includes(observation.id) &&
-            !lot?.suggested_observation_ids.includes(observation.id))
-        )
-      }
+      // Any lot listing a reading, as a member or a suggestion, shows its photo is live.
+      const isHidden = (observation: Observation) =>
+        removedNow.has(versionOf(observation) ?? '') ||
+        (!publicationRead.observed.has(observation.id) &&
+          !publicationRead.lots.some(
+            (lot) =>
+              lot.observation_ids.includes(observation.id) ||
+              lot.suggested_observation_ids.includes(observation.id),
+          ))
 
       const hiddenNow = () => new Set(lotReadings(lotId).filter(isHidden))
 
@@ -1052,10 +1083,7 @@ export async function syntheticLeadTurn(
       }
       if (!citedNotes.length && !fallback) {
         // No note is left to cite: as for a batch with none, unless Undo can restore one.
-        await settle(
-          lotId,
-          fallbackRemoved ? new Set([...hiddenNow(), ...unpublished(lotId)]) : hiddenNow(),
-        )
+        await settle(lotId, hiddenNow(), fallbackRemoved)
         return
       }
       const noteSources = (citedNotes.length ? citedNotes : [fallback!]).map(sourceOf)
@@ -1067,7 +1095,8 @@ export async function syntheticLeadTurn(
 
       const counts = (observation: Observation) => /[1-9]/.test(observation.quantity ?? '')
 
-      const fresh = cited.find((observation) => !observation.published && counts(observation))
+      // The newest, should earlier readings still be unpublished after an interrupted turn.
+      const fresh = cited.findLast((observation) => !observation.published && counts(observation))
       const carried =
         cited.find(
           (observation) => observation.id === memory.estimateFrom![lotId] && counts(observation),
@@ -1125,13 +1154,13 @@ export async function syntheticLeadTurn(
           await unpublishable(lotId, 'synthetic_identity_refused', identity)
           return
         }
-        if (identity.id) {
-          memory.proposalLots![String(identity.id)] = lotId
-        }
+        ownIdentity(lotId, identity.id)
         if (counted) {
           memory.estimateFrom![lotId] = counted.id
         }
-        await recordStated()
+        // One checkpoint, so a stop between writes never leaves the new identity's readings new.
+        forgetStated(lotId)
+        memory.identityPublished!.push(published)
         await settle(lotId, hiddenNow())
         return
       }
@@ -1149,9 +1178,7 @@ export async function syntheticLeadTurn(
           await unpublishable(lotId, 'synthetic_identity_refused', identity)
           return
         }
-        if (identity.id) {
-          memory.proposalLots![String(identity.id)] = lotId
-        }
+        ownIdentity(lotId, identity.id)
         await recordStated()
       }
       // The estimate is its own proposal, so a quantity answer leaves the identity current. Review
@@ -1170,6 +1197,7 @@ export async function syntheticLeadTurn(
           return
         }
         if (fallback && fallbackState !== 'holds') {
+          fallbackRemoved ||= fallbackState === 'removed'
           rejectedFallbacks.add(fallback)
         }
         // Review may also have edited or moved a cited observation since the identity.
@@ -1203,9 +1231,6 @@ export async function syntheticLeadTurn(
         if (!estimate.ok) {
           await unpublishable(lotId, 'synthetic_estimate_refused', estimate)
           return
-        }
-        if (estimate.id) {
-          memory.proposalLots![String(estimate.id)] = lotId
         }
       }
       await settle(lotId, hiddenNow())
