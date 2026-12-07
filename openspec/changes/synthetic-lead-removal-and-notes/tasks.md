@@ -14,6 +14,7 @@ Check each box when its work is verified, and commit it with that work. Review, 
 | Bundle | Outcome and included work                                            | Task/checklist coverage | Why this boundary is sensible  | Prerequisites and merge order | Base, branch and subject                                                                              | Verification and merge gates                                   |
 | ------ | -------------------------------------------------------------------- | ----------------------- | ------------------------------ | ----------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | PR-A   | Undo can bring back a lot, and identities rest only on citable notes | Tasks 1–2               | One module, one review context | None                          | `interactive-app`, `fix/synthetic-lead-removal-and-notes`, `fix(synthetic-lead-removal-and-notes): …` | Fast, PG and process tiers; clean independent review; green CI |
+| PR-Z | Sync the delta specs into the main specs and archive the change | Task 3 | It closes the change once its delivered work has merged | PR-A merged | `interactive-app`, `docs/synthetic-lead-removal-and-notes-archive`, `docs(synthetic-lead-removal-and-notes): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
 
 ## 1. Keep readings hidden by a removal
 
@@ -44,6 +45,17 @@ Check each box when its work is verified, and commit it with that work. Review, 
 - [x] 2.1 RED: add the regressions and see them fail.
 - [x] 2.2 GREEN: record each reading's source and leave unsealed-note readings uncited.
 - [x] 2.3 Verify, then mutation-check each regression.
+
+## 3. Sync specs and archive
+
+- PR delivery: PR-Z, the change's final PR.
+- Outcome: Every `tasks.md` box is checked and the change is moved to `openspec/changes/archive/`. The change declares `skip_specs`, so there are no delta specs to sync.
+- Prerequisites: Task 1 and 2 complete and PR-A merged.
+- Verification: `pnpm openspec:overlap --change synthetic-lead-removal-and-notes`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
+
+- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
+- [ ] 3.2 Run `pnpm openspec:overlap --change synthetic-lead-removal-and-notes` and confirm no delta spec is pending (`skip_specs`: nothing to sync).
+- [ ] 3.3 Record the final open items in `notes.md`, archive the change and update any functionality index links to the archived path.
 
 ## Delivery evidence and lifecycle follow-up
 

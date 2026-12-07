@@ -1226,6 +1226,7 @@ export async function syntheticLeadTurn(
             noteHolds(observation) &&
             sealedCurrent(observation),
         )
+
       const candidates = candidatesOf(members)
 
       const keyOf = (readings: Observation[]) =>
