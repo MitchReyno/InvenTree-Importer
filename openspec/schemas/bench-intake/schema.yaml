@@ -153,7 +153,8 @@ artifacts:
       rationale, real dependencies and merge order, intended base/branch, conventional
       subject and verification/merge gates. Every branch and subject includes the
       exact canonical change name. Cover the work without unexplained gaps or duplicate
-      ownership. One change can use one or several PRs, and a PR can bundle several
+      ownership. One change can use one or several delivery PRs, followed by its
+      final sync-and-archive PR, and a PR can bundle several
       tasks. Choose boundaries for coherent review/delivery, compatibility, rollout,
       risk and independent verification rather than task counts or arbitrary size
       quotas. Assign each whole top-level task to exactly one PR. Never split its
@@ -183,12 +184,14 @@ artifacts:
 
       End every change with a final sync-and-archive task, delivered as the last
       PR bundle once every other bundle has merged. Its checklist reconciles
-      tasks.md so every box is checked, runs the overlap check, syncs the delta
-      specs (nothing to sync under skip_specs), records final open items in
-      notes.md, archives the change and updates any index links to the archive.
-      When reconciling, check in that same PR each unchecked line whose action
-      has already been done; never check work that has not been done, but finish
-      it or ask the user. Do not remove this task from a plan.
+      tasks.md so every box outside the final task is checked, runs the overlap
+      check, syncs the delta specs (nothing to sync under skip_specs), records
+      final open items in notes.md, archives the change and updates any index
+      links to the archive. When reconciling, check in that same PR each
+      unchecked line whose action has already been done; never check work that
+      has not been done, but finish it or ask the user. The final task's own
+      boxes are checked as its steps complete, so the archived tasks.md has no
+      unchecked box. Do not remove this task from a plan.
       Apply the shared review practice before implementation begins.
     requires:
       - specs
@@ -276,11 +279,11 @@ apply:
     re-review until clear, then selected green CI. Commits are permitted within that
     workflow. Merge requires applicable user authorization; obey any hold.
     Once every other task is complete and its PRs have merged, finish with the
-    plan's final sync-and-archive task in its own PR. Authorization to deliver the
-    change covers it unless the user holds it. In that PR, make sure every
-    tasks.md box is checked: check each unchecked line whose action has already
-    been done, in the same PR; never check work that has not been done, but
-    finish it or stop and ask the user.
+    plan's final sync-and-archive task in its own PR; obey any hold the user
+    places on it. Before syncing, make sure every tasks.md box outside that task
+    is checked: check each unchecked line whose action has already been done, in
+    the same PR; never check work that has not been done, but finish it or stop
+    and ask the user. Check the final task's own boxes as its steps complete.
     Update linked BI index entries from actual evidence and keep their OpenSpec
     links current. Keep only current item status in the index. A completed task list,
     archive or green CI alone does not establish merged product functionality.

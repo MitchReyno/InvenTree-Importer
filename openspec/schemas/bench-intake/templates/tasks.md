@@ -14,14 +14,14 @@ Break the change into multiple coherent tasks with meaningful verifiable outcome
 
 ## PR delivery map
 
-A change may deliver one or several PRs. Define the actual bundles and explain their boundaries; a PR can bundle multiple top-level tasks. Decide based on coherent outcomes, compatibility, dependencies, rollout/migration risk, verification and reviewer context rather than a fixed task count or line quota.
+A change delivers its work in one or several delivery PRs, followed by the PR-Z sync-and-archive PR. Define the actual bundles and explain their boundaries; a PR can bundle multiple top-level tasks. Decide based on coherent outcomes, compatibility, dependencies, rollout/migration risk, verification and reviewer context rather than a fixed task count or line quota.
 
 Each top-level task belongs wholly to exactly one PR; never split its subtasks or checklist work across PRs. A PR may include one or several whole top-level tasks. If a task is too broad for a sensible PR, refine it into meaningful top-level tasks before assigning bundles.
 
 | Bundle | Outcome and included work                      | Task/checklist coverage                | Why this boundary is sensible          | Prerequisites and merge order      | Base, branch and subject                                | Verification and merge gates                |
 | ------ | ---------------------------------------------- | -------------------------------------- | -------------------------------------- | ---------------------------------- | ------------------------------------------------------- | ------------------------------------------- |
 | PR-A   | Replace with a concrete reviewable deliverable | Identify the covered task IDs and work | Explain why this work belongs together | State actual prerequisites or None | Include the canonical change name in branch and subject | Define the required evidence and conditions |
-| PR-Z   | Sync the delta specs into the main specs and archive the change | The final sync-and-archive task | It closes the change once its delivered work has merged | Every other bundle merged | `docs/<change-name>-archive`, `docs(<change-name>): sync specs and archive` | Overlap check, strict validation, every `tasks.md` box checked, review, CI green |
+| PR-Z   | Sync the delta specs into the main specs and archive the change | The final sync-and-archive task (name its number) | It closes the change once its delivered work has merged | Every other bundle merged | Base: the trunk the change targets; branch `docs/<change-name>-archive`; subject `docs(<change-name>): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI green |
 
 Every change ends with the sync-and-archive bundle. Keep its row as the last entry in the map.
 
@@ -96,7 +96,7 @@ Keep this task in every change, numbered as its last task. Renumber it when the 
 
 - Verification: `pnpm openspec:overlap --change <change-name>`, strict validation of the change and the main specs, and no unchecked box left in `tasks.md`.
 
-- [ ] 3.1 Reconcile `tasks.md` so every box is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
+- [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 
 - [ ] 3.2 Run `pnpm openspec:overlap --change <change-name>`, then sync the delta specs into the main specs. A change that declares `skip_specs: true` has nothing to sync.
 
@@ -112,11 +112,11 @@ Before publication, update affected documentation and the change's `notes.md`, a
 
 Update linked BI entries to their actual current status as evidence changes. Done requires accepted and merged implementation; completed checkboxes alone are insufficient. If there are no indexed items, say so. Check direct OpenSpec links and current metadata whenever the index is updated.
 
-Once every other task is complete and its PRs have merged, the final sync-and-archive task closes the change in its own PR. It is planned work: a request that authorizes delivering the change covers it, but obey any hold.
+Once every other task is complete and its PRs have merged, the final sync-and-archive task closes the change in its own PR. It is planned work, not an optional extra; obey any hold the user places on it.
 
-Before syncing and archiving, make sure every box in `tasks.md` is checked:
+Before syncing, make sure every box in `tasks.md` outside the final task is checked:
 
 - An unchecked line whose action has already been done is checked in the sync-and-archive PR itself, not in a separate commit or PR.
 - An unchecked line whose work has not been done is never checked to clear the list. Finish the work first, or stop and ask the user how to handle it.
 
-The final task's own boxes are checked in the same commit as the archive. Update index links when the archive moves the change.
+The final task's own boxes are checked as its steps complete, in the same PR, so the archived `tasks.md` has no unchecked box. Update index links when the archive moves the change.
