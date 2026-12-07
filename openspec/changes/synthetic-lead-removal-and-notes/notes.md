@@ -73,6 +73,10 @@ None yet.
   - Fixed: at the `/6` estimate check, an unread note on a photo another fetch found removed leads to a replan rather than failing the turn.
   - Declined: a count from a reading new since the last identity is sent ahead of a due estimate's count when both are cited, as it would be without the removal; the design now says so. Sending the restored photo's older count instead would state a count older than the newest evidence.
   - The design now separates sending no replacement `/6` estimate from whether the earlier estimate stays current, which the server decides.
+- **2026-12-08T04:30+11:00, review round 15:** three important findings, all fixed.
+  - `estimateDue` carried both the Undo obligation and an unsent planned estimate, so a failed stand-in estimate was never retried while the counted photo stayed removed. The planned estimate is now `estimatePending`, cleared once sent; both hold the lot open while their reading can be cited.
+  - The Undo mark is cleared before planning once its reading is neither hidden nor citable, so a reading restored corrected does not make a later count-free extension resend the stand-in count.
+  - A cited reading found removed at the `/6` estimate check replans before the fallback note is fetched, so a failed fetch of a note no surviving reading needs does not fail the turn.
 
 ## Open items
 

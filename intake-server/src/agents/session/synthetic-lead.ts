@@ -58,11 +58,10 @@ interface Memory {
   itemFromNote?: Record<string, boolean>
   /** The reading whose count a lot's last `/7` identity stated, kept while that reading is cited. */
   estimateFrom?: Record<string, string>
-  /**
-   * `/6` lots whose estimate is still to send, as an identity is restated or after a removal: the
-   * reading whose count is to be sent.
-   */
+  /** `/6` lots whose last estimate a removal made stale: the reading Undo would bring back. */
   estimateDue?: Record<string, string>
+  /** `/6` estimates planned with the stated identity and not yet sent: the reading each is from. */
+  estimatePending?: Record<string, string>
   /** The readings each lot's stated identity was selected from, so the selection can be kept. */
   selectedFrom?: Record<string, string>
   /** The lot each of the lead's proposals is for, so a stale notice can name the lot. */
@@ -401,6 +400,7 @@ export async function syntheticLeadTurn(
   memory.estimateFrom ??= {}
   memory.proposalLots ??= {}
   memory.selectedFrom ??= {}
+  memory.estimatePending ??= {}
   // A checkpoint from before the reading was kept listed only lots; theirs is sent anew.
   memory.estimateDue = Array.isArray(memory.estimateDue) ? {} : (memory.estimateDue ?? {})
   // An earlier release kept counts the quantity contract refuses; they are dropped on load.
@@ -765,9 +765,22 @@ export async function syntheticLeadTurn(
 
   const dueFrom = (lotId: string): string | undefined => memory.estimateDue![lotId]
 
-  // A due estimate holds the lot open only while the reading it is due from can be cited.
+  const pendingFrom = (lotId: string): string | undefined => memory.estimatePending![lotId]
+
+  // An owed estimate holds the lot open only while the reading it is owed from can be cited.
   const estimateDueAmong = (lotId: string, readings: Observation[]) =>
-    readings.some((observation) => observation.id === dueFrom(lotId))
+    readings.some(
+      (observation) => observation.id === dueFrom(lotId) || observation.id === pendingFrom(lotId),
+    )
+
+  // Undo is owed an estimate only while the reading it would bring back is hidden or citable.
+  const dropRestored = (lotId: string, hidden: Set<Observation>, citable: Observation[]) => {
+    const due = (observation: Observation) => observation.id === dueFrom(lotId)
+
+    if (dueFrom(lotId) && ![...hidden].some(due) && !citable.some(due)) {
+      delete memory.estimateDue![lotId]
+    }
+  }
 
   // A settled lot leaves the checkpoint, so a later turn never publishes it twice. A lot with
   // `hidden` readings stays pending, with the identity it last stated, so Undo can bring them back.
@@ -1102,8 +1115,10 @@ export async function syntheticLeadTurn(
         const earlier = readings.filter((observation) => observation.published)
         const newer = readings.filter((observation) => !observation.published)
         const kept = earlier.filter((observation) => statedIds.includes(observation.id))
-        // The reading a due estimate needs is cited first, else the newest new count.
-        const due = readings.find((observation) => observation.id === dueFrom(lotId))
+        // The reading an owed estimate needs is cited first, else the newest new count.
+        const due =
+          readings.find((observation) => observation.id === dueFrom(lotId)) ??
+          readings.find((observation) => observation.id === pendingFrom(lotId))
         if (
           !newer.length &&
           (!due || kept.includes(due)) &&
@@ -1127,6 +1142,7 @@ export async function syntheticLeadTurn(
         )
       }
 
+      dropRestored(lotId, hiddenNow(), candidates)
       // Nothing new, on the set the identity last stated cites: no write is due, so no note is
       // fetched, and a lot waiting for Undo cannot fail the turn.
       if (
@@ -1219,15 +1235,18 @@ export async function syntheticLeadTurn(
         (observation) =>
           cited.includes(observation) && !observation.published && counts(observation),
       )
-      // The reading an estimate is due from comes first, then the one the last estimate used.
+      // The reading an estimate is owed from comes first, then the one the last estimate used.
       const carried =
-        [dueFrom(lotId), memory.estimateFrom![lotId]]
+        [dueFrom(lotId), pendingFrom(lotId), memory.estimateFrom![lotId]]
           .map((id) => cited.find((observation) => observation.id === id && counts(observation)))
           .find(Boolean) ?? cited.find(counts)
       // A `/6` estimate stands until the identity is forgotten, as a removal does; restating it then
       // sends the estimate again.
       const counted =
-        fresh ?? (stageInput || !stated() || dueFrom(lotId) !== undefined ? carried : undefined)
+        fresh ??
+        (stageInput || !stated() || dueFrom(lotId) !== undefined || pendingFrom(lotId) !== undefined
+          ? carried
+          : undefined)
       const quantity = counted?.quantity
       const basis = quantity ? basisOf(cited) : undefined
       const lotSources = [
@@ -1300,7 +1319,9 @@ export async function syntheticLeadTurn(
       }
       // Saved with the identity, so a failed estimate is retried on a later turn.
       if (counted) {
-        memory.estimateDue![lotId] ??= counted.id
+        memory.estimatePending![lotId] = counted.id
+      } else {
+        delete memory.estimatePending![lotId]
       }
       if (published !== stated()) {
         const identity = await call('propose', {
@@ -1333,6 +1354,12 @@ export async function syntheticLeadTurn(
         )
         if (unreadLive) {
           await unpublishable(lotId, 'synthetic_note_unread', { error: 'tool_failed' })
+          return
+        }
+        // A removal found here changes what is cited, so the fallback is checked only once replanned.
+        if (states.includes('removed')) {
+          publicationRead = await readBatchLots(call, manifest)
+          await publishLot(lotId, attempt + 1)
           return
         }
         // A fallback note is checked again too; a changed one is passed over for the next.
@@ -1380,6 +1407,7 @@ export async function syntheticLeadTurn(
           return
         }
         memory.estimateFrom![lotId] = counted!.id
+        delete memory.estimatePending![lotId]
       }
       // Done once the count it was due from is sent, or that reading is no longer hidden for Undo
       // to bring back.
