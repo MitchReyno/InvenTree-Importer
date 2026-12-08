@@ -7,6 +7,7 @@ import { createServer } from './api/server.ts'
 import { registerLive } from './live/routes.ts'
 import { LIVE_PROJECTION_APPLICATION } from './live/projection-gate.ts'
 import { compatibleSchema } from './operations/compatibility.ts'
+import { readHistoryId } from './operations/history-identity.ts'
 import { registerReadiness } from './operations/readiness.ts'
 import { devConfig, processingConfig } from './config.ts'
 import { webAccess } from './processing/session-policy.ts'
@@ -142,9 +143,15 @@ async function main() {
     releaseStore = await claimStore(secretsDir)
     const saved = await loadSavedCredential(secretsDir, readTargetBinding(config, readOrigin))
     const mediaStore = await configuredMediaStore(process.env, db?.pool)
+    if (db && !(await compatibleSchema(db.pool))) {
+      throw new Error('database_version_quarantined')
+    }
+    // A restore happens only while this process is stopped, so one read serves its lifetime.
+    const historyId = db ? await readHistoryId(db.pool) : undefined
     server = createServer(config, {
       mediaEnabled: mediaStore !== undefined,
       noDatabase: db === undefined,
+      historyId,
     })
     server.addHook('onClose', releaseStore)
     registerReadiness(
@@ -155,10 +162,7 @@ async function main() {
       process.env.INTAKE_PROCESSING_PROFILE,
     )
     if (db) {
-      if (!(await compatibleSchema(db.pool))) {
-        throw new Error('database_version_quarantined')
-      }
-      registerLive(server, projectionDb!.pool, config)
+      registerLive(server, projectionDb!.pool, config, historyId)
       server.addHook('onClose', closeDatabase)
       // Only the read closure crosses the capture boundary. No browser-supplied origin/key.
       const readTarget = configureReadTarget(config, readOrigin, saved)

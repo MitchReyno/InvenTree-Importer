@@ -333,7 +333,7 @@ test('a failed row leads with its cause and offers Start fresh, Open session, Fa
   render(<AgentSessions client={client()} batches={batches} />)
   const group = await screen.findByRole('region', { name: 'Heyyy' })
   const row = rowOf(group, /GE S2CN1 diodes/)
-  const page = `#${heyyy}/processing/research/sessions/${S.job(1)}`
+  const page = `#${heyyy}/processing/research/sessions/${S.job(1)}/${S.attempt(1)}`
 
   expect(
     within(row).getByText("Couldn't reach Claude: the API was overloaded (HTTP 529)"),

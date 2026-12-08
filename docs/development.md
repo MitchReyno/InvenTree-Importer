@@ -4,6 +4,8 @@ Use `pnpm dev` from the repository root to start the complete local Bench Intake
 
 Install the pinned Node 24/pnpm versions and run `pnpm install --frozen-lockfile` first. Docker with Compose 2.24 or later must be available for the shared `inventree-db` PostgreSQL and bounded image decoder. First startup builds the decoder image; later builds reuse Docker's cache. See the [service ledger](../intake-server/README.md#shared-development-service-ledger) before sharing the local PostgreSQL allocation.
 
+If Docker is not running, `pnpm dev` stops before it sets anything up and tells you to start Docker.
+
 ```bash
 pnpm dev       # full local app, scripted agents and mock inventory by default
 pnpm dev --tailscale # also serve it over HTTPS on your tailnet
@@ -13,6 +15,12 @@ pnpm codex:login # Codex subscription login for this app's private Codex home
 ```
 
 The full app forwards `/api` HTTP and WebSocket requests from Vite to its private API listener. Browser origin and CSRF checks remain authoritative. Standalone commands do not provision an app or start workers. `dev:intake` serves built frontend assets when present; use `pnpm build` for that standalone mode.
+
+## Service logs
+
+Each service and forwarded command log is one line: the local time, a level (`debug`, `info`, `warn` or `error`), the service name, the message, then any `key=value` fields. A JSON event such as `{"event":"web_ready","mode":"restricted_local"}` is shown as `web ready` with `mode=restricted_local`, and a ready signal such as `DEV_UI_READY` is shown as `ready`. The processes still write the original text, which startup watches for.
+
+On a terminal the time and fields are dim, and the level and service are coloured. Set `NO_COLOR` to turn colour off, or `FORCE_COLOR` to turn it on. Docker Compose and image-build progress stay in Docker's own format. Lima's messages use this line, under the name `limactl`.
 
 ## Tailnet access
 
@@ -118,7 +126,7 @@ Then it starts:
 - `vm-tunnel`: forwards loopback ports 14315 and 14317 to the guest, for **Settings › Agents**;
 - `vm-relay-claude` and `vm-relay-codex`: one relay each, using `INTAKE_VM_PORT`, with the tool worker unless `INTAKE_VM_AGENT_TOOLS=false`. Each carries as many turns at once as **Sessions at once** and the VM's memory allow (the relay's default capacity of 8 covers any setting). An idle relay starts no guest: it offers a lane to the coordinator and starts the guest's containers when a turn needs them. The launcher doesn't pass `INTAKE_VM_RELAY_TURNS`; lower **Sessions at once** to run fewer turns. A turn that finds them all busy goes back to the queue. Each tool turn may use up to about 1 GiB, so the coordinator runs no more turns than the VM holds (three in the 4 GiB development VM), and starts them one at a time; see [sizing the agent VM](../tooling/deployment/README.md#sizing-the-agent-vm).
 
-They keep running through source reloads. If one of them exits, for example because the VM was stopped elsewhere, the app stops with `<name> stopped; stopping the app.` Lima's own messages appear with a `[limactl]` prefix, so a slow or failed boot shows its progress and cause.
+They keep running through source reloads. If one of them exits, for example because the VM was stopped elsewhere, the app stops with `<name> stopped; stopping the app.` Lima's own messages are printed as `limactl` log lines, so a slow or failed boot shows its progress and cause.
 
 When the app stops, it stops the app processes first and waits for them to exit, then these three, and then the VM, but only if this run booted it and `INTAKE_VM_KEEP_RUNNING` is not `true`. The relays outlast the agent worker because a stopping worker confirms each running VM turn was removed through a relay's next connection, waiting up to 30 s for it. A VM that was already running is left running, because something else may be using it. If the stop fails, the app says so, names the `limactl stop` command to run and exits with status 1.
 

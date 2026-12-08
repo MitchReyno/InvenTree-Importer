@@ -25,7 +25,7 @@ jobs:
       intake: ${{ steps.paths.outputs.intake }}
       formatting: ${{ steps.paths.outputs.formatting }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -46,6 +46,20 @@ jobs:
       backend: ${{ needs.changes.outputs.backend == 'true' }}
       frontend: ${{ needs.changes.outputs.frontend == 'true' }}
       workflow-sync: ${{ needs.changes.outputs.workflow-sync == 'true' }}
+      intake: ${{ needs.changes.outputs.intake == 'true' }}
+
+  # The Actions list only collapses a workflow this file calls. Calling it from
+  # inside Test leaves the shards flat under Test. Always call it: the shard
+  # jobs skip themselves, and a rollup that never reports would block a merge
+  # once it is required.
+  intake-database:
+    name: Intake database
+    needs: changes
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/intake-database.yml
+    with:
       intake: ${{ needs.changes.outputs.intake == 'true' }}
 
   lint:

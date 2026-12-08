@@ -285,6 +285,8 @@ export async function restoreArchive(
         throw new Error('restore_blob_mismatch')
       }
     }
+    // A restored database is another history: open tabs must not rebind state across it.
+    await client.query('UPDATE public.history_identity SET id=gen_random_uuid()')
     await client.query('COMMIT')
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined)

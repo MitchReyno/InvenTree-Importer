@@ -9,6 +9,7 @@ import { drawerItems, sessionSendReason } from '#/processing/session-history'
 import {
   newestInboxSeq,
   unreadPendingSends,
+  UNPINNED_SESSION,
   usePendingSendKey,
   usePendingSends,
 } from '#/processing/pending-sends'
@@ -41,7 +42,6 @@ const MOVED_ON =
 /** Before a verified read pins it, the drawer doesn't know which session it would message. */
 const UNPINNED = 'Waiting for this session’s read before sending.'
 /** The store a drawer not yet pinned shows: no session's sends. */
-const NO_SESSION = 'unpinned'
 
 /**
  * The drawer's session: the newest page of its history, messages and answers in their place,
@@ -58,7 +58,7 @@ export function SessionPanel({
   live = true,
 }: Props) {
   const history = useNewestHistory(client.history, batchId, job.id, attemptId)
-  const storeKey = usePendingSendKey(batchId, job.id, attemptId ?? NO_SESSION)
+  const storeKey = usePendingSendKey(batchId, job.id, attemptId ?? UNPINNED_SESSION)
   const pending = usePendingSends(storeKey)
   const step = processingStepFor(job.stage)
   const fullSession = sessionPageHref(batchId, step, job.id, attemptId ?? null)
@@ -119,7 +119,7 @@ export function SessionPanel({
         storeKey={storeKey}
         batchId={batchId}
         jobId={job.id}
-        attemptId={attemptId ?? NO_SESSION}
+        attemptId={attemptId ?? UNPINNED_SESSION}
         label={`Message ${STEP_LABEL[step] ?? 'Processing'}`}
         state={sessionState}
         newestInboxSeq={newestInboxSeq(entries)}

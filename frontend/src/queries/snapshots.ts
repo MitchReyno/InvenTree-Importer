@@ -18,6 +18,7 @@ interface StoredEntry {
   actorId: string
   targetId: string
   targetContextId: string
+  historyId?: string
   writtenAt: number
   data: unknown
 }
@@ -142,6 +143,7 @@ export class SnapshotStore {
       actorId: scope.actorId,
       targetId: scope.targetId,
       targetContextId: scope.targetContextId,
+      ...(scope.historyId ? { historyId: scope.historyId } : {}),
       writtenAt: this.#options.now(),
       data,
     }
@@ -184,8 +186,14 @@ export class SnapshotStore {
     const sameScope =
       entry.actorId === scope.actorId &&
       entry.targetId === scope.targetId &&
-      entry.targetContextId === scope.targetContextId
+      entry.targetContextId === scope.targetContextId &&
+      entry.historyId === scope.historyId
     return fresh && sameScope ? entry : undefined
+  }
+
+  /** Drops every snapshot and waiting write: none of them describes the history now served. */
+  clear() {
+    this.#clearAll()
   }
 
   #clearAll() {
@@ -193,6 +201,7 @@ export class SnapshotStore {
       clearTimeout(pending.timer)
     }
     this.#pending.clear()
+    this.#lastWrite.clear()
     for (const key of this.#snapshotKeys()) {
       this.#remove(key)
     }

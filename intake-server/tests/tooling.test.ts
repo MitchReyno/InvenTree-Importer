@@ -16,6 +16,8 @@ import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+import { DOCKER_NOT_RUNNING_STATUS } from '#/dev/docker-cli.ts'
+
 const directoryOfTest = fileURLToPath(new URL('.', import.meta.url))
 const owned = { 'bench-intake.owner': 'inventree-dev' }
 const legacy = {
@@ -96,7 +98,7 @@ function harness() {
   const readOnly = () =>
     recorded().every(
       (call) =>
-        ['ps', 'inspect', 'volume'].includes(call[0]) ||
+        ['ps', 'info', 'inspect', 'volume'].includes(call[0]) ||
         (call[0] === 'compose' && call.includes('ls')),
     )
   return { root, directory, invoke, recorded, readOnly, legacyState }
@@ -164,6 +166,22 @@ test('a second checkout starts the existing owned server without recreating it',
     )
     const kept = JSON.parse(readFileSync(resolve(h.directory, 'inventree-db.json'), 'utf8'))
     assert.equal(kept.server_id, serverState.server_id, 'an existing server keeps its identity')
+  } finally {
+    rmSync(h.root, { recursive: true })
+  }
+})
+
+test('a stopped engine is named before any inventory or startup', () => {
+  const h = harness()
+  try {
+    const result = h.invoke({ daemonDown: true })
+    assert.equal(result.status, DOCKER_NOT_RUNNING_STATUS)
+    assert.equal(result.stderr.trim(), 'Docker is not running. Start Docker and try again.')
+    assert.deepEqual(
+      h.recorded().map((call) => call[0]),
+      ['info'],
+    )
+    assert.equal(existsSync(resolve(h.directory, 'inventree-db.json')), false)
   } finally {
     rmSync(h.root, { recursive: true })
   }

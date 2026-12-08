@@ -4,7 +4,9 @@ import { chat, history, status } from '#/test/session-history'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import {
+  clearPendingSends,
   dropScopeSends,
+  hasAnyPendingSend,
   nextHistoryOrder,
   pendingSendKey,
   retireCoveredSends,
@@ -229,5 +231,29 @@ describe('the send store', () => {
     const held = heldSends().find((item) => item.key === 'second')!
     startPendingSend(session, { ...held, status: 'sending' })
     expect(unreadPendingSends(heldSends(), read).map((item) => item.key)).toEqual(['second'])
+  })
+
+  it('tracks whether any send is in flight or unconfirmed and clears all sends on demand', () => {
+    expect(hasAnyPendingSend()).toBe(false)
+    const item = send('k-flight', 'Wait')
+    startPendingSend(session, item)
+    expect(hasAnyPendingSend()).toBe(true)
+
+    settlePendingSend(session.storeKey, { ...item, status: 'unconfirmed' })
+    expect(hasAnyPendingSend()).toBe(true)
+
+    settlePendingSend(session.storeKey, {
+      ...item,
+      status: 'saved',
+      seq: 3,
+      savedOrder: nextHistoryOrder(),
+    })
+    expect(hasAnyPendingSend()).toBe(false)
+
+    startPendingSend(session, send('k-flight-2', 'Again'))
+    expect(hasAnyPendingSend()).toBe(true)
+    clearPendingSends()
+    expect(hasAnyPendingSend()).toBe(false)
+    expect(heldSends()).toHaveLength(0)
   })
 })

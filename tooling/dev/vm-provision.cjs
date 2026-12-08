@@ -8,6 +8,7 @@ const { lstat: fsLstat, mkdir, readFile } = require('node:fs/promises')
 const { setTimeout: delay } = require('node:timers/promises')
 const { dirname, join } = require('node:path')
 const { APP_TARGET, DIGEST_LABEL, sourceDigest } = require('./runner-digest.cjs')
+const { commandLogger } = require('./log-format.cjs')
 const { runCommand } = require('./vm.cjs')
 
 /**
@@ -563,9 +564,9 @@ async function vmStatus(context) {
   return entry?.[1] ?? ''
 }
 
-/** A command's own messages, prefixed, so a failed step shows its cause. */
+/** A command's own messages, in the standard log line, so a failed step shows its cause. */
 function messages(write, prefix) {
-  return write ? (line) => write.err(`[${prefix}] ${line}\n`) : undefined
+  return commandLogger(write, prefix)
 }
 
 const GIB = 1024 ** 3

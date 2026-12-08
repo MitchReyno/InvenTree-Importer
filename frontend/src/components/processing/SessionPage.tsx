@@ -21,6 +21,7 @@ import { SessionChatPanel } from './SessionChatPanel'
 import {
   newestInboxSeq,
   unreadPendingSends,
+  UNPINNED_SESSION,
   usePendingSendKey,
   usePendingSends,
 } from '#/processing/pending-sends'
@@ -102,7 +103,7 @@ export function SessionPage(props: Props) {
   const questions = useQuestionsWithDrafts(held, props.isAnswerDirty)
   // The session a message goes to: the one shown, or the job's newest the history reads as current.
   const sendAttempt = props.attemptId ?? query.data?.session.current_attempt_id ?? undefined
-  const storeKey = usePendingSendKey(batchId, jobId, sendAttempt ?? 'unpinned')
+  const storeKey = usePendingSendKey(batchId, jobId, sendAttempt ?? UNPINNED_SESSION)
   const pending = usePendingSends(storeKey)
   // A definite "not found" wins over history read earlier, which may belong to another scope.
   if (isNotFound(query.error)) {

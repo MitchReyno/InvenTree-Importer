@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { after, before, test } from 'node:test'
 import { DBOSClient } from '@dbos-inc/dbos-sdk'
 import sharp from 'sharp'
-import type { MediaReceiptDto, ProcessingSnapshotDto } from '@invimport/contracts'
+import {
+  HISTORY_HEADER,
+  type MediaReceiptDto,
+  type ProcessingSnapshotDto,
+} from '@invimport/contracts'
 import { strictJson } from '@invimport/contracts/json'
 import { sha256 } from '#/db/authority.ts'
 import { researchProcessingFixture } from '../support/research-processing.ts'
@@ -36,6 +40,7 @@ async function retainArtifacts(fixture: Fixture, capture: Capture, image: string
   const receipts: MediaReceiptDto[] = []
   const bootstrap = (await (await fetch(`${fixture.config.origin}/api/v1/bootstrap`)).json()) as {
     csrf_token: string
+    history_id: string
   }
   for (const [index, bytes] of artifacts.entries()) {
     const media = await fixture.http(`/batches/${capture.batch.id}/media`)
@@ -47,6 +52,7 @@ async function retainArtifacts(fixture: Fixture, capture: Capture, image: string
         headers: {
           origin: fixture.config.origin,
           ...clientLevel,
+          [HISTORY_HEADER]: bootstrap.history_id,
           'x-intake-csrf': bootstrap.csrf_token,
           'idempotency-key': randomUUID(),
           'content-type': 'application/octet-stream',

@@ -463,7 +463,7 @@ export function RestructureDialog({
           )}
           {apply.pending ? (
             <span>
-              <Button disabled={apply.busy} onClick={() => void retryApply()}>
+              <Button disabled={apply.busy || apply.boundary} onClick={() => void retryApply()}>
                 Retry exact change
               </Button>{' '}
               <Button

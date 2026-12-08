@@ -16,6 +16,9 @@ import { compatibleSchema } from '#/operations/compatibility.ts'
 import { requireDisabledGate } from '#/operations/quiescence.ts'
 import { registerReadiness } from '#/operations/readiness.ts'
 import { createServer } from '#/api/server.ts'
+import { readHistoryId } from '#/operations/history-identity.ts'
+import { grantFoundation } from '#/operations/grants.ts'
+import { database } from '#/db/database.ts'
 
 async function disabled(root: string) {
   const path = join(root, 'activation.json')
@@ -80,6 +83,56 @@ test(
         (await restored.pool.query('SELECT count(*) FROM media_version')).rows[0].count,
         '1',
       )
+      // The restored database is another history, so open tabs can't carry state across it.
+      const original = await readHistoryId(fixture.db.pool)
+      const rotated = await restored.pool.query<{ id: string }>('SELECT id FROM history_identity')
+      assert.equal(rotated.rows.length, 1)
+      assert.notEqual(rotated.rows[0].id, original)
+      // A restricted web role on the restored database reads the rotated identity and boots cleanly.
+      const webRole = `intake_${randomUUID().replaceAll('-', '')}`
+      const webPassword = randomUUID()
+      await restored.pool.query(
+        `CREATE ROLE ${webRole} LOGIN PASSWORD '${webPassword}' NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 6`,
+      )
+      await grantFoundation(restored.pool, webRole)
+      const webUrl = new URL(restored.url)
+      webUrl.username = webRole
+      webUrl.password = webPassword
+      const webDb = database(webUrl.toString())
+      let restoredApp: ReturnType<typeof createServer> | undefined
+      try {
+        const webHistory = await readHistoryId(webDb.pool)
+        assert.equal(webHistory, rotated.rows[0].id)
+        for (const statement of [
+          'UPDATE history_identity SET id=gen_random_uuid()',
+          'DELETE FROM history_identity',
+          'INSERT INTO history_identity(singleton,id) VALUES (false,gen_random_uuid())',
+        ]) {
+          await assert.rejects(webDb.pool.query(statement), { code: '42501' }, statement)
+        }
+        restoredApp = createServer(fixture.config, { mediaEnabled: false, historyId: webHistory })
+        registerReadiness(restoredApp, webDb.pool, fixture.config, false, 'synthetic-session/1')
+        const host = new URL(fixture.config.origin).host
+        const bootResponse = await restoredApp.inject({
+          method: 'GET',
+          url: '/api/v1/bootstrap',
+          headers: { host },
+        })
+        assert.equal(bootResponse.statusCode, 200, bootResponse.body)
+        assert.equal(bootResponse.headers['x-intake-history'], webHistory)
+        assert.equal(bootResponse.json().history_id, webHistory)
+        const readyResponse = await restoredApp.inject({
+          method: 'GET',
+          url: '/api/v1/readiness',
+          headers: { host },
+        })
+        assert.equal(readyResponse.statusCode, 200, readyResponse.body)
+        assert.equal(readyResponse.headers['x-intake-history'], webHistory)
+      } finally {
+        await restoredApp?.close()
+        await webDb.close()
+        await restored.pool.query(`DROP OWNED BY ${webRole}; DROP ROLE ${webRole}`)
+      }
       await assert.rejects(
         restoreArchive(
           restored.pool,

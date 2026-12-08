@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import { HISTORY_HEADER } from '@invimport/contracts'
 import { captureProcess } from '../support/capture-process.ts'
 import { clientLevel } from '../support/client-level.ts'
 
@@ -17,13 +18,15 @@ test('actual capture web process restart retains two same-Part lots and rotates 
   await once(reservation, 'close')
   const h = await captureProcess(port)
   try {
-    let token = (await h.start()).csrf_token
+    let bootstrap = await h.start()
+    let token = bootstrap.csrf_token
     const post = async (path: string, input: unknown) => {
       const response = await fetch(h.origin + '/api/v1' + path, {
         method: 'POST',
         headers: {
           origin: h.origin,
           ...clientLevel,
+          [HISTORY_HEADER]: bootstrap.history_id,
           'x-intake-csrf': token,
           'idempotency-key': randomUUID(),
           'content-type': 'application/json',
@@ -63,7 +66,8 @@ test('actual capture web process restart retains two same-Part lots and rotates 
     const before = structuredClone(b)
     const oldToken = token
     await h.stop()
-    token = (await h.start()).csrf_token
+    bootstrap = await h.start()
+    token = bootstrap.csrf_token
     assert.notEqual(token, oldToken)
     const saved = await (await fetch(h.origin + '/api/v1/batches/' + batchId)).json()
     assert.deepEqual(saved, before)
@@ -78,6 +82,7 @@ test('actual capture web process restart retains two same-Part lots and rotates 
       headers: {
         origin: h.origin,
         ...clientLevel,
+        [HISTORY_HEADER]: bootstrap.history_id,
         'x-intake-csrf': oldToken,
         'idempotency-key': randomUUID(),
         'content-type': 'application/json',

@@ -36,6 +36,91 @@ export function jsonLines(text: string): Record<string, unknown>[] {
     .map((line) => JSON.parse(line) as Record<string, unknown>)
 }
 
+/** The engine is not accepting connections. Parents that already printed the sentence set `explained`. */
+export const DOCKER_NOT_RUNNING = 'docker_not_running'
+
+export const DOCKER_NOT_RUNNING_MESSAGE = 'Docker is not running. Start Docker and try again.'
+
+/**
+ * Exit status once that sentence is already on stderr, so a parent does not print a second failure.
+ * Distinct from a generic exit 1, which still means an unexplained setup failure.
+ */
+export const DOCKER_NOT_RUNNING_STATUS = 78
+
+export interface DockerNotRunning extends Error {
+  explained: boolean
+}
+
+export function dockerNotRunning(explained = false): DockerNotRunning {
+  const error = new Error(DOCKER_NOT_RUNNING) as DockerNotRunning
+  error.name = 'DockerNotRunningError'
+  error.explained = explained
+  return error
+}
+
+export function isDockerNotRunning(error: unknown): error is DockerNotRunning {
+  return error instanceof Error && error.message === DOCKER_NOT_RUNNING
+}
+
+/**
+ * Docker's own wording when no engine is accepting connections.
+ * A permission failure names the socket too, and stays a different error.
+ */
+export function dockerDaemonDown(stderr: string): boolean {
+  const text = stderr.toLowerCase()
+  if (text.includes('permission denied')) {
+    return false
+  }
+  if (text.includes('cannot connect to the docker daemon')) {
+    return true
+  }
+  if (text.includes('is the docker daemon running')) {
+    return true
+  }
+  if (text.includes('daemon is not running')) {
+    return true
+  }
+  return text.includes('failed to connect to the docker api') && text.includes('daemon is running')
+}
+
+function commandOutput(error: unknown): string {
+  if (!error || typeof error !== 'object') {
+    return ''
+  }
+  const stderr = 'stderr' in error ? error.stderr : undefined
+  if (typeof stderr === 'string') {
+    return stderr
+  }
+  if (stderr instanceof Buffer) {
+    return stderr.toString('utf8')
+  }
+  return error instanceof Error ? error.message : ''
+}
+
+/**
+ * Confirms the engine answers. Any other `docker info` failure is left to the command that needs
+ * Docker, so a permission or client error is not reported as a stopped engine.
+ */
+export function requireDockerDaemon(
+  docker: string,
+  env: Record<string, string | undefined> = process.env,
+): void {
+  const result = spawnSync(docker, ['info', '--format', '{{.ServerVersion}}'], {
+    encoding: 'utf8',
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  if (result.error) {
+    throw result.error
+  }
+  if (result.status === 0) {
+    return
+  }
+  if (dockerDaemonDown(result.stderr ?? '')) {
+    throw dockerNotRunning(false)
+  }
+}
+
 /** Label string from `docker volume ls --format json`, e.g. "a=b,c=d". */
 export function labels(value: unknown): Record<string, string> {
   if (value && typeof value === 'object') {
@@ -53,6 +138,18 @@ export function labels(value: unknown): Record<string, string> {
 }
 
 export function runner(docker: string, env: Record<string, string | undefined> = process.env) {
-  return (...args: string[]) =>
-    execFileSync(docker, args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], env })
+  return (...args: string[]) => {
+    try {
+      return execFileSync(docker, args, {
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env,
+      })
+    } catch (error) {
+      if (dockerDaemonDown(commandOutput(error))) {
+        throw dockerNotRunning(false)
+      }
+      throw error
+    }
+  }
 }

@@ -466,7 +466,7 @@ export function MediaWorkspace({
   const retained = (
     <>
       <Button
-        disabled={command.busy || state.unavailable || disabled}
+        disabled={command.busy || command.boundary || state.unavailable || disabled}
         onClick={() => {
           const change = unconfirmedChange.current
           void state.retry().then((saved) => {

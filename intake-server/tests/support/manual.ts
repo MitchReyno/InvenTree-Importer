@@ -28,6 +28,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { HISTORY_HEADER } from '@invimport/contracts'
 import type {
   CaptureEditDto,
   CaptureObservationDto,
@@ -44,6 +45,7 @@ import { grantManual } from '#/review/grants.ts'
 import { durableExclusive } from '#/execution/ownership.ts'
 import { CAPABILITY, EXECUTOR_BUILD } from '#/execution/plan.ts'
 import { createServer } from '#/api/server.ts'
+import { readHistoryId } from '#/operations/history-identity.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { registerManual } from '#/review/routes.ts'
 import { captureRead } from '#/capture/read.ts'
@@ -263,9 +265,12 @@ export async function manualFixture(
   })
   let app: ReturnType<typeof createServer> | undefined
   let token = ''
+  let historyId = ''
   async function start() {
-    app = createServer(config, { mediaEnabled: Boolean(store) })
-    registerLive(app, api.pool, config)
+    // Read as the web role, as `main.ts` does.
+    historyId = await readHistoryId(api.pool)
+    app = createServer(config, { mediaEnabled: Boolean(store), historyId })
+    registerLive(app, api.pool, config, historyId)
     registerCapture(
       app,
       api.pool,
@@ -335,6 +340,7 @@ export async function manualFixture(
       headers: {
         origin: config.origin,
         ...clientLevel,
+        [HISTORY_HEADER]: historyId,
         'x-intake-csrf': token,
         'idempotency-key': key,
         'content-type': 'application/json',

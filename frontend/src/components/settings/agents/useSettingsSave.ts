@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { IntakeRequestError, type agentsClient } from '@invimport/contracts/client'
 import type { AgentSettingsDto, AgentSettingsUpdateDto } from '@invimport/contracts'
+import { HistoryChanged } from '#/lifecycle/write-gate'
 import { useMountedRef } from '#/lifecycle/useMountedRef'
 import type { SaveQueue } from './save-queue'
 
@@ -76,6 +77,10 @@ const DEFINITE_REFUSAL: Readonly<Record<string, SaveOutcome>> = {
 }
 
 function refusal(caught: unknown): SaveOutcome {
+  // Sent before a restore: unresolved, so it is never resent automatically onto the new history.
+  if (caught instanceof HistoryChanged) {
+    return { kind: 'unresolved' }
+  }
   const definite = caught instanceof IntakeRequestError ? DEFINITE_REFUSAL[caught.code] : undefined
   return definite ?? { kind: 'unknown' }
 }

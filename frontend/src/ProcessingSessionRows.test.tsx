@@ -498,7 +498,7 @@ test('without the session list a failed row says where its cause is, and still o
   expect(within(card).queryByText('Failed · the cause wasn’t recorded')).not.toBeInTheDocument()
   expect(within(card).getByRole('link', { name: /^Open full session:/ })).toHaveAttribute(
     'href',
-    `#${H.batch}/processing/research/sessions/${H.job}`,
+    `#${H.batch}/processing/research/sessions/${H.job}/${H.attempt}`,
   )
   const recovery = within(card).getByRole('group', { name: /^Recover/ })
   expect(within(recovery).getByRole('button', { name: 'Start fresh' })).toBeVisible()

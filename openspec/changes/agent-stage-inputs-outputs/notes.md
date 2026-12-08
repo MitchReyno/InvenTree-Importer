@@ -725,6 +725,12 @@ Found while checking: KI-073, an App test of Settings' back link that fails sinc
 - `retryUnavailable` is set by the drawer's panel (unpinned only) and the page (the workspace's read and archive reasons); `sendUnavailable` is unchanged.
 - `nameLots` is set by the drawer and now the page; `onlySession` is used only by the page.
 
+**Merging `interactive-app` (restored-history boundary, #369).** That change gates chat sends with a write gate, keeps unsent chat text as a draft, and renders a cancelled session through the same panel. The merged panel keeps both:
+- `deliver` takes the gate and returns `saved`, `refused` or `unconfirmed`; a send discarded or fenced off by a boundary counts as unconfirmed.
+- A retry is blocked by the gate or `retryUnavailable`, not by the session no longer reading the lot, and shows in a cancelled session as well.
+- The chat route passes `outdatedWrite(request)` and the named attempt.
+- Closing the drawer clears its session's draft, and any draft typed before the session was pinned (`UNPINNED_SESSION`, now shared by the drawer and the page).
+
 **Execution.** Each fix's test was written first and failed; each fix, removed again from a backup copy, made its test fail, and the file was restored from the backup and checked with `cmp`.
 
 ### Open items

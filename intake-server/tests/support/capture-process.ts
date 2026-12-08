@@ -112,7 +112,7 @@ export async function captureProcess(port: number, options: CaptureProcessOption
       try {
         const response = await fetch(`${origin}/api/v1/bootstrap`)
         if (response.ok) {
-          return (await response.json()) as { csrf_token: string }
+          return (await response.json()) as { csrf_token: string; history_id: string }
         }
       } catch {
         /* bounded readiness poll */

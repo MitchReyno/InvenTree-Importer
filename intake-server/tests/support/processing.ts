@@ -3,7 +3,7 @@ import { registerLive } from '#/live/routes.ts'
 import fastifyStatic from '@fastify/static'
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
-import { schemas } from '@invimport/contracts'
+import { HISTORY_HEADER, schemas } from '@invimport/contracts'
 import { registerMediaRoutes } from '#/media/routes.ts'
 import { grantMedia } from '#/media/grants.ts'
 import type { BlobStore } from '#/media/blob-store.ts'
@@ -11,6 +11,7 @@ import { manualRepository } from '#/review/repository.ts'
 import { randomUUID } from 'node:crypto'
 import type { CaptureEditDto, CaptureSnapshotDto } from '@invimport/contracts'
 import { createServer } from '#/api/server.ts'
+import { readHistoryId } from '#/operations/history-identity.ts'
 import { registerCapture } from '#/capture/routes.ts'
 import { matchCaptureHooks } from '#/processing/match/commands.ts'
 import { registerMatchSweep } from '#/processing/match/sweep.ts'
@@ -165,6 +166,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
     }
     let app: ReturnType<typeof createServer> | undefined
     let csrfToken = ''
+    let historyId = ''
 
     async function start(web: ProcessingWebOptions = {}) {
       if (app) {
@@ -176,7 +178,9 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       if (web.mediaStore) {
         await grantMedia(db.pool, api.name, 'api')
       }
-      app = createServer(config, { mediaEnabled: web.mediaStore !== undefined })
+      // Read as the web role, as `main.ts` does.
+      historyId = await readHistoryId(api.pool)
+      app = createServer(config, { mediaEnabled: web.mediaStore !== undefined, historyId })
       if (options.bootstrapFault === 'close_socket') {
         app.addHook('onSend', async (request, reply, payload) => {
           if (request.url === '/api/v1/bootstrap') {
@@ -192,7 +196,7 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       }
       registerAgents(app, api.pool, config)
       if (web.live) {
-        registerLive(app, api.pool, config)
+        registerLive(app, api.pool, config, historyId)
       }
       if (web.mediaStore) {
         registerMediaRoutes(app, api.pool, config, web.mediaStore)
@@ -222,22 +226,30 @@ export async function processingFixture(options: ProcessingFixtureOptions = {}) 
       app = undefined
     }
 
-    /** `level` stands in for another browser build's client-level header; `{}` sends none. */
+    /** `level` stands in for another browser build's client-level header; `undefined` omits a header. */
     async function http(
       path: string,
       body?: unknown,
       key = randomUUID(),
-      level: Record<string, string> = clientLevel,
+      level: Record<string, string | undefined> = clientLevel,
     ) {
+      const headers: Record<string, string> = {
+        origin: config.origin,
+        [HISTORY_HEADER]: historyId,
+        'x-intake-csrf': csrfToken,
+        'idempotency-key': key,
+        'content-type': 'application/json',
+      }
+      for (const [name, value] of Object.entries(level)) {
+        if (value === undefined) {
+          delete headers[name]
+        } else {
+          headers[name] = value
+        }
+      }
       const response = await requestProcessingFixtureJson(config.origin, path, {
         method: body === undefined ? 'GET' : 'POST',
-        headers: {
-          origin: config.origin,
-          ...level,
-          'x-intake-csrf': csrfToken,
-          'idempotency-key': key,
-          'content-type': 'application/json',
-        },
+        headers,
         body: body === undefined ? undefined : JSON.stringify(body),
       })
       // A command that queued `/7` lots leaves them unclaimed; the session worker's claim, which

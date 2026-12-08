@@ -1,6 +1,8 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
+import { clearPending } from '#/processing/pending-messages'
+import { clearUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { onlineManager } from '@tanstack/react-query'
 import { IntakeRequestError } from '@invimport/contracts/client'
 import {
@@ -105,6 +107,9 @@ validate('ProcessingSnapshot', snapshot)
 afterEach(() => {
   setDebugMode(false)
   onlineManager.setOnline(true)
+  // A composer's unsent text outlives its page, so one test's draft never reaches the next.
+  clearPending('')
+  clearUnsavedDrafts()
 })
 
 function client(pages: SessionHistoryDto | ((before?: string) => Promise<SessionHistoryDto>)) {
