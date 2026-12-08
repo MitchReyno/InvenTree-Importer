@@ -24,6 +24,12 @@ The intake server SHALL be the only component that asks a guest to change a Clau
 - **WHEN** the command's deadline passes
 - **THEN** the server drops the late reply, does not report success and does not remember the command as saved, the guest keeps the token it already stored, and a following credential read shows that new revision
 
+#### Scenario: Start cleans up an expired attempt
+
+- **GIVEN** a Codex login that has expired and has not yet been cleaned up
+- **WHEN** an authorized start reaches the guest
+- **THEN** the expired attempt is cleaned up, no new sign-in starts, the answer is not success, and nothing is remembered as a started login
+
 #### Scenario: Replayed command
 
 - **GIVEN** a credential command the server has already completed

@@ -171,6 +171,12 @@ Each provider card SHALL open its subscription sign-in in a dialog that does not
 - **WHEN** the dialog shows the device code
 - **THEN** the code comes from the following status read, and the remembered start response contains no user code
 
+#### Scenario: Device code stays out of the cache
+
+- **GIVEN** the Codex dialog polling a sign-in
+- **WHEN** a status result that includes the device code is stored for the poll
+- **THEN** the cached result has no user code, and the code on screen is held only by the dialog
+
 ### Requirement: Closing a sign-in dialog drops its work
 
 Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent and ignore any late response. Closing the Codex dialog SHALL first make one final poll through the intake API and cancel a login still pending, as shared-vm-execution requires.

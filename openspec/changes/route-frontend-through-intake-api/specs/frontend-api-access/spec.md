@@ -8,7 +8,7 @@ The running frontend talks only to the intake API. Credential changes, live upda
 
 ### Requirement: Programmatic requests go to the intake API
 
-Bundle assets, including lazy-loaded route chunks, SHALL load as they do now and are not intake API requests. Calls to `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket` and `EventSource` SHALL be made only by the page's intake transport and, for the live socket, the live-socket module. Each such call SHALL target the page origin under `/api/v1`. The transport SHALL refuse any other target before it is sent.
+Bundle assets, including lazy-loaded route chunks, SHALL load as they do now and are not intake API requests. Calls to `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket` and `EventSource` SHALL be made only by the page's intake transport and, for the live socket, the live-socket module. Each such call SHALL target the page origin under `/api/v1`. The transport SHALL refuse any other target before it is sent. The development page SHALL open no hot-reload socket.
 
 #### Scenario: A page request
 
@@ -33,6 +33,12 @@ Bundle assets, including lazy-loaded route chunks, SHALL load as they do now and
 - **GIVEN** a lazy-loaded route chunk
 - **WHEN** the app loads it
 - **THEN** that load is not an intake API request, and the source check allows it
+
+#### Scenario: Development page
+
+- **GIVEN** the development UI
+- **WHEN** its page loads in a browser
+- **THEN** the page opens no WebSocket except the intake API's live path
 
 ### Requirement: Clicked links are not app requests
 
