@@ -53,6 +53,8 @@ Since `local-inventree-dev` (2026-11-06), the intake dev databases live on the l
 
 `db:intake` discovers Docker on PATH, through `DOCKER_BIN`, or by macOS bundle-ID discovery. Before it starts anything it inventories containers, volumes and Compose projects. It refuses a reserved container or volume name without the owner label, the port held by another container, state missing for an existing volume, or a running server that differs from the Compose definition (`owned_service_allocation_changed_request_coordinator`). It starts the service with `compose up --no-recreate`, so a second checkout never recreates the shared server. Keep the volume and private state for later worktrees.
 
+If Docker is not running, `pnpm dev` and `pnpm db:intake` stop before that inventory and tell you to start Docker.
+
 The development-service command and contracts generator are non-runtime `.cjs` tools run directly by pinned Node; their declared dependencies are still required. They deliberately reuse the runtime TypeScript grant/schema source via Node 24's native erasable-type support, without tsx or a bundler loader. Runtime migration, web and qualified worker entry points stay TypeScript; typed application test modules exercise those interfaces through the declared test runner.
 
 ## Local InvenTree image

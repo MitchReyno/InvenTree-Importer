@@ -4,6 +4,8 @@ Use `pnpm dev` from the repository root to start the complete local Bench Intake
 
 Install the pinned Node 24/pnpm versions and run `pnpm install --frozen-lockfile` first. Docker with Compose 2.24 or later must be available for the shared `inventree-db` PostgreSQL and bounded image decoder. First startup builds the decoder image; later builds reuse Docker's cache. See the [service ledger](../intake-server/README.md#shared-development-service-ledger) before sharing the local PostgreSQL allocation.
 
+If Docker is not running, `pnpm dev` stops before it sets anything up and tells you to start Docker.
+
 ```bash
 pnpm dev       # full local app, scripted agents and mock inventory by default
 pnpm dev --tailscale # also serve it over HTTPS on your tailnet
