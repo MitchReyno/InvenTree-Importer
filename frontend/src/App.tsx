@@ -273,6 +273,7 @@ export default function App() {
       !historyBoundary &&
       (!adopted || writesBlocked !== 'update_required')
     ) {
+      // TODO(KI-070): same-ID rewind can accept a queued edit if bootstrap installs a new CSRF token before replacement ready arrives.
       setAdopted(bootstrapQuery.data)
     }
   }, [adopted, historyBoundary, bootstrapQuery.data, writesBlocked])

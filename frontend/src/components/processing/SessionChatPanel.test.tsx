@@ -7,7 +7,7 @@ import { WriteGateContext } from '#/context'
 import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { clearPending, hasPendingMessages, pendingMessage } from '#/processing/pending-messages'
 import { clearPendingSends, hasAnyPendingSend } from '#/processing/pending-sends'
-import { createWriteGate, WritesBlocked } from '#/lifecycle/write-gate'
+import { createWriteGate, HistoryChanged, WritesBlocked } from '#/lifecycle/write-gate'
 import { deferred } from '#/test/deferred'
 import { render } from '#/test/render'
 import { SessionChatPanel as SessionChat } from './SessionChatPanel'
@@ -571,11 +571,22 @@ test('preserves a newer composer draft when a delayed send refusal lands', async
 
 test('does not resurrect a discarded send when delayed request preparation hits a post-adoption boundary', async () => {
   const prep = deferred<void>()
-  const gate = createWriteGate()
+  const transport = vi.fn<typeof fetch>()
+  const refresh = vi.fn()
+  const gate = createWriteGate(transport)
   gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const sendFetch = gate.bound()
+  let caught: unknown
   const send = vi.fn(async () => {
     await prep.promise
-    await gate.fetch('/api/v1/batches/b/sessions/s/messages', { method: 'POST' })
+    try {
+      await sendFetch(`${location.origin}/api/v1/batches/b/sessions/s/messages`, {
+        method: 'POST',
+      })
+    } catch (error) {
+      caught = error
+      throw error
+    }
     return { seq: '1' }
   })
   render(
@@ -586,6 +597,7 @@ test('does not resurrect a discarded send when delayed request preparation hits 
         jobId="job"
         state="running"
         send={send}
+        refresh={refresh}
         startFresh={vi.fn()}
       />
     </WriteGateContext.Provider>,
@@ -610,6 +622,10 @@ test('does not resurrect a discarded send when delayed request preparation hits 
     await Promise.resolve()
   })
 
+  expect(caught).toBeInstanceOf(HistoryChanged)
+  expect((caught as HistoryChanged).dispatched).toBe(false)
+  expect(transport).not.toHaveBeenCalled()
+  expect(refresh).not.toHaveBeenCalled()
   expect(box).toHaveValue('')
   expect(pendingMessage('draft:batch:discard-before-refusal').text).toBe('')
   expect(hasAnyPendingSend()).toBe(false)
