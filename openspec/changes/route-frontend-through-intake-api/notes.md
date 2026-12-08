@@ -49,6 +49,13 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 
   Impact check: `rg -n 'notifyBefore\(' intake-server/src` finds the status reply in `provider-status-channel.ts` (ignores the new result; `proceed` defaults to true), the worker's command reply and the API's request, the only one passing `proceed`. `rg -n 'worker.send\(' intake-server/src` finds `mutate`, `readClaudeCredential` and `pollCodexSignIn`, each now given the remaining budget. `not_sent` has one reader, `refusedAnswer`'s default. `commandKey` is used only by `sealMessage` and `openMessage`.
 
+- **2026-12-08T18:55+11:00, PR-A round 3** (GPT-6.2 Sol, read-only, on `611d4c77`): two Important and two Minor findings.
+  - Fixed: a change now returns the receipt `idempotent` stores, the first for its key, and reports a conflict found at the write as `payload_conflict`, as the read does.
+  - Not a defect: the exported credential client sends no `x-intake-history`, like every other write in `agentsClient`; the browser's write-gate transport adds it, and task 2 gives that transport to every client.
+  - Recorded, not fixed: the receipt write is not bounded by the route deadline (KI-099, Low); its worst case is a network error the dialog retries with the same key, never false success. This is the third round on deadlines, so the loop stopped here. An idle older guest reads unavailable rather than outdated until its first turn (KI-100, Low).
+
+  Impact check: `idempotent`'s result is read only by `mutate`; its callers already return `mutate`'s result. `payload_conflict` is the code the receipt read already used.
+
 ## Task 1.1 confirmation
 
 - **2026-12-08T17:06+11:00, PR-A:** Confirmed against the design. `admit` and `liveRequest` in `provider-status-channel.ts` read `Date.now` directly; the command channel uses its own clock that does not move backward. The API held four connections in `main.ts`, and the role's limit of 6 is set in `tests/support/manual.ts` and `src/dev/readonly-setup.ts`, so the reply listener and the lock connection fit. `carryStatus` in `relay.mjs` carries any socket, so the command socket needed one more call. `CodexAccount.perform('start')` answers `disconnected` when it only ends an expired attempt, and `connected` when the account is already signed in. `idempotent` takes a transaction-scoped advisory lock on the scope, so the in-flight session lock uses a different identity (`credential-command-in-flight`) and cannot wait on itself.
@@ -75,5 +82,8 @@ The review decisions are in `design.md`. These settle what it left open:
 
 - A worker restart clears the accepted-request set, so a captured command can be replayed until its deadline. Accepted in the design.
 - KI-018 stays: closing a Codex dialog can still cancel another tab's sign-in. Not fixed here.
+- KI-099 (Low): a credential command's receipt write is not bounded by its route deadline.
+- KI-100 (Low): an idle older guest image reads `credential_unavailable` rather than `credential_guest_outdated` until its first turn.
+- A replay after both a wall-clock step backward and a worker restart is a deferred limit in `design.md`.
 - No live Claude or ChatGPT sign-in is part of this change.
 - Review bar for the remaining rounds: a blocking finding is one that would let a credential command report success it did not get, store or log a token, run a captured command a second time, or leave a programmatic frontend request off the page origin's `/api/v1`. Docs, sibling text and wording are should-fix. Scope stays the proposal's included and not-included lists: no verified login, no KI-018 fix, no live sign-in.

@@ -271,10 +271,18 @@ async function mutate<T>(
     const budgetMs = budgetLeft(deadline, RECEIPT_RESERVE_MS)
     const answer = await context.worker.send(input.command, input.key, budgetMs, held)
     const result = input.acknowledge(answer)
-    await transaction(context.pool, (client) =>
-      idempotent(client, scope, input.semantic, async () => result),
-    )
-    return result
+    // The first receipt for the key is the answer, should another process have stored one.
+    // TODO(KI-099): this write is not bounded by the request's deadline.
+    try {
+      return (await transaction(context.pool, (client) =>
+        idempotent(client, scope, input.semantic, async () => result),
+      )) as T
+    } catch (error) {
+      if (error instanceof CommandPayloadConflict) {
+        throw new ProcessingError('payload_conflict', 409)
+      }
+      throw error
+    }
   })
 }
 

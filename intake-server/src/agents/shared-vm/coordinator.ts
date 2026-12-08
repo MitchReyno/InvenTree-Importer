@@ -423,6 +423,7 @@ export async function startSessionBridge(
   // Whether a credential command is running for each provider; a second is refused as busy.
   const commandBorrowed = { claude: false, codex: false }
 
+  // TODO(KI-100): an older guest with no turn yet reads `service_unavailable`, not `guest_outdated`.
   function absentCommand(provider: StatusProvider): BridgeCommandAnswer {
     if (connected.size === 0) {
       return { provider, outcome: 'vm_unreachable' }
