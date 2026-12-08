@@ -106,7 +106,7 @@ test('bounded summary reads match full snapshot counts for inbox and masthead wi
     const reading = (initial.value as ProcessingSnapshotDto).jobs.find(
       (job) => job.stage === 'reading',
     )!
-    await askQuantityQuestion(f, reading.attempt_id, capture.packetA.id, 'Confirm Packet A count?')
+    await askQuantityQuestion(f, reading.attempt_id!, capture.packetA.id, 'Confirm Packet A count?')
 
     // Pause the batch to verify paused flag parity as well.
     await f.db.pool.query(
@@ -206,7 +206,7 @@ test('full processingSnapshot batches proposal, question and figure queries acro
     const readingJob = jobs.find(
       (j) => j.stage === 'reading' && j.subject_id === capture.packetA.id,
     )!
-    await askQuantityQuestion(f, readingJob.attempt_id, capture.packetA.id, 'Exact count?')
+    await askQuantityQuestion(f, readingJob.attempt_id!, capture.packetA.id, 'Exact count?')
 
     await transaction(f.api.pool, async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')

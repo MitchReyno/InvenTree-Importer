@@ -18,7 +18,7 @@ import { PauseButton } from '#/components/agents/PauseButton'
 import { stageSegment } from '#/header/workSegments'
 import { Card, CardTitle, Muted, plural } from './ProcessingParts'
 import { SessionRows } from './SessionRows'
-import type { RowRecovery } from './SessionRowItem'
+import type { OpenSession, RowRecovery } from './SessionRowItem'
 import type { MoreSessions } from '#/components/agents/LoadMore'
 import { LotTable } from './LotTable'
 import { NeedsYouCard } from './NeedsYouCard'
@@ -61,7 +61,7 @@ type Props = {
   paused?: boolean
   /** The bars stay still while the read they come from is not current. */
   still?: boolean
-  onOpenSession: (jobId: string) => void
+  onOpenSession: OpenSession
   /** A `/7` batch's Match step, with its open questions, in place of Inventory. */
   matchStep?: { questions: number }
 }
@@ -105,6 +105,8 @@ export function ProcessingOverview({
   sessionList,
   sessionRecovery,
 }: Props) {
+  // The loaded session list is authoritative: it keeps sessions whose lots wait for another claim.
+  const sessions = sessionList?.rows ?? source.sessions
   const runningSessions = source.sessions.filter((session) => session.state === 'running').length
   const working = source.sessions.length
     ? runningSessions
@@ -186,14 +188,14 @@ export function ProcessingOverview({
         </Card>
       </Main>
 
-      {source.sessions.length > 0 && (
+      {(sessions.length > 0 || source.sessions.length > 0 || sessionList?.more.canLoadMore) && (
         <Aside>
           <Card aria-label="Agent sessions">
             <TitleRow>
               <CardTitle>
                 <AiMark>Agent sessions</AiMark>
               </CardTitle>
-              <Count value={source.sessions.length} />
+              <Count value={sessions.length} />
               <Muted>
                 {runningSessions} working
                 {sessionLimit !== undefined && ` · limit ${sessionLimit}`}
@@ -209,12 +211,14 @@ export function ProcessingOverview({
             </TitleRow>
             {pause?.paused && <Muted>Paused: no session starts new work until you resume.</Muted>}
             <SessionRows
-              sessions={sessionList?.rows ?? source.sessions}
+              sessions={sessions}
               more={sessionList?.more}
               recovery={sessionRecovery}
               paused={source.paused}
               onOpen={onOpenSession}
-              pageHref={(session) => sessionPageHref(batchId, session.step, session.jobId)}
+              pageHref={(session) =>
+                sessionPageHref(batchId, session.step, session.jobId, session.attemptId ?? null)
+              }
             />
             <SmallLink href="#agents">All sessions, every batch</SmallLink>
           </Card>

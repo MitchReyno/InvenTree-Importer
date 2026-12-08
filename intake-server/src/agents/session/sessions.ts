@@ -29,6 +29,7 @@ import { latestSessionFailures } from '#/agents/failures.ts'
 import { agentSessions } from '#/agents/schema.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
 import { pausedAmong, pausedBatchIds } from '#/agents/pause.ts'
+import { heldGroupLots, readSessionLots } from './session-lots.ts'
 
 const SESSION_PAGE_SIZE = 50
 const BATCH_SUMMARY_LIMIT = 1000
@@ -47,14 +48,16 @@ export function sessionsSupported(config: Pick<ProcessingConfig, 'profileId'>) {
 
 interface SessionCursor {
   queuedAt: string
-  jobId: string
+  attemptId: string
 }
 
 const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export function encodeSessionCursor(cursor: SessionCursor) {
-  return Buffer.from(JSON.stringify([cursor.queuedAt, cursor.jobId]), 'utf8').toString('base64url')
+  return Buffer.from(JSON.stringify([cursor.queuedAt, cursor.attemptId]), 'utf8').toString(
+    'base64url',
+  )
 }
 
 /** Refuses anything this list did not issue, rather than guessing a position from it. */
@@ -68,7 +71,7 @@ export function decodeSessionCursor(value: string): SessionCursor {
   if (!Array.isArray(fields) || fields.length !== 2) {
     return fail('invalid_session_cursor', 400)
   }
-  const [queuedAt, jobId] = fields as unknown[]
+  const [queuedAt, attemptId] = fields as unknown[]
   const validTime =
     typeof queuedAt === 'string' &&
     ISO_MILLISECONDS.test(queuedAt) &&
@@ -76,11 +79,11 @@ export function decodeSessionCursor(value: string): SessionCursor {
     !queuedAt.startsWith('0000-') &&
     !Number.isNaN(Date.parse(queuedAt)) &&
     new Date(queuedAt).toISOString() === queuedAt
-  const validJob = typeof jobId === 'string' && UUID.test(jobId)
-  if (!validTime || !validJob) {
+  const validAttempt = typeof attemptId === 'string' && UUID.test(attemptId)
+  if (!validTime || !validAttempt) {
     return fail('invalid_session_cursor', 400)
   }
-  return { queuedAt, jobId }
+  return { queuedAt, attemptId }
 }
 
 /** The browser's local day, as two instants; Done today needs both, in order. */
@@ -100,28 +103,66 @@ function dayBounds(query: AgentSessionQueryDto) {
 /**
  * One row per job in the caller's account, its newest session attempt first, with each chip's
  * rule as a column. Parameters: $1–$3 the account, $4 the batch or null, $5–$6 the day bounds or
- * null, $7 the filter. Done today ends by the attempt's latest transition, never `finished_at`.
+ * null, $7 the filter, $8 the ended states, $9 the held lot jobs. Done today ends by the attempt's latest transition, never `finished_at`.
  */
 const CLASSIFIED_SESSIONS = `
-  WITH scoped AS (
+  WITH accounted AS (
     SELECT a.id AS attempt_id, a.job_id, a.batch_id, a.number, a.state, a.profile_id, a.input_id,
-           s.queued_at
+           s.queued_at, s.session_state
       FROM public.processing_attempt a
       JOIN public.agent_session s ON s.attempt_id=a.id
       JOIN public.command c ON c.id=a.command_id
      WHERE c.actor_id=$1 AND c.target_id=$2 AND c.target_context_id=$3
        AND ($4::uuid IS NULL OR a.batch_id=$4::uuid)
   ),
-  newest AS (
-    SELECT DISTINCT ON (scoped.job_id) scoped.*, b.archived,
-           latest.state AS last_state, latest.created_at AS last_at
+  -- The earlier native runner's record has no session state, and the session history never reads
+  -- it. Beside a job's session it shows only while it holds a slot or the lane, folded.
+  scoped AS (
+    SELECT * FROM accounted x
+     WHERE x.session_state IS NOT NULL
+        OR EXISTS (SELECT 1 FROM public.agent_slot slot WHERE slot.attempt_id=x.attempt_id)
+        OR EXISTS (SELECT 1 FROM public.processing_lane lane WHERE lane.attempt_id=x.attempt_id)
+        OR NOT EXISTS (
+          SELECT 1 FROM public.processing_attempt_lot m
+            JOIN accounted y ON y.attempt_id=m.attempt_id
+           WHERE m.job_id=x.job_id AND y.session_state IS NOT NULL)
+  ),
+  -- Each lot job's newest session, as its session page opens it: its current attempt, or while it
+  -- waits for a claim, the newest session it took part in.
+  served AS (
+    SELECT DISTINCT ON (m.job_id) m.job_id, scoped.attempt_id
       FROM scoped
+      JOIN public.processing_attempt_lot m ON m.attempt_id=scoped.attempt_id
+      JOIN public.processing_job j ON j.id=m.job_id
+     ORDER BY m.job_id, (scoped.session_state IS NOT NULL) DESC,
+              COALESCE(j.current_attempt_id=scoped.attempt_id, false) DESC,
+              m.joined_at DESC, scoped.number DESC, scoped.attempt_id DESC
+  ),
+  -- One row per newest session, keyed by a lot still working in it (in it, and not held by Match),
+  -- then one still in it, so its drawer and page send to a lot the session reads; then by its anchor
+  -- job while that is the anchor's newest, else by the first lot whose newest it is. Each job keys
+  -- at most one row and opens that session.
+  listed AS (
+    SELECT DISTINCT ON (served.attempt_id) served.attempt_id, served.job_id
+      FROM served
+      JOIN scoped ON scoped.attempt_id=served.attempt_id
+      JOIN public.processing_attempt_lot m
+        ON m.attempt_id=served.attempt_id AND m.job_id=served.job_id
+     ORDER BY served.attempt_id, (m.state='active' AND NOT m.job_id=ANY($9::uuid[])) DESC,
+              m.state='active' DESC, served.job_id=scoped.job_id DESC,
+              m.joined_at, served.job_id
+  ),
+  newest AS (
+    SELECT scoped.attempt_id, listed.job_id, scoped.batch_id,
+           scoped.number, scoped.state, scoped.profile_id, scoped.input_id, scoped.queued_at,
+           b.archived, latest.state AS last_state, latest.created_at AS last_at
+      FROM listed
+      JOIN scoped ON scoped.attempt_id=listed.attempt_id
       JOIN public.capture_batch b ON b.id=scoped.batch_id
       LEFT JOIN LATERAL (
         SELECT t.state, t.created_at FROM public.processing_transition t
          WHERE t.attempt_id=scoped.attempt_id ORDER BY t.sequence DESC LIMIT 1
       ) latest ON true
-     ORDER BY scoped.job_id, scoped.number DESC
   ),
   classified AS (
     SELECT newest.*,
@@ -151,6 +192,8 @@ interface ListScope {
   batchId: string | null
   day: { start: Date; end: Date } | null
   filter: AgentSessionFilter
+  /** The lot jobs Match holds in the scope's live groups (`heldGroupLots`). */
+  held: readonly string[]
 }
 
 function scopeParameters(scope: ListScope) {
@@ -163,11 +206,13 @@ function scopeParameters(scope: ListScope) {
     scope.day?.end ?? null,
     scope.filter,
     ENDED_STATES,
+    scope.held,
   ]
 }
 
 interface PageRow {
   attempt_id: string
+  /** The job the row opens, whose session page shows this session. */
   job_id: string
   batch_id: string
   number: string
@@ -206,13 +251,13 @@ async function pageRows(client: PoolClient, scope: ListScope, cursor: SessionCur
        JOIN public.agent_session s ON s.attempt_id=m.attempt_id
        JOIN public.processing_input i ON i.id=m.input_id
       WHERE m.matches
-        AND ($9::timestamptz IS NULL OR (m.queued_at, m.job_id) < ($9::timestamptz, $10::uuid))
-      ORDER BY m.queued_at DESC, m.job_id DESC
-      LIMIT $11`,
+        AND ($10::timestamptz IS NULL OR (m.queued_at, m.attempt_id) < ($10::timestamptz, $11::uuid))
+      ORDER BY m.queued_at DESC, m.attempt_id DESC
+      LIMIT $12`,
     [
       ...scopeParameters(scope),
       cursor?.queuedAt ?? null,
-      cursor?.jobId ?? null,
+      cursor?.attemptId ?? null,
       SESSION_PAGE_SIZE + 1,
     ],
   )
@@ -231,11 +276,11 @@ async function countSessions(client: PoolClient, scope: ListScope) {
             count(*)::text AS all,
             count(*) FILTER (WHERE queued)::text AS queued_total,
             count(*) FILTER (WHERE waiting)::text AS waiting_total,
-            (SELECT count(*) FROM scoped
+            (SELECT count(*) FROM accounted
               WHERE EXISTS (SELECT 1 FROM public.agent_slot slot
-                             WHERE slot.attempt_id=scoped.attempt_id)
+                             WHERE slot.attempt_id=accounted.attempt_id)
                  OR EXISTS (SELECT 1 FROM public.processing_lane lane
-                             WHERE lane.attempt_id=scoped.attempt_id))::text AS slots_in_use
+                             WHERE lane.attempt_id=accounted.attempt_id))::text AS slots_in_use
        FROM matched`,
     scopeParameters(scope),
   )
@@ -272,7 +317,7 @@ async function batchSummaries(client: PoolClient, scope: ListScope) {
     `${CLASSIFIED_SESSIONS}
      SELECT g.batch_id, g.archived, g.sessions::text, g.matching::text,
             (SELECT min(t.created_at) FROM public.processing_transition t
-               JOIN scoped started ON started.attempt_id=t.attempt_id
+               JOIN accounted started ON started.attempt_id=t.attempt_id
               WHERE started.batch_id=g.batch_id AND t.state='running') AS first_started_at
        FROM (
          SELECT batch_id, archived, count(*) AS sessions,
@@ -282,7 +327,7 @@ async function batchSummaries(client: PoolClient, scope: ListScope) {
           GROUP BY batch_id, archived
        ) g
       ORDER BY g.newest DESC, g.batch_id DESC
-      LIMIT $9`,
+      LIMIT $10`,
     [...scopeParameters(scope), BATCH_SUMMARY_LIMIT + 1],
   )
   const batches = rows.rows.slice(0, BATCH_SUMMARY_LIMIT).map((row) => ({
@@ -305,18 +350,25 @@ function endedAt(row: {
   return ended ? row.last_at!.toISOString() : undefined
 }
 
-/** Each page job's attempts before its row's, newest first and bounded, with how many there are. */
-async function earlierAttempts(client: PoolClient, config: ProcessingConfig, rows: PageRow[]) {
+/**
+ * Each row's earlier sessions, newest first and bounded, with how many there are: every session
+ * without a row of its own whose anchor lot's newest session is the row's. Each names that anchor
+ * lot, whose session page opens the row's session and shows it; one still holding a slot is
+ * always carried, beyond the bound.
+ */
+async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageRow[]) {
   const earlier = new Map<string, { attempts: AgentSessionEarlierAttemptDto[]; count: number }>()
   for (const row of rows) {
-    earlier.set(row.job_id, { attempts: [], count: 0 })
+    earlier.set(row.attempt_id, { attempts: [], count: 0 })
   }
   if (!rows.length) {
     return earlier
   }
   const result = await client.query<{
     attempt_id: string
+    row_attempt_id: string
     job_id: string
+    occupies_slot: boolean
     number: string
     state: ProcessingStateDto
     session_state: SessionStateDto | null
@@ -325,47 +377,54 @@ async function earlierAttempts(client: PoolClient, config: ProcessingConfig, row
     last_at: Date | null
     total: string
   }>(
-    `SELECT e.* FROM (
-       SELECT a.id AS attempt_id, a.job_id, a.number::text, a.state, s.session_state, s.queued_at,
+    `${CLASSIFIED_SESSIONS},
+     folded AS (
+       SELECT scoped.attempt_id, served.attempt_id AS row_attempt_id, scoped.job_id, scoped.number,
+              scoped.state, scoped.queued_at,
+              EXISTS (SELECT 1 FROM public.agent_slot slot WHERE slot.attempt_id=scoped.attempt_id)
+                OR EXISTS (SELECT 1 FROM public.processing_lane lane
+                            WHERE lane.attempt_id=scoped.attempt_id) AS occupies_slot
+         FROM scoped
+         JOIN served ON served.job_id=scoped.job_id
+        WHERE served.attempt_id=ANY($10::uuid[])
+          AND NOT EXISTS (SELECT 1 FROM listed WHERE listed.attempt_id=scoped.attempt_id)
+     )
+     SELECT e.* FROM (
+       SELECT f.attempt_id, f.row_attempt_id, f.job_id, f.occupies_slot, f.number::text, f.state,
+              s.session_state, f.queued_at,
               latest.state AS last_state, latest.created_at AS last_at,
-              row_number() OVER (PARTITION BY a.job_id ORDER BY a.number DESC) AS position,
-              (count(*) OVER (PARTITION BY a.job_id))::text AS total
-         FROM unnest($1::uuid[], $2::bigint[]) AS page(job_id, number)
-         JOIN public.processing_attempt a ON a.job_id=page.job_id AND a.number < page.number
-         JOIN public.agent_session s ON s.attempt_id=a.id
-         JOIN public.command c ON c.id=a.command_id
+              row_number() OVER (PARTITION BY f.row_attempt_id
+                                 ORDER BY f.queued_at DESC, f.number DESC, f.attempt_id DESC)
+                AS position,
+              (count(*) OVER (PARTITION BY f.row_attempt_id))::text AS total
+         FROM folded f
+         JOIN public.agent_session s ON s.attempt_id=f.attempt_id
          LEFT JOIN LATERAL (
            SELECT t.state, t.created_at FROM public.processing_transition t
-            WHERE t.attempt_id=a.id ORDER BY t.sequence DESC LIMIT 1
+            WHERE t.attempt_id=f.attempt_id ORDER BY t.sequence DESC LIMIT 1
          ) latest ON true
-        WHERE c.actor_id=$3 AND c.target_id=$4 AND c.target_context_id=$5
      ) e
-     WHERE e.position <= $6
-     ORDER BY e.job_id, e.number::bigint DESC`,
-    [
-      rows.map((row) => row.job_id),
-      rows.map((row) => row.number),
-      config.actorId,
-      config.targetId,
-      config.targetContextId,
-      MAX_EARLIER_ATTEMPTS,
-    ],
+     WHERE e.position <= $11 OR e.occupies_slot
+     ORDER BY e.row_attempt_id, e.position`,
+    [...scopeParameters(scope), [...earlier.keys()], MAX_EARLIER_ATTEMPTS],
   )
   const failures = await latestSessionFailures(
     client,
     result.rows.map((row) => row.attempt_id),
   )
   for (const row of result.rows) {
-    const job = earlier.get(row.job_id)!
+    const job = earlier.get(row.row_attempt_id)!
     const ended = endedAt(row)
     const failure = failures.get(row.attempt_id)
     job.count = Number(row.total)
     job.attempts.push({
       attempt_id: row.attempt_id,
+      job_id: row.job_id,
       number: Number(row.number),
       state: row.state,
       session_state: row.session_state,
       queued_at: row.queued_at.toISOString(),
+      occupies_slot: row.occupies_slot,
       ...(ended ? { ended_at: ended } : {}),
       ...(failure ? { failure } : {}),
     })
@@ -379,7 +438,7 @@ function listScope(config: ProcessingConfig, query: AgentSessionQueryDto): ListS
   if (filter === 'done_today' && !day) {
     fail('invalid_session_query', 400)
   }
-  return { config, batchId: query.batch_id ?? null, day, filter }
+  return { config, batchId: query.batch_id ?? null, day, filter, held: [] }
 }
 
 interface SessionDisplayData {
@@ -387,11 +446,17 @@ interface SessionDisplayData {
   subjects: Map<string, { label: string; liveLot: boolean }>
 }
 
+/** A subject whose label a row shows: its own, or one of the lots its session serves. */
+interface SubjectReference {
+  batch_id: string
+  subject_id: string | null
+}
+
 async function resolveSessionDisplayData(
   client: PoolClient,
   binding: ProcessingConfig,
   batchIds: readonly string[],
-  page: readonly PageRow[],
+  references: readonly SubjectReference[],
 ): Promise<SessionDisplayData> {
   const titles = new Map<string, string>()
   const subjects = new Map<string, { label: string; liveLot: boolean }>()
@@ -410,10 +475,10 @@ async function resolveSessionDisplayData(
     }
   }
   const subjectBatchIds = [
-    ...new Set(page.filter((row) => row.subject_id !== null).map((row) => row.batch_id)),
+    ...new Set(references.filter((row) => row.subject_id !== null).map((row) => row.batch_id)),
   ]
   const subjectIds = [
-    ...new Set(page.flatMap((row) => (row.subject_id === null ? [] : [row.subject_id]))),
+    ...new Set(references.flatMap((row) => (row.subject_id === null ? [] : [row.subject_id]))),
   ]
   if (subjectIds.length > 0) {
     const subjectRows = await client.query<{
@@ -461,6 +526,7 @@ export async function listAgentSessions(
   const cursor = query.before === undefined ? null : decodeSessionCursor(query.before)
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    scope.held = await heldGroupLots(client, binding, scope.batchId)
     const rows = await pageRows(client, scope, cursor)
     const page = rows.slice(0, SESSION_PAGE_SIZE)
     const attemptIds = page.map((row) => row.attempt_id)
@@ -468,7 +534,7 @@ export async function listAgentSessions(
     const summary = await batchSummaries(client, scope)
     const failures = await latestSessionFailures(client, attemptIds)
     const statuses = await latestStatuses(client, attemptIds)
-    const earlier = await earlierAttempts(client, binding, page)
+    const earlier = await earlierAttempts(client, scope, page)
     const eligibility = await startFreshEligibility(
       client,
       binding,
@@ -476,6 +542,13 @@ export async function listAgentSessions(
     )
     const paused = await pausedBatchIds(client, binding)
     const pausedSet = await pausedAmong(client, [...new Set(page.map((row) => row.batch_id))])
+    const groupLots = await readSessionLots(client, attemptIds)
+    const lotReferences = page.flatMap((row) =>
+      (groupLots.get(row.attempt_id) ?? []).map((lot) => ({
+        batch_id: row.batch_id,
+        subject_id: lot.lot_id,
+      })),
+    )
     const display = includeDisplay
       ? await resolveSessionDisplayData(
           client,
@@ -486,16 +559,24 @@ export async function listAgentSessions(
               ...page.map((row) => row.batch_id),
             ]),
           ],
-          page,
+          [...page, ...lotReferences],
         )
       : null
     const sessions = page.map((row) =>
       sessionRow(row, {
         failure: failures.get(row.attempt_id),
         status: statuses.get(row.attempt_id) ?? null,
-        earlier: earlier.get(row.job_id)!,
+        earlier: earlier.get(row.attempt_id)!,
         eligibility: eligibility.get(row.job_id)!,
         paused: pausedSet.has(row.batch_id),
+        lots: groupLots.get(row.attempt_id)?.map((lot) =>
+          display
+            ? {
+                ...lot,
+                label: display.subjects.get(`${row.batch_id}:${lot.lot_id}`)?.label ?? null,
+              }
+            : lot,
+        ),
         display: display
           ? {
               batchTitle: display.titles.get(row.batch_id),
@@ -522,9 +603,13 @@ export async function listAgentSessions(
       ...(summary.truncated ? { batches_truncated: true as const } : {}),
       paused_batch_ids: paused.ids,
       ...(paused.truncated ? { paused_truncated: true as const } : {}),
+      // TODO(KI-065): a row that moves above this cursor between page reads is skipped.
       next_before:
         rows.length > SESSION_PAGE_SIZE && last
-          ? encodeSessionCursor({ queuedAt: last.queued_at.toISOString(), jobId: last.job_id })
+          ? encodeSessionCursor({
+              queuedAt: last.queued_at.toISOString(),
+              attemptId: last.attempt_id,
+            })
           : null,
       sessions_supported: sessionsSupported(binding),
     }
@@ -539,6 +624,7 @@ function sessionRow(
     earlier: { attempts: AgentSessionEarlierAttemptDto[]; count: number }
     eligibility: AgentSessionDto['start_fresh']
     paused: boolean
+    lots: AgentSessionDto['lots']
     display: {
       batchTitle: string | undefined
       subject: { label: string; liveLot: boolean } | null
@@ -578,6 +664,7 @@ function sessionRow(
     start_fresh: facts.eligibility,
     earlier_attempts: facts.earlier.attempts,
     earlier_attempt_count: facts.earlier.count,
+    ...(facts.lots ? { lots: facts.lots } : {}),
     ...(facts.display
       ? {
           ...(facts.display.batchTitle ? { batch_title: facts.display.batchTitle } : {}),

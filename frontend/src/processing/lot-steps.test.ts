@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CaptureSnapshotDto, ProcessingSnapshotDto } from '@invimport/contracts'
-import { lotSteps, stepSummary } from './lot-steps'
+import { lotStepWord, lotSteps, stepSummary } from './lot-steps'
 
 const digest = 'a'.repeat(64)
 
@@ -156,5 +156,17 @@ describe('stepSummary', () => {
       text: 'No work yet',
       state: 'not_started',
     })
+  })
+})
+
+describe('lotStepWord', () => {
+  it('says a lot queued without a session yet waits for one, and paused stays Paused', () => {
+    const waiting = { ...job(4, resistors, 'research', 'unclaimed'), attempt_id: undefined }
+    const [, resistorRow] = lotSteps([waiting, job(5, resistors, 'images', 'queued')], lots)
+
+    expect(lotStepWord(resistorRow.steps.research)).toBe('Waiting for a session')
+    expect(lotStepWord(resistorRow.steps.images)).toBe('Queued')
+    const [, pausedRow] = lotSteps([waiting], lots, { paused: true })
+    expect(lotStepWord(pausedRow.steps.research)).toBe('Paused')
   })
 })

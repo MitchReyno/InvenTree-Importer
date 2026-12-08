@@ -112293,10 +112293,6 @@
           "stage",
           "revision",
           "state",
-          "attempt_id",
-          "input_sha256",
-          "attempt_number",
-          "qualification",
           "proposals",
           "questions"
         ],
@@ -112640,6 +112636,10 @@
                 }
               }
             ]
+          },
+          "earlier_sessions": {
+            "minimum": 0,
+            "type": "integer"
           },
           "chat_eligible": {
             "type": "boolean"
@@ -122399,10 +122399,6 @@
                 "stage",
                 "revision",
                 "state",
-                "attempt_id",
-                "input_sha256",
-                "attempt_number",
-                "qualification",
                 "proposals",
                 "questions"
               ],
@@ -122746,6 +122742,10 @@
                       }
                     }
                   ]
+                },
+                "earlier_sessions": {
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "chat_eligible": {
                   "type": "boolean"
@@ -138797,7 +138797,7 @@
                   "properties": {
                     "id": {
                       "maxLength": 80,
-                      "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                      "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                       "type": "string"
                     },
                     "at": {
@@ -141162,20 +141162,26 @@
                   ]
                 },
                 "earlier_attempts": {
-                  "maxItems": 20,
+                  "maxItems": 29,
                   "type": "array",
                   "items": {
                     "additionalProperties": false,
                     "type": "object",
                     "required": [
                       "attempt_id",
+                      "job_id",
                       "number",
                       "state",
                       "session_state",
-                      "queued_at"
+                      "queued_at",
+                      "occupies_slot"
                     ],
                     "properties": {
                       "attempt_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "job_id": {
                         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
                         "type": "string"
                       },
@@ -141744,6 +141750,9 @@
                             }
                           }
                         }
+                      },
+                      "occupies_slot": {
+                        "type": "boolean"
                       }
                     }
                   }
@@ -141771,6 +141780,119 @@
                 },
                 "subject_live_lot": {
                   "type": "boolean"
+                },
+                "lots": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "job_id",
+                      "lot_id",
+                      "state",
+                      "membership",
+                      "held"
+                    ],
+                    "properties": {
+                      "job_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "lot_id": {
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "state": {
+                        "anyOf": [
+                          {
+                            "const": "unclaimed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "queued",
+                            "type": "string"
+                          },
+                          {
+                            "const": "running",
+                            "type": "string"
+                          },
+                          {
+                            "const": "waiting_for_user",
+                            "type": "string"
+                          },
+                          {
+                            "const": "waiting_for_login",
+                            "type": "string"
+                          },
+                          {
+                            "const": "waiting_for_capacity",
+                            "type": "string"
+                          },
+                          {
+                            "const": "ready",
+                            "type": "string"
+                          },
+                          {
+                            "const": "failed",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cancelled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "superseded",
+                            "type": "string"
+                          },
+                          {
+                            "const": "interrupted",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "membership": {
+                        "anyOf": [
+                          {
+                            "const": "active",
+                            "type": "string"
+                          },
+                          {
+                            "const": "released",
+                            "type": "string"
+                          },
+                          {
+                            "const": "finished",
+                            "type": "string"
+                          },
+                          {
+                            "const": "cancelled",
+                            "type": "string"
+                          },
+                          {
+                            "const": "failed",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "held": {
+                        "type": "boolean"
+                      },
+                      "label": {
+                        "anyOf": [
+                          {
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -143668,7 +143790,7 @@
                       "properties": {
                         "id": {
                           "maxLength": 80,
-                          "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                          "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                           "type": "string"
                         },
                         "at": {
@@ -153709,7 +153831,7 @@
                                 },
                                 "proposal_entry_id": {
                                   "maxLength": 80,
-                                  "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                                  "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                                   "type": "string"
                                 }
                               }
@@ -154178,7 +154300,7 @@
                       "properties": {
                         "id": {
                           "maxLength": 80,
-                          "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                          "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                           "type": "string"
                         },
                         "at": {
@@ -164226,7 +164348,7 @@
                                 },
                                 "proposal_entry_id": {
                                   "maxLength": 80,
-                                  "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                                  "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                                   "type": "string"
                                 }
                               }
@@ -165617,6 +165739,119 @@
                           }
                         }
                       }
+                    },
+                    "lots": {
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "job_id",
+                          "lot_id",
+                          "state",
+                          "membership",
+                          "held"
+                        ],
+                        "properties": {
+                          "job_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "lot_id": {
+                            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                            "type": "string"
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "const": "unclaimed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "queued",
+                                "type": "string"
+                              },
+                              {
+                                "const": "running",
+                                "type": "string"
+                              },
+                              {
+                                "const": "waiting_for_user",
+                                "type": "string"
+                              },
+                              {
+                                "const": "waiting_for_login",
+                                "type": "string"
+                              },
+                              {
+                                "const": "waiting_for_capacity",
+                                "type": "string"
+                              },
+                              {
+                                "const": "ready",
+                                "type": "string"
+                              },
+                              {
+                                "const": "failed",
+                                "type": "string"
+                              },
+                              {
+                                "const": "cancelled",
+                                "type": "string"
+                              },
+                              {
+                                "const": "superseded",
+                                "type": "string"
+                              },
+                              {
+                                "const": "interrupted",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "membership": {
+                            "anyOf": [
+                              {
+                                "const": "active",
+                                "type": "string"
+                              },
+                              {
+                                "const": "released",
+                                "type": "string"
+                              },
+                              {
+                                "const": "finished",
+                                "type": "string"
+                              },
+                              {
+                                "const": "cancelled",
+                                "type": "string"
+                              },
+                              {
+                                "const": "failed",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "held": {
+                            "type": "boolean"
+                          },
+                          "label": {
+                            "anyOf": [
+                              {
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -165775,7 +166010,7 @@
                   "properties": {
                     "id": {
                       "maxLength": 80,
-                      "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                      "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                       "type": "string"
                     },
                     "at": {
@@ -175816,7 +176051,7 @@
                             },
                             "proposal_entry_id": {
                               "maxLength": 80,
-                              "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                              "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                               "type": "string"
                             }
                           }
@@ -176285,7 +176520,7 @@
                   "properties": {
                     "id": {
                       "maxLength": 80,
-                      "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                      "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                       "type": "string"
                     },
                     "at": {
@@ -186333,7 +186568,7 @@
                             },
                             "proposal_entry_id": {
                               "maxLength": 80,
-                              "pattern": "^(inbox:[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
+                              "pattern": "^(inbox:([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:)?[1-9][0-9]{0,18}|outbox:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[1-9][0-9]{0,18}(:web:(0|[1-9][0-9]?))?)(?![\\s\\S])",
                               "type": "string"
                             }
                           }
@@ -198885,6 +199120,10 @@
             "minLength": 1,
             "maxLength": 160,
             "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
+            "type": "string"
+          },
+          "attempt_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
           }
         }
@@ -238286,6 +238525,10 @@
           "text": {
             "minLength": 1,
             "maxLength": 4096,
+            "type": "string"
+          },
+          "attempt_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
             "type": "string"
           }
         }

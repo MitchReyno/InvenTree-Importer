@@ -58,7 +58,12 @@ export function answeredItems(jobs: readonly ProcessingJobDto[], context: Contex
           line,
           question,
           stage,
-          sessionHref: sessionPageHref(context.batchId, processingStepFor(job.stage), job.id),
+          sessionHref: sessionPageHref(
+            context.batchId,
+            processingStepFor(job.stage),
+            job.id,
+            question.attempt_id,
+          ),
           ...(lot ? { lot } : {}),
         }
       }),
@@ -80,7 +85,9 @@ export function closedLinks(
       ? batchHref(batchId, { tab: 'processing', step, questionId: question.replaced_by })
       : undefined
   const sessionHref =
-    question.session_history && job && step ? sessionPageHref(batchId, step, job.id) : undefined
+    question.session_history && job && step
+      ? sessionPageHref(batchId, step, job.id, question.attempt_id)
+      : undefined
 
   return { replacementHref, sessionHref }
 }

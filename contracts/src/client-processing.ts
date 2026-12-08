@@ -115,11 +115,20 @@ export function processingClient(
         }),
       ),
 
-    /** The newest page of a session's history, or the page older than `before`. */
-    history: (id: string, jobId: string, before?: string) =>
+    /**
+     * The newest page of a session's history, or the page older than `before`: every session of the
+     * job's, or only `attemptId`'s.
+     */
+    history: (id: string, jobId: string, before?: string, attemptId?: string) =>
       successfulData(
         client.GET('/api/v1/batches/{id}/processing/{jobId}/history', {
-          params: { path: { id, jobId }, ...(before === undefined ? {} : { query: { before } }) },
+          params: {
+            path: { id, jobId },
+            query: {
+              ...(before === undefined ? {} : { before }),
+              ...(attemptId === undefined ? {} : { attempt_id: attemptId }),
+            },
+          },
         }),
       ),
 

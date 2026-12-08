@@ -17,6 +17,7 @@ interface Props {
   sessionId?: string | null
   /** The job whose session page the route names. */
   sessionPageJobId?: string
+  sessionPageAttemptId?: string
   /** A lot whose output the step opens in view, from the address. */
   focusLotId?: string | null
   /** The batch attention read the header counts from. */
@@ -50,6 +51,7 @@ export function ProcessingStage({
   questionId,
   sessionId,
   sessionPageJobId,
+  sessionPageAttemptId,
   focusLotId,
   attention,
   attentionUnavailable,
@@ -76,6 +78,7 @@ export function ProcessingStage({
       questionId={questionId}
       sessionId={sessionId}
       sessionPageJobId={sessionPageJobId}
+      sessionPageAttemptId={sessionPageAttemptId}
       focusLotId={focusLotId}
       attention={attention}
       attentionUnavailable={attentionUnavailable}

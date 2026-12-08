@@ -88,6 +88,11 @@ export function ProcessingJobCard({
       'waiting_for_capacity',
       'interrupted',
     ].includes(job.state)
+  const reason = STATE_REASON[job.state]
+  const attemptLine =
+    job.state === 'unclaimed'
+      ? 'Waiting for a session.'
+      : `Attempt ${job.attempt_number}${reason ? ` · ${reason}` : ''}`
   return (
     <Panel>
       <Row>
@@ -105,10 +110,7 @@ export function ProcessingJobCard({
         </Title>
         <StatePill state={workState(job.state, { paused })} />
       </Row>
-      <Small>
-        Attempt {job.attempt_number}
-        {STATE_REASON[job.state] && ` · ${STATE_REASON[job.state]}`}
-      </Small>
+      <Small>{attemptLine}</Small>
       {earlier}
       {job.blocked_code && <Paragraph role="status">{blockerLabels[job.blocked_code]}</Paragraph>}
       {job.proposals.map((proposal) => (

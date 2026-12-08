@@ -1134,7 +1134,7 @@ test('a session from another batch or account is not found', async () => {
       )
     }
     // After the job's stage is queued under a profile without sessions, its retained session
-    // history still reads.
+    // history still reads, led by its newest session as the Agents list opens it.
     const switched = await nextSessionAttempt(
       fixture,
       capture,
@@ -1146,7 +1146,8 @@ test('a session from another batch or account is not found', async () => {
       false,
     )
     const retained = await readHistory(fixture, capture.batch.id, session.job)
-    assert.equal(retained.session.current_attempt_id, switched.attempt)
+    assert.notEqual(switched.attempt, session.attempt)
+    assert.equal(retained.session.current_attempt_id, session.attempt)
     assert.deepEqual(
       retained.session.attempts.map((attempt) => attempt.id),
       [session.attempt],
@@ -1295,6 +1296,53 @@ test('an idle attempt cancelled or superseded after a settled turn ends at that 
       at: await latestTransition(fixture, replaced.attempt),
       source: 'transition',
     })
+  })
+})
+
+test('a message to a fresh session after an unended one is in the fresh session’s pinned history', async () => {
+  await withFixture(async (fixture, capture) => {
+    const batchId = capture.batch.id
+    const old = await lotSession(fixture, capture, capture.packetB)
+    await fixture.db.pool.query(
+      'UPDATE agent_session SET turn_count=1, finished_at=now() WHERE attempt_id=$1',
+      [old.attempt],
+    )
+    // A failed attempt isn't live, so Start fresh supersedes nothing and its membership stays open.
+    await setState(fixture, old.attempt, 'failed', 'failed')
+    const job = await fixture.db.pool.query<{ revision: string }>(
+      'SELECT revision::text FROM processing_job WHERE id=$1',
+      [old.job],
+    )
+    const current = ((await fixture.http(`/batches/${batchId}`)).value as { revision: string })
+      .revision
+    await replaceSession(fixture.api.pool, fixture.config, batchId, old.job, randomUUID(), {
+      expected_capture_revision: current,
+      expected_revision: job.rows[0].revision,
+      attempt_id: old.attempt,
+    })
+    const fresh = (await readHistory(fixture, batchId, old.job)).session.current_attempt_id
+    assert.notEqual(fresh, old.attempt)
+    const kept = await fixture.db.pool.query<{ ended_at: Date | null }>(
+      'SELECT ended_at FROM processing_attempt_lot WHERE attempt_id=$1',
+      [old.attempt],
+    )
+    assert.equal(kept.rows[0]?.ended_at ?? null, null)
+
+    const sent = await fixture.http(`/batches/${batchId}/processing/${old.job}/inbox`, {
+      idempotency_key: randomUUID(),
+      text: 'Count the reel again.',
+      attempt_id: fresh,
+    })
+    assert.equal(sent.status, 200, JSON.stringify(sent.value))
+    const pinned = async (attemptId: string) => {
+      const read = await fixture.http(
+        `/batches/${batchId}/processing/${old.job}/history?attempt_id=${attemptId}`,
+      )
+      assert.equal(read.status, 200, JSON.stringify(read.value))
+      return entriesOf(read.value as SessionHistoryDto, 'chat').map((entry) => entry.summary)
+    }
+    assert.equal((await pinned(fresh)).length, 1)
+    assert.deepEqual(await pinned(old.attempt), [])
   })
 })
 

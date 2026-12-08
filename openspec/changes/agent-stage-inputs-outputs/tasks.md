@@ -390,9 +390,9 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - **TDD approach:** read and frontend tests fail first. They cover an unclaimed lot shown waiting for a session, a group's lots named on its session row and page, and one group giving one row and one slot in the totals. Frontend tests cover the session rows.
 - **Verification:** intake tiers, frontend checks, and a demo video.
 
-- [ ] 13.1 RED: write the read and frontend tests.
-- [ ] 13.2 GREEN: implement the Processing read and the session rows and pages.
-- [ ] 13.3 Run the checks, and record the demo video.
+- [x] 13.1 RED: write the read and frontend tests.
+- [x] 13.2 GREEN: implement the Processing read and the session rows and pages.
+- [x] 13.3 Run the checks, and record the demo video.
 
 ## Delivery evidence and lifecycle follow-up
 

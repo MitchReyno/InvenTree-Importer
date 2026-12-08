@@ -9,6 +9,8 @@ export type HistoryContext = {
   batchId: string
   jobId: string
   step: ProcessingStep
+  /** The one session the view shows, which its links to the session page name. */
+  attemptId?: string
   /** Shows and focuses another loaded entry, such as the proposal citing a web read. */
   showEntry?: (entryId: string) => void
 }
@@ -53,7 +55,7 @@ export function linkTarget(link: SessionHistoryLinkDto, context: HistoryContext)
     case 'failure':
       return {
         text: 'Failure details',
-        href: sessionPageHref(batchId, context.step, context.jobId),
+        href: sessionPageHref(batchId, context.step, context.jobId, context.attemptId ?? null),
       }
     case 'external_url':
       return { text: link.label, href: link.url }
