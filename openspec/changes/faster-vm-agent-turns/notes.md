@@ -193,6 +193,11 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   2. **Deadlines.** Every matrix row has an outer deadline and bounded cleanup that confirms the relay exited. A timeout or an unconfirmed cleanup fails the row.
   - **Minor.** On a repeat run, L3 reuses its launch records when they name the same image ID, or else reruns the provider scripts.
 
+- **2026-12-09T01:30+11:00, round 17 (GPT-6.2 Sol), option 1 only: 2 blocking findings and 1 minor, all fixed.**
+  1. **L3's Codex check** also requires a final state of `current` with `failure` unset, since a failed requested read keeps the earlier list and timestamps.
+  2. **Cleanup** must confirm that the relay exited and that none of the row's run-ID containers remain before the next row starts; otherwise qualification on that VM stops.
+  - **Minor.** The Codex lock citation now points to `session-adapters.ts` (`runCodexSession`).
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.

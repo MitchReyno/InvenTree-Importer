@@ -41,7 +41,7 @@ Measured on 2026-12-08 in `bench-agent-m1-local` (Alpine, 4 CPUs, 4 GiB) with `b
   - The supervisor reads the pairing identity when it connects (`guest-main.ts`).
   - The worker reads the Claude credential once its manifest arrives (`native-turn.ts`).
   - Egress loads the turn's web policy on each request (`guest-egress.py` `current_protection`).
-  - Codex takes its shared lock when the app-server starts for the turn, through the `flock` launch wrapper (`intake-server/src/agents/child.ts`).
+  - Codex takes its shared lock when the app-server starts for the turn, through the shared `flock` invocation that `runCodexSession` builds (`intake-server/src/agents/session/session-adapters.ts`).
   - The relay creates the run ID before it launches the guest (`carryTurn`).
 - **Not verified.** The 4.7 s figure came from one log of a live turn; it was not a controlled benchmark. How the measured savings add up across a real turn is checked in each PR's evidence.
 
