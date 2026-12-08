@@ -1,5 +1,3 @@
-const { createHash } = require('node:crypto')
-const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { agentWorkerSettings } = require('./settings.cjs')
 
@@ -62,7 +60,7 @@ function agentChildEnvironment({
   publicOrigin,
   tailnet,
   targetEnv,
-  decoder,
+  decoderImage,
 }) {
   const origins = {
     appOrigin: publicOrigin,
@@ -77,27 +75,8 @@ function agentChildEnvironment({
     INTAKE_AGENT_SCHEDULER_DATABASE_URL:
       state.version === 1 ? state.runnerConfig.schedulerDatabaseUrl : state.schedulerUrl,
     ...(writerUrl ? { INTAKE_AGENT_WRITER_DATABASE_URL: writerUrl } : {}),
-    // The image tools run only through the decoder dispatcher.
-    ...(decoder
-      ? {
-          INTAKE_MEDIA_DECODER_IMAGE: decoder.INTAKE_MEDIA_DECODER_IMAGE,
-          INTAKE_MEDIA_DISPATCH_SOCKET: decoder.INTAKE_MEDIA_DISPATCH_SOCKET,
-        }
-      : {}),
-  }
-}
-
-/**
- * The decoder dispatcher the session worker's image tools use. Its socket and the label on its
- * decoders are this state root's, so another checkout's stack never shares or retires them. The
- * socket sits in the temporary directory because a state root can exceed a socket path's limit.
- */
-function decoderDispatchEnvironment({ image, root, tmp = tmpdir() }) {
-  const id = createHash('sha256').update(root).digest('hex').slice(0, 12)
-  return {
-    INTAKE_MEDIA_DECODER_IMAGE: image,
-    INTAKE_MEDIA_DISPATCH_SOCKET: join(tmp, `bench-decoder-${id}`, 'worker.sock'),
-    INTAKE_MEDIA_DISPATCH_OWNER: `dev-${id}`,
+    // The image tools take their decoder slots from the host's shared local owner.
+    ...(decoderImage ? { INTAKE_MEDIA_DECODER_IMAGE: decoderImage } : {}),
   }
 }
 
@@ -175,7 +154,6 @@ function supervisedEnv(shared, scope, extra) {
 
 module.exports = {
   agentChildEnvironment,
-  decoderDispatchEnvironment,
   supervisedEnv,
   prepareDevelopment,
   apiTargetEnv,

@@ -62,17 +62,21 @@ test('shared-vm-agent/4 reads subscription model lists in the guest, as /3 does'
   assert.equal(catalogRoute('shared-vm-agent/4', 'api_key'), undefined)
 })
 
-test('a session worker runs image tools only through a decoder dispatcher', () => {
+test('a session worker never launches decoders itself for its image tools', () => {
   const image = 'sha256:' + 'a'.repeat(64)
-  const socket = '/run/decoder/worker.sock'
+  // Deployment: the dispatcher's socket. Locally: the host's shared owner, which the media
+  // worker's decodes also use. Either way through an owner of the host's decoder slots.
   assert.ok(
     configuredImageOperations({
       INTAKE_MEDIA_DECODER_IMAGE: image,
-      INTAKE_MEDIA_DISPATCH_SOCKET: socket,
+      INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock',
     }),
   )
-  // Without the dispatcher the worker would launch decoders itself, so the tools refuse instead.
-  assert.equal(configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }), undefined)
-  assert.equal(configuredImageOperations({ INTAKE_MEDIA_DISPATCH_SOCKET: socket }), undefined)
+  assert.ok(configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }))
+  // Without the pinned image the tools are refused.
+  assert.equal(
+    configuredImageOperations({ INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock' }),
+    undefined,
+  )
   assert.equal(configuredImageOperations({}), undefined)
 })

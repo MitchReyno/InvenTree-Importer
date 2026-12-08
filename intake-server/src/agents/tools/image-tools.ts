@@ -11,6 +11,7 @@ import type {
 } from '@invimport/media-decoder/protocol'
 import { gridIsolated, logoMatchIsolated, previewIsolated } from '#/media/decoder-runner.ts'
 import { versionRemovedSql } from '#/media/removal.ts'
+import { withWaitingAdmission } from '#/media/decoder-admission.ts'
 import { ToolRefusal } from './refusal.ts'
 
 /**
@@ -39,14 +40,36 @@ export function isolatedImageOperations(image: string): SessionImageOperations {
 }
 
 /**
- * A session worker's image tools: the pinned decoder image run through the decoder dispatcher.
- * Without both, the tools are refused, so a worker never launches decoders itself.
+ * Image operations that take each decode's slot from the host's shared local owner, which the
+ * local media worker's decodes also use, so the host's slot limit covers both.
+ */
+export function sharedOwnerImageOperations(image: string): SessionImageOperations {
+  const admitted =
+    <T>(run: () => Promise<T>) =>
+    () =>
+      withWaitingAdmission(image, 'figure', IMAGE_TOOL_BUSY_WAIT_MS, run)
+
+  return {
+    grid: (input) => admitted(() => gridIsolated(image, input))(),
+    preview: (input) => admitted(() => previewIsolated(image, input))(),
+    logo: (input) => admitted(() => logoMatchIsolated(image, input))(),
+  }
+}
+
+/**
+ * A session worker's image tools, in the pinned decoder image and never launched by the worker
+ * itself: through the deployment's dispatcher when its socket is configured, otherwise through
+ * the host's shared local owner. Without an image they are refused.
  */
 // TODO(KI-096): the runner reads the socket again when called, instead of this checked one.
 export function configuredImageOperations(env: NodeJS.ProcessEnv) {
-  return env.INTAKE_MEDIA_DECODER_IMAGE && env.INTAKE_MEDIA_DISPATCH_SOCKET
-    ? isolatedImageOperations(env.INTAKE_MEDIA_DECODER_IMAGE)
-    : undefined
+  const image = env.INTAKE_MEDIA_DECODER_IMAGE
+  if (!image) {
+    return undefined
+  }
+  return env.INTAKE_MEDIA_DISPATCH_SOCKET
+    ? isolatedImageOperations(image)
+    : sharedOwnerImageOperations(image)
 }
 
 /** A version a session may be given: pinned in its input or sent to it as a notice. */

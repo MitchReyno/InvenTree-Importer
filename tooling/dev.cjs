@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const { createRequire } = require('node:module')
 const { mkdir, lstat, readFile, writeFile, realpath, rename } = require('node:fs/promises')
-const { dirname, join, resolve } = require('node:path')
+const { join, resolve } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { createServer: netServer } = require('node:net')
 const { spawn } = require('node:child_process')
@@ -22,7 +22,6 @@ const { launch, stop, stopInOrder, startupGroup, failureCode } = require('./dev/
 const { developmentEnvironment } = require('./dev/environment.cjs')
 const {
   agentChildEnvironment,
-  decoderDispatchEnvironment,
   apiTargetEnv,
   startsApplyRunner,
   developmentNeedsDocker,
@@ -539,18 +538,6 @@ async function main() {
         text.includes('DEV_MEDIA_READY'),
       ).ready()
       if (worker) {
-        // The session worker's image tools run only through a decoder dispatcher.
-        let decoder
-        if (worker.entry.endsWith('session-worker-main.ts')) {
-          decoder = decoderDispatchEnvironment({ image, root })
-          await mkdir(dirname(decoder.INTAKE_MEDIA_DISPATCH_SOCKET), {
-            recursive: true,
-            mode: 0o700,
-          })
-          await child('decoder', 'src/media/dispatcher-main.ts', decoder, (text) =>
-            text.includes('decoder dispatcher ready'),
-          ).ready()
-        }
         const agentEnv = agentChildEnvironment({
           resolved,
           settings,
@@ -561,7 +548,7 @@ async function main() {
           publicOrigin,
           tailnet,
           targetEnv,
-          decoder,
+          decoderImage: worker.entry.endsWith('session-worker-main.ts') ? image : undefined,
         })
         await child('agents', worker.entry, agentEnv, (text) => text.includes(worker.ready)).ready(
           AGENTS_READY_MS,

@@ -9,12 +9,8 @@ const image = process.env.INTAKE_MEDIA_DECODER_IMAGE
 if (!image || !/^sha256:[a-f0-9]{64}$/.test(image)) {
   throw new Error('immutable_decoder_image_required')
 }
-// A deployment's dispatcher owns the fixed endpoint; the local launcher gives each checkout its own.
-const owner = process.env.INTAKE_MEDIA_DISPATCH_OWNER ?? 'deployed'
-const path = process.env.INTAKE_MEDIA_DISPATCH_SOCKET ?? '/run/decoder/worker.sock'
-if (!/^[a-z0-9-]{1,40}$/.test(owner) || !path.startsWith('/') || !path.endsWith('.sock')) {
-  throw new Error('invalid_decoder_endpoint')
-}
+const owner = 'deployed'
+const path = '/run/decoder/worker.sock'
 const server = createDecoderDispatcher(
   image,
   decoderSlots(process.env.INTAKE_MEDIA_DECODER_SLOTS),
@@ -37,7 +33,6 @@ if (old) {
 server.listen(path)
 await once(server, 'listening')
 await chmod(path, 0o600)
-process.stdout.write('decoder dispatcher ready\n')
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => {
