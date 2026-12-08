@@ -11,6 +11,9 @@ import { freshReads } from './fresh-reads'
 
 export type FreshPhase = 'empty' | 'cached' | 'refreshing' | 'current' | 'failed'
 
+/** How often a visible read that failed tries again on its own key. */
+export const FAILED_READ_RECOVERY_MS = 15_000
+
 /** Why a read's commands wait: a read still to land, or one that failed. */
 export type FreshReason = 'Updating…' | 'Status unavailable'
 
@@ -42,6 +45,15 @@ export interface FreshRead<T> {
   verifiedRead?: number
   /** Commands ready on a read that started after the last live hint, for commands with no revision. */
   settledAfterHint: boolean
+  /** The shown read started after every hint relevant to what it displays. */
+  displayCurrent: boolean
+  /** The shown read's non-status fields are current: status-only hints never clear this. */
+  nonStatusCurrent: boolean
+  /**
+   * The verified read's data. A revision-checked command dispatches from it while a later read
+   * that a hint overtook is on screen.
+   */
+  verifiedData: T | undefined
   reason?: FreshReason
   /** The same tests on the cache as it is now, for a check at dispatch. */
   commandsReadyNow: () => boolean
@@ -89,11 +101,15 @@ export function useFreshRead<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registry, hash, enabled, observer])
 
+  // A failed read retries on its own key while the page is visible.
+  const recovering = client.getQueryState(queryKey)?.status === 'error'
   const query = useQuery({
     queryKey,
     queryFn: registry.track(queryKey, () => queryFn()),
     enabled,
-    refetchInterval,
+    refetchInterval: recovering
+      ? Math.min(refetchInterval || FAILED_READ_RECOVERY_MS, FAILED_READ_RECOVERY_MS)
+      : refetchInterval,
     placeholderData: keepPrevious ? keepPreviousData : undefined,
   })
   useSyncExternalStore(
@@ -108,10 +124,12 @@ export function useFreshRead<T>({
   const verified = enabled && registry.verified(queryKey, mountOrder)
   const settledAfterHint = enabled && registry.settledAfterHint(queryKey, mountOrder)
   const data = query.data ?? restored
+  const displayCurrent = enabled && registry.adoptedAfterHint(queryKey)
   const phase = freshPhase({
     failed,
     hasData: data !== undefined,
-    fetching: query.isFetching,
+    // A shown read a relevant hint has since made stale is refreshing until its successor lands.
+    fetching: query.isFetching || (verified && !displayCurrent),
     current: verified && query.data !== undefined && (current?.(query.data) ?? true),
   })
 
@@ -129,7 +147,7 @@ export function useFreshRead<T>({
       registry.adoptedOrder(queryKey) === renderedRead
     const proven =
       test === 'verified'
-        ? registry.verified(queryKey, mountOrder)
+        ? registry.verified(queryKey, mountOrder) && registry.showsVerified(queryKey)
         : registry.settledAfterHint(queryKey, mountOrder)
     return enabled && healthy && proven
   }
@@ -141,8 +159,12 @@ export function useFreshRead<T>({
     phase,
     verified,
     verifiedRead: verified ? renderedRead : undefined,
-    commandsReady: verified && !failed,
+    // A control dispatches from what it shows, so it waits while a retained read is on screen.
+    commandsReady: verified && !failed && registry.showsVerified(queryKey),
     settledAfterHint: settledAfterHint && !failed,
+    displayCurrent,
+    nonStatusCurrent: enabled && registry.nonStatusCurrent(queryKey),
+    verifiedData: verified ? registry.verifiedData<T>(queryKey) : undefined,
     reason: freshReason(failed, verified),
     commandsReadyNow: () => readyNow('verified'),
     settledAfterHintNow: () => readyNow('afterHint'),

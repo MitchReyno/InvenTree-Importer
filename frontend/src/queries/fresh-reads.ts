@@ -39,6 +39,8 @@ interface KeyEntry {
   adopted?: Request
   /** The newest adopted request that verifies commands: one no relevant hint overtook. */
   verifiedRead?: Request
+  /** The data that verifying read put in the cache, for commands that act on verified inputs. */
+  verifiedData?: unknown
   /** The order of the latest hint relevant to this key's commands; revisionless gates wait on it. */
   commandStamp: number
   /** The order of the latest hint relevant to what this key displays. */
@@ -165,6 +167,7 @@ export class FreshReadRegistry {
       ) {
         entry.adopted = undefined
         entry.verifiedRead = undefined
+        entry.verifiedData = undefined
         entry.adoptedData = undefined
         entry.produced = undefined
         changed = true
@@ -185,6 +188,31 @@ export class FreshReadRegistry {
     const lastRead = entry?.lastRead
     // A read started before the key's latest command stamp is the one a hint overtook.
     return lastRead !== undefined && lastRead > after && lastRead > (entry?.commandStamp ?? 0)
+  }
+
+  /**
+   * Whether the key's non-status fields are current: its adopted read started after both the
+   * key's latest command-relevant hint and its start-order boundary. Status-only traffic never
+   * makes this false.
+   */
+  nonStatusCurrent(queryKey: QueryKey) {
+    const entry = this.#entries.get(hashKey(queryKey))
+    const adopted = entry?.adopted
+    if (entry === undefined || adopted === undefined) {
+      return false
+    }
+    return adopted.startOrder > entry.commandStamp && adopted.startOrder > entry.startBoundary
+  }
+
+  /** Whether the read on screen is the verifying one, not a retained read a hint overtook. */
+  showsVerified(queryKey: QueryKey) {
+    const entry = this.#entries.get(hashKey(queryKey))
+    return entry?.adopted !== undefined && entry.adopted === entry.verifiedRead
+  }
+
+  /** The data of the key's verifying read, kept apart from a later retained read on screen. */
+  verifiedData<T>(queryKey: QueryKey): T | undefined {
+    return this.#entries.get(hashKey(queryKey))?.verifiedData as T | undefined
   }
 
   /** Whether the key's query function goes through `track`, so `noteHint` fences its requests. */
@@ -532,6 +560,7 @@ export class FreshReadRegistry {
     entry.adopted = entry.newest
     if (!entry.newest?.overtaken) {
       entry.verifiedRead = entry.newest
+      entry.verifiedData = state.data
     }
     entry.adoptedData = state.data
     entry.lastRead = entry.newest?.startOrder
@@ -546,6 +575,7 @@ export class FreshReadRegistry {
     if (entry.adopted !== undefined || entry.verifiedRead !== undefined) {
       entry.adopted = undefined
       entry.verifiedRead = undefined
+      entry.verifiedData = undefined
       this.#changed()
     }
   }

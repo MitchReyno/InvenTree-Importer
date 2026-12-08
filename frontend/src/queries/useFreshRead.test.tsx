@@ -336,8 +336,8 @@ test('a live hint holds commands with no revision until a read started after it 
   await waitFor(() => expect(state('A')).toBe('current verified after-hint one'))
 
   act(() => freshReads(client!).noteHint())
-  // Revision-carrying commands stay available; the revisionless gate waits.
-  expect(state('A')).toBe('current verified before-hint one')
+  // Revision-carrying commands stay available; the display and the revisionless gate wait.
+  expect(state('A')).toBe('refreshing verified before-hint one')
 
   act(() => {
     void client!.invalidateQueries({ queryKey: key })
@@ -475,4 +475,109 @@ test('a new key shows the previous key’s data while it is first read, and only
   expect(state('R')).toBe('refreshing unverified before-hint first')
   await act(async () => pending[1].resolve({ value: 'second' }))
   await waitFor(() => expect(state('R')).toBe('current verified after-hint second'))
+})
+
+test('a status-only hint shows the read refreshing but keeps its non-status fields and commands current', async () => {
+  const { read, pending } = scriptedReads<{ value: string }>()
+  let latest: FreshRead<{ value: string }> | undefined
+
+  function Probe() {
+    latest = useFreshRead({ queryKey: key, queryFn: read })
+    return null
+  }
+
+  render(
+    <>
+      <Grab />
+      <Probe />
+    </>,
+  )
+  await act(async () => pending[0].resolve({ value: 'one' }))
+  await waitFor(() => expect(latest?.phase).toBe('current'))
+
+  act(() => freshReads(client!).noteHint(() => ({ command: false, display: true })))
+  expect(latest).toMatchObject({
+    phase: 'refreshing',
+    displayCurrent: false,
+    nonStatusCurrent: true,
+    settledAfterHint: true,
+    verifiedData: { value: 'one' },
+  })
+
+  act(() => freshReads(client!).noteHint(() => ({ command: true, display: true })))
+  expect(latest).toMatchObject({ nonStatusCurrent: false, settledAfterHint: false })
+})
+
+test('a failed read with no poll of its own retries every 15 s until it recovers', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const { read, pending } = scriptedReads<{ value: string }>()
+    render(<Observer name="A" read={read} />)
+    await act(async () => pending[0].reject(new Error('down')))
+    await waitFor(() => expect(state('A')).toContain('failed'))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(14_000)
+    })
+    expect(pending).toHaveLength(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500)
+    })
+    expect(pending).toHaveLength(2)
+    await act(async () => pending[1].resolve({ value: 'back' }))
+    await waitFor(() => expect(state('A')).toBe('current verified after-hint back'))
+
+    // Recovered, it polls no more.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000)
+    })
+    expect(pending).toHaveLength(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('commands wait while a retained read a hint overtook is on screen, and keep the verified data', async () => {
+  const { read, pending } = scriptedReads<{ value: string }>()
+  let latest: FreshRead<{ value: string }> | undefined
+
+  function Probe() {
+    latest = useFreshRead({ queryKey: key, queryFn: read })
+    return null
+  }
+
+  render(
+    <>
+      <Grab />
+      <Probe />
+    </>,
+  )
+  await act(async () => pending[0].resolve({ value: 'A' }))
+  await waitFor(() => expect(latest?.commandsReady).toBe(true))
+
+  act(() => freshReads(client!).noteHint())
+  act(() => {
+    void client!.invalidateQueries({ queryKey: key })
+  })
+  await waitFor(() => expect(pending).toHaveLength(2))
+  // A second hint overtakes replacement B, which still lands as retained data.
+  act(() => freshReads(client!).noteHint())
+  await act(async () => pending[1].resolve({ value: 'B' }))
+
+  expect(latest).toMatchObject({
+    data: { value: 'B' },
+    verified: true,
+    commandsReady: false,
+    verifiedData: { value: 'A' },
+  })
+  expect(latest!.commandsReadyNow()).toBe(false)
+
+  act(() => {
+    void client!.invalidateQueries({ queryKey: key })
+  })
+  await waitFor(() => expect(pending).toHaveLength(3))
+  await act(async () => pending[2].resolve({ value: 'C' }))
+  await waitFor(() =>
+    expect(latest).toMatchObject({ commandsReady: true, verifiedData: { value: 'C' } }),
+  )
 })
