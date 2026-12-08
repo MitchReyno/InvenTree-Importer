@@ -783,6 +783,30 @@ What the read found:
 - **Launcher:** `tooling/dev/profile.cjs` starts the session worker for `/4`, but `settings.cjs` still selects `/3` for VM agents with tools and offers no way to select `/4`. Selecting it would need the launcher to set the test-only switch, which no launcher does, and would seal `/7` attempts into real local data before PR-G2c's drain and upgrade exist. PR-G2c's route setting selects `/4`.
 - **Not changed:** `originalType` (the raw original attached for a whole JPEG or PNG) and `deferCitation` stay `/3`-only. `/4` cites through the `/7` view release, and the original-mode test for `/4` did not discriminate, so it was dropped.
 
+### PR-G2a pre-review impact check (round 1, 2026-12-08)
+
+- **Readers of the socket:** searched `INTAKE_MEDIA_DISPATCH_SOCKET` and `imageOperations:` in `intake-server/src` and `tooling`. Matches: `decoder-runner.ts` (uses the socket when set), `decoder-admission.ts`, `render-worker-main.ts` (media and figure children; dev passes them no socket, deployment unchanged), `dispatcher-main.ts` (now reads it, defaulting to the deployment path), `session-worker-main.ts` (now through `configuredImageOperations`), `tools/server.ts` (passes the option through). No other reader.
+- **Siblings:** the deployment `media` and `figure-render` services already mount `decoder-ipc` read-only; the coordinator now follows the same rule through `host-runner-media.compose.yaml`. The dev `media` child still launches decoders directly with its own slots, and the dev dispatcher's decoders carry a per-state-root owner label, so neither retires the other's decoders.
+- **Ordering:** the dev `decoder` child starts and reports ready before the `agents` child, so the worker never starts without its socket; a reload stops and restarts it with the other app children (it isn't in `KEPT_THROUGH_RELOAD`), picking up a rebuilt image.
+- **Set and cleared:** the dev socket lives in a reused temporary directory; a stale socket from a crashed run is replaced at the next start, after retiring that owner's decoders. The send gate's share lock is set and released inside one transaction per send; a held turn is requeued and `releaseSessionSlot` clears `vmCommand`.
+
+### PR-G2a review round 1 (Codex gpt-6.2-sol, `dc4824fc`, 2026-12-08)
+
+Scope and bar as briefed: the six behaviours of task 14; blocking means reachable in normal use once `/4` is switched on, or now in deployed or dev paths.
+
+- **Fixed — the send gate could deadlock with a Match writer.** `recordIdentityCorrections` locks lots by Part subject, then lot, so the gate's ordered `FOR SHARE` could form a cycle and fail the turn (or the Capture edit). The gate now takes `FOR SHARE NOWAIT` and requeues the turn when a writer holds a row. Test: a writer holding the lot's row across the send puts the turn back unsent (red with a blocking `FOR SHARE`: the turn waited and sent).
+- **Fixed — a turn stopped while the gate decided was marked dispatched.** `send` now re-checks the abort signal and the connection before setting `dispatched`. Test in `shared-vm-deliveries.test.ts` (red before).
+- **Fixed — a group turn spent the debt of a lot Match held before the send.** The pre-driver check and the send gate narrow `owedAtStart` to the modes of lots still runnable. Test in `lot-groups.test.ts`: the held lot's mode stays owed, its peers' are spent (red without the narrowing). Same class as the first finding: a decision taken at claim and acted on at the send; the rule is that everything the send acts on is worked out again under the send's lock.
+- **No change — the release hold "moving into the database".** A release is a one-row transaction on the session lock every outbox append takes. A citation waiting on that lock and then seeing the release is the intended "citation behind a delayed acknowledgement" outcome; `RELEASE_HOLD_MS` bounds only the relay's wait for its own acknowledgement, not the database's lock waits, which every tool call shares.
+- **Registered:** KI-094 (High: a worker crash between `recordChild` and the send leaves a child with no receipt; the window predates this PR and is now one short transaction), KI-095 (Medium: the per-lot delivery test doesn't check a real `/4` group's cursors), KI-096 (Low: image operations read the socket when called).
+
+### PR-G2a pre-review impact check (round 2)
+
+- **Readers of `owedAtStart`:** searched `owedAtStart` in `agents/session`. Set at claim (`session-runner.ts`, the claim's transaction), narrowed by the pre-driver check and the send gate, read once by settlement's `markModesContinued`. A turn the gate puts back requeues through `requeueUnstartedTurn` and never reaches that read; its next claim computes the debt afresh.
+- **Siblings:** searched `FOR SHARE` in `intake-server/src`: the other share locks are on `capture_batch`, the delivery inbox and the review cutover, none on Match rows, so no other gate needs `NOWAIT`. A single-lot turn needs no narrowing: Match holding its one lot puts the whole turn back.
+- **Ordering:** `send`'s abort and connection checks now run inside the gate's transaction, after the Match check and before `dispatched`; a refusal there rolls the read-only transaction back and leaves the turn undispatched, the path the checks before the gate already used.
+- **Set and cleared:** the `match_rows` savepoint lives only within the gate's transaction; a lock refusal rolls back to it and the gate then throws, rolling the whole transaction back.
+
 ## Changes to the plan
 
 ### Task 5 (PR-E1)

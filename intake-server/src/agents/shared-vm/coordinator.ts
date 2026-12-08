@@ -891,6 +891,7 @@ export async function startSessionBridge(
       }
       context.signal.throwIfAborted()
       // Committed before the guest can start anything, so a restart can ask about this command.
+      // TODO(KI-094): a crash before the send leaves a child the guest can give no receipt for.
       await context.recordChild({ kind: 'vm', command: JSON.stringify(command) })
       // A cancellation during the write already closed the connection: nothing was sent.
       context.signal.throwIfAborted()

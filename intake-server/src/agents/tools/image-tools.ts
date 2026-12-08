@@ -42,6 +42,7 @@ export function isolatedImageOperations(image: string): SessionImageOperations {
  * A session worker's image tools: the pinned decoder image run through the decoder dispatcher.
  * Without both, the tools are refused, so a worker never launches decoders itself.
  */
+// TODO(KI-096): the runner reads the socket again when called, instead of this checked one.
 export function configuredImageOperations(env: NodeJS.ProcessEnv) {
   return env.INTAKE_MEDIA_DECODER_IMAGE && env.INTAKE_MEDIA_DISPATCH_SOCKET
     ? isolatedImageOperations(env.INTAKE_MEDIA_DECODER_IMAGE)
