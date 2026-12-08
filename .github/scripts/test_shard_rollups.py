@@ -1,0 +1,57 @@
+"""The shard rollup jobs are the stable checks for each intake shard group."""
+
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+TEST_WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
+CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+PACKAGE = ROOT / "intake-server" / "package.json"
+
+
+class ShardRollupTests(unittest.TestCase):
+    def test_each_group_has_a_rollup_that_follows_its_shards(self) -> None:
+        workflow = TEST_WORKFLOW.read_text(encoding="utf-8")
+        for shard_job, rollup_name in (
+            ("intake-pg", "Intake PostgreSQL"),
+            ("intake-process", "Intake process"),
+        ):
+            with self.subTest(shard_job=shard_job):
+                self.assertIn(f"needs: {shard_job}\n", workflow)
+                self.assertIn(
+                    "always() && !cancelled() && needs."
+                    + shard_job
+                    + ".result != 'skipped'",
+                    workflow,
+                )
+                self.assertIn(f"name: {rollup_name}\n", workflow)
+        self.assertEqual(workflow.count("fail-fast: false"), 2)
+        self.assertIn("python3 .github/scripts/shard_report.py", workflow)
+        self.assertIn("actions/upload-artifact@v4", workflow)
+        self.assertEqual(workflow.count("actions/download-artifact@v4"), 2)
+        self.assertIn("INTAKE_TEST_JUNIT", workflow)
+        self.assertIn(
+            "name: intake-shard-${{ matrix.tier.group }}-${{ strategy.job-index }}",
+            workflow,
+        )
+        self.assertIn("pattern: intake-shard-pg-*", workflow)
+        self.assertIn("pattern: intake-shard-process-*", workflow)
+
+    def test_the_caller_can_upload_and_download_shard_reports(self) -> None:
+        workflow = CI_WORKFLOW.read_text(encoding="utf-8")
+        test_job = workflow.split("name: Test\n", 1)[1].split(
+            "uses: ./.github/workflows/test.yml", 1
+        )[0]
+        self.assertIn("actions: write", test_job)
+
+    def test_shard_scripts_can_write_a_junit_report(self) -> None:
+        package = PACKAGE.read_text(encoding="utf-8")
+        for script in ("test:pg", "test:process:parallel", "test:process:serial"):
+            with self.subTest(script=script):
+                self.assertIn("INTAKE_TEST_JUNIT", package)
+                self.assertIn(f'"{script}":', package)
+        self.assertEqual(package.count("--test-reporter=junit"), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
