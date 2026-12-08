@@ -269,11 +269,15 @@ test('output that arrives after the CLI exited cleanly is still read', async (t)
  * then exits, while a descendant holds the output open until the test creates `close`.
  */
 function chunked(
-  chunks: string[],
+  chunks: (string | number[])[],
   path: (name: string) => string,
   options: Spawned & { log: string[] },
 ) {
-  const writes = chunks.map((chunk) => `process.stdout.write(${JSON.stringify(chunk)});`)
+  const writes = chunks.map((chunk) =>
+    typeof chunk === 'string'
+      ? `process.stdout.write(${JSON.stringify(chunk)});`
+      : `process.stdout.write(Buffer.from(${JSON.stringify(chunk)}));`,
+  )
   let script = `${writes.at(-1)} process.exit(0)`
   for (let n = chunks.length - 2; n >= 0; n -= 1) {
     script = `${writes[n]} ${onRelease(path(`chunk-${n + 1}`), script)}`
@@ -322,7 +326,7 @@ test('an unterminated last line is a truncated frame, at close', async (t) => {
   }
 })
 
-test('json framing parses the trailing body at close, and refuses a malformed one', async (t) => {
+test('json framing parses the trailing body at close, and refuses one that is not UTF-8', async (t) => {
   const { path, release } = await markers(t)
   const log: string[] = []
   // The whole body arrives in two chunks and the CLI exits, while a descendant holds the output.
@@ -341,19 +345,28 @@ test('json framing parses the trailing body at close, and refuses a malformed on
   } finally {
     await body.close()
   }
-  const malformedLog: string[] = []
-  // TODO(KI-098): an ASCII body, so a non-fatal decoder at close passes too.
-  const malformed = chunked(['{"loggedIn":'], (name) => path(`malformed-${name}`), {
-    framing: 'json',
-    log: malformedLog,
-  })
-  try {
-    assert.deepEqual(
-      await finalAtClose(malformed, malformedLog, 12, (name) => release(`malformed-${name}`)),
-      { error: 'agent_protocol_invalid' },
-    )
-  } finally {
-    await malformed.close()
+  // A JSON string whose byte is not UTF-8 (`22 ff 22`), which a decoder that replaced it would
+  // accept, beside the control: a JSON string of valid UTF-8 beyond ASCII (`22 c3 a9 22`).
+  const bodies: [string, number[], { frame: unknown } | { error: string }][] = [
+    ['valid', [0x22, 0xc3, 0xa9, 0x22], { frame: '\u00e9' }],
+    ['invalid', [0x22, 0xff, 0x22], { error: 'agent_protocol_invalid' }],
+  ]
+  for (const [name, bytes, outcome] of bodies) {
+    const bodyLog: string[] = []
+    const marker = (suffix: string) => `${name}-${suffix}`
+    const child = chunked([bytes], (suffix) => path(marker(suffix)), {
+      framing: 'json',
+      log: bodyLog,
+    })
+    try {
+      assert.deepEqual(
+        await finalAtClose(child, bodyLog, bytes.length, (suffix) => release(marker(suffix))),
+        outcome,
+        name,
+      )
+    } finally {
+      await child.close()
+    }
   }
 })
 
@@ -361,7 +374,9 @@ test('each output limit refuses the turn with its own code', async () => {
   // A queue smaller than the turn's output, so unread frames reach it first.
   const queueFirst: ChildLimits = { frameBytes: 1024, outputBytes: 64 * 1024, queuedBytes: 2048 }
   const lines = `for (let n = 0; n < 10; n++) process.stdout.write(JSON.stringify({ d: 'x'.repeat(600) }) + '\\n'); setInterval(() => {}, 1000)`
-  const cases: [string, ChildLimits, string, string | undefined][] = [
+  // Each case: the CLI's script, the limits, the code, the refusal the tap reports, and a line the
+  // tap must report accepted before it, as a control.
+  const cases: [string, ChildLimits, string, string | undefined, string?][] = [
     // More than the turn's output in all, in lines each within the frame limit.
     [lines, SMALL, 'agent_output_capacity', 'refused output limit'],
     // Unread frames beyond the queue, within the turn's output.
@@ -379,13 +394,15 @@ test('each output limit refuses the turn with its own code', async () => {
       'agent_frame_capacity',
       'refused frame limit',
     ],
-    // A line that is not UTF-8, and one that is not JSON.
-    // TODO(KI-098): these bytes are not JSON under any decoding, so a non-fatal decoder passes.
+    // A JSON string whose byte is not UTF-8 (`22 ff 22`), which a decoder that replaced it would
+    // accept, after a JSON string of valid UTF-8 beyond ASCII (`22 c3 a9 22`); and a line that is
+    // not JSON.
     [
-      `process.stdout.write(Buffer.from([0xff, 0x0a]))`,
+      `process.stdout.write(Buffer.from([0x22, 0xc3, 0xa9, 0x22, 0x0a, 0x22, 0xff, 0x22, 0x0a])); setInterval(() => {}, 1000)`,
       SMALL,
       'agent_protocol_invalid',
       'invalid line',
+      'line "\u00e9"',
     ],
     [`process.stdout.write('not json\\n')`, SMALL, 'agent_protocol_invalid', 'invalid line'],
     // Error output beyond its 128 KiB.
@@ -396,7 +413,7 @@ test('each output limit refuses the turn with its own code', async () => {
       undefined,
     ],
   ]
-  for (const [script, limits, code, refusal] of cases) {
+  for (const [script, limits, code, refusal, accepted] of cases) {
     const log: string[] = []
     const child = spawned(script, { limits, log })
     try {
@@ -406,6 +423,10 @@ test('each output limit refuses the turn with its own code', async () => {
       assert.equal(ended, code, script)
       if (refusal) {
         assert.ok(log.includes(refusal), `${script}: ${log.join(', ')}`)
+      }
+      if (accepted) {
+        const control = log.indexOf(accepted)
+        assert.ok(control !== -1 && control < log.indexOf(refusal ?? ''), log.join(', '))
       }
     } finally {
       await child.close()
@@ -496,6 +517,81 @@ test('a cancelled group that ignores SIGTERM loses its queued output and is kill
   } finally {
     t.mock.restoreAll()
     await child.close()
+  }
+})
+
+test('a cancellation after the output has closed is ignored, and the queued frames are still read', async (t) => {
+  const { path, release } = await markers(t)
+  const controller = new AbortController()
+  const log: string[] = []
+  const child = spawned(
+    `${line({ a: 1 })}${line({ b: 2 })} ${onRelease(path('exit'), 'process.exit(0)')}`,
+    { signal: controller.signal, log },
+  )
+  const kill = process.kill.bind(process)
+  const groupSignals: string[] = []
+  try {
+    // Both frames are queued and unread, then the output closes, and only then the turn is cancelled.
+    await until(() => log.includes('line {"b":2}'), 'the last frame')
+    await release('exit')
+    await until(() => log.includes('close'), 'the close')
+    t.mock.method(process, 'kill', (pid: number, signal?: string | number) => {
+      if (pid < 0 && signal) {
+        groupSignals.push(String(signal))
+      }
+      return kill(pid, signal)
+    })
+    const before = log.length
+    controller.abort()
+    // A cancellation that took would report the early end to the tap and stop the group at once,
+    // as "a turn cancelled before any output" and the escalation case show; neither happens.
+    assert.deepEqual(log.slice(before), [])
+    assert.deepEqual(groupSignals, [])
+    t.mock.restoreAll()
+    assert.deepEqual(await readAll(child, 2), { frames: [{ a: 1 }, { b: 2 }], ended: 'end' })
+  } finally {
+    t.mock.restoreAll()
+    await child.close()
+  }
+})
+
+test('a CLI that exits non-zero with frames still queued fails, and the frames are dropped', async (t) => {
+  const { path, release } = await markers(t)
+  // With `json` framing the body is queued at the close, as for the Claude subscription check.
+  const outputs = {
+    lines: { script: line({ a: 1 }), witness: 'line {"a":1}', frame: { a: 1 } },
+    json: {
+      script: `process.stdout.write('{"loggedIn":true}');`,
+      witness: 'stdout 17',
+      frame: { loggedIn: true },
+    },
+  }
+  for (const framing of ['lines', 'json'] as const) {
+    // A clean exit is the control: the same output is then read.
+    for (const code of [1, 0]) {
+      const { script, witness, frame } = outputs[framing]
+      const exit = path(`${framing}-${code}-exit`)
+      const log: string[] = []
+      const child = spawned(`${script} ${onRelease(exit, `process.exit(${code})`)}`, {
+        framing,
+        counts: [0, 0],
+        log,
+      })
+      try {
+        await until(() => log.includes(witness), `the output of ${framing}`)
+        assert.ok(!log.includes('exit'), log.join(', '))
+        await release(`${framing}-${code}-exit`)
+        await until(() => log.includes('close'), 'the close')
+        const expected =
+          code === 0
+            ? { frames: [frame], ended: 'end' }
+            : { frames: [], ended: 'agent_process_failed' }
+        assert.deepEqual(await readAll(child, 1), expected, `${framing}, exit ${code}`)
+        assert.equal(child.killedForMemory, false)
+      } finally {
+        await child.close()
+      }
+    }
   }
 })
 
@@ -718,11 +814,12 @@ function killedForMemory(
   marker: (name: string) => string,
   log: string[],
   late = '',
+  signal?: AbortSignal,
 ) {
   const descendant = `process.on('SIGTERM', () => {}); ${onRelease(marker('late'), late)} setInterval(() => {}, 1000)`
   return spawned(
     `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(descendant)}], { stdio: 'inherit' }); ${frames.map(line).join(' ')} ${onRelease(marker('kill'), "process.kill(process.pid, 'SIGKILL')")}`,
-    { counts: [0, 1], limits: SMALL, log },
+    { counts: [0, 1], limits: SMALL, log, signal },
   )
 }
 
@@ -897,4 +994,71 @@ test('a failure followed by a memory exit keeps the failure', async () => {
     await child.close()
   }
   await assert.rejects(child.next(), /agent_cancelled/)
+})
+
+test("a cancellation or a refused output during a memory exit's drain wins over the memory exit", async (t) => {
+  const { path, release } = await markers(t)
+  const failures = {
+    // The turn is cancelled.
+    cancellation: { late: '', code: 'agent_cancelled', witness: undefined },
+    // A descendant prints a line that is not JSON, which the output limits refuse.
+    'refused output': {
+      late: `process.stdout.write('not json\\n');`,
+      code: 'agent_protocol_invalid',
+      witness: 'invalid line',
+    },
+  }
+  const earlyEnds = (log: string[]) => log.filter((entry) => entry === 'ended early').length
+  for (const [name, { late, code, witness }] of Object.entries(failures)) {
+    // The clock stands still, so the drain deadline is never reached, and its timer never runs.
+    drainClock(t)
+    const controller = new AbortController()
+    const log: string[] = []
+    const marker = (suffix: string) => path(`${name}-${suffix}`)
+    const child = killedForMemory(
+      [{ ready: true }, { last: true }],
+      marker,
+      log,
+      late,
+      controller.signal,
+    )
+    try {
+      await killWithFrames(child, log, 2, (suffix) => release(`${name}-${suffix}`))
+      // Inside the drain: the output is still open. The kill itself reported one early end.
+      assert.ok(!log.includes('close'), log.join(', '))
+      const before = earlyEnds(log)
+      if (name === 'cancellation') {
+        controller.abort()
+      } else {
+        await release(`${name}-late`)
+      }
+      // The failure is recorded: the tap hears of a second early end, after the refused line.
+      await until(
+        () => earlyEnds(log) > before && (!witness || log.includes(witness)),
+        `the ${name}`,
+      )
+      assert.deepEqual(await readAll(child, 2), { frames: [], ended: code }, name)
+    } finally {
+      t.mock.reset()
+      await child.close()
+    }
+  }
+})
+
+test('a send after a memory exit, before the output closes, is refused without a write', async (t) => {
+  const { path, release } = await markers(t)
+  const log: string[] = []
+  const child = killedForMemory([{ ready: true }], path, log)
+  try {
+    await killWithFrames(child, log, 1, release)
+    assert.ok(!log.includes('close'), log.join(', '))
+    await refusedWithoutWrite(() => child.send({ type: 'user' }), /agent_input_closed/, log)
+    // The refusal does not fail the turn: the frame is read, then the memory exit.
+    assert.deepEqual(await readAll(child, 1), {
+      frames: [{ ready: true }],
+      ended: 'agent_memory_exhausted',
+    })
+  } finally {
+    await child.close()
+  }
 })

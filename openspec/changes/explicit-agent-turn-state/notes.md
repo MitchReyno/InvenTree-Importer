@@ -406,12 +406,35 @@ Checks: the new file and `agent-child.test.ts` on macOS, 38/38; the Linux `--ini
 The cases that exist hold: each forces the order it claims, witnesses its "nothing happened" claims, is bounded and has its negative control. The gaps are cases that do not exist, a new class: the 3.1 table was built from the design's event table and verification list, not from each event in each state.
 
 - **KI-097 (Medium), three orderings unpinned.** A cancellation after the output has closed is ignored, because `close` removes the abort listener (`child.ts:102`). A non-zero exit with frames still queued fails first and drops them (`child.ts:121,370–376`); with `json` framing that decides the Claude subscription check. A cancellation or refusal during a memory exit's drain wins over the memory exit (`child.ts:255–267`). At Low, a send after a memory exit attempts no write (`child.ts:354`). Mutations, all passing the net: the listener kept after `close`; the queue read before the failure; `reject()` ignored once the CLI was killed for memory; the memory guard removed from `send()`.
-- **KI-098 (Low), invalid UTF-8 not discriminated.** The UTF-8 limit row and the malformed `json` body are not JSON under any decoding, so either decoder without `fatal` (`child.ts:107,318`) passes. `TODO(KI-098)` marks both sites in the test file.
+- **KI-098 (Low), invalid UTF-8 not discriminated.** The UTF-8 limit row and the malformed `json` body are not JSON under any decoding, so either decoder without `fatal` (`child.ts:107,318`) passes. Both sites in the test file were marked with a TODO naming it.
 - **Plan and KI claims fixed here, not registered.** The design and KI-035 said the callback-only Codex path leaves `AgentChild` recording nothing and keeping its output. The write does, but `failDelivery`'s abort reaches `AgentChild` through the turn signal while the output is open (`session-adapters.ts:452–457,469`, `child.ts:97–102`), so it records `agent_cancelled` and discards the queue. Both now say so. The design's event table now says `close` removes the abort listener and that an abort after a memory exit still fails the child.
 - **A limit for PR-C, recorded in task 4's risks.** The close-before-or-after drain case calls `close()` under the mocked global `setTimeout` with no `within` bound. It stays bounded only because `close()` waits with the `timers/promises` binding imported at load: the mock replaces that module's property, not an ESM binding taken before it (checked on Node 24.22.2), so round 3's note that such a delay "still runs on the real clock" holds only for the imported binding. An interpreter whose reap tick used the global `setTimeout` would stall that case until the runner's 60 s timeout.
 - Task 3's lifecycle row is ticked: #378 merged with CI green on `5aaee38a`.
 
 Checks on this branch: `pnpm test:known-issues`, prettier and `remark --frail` on the changed Markdown, and `pnpm lint:readability`. The two TODO comments are the only change to code.
+
+## PR-C: `AgentChild` lifecycle machine
+
+**2026-12-08T18:55+11:00.** Task 4 on `refactor/explicit-agent-turn-state-child`, from `interactive-app` at `c45d46ad`. BI-029 PR-A (#362) and this change's PR-B (#378) have merged, and PR-B's post-merge findings (#379) are on the trunk.
+
+### Characterization commit: KI-097 and KI-098
+
+The first commit adds cases to `agent-child-lifecycle.test.ts` on today's `child.ts`, before the refactor. Each meets the PR-B checklist (a)–(d): the test holds the exit, the close or the late output with a marker until it has asserted the state before it; "nothing happened" claims are witnessed at the call (the tap's log, group signals at `process.kill`, `write call`); every loop is bounded; and each has a named mutation of `child.ts` that fails it.
+
+| Case | What it pins | Negative control |
+| --- | --- | --- |
+| a cancellation after the output has closed is ignored, and the queued frames are still read | `close` removes the abort listener: no tap report and no group signal at the abort, both frames then the end | the listener kept after `close` |
+| a CLI that exits non-zero with frames still queued fails, and the frames are dropped | `lines` and `json` framing, each with a clean exit as the control that reads the same output | the queue read before the failure in `next()` |
+| a cancellation or a refused output during a memory exit's drain wins over the memory exit | with the clock held short of the deadline and the drain timer not run, both reach the later failure with the queue cleared | `reject()` ignored once killed for memory (fails the cancellation); the same except for `agent_cancelled` (fails the refused output) |
+| a send after a memory exit, before the output closes, is refused without a write | no `write call` through the refusal and 50 ms after it; the frame is still read, then the memory exit | the memory guard removed from `send()` |
+| each output limit refuses the turn with its own code (UTF-8 row) | `22 ff 22 0a` refused, after `22 c3 a9 22 0a` accepted as the control | a non-fatal decoder for lines |
+| json framing parses the trailing body at close, and refuses one that is not UTF-8 | body `22 ff 22` refused at close; body `22 c3 a9 22` read as the control | a non-fatal decoder at close |
+
+Each mutation was applied to a copy of `child.ts` taken before the edit, the lifecycle file run, and the file restored from the copy with `cmp` clean after. Each failed only its own case; the other 25 passed.
+
+**Departure: a refused write cannot land in the drain.** KI-097 names "a cancellation or refusal" during the drain. A refused write that fails the child comes only from the stdin `error` event, which Node reports before the CLI's `exit` for a write in flight (PR-B's witnessed order), and Node destroys stdin at the exit, so a later write fails only in its callback and records nothing; `send()` refuses one after a memory exit before writing. The drain case therefore uses the refusals that can arrive there: a cancellation, and output the limits refuse. The send after a memory exit is its own case.
+
+KI-097 and KI-098 are marked Fixed in the same commit, and the two TODOs that named KI-098 are gone with the inputs they marked.
 
 ## Register rule pass
 
@@ -432,8 +455,8 @@ Defects in today's code, recorded in the [known-issues register](../../../docs/K
 - [KI-085](../../../docs/known-issues/KI-085.md) (Low): the resume test pins the checkpoint's key order, so it fails on the pre-refactor lead unless each save's fields are compared as a set (PR-A post-merge review).
 - [KI-086](../../../docs/known-issues/KI-086.md) (Low): no sweep scenario reaches a dropped lot, an unformed group or a forgotten cached lot, so a drop split over two saves passes every lead test (PR-A post-merge review).
 - [KI-087](../../../docs/known-issues/KI-087.md) (Low): the checkpoint guard lets a JSON array through and has no test (PR-A post-merge review).
-- [KI-097](../../../docs/known-issues/KI-097.md) (Medium): the `AgentChild` characterization does not pin a cancellation after the output closes, a non-zero exit with frames queued or a failure during a memory exit's drain (PR-B post-merge review). PR-C adds the cases first.
-- [KI-098](../../../docs/known-issues/KI-098.md) (Low): the child tests pass with a decoder that replaces invalid UTF-8 (PR-B post-merge review).
+
+Fixed by PR-C's characterization commit (see [PR-C](#pr-c-agentchild-lifecycle-machine)): KI-097 (the three unpinned orderings) and KI-098 (the decoder that replaced invalid UTF-8).
 
 Overlapping entries this change does not fix: KI-005 and KI-006 (intermittent tests the child and adapter checks run), and the synthetic lead's KI-001, KI-002, KI-003, KI-008, KI-009, KI-011 to KI-016 and KI-025 to KI-027, whose behaviour PR-A preserves.
 
