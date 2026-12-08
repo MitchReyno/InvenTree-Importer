@@ -142,7 +142,10 @@ Accepted: more code than today in exchange for tests that drive every ordering d
 
 ### Refused writes keep the turn's output, for Claude operator messages only
 
-Today a refused write is a failure in two places: `AgentChild`'s stdin `error` handler records `agent_input_closed`, clears the queue and stops the group, and the Claude adapter's delivery aborts the turn. A final frame still draining is lost. The refusal arrives by two separate paths, the write callback and the stdin `error` event, in either order.
+Today a refused write is a failure in two places: `AgentChild`'s stdin `error` handler records `agent_input_closed`, clears the queue and stops the group, and the Claude adapter's delivery aborts the turn. A final frame still draining is lost. A refusal reaches `AgentChild` in one of two sequences, which task 3 witnesses on macOS and Linux:
+
+- **In flight.** A write still in flight when the CLI exits fails in its callback (`EPIPE`), then on the stdin `error` event, then the exit follows. Both notifications arrive. The reverse order (event before callback) is not reached by a real process in task 3; task 4's transition tests drive it as a control.
+- **Callback only.** A write started after Node has seen the exit, which destroys stdin, fails only in its callback (`ERR_STREAM_DESTROYED`); no `error` event follows. `AgentChild` records no failure and keeps the output; only the caller of `send()` sees the rejection. The Claude adapter never starts such a write: its delivery checks `child.exited` with no `await` before `child.send()` (`session-adapters.ts:267–281`). The Codex adapter's delivery has no exit guard, so the rejection reaches `failDelivery`, which aborts the turn (`session-adapters.ts:83–115,449–455,621–635`). That Codex path is KI-035's, not this change's.
 
 The scope is one kind of write, not the whole child. `send()` takes an option, `{ onRefusal: 'fail' | 'awaitExit' }`, defaulting to `'fail'`, today's behaviour for every call. Only the Claude adapter's delivery write passes `'awaitExit'`; its opening and admission writes, the Codex adapter, probes, logins and catalogue reads keep `'fail'`.
 
