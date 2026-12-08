@@ -170,11 +170,12 @@ export function Batch({
   const queryClient = useQueryClient()
   const queryKey = serverQueryKey(scope, 'capture', id)
   // Through the fresh-read registry, so a cache write is told from a network read.
-  const captureQuery = useFreshRead({
+  const captureFresh = useFreshRead({
     queryKey,
     queryFn: () => client.read(id),
     refetchInterval: updateHealth.truncated ? pollInterval : false,
-  }).query
+  })
+  const captureQuery = captureFresh.query
   const registry = freshReads(queryClient)
   const mountSignal = useMountSignal()
   const processingKey = serverQueryKey(scope, 'processing', id)
@@ -218,13 +219,9 @@ export function Batch({
   // On a return, this tab's cached Capture read shows the open tab read-only the same way.
   const cachedBatch = captureQuery.data
   const shownBeforeRead = cachedBatch ?? restoredBatch
-  // The first fresh read becomes the retained snapshot; later reads never replace it silently.
-  if (
-    !batch &&
-    captureQuery.isFetchedAfterMount &&
-    captureQuery.isSuccess &&
-    !captureQuery.isFetching
-  ) {
+  // The first verified read becomes the retained snapshot; one a hint overtook stays read-only.
+  // Later reads never replace it silently.
+  if (!batch && captureFresh.commandsReady && captureQuery.isSuccess && !captureQuery.isFetching) {
     setAccepted({ batch: captureQuery.data, shownAt: captureQuery.dataUpdatedAt })
   }
 
@@ -242,7 +239,10 @@ export function Batch({
       if (current && BigInt(current.batch.revision) > BigInt(value.revision)) {
         return current
       }
-      queryClient.setQueryData(queryKey, value)
+      // A read's own result is already cached; writing it again would discard its proof.
+      if (queryClient.getQueryData(queryKey) !== value) {
+        queryClient.setQueryData(queryKey, value)
+      }
       return { batch: value, shownAt }
     })
   }

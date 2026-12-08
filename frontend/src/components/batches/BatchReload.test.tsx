@@ -16,7 +16,7 @@ import type { MediaClient } from '#/media/types'
 import type { ProcessingClient } from '#/processing/types'
 import type { RecordsClient } from '#/records/useBatchRecords'
 import { createServerQueryClient } from '#/queries/client'
-import { cancelVerified } from '#/queries/fresh-reads'
+import { cancelVerified, freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { RetainedPollIntervalContext, UpdateHealthContext } from '#/context'
 import { deferred } from '#/test/deferred'
@@ -622,4 +622,44 @@ test('an untracked older batch keeps the Map badge fresh across Map -> Records o
   } finally {
     vi.useRealTimers()
   }
+})
+
+test('a cold Capture mount whose first read a hint overtook stays read-only until a verified read lands', async () => {
+  const captureKey = serverQueryKey(fixtureScope, 'capture', batchId)
+  const reads = [
+    deferred<CaptureSnapshotDto>(),
+    deferred<CaptureSnapshotDto>(),
+    deferred<CaptureSnapshotDto>(),
+  ]
+  const read = vi.fn()
+  for (const next of reads) {
+    read.mockReturnValueOnce(next.promise)
+  }
+  mount(read, `${batchId}/capture`)
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+
+  // A hint cancels the cold read; its replacement starts, and a second hint overtakes that.
+  act(() => freshReads(cache).noteHint())
+  act(() => {
+    void cache.invalidateQueries({ queryKey: captureKey })
+  })
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  act(() => freshReads(cache).noteHint())
+  await act(async () => reads[1].resolve(saved))
+
+  // Cached, but not accepted as the editable snapshot.
+  expect(cache.getQueryData(captureKey)).toEqual(saved)
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
+  expect(screen.getByText('Showing saved data while it updates')).toBeInTheDocument()
+
+  act(() => {
+    void cache.invalidateQueries({ queryKey: captureKey })
+  })
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+  await act(async () => reads[2].resolve(saved))
+  await waitFor(() =>
+    expect(screen.queryByText('Showing saved data while it updates')).not.toBeInTheDocument(),
+  )
 })

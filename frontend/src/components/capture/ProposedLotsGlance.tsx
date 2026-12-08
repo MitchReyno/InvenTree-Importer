@@ -1,3 +1,4 @@
+import type { LeadState } from '#/processing/session-status'
 import styled from 'styled-components'
 import { batchHref } from '#/navigation/batch-route'
 import type { ProposedLot, ProposedLotState } from '#/processing/proposed-lots'
@@ -50,6 +51,8 @@ export function ProposedLotsGlance({
   lots,
   leadStatus,
   leadRunning = false,
+  leadState = 'current',
+  leadStatusCurrent = true,
   limit,
 }: {
   batchId: string
@@ -57,6 +60,10 @@ export function ProposedLotsGlance({
   leadStatus?: string
   /** The lead session is still forming lots. */
   leadRunning?: boolean
+  /** Whether the lead's running state is known: Sorting and Finding… show only when current. */
+  leadState?: LeadState
+  /** The lead's status line comes from a read after the latest hint about it. */
+  leadStatusCurrent?: boolean
   /** Shows only the first lots, with a link to all of them in Review. */
   limit?: number
 }) {
@@ -71,16 +78,24 @@ export function ProposedLotsGlance({
               <Pill status="running">Sorting</Pill>
             </SortingPill>
           )}
+          {leadState !== 'current' && (
+            <SortingPill>
+              <Pill tone="neutral">
+                {leadState === 'updating' ? 'Updating…' : 'Status unavailable'}
+              </Pill>
+            </SortingPill>
+          )}
         </Title>
         {leadStatus && (
-          <Lead role="status">
+          <Lead role="status" aria-busy={!leadStatusCurrent}>
             {/* A stopped session's last line stays as text; only running work spins. */}
             {leadRunning && <Spinner />}
             Examine · {leadStatus}
+            {!leadStatusCurrent && ' · Updating…'}
           </Lead>
         )}
       </Head>
-      {lots.length === 0 && !leadRunning ? (
+      {lots.length === 0 && !leadRunning && leadState === 'current' ? (
         <Empty>No lots yet. Processing proposes them from the evidence.</Empty>
       ) : (
         <List>

@@ -26,8 +26,11 @@ export interface FreshReadOptions<T> {
   current?: (data: T) => boolean
   /** Display-only data restored from session storage; shown while the query has none. */
   restored?: T
-  /** Shows the previous key's data while a new key is first read; it never verifies the new key. */
-  keepPrevious?: boolean
+  /**
+   * Shows the previous key's data while a new key is first read; it never verifies the new key.
+   * `unless-failed` shows nothing instead when the previous key's last read failed.
+   */
+  keepPrevious?: boolean | 'unless-failed'
 }
 
 export interface FreshRead<T> {
@@ -110,7 +113,12 @@ export function useFreshRead<T>({
     refetchInterval: recovering
       ? Math.min(refetchInterval || FAILED_READ_RECOVERY_MS, FAILED_READ_RECOVERY_MS)
       : refetchInterval,
-    placeholderData: keepPrevious ? keepPreviousData : undefined,
+    placeholderData:
+      keepPrevious === 'unless-failed'
+        ? keepUnlessFailed
+        : keepPrevious
+          ? keepPreviousData
+          : undefined,
   })
   useSyncExternalStore(
     useCallback((notify) => registry.subscribe(notify), [registry]),
@@ -177,6 +185,12 @@ export function useFreshRead<T>({
     },
   }
 }
+
+/** `keepPreviousData`, except after the previous key's last read failed. */
+const keepUnlessFailed = (<T>(
+  previous: T | undefined,
+  previousQuery?: { state: { status: string } },
+) => (previousQuery?.state.status === 'error' ? undefined : previous)) as typeof keepPreviousData
 
 function freshPhase({
   failed,

@@ -144,6 +144,8 @@ export function CaptureWorkspace({
         }))}
         leadStatus={statuses.lead}
         leadRunning={statuses.leadRunning}
+        leadState={statuses.leadState}
+        leadStatusCurrent={statuses.statusCurrent}
         limit={phone ? 3 : undefined}
       />
     </GlanceFocus>

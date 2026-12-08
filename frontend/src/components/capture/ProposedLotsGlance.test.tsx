@@ -168,3 +168,24 @@ it('keeps a stopped lead session’s last line without a spinner', () => {
   expect(screen.getByRole('status')).toHaveTextContent('Grouped the reels')
   expect(container.querySelector('[aria-hidden="true"][style]')).toBeNull()
 })
+
+it('shows Updating… instead of Sorting and Finding… while the lead state awaits a read', () => {
+  const { rerender } = render(
+    <ProposedLotsGlance
+      batchId="b"
+      lots={[]}
+      leadStatus="Grouping"
+      leadState="updating"
+      leadStatusCurrent={false}
+    />,
+  )
+  expect(screen.queryByText('Sorting')).not.toBeInTheDocument()
+  expect(screen.queryByText('Finding…')).not.toBeInTheDocument()
+  expect(screen.queryByText(/No lots yet/)).not.toBeInTheDocument()
+  expect(screen.getByText('Updating…')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Examine · Grouping · Updating…')
+  expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+
+  rerender(<ProposedLotsGlance batchId="b" lots={[]} leadState="unavailable" />)
+  expect(screen.getByText('Status unavailable')).toBeInTheDocument()
+})
