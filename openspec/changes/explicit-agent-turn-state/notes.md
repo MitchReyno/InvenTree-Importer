@@ -462,7 +462,7 @@ Every row fits a sub-state, event or effect of the design; nothing needed the de
 | `escalation` timer, armed by `??=` | `stopping` (a failure armed it, once) and the `armEscalation` effect; the handle stays in the interpreter for `close()`'s `clearTimeout` |
 | drain wake timer, `wakeAfterMemoryDrain` | `drainWake` event and `armDrainWake(ms)` effect on the global `setTimeout`, which the drain cases' mocked timers tick |
 | `wake` | `wake` effect; the resolver stays in the interpreter |
-| `frames`, `frameSizes`, `queuedBytes` | the interpreter's `FrameQueue`; `enqueue` and `discardQueued` effects; `queuedBytes` travels on the `stdout` event (*elaboration*) |
+| `frames`, `frameSizes`, `queuedBytes` | the interpreter's `FrameQueue`; `enqueue` and `discardQueued` effects; `queuedBytes` travels on the `stdoutLine` event the interpreter applies for each `takeLine` (*elaboration*) |
 | `buffer`, `outputBytes`, `errorBytes` | `stream` in the state (*elaboration*) |
 | `framing`, `limits` | `config` in the state (*elaboration*) |
 | `spawn` listener (`providerIsChild` only) | `spawned` → `recordStarted` |
@@ -471,7 +471,7 @@ Every row fits a sub-state, event or effect of the design; nothing needed the de
 | `exit` listener: sample, `exitSeen`, `endedEarly`, deadline, wake or timer | the interpreter samples when `needsOomSample` says so, then `exit` → `recordEndedEarly`, then the follow-ups `drainStarted` (`draining`, from its own clock reading) and `drainWake` (`armDrainWake` or `wake`, from another) |
 | spawn `error`, stdin `error` | `spawnError`, `inputError` → `fail()` |
 | `receive` discard check | `stdout` → `recordDiscarded` after a failure or past the deadline |
-| `receive` counting, output limit, line loop, tail frame limit | `recordRead`, then `frameChunk`: output limit, then per line the frame limit, UTF-8, the queue limit, JSON, then the tail frame limit; `recordAccepted` and `enqueue` per line, then the refusal's tap and `fail()` |
+| `receive` counting, output limit, line loop, tail frame limit | `stdout` → `recordRead` and the output limit, then `takeLine`; each `stdoutLine` takes one line through `nextLine` (the frame limit, UTF-8, the queue limit, JSON): `recordAccepted`, `enqueue` and the next `takeLine`, or the refusal's tap and `fail()`; with no whole line left, the tail frame limit and `wake` |
 | `refuseOutput`, `refuseInvalidLine` | `FrameRefusal.report` and the buffer `fail()` reports as a partial line (`TODO(KI-042)` moved with it) |
 | stderr listener | `stderr` → `recordStderr`, and `fail('agent_output_capacity')` past 128 KiB |
 | `reject()` | `fail()`: `recordPartialLine`, `recordEndedEarly`, `discardQueued`, `terminateGroup`, `armEscalation` once, `wake` |
@@ -484,7 +484,8 @@ Every row fits a sub-state, event or effect of the design; nothing needed the de
 
 ### Departures
 
-- **Framing state in the lifecycle record.** The design's record lists the lifecycle fields only, and gives framing to the pure `frameChunk`. To keep `transition` pure, the unterminated buffer and the byte counts are a `stream` field of the state, and the framing and limits a `config` field. The parsed frames stay in the interpreter, as `readStep(state, queued, now)` implies; the bytes they hold reach `frameChunk` on the `stdout` event.
+- **Framing state in the lifecycle record.** The design's record lists the lifecycle fields only, and gives framing to the pure `frameChunk`. To keep `transition` pure, the unterminated buffer and the byte counts are a `stream` field of the state, and the framing and limits a `config` field. The parsed frames stay in the interpreter, as `readStep(state, queued, now)` implies; the bytes they hold reach the machine on each `stdoutLine` event.
+- **One line per transition, not `frameChunk`.** The design's `frameChunk` framed a whole chunk in one call, so every line's tap ran after the chunk's failure was already stored. Today each line is recorded and queued before the next is looked at, so framing is `nextLine`, one whole line at a time, and the `stdout` transition ends with a `takeLine` effect, which the interpreter answers with a `stdoutLine` event carrying its queue's bytes (round 2, finding 1). A cancellation from inside a line's tap ends the chunk there; today's code would go on framing the rest after the failure, unreadable behind it.
 - **More recorder effects than the design lists.** The design names `recordStarted`, `recordRead`, `recordAccepted`, `recordStderr`, `recordRefused`, `recordPartialLine` and `recordUnterminated`. BI-029's merged code also taps `stdoutDiscarded`, `stdoutInvalidLine` and `endedEarly`, so those are effects too, at their existing points. "`recordRead` first" holds as: each chunk is counted first, by exactly one of `recordRead` or `recordDiscarded`, as today.
 - **Three app events beside the design's inputs.** `escalationDue` carries whether the group was there when the timer ran, so the kill and `killSent` stay conditional as today; `closeRequested` is `close()`'s own early-end tap and `SIGTERM`; `spawned` is the provider-start tap.
 - **A follow-up event where today's code read the clock after an effect.** The memory exit's drain starts as its own event, `drainStarted`, which the exit's last effect applies after the early-end tap has run, and its first wake check is a second follow-up, `drainWake`, so each of today's two clock readings has its own event. Round 1 corrected the earlier "one clock reading per event", which had moved the cutoff before the tap (see below).
@@ -563,7 +564,11 @@ Left to CI: the full intake PostgreSQL and process tiers.
 | reap tick: `Date.now() >= forceAt` before the kill, `Date.now() >= deadline` after it | the second, yes | `force` read before `reapTick`, the deadline read after its `killGroup` |
 | escalation timer, `armEscalation` and `armDrainWake` start their timers at the effect | — | the same points in the effect order |
 
-The other events (`spawn`, spawn `error`, stdin `error`, `abort`, `close`) read no clock, today or now. Only the exit moved, and it is fixed.
+The table covers the clock reads that decide a deadline; for those, only the exit's had moved, and it is fixed. It is not an equivalence of every read (corrected in round 2):
+
+- **Deadline decisions preserved:** the drain deadline and its first wake delay (each after the tap, by its own event), the drain cutoff for stdout and stderr (read before any tap), `next()`'s drain check, and `close()`'s reap deadline and force point and each tick's two checks. The differential test in round 2 compares the outcomes of each: which output is read or discarded at which clock, every timer's delay, and every signal's time.
+- **Clock reads added, deciding nothing:** `apply` stamps every event with `performance.now()`, including `spawn`, spawn `error`, stdin `error`, `abort`, `close`, `closeRequested`, `reapTick`, the escalation and each follow-up and line take, which read no clock today; `stdout` reads it after a failure, where today's `receive` returned before `memoryDrainOver()`; and `readStep` reads it on every pass of `next()`, where today's read stopped at a failure or a queued frame first. None of these readings reaches a decision on those paths.
+- **Out-of-memory sampling order:** the interpreter samples the count in the `exit` listener before applying `exit`, so `exited` is still false while the sampler runs; today `exitSeen` was set first. The tap order is unchanged (the sample, then `endedEarly`), and the shipped sampler (`container-memory.ts`) reads only the cgroup file, not the child.
 
 **Failure-precedence sweep (design rule 4).** The pairs where two causes meet, and the case that tells each order apart, with a mutation of the other order:
 
@@ -591,6 +596,61 @@ R1, today's single clock reading restored, fails 3: both new drain cases and the
 **Adversarial pass.** The exit now makes three `transition` calls in one synchronous `apply`: no process, stream or timer event can land between them, and a recorder tap that throws is caught by `tap`, so the follow-ups still run. A recorder that takes time only moves the clock, which the new process case covers.
 
 **Checks on `c0494a3d`.** `pnpm test:intake`: 292, 114 and 1106 tests, 0 failed. Linux `--init` loop (the same 30 runs as before, fresh install from a copy without `node_modules`): 30 passed (43 tests each), 0 failed, 0 hung, 8.6–19.5 s a run. Process files `session-worker`, `shared-vm-terminal` and `shared-vm-cancellation`: 5 passed, 1 skipped; `sessions` and `shared-vm-tools`: 45 passed, 2 skipped. `pnpm typecheck:intake`, `lint:readability`, `lint:unused`, `format:check`, `test:known-issues`, `openspec validate --strict` and remark passed. The VM guest turn was not run again: the fixes change the memory exit's drain, which the controlled-provider smoke does not reach, and the interpreter's one new case only runs from it.
+
+### PR-C review round 2
+
+**2026-12-08.** Reviewed `fecb43e4`: three Important findings and a Low correction. It is the second round in a row of the same class, so the rule is now tested directly instead of case by case.
+
+**The shared rule.** For every sequence of process, stream, timer and app events, the machine must make the same observable calls as the parent `AgentChild`, in the same order and at the same clock: every recorder tap with its arguments, every signal, every timer with its delay, every write, every out-of-memory sample, and the same result from every read, send and close, including a read from inside a tap. Rounds 1 and 2 each broke it at one point: the drain cutoff before the tap (round 1), whole-chunk framing before the first line's tap (finding 1), and two orders the tests did not pin (findings 2 and 3).
+
+**The harness.** `tests/child-differential.test.ts` runs the parent, kept verbatim in `tests/support/parent-agent-child.ts` (from `c45d46ad`, the merge base; only its two relative imports changed), and the new `AgentChild` on the same seeded script, and requires identical traces, printing the seed and the first differing line with the twelve before it.
+
+- **The world both see:** `spawn` returns a scripted process (its stdin records writes and holds their callbacks); `setTimeout`, `clearTimeout` and `timers/promises`'s `setTimeout` are scripted timers; `performance.now` and `Date.now` read a scripted clock; `process.kill` records signals and answers the group probe.
+- **The scripts:** reachable only, as in the sequence test: the spawn or its error, then output (multi-line chunks, a malformed line among good ones, empty lines, a line over the frame limit, invalid UTF-8 within and over the frame limit, an unterminated rest over it, lines past the queue limit, a chunk past the output limit; `json` bodies valid, malformed and not UTF-8), error output within and past its limit, write callbacks and refused writes (callback, then the input's `error`), the exit once with a code or a signal and an out-of-memory count, the close once, the group gone; and at any point a read, a send, `endInput`, a close, a cancellation, or the clock moved by 1–2100 ms, running each due timer in order (the drain wake, the escalation, every reap tick).
+- **Between the child's own calls:** each step lands while earlier reads, sends and closes are still waiting, so events fall between a read's wait and its wake, a write and its callback, and two reap ticks. A tap call can take 1–2 ms of the clock, and a line's tap can start a read from inside itself.
+- **What it reached** over 20,000 seeds (scripts whose parent trace shows each): a line accepted 1,757; a read from inside a tap 725; a line over the frame limit 1,775; the queue limit 304; the output limit 536; an invalid line 1,436; a partial line 3,959; an unterminated line 32; error output refused 7,866; output discarded 10,604; a memory exit 1,463 and its read 538; the escalation's kill 12,640; a reap kill 4,891; a pending reap 3,733; a refused write 6,544; a cancellation 2,467.
+- The fast suite runs 1,500 seeds (about 7 s); `CHILD_DIFFERENTIAL_SEEDS`, `CHILD_DIFFERENTIAL_FIRST_SEED` and `CHILD_DIFFERENTIAL_REENTER` widen or narrow the search.
+
+**It finds the divergences of both rounds.** Run before the fixes, each with the first mismatching seed's line (parent, then machine):
+
+| Code under the harness | First divergence |
+| --- | --- |
+| `fecb43e4`, finding 1 (whole-chunk framing) | seed 110 (the generator's first weighting): a read from inside the second line's tap gets `{"a":1}` from the parent, `agent_protocol_invalid` from the machine; with the final weighting, seed 18 (a read the parent leaves waiting fails on the machine) and seed 28 (a line the parent queues, after a read from inside the previous line's tap freed the queue, is refused over the queue limit by the machine, which counted the queue once per chunk) |
+| `8186ec9d`, round 1's drain cutoff (re-entry off) | `tap stdout 3` from the parent, `tap discarded 3` from the machine, 203 ms after the exit |
+| round 1's single clock reading restored (R1) | the drain wake armed for 200 ms by the parent, 198–199 by the machine |
+| round 1's precedence, the exit classified before the json parse (R2) | `agent_protocol_invalid` from the parent, `agent_process_failed` from the machine |
+| finding 2, the frame limit after decoding (`Mframe`, on `fecb43e4`'s `frameChunk`, and `Mframe2`, on `nextLine`) | `tap refused 21 frame limit` from the parent, `tap invalid line 20` from the machine |
+| finding 3, the escalation at 25 ms (`Mescalate`) | the escalation armed for 250 ms by the parent, 25 by the machine |
+
+At `fecb43e4` with re-entry off, 1,500 seeds matched: finding 1 shows only through a read from inside a tap, and findings 2 and 3 were test gaps, not code defects.
+
+**Fixes.**
+
+1. **Finding 1:** stdout is framed one line per transition. `stdout` counts the chunk (`recordRead`), checks the output limit, buffers it and ends with `takeLine`; the interpreter answers with `stdoutLine { queuedBytes }`, its queue's bytes at that moment, and `lineTaken` takes one line through `nextLine`: `recordAccepted`, `enqueue` and the next `takeLine`, or the refusal's tap and `fail()`, or, with no whole line left, the tail frame limit and `wake`. `frameChunk` is gone; departure recorded above.
+2. **Finding 2:** no code change; `nextLine` checks the frame limit before decoding. Pinned at both levels (below).
+3. **Finding 3:** no code change; the 250 ms grace is pinned (below).
+4. **Low:** the clock audit is corrected in round 1's section: preserved deadline decisions, added reads, and the sampling order.
+
+**Hand-written regressions, each failing on its divergence:**
+
+| Divergence | Regression | Fails on |
+| --- | --- | --- |
+| line taps after the chunk's failure | process: "each line of a chunk is recorded and queued before the next is looked at" (a read from inside the second line's tap gets the first frame); machine: "a chunk is counted, then each line is recorded and queued before the next is looked at" | `fecb43e4`'s two files (the process case; 44 others pass) |
+| frame limit vs invalid UTF-8 | process: a terminated line of 2,000 `0xff` bytes after an accepted control line refuses `agent_frame_capacity` with a frame-limit tap ("each output limit…"); machine: `nextLine`'s oversized invalid line | `Mframe2` (both; 74 others pass) |
+| the 250 ms escalation grace | process: "a cancelled group that ignores SIGTERM gets 250 ms before the escalation kills it": with the timer mocked and no `close()`, only `SIGTERM` through 249 ms, exactly one `SIGKILL` at 250 ms, none more by 1,250 ms | `Mescalate` (75 others pass) |
+| round 1's drain cutoff and json precedence | round 1's cases, unchanged | R1, R2 |
+
+Every mutation and swapped file was restored from a copy with `cmp` clean after.
+
+**Failure-precedence sweep, added pair.** Frame limit vs invalid UTF-8 on one line: the frame limit wins; cases above; `Mframe2`.
+
+**Impact check.**
+
+- Readers of the stdout state: `received` (the output limit, the buffer), `lineTaken` (the buffer, the failure), `closed` (the json body, the unterminated rest), `readStep` and `fail` (the partial line). The buffer is now shortened one line per event; between line takes no process, stream or timer event can land, as the takes run inside one synchronous `apply`; a tap that reads, or cancels, can. A read from inside a tap sees the frames queued so far and no failure, as today; a cancellation from inside a tap ends the chunk (departure above).
+- Siblings: `grep -n "queuedBytes\|frameChunk\|takeLine\|stdoutLine" src tests` finds the event, the interpreter's `takeLine` case, `run` and the sequence loop in the machine tests (both now answer `takeLine` with the bytes they hold), and the departure rows in this file; no other caller used `frameChunk` or the old `stdout { queuedBytes }`.
+- What moved: the queue limit reads the queue's bytes at each line, after any read from inside the previous line's tap, as today; the tail frame limit and the `wake` run after the last line's take, as today's loop ended.
+- Set and cleared: the buffer is set by `stdout` and `stdoutLine`, cleared by `fail` and the json parse at `close`, as before.
+- Sequence test: it now answers each `takeLine` with its queue's bytes, may read between two line takes, and checks that a result accepts at most one line and ends with at most one follow-up or line take.
 
 ## Register rule pass
 

@@ -136,9 +136,7 @@ export class AgentChild {
     })
     this.child.once('error', () => this.apply({ kind: 'spawnError' }))
     this.child.stdin.on('error', () => this.apply({ kind: 'inputError' }))
-    this.child.stdout.on('data', (bytes: Buffer) =>
-      this.apply({ kind: 'stdout', bytes, queuedBytes: this.queue.bytes }),
-    )
+    this.child.stdout.on('data', (bytes: Buffer) => this.apply({ kind: 'stdout', bytes }))
     this.child.stderr.on('data', (chunk: Buffer) => this.apply({ kind: 'stderr', chunk }))
   }
 
@@ -223,6 +221,9 @@ export class AgentChild {
         return
       case 'followUp':
         this.apply(effect.event)
+        return
+      case 'takeLine':
+        this.apply({ kind: 'stdoutLine', queuedBytes: this.queue.bytes })
         return
     }
   }

@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  frameChunk,
   initialLifecycle,
   MEMORY_EXIT_DRAIN_MS,
   needsOomSample,
+  nextLine,
   readStep,
   sendCheck,
   transition,
@@ -31,31 +31,42 @@ function fresh(framing: 'lines' | 'json' = 'lines', counted = true) {
 }
 
 /**
- * Applies `events` in order at `now`, each followed by its follow-ups as the interpreter applies
- * them, returning the last state and every effect.
+ * Applies `events` in order at `now`, each followed by its follow-ups and line takes as the
+ * interpreter applies them, with `queuedBytes` already queued, returning the last state and every
+ * effect.
  */
-function run(state: ChildLifecycle, events: ChildEvent[], now = T0) {
+function run(state: ChildLifecycle, events: ChildEvent[], now = T0, queuedBytes = 0) {
   const effects: ChildEffect[] = []
   let current = state
+  let queued = queuedBytes
   const pending = [...events]
   while (pending.length) {
     const result = transition(current, pending.shift()!, now)
     current = result.state
     effects.push(...result.effects)
-    const followUp = result.effects.find((effect) => effect.kind === 'followUp')
-    if (followUp) {
-      pending.unshift(followUp.event)
+    for (const effect of result.effects) {
+      queued = effect.kind === 'enqueue' ? queued + effect.bytes : queued
+      queued = effect.kind === 'discardQueued' ? 0 : queued
+    }
+    const last = result.effects.at(-1)
+    if (last?.kind === 'followUp') {
+      pending.unshift(last.event)
+    }
+    if (last?.kind === 'takeLine') {
+      pending.unshift({ kind: 'stdoutLine', queuedBytes: queued })
     }
   }
   return { state: current, effects }
 }
 
+/** The effects without the line takes between them. */
+const taken = (effects: ChildEffect[]) => effects.filter((effect) => effect.kind !== 'takeLine')
+
 const kinds = (effects: ChildEffect[]) => effects.map((effect) => effect.kind)
 const bytes = (text: string) => Buffer.from(text)
-const stdout = (text: string | Buffer, queuedBytes = 0): ChildEvent => ({
+const stdout = (text: string | Buffer): ChildEvent => ({
   kind: 'stdout',
   bytes: typeof text === 'string' ? bytes(text) : text,
-  queuedBytes,
 })
 const memoryExit: ChildEvent = { kind: 'exit', code: null, signal: 'SIGKILL', oomKills: 1 }
 const failureCode = (state: ChildLifecycle) => state.failure?.code
@@ -121,8 +132,8 @@ test('a memory exit drains for 200 ms by the clock from after its early end is r
     { kind: 'armDrainWake', ms: MEMORY_EXIT_DRAIN_MS - 1 },
   ])
   // Output between the exit's 200 ms and the drain's is still read.
-  const late = transition(started.state, stdout('{"a":1}\n'), T0 + 201)
-  assert.deepEqual(kinds(late.effects), ['recordRead', 'recordAccepted', 'enqueue', 'wake'])
+  const late = run(started.state, [stdout('{"a":1}\n')], T0 + 201)
+  assert.deepEqual(kinds(taken(late.effects)), ['recordRead', 'recordAccepted', 'enqueue', 'wake'])
   const past = transition(started.state, stdout('{"a":1}\n'), T0 + 202)
   assert.deepEqual(kinds(past.effects), ['recordDiscarded'])
 })
@@ -256,24 +267,44 @@ test('the close decides the exit failure: a memory exit replaces only a closed i
 })
 
 test('accepted lines are counted, recorded and queued in order, then the reader is woken', () => {
-  const result = transition(fresh(), stdout('{"a":1}\n\n{"b":2}\n{"c"'), T0)
+  const result = run(fresh(), [stdout('{"a":1}\n\n{"b":2}\n{"c"')])
   assert.deepEqual(kinds(result.effects), [
     'recordRead',
+    'takeLine',
     'recordAccepted',
     'enqueue',
+    'takeLine',
     'recordAccepted',
     'enqueue',
+    'takeLine',
     'wake',
   ])
   assert.deepEqual(result.effects[0], { kind: 'recordRead', bytes: 21 })
-  assert.deepEqual(result.effects[2], { kind: 'enqueue', frame: { a: 1 }, bytes: 7 })
-  assert.deepEqual(result.effects[4], { kind: 'enqueue', frame: { b: 2 }, bytes: 7 })
-  const accepted = result.effects[1] as Extract<ChildEffect, { kind: 'recordAccepted' }>
+  assert.deepEqual(result.effects[3], { kind: 'enqueue', frame: { a: 1 }, bytes: 7 })
+  assert.deepEqual(result.effects[6], { kind: 'enqueue', frame: { b: 2 }, bytes: 7 })
+  const accepted = result.effects[2] as Extract<ChildEffect, { kind: 'recordAccepted' }>
   assert.equal(accepted.line.toString(), '{"a":1}')
   assert.equal(result.state.stream.buffer.toString(), '{"c"')
   assert.equal(result.state.stream.outputBytes, 21)
-  const rest = transition(result.state, stdout(':3}\n'), T0)
-  assert.deepEqual(rest.effects[2], { kind: 'enqueue', frame: { c: 3 }, bytes: 7 })
+  const rest = run(result.state, [stdout(':3}\n')])
+  assert.deepEqual(rest.effects[3], { kind: 'enqueue', frame: { c: 3 }, bytes: 7 })
+})
+
+test('a chunk is counted, then each line is recorded and queued before the next is looked at', () => {
+  const chunk = transition(fresh(), stdout('{"a":1}\nnope\n'), T0)
+  assert.deepEqual(kinds(chunk.effects), ['recordRead', 'takeLine'])
+  assert.equal(chunk.state.stream.outputBytes, 13)
+  const first = transition(chunk.state, { kind: 'stdoutLine', queuedBytes: 0 }, T0)
+  assert.deepEqual(kinds(first.effects), ['recordAccepted', 'enqueue', 'takeLine'])
+  // A read from inside the first line's tap finds that frame queued and no failure yet.
+  assert.equal(first.state.failure, undefined)
+  assert.deepEqual(readStep(first.state, true, T0), { kind: 'frame' })
+  const second = transition(first.state, { kind: 'stdoutLine', queuedBytes: 7 }, T0)
+  assert.deepEqual(kinds(second.effects), ['recordInvalidLine', ...FAIL])
+  assert.equal(failureCode(second.state), 'agent_protocol_invalid')
+  // A cancellation from inside a tap ends the chunk.
+  const cancelled = transition(first.state, { kind: 'abort' }, T0).state
+  assert.deepEqual(transition(cancelled, { kind: 'stdoutLine', queuedBytes: 0 }, T0).effects, [])
 })
 
 test('json output is only buffered until the close, and wakes no reader', () => {
@@ -289,7 +320,7 @@ test('output after a failure, or past the drain deadline, is discarded and count
   assert.deepEqual(discarded.state, failed)
   const draining = run(fresh(), [memoryExit]).state
   const deadline = T0 + MEMORY_EXIT_DRAIN_MS
-  assert.deepEqual(kinds(transition(draining, stdout('{"a":1}\n'), deadline - 1).effects), [
+  assert.deepEqual(kinds(taken(run(draining, [stdout('{"a":1}\n')], deadline - 1).effects)), [
     'recordRead',
     'recordAccepted',
     'enqueue',
@@ -347,7 +378,7 @@ test('each output refusal reports its bytes, then fails the turn with its own co
     [
       'queue limit, counting what is already queued',
       fresh(),
-      stdout('{"a":1}\n', 30),
+      stdout('{"a":1}\n'),
       'agent_output_capacity',
       [
         { kind: 'recordRead', bytes: 8 },
@@ -356,9 +387,10 @@ test('each output refusal reports its bytes, then fails the turn with its own co
     ],
   ]
   for (const [name, state, event, code, reported] of cases) {
-    const result = transition(state, event, T0)
-    assert.deepEqual(result.effects.slice(0, reported.length), reported, name)
-    assert.deepEqual(kinds(result.effects.slice(reported.length)), FAIL, name)
+    const result = run(state, [event], T0, name.startsWith('queue limit') ? 30 : 0)
+    const effects = taken(result.effects)
+    assert.deepEqual(effects.slice(0, reported.length), reported, name)
+    assert.deepEqual(kinds(effects.slice(reported.length)), FAIL, name)
     assert.equal(failureCode(result.state), code, name)
     assert.equal(result.state.stream.buffer.length, 0, name)
     assert.equal(result.state.stopping, true, name)
@@ -366,8 +398,8 @@ test('each output refusal reports its bytes, then fails the turn with its own co
 })
 
 test('a refusal after accepted lines in the same chunk reports those lines first', () => {
-  const result = transition(fresh(), stdout('{"a":1}\nnope\n{"b":2}\n'), T0)
-  assert.deepEqual(kinds(result.effects), [
+  const result = run(fresh(), [stdout('{"a":1}\nnope\n{"b":2}\n')])
+  assert.deepEqual(kinds(taken(result.effects)), [
     'recordRead',
     'recordAccepted',
     'enqueue',
@@ -378,14 +410,14 @@ test('a refusal after accepted lines in the same chunk reports those lines first
 })
 
 test('a partial line past the frame limit is refused after the whole lines, then wakes again', () => {
-  const result = transition(fresh(), stdout(`{"a":1}\n${'x'.repeat(17)}`), T0)
-  assert.deepEqual(result.effects.slice(0, 4), [
+  const effects = taken(run(fresh(), [stdout(`{"a":1}\n${'x'.repeat(17)}`)]).effects)
+  assert.deepEqual(effects.slice(0, 4), [
     { kind: 'recordRead', bytes: 25 },
     { kind: 'recordAccepted', line: Buffer.from('{"a":1}'), frame: { a: 1 } },
     { kind: 'enqueue', frame: { a: 1 }, bytes: 7 },
     { kind: 'recordRefused', bytes: 17, reason: 'frame limit' },
   ])
-  assert.deepEqual(kinds(result.effects.slice(4)), [...FAIL, 'wake'])
+  assert.deepEqual(kinds(effects.slice(4)), [...FAIL, 'wake'])
 })
 
 test('error output is counted to its limit, and recorded as refused after a failure or the drain', () => {
@@ -443,7 +475,7 @@ test('each failure event fails the turn with its own code, and the first failure
 test("a failure during a memory exit's drain wins over the memory exit", () => {
   const draining = run(fresh(), [stdout('{"a":1}\n'), memoryExit]).state
   for (const event of [{ kind: 'abort' }, stdout('nope\n')] as ChildEvent[]) {
-    const result = transition(draining, event, T0 + 10)
+    const result = run(draining, [event], T0 + 10, 7)
     assert.ok(kinds(result.effects).includes('discardQueued'))
     const closed = transition(result.state, { kind: 'close', code: null }, T0 + 20).state
     const step = readStep(closed, false, T0 + 20)
@@ -542,35 +574,34 @@ test('a read takes the failure first, then queued frames, then the memory exit o
   assert.equal(failedStep.kind === 'failure' && failedStep.error.code, 'agent_process_failed')
 })
 
-test('frameChunk splits whole lines and keeps the rest, with the limits in their order', () => {
-  const input = {
-    framing: 'lines' as const,
-    limits: LIMITS,
-    buffer: Buffer.alloc(0),
-    outputBytes: 0,
-    queuedBytes: 0,
-  }
-  const framed = frameChunk(input, bytes('{"a":1}\n"é"\n[1'))
-  assert.deepEqual(
-    framed.lines.map((line) => line.frame),
-    [{ a: 1 }, 'é'],
-  )
-  assert.equal(framed.buffer.toString(), '[1')
-  assert.equal(framed.outputBytes, 15)
-  assert.equal(framed.refusal, undefined)
-  // The decoder refuses before the queue limit, and the queue limit before parsing.
-  const invalidFirst = frameChunk(
-    { ...input, queuedBytes: 32 },
-    Buffer.from([0x22, 0xff, 0x22, 0x0a]),
-  )
-  assert.equal(invalidFirst.refusal?.code, 'agent_protocol_invalid')
-  const queueFirst = frameChunk({ ...input, queuedBytes: 32 }, bytes('nope\n'))
-  assert.equal(queueFirst.refusal?.code, 'agent_output_capacity')
-  // The output limit is checked before anything is buffered.
-  const overOutput = frameChunk({ ...input, buffer: bytes('{'), outputBytes: 60 }, bytes('}\n{}\n'))
-  assert.equal(overOutput.refusal?.code, 'agent_output_capacity')
-  assert.equal(overOutput.refusal?.buffer.toString(), '{')
-  assert.deepEqual(overOutput.lines, [])
+test('nextLine takes one whole line, skipping empty ones, with the limits in their order', () => {
+  const first = nextLine(bytes('\n{"a":1}\n"é"\n[1'), LIMITS, 0)
+  assert.equal(first.kind === 'line' && JSON.stringify(first.frame), '{"a":1}')
+  assert.equal(first.kind === 'line' && first.rest.toString(), '"é"\n[1')
+  const second = nextLine(bytes('"é"\n[1'), LIMITS, 7)
+  assert.equal(second.kind === 'line' && second.frame, 'é')
+  assert.deepEqual(nextLine(bytes('[1'), LIMITS, 0), { kind: 'none', rest: bytes('[1') })
+  // The frame limit before decoding: an oversized line that is not UTF-8 is over the limit.
+  const oversized = nextLine(Buffer.from([...Array(20).fill(0xff), 0x0a]), LIMITS, 0)
+  assert.equal(oversized.kind === 'refused' && oversized.code, 'agent_frame_capacity')
+  assert.deepEqual(oversized.kind === 'refused' && oversized.report, {
+    kind: 'recordRefused',
+    bytes: 21,
+    reason: 'frame limit',
+  })
+  // Decoding before the queue limit, and the queue limit before parsing.
+  const invalidFirst = nextLine(Buffer.from([0x22, 0xff, 0x22, 0x0a]), LIMITS, 32)
+  assert.equal(invalidFirst.kind === 'refused' && invalidFirst.code, 'agent_protocol_invalid')
+  const queueFirst = nextLine(bytes('nope\n'), LIMITS, 32)
+  assert.equal(queueFirst.kind === 'refused' && queueFirst.code, 'agent_output_capacity')
+})
+
+test('the output limit is checked before the chunk is buffered', () => {
+  const state = run(fresh(), [stdout('{')]).state
+  const over = run({ ...state, stream: { ...state.stream, outputBytes: 60 } }, [stdout('}\n{}\n')])
+  assert.equal(failureCode(over.state), 'agent_output_capacity')
+  assert.ok(!kinds(over.effects).includes('takeLine'))
+  assert.deepEqual(over.effects[2], { kind: 'recordPartialLine', bytes: 1 })
 })
 
 /** A small seeded generator, so a failing sequence can be replayed from its seed. */
@@ -598,6 +629,7 @@ const CHUNKS = [
   'x'.repeat(20),
   `"${'y'.repeat(20)}"\n`,
   '"é"\n',
+  '{"a":1}\n{"b":2}\nnope\n{"c":3}\n',
 ]
 
 /**
@@ -653,7 +685,7 @@ function randomEvent(
   }
   if (reach.started && open) {
     choices.push(
-      () => stdout(random.pick(CHUNKS), random.pick([0, 8, 30])),
+      () => stdout(random.pick(CHUNKS)),
       () => stdout(Buffer.from([0x22, 0xff, 0x22, 0x0a])),
       () => ({ kind: 'stderr', chunk: Buffer.alloc(random.pick([10, 70 * 1024])) }),
       () => ({ kind: 'inputError' }),
@@ -743,9 +775,15 @@ function brokenInvariants(
       broken.push(`the drain started on ${event.kind}`)
     }
   }
-  const followUps = names.filter((name) => name === 'followUp').length
-  if (followUps > 1 || (followUps === 1 && names.at(-1) !== 'followUp')) {
-    broken.push('a follow-up that is not the last effect')
+  const continued = names.filter((name) => name === 'followUp' || name === 'takeLine').length
+  if (
+    continued > 1 ||
+    (continued === 1 && names.at(-1) !== 'followUp' && names.at(-1) !== 'takeLine')
+  ) {
+    broken.push('a follow-up or line take that is not the last effect')
+  }
+  if (names.filter((name) => name === 'recordAccepted').length > 1) {
+    broken.push('more than one line accepted in one step')
   }
   if (event.kind === 'stdout') {
     const first = names[0]
@@ -786,15 +824,28 @@ test('reachable event sequences keep every invariant, step by step', () => {
     const framing = random.pick(['lines', 'json'] as const)
     let state = fresh(framing, random.pick([true, false]))
     let now = T0
-    let queued = 0
+    const queue: number[] = []
     let armed = false
     const reach = unreached()
     const trail: string[] = []
+    // A read as the adapter takes frames: between events, or from inside a tap between line takes.
+    const read = (where: string) => {
+      const step = readStep(state, queue.length > 0, now)
+      trail.push(`${now - T0}: read ${where} -> ${step.kind}`)
+      if (state.failure) {
+        assert.equal(step.kind, 'failure', `seed ${seed}: a read past the failure`)
+      } else if (queue.length) {
+        assert.equal(step.kind, 'frame', `seed ${seed}: a queued frame not read first`)
+        queue.shift()
+      } else {
+        assert.notEqual(step.kind, 'frame', `seed ${seed}: a frame from an empty queue`)
+      }
+    }
     for (let step = 0; step < 40; step += 1) {
       now += random.pick([0, 0.5, 1, 50, 199, 200, 300])
       let event: ChildEvent | undefined = randomEvent(random, state, reach)
       let followUp = false
-      // An event, then its follow-ups at once, with the clock moved by the effects before each.
+      // An event, then its follow-ups and line takes at once, the clock moved by the effects.
       while (event) {
         trail.push(`${now - T0}: ${followUp ? 'then ' : ''}${JSON.stringify(event)}`)
         const { state: next, effects } = transition(state, event, now)
@@ -802,31 +853,31 @@ test('reachable event sequences keep every invariant, step by step', () => {
         assert.deepEqual(broken, [], `seed ${seed}, after\n${trail.join('\n')}`)
         for (const effect of effects) {
           if (effect.kind === 'enqueue') {
-            queued += 1
+            queue.push(effect.bytes)
           }
           if (effect.kind === 'discardQueued') {
-            queued = 0
+            queue.length = 0
           }
         }
         armed ||= effects.some((effect) => effect.kind === 'armEscalation')
         reached(reach, event, effects, followUp)
         state = next
-        const then = effects.find((effect) => effect.kind === 'followUp')
-        event = then?.event
+        const last = effects.at(-1)
+        event = undefined
+        if (last?.kind === 'followUp') {
+          event = last.event
+        }
+        if (last?.kind === 'takeLine') {
+          if (random.below(3) === 0) {
+            read('inside a tap')
+          }
+          event = { kind: 'stdoutLine', queuedBytes: queue.reduce((sum, bytes) => sum + bytes, 0) }
+        }
         followUp = true
         now += random.pick([0, 0.5, 2])
       }
-      // A read now and then, as the adapter takes frames between events.
       if (random.below(3) === 0) {
-        const read = readStep(state, queued > 0, now)
-        if (state.failure) {
-          assert.equal(read.kind, 'failure', `seed ${seed}: a read past the failure`)
-        } else if (queued > 0) {
-          assert.equal(read.kind, 'frame', `seed ${seed}: a queued frame not read first`)
-          queued -= 1
-        } else {
-          assert.notEqual(read.kind, 'frame', `seed ${seed}: a frame from an empty queue`)
-        }
+        read('between events')
       }
     }
   }

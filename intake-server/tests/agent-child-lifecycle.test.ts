@@ -30,6 +30,8 @@ interface Spawned {
   log?: string[]
   /** Runs inside the tap's early-end report, after it is logged. */
   onEndedEarly?: () => void
+  /** Runs inside the tap's report of each accepted line, after it is logged. */
+  onLine?: (frame: unknown) => void
 }
 
 function spawned(script: string, options: Spawned = {}) {
@@ -43,7 +45,10 @@ function spawned(script: string, options: Spawned = {}) {
     options.framing ?? 'lines',
     options.limits ?? DEFAULT_LIMITS,
     counts && (() => counts.shift()),
-    options.log && { tap: recordingTap(options.log, options.onEndedEarly), providerIsChild: true },
+    options.log && {
+      tap: recordingTap(options.log, options.onEndedEarly, options.onLine),
+      providerIsChild: true,
+    },
   )
   if (options.log) {
     witnessProcess(child, options.log)
@@ -52,11 +57,18 @@ function spawned(script: string, options: Spawned = {}) {
 }
 
 /** Records every report of the output tap. */
-function recordingTap(log: string[], onEndedEarly?: () => void): ChildOutputTap {
+function recordingTap(
+  log: string[],
+  onEndedEarly?: () => void,
+  onLine?: (frame: unknown) => void,
+): ChildOutputTap {
   return {
     providerStarted: () => log.push('started'),
     stdoutChunk: (bytes) => log.push(`stdout ${bytes}`),
-    stdoutLine: (_line, frame) => log.push(`line ${JSON.stringify(frame)}`),
+    stdoutLine: (_line, frame) => {
+      log.push(`line ${JSON.stringify(frame)}`)
+      onLine?.(frame)
+    },
     stdoutInvalidLine: () => log.push('invalid line'),
     stdoutRefused: (_bytes, reason) => log.push(`refused ${reason}`),
     stdoutPartialLine: () => log.push('partial line'),
@@ -399,6 +411,15 @@ test('each output limit refuses the turn with its own code', async () => {
       'agent_frame_capacity',
       'refused frame limit',
     ],
+    // A terminated line over the frame limit that is not UTF-8 either: the frame limit is checked
+    // first, after an accepted line as the control.
+    [
+      `process.stdout.write(Buffer.concat([Buffer.from('{"a":1}\\n'), Buffer.alloc(2000, 0xff), Buffer.from('\\n')])); setInterval(() => {}, 1000)`,
+      SMALL,
+      'agent_frame_capacity',
+      'refused frame limit',
+      'line {"a":1}',
+    ],
     // A JSON string whose byte is not UTF-8 (`22 ff 22`), which a decoder that replaced it would
     // accept, after a JSON string of valid UTF-8 beyond ASCII (`22 c3 a9 22`); and a line that is
     // not JSON.
@@ -521,6 +542,74 @@ test('a cancelled group that ignores SIGTERM loses its queued output and is kill
     await assert.rejects(within(child.next()), /agent_cancelled/)
   } finally {
     t.mock.restoreAll()
+    await child.close()
+  }
+})
+
+test('a cancelled group that ignores SIGTERM gets 250 ms before the escalation kills it', async (t) => {
+  const controller = new AbortController()
+  const log: string[] = []
+  const child = spawned(
+    `process.on('SIGTERM', () => {}); ${line({ ready: true })} setInterval(() => {}, 1000)`,
+    { signal: controller.signal, log },
+  )
+  const kill = process.kill.bind(process)
+  const groupKills: string[] = []
+  t.mock.method(process, 'kill', (pid: number, signal?: string | number) => {
+    if (pid < 0 && signal) {
+      groupKills.push(String(signal))
+    }
+    return kill(pid, signal)
+  })
+  try {
+    assert.deepEqual(await within(child.next()), { ready: true })
+    // The escalation timer runs only when ticked; no close() runs its own kills meanwhile.
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    controller.abort()
+    assert.deepEqual(groupKills, ['SIGTERM'])
+    t.mock.timers.tick(249)
+    assert.deepEqual(groupKills, ['SIGTERM'], 'killed before 250 ms')
+    t.mock.timers.tick(1)
+    assert.deepEqual(groupKills, ['SIGTERM', 'SIGKILL'])
+    t.mock.timers.tick(1000)
+    assert.deepEqual(groupKills, ['SIGTERM', 'SIGKILL'], 'killed more than once')
+    t.mock.timers.reset()
+    await until(() => log.includes('exit'), 'the escalation kill')
+    await assert.rejects(within(child.next()), /agent_cancelled/)
+  } finally {
+    t.mock.reset()
+    await child.close()
+  }
+})
+
+test('each line of a chunk is recorded and queued before the next is looked at', async () => {
+  // Two lines and a malformed one in one write; the tap reads from inside the second line's report.
+  const log: string[] = []
+  let inner: Promise<unknown> | undefined
+  const child: AgentChild = spawned(
+    `process.stdout.write('{"a":1}\\n{"b":2}\\nnope\\n'); setInterval(() => {}, 1000)`,
+    {
+      log,
+      onLine: (frame) => {
+        if (JSON.stringify(frame) === '{"b":2}') {
+          inner = child.next()
+        }
+      },
+    },
+  )
+  try {
+    await until(() => log.includes('ended early'), 'the refusal')
+    assert.deepEqual(log.slice(1, 6), [
+      'stdout 21',
+      'line {"a":1}',
+      'line {"b":2}',
+      'invalid line',
+      'ended early',
+    ])
+    // The first frame was queued, and the turn not yet failed, when the second line was recorded.
+    assert.deepEqual(await within(inner!), { a: 1 })
+    await assert.rejects(within(child.next()), /agent_protocol_invalid/)
+  } finally {
     await child.close()
   }
 })
