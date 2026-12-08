@@ -87,10 +87,10 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - Verification: the new file and `agent-child.test.ts` on macOS; then 30 runs in `node:24.22.2-bookworm` with `docker run --init`, each under `timeout 60`, with a Linux install of the workspace, recording pass, fail and hang counts on the PR.
 - Risks and decisions: today's refused-write behaviour is pinned here and deliberately changed in task 5; mark those cases so task 5's diff shows the change.
 
-- [ ] 3.1 Read the guidelines and `intake-server/TESTING.md`. List the orderings against the design's event table.
-- [ ] 3.2 Write the tests; run them on today's code.
-- [ ] 3.3 Show two cases discriminate, restoring the code from backups.
-- [ ] 3.4 Run the Linux `--init` loop and the fast suite; record the results.
+- [x] 3.1 Read the guidelines and `intake-server/TESTING.md`. List the orderings against the design's event table.
+- [x] 3.2 Write the tests; run them on today's code.
+- [x] 3.3 Show two cases discriminate, restoring the code from backups.
+- [x] 3.4 Run the Linux `--init` loop and the fast suite; record the results.
 
 ## 4. `AgentChild` lifecycle machine
 

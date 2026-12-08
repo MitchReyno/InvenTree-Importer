@@ -52,6 +52,52 @@
 
 **Impact check.** Readers: task 1's failure-injection test, task 2's codec, and task 8's fixture list and admission process test were updated to match. Siblings, by `grep -n "saved at once\|next save\|checkpoint" design.md tasks.md`: every other save-timing statement concerns events that today save once each; none combines several changes in one checkpoint besides `/7` publication and `settle` itself, which `lotSettled` already covers. By `grep -n "controlled-provider\|guest-tools\|onStarted" design.md tasks.md`: the gate-cancel case also uses `controlled-provider`; its first CLI is held before `system/init`, and the task now puts it in `guest-tools` mode too. Nothing moved in PR order or prerequisites.
 
+## PR-B: `AgentChild` characterization
+
+**2026-12-08.** Task 3 on `test/explicit-agent-turn-state-child-characterization`, from `interactive-app` at `069f00f2`. Test-only: `intake-server/tests/agent-child-lifecycle.test.ts`, passing on today's code.
+
+**Task 3.1: orderings against the design's event table.** Each input of the table, and the orderings the design's verification lists, with the case covering them. "Existing" means `agent-child.test.ts` already covered it; the new file covers it as well, so task 4 has one file to read.
+
+| Input or ordering | Case |
+| --- | --- |
+| constructor; abort before spawn | cancelled before the CLI starts never spawns it |
+| spawn `error` | a CLI that cannot be spawned fails as unavailable |
+| `exit` after the last output | a CLI that exits after its last frame is read to the end |
+| `exit` before the last output (clean exit, descendant still writing) | output after a clean exit is still read |
+| `close` with a partial line | an unterminated last line is a truncated frame |
+| `close`, `json` framing, trailing body and malformed body | json framing parses the trailing body at close, and refuses a malformed one |
+| stdout refusals: output, frame (terminated and not), UTF-8, JSON; stderr past 128 KiB | each output limit refuses the turn with its own code |
+| abort before output | cancelled before any output stays cancelled |
+| abort after output, with a frame queued; escalation of a group ignoring `SIGTERM` | a cancelled group … loses its queued output and is killed by the escalation |
+| `close()` reap needing several kills | the reap sends `SIGKILL` every tick until the group is gone |
+| `send()` after the output closed and after `close()` | a send after the output has closed, and after close, is refused |
+| stdin `error` (EPIPE) after a result, clean exit | today a write refused by a CLI that exits cleanly after its result discards the result |
+| stdin `error` (EPIPE), failing exit: `close` keeps `agent_input_closed` | today a write refused by a CLI that fails keeps the closed input |
+| `send()` after `exit` was seen | a send once the CLI has exited is refused without failing the turn |
+| last queued frames read after the deadline by the clock, timer not run; memory exit on the next read | queued frames are read after the drain deadline has passed by the clock |
+| stdout and stderr past the deadline, before the timer | output and error output past the drain deadline are discarded before the timer runs |
+| `close()` before and after a memory exit's deadline | close before or after the drain deadline still reads the queued frames, then the memory exit |
+| drain timer firing early | a drain timer that fires just before its deadline waits again (existing: … still ends the read) |
+| failure, then memory exit | a failure followed by a memory exit keeps the failure (existing: a send refused after an earlier failure) |
+
+The two refused-write cases task 5 changes are marked `TODAY'S REFUSED WRITE` in the file.
+
+**Finding: a third refusal path.** Node destroys the child's stdin at its `exit`. A write after that fails only in its callback, with `ERR_STREAM_DESTROYED`. No stdin `error` follows, so `AgentChild` records no failure and keeps reading the output, while `send()` still rejects with `agent_input_closed`. The design's "two separate paths … in either order" (refused writes) and KI-035's "a write to an exited CLI" describe the EPIPE path, where the write is in flight when the CLI exits: there the callback and the `error` event arrive together, before `exit` on macOS. Task 5 must handle the third path too. There the turn's output is kept today, and only the adapter's abort on the rejected `send()` loses the turn. The case "a send once the CLI has exited" pins it.
+
+**Task 3.3: discrimination.** Each mutation was made in `child.ts` after copying it aside, and restored from the copy (diff empty after):
+
+- Early drain timer: the timer wakes only past the deadline and never re-arms. The new early-timer case fails. As first written, it held the clock 199 ms past the exit as the test saw it, which was already past the deadline, and passed under the mutation. It now freezes the clock from the start, so the deadline is known exactly.
+- Refused-write discard: the stdin `error` handler ignores the error. Both `TODAY'S REFUSED WRITE` cases fail.
+
+**Task 3.4: runs.** The new file with `agent-child.test.ts`, 35 tests a run:
+
+| Host | Runs | Pass | Fail | Hang | Time a run |
+| --- | --- | --- | --- | --- | --- |
+| macOS | 1 | 1 | 0 | 0 | 7.4 s |
+| Linux, `node:24.22.2-bookworm` under `docker run --init` | 30 | 30 | 0 | 0 | 7.2–11.2 s |
+
+The Linux runs copied the worktree without `node_modules`, installed it there (`pnpm install --frozen-lockfile --filter @invimport/intake-server...`) and ran each pass under `timeout 60`; a hang would exit 124. An earlier Linux loop on the file before the early-timer fix also passed 30 of 30. The intake-server fast suite passes, 986 of 986.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
