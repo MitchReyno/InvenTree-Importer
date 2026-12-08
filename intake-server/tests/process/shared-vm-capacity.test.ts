@@ -2,6 +2,9 @@ import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { smokeWorld, type SmokeSession } from '../support/vm-smoke-world.ts'
 import {
+  assertionPassed,
+  before,
+  deadline,
   failureCodes,
   noGuestLeft,
   heldSlot,
@@ -21,6 +24,14 @@ import {
  * limit is lifted and its first assertion must fail, which the control asserts.
  */
 const skip = smokeMode !== 'capacity'
+/** How long one invocation of the runner may take: a slot wait, a guest's start and its end. */
+const RUN_MS = 300_000
+
+/** Awaits an invocation's result, bounded from just before the wait. */
+function resultOf<T>(run: Promise<T>, what: string) {
+  const by = deadline(RUN_MS)
+  return before(run, by, what)
+}
 
 async function capacityWorld(t: TestContext, options: { turnCapacity?: number }) {
   const finished = new Set<string>()
@@ -36,7 +47,7 @@ async function capacityWorld(t: TestContext, options: { turnCapacity?: number })
   const [warmUp, ...rest] = world.sessions
   // The bridge reports a capacity of one until a guest greets with its memory.
   finished.add(warmUp.attempt)
-  assert.equal(await world.run(warmUp), 'finished')
+  assert.equal(await resultOf(world.run(warmUp), 'the warm-up turn'), 'finished')
   const capacity = world.bridge.turnCapacity()
   progress(`VM capacity ${capacity}, relay lanes ${relayLanes()}, session limit ${limit}`)
   /** Admitted guest turns: those whose provider start was reported. */
@@ -65,13 +76,14 @@ async function releaseAll(
 ) {
   held.forEach(({ session }) => world.finish(session))
   world.finish(extra)
-  for (const { run } of held) {
-    assert.equal(await run, 'finished')
+  for (const { session, run } of held) {
+    assert.equal(await resultOf(run, 'a held turn finishes'), 'finished')
+    assert.ok(world.world.commandsRecorded(session) >= 1, 'a held turn recorded its command')
   }
   // A returned invocation doesn't restart itself; the runner is invoked again, as the
   // supervisor's wake sweep would.
-  if ((await extraRun) !== 'finished') {
-    assert.equal(await world.world.run(extra), 'finished')
+  if ((await resultOf(Promise.resolve(extraRun), 'the extra invocation')) !== 'finished') {
+    assert.equal(await resultOf(world.world.run(extra), 'the extra session'), 'finished')
   }
   await noGuestLeft()
 }
@@ -115,9 +127,10 @@ test(
       assert.notEqual(state.session_state === 'queued' && state.turn_count === '0', true)
       progress('control: the extra session claimed')
       await releaseAll(world, held, extra, run)
+      assertionPassed(t.name)
       return
     }
-    const result = await world.world.run(extra)
+    const result = await resultOf(world.world.run(extra), 'the extra invocation')
     const state = await sessionState(world.world.pool, extra.attempt)
     assert.equal(result, 'queued')
     assert.equal(state.session_state, 'queued')
@@ -125,9 +138,11 @@ test(
     assert.equal(state.native_session_id, null)
     assert.equal(await heldSlot(world.world.pool, extra.attempt), undefined)
     assert.deepEqual(await failureCodes(world.world.pool, extra.attempt), [])
+    assert.equal(world.world.commandsRecorded(extra), 0, 'no command of the extra session')
     assert.equal(await world.admitted(world.rest), capacity, 'admitted turns never exceed it')
     progress('the extra session stayed queued; releasing')
     await releaseAll(world, held, extra)
+    assertionPassed(t.name)
   },
 )
 
@@ -180,15 +195,18 @@ test(
       held.push({ session: extra, run })
       held.forEach(({ session }) => world.finish(session))
       for (const each of held) {
-        assert.equal(await each.run, 'finished')
+        assert.equal(await resultOf(each.run, 'a turn finishes'), 'finished')
       }
       await noGuestLeft()
+      assertionPassed(t.name)
       return
     }
-    assert.equal(await run, 'queued')
+    assert.equal(await resultOf(run, 'the extra invocation'), 'queued')
     assert.equal(claimed, true, 'the extra session claimed before it was requeued')
     assert.equal(slotHeld, true, 'its slot was seen held')
-    assert.equal(commanded, false, 'no command was recorded while it held its slot')
+    assert.equal(commanded, false, 'no command was seen on its slot')
+    // Counted at every call, so one recorded and cleared between the samples above is seen.
+    assert.equal(world.world.commandsRecorded(extra), 0, 'no command of the extra session')
     const state = await sessionState(world.world.pool, extra.attempt)
     assert.equal(state.session_state, 'queued')
     assert.equal(state.turn_count, '0', 'its turn count is restored')
@@ -198,5 +216,6 @@ test(
     assert.equal(await world.admitted(world.rest), lanes, 'admitted turns never exceed the lanes')
     progress('the extra session was requeued; releasing')
     await releaseAll(world, held, extra)
+    assertionPassed(t.name)
   },
 )

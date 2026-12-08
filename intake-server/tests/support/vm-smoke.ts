@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { performance } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Pool } from 'pg'
 
@@ -12,8 +13,27 @@ import type { Pool } from 'pg'
 /** The smoke mode this run selected, or undefined when it is not a smoke run. */
 export const smokeMode = process.env.INTAKE_TEST_VM_LIFECYCLE
 
-/** Whether this run is the mode's control, which lifts its limit or bypasses its barrier. */
-export const smokeControl = process.env.INTAKE_TEST_VM_CONTROL === '1'
+/**
+ * Whether this run is the mode's control, which lifts its limit or bypasses its barrier. A smoke
+ * run must say which it is: `smoke.sh` sets the flag for every step, so one inherited from the
+ * caller's shell cannot turn a normal step into a control.
+ */
+export const smokeControl = (() => {
+  const flag = process.env.INTAKE_TEST_VM_CONTROL
+  if (smokeMode === undefined) {
+    return false
+  }
+  assert.ok(flag === '0' || flag === '1', 'INTAKE_TEST_VM_CONTROL must be 0 or 1 in a smoke run')
+  return flag === '1'
+})()
+
+/**
+ * Reports which assertion a case ran, as its last step: `smoke.sh` requires the line for the run
+ * it asked for, so a control can't pass as the normal run or the other way round.
+ */
+export function assertionPassed(name: string) {
+  progress(`assertion ${smokeControl ? 'control' : 'normal'} passed: ${name}`)
+}
 
 /** The tests' session limit, which `smoke.sh` also uses for the relay control. */
 export const sessionLimit = () => {
@@ -37,13 +57,22 @@ function vm() {
   return { name: name!, guest: guest! }
 }
 
-/** Runs a command as root in the VM, with `input` on its standard input. */
-export function inVm(args: string[], input?: string) {
+/** How long one command in the VM may take unless its caller's deadline is sooner. */
+const VM_COMMAND_MS = 30_000
+
+/**
+ * Runs a command as root in the VM, with `input` on its standard input, killing it after `ms`.
+ */
+export function inVm(args: string[], input?: string, ms = VM_COMMAND_MS) {
   return new Promise<string>((resolve, reject) => {
     const child = execFile(
       'limactl',
       ['shell', '--workdir=/', vm().name, 'sudo', ...args],
-      { encoding: 'utf8', timeout: 30_000, maxBuffer: 4 * 1024 * 1024 },
+      {
+        encoding: 'utf8',
+        timeout: Math.max(1, Math.floor(Math.min(ms, VM_COMMAND_MS))),
+        maxBuffer: 4 * 1024 * 1024,
+      },
       (error, stdout, stderr) =>
         error ? reject(new Error(`${args[0]}: ${stderr}`)) : resolve(stdout),
     )
@@ -80,27 +109,22 @@ export async function writeSessionFile(lineage: string, name: string, content = 
   )
 }
 
-export async function sessionFileExists(lineage: string, name: string) {
-  return (
-    (
-      await inVm([
-        'sh',
-        '-c',
-        'test -e "$1" && echo yes || true',
-        'sh',
-        `${sessionDirectory(lineage)}/${name}`,
-      ])
-    ).trim() === 'yes'
+export async function sessionFileExists(lineage: string, name: string, ms?: number) {
+  const out = await inVm(
+    ['sh', '-c', 'test -e "$1" && echo yes || true', 'sh', `${sessionDirectory(lineage)}/${name}`],
+    undefined,
+    ms,
   )
+  return out.trim() === 'yes'
 }
 
-export async function sessionFile(lineage: string, name: string) {
-  return inVm(['cat', `${sessionDirectory(lineage)}/${name}`]).catch(() => '')
+export async function sessionFile(lineage: string, name: string, ms?: number) {
+  return inVm(['cat', `${sessionDirectory(lineage)}/${name}`], undefined, ms).catch(() => '')
 }
 
 /** The control requests the fake CLI recorded for `lineage`, in order. */
-export async function controlRequests(lineage: string) {
-  return (await sessionFile(lineage, 'controls.jsonl'))
+export async function controlRequests(lineage: string, ms?: number) {
+  return (await sessionFile(lineage, 'controls.jsonl', ms))
     .split('\n')
     .filter(Boolean)
     .map((line) => (JSON.parse(line) as { subtype: string }).subtype)
@@ -119,6 +143,8 @@ export function configureFakeCli(
       once?: boolean
       release?: string
     }
+    /** Holds the provider start report (`system/init`) until the test creates this file. */
+    holdStart?: string
     holdTurn?: string
   },
 ) {
@@ -137,9 +163,23 @@ export async function setGreetingHold(on: boolean) {
     : inVm(['rm', '-f', marker]))
 }
 
-/** The VM's clock, in seconds, which `docker events` reads. */
-export async function vmNow() {
-  return Number((await inVm(['date', '+%s'])).trim())
+/**
+ * The VM's clock in nanoseconds, as its Docker engine reads it: the clock `docker events` stamps
+ * (the VM's busybox `date` has no sub-second field).
+ */
+export async function vmNowNs(ms?: number) {
+  const text = (await inVm(['docker', 'info', '--format', '{{.SystemTime}}'], undefined, ms)).trim()
+  const parts = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)$/.exec(text)
+  assert.ok(parts, `the VM's Docker clock: ${text}`)
+  const [, seconds, fraction = '', zone] = parts
+  const epochMs = Date.parse(`${seconds}${zone}`)
+  assert.ok(Number.isFinite(epochMs), `the VM's Docker clock: ${text}`)
+  return BigInt(epochMs / 1000) * 1_000_000_000n + BigInt(fraction.padEnd(9, '0'))
+}
+
+/** The VM's clock, in seconds, which `docker events --since` takes. */
+export async function vmNow(ms?: number) {
+  return Number((await vmNowNs(ms)) / 1_000_000_000n)
 }
 
 export interface Created {
@@ -147,44 +187,61 @@ export interface Created {
   id: string
 }
 
-/** Guest containers created in the VM from `since` to `until` (VM seconds), from `docker events`. */
-export async function createdBetween(since: number, until: number): Promise<Created[]> {
-  const out = await inVm([
-    'docker',
-    'events',
-    '--since',
-    String(since),
-    '--until',
-    String(until),
-    '--filter',
-    'type=container',
-    '--filter',
-    'event=create',
-    '--format',
-    '{{.Actor.Attributes.name}} {{.Actor.ID}}',
-  ])
+export interface CreateEvent extends Created {
+  /** When the VM's engine created it, in VM nanoseconds. */
+  timeNs: bigint
+}
+
+/**
+ * Guest containers created in the VM from `since` to its clock now (VM seconds), from
+ * `docker events`, which reads back to the second.
+ */
+export async function createdSince(since: number, ms?: number): Promise<CreateEvent[]> {
+  const until = await vmNow(ms)
+  const out = await inVm(
+    [
+      'docker',
+      'events',
+      '--since',
+      String(since),
+      '--until',
+      String(until + 1),
+      '--filter',
+      'type=container',
+      '--filter',
+      'event=create',
+      '--format',
+      '{{.Actor.Attributes.name}} {{.Actor.ID}} {{.TimeNano}}',
+    ],
+    undefined,
+    ms,
+  )
   return out
     .split('\n')
     .filter(Boolean)
     .map((line) => {
-      const [name, id] = line.split(' ')
-      return { name, id }
+      const [name, id, time] = line.split(' ')
+      return { name, id, timeNs: BigInt(time) }
     })
     .filter((created) => created.name.startsWith('bench-tool-'))
 }
 
 /** Guest containers in the VM now, running or not. */
-export async function guestContainers(): Promise<Created[]> {
-  const out = await inVm([
-    'docker',
-    'ps',
-    '-a',
-    '--no-trunc',
-    '--filter',
-    'name=bench-tool-',
-    '--format',
-    '{{.Names}} {{.ID}}',
-  ])
+export async function guestContainers(ms?: number): Promise<Created[]> {
+  const out = await inVm(
+    [
+      'docker',
+      'ps',
+      '-a',
+      '--no-trunc',
+      '--filter',
+      'name=bench-tool-',
+      '--format',
+      '{{.Names}} {{.ID}}',
+    ],
+    undefined,
+    ms,
+  )
   return out
     .split('\n')
     .filter(Boolean)
@@ -195,23 +252,68 @@ export async function guestContainers(): Promise<Created[]> {
 }
 
 /** A container's output, its error output included, which `docker logs` writes to its own. */
-export async function containerLogs(id: string) {
-  return inVm(['sh', '-c', 'docker logs "$1" 2>&1', 'sh', id]).catch(() => '')
+export async function containerLogs(id: string, ms?: number) {
+  return inVm(['sh', '-c', 'docker logs "$1" 2>&1', 'sh', id], undefined, ms).catch(() => '')
 }
 
-/** Waits for `check` to hold, failing with `what` after `ms`. */
-export async function within(check: () => Promise<boolean> | boolean, what: string, ms: number) {
-  const deadline = Date.now() + ms
-  while (!(await check())) {
-    assert.ok(Date.now() < deadline, `${what} within ${ms} ms`)
-    await delay(250)
+/** A deadline on the monotonic clock, fixed when it is made: before the action it bounds. */
+export interface Deadline {
+  readonly ms: number
+  remaining(): number
+}
+
+export function deadline(ms: number): Deadline {
+  const end = performance.now() + ms
+  return { ms, remaining: () => end - performance.now() }
+}
+
+const TIMED_OUT = Symbol('timed out')
+
+/** `work`'s result if it settles before `by` passes; fails naming `what` otherwise. */
+export async function before<T>(work: Promise<T>, by: Deadline, what: string): Promise<T> {
+  const left = by.remaining()
+  assert.ok(left > 0, `${what} within ${by.ms} ms`)
+  const timer = new AbortController()
+  try {
+    const result = await Promise.race([work, delay(left, TIMED_OUT, { signal: timer.signal })])
+    assert.ok(result !== TIMED_OUT && by.remaining() >= 0, `${what} within ${by.ms} ms`)
+    return result as T
+  } finally {
+    timer.abort()
+  }
+}
+
+/**
+ * Waits for `check` to hold before `bound` passes, failing with `what` otherwise. Each probe is
+ * given only the time left and abandoned when it runs out, and a result that arrives after the
+ * cutoff is refused, so a slow probe can't credit the case with a state reached too late.
+ */
+export async function within(
+  check: (ms: number) => Promise<boolean> | boolean,
+  what: string,
+  bound: Deadline | number,
+) {
+  const by = typeof bound === 'number' ? deadline(bound) : bound
+  for (;;) {
+    const left = by.remaining()
+    assert.ok(left > 0, `${what} within ${by.ms} ms`)
+    if (
+      await before(
+        Promise.resolve().then(() => check(left)),
+        by,
+        what,
+      )
+    ) {
+      return
+    }
+    await delay(Math.max(0, Math.min(250, by.remaining())))
   }
 }
 
 /** Waits for every guest container in the VM to be removed. */
 export function noGuestLeft() {
   return within(
-    async () => (await guestContainers()).length === 0,
+    async (ms) => (await guestContainers(ms)).length === 0,
     'no guest container left',
     60_000,
   )

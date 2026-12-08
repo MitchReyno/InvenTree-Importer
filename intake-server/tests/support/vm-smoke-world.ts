@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { connect, createServer, type Server, type Socket } from 'node:net'
+import { once } from 'node:events'
+import { performance } from 'node:perf_hooks'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TestContext } from 'node:test'
@@ -43,10 +46,96 @@ export interface SmokeWorldOptions {
   nextDelivery?: (attempt: string) => Promise<{ text: string; seq: bigint } | undefined>
 }
 
+/** The route of the smoke sessions' lane offers: Claude subscription, tool worker. */
+export const SMOKE_ROUTE = 'claude tools'
+
+async function freePort() {
+  const probe = createServer()
+  probe.listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  const { port } = probe.address() as { port: number }
+  probe.close()
+  await once(probe, 'close')
+  return port
+}
+
+/**
+ * Stands between the relays and the bridge on `INTAKE_VM_PORT`, passing bytes on unchanged, and
+ * reads each connection's lane offer (the `bench-lane/1 <route>` line `relay.mjs` writes first)
+ * and the bridge's start reply (`LANE_START` in `lane-offers.ts`), so a test sees a route's open
+ * offers: offered, not started and not closed.
+ */
+async function laneWitness(listenPort: number, bridgePort: number) {
+  const open = new Map<Socket, string>()
+  const sockets = new Set<Socket>()
+  const server: Server = createServer((relay) => {
+    const bridge = connect(bridgePort, '127.0.0.1')
+    sockets.add(relay)
+    sockets.add(bridge)
+    let fromRelay = Buffer.alloc(0)
+    let fromBridge = Buffer.alloc(0)
+    let offered = false
+    let started = false
+
+    const end = () => {
+      open.delete(relay)
+      relay.destroy()
+      bridge.destroy()
+      sockets.delete(relay)
+      sockets.delete(bridge)
+    }
+
+    relay.on('data', (bytes: Buffer) => {
+      if (offered || fromRelay.length > 64) {
+        return
+      }
+      fromRelay = Buffer.concat([fromRelay, bytes])
+      const lineEnd = fromRelay.indexOf(0x0a)
+      if (lineEnd >= 0) {
+        offered = true
+        if (!started) {
+          open.set(relay, fromRelay.subarray(0, lineEnd).toString('latin1'))
+        }
+      }
+    })
+    bridge.on('data', (bytes: Buffer) => {
+      if (started || fromBridge.length > 16) {
+        return
+      }
+      fromBridge = Buffer.concat([fromBridge, bytes])
+      if (fromBridge.indexOf(0x0a) >= 0) {
+        started = true
+        open.delete(relay)
+      }
+    })
+    relay.pipe(bridge)
+    bridge.pipe(relay)
+    relay.on('error', end)
+    bridge.on('error', end)
+    relay.on('close', end)
+    bridge.on('close', end)
+  })
+  server.listen(listenPort, '127.0.0.1')
+  await once(server, 'listening')
+
+  const openOffers = (route: string) =>
+    [...open.values()].filter((line) => line === `bench-lane/1 ${route}`).length
+
+  const close = async () => {
+    for (const socket of sockets) {
+      socket.destroy()
+    }
+    server.close()
+  }
+
+  return { openOffers, close }
+}
+
 /**
  * A processing fixture, the real tool server and the bridge to the paired relays, with
  * `sessions` queued lot sessions on the Claude subscription tool route (`shared-vm-agent/3`).
- * Records when each turn's driver is entered.
+ * Records when each turn's driver is entered and counts each call of its real `recordChild`, and
+ * sees the route's open lane offers through a pass-through in front of the bridge.
  */
 export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   const own = ownedResources(t)
@@ -70,9 +159,10 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     statusIntervalMs: 0,
   })
   own(() => server.close())
+  const bridgePort = await freePort()
   const bridge = await startSessionBridge(
     process.env.INTAKE_VM_PAIR!,
-    Number(process.env.INTAKE_VM_PORT),
+    bridgePort,
     // The smoke turns reach no deployment, so nothing needs protecting.
     { protectedHosts: [], confirmEvidence: server.confirmEvidence },
     undefined,
@@ -80,6 +170,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     { ...DEFAULT_TURN_TIMING, ...options.timing },
   )
   own(async () => bridge.close())
+  const lanes = await laneWitness(Number(process.env.INTAKE_VM_PORT), bridgePort)
+  own(() => lanes.close())
   const sessions: SmokeSession[] = []
   const profile = { id: 'shared-vm-agent/3', agent: selection, settingsRevision: '1' } as const
   while (sessions.length < options.sessions) {
@@ -92,11 +184,14 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
       sessions.push({ job, attempt, batch: capture.batch.id })
     }
   }
-  /** When each attempt's turn entered the driver, by the test's clock. */
+  /** When each attempt's turn entered the driver, on the monotonic clock (`performance.now()`). */
   const entered = new Map<string, number>()
+  /** Calls of the real `recordChild` by attempt, counted before each runs. */
+  const recordCalls = new Map<string, number>()
   const driver: SessionDriver = (turn, context) => {
     const attempt = context.identity.attemptId
-    entered.set(attempt, Date.now())
+    entered.set(attempt, performance.now())
+    const recordChild = context.recordChild
     return bridge.driver(
       {
         ...turn,
@@ -105,9 +200,20 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
           ? () => options.nextDelivery!(attempt)
           : turn.nextDelivery,
       },
-      context,
+      {
+        ...context,
+        // Counted at the call, so a command recorded and then cleared with the slot still counts.
+        recordChild:
+          recordChild &&
+          (async (child) => {
+            recordCalls.set(attempt, (recordCalls.get(attempt) ?? 0) + 1)
+            return recordChild(child)
+          }),
+      },
     )
   }
+  /** How many times the attempt's turns called `recordChild`: each a command recorded. */
+  const commandsRecorded = (session: SmokeSession) => recordCalls.get(session.attempt) ?? 0
   const deps: SessionRunnerDeps = {
     pool: fixture.runner.pool,
     config: fixture.config,
@@ -141,5 +247,16 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     )
     assert.equal(response.status, 200, JSON.stringify(response.value))
   }
-  return { fixture, pool: fixture.db.pool, bridge, sessions, entered, run, cancel, own }
+  return {
+    fixture,
+    pool: fixture.db.pool,
+    bridge,
+    sessions,
+    entered,
+    commandsRecorded,
+    openOffers: () => lanes.openOffers(SMOKE_ROUTE),
+    run,
+    cancel,
+    own,
+  }
 }

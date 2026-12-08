@@ -419,7 +419,7 @@ Checks on this branch: `pnpm test:known-issues`, prettier and `remark --frail` o
 
 **8.1 findings.**
 
-- **Admission.** The fake provider is admitted on the direct route when its `initialize` control reply arrives. Delaying that reply past the 45 s bound times admission out.
+- **Admission.** The fake provider is admitted on the direct route in two steps under one 45 s bound: its `initialize` reply is checked, then MCP validation polls `mcp_status` until the `intake` server is connected with the sealed tools (`claude-session-admission.ts:75–97`). Delaying the `initialize` reply past the bound times admission out. (Corrected in review round 1, which found the note named only `initialize`.)
 - **Capacity.** `bridge.turnCapacity()` reaches the runner through the smoke world's `turnCapacity` dependency. It reports 1 until a guest greets with its memory.
 - **Hold marker.** The guest directory is mounted read-only at `/run/bench-pair` in the greeting peer, so a VM-side marker can hold it. The hold-every-guest fallback was not needed.
 - **Tool sessions.** These live at `<pair>/tool-sessions/<lineage>`, which is `/home/node/sessions/<lineage>` in the worker, so the tests write the fake CLI's settings there.

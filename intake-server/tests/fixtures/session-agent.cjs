@@ -586,6 +586,11 @@ if (args[0] === 'app-server') {
       ...(mode === 'extra-tool' ? ['Bash'] : []),
       ...(mode === 'guest-extra-tool' ? ['NotebookEdit'] : []),
     ]
+    // The settings' `holdStart` keeps the start report back until the test releases it.
+    if (settings.holdStart) {
+      fs.writeFileSync(here('start-held'), '')
+      await released(settings.holdStart)
+    }
     send({
       type: 'system',
       subtype: 'init',

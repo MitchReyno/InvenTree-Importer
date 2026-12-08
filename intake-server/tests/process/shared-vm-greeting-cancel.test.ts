@@ -1,8 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { performance } from 'node:perf_hooks'
 import { smokeWorld } from '../support/vm-smoke-world.ts'
 import {
+  assertionPassed,
+  before,
   containerLogs,
+  deadline,
   guestContainers,
   noGuestLeft,
   heldSlot,
@@ -13,6 +17,11 @@ import {
   smokeMode,
   within,
 } from '../support/vm-smoke.ts'
+
+/** Cancellation comes within this of the held turn's driver entry, and removal within the next. */
+const CANCEL_BY_MS = 15_000
+const REMOVAL_MS = 10_000
+const FINISH_MS = 120_000
 
 /**
  * `smoke.sh` mode `greeting-cancel` on the `controlled-greeting` runner, whose entrypoint holds a
@@ -37,7 +46,10 @@ test(
     world.own(() => setGreetingHold(false))
     // The bridge reports a capacity of one until a guest greets with its memory, which would hold
     // the second turn in its claim; a finished warm-up turn primes it, as in the capacity mode.
-    assert.equal(await world.run(warmUp), 'finished')
+    assert.equal(
+      await before(world.run(warmUp), deadline(FINISH_MS), 'the warm-up turn'),
+      'finished',
+    )
     assert.ok(world.bridge.turnCapacity() >= 2, `VM capacity ${world.bridge.turnCapacity()}`)
     const siblingRun = world.run(sibling)
     // The sibling has greeted once its command is recorded (`turn_child` goes from `none`, set at
@@ -60,8 +72,8 @@ test(
     // the sibling's three containers are the VM's only guests.
     let guests: string[] = []
     await within(
-      async () => {
-        guests = (await guestContainers()).map((each) => each.name)
+      async (ms) => {
+        guests = (await guestContainers(ms)).map((each) => each.name)
         const turns = new Set(guests.map((each) => each.replace(/-(peer|egress)$/, '')))
         return turns.size === 1 && guests.length === 3
       },
@@ -73,21 +85,22 @@ test(
 
     const heldRun = world.run(held)
     await within(() => world.entered.has(held.attempt), 'the held turn enters the driver', 30_000)
-    const enteredAt = world.entered.get(held.attempt)!
+    // From driver entry: by the time it passes the turn must be cancelled.
+    const cancelBy = deadline(CANCEL_BY_MS - (performance.now() - world.entered.get(held.attempt)!))
     // The launcher's three containers for the held turn: `<name>`, `<name>-egress`, `<name>-peer`.
     let name = ''
     await within(
-      async () => {
-        const peer = (await guestContainers()).find(
+      async (ms) => {
+        const peer = (await guestContainers(ms)).find(
           (each) => !siblingContainers.has(each.id) && each.name.endsWith('-peer'),
         )
         name = peer ? peer.name.slice(0, -'-peer'.length) : ''
         return name !== ''
       },
       'the held turn has a greeting peer',
-      Math.max(0, enteredAt + 15_000 - Date.now() - 2_000),
+      cancelBy,
     )
-    const containers = await guestContainers()
+    const containers = await before(guestContainers(), cancelBy, 'its containers')
     const peer = containers.find((each) => each.name === `${name}-peer`)!
     assert.ok(
       containers.some((each) => each.name === name),
@@ -98,34 +111,40 @@ test(
       'its egress runs',
     )
     await within(
-      async () => (await containerLogs(peer.id)).split('\n').includes('held'),
+      async (ms) => (await containerLogs(peer.id, ms)).split('\n').includes('held'),
       'the peer reports it is held',
-      Math.max(0, enteredAt + 15_000 - Date.now() - 1_000),
+      cancelBy,
     )
     assert.equal(
-      (await heldSlot(world.pool, held.attempt))?.turn_child,
+      (await before(heldSlot(world.pool, held.attempt), cancelBy, 'its slot'))?.turn_child,
       'none',
-      'no greeting: no command recorded',
+      'no greeting: no command on its slot',
     )
-    assert.ok(Date.now() - enteredAt < 15_000, 'cancelled within 15 s of driver entry')
+    assert.equal(world.commandsRecorded(held), 0, 'no greeting: no command recorded')
+    // The removal bound starts before the cancellation request, which must start in time.
+    const removal = deadline(REMOVAL_MS)
+    assert.ok(cancelBy.remaining() > 0, `cancelled within ${CANCEL_BY_MS} ms of driver entry`)
     await world.cancel(held)
     progress('held peer seen; cancelled')
     // Well inside the 45 s tool-worker peer wait, so only cancellation can remove them in time.
     await within(
-      async () =>
-        !(await guestContainers()).some(
+      async (ms) =>
+        !(await guestContainers(ms)).some(
           (each) => each.name === name || each.name.startsWith(`${name}-`),
         ),
       'the held turn’s peer, worker and egress are removed',
-      10_000,
+      removal,
     )
-    assert.equal(await heldRun, 'cancelled')
+    assert.equal(await before(heldRun, deadline(FINISH_MS), 'the held turn settles'), 'cancelled')
     assert.equal((await sessionState(world.pool, held.attempt)).session_state, 'cancelled')
     assert.equal(await heldSlot(world.pool, held.attempt), undefined, 'its slot is released')
+    assert.equal(world.commandsRecorded(held), 0, 'still no command of the held turn')
 
     await setGreetingHold(false)
     finishSibling = true
-    assert.equal(await siblingRun, 'finished')
+    assert.equal(await before(siblingRun, deadline(FINISH_MS), 'the sibling finishes'), 'finished')
+    assert.equal(world.commandsRecorded(sibling), 1, 'the sibling recorded its command')
     await noGuestLeft()
+    assertionPassed(t.name)
   },
 )

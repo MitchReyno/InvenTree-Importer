@@ -1,11 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { performance } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import { smokeWorld } from '../support/vm-smoke-world.ts'
 import {
+  assertionPassed,
+  before,
   configureFakeCli,
   controlRequests,
-  createdBetween,
+  createdSince,
+  deadline,
   guestContainers,
   noGuestLeft,
   heldSlot,
@@ -23,6 +27,10 @@ import {
 /** How long the second turn's driver is watched for a guest launch, then how long settling may take. */
 const WINDOW_MS = 15_000
 const SETTLE_MS = 10_000
+/** How long the first turn may take to finish once released. */
+const FINISH_MS = 120_000
+/** The gate's hold on the first turn, from its driver entry, in the normal run. */
+const STARTUP_HOLD_MS = 120_000
 
 /**
  * `smoke.sh` mode `gate-cancel` on the `controlled-provider` runner: a turn held at the startup
@@ -41,7 +49,7 @@ test(
       // the second turn and pass as its cancellation.
       timing: smokeControl
         ? { startupHoldMs: 0 }
-        : { startupHoldMs: 120_000, startupWaitMs: 180_000 },
+        : { startupHoldMs: STARTUP_HOLD_MS, startupWaitMs: 180_000 },
     })
     const [first, second] = world.sessions
     await configureFakeCli(first.job, {
@@ -53,57 +61,74 @@ test(
 
     // Readiness, checked only before the second turn's driver is entered.
     await within(
-      () => sessionFileExists(first.job, 'admission-held'),
+      (ms) => sessionFileExists(first.job, 'admission-held', ms),
       'the first CLI reaches its held admission reply',
       120_000,
     )
     assert.ok((await controlRequests(first.job)).includes('initialize'))
     assert.ok(sessionLimit() >= 2)
     assert.ok(world.bridge.turnCapacity() >= 2, `VM capacity ${world.bridge.turnCapacity()}`)
+    await within(() => world.openOffers() > 0, 'an open lane offer on the route', 30_000)
     const firstContainers = new Set((await guestContainers()).map((each) => each.id))
+    const since = await vmNow()
+    const ofSecond = async (ms?: number) =>
+      (await createdSince(since, ms)).filter((each) => !firstContainers.has(each.id))
     progress('first turn held at admission; starting the second')
 
-    const since = await vmNow()
     const secondRun = world.run(second)
     await within(
       () => world.entered.has(second.attempt),
       'the second turn enters the driver',
       30_000,
     )
-    const ofSecond = async () =>
-      (await createdBetween(since, await vmNow())).filter((each) => !firstContainers.has(each.id))
+    const window = deadline(WINDOW_MS - (performance.now() - world.entered.get(second.attempt)!))
 
     if (smokeControl) {
       // Bypassed, the second turn's guest starts inside the window.
       await within(
-        async () => (await ofSecond()).length > 0,
+        async (ms) => (await ofSecond(ms)).length > 0,
         'a guest of the second turn',
-        WINDOW_MS,
+        window,
       )
       progress('bypass: the second turn launched a guest')
       await world.cancel(second)
       await writeSessionFile(first.job, 'release-admission')
       await writeSessionFile(first.job, 'release-turn')
-      await secondRun
-      assert.equal(await firstRun, 'finished')
+      const finish = deadline(FINISH_MS)
+      await before(secondRun, finish, 'the second turn ends')
+      assert.equal(await before(firstRun, finish, 'the first turn finishes'), 'finished')
       await noGuestLeft()
+      assertionPassed(t.name)
       return
     }
 
-    await delay(WINDOW_MS)
+    await delay(Math.max(0, window.remaining()))
     assert.deepEqual(await ofSecond(), [], 'no guest of the second turn while the first is held')
+    assert.equal(world.commandsRecorded(second), 0, 'no command of the second turn')
     progress('no launch in the window; cancelling the second turn')
 
+    // The first turn's gate hold outlasts settlement, so only cancellation can end the wait.
+    const firstHeld = performance.now() - world.entered.get(first.attempt)!
+    assert.ok(firstHeld + SETTLE_MS < STARTUP_HOLD_MS, `the gate hold has ${firstHeld} ms used`)
+    // The settlement bound starts before the cancellation request.
+    const settle = deadline(SETTLE_MS)
     await world.cancel(second)
-    const cancelledBy = Date.now() + SETTLE_MS
-    assert.equal(await secondRun, 'cancelled')
-    assert.ok(Date.now() <= cancelledBy, 'the second turn settles within 10 s')
-    const state = await sessionState(world.pool, second.attempt)
+    assert.equal(await before(secondRun, settle, 'the second turn settles'), 'cancelled')
+    const state = await before(sessionState(world.pool, second.attempt), settle, 'its state')
     assert.equal(state.session_state, 'cancelled')
-    assert.equal(await heldSlot(world.pool, second.attempt), undefined, 'its slot is released')
-    assert.deepEqual(await ofSecond(), [], 'still no guest of the second turn')
+    assert.equal(
+      await before(heldSlot(world.pool, second.attempt), settle, 'its slot'),
+      undefined,
+      'its slot is released',
+    )
+    assert.equal(world.commandsRecorded(second), 0, 'no command of the second turn')
+    assert.deepEqual(
+      await before(ofSecond(settle.remaining()), settle, 'its guests'),
+      [],
+      'still no guest of the second turn',
+    )
     // The first turn is still held at its admission reply when the second settles.
-    const firstState = await sessionState(world.pool, first.attempt)
+    const firstState = await before(sessionState(world.pool, first.attempt), settle, 'the first')
     assert.equal(firstState.session_state, 'running')
     assert.equal(firstState.native_session_id, null, 'the first turn has not started')
 
@@ -114,7 +139,9 @@ test(
       60_000,
     )
     await writeSessionFile(first.job, 'release-turn')
-    assert.equal(await firstRun, 'finished')
+    assert.equal(await before(firstRun, deadline(FINISH_MS), 'the first turn finishes'), 'finished')
+    assert.equal(world.commandsRecorded(first), 1, 'the first turn recorded its command')
     await noGuestLeft()
+    assertionPassed(t.name)
   },
 )

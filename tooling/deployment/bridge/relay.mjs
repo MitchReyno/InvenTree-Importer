@@ -120,12 +120,20 @@ const relayTurns = Number(relayTurnsSetting)
 // A subscription relay also carries its provider's status connection and its model catalogue
 // connection. The credential service is the TLS client on each (see
 // intake-server/src/agents/shared-vm/provider-status.ts and model-catalog.ts, which also name the
-// sockets); this end only moves bytes.
-const statusContainer = codex
-  ? 'bench-codex-management'
-  : subscription
-    ? 'bench-claude-management'
-    : undefined
+// sockets); this end only moves bytes. `INTAKE_VM_STATUS_FORWARDING=0` carries turns only, and
+// starts nothing in the credential and catalogue services.
+const forwardingSetting = process.env.INTAKE_VM_STATUS_FORWARDING ?? '1'
+if (forwardingSetting !== '0' && forwardingSetting !== '1') {
+  throw new Error('invalid_status_forwarding')
+}
+const forwarding = forwardingSetting === '1'
+const statusContainer = !forwarding
+  ? undefined
+  : codex
+    ? 'bench-codex-management'
+    : subscription
+      ? 'bench-claude-management'
+      : undefined
 const statusSocket = '/tmp/bench-status/status.sock'
 const catalogSocket = '/tmp/bench-status/catalog.sock'
 // Claude's catalogue runs in a container with no network of its own; Codex's in its management one.

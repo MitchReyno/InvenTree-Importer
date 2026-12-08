@@ -6,58 +6,193 @@ vm=${1:?provide the dedicated qualification VM name}
 image=${2:?provide the guest-loaded app image}
 app_image=${3:-}
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
-state=$(mktemp -d)
+lifecycle=${INTAKE_TEST_VM_LIFECYCLE:-}
+# Each scenario mode runs on the one controlled runner target its tests are written for, with a
+# deadline for each step and one for the whole mode, cleanup apart.
+mode_deadline=''
+case $lifecycle in
+  '' | controlled) target='' ;;
+  capacity) target=controlled-lifecycle deadline=900 mode_deadline=2400 ;;
+  admission) target=controlled-provider deadline=1200 mode_deadline=1800 ;;
+  gate-cancel) target=controlled-provider deadline=420 mode_deadline=900 ;;
+  greeting-cancel) target=controlled-greeting deadline=420 mode_deadline=600 ;;
+  *) echo "smoke: unknown INTAKE_TEST_VM_LIFECYCLE $lifecycle" >&2; exit 2 ;;
+esac
+if [[ -n $target && -n "$app_image" ]]; then
+  # The scenario tests read the VM's container events and markers with limactl themselves.
+  echo "smoke: mode $lifecycle runs from the checkout only, without an app image" >&2
+  exit 2
+fi
+# The run's names, before anything is allocated, so cleanup can find whatever was.
 id=$(openssl rand -hex 8)
 remote="/tmp/bench-pair-$id"
 db="bench-dispatch-$id"
 app="bench-coordinator-$id"
-relay=''
-sibling=''
-lifecycle=${INTAKE_TEST_VM_LIFECYCLE:-}
-guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
-# Each scenario mode runs on the one controlled runner target its tests are written for.
-case $lifecycle in
-  '' | controlled) target='' ;;
-  capacity) target=controlled-lifecycle deadline=900 ;;
-  admission) target=controlled-provider deadline=1200 ;;
-  gate-cancel) target=controlled-provider deadline=420 ;;
-  greeting-cancel) target=controlled-greeting deadline=420 ;;
-  *) echo "smoke: unknown INTAKE_TEST_VM_LIFECYCLE $lifecycle" >&2; exit 2 ;;
-esac
-if [[ -n $target ]]; then
-  # The scenario tests read the VM's container events and markers with limactl themselves.
-  if [[ -n "$app_image" ]]; then
-    echo "smoke: mode $lifecycle runs from the checkout only, without an app image" >&2
-    exit 2
+state=''
+body=''
+# How long cleanup may take, on top of the mode's deadline: a relay stops within 20 s.
+cleanup_seconds=${INTAKE_TEST_VM_CLEANUP:-180}
+limactl_bin=$(command -v limactl)
+
+# Runs a command for at most $1 seconds; 124 when it is killed for running out of time.
+bounded() {
+  local seconds=$1 pid end
+  shift
+  "$@" <&0 &
+  pid=$!
+  end=$((SECONDS + seconds))
+  while kill -0 "$pid" 2>/dev/null; do
+    if ((SECONDS >= end)); then
+      kill -KILL "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      return 124
+    fi
+    sleep 0.2
+  done
+  wait "$pid"
+}
+
+# Every process group the run started: the body, and each watched step's own group.
+run_groups() {
+  if [[ -n $body ]]; then echo "$body"; fi
+  if [[ -n $state && -f $state/groups ]]; then cat "$state/groups"; fi
+}
+
+# This run's guest containers: each turn the relays launched, by the run ID the guard recorded.
+run_guests() {
+  if [[ -n $state && -f $state/guest-runs ]]; then
+    awk '{ print "bench-tool-" $0; print "bench-tool-" $0 "-peer"; print "bench-tool-" $0 "-egress" }' "$state/guest-runs"
   fi
-  label=$(guest docker image inspect --format '{{ index .Config.Labels "bench.fixture-target" }}' "$image")
-  if [[ $label != "$target" ]]; then
-    echo "smoke: mode $lifecycle needs the $target runner; $image is labelled '${label}'" >&2
-    exit 2
-  fi
-  echo "smoke: mode $lifecycle on $image ($(guest docker image inspect --format '{{.Id}}' "$image"), $label)"
-fi
+}
+
+# Stops the run's processes, removes the containers and directories it made, then checks each is
+# gone. Bounded as a whole; anything left or not confirmed gone fails the run.
 cleanup() {
-  if [[ -n "$sibling" ]]; then kill "$sibling" 2>/dev/null || true; fi
-  if [[ -n "$relay" ]]; then kill "$relay" 2>/dev/null || true; fi
-  if [[ -n "$sibling" ]]; then wait "$sibling" 2>/dev/null || true; fi
-  if [[ -n "$relay" ]]; then wait "$relay" 2>/dev/null || true; fi
-  if [[ -n "$app_image" ]]; then docker rm -f "$app" >/dev/null 2>&1 || true; fi
-  docker rm -f "$db" >/dev/null 2>&1 || true
-  limactl shell --workdir=/ "$vm" sudo rm -rf "$remote" >/dev/null
-  rm -rf "$state"
+  local status=$? end stop_by left=() group guests existing name out
+  trap - EXIT INT TERM HUP
+  set +e
+  end=$((SECONDS + cleanup_seconds))
+  remaining() { local left=$((end - SECONDS)); echo $((left > 1 ? left : 1)); }
+  # A relay stops its own guests on SIGTERM: 20 s for a launcher, then 10 s for its removal.
+  stop_by=$((SECONDS + 40))
+  for group in $(run_groups); do kill -TERM -- "-$group" 2>/dev/null; done
+  for group in $(run_groups); do
+    while kill -0 -- "-$group" 2>/dev/null && ((SECONDS < stop_by && SECONDS < end)); do sleep 0.5; done
+    kill -KILL -- "-$group" 2>/dev/null
+  done
+  guests=$(run_guests)
+  if [[ -n $guests ]]; then
+    existing=$(bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo docker ps -a --format '{{.Names}}' --filter name=bench-tool- < /dev/null)
+    for name in $(comm -12 <(sort <<< "$guests") <(sort <<< "$existing")); do
+      bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo docker rm -f "$name" < /dev/null > /dev/null
+    done
+  fi
+  if [[ -n $state ]]; then
+    bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo rm -rf "$remote" < /dev/null > /dev/null
+  fi
+  if [[ -n "$app_image" ]]; then bounded "$(remaining)" docker rm -f "$app" < /dev/null > /dev/null 2>&1; fi
+  bounded "$(remaining)" docker rm -f "$db" < /dev/null > /dev/null 2>&1
+
+  # What is left: processes, guest containers, the pairing directory, host containers.
+  for group in $(run_groups); do
+    if kill -0 -- "-$group" 2>/dev/null; then left+=("process group $group"); fi
+  done
+  if [[ -n $state ]]; then
+    if out=$(bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c \
+      'if [ -e "$1" ]; then echo "directory $1"; fi; docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
+      sh "$remote" < /dev/null); then
+      if grep -q '^directory ' <<< "$out"; then left+=("VM pairing directory $remote"); fi
+      for name in $(comm -12 <(sort <<< "$guests") <(grep -v '^directory ' <<< "$out" | sort)); do
+        left+=("VM container $name")
+      done
+    else
+      left+=("VM state unconfirmed: limactl failed or timed out")
+    fi
+  fi
+  for name in "$db" ${app_image:+"$app"}; do
+    if ! out=$(bounded "$(remaining)" docker ps -aq --filter "name=^$name\$" < /dev/null); then
+      left+=("host container $name unconfirmed")
+    elif [[ -n $out ]]; then
+      left+=("host container $name")
+    fi
+  done
+  if [[ -n $state && -s $state/limactl-refused ]]; then
+    echo "smoke: refused VM commands into a personal service:" >&2
+    cat "$state/limactl-refused" >&2
+    left+=("a refused command into a personal service")
+  fi
+  if [[ -n $state ]]; then
+    rm -rf "$state"
+    if [[ -e $state ]]; then left+=("local directory $state"); fi
+  fi
+  if ((${#left[@]})); then
+    printf 'smoke: cleanup failed: %s\n' "${left[@]}" >&2
+    exit $((status ? status : 1))
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+state=$(mktemp -d)
+
+guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
+
+# Puts a guard in front of limactl for the scenario modes. It refuses any `docker exec` in the VM
+# and any command naming one of the VM's other containers or the personal pairing directory,
+# recording it, and records the run ID of each tool turn a relay launches, for cleanup.
+guard_vm() {
+  local real
+  real=$limactl_bin
+  mkdir -m 700 "$state/bin"
+  # Every container in the VM now except guests: the personal services and anything else.
+  guest docker ps -a --format '{{.Names}}' | grep -v '^bench-tool-' > "$state/personal" || true
+  cat > "$state/bin/limactl" <<EOF
+#!/bin/bash
+args=("\$@")
+for ((i = 0; i < \${#args[@]}; i++)); do
+  arg=\${args[i]}
+  refused=''
+  if [[ \$arg == docker && \${args[i + 1]:-} == exec ]] || [[ \$arg == /var/tmp/bench-personal* ]]; then
+    refused=\$arg
+  fi
+  while IFS= read -r name; do
+    if [[ -n \$name && \$arg == "\$name" ]]; then refused=\$arg; fi
+  done < "$state/personal"
+  if [[ -n \$refused ]]; then
+    printf '%s\n' "\${args[*]:0:10}" >> "$state/limactl-refused"
+    echo "smoke: refused a VM command into a personal service: \$refused" >&2
+    exit 97
+  fi
+  if [[ \$arg == tool-turn ]]; then printf '%s\n' "\${args[i + 4]:-}" >> "$state/guest-runs"; fi
+done
+exec "$real" "\$@"
+EOF
+  chmod 0700 "$state/bin/limactl"
+  export PATH="$state/bin:$PATH"
+}
+
 # Starts the relay with the given lanes, replacing a running one.
 start_relay() {
-  if [[ -n "$relay" ]]; then
-    kill "$relay" 2>/dev/null || true
-    wait "$relay" 2>/dev/null || true
+  if [[ ${INTAKE_VM_STATUS_FORWARDING:-} != 0 ]]; then
+    echo "smoke: mode $lifecycle would forward provider status into the personal services" >&2
+    return 1
   fi
+  stop_relay
   export INTAKE_TEST_VM_RELAY_TURNS=$1
   INTAKE_VM_RELAY_TURNS=$1 "${relay_command[@]}" &
   relay=$!
 }
+
+stop_relay() {
+  if [[ -n "$relay" ]]; then
+    kill "$relay" 2>/dev/null || true
+    wait "$relay" 2>/dev/null || true
+    relay=''
+  fi
+}
+
 # Runs one scenario step under the mode's deadline and a stall watchdog: the step is ended, in
 # its own process group, once it runs past the deadline or prints nothing for the stall time.
 watched() {
@@ -69,6 +204,7 @@ watched() {
   "$@" > >(tee -a "$log") 2>&1 &
   local pid=$!
   set +m
+  echo "$pid" >> "$state/groups"
   started=$SECONDS last=$SECONDS size=0
   while kill -0 "$pid" 2>/dev/null; do
     sleep 1
@@ -90,134 +226,181 @@ watched() {
   wait "$pid"
 }
 test_file() { node --import tsx --test --test-concurrency=1 "$@"; }
-# Fails unless the step's log shows each named case passed: a name pattern that matches nothing,
-# or a case skipped for the wrong mode, otherwise passes as an empty run.
+# Fails unless the step's log shows each named case passed, with the assertion of the run it
+# was (`normal` or `control`): a name pattern that matches nothing, a case skipped for the wrong
+# mode or a control flag the step did not set otherwise passes, or passes the other assertion.
 passed() {
-  local step=$1 name
-  shift
+  local step=$1 run=$2 name
+  shift 2
   for name in "$@"; do
-    if ! grep -qF "✔ $name (" "$state/$step.log"; then
-      echo "smoke: $lifecycle step $step did not pass: $name" >&2
+    if ! grep -qF "✔ $name (" "$state/$step.log" ||
+      ! grep -qxF "smoke: assertion $run passed: $name" "$state/$step.log"; then
+      echo "smoke: $lifecycle step $step did not pass its $run assertion: $name" >&2
       return 1
     fi
   done
+  if [[ -s $state/limactl-refused ]]; then
+    echo "smoke: $lifecycle step $step tried to reach a personal service" >&2
+    return 1
+  fi
 }
 # The scenario modes: each step is one process test, or one case of it, against fresh relays.
+# Every step sets its control flag, so an inherited one cannot turn a normal step into a control.
 scenarios() {
   # The tests' session limit; the relay control raises the lanes to it.
   export INTAKE_TEST_VM_SESSION_LIMIT=4
   case $lifecycle in
     capacity)
       # VM capacity binds below the default lanes; then the relay's lanes bind below both.
+      local vm_case='with VM capacity binding, an extra session stays queued without claiming'
+      local relay_case='with relay lanes binding, an extra session claims and is requeued without a command'
       start_relay 8
-      watched vm-bound test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
-      passed vm-bound 'with VM capacity binding, an extra session stays queued without claiming'
+      INTAKE_TEST_VM_CONTROL=0 watched vm-bound test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
+      passed vm-bound normal "$vm_case"
       start_relay 2
-      watched relay-bound test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
-      passed relay-bound 'with relay lanes binding, an extra session claims and is requeued without a command'
+      INTAKE_TEST_VM_CONTROL=0 watched relay-bound test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
+      passed relay-bound normal "$relay_case"
       # Each control lifts its case's limit, so the case's first assertion must fail.
       start_relay 8
       INTAKE_TEST_VM_CONTROL=1 watched vm-control test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
-      passed vm-control 'with VM capacity binding, an extra session stays queued without claiming'
+      passed vm-control control "$vm_case"
       start_relay "$INTAKE_TEST_VM_SESSION_LIMIT"
       INTAKE_TEST_VM_CONTROL=1 watched relay-control test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
-      passed relay-control 'with relay lanes binding, an extra session claims and is requeued without a command'
+      passed relay-control control "$relay_case"
       ;;
     admission)
+      local gate_case='a second turn starts no guest until the first turn held at admission reports its start'
       start_relay 8
-      watched admission test_file tests/process/shared-vm-admission.test.ts
-      passed admission 'a CLI always too slow to admit is requeued for each counted retry, then fails for admission' 'a CLI too slow to admit once is requeued once, then finishes' 'a second turn starts no guest until the first turn held at admission reports its start'
+      INTAKE_TEST_VM_CONTROL=0 watched admission test_file tests/process/shared-vm-admission.test.ts
+      passed admission normal 'a CLI always too slow to admit is requeued for each counted retry, then fails for admission' 'a CLI too slow to admit once is requeued once, then finishes' "$gate_case"
       INTAKE_TEST_VM_CONTROL=1 watched admission-bypass test_file --test-name-pattern='second turn starts no guest' tests/process/shared-vm-admission.test.ts
-      passed admission-bypass 'a second turn starts no guest until the first turn held at admission reports its start'
+      passed admission-bypass control "$gate_case"
       ;;
     gate-cancel)
+      local gate_case='a turn cancelled at the startup gate settles cancelled while its sibling holds the gate'
       start_relay 8
-      watched gate-cancel test_file tests/process/shared-vm-gate-cancel.test.ts
-      passed gate-cancel 'a turn cancelled at the startup gate settles cancelled while its sibling holds the gate'
+      INTAKE_TEST_VM_CONTROL=0 watched gate-cancel test_file tests/process/shared-vm-gate-cancel.test.ts
+      passed gate-cancel normal "$gate_case"
       INTAKE_TEST_VM_CONTROL=1 watched gate-bypass test_file tests/process/shared-vm-gate-cancel.test.ts
-      passed gate-bypass 'a turn cancelled at the startup gate settles cancelled while its sibling holds the gate'
+      passed gate-bypass control "$gate_case"
       ;;
     greeting-cancel)
       start_relay 8
-      watched greeting-cancel test_file tests/process/shared-vm-greeting-cancel.test.ts
-      passed greeting-cancel 'a turn cancelled while its guest is held before greeting has its containers removed'
+      INTAKE_TEST_VM_CONTROL=0 watched greeting-cancel test_file tests/process/shared-vm-greeting-cancel.test.ts
+      passed greeting-cancel normal 'a turn cancelled while its guest is held before greeting has its containers removed'
       ;;
   esac
-  local left
-  left=$(guest docker ps -aq --filter name=bench-tool- | wc -l)
+  stop_relay
+  # The tests remove their own guests; cleanup only confirms it.
+  local guests left
+  guests=$(run_guests)
+  left=$(comm -12 <(sort <<< "$guests") <(guest docker ps -a --format '{{.Names}}' --filter name=bench-tool- | sort) | wc -l)
   if ((left != 0)); then
-    echo "smoke: $left guest containers left in the VM after $lifecycle" >&2
+    echo "smoke: $left guest containers of this run left in the VM after $lifecycle" >&2
     return 1
   fi
   echo "smoke: $lifecycle passed"
 }
-cd "$state"
-"$root/tooling/deployment/bridge/pair.sh" "$vm" "$state/host" "$remote"
-if [[ $lifecycle == controlled || -n $target ]]; then
-  export INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1
-  guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
-fi
-if [[ $lifecycle == admission || $lifecycle == gate-cancel ]]; then
-  # The subscription tool worker refuses a turn before its CLI starts without a stored token, so
-  # the run gets an inert sentinel one. No real account or token is read or copied.
-  mkdir "$state/claude-store"
-  (cd "$root/intake-server" && node --import tsx --input-type=module -e '
-    import { credentialStore } from "#/agents/shared-vm/claude-credential.ts"
-    const store = credentialStore(process.argv[1])
-    store.change(store.status().revision, "sk-ant-oat01-smoke-sentinel-token")
-    store.close()
-  ' "$state/claude-store")
-  guest install -d -o 1000 -g 1000 -m 0700 "$remote/claude-store"
-  guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/claude-store/claude.sqlite" < "$state/claude-store/claude.sqlite"
-fi
-pw=$(openssl rand -hex 32)
-if [[ -n "$app_image" ]]; then
-  network=(--network=none)
-else
-  network=(-p 127.0.0.1::5432)
-fi
-docker run -d --rm --name "$db" "${network[@]}" -e POSTGRES_PASSWORD="$pw" postgres:17 >/dev/null
-for i in {1..45}; do docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null && break; sleep 1; done
-export INTAKE_TEST_ALLOW_CREATE_DATABASE=owned-sandbox
-if [[ -n "$app_image" ]]; then
-  export INTAKE_TEST_ADMIN_URL="postgresql://postgres:$pw@127.0.0.1:5432/postgres"
-  export INTAKE_VM_PORT=14313 INTAKE_VM_PAIR=/tmp/bench-pair
-  docker run --rm -d --name "$app" --network="container:$db" --cap-drop=ALL --security-opt=no-new-privileges \
-    --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --memory=900m --cpus=2 \
-    -v "$root/intake-server/tests:/app/intake-server/tests:ro" \
-    -e INTAKE_TEST_VM_LIFECYCLE -e INTAKE_TEST_ADMIN_URL -e INTAKE_TEST_ALLOW_CREATE_DATABASE -e INTAKE_VM_PORT -e INTAKE_VM_PAIR \
-    "$app_image" sleep infinity >/dev/null
-  COPYFILE_DISABLE=1 tar -C "$state/host" -cf - . | docker exec -i "$app" sh -ec 'umask 077; mkdir /tmp/bench-pair; tar -xf - --no-same-owner -C /tmp/bench-pair'
-  if command -v node >/dev/null; then runtime=node; else
-    docker cp "$app:/usr/local/bin/node" "$state/node"
-    runtime="$state/node"
+
+# Everything that allocates or waits on the VM, Docker or the tests, run as its own process
+# group so the mode's deadline can end all of it.
+run_body() {
+  relay=''
+  sibling=''
+  if [[ -n $target ]]; then
+    guard_vm
+    # Status and catalogue forwarding would start processes in the personal services.
+    export INTAKE_VM_STATUS_FORWARDING=0
+    label=$(guest docker image inspect --format '{{ index .Config.Labels "bench.fixture-target" }}' "$image")
+    if [[ $label != "$target" ]]; then
+      echo "smoke: mode $lifecycle needs the $target runner; $image is labelled '${label}'" >&2
+      exit 2
+    fi
+    echo "smoke: mode $lifecycle on $image ($(guest docker image inspect --format '{{.Id}}' "$image"), $label)"
   fi
-  relay_command=("$runtime" "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$remote" "$image" "$app")
-  test_node=(docker exec "$app" node)
-else
-  dbport=$(docker port "$db" 5432/tcp | cut -d: -f2)
-  export INTAKE_TEST_ADMIN_URL="postgresql://postgres:$pw@127.0.0.1:$dbport/postgres"
-  export INTAKE_VM_PAIR="$state/host"
-  export INTAKE_VM_PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
-  relay_command=(node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$remote" "$image")
-  test_node=(node)
-fi
-if [[ -n $target ]]; then
-  export INTAKE_TEST_VM_NAME="$vm" INTAKE_TEST_VM_GUEST="$remote"
-  cd "$root/intake-server"
-  scenarios
-  exit
-fi
-"${relay_command[@]}" &
-relay=$!
-cd "$root/intake-server"
-if [[ $lifecycle == controlled ]]; then
+  cd "$state"
+  "$root/tooling/deployment/bridge/pair.sh" "$vm" "$state/host" "$remote"
+  if [[ $lifecycle == controlled || -n $target ]]; then
+    export INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1
+    guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
+  fi
+  if [[ $lifecycle == admission || $lifecycle == gate-cancel ]]; then
+    # The subscription tool worker refuses a turn before its CLI starts without a stored token, so
+    # the run gets an inert sentinel one. No real account or token is read or copied.
+    mkdir "$state/claude-store"
+    (cd "$root/intake-server" && node --import tsx --input-type=module -e '
+      import { credentialStore } from "#/agents/shared-vm/claude-credential.ts"
+      const store = credentialStore(process.argv[1])
+      store.change(store.status().revision, "sk-ant-oat01-smoke-sentinel-token")
+      store.close()
+    ' "$state/claude-store")
+    guest install -d -o 1000 -g 1000 -m 0700 "$remote/claude-store"
+    guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/claude-store/claude.sqlite" < "$state/claude-store/claude.sqlite"
+  fi
+  pw=$(openssl rand -hex 32)
+  if [[ -n "$app_image" ]]; then
+    network=(--network=none)
+  else
+    network=(-p 127.0.0.1::5432)
+  fi
+  docker run -d --rm --name "$db" "${network[@]}" -e POSTGRES_PASSWORD="$pw" postgres:17 >/dev/null
+  for i in {1..45}; do docker exec "$db" pg_isready -h 127.0.0.1 -U postgres >/dev/null && break; sleep 1; done
+  export INTAKE_TEST_ALLOW_CREATE_DATABASE=owned-sandbox
+  if [[ -n "$app_image" ]]; then
+    export INTAKE_TEST_ADMIN_URL="postgresql://postgres:$pw@127.0.0.1:5432/postgres"
+    export INTAKE_VM_PORT=14313 INTAKE_VM_PAIR=/tmp/bench-pair
+    docker run --rm -d --name "$app" --network="container:$db" --cap-drop=ALL --security-opt=no-new-privileges \
+      --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m --memory=900m --cpus=2 \
+      -v "$root/intake-server/tests:/app/intake-server/tests:ro" \
+      -e INTAKE_TEST_VM_LIFECYCLE -e INTAKE_TEST_ADMIN_URL -e INTAKE_TEST_ALLOW_CREATE_DATABASE -e INTAKE_VM_PORT -e INTAKE_VM_PAIR \
+      "$app_image" sleep infinity >/dev/null
+    COPYFILE_DISABLE=1 tar -C "$state/host" -cf - . | docker exec -i "$app" sh -ec 'umask 077; mkdir /tmp/bench-pair; tar -xf - --no-same-owner -C /tmp/bench-pair'
+    if command -v node >/dev/null; then runtime=node; else
+      docker cp "$app:/usr/local/bin/node" "$state/node"
+      runtime="$state/node"
+    fi
+    relay_command=("$runtime" "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$remote" "$image" "$app")
+    test_node=(docker exec "$app" node)
+  else
+    dbport=$(docker port "$db" 5432/tcp | cut -d: -f2)
+    export INTAKE_TEST_ADMIN_URL="postgresql://postgres:$pw@127.0.0.1:$dbport/postgres"
+    export INTAKE_VM_PAIR="$state/host"
+    export INTAKE_VM_PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
+    relay_command=(node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$remote" "$image")
+    test_node=(node)
+  fi
+  if [[ -n $target ]]; then
+    export INTAKE_TEST_VM_NAME="$vm" INTAKE_TEST_VM_GUEST="$remote"
+    cd "$root/intake-server"
+    scenarios
+    exit
+  fi
   "${relay_command[@]}" &
-  sibling=$!
-  "${test_node[@]}" --import tsx --test tests/process/shared-vm-cancellation.test.ts
-  exit
-fi
-"${test_node[@]}" --import tsx --test tests/process/shared-vm.test.ts
-"${test_node[@]}" --import tsx --test --test-name-pattern="the session worker runs a synthetic session" tests/process/session-worker.test.ts
-count=$(limactl shell --workdir=/ "$vm" sudo grep -rlx done "$remote/sessions" | wc -l)
-test "$count" -eq 4
+  relay=$!
+  cd "$root/intake-server"
+  if [[ $lifecycle == controlled ]]; then
+    "${relay_command[@]}" &
+    sibling=$!
+    "${test_node[@]}" --import tsx --test tests/process/shared-vm-cancellation.test.ts
+    exit
+  fi
+  "${test_node[@]}" --import tsx --test tests/process/shared-vm.test.ts
+  "${test_node[@]}" --import tsx --test --test-name-pattern="the session worker runs a synthetic session" tests/process/session-worker.test.ts
+  count=$(limactl shell --workdir=/ "$vm" sudo grep -rlx done "$remote/sessions" | wc -l)
+  test "$count" -eq 4
+}
+
+begun=$SECONDS
+if [[ -n $mode_deadline ]]; then mode_deadline=${INTAKE_TEST_VM_MODE_DEADLINE:-$mode_deadline}; fi
+set -m
+run_body &
+body=$!
+set +m
+while kill -0 "$body" 2>/dev/null; do
+  if [[ -n $mode_deadline ]] && ((SECONDS - begun > mode_deadline)); then
+    echo "smoke: mode $lifecycle passed its ${mode_deadline}s deadline" >&2
+    exit 124
+  fi
+  sleep 1
+done
+wait "$body"
