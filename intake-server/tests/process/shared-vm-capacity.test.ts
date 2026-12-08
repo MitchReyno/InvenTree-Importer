@@ -156,11 +156,17 @@ test(
     let claimed = false
     let started = false
     let settled = false
+    // Its slot while claimed: `none` until a command is recorded, `vm` once one is.
+    let slotHeld = false
+    let commanded = false
     run.finally(() => (settled = true))
     await within(
       async () => {
         const state = await sessionState(world.world.pool, extra.attempt)
+        const slot = await heldSlot(world.world.pool, extra.attempt)
         claimed ||= state.session_state === 'running' && state.turn_count === '1'
+        slotHeld ||= slot?.turn_child === 'none'
+        commanded ||= slot?.turn_child === 'vm'
         started ||= state.native_session_id !== null
         return settled || started
       },
@@ -181,6 +187,8 @@ test(
     }
     assert.equal(await run, 'queued')
     assert.equal(claimed, true, 'the extra session claimed before it was requeued')
+    assert.equal(slotHeld, true, 'its slot was seen held')
+    assert.equal(commanded, false, 'no command was recorded while it held its slot')
     const state = await sessionState(world.world.pool, extra.attempt)
     assert.equal(state.session_state, 'queued')
     assert.equal(state.turn_count, '0', 'its turn count is restored')
