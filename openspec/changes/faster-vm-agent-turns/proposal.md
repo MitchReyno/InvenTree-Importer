@@ -54,7 +54,7 @@ In scope:
   - Every guest launch command runs the bundles when the image has them, and falls back to `tsx` on an older image.
   - The two image stages used only by tests keep working.
   - In PR-2, a guard test fails if a guest bundle imports the database layer. PR-1 still bundles those imports.
-  - A smoke script runs every entry point and real guest path on the built image, with TypeScript loading disabled.
+  - Every launch disables TypeScript loading, and the existing dispatch and live qualification harnesses run every entry point on the built image.
   - The runner image digest covers the new build inputs.
 - **No database layer in the guest (option 1).** Move what the guest's turn code needs out of `session-runner.ts` into a module that imports no database code. The move changes no behaviour, and the host keeps its imports.
 - **Docs.** Update the owning architecture and deployment docs.
@@ -72,7 +72,7 @@ Non-goals:
 Compatibility and authority:
 
 - A relay from before this change still works, because the coordinator and lane protocol don't change.
-- New launchers run an old image through `tsx`, and old launchers still run on a new image (design "Launcher and image in either order").
+- Launchers and the runner image must come from the same version; `pnpm dev` keeps them matched (design "Launcher and image from the same version").
 - The guest's authority is unchanged.
 
 ## Reuse and dependency assessment
@@ -100,7 +100,7 @@ None.
 
 ### Modified capabilities
 
-None. The prebuilt bundles change no spec-level behaviour, so they add no requirement; they are verified by the smoke script and the process tier running on the bundles.
+None. The prebuilt bundles change no spec-level behaviour, so they add no requirement; they are verified by the qualification matrix running on the bundles.
 
 ## Impact and dependencies
 
@@ -111,7 +111,7 @@ None. The prebuilt bundles change no spec-level behaviour, so they add no requir
   - The guest entry points (`guest-main.ts`, `tool-worker.ts`).
   - The session runner module split.
   - `tooling/dev/runner-digest.cjs` and `runner.Dockerfile.dockerignore` (the runner digest and build context).
-  - Deployment tests (`tooling/deployment/tests/test_tool_turn.py` and the dispatch smoke scripts).
+  - Deployment tests (`test_tool_turn.py`, `test_operator_key.py` and the dispatch smoke matchers).
   - Docs: `intake-server/src/agents/ARCHITECTURE.md` and `tooling/deployment/README.md`.
 - **No change to the contract or database.**
 - **BI-022 (`agent-stage-inputs-outputs`).** That work is in progress in another session. Its tasks change `native-turn.ts`, `session-runner.ts`, `tool-worker.ts`, the relay and the coordinator. This change keeps its edits to those files small and mechanical, and the module split is a pure move. Whichever change lands second rebases; see design "Coordination with BI-022".
@@ -120,4 +120,4 @@ None. The prebuilt bundles change no spec-level behaviour, so they add no requir
 ## Open decisions and assumptions
 
 - **Decision: prepared guests moved out (Mitch, 2026-12-08).** This change delivers prebuilt guest code only. `prepared-vm-guests` (BI-036) holds the option 2 draft and its open findings, and is planned when it is picked up.
-- **Assumption: rollback.** Reverting PR-1 restores the `tsx` launches; the launchers' label check means either order of launcher and image works.
+- **Assumption: rollback.** Reverting PR-1 restores the `tsx` launches, with the runner refreshed to match.

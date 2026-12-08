@@ -45,7 +45,7 @@ The proposal's measurements show where the time goes. A cold `tsx` load of the t
 
     A dependency added to a workspace package later therefore fails the image build, not a turn.
   - **No source left in the output.** `#/*` subpath imports and relative imports are always bundled, never marked external. After the build, the script reads the metafile and fails if any output still imports a `.ts`, `.mts` or `.tsx` path.
-  - **Image check.** The smoke script runs each entry point in the built image under `node --no-experimental-strip-types` (see "Verification strategy"), so any remaining `.ts` load fails the check.
+  - **No TypeScript at run time.** Every launch passes `--no-experimental-strip-types`, so a remaining `.ts` load fails the guest instead of running slowly. The qualification matrix runs every entry point that way.
 - **The dependency.** `esbuild` becomes a direct `intake-server` dependency at the version `tsx` 4.23.15 already pulls in (0.28.2). It is a runtime dependency because the app image installs with `--prod`. The lockfile gains no new package.
 - **Alternatives rejected.**
   - **Build in `app.Dockerfile`.** It would put guest bundles in the host app image and change the host build for a guest-only concern.
@@ -60,7 +60,6 @@ The proposal's measurements show where the time goes. A cold `tsx` load of the t
   - It copies the fixture to `src/agents/shared-vm/vm-lifecycle-worker.mjs`, beside `frames.ts`, where its `./frames.ts` import resolves as it does today. The runner dockerignore already admits the fixture.
   - It runs `build-guest.cjs --entry` on that path.
   - It copies the bundle over `dist/guest/tool-worker.mjs` in the `controlled-lifecycle` target.
-  - It also keeps today's replacement of `src/agents/shared-vm/tool-worker.ts` with the fixture, so an old launcher on the new target still runs the fixture. Rows O2 and O3 of the qualification matrix cover it.
 
   The personal target never contains the fixture. The fixture is checked the way it is used: through the cancellation qualification in `tooling/deployment/README.md` (`tests/dispatch/smoke.sh` with `INTAKE_TEST_VM_LIFECYCLE=controlled`), not by a bare import, because it starts a socket server and waits for a peer.
 - **`controlled-provider`** only sets provider executables and needs no change.
@@ -68,9 +67,10 @@ The proposal's measurements show where the time goes. A cold `tsx` load of the t
 
 ### Keep the database layer out of the guest's imports
 
-- **The import path.**
-  - `native-turn.ts` imports runtime helpers from `agents/session/session-runner.ts`, which pulls in the database layer (59 of the worker graph's 165 files import `drizzle-orm` or `pg`).
-  - The helpers that the guest's turn code needs at runtime move to a new `agents/session/turn-runtime.ts`, which imports no database code.
+- **The import paths.** Two edges reach the database layer:
+  - `native-turn.ts` imports runtime helpers from `agents/session/session-runner.ts`, which pulls it in (59 of the worker graph's 165 files import `drizzle-orm` or `pg`).
+  - `guest-turn.ts` reaches `db/authority.ts` through `synthetic-turn.ts` and `synthetic-lead.ts`, independently of `nativeDriver`.
+  - The helpers that the guest's turn code needs at runtime, on both edges, move to a new `agents/session/turn-runtime.ts` or the nearest database-free owner, which imports no database code.
   - `session-runner.ts` re-exports nothing new. Its own callers import the moved helpers from the new module, and the guest imports only the new module.
   - The implementer lists the exact helpers from the bundle's metafile and records them in `notes.md`.
 - **Type-only imports stay.** `import type { SessionDriverContext }` is erased, so `tool-worker.ts`'s type import from `session-runner.ts` costs nothing at runtime.
@@ -95,52 +95,52 @@ The proposal's measurements show where the time goes. A cold `tsx` load of the t
 
 - **No new state.** The bundles and the import split add no stored or persisted state, and change no contract or database.
 - **No change to authority.** Each guest runs the same code with the same mounts, credentials and policy reads as today.
-- **Failures.** A bundle that can't load fails the guest before it greets, the same way a broken `tsx` load does today. The build's resolution and TypeScript checks and the smoke script catch this before merge.
+- **Failures.** A bundle that can't load fails the guest before it greets, the same way a broken `tsx` load does today. The build's resolution and TypeScript checks and the qualification matrix catch this before merge.
 
 ## Verification strategy
 
 | Outcome or risk | Check | Boundary it establishes |
 | --- | --- | --- |
-| Every bundle loads without TypeScript and resolves its packages | `build-guest.cjs` fails the build if any external import does not resolve from `dist/guest`, or if any output imports a TypeScript path. The smoke script below runs every entry point with `--no-experimental-strip-types`. | The real image's module resolution. |
+| Every bundle loads without TypeScript and resolves its packages | `build-guest.cjs` fails the build if any external import does not resolve from `dist/guest`, or if any output imports a TypeScript path. The qualification matrix runs every entry point with `--no-experimental-strip-types`. | The real image's module resolution. |
 | Real guest paths on the bundles | The qualification matrix below. Every row is required; each selects its cases by name and fails if a selected case does not run, and every step has a time limit and teardown. | The launch commands and every entry point on the real image. |
 | No database layer in the guest | Bundle import guard test (esbuild metafile, deny-list) | Static import graph of each entry point. |
 | Moved helpers behave the same | Existing session runner and native-turn unit tests, unchanged | Behaviour preserved by the move. |
-| Launch commands | `test_tool_turn.py` updated | Launcher arguments. |
+| Launch commands | `test_tool_turn.py` and `test_operator_key.py` updated | Launcher arguments. |
 | Digest covers the build | `tooling/tests/dev-runner-digest.test.cjs` | Image refresh on build-input change. |
 | Latency saved | Manual VM evidence on each PR, for several turns per route, before and after. The measure is on the coordinator's clock: from a turn attempt starting to look for a connection (`vm_turn_acquiring`) to its provider admission (`vm_turn_admitted`). Each `runTurn` invocation gets its own sample ID, because the turn's identity counter is restored on requeue; a retried turn is a new sample, and an attempt with no admission is reported as a miss, not paired. `vm_turn_admitted` is logged once, at the point the startup gate already admits the provider: its first validated provider frame, which for Claude with a non-default effort is the `sentEffort` frame before the session frame. It is logged only for that admission, never for a gate release caused by failure, timeout or cleanup, and carries the sample ID, route, the peer it ran on, and whether that connection was started for the attempt or already idle. The cold start's share is also on the coordinator's clock: `vm_guest_go` when `startGuest` writes `go`, and `vm_guest_greeted` at the validated greeting, keyed by the offer's peer and labelled with whether a turn or a probe asked for it. A turn's cold-start time is the pair whose peer matches its admission; probe-started guests are excluded. Unit regressions cover a failed acquisition, a retry and a probe in between, and an effort frame before the session frame. The harness is a live run through `pnpm dev`; the fake-Lima process tests are regressions only. | Real VM; attached to the PR, not committed. |
 
 ### Qualification matrix (PR-1, rerun in PR-2)
 
-`tooling/deployment/tests/guest-bundle-smoke.sh` runs the offline rows; it builds and loads `controlled-provider` and `controlled-lifecycle` itself, because `pnpm vm:setup` builds only `personal`. The live rows run on the personal image with linked accounts and go on the PR. In every row, **expected command** is checked with `docker inspect` on each container the guest started: `.Image` and the full command line. "Bundle" means `node --no-experimental-strip-types --enable-source-maps dist/guest/<entry>.mjs` with no `--import tsx`; "tsx" means today's `node --import tsx src/…`.
+The matrix reuses the existing harnesses and adds no new smoke script. Every row runs against a runner built from the same checkout as its launchers, and checks two things:
 
-| Row | Image | Launcher (relay and `tool-turn.sh` from the same checkout) | Relay settings | Cases, selected by name | Expected command |
-| --- | --- | --- | --- | --- | --- |
-| O1 | `controlled-provider`, labelled | New | Plain route, controlled provider | `shared-vm.test.ts` `claude` and `codex` cases, with `INTAKE_VM_PAIR` | Bundle (supervisor) |
-| O2 | `controlled-lifecycle`, labelled | New | Tool route, controlled provider | `shared-vm-cancellation.test.ts`, with `INTAKE_TEST_VM_LIFECYCLE=controlled` | Bundle (worker fixture, supervisor, egress image) |
-| O3 | `controlled-lifecycle`, labelled | Old (checkout before PR-1) | Same as O2 | Same as O2 | tsx (worker fixture at its source path, supervisor) |
-| O4 | `controlled-provider` with the label removed | New | Same as O1 | Same as O1 | tsx |
-| O5 | `controlled-provider`, labelled | New `tool-turn.sh`, driven directly | — | Retag between inspect and launch; then retag and prune before the first create | Every container's `.Image` is the original ID after a retag alone, the replacement ID after the prune |
-| O6 | `controlled-provider`, labelled | New `personal-claude.sh` and `personal-codex.sh` | — | `credential-main` status and `catalog-main` catalogue against fixture stores | Bundle |
-| L1 | `personal` | New | One paired plain relay per case, with `INTAKE_VM_CLAUDE_SUBSCRIPTION=1` or `INTAKE_VM_CODEX_SUBSCRIPTION=1`, `INTAKE_VM_BUILTIN_TOOLS` unset, the test's pairing directory and coordinator port | `shared-vm.test.ts` `personal-subscription` (with `INTAKE_TEST_LIVE_CLAUDE=personal-subscription`) and `chatgpt-subscription` (with `INTAKE_TEST_LIVE_CODEX=chatgpt-subscription`) | Bundle (supervisor) |
-| L2 | `personal` | New | As `live-tools.sh` sets up, once per provider | `live-tools.sh` tool cases, Claude and Codex | Bundle (worker and supervisor) |
+- **Its own pass condition.** Each row uses the harness's existing condition, unchanged.
+- **The commands that really ran.** Each launcher (`relay.mjs` for the plain route, `tool-turn.sh`, `personal-claude.sh`, `personal-codex.sh`) writes a `guest_launch` JSON line to its stderr just before it starts each container. The line gives the run ID, the role (`supervisor`, `worker`, `egress`, `credential`, `catalog`), the image reference and the full argument list. The row reads these lines, so nothing depends on inspecting containers that `--rm` and teardown have already removed. For the Node roles, "Bundle" means `node --no-experimental-strip-types --enable-source-maps dist/guest/<entry>.mjs`, with no `--import tsx`. Egress keeps `python3 guest-egress.py`.
 
-A completed native tool turn is not attempted offline: tool-route admission needs subscription state the controlled provider can't satisfy. L2 is the production worker's proof.
+| Row | Image | Harness and settings | Pass condition (existing) | Expected launches |
+| --- | --- | --- | --- | --- |
+| O1 | `controlled-provider` runner, built and loaded as `tooling/deployment/README.md` describes | `tests/dispatch/smoke.sh "$vm" <runner>`, unchanged: its plain relay, the `shared-vm.test.ts` cases (the live ones skip by design) and the synthetic session-worker case | The script's four completed journals, which prove both native plain turns and the synthetic ask/resume session ran | Bundle supervisor for every run |
+| O2 | `controlled-lifecycle` runner | The same script with `INTAKE_TEST_VM_LIFECYCLE=controlled`, as the README's cancellation qualification | The cancellation test and its journals | Bundle worker (the fixture) and supervisor; egress as today |
+| L1 | `personal` | One paired plain relay per case, with `INTAKE_VM_CLAUDE_SUBSCRIPTION=1` or `INTAKE_VM_CODEX_SUBSCRIPTION=1`, `INTAKE_VM_BUILTIN_TOOLS` unset, and the test's pairing directory and coordinator port. Then `shared-vm.test.ts` with `INTAKE_TEST_LIVE_CLAUDE=personal-subscription` or `INTAKE_TEST_LIVE_CODEX=chatgpt-subscription` | The selected case passes; a skip of the selected case fails the row | Bundle supervisor |
+| L2 | `personal` | `tests/dispatch/live-tools.sh`, once for Claude and once for Codex | Its existing checks | Bundle worker and supervisor; egress as today |
+| L3 | `personal`, through `pnpm dev` | The Settings page's provider status and model catalogue, for both providers with linked accounts | Each provider shows as paired, and its catalogue is not empty | Bundle `credential` and `catalog` |
+
+A completed native tool turn is not attempted offline: tool-route admission needs subscription state the controlled provider can't satisfy, so L2 is the production worker's proof. Unit tests (`test_tool_turn.py` and `test_operator_key.py`) check every launcher's argument list, including the flag.
 
 ## Migration, rollout and recovery
 
 - **No data migration.** The change touches no database, contract version or persisted guest state.
 - **Rollout.** Rollout is the runner image refresh `pnpm dev` already does when the digest changes, plus restarting `pnpm dev`.
-- **Launcher and image in either order (PR-1).** A relay or provider service script can be restarted from a new checkout before the new runner is loaded, or rolled back after it. Both orders keep working:
-  - **New launcher, old image.** The runner image gets a label, `org.invimport.guest-format=bundle-1`. Each launcher (`tool-turn.sh`, `relay.mjs` `guestArgs`, `personal-claude.sh`, `personal-codex.sh`) resolves the tag once, with one `docker image inspect` that returns the image ID and the label together, and starts every container of the set by that image ID. A retag between the inspect and the launch therefore can't mix images, or pair the bundle command with an image that lacks the bundles. If `vm:setup` prunes that image before the first container is created, the first `docker run` reports the image missing; the launcher then re-inspects the tag once and launches by the new ID. Any other failure, or a second miss, fails the guest as today. Without the label, it launches through `tsx` as today. Matrix row O5 checks this.
-  - **Old launcher, new image.** The image still contains `src`, `tsx` and the workspace packages, because it is built `FROM` the app stage. An old launcher's `node --import tsx src/…` therefore still runs.
-  - **Removal.** The `tsx` fallback is removed once no supported image lacks the label. This change does not remove it; task 3 records the follow-up.
-  - **Tests.** `test_tool_turn.py` covers both branches of the label check. Matrix rows O3, O4 and O5 cover old launcher on new image, new launcher on unlabelled image, and the retag and prune races.
+- **Launcher and image from the same version.** The launchers and the runner image must come from the same checkout; mixed versions are not supported.
+  - **The normal path.** `pnpm dev` already refreshes the runner when its digest changes, before it starts the relays, so the two always match.
+  - **A manual relay or provider-script restart** after pulling a new checkout must be preceded by `pnpm vm:setup`. `tooling/deployment/README.md` says so.
+  - **Mismatched anyway.** A new launcher on an old image finds no `dist/guest`, so the guest exits before greeting and the turn is handled as any failed start is today. An old launcher on a new image still runs, because the image keeps `src` and `tsx` from the app stage.
+  - **No check in the launchers.** They don't inspect the image, retry or fall back.
 - **Rollback.** Reverting PR-1 restores the `tsx` launches, and the image refresh follows the digest. Reverting PR-2 restores the imports.
 - **Observability.**
   - **Coordinator events.** The coordinator logs `vm_turn_acquiring` and `vm_turn_admitted` with a per-attempt sample ID, and `vm_guest_go` and `vm_guest_greeted` with the offer's peer and who asked for it (PR-1).
 
 ## Risks and open decisions
 
-- **Bundling surprises.** A dynamic import or path-relative read added later to the guest graph could break in the bundle. The build's resolution check and the smoke script catch it before merge.
+- **Bundling surprises.** A dynamic import or path-relative read added later to the guest graph could break in the bundle. The build's resolution check and the qualification matrix catch it before merge.
 - **BI-022 conflicts.** See "Coordination with BI-022". The cost is a rebase, not a design conflict.
 - **Prepared guests deferred.** Container and Node start-up stay on the turn's path. `prepared-vm-guests` (BI-036) owns that, with the findings its draft still has to resolve.

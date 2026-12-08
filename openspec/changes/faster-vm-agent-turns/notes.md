@@ -147,6 +147,14 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
   Ten rounds in, the loop is not converging, so the choice goes to Mitch: drop mixed-version support, or keep patching.
 
+- **2026-12-08T21:40+11:00, decision (Mitch): drop mixed-version launcher support.** Launchers and runner come from one version; `pnpm dev` already keeps them matched.
+  - **Removed:** the image label, the inspect-and-retry, the `tsx` fallback, the source-path lifecycle fixture, and matrix rows O3–O6. That removes round 10's findings 4 and 5.
+  - **Round 10's other findings, on the simpler footing:**
+    1. every launch now passes `--no-experimental-strip-types`, and each launcher logs a `guest_launch` line with its arguments before it starts a container, so nothing depends on inspecting removed containers;
+    2. the credential and catalogue entry points are proven live (L3, the Settings page with linked accounts), with `test_operator_key.py` for their arguments, instead of an offline row that would hit the real CLIs;
+    3. O1 reuses `tests/dispatch/smoke.sh` unchanged, synthetic case and four-journal check included, and task 2 names both database edges.
+- **Impact check before round 11.** A search for label, fallback, either-order, O3–O6 and `guest-bundle-smoke` wording over the change: every match was removed or rewritten. The `tsx` follow-up line in task 3.2 is gone, since there is no fallback.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
