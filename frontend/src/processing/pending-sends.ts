@@ -34,7 +34,21 @@ let order = 0
 const listeners = new Set<() => void>()
 const NONE: readonly PendingSend[] = []
 
-function subscribe(listener: () => void) {
+let heldSnapshot: readonly PendingSend[] = NONE
+
+function refreshHeldSnapshot() {
+  const next: PendingSend[] = []
+  for (const sends of pendingSends.values()) {
+    for (const send of sends) {
+      if (send.status === 'sending' || send.status === 'unconfirmed') {
+        next.push(send)
+      }
+    }
+  }
+  heldSnapshot = next.length ? next : NONE
+}
+
+export function subscribePendingSends(listener: () => void) {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
@@ -52,6 +66,7 @@ function publish(storeKey: string, sends: readonly PendingSend[]) {
   if (savedSeqs.length) {
     floors.set(storeKey, Math.max(floors.get(storeKey) ?? 0, ...savedSeqs))
   }
+  refreshHeldSnapshot()
   listeners.forEach((listener) => listener())
 }
 
@@ -85,6 +100,7 @@ export function dropScopeSends(scope: ServerScope) {
     sessions.delete(key)
   })
   if (ended.length) {
+    refreshHeldSnapshot()
     listeners.forEach((listener) => listener())
   }
 }
@@ -153,9 +169,42 @@ export function hasPendingSend(storeKey: string) {
   return (pendingSends.get(storeKey) ?? NONE).some((send) => send.status !== 'saved')
 }
 
+/** Whether the send with this delivery key is still held (neither discarded nor cleared). */
+export function hasPendingSendKey(storeKey: string, key: string) {
+  return (pendingSends.get(storeKey) ?? NONE).some((candidate) => candidate.key === key)
+}
+
+/** Whether any session still has a chat send in flight or unconfirmed. */
+export function hasAnyPendingSend() {
+  for (const sends of pendingSends.values()) {
+    if (sends.some((send) => send.status !== 'saved')) {
+      return true
+    }
+  }
+
+  return false
+}
+
+/** Discards every held send and floor across sessions when the operator abandons unsaved work. */
+export function clearPendingSends() {
+  const hadAny = pendingSends.size > 0 || sessions.size > 0 || floors.size > 0
+  pendingSends.clear()
+  sessions.clear()
+  floors.clear()
+  if (hadAny) {
+    heldSnapshot = NONE
+    listeners.forEach((listener) => listener())
+  }
+}
+
+/** In-flight or unconfirmed chat sends across sessions, kept readable independent of transcript cache. */
+export function useHeldPendingSends(): readonly PendingSend[] {
+  return useSyncExternalStore(subscribePendingSends, () => heldSnapshot)
+}
+
 /** The session's sends, oldest first. */
 export function usePendingSends(storeKey: string) {
-  return useSyncExternalStore(subscribe, () => pendingSends.get(storeKey) ?? NONE)
+  return useSyncExternalStore(subscribePendingSends, () => pendingSends.get(storeKey) ?? NONE)
 }
 
 type HistoryRow = { id: string; who: string; details: { kind: string; text?: string } }

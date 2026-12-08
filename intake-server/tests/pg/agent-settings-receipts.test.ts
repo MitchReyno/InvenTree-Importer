@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
-import type { AgentSettingsUpdateDto } from '@invimport/contracts'
+import { HISTORY_HEADER, type AgentSettingsUpdateDto } from '@invimport/contracts'
 import { agentsClient, IntakeRequestError } from '@invimport/contracts/client'
 import { processingFixture } from '../support/processing.ts'
 import { requestProcessingFixtureJson } from '../support/processing-http.ts'
@@ -304,6 +304,7 @@ test('the replay and save_outcome_unknown reach the generated client through the
         headers: {
           ...Object.fromEntries(new Headers(init?.headers)),
           origin: fixture.config.origin,
+          [HISTORY_HEADER]: bootstrap.value.history_id,
         },
       })
     const client = agentsClient(fixture.config.origin, bootstrap.value.csrf_token, transport)

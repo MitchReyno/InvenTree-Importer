@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
 import { appPage, settingsSection } from './app-route'
 import {
   settingsReturnAfter,
@@ -41,6 +42,9 @@ export function useNavigationGuard() {
   const beforeLeave = useRef<(() => Promise<boolean>) | undefined>(undefined)
   // The navigation waiting for that save, if any.
   const leaving = useRef<(() => void) | undefined>(undefined)
+
+  const isDirty = () => dirty.current || hasUnsavedDrafts()
+
   const onDirtyChange = useCallback(
     (value: boolean, saveBeforeLeaving?: () => Promise<boolean>) => {
       if (value && !dirty.current) {
@@ -48,13 +52,29 @@ export function useNavigationGuard() {
       }
       dirty.current = value
       beforeLeave.current = value ? saveBeforeLeaving : undefined
-      if (!value) {
+      if (!value && !hasUnsavedDrafts()) {
         protectedUrl.current = null
         setNavigationBlocked(false)
       }
     },
     [],
   )
+
+  useEffect(() => {
+    const syncDrafts = () => {
+      if (hasUnsavedDrafts()) {
+        if (!protectedUrl.current) {
+          protectedUrl.current = location.href
+        }
+      } else if (!dirty.current) {
+        protectedUrl.current = null
+        setNavigationBlocked(false)
+      }
+    }
+
+    syncDrafts()
+    return subscribeUnsavedDrafts(syncDrafts)
+  }, [])
 
   useEffect(() => {
     /**
@@ -75,7 +95,7 @@ export function useNavigationGuard() {
           // The departure was dropped while its save ran; its outcome shows on the page.
           return
         }
-        if (saved && !dirty.current) {
+        if (saved && !isDirty()) {
           destination()
         } else {
           setNavigationBlocked(true)
@@ -85,7 +105,7 @@ export function useNavigationGuard() {
 
     function acceptRoute() {
       const next = location.hash.slice(1)
-      if (dirty.current && withinAgentsPage(accepted.current.route, next)) {
+      if (isDirty() && withinAgentsPage(accepted.current.route, next)) {
         // Moving to another subsection drops a departure still waiting for its save; the
         // restored entry of that departure itself is not a move.
         if (next !== accepted.current.route) {
@@ -93,14 +113,16 @@ export function useNavigationGuard() {
         }
         // The drafts stay mounted; the guard now protects this subsection's URL.
         protectedUrl.current = location.href
-      } else if (dirty.current) {
-        if (protectedUrl.current && location.href !== protectedUrl.current) {
+      } else if (isDirty()) {
+        const restoreUrl =
+          protectedUrl.current ?? new URL(`#${accepted.current.route}`, location.href).href
+        if (location.href !== restoreUrl) {
           // Restore the editor URL without consuming the requested history destination.
           // Retrying Back after save/discard can still reach that destination.
           history.pushState(
             withSettingsReturn(history.state, accepted.current.settingsReturn),
             '',
-            protectedUrl.current,
+            restoreUrl,
           )
           if (beforeLeave.current) {
             // The requested entry sits just behind the restored one.
@@ -130,7 +152,7 @@ export function useNavigationGuard() {
 
     function guardLink(event: MouseEvent) {
       if (
-        !dirty.current ||
+        !isDirty() ||
         event.defaultPrevented ||
         event.button !== 0 ||
         event.metaKey ||
@@ -171,7 +193,7 @@ export function useNavigationGuard() {
     }
 
     function guardUnload(event: BeforeUnloadEvent) {
-      if (dirty.current) {
+      if (isDirty()) {
         event.preventDefault()
         event.returnValue = ''
       }
@@ -202,7 +224,7 @@ export function useNavigationGuard() {
       return
     }
     history.replaceState(history.state, '', `#${next}`)
-    if (dirty.current) {
+    if (isDirty()) {
       protectedUrl.current = location.href
     }
     accepted.current = { ...accepted.current, route: next }
@@ -213,12 +235,16 @@ export function useNavigationGuard() {
   /** The operator opened the subsection the route already names, so it no longer comes from scrolling. */
   const reopenSubsection = useCallback(() => setRouteFromScroll(false), [])
 
+  /** Whether any page holds input it hasn't saved. */
+  const hasUnsavedInput = useCallback(() => dirty.current || hasUnsavedDrafts(), [])
+
   return {
     route,
     routeFromScroll,
     settingsReturn,
     navigationBlocked,
     onDirtyChange,
+    hasUnsavedInput,
     replaceSubsection,
     reopenSubsection,
   }

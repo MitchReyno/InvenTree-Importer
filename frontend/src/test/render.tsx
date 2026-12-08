@@ -12,6 +12,9 @@ import {
 import type { ServerScope } from '#/queries/scope'
 import { batchCommands } from './batch-commands'
 
+/** The database history a test server's bootstrap names. */
+export const fixtureHistory = '70000000-0000-4000-8000-000000000007'
+
 export const fixtureScope: ServerScope = {
   origin: 'http://localhost:3000',
   actorId: '50000000-0000-4000-8000-000000000005',

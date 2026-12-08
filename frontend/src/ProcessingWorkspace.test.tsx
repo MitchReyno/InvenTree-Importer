@@ -4,6 +4,7 @@ import { IntakeRequestError } from '@invimport/contracts/client'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest'
 import { setDebugMode } from '#/test/debug-mode'
+import { clearPending } from '#/processing/pending-messages'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { cancelVerified, freshReads } from './queries/fresh-reads'
 import {
@@ -873,6 +874,75 @@ test('closing the drawer with an unsaved answer asks first, and discards only on
   expect(dirty).toHaveBeenLastCalledWith(true)
 
   await user.click(within(drawer).getByRole('button', { name: 'Discard answer and close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(dirty).toHaveBeenLastCalledWith(false)
+})
+
+test('closing the drawer with an unsaved chat message asks first, and discards only on request', async () => {
+  const user = userEvent.setup()
+  mountInventoryDrawer(inventorySnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  const composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  await user.type(composer, 'Keep this chat draft')
+
+  await user.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(within(drawer).getByRole('alert')).toHaveTextContent(
+    'Send or discard your unsaved message before closing this session.',
+  )
+  expect(composer).toHaveValue('Keep this chat draft')
+
+  await user.click(within(drawer).getByRole('button', { name: 'Discard message and close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  clearPending('')
+})
+
+test('whitespace-only drawer draft does not hold close or reappear on reopen, and discard clears the draft', async () => {
+  const user = userEvent.setup()
+  mountInventoryDrawer(inventorySnapshot(), undefined, { fromRow: true })
+  await user.click(
+    await screen.findByRole('button', { name: 'Open session: Inventory · Packet A' }),
+  )
+  let drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  let composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  await user.type(composer, '   ')
+  await user.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Open session: Inventory · Packet A' }))
+  drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  expect(composer).toHaveValue('')
+
+  await user.type(composer, 'Discard this note')
+  await user.click(within(drawer).getByRole('button', { name: 'Close' }))
+  await user.click(within(drawer).getByRole('button', { name: 'Discard message and close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Open session: Inventory · Packet A' }))
+  drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  expect(await within(drawer).findByRole('textbox', { name: 'Message Inventory' })).toHaveValue('')
+  clearPending('')
+})
+
+test('closing the drawer with both an unsaved answer and an unsaved chat message names both before discarding', async () => {
+  const user = userEvent.setup()
+  const { dirty } = mountInventoryDrawer(inventorySnapshot())
+  const drawer = await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  await within(drawer).findByRole('form', { name: /^Session question: Is Packet A already/ })
+  await user.type(answerBox('Is Packet A already in InvenTree?'), 'Different tube')
+  const composer = await within(drawer).findByRole('textbox', { name: 'Message Inventory' })
+  await user.type(composer, 'Also keep this message')
+
+  await user.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(within(drawer).getByRole('alert')).toHaveTextContent(
+    'Save or discard your answer and unsaved message before closing this session.',
+  )
+  expect(answerBox('Is Packet A already in InvenTree?')).toHaveValue('Different tube')
+  expect(composer).toHaveValue('Also keep this message')
+
+  await user.click(
+    within(drawer).getByRole('button', { name: 'Discard answer and message and close' }),
+  )
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(dirty).toHaveBeenLastCalledWith(false)
 })

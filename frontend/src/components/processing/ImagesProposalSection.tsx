@@ -484,6 +484,7 @@ export function ImagesProposalSection({
           <Button
             variant="primary"
             busy={command.busy}
+            disabled={command.boundary}
             disabledReason={retryClosedReason}
             onClick={() => void handleRetry()}
           >

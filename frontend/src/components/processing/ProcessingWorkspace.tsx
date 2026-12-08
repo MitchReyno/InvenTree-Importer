@@ -8,6 +8,9 @@ import { useFreshRead } from '#/queries/useFreshRead'
 import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { ReadAbandoned } from '#/queries/replaced-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
+import { hasUnsavedDrafts, subscribeUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { clearPending } from '#/processing/pending-messages'
+import { pendingSendKey } from '#/processing/pending-sends'
 import { createSavedStatus, type SavedStatusStore } from '#/processing/saved-status'
 import { useRestoredSnapshot, useSnapshotWriter } from '#/queries/useSnapshot'
 import {
@@ -826,22 +829,25 @@ export function ProcessingWorkspace({
   const otherAnswerDirty = (source: string) =>
     drafts.hasOtherSources('instructions', 'correction', 'images', source)
 
-  // Drawer answers are the answer sources other than the page's.
+  // Drawer answers are the answer sources other than the page's; a chat draft typed in the
+  // drawer also protects the drawer against silent close.
   const unsavedInDrawer = otherAnswerDirty('answer')
-  // A drawer holding an unsaved answer stays open, on the job as last read, if its session
-  // leaves the read; its forms then show their questions as superseded and keep the draft.
+  const hasChatDraft = useSyncExternalStore(subscribeUnsavedDrafts, hasUnsavedDrafts)
+  const drawerHasUnsaved = unsavedInDrawer || hasChatDraft
+  // A drawer holding an unsaved answer or chat draft stays open, on the job as last read, if its
+  // session leaves the read; its forms then show their questions as superseded and keep the draft.
   const [lastDrawerJob, setLastDrawerJob] = useState(liveSessionJob)
   if (liveSessionJob && liveSessionJob !== lastDrawerJob) {
     setLastDrawerJob(liveSessionJob)
   }
   const sessionJob =
     liveSessionJob ??
-    (unsavedInDrawer && lastDrawerJob?.id === sessionJobId ? lastDrawerJob : undefined)
+    (drawerHasUnsaved && lastDrawerJob?.id === sessionJobId ? lastDrawerJob : undefined)
   // Every session drawer answers its questions in place (`DrawerAnswers`); a question already
   // pinned on the page is answered there and linked from the drawer.
   const answersInDrawer = sessionJob !== undefined
 
-  // A drawer with an unsaved answer stays open until the answer is saved or discarded.
+  // A drawer with an unsaved answer or chat draft stays open until it is saved, sent or discarded.
   const [closeBlocked, setCloseBlocked] = useState(false)
 
   // Only the live read's questions are open; a session that left has none.
@@ -849,7 +855,7 @@ export function ProcessingWorkspace({
     (question) => question.state === 'open' && !confirmedAnswer(question.id),
   )
   const allQuestions = snapshot?.jobs.flatMap((job) => job.questions) ?? []
-  if (closeBlocked && !unsavedInDrawer) {
+  if (closeBlocked && !drawerHasUnsaved) {
     setCloseBlocked(false)
   }
 
@@ -861,9 +867,9 @@ export function ProcessingWorkspace({
         key={question.id}
         onClick={(event) => {
           // On this question's own step page the link changes no route, so it closes the drawer
-          // the way Close does: never past an unsaved drawer answer.
+          // the way Close does: never past an unsaved drawer answer or chat draft.
           if (question.id === questionId && step === view) {
-            if (unsavedInDrawer) {
+            if (drawerHasUnsaved) {
               event.preventDefault()
               setCloseBlocked(true)
             } else {
@@ -879,6 +885,9 @@ export function ProcessingWorkspace({
   }
 
   function closeDrawer() {
+    if (sessionJobId) {
+      clearPending(`draft:${pendingSendKey(scope, batch.id, sessionJobId)}`)
+    }
     drawerRestore?.disarm()
     setCloseBlocked(false)
     setSessionJobId(null)
@@ -895,7 +904,7 @@ export function ProcessingWorkspace({
     !waitingForRead &&
     !offline &&
     liveSessionJob === undefined &&
-    !unsavedInDrawer
+    !drawerHasUnsaved
   // Each leave is its own event, so a session that leaves again has its link cleared again.
   const [leave, setLeave] = useState<{ jobId: string } | null>(null)
   if (sessionLeft) {
@@ -1407,7 +1416,7 @@ export function ProcessingWorkspace({
                       </AiMark>
                     }
                     onClose={() => {
-                      if (unsavedInDrawer) {
+                      if (drawerHasUnsaved) {
                         setCloseBlocked(true)
                       } else {
                         closeDrawer()
@@ -1421,11 +1430,19 @@ export function ProcessingWorkspace({
                           tone="warn"
                           action={
                             <Button size="sm" variant="ghost" onClick={closeDrawer}>
-                              Discard answer and close
+                              {unsavedInDrawer && hasChatDraft
+                                ? 'Discard answer and message and close'
+                                : unsavedInDrawer
+                                  ? 'Discard answer and close'
+                                  : 'Discard message and close'}
                             </Button>
                           }
                         >
-                          Save or discard your answer before closing this session.
+                          {unsavedInDrawer && hasChatDraft
+                            ? 'Save or discard your answer and unsaved message before closing this session.'
+                            : unsavedInDrawer
+                              ? 'Save or discard your answer before closing this session.'
+                              : 'Send or discard your unsaved message before closing this session.'}
                         </Banner>
                       </div>
                     )}

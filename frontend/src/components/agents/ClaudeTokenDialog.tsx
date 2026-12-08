@@ -1,5 +1,7 @@
 import styled from 'styled-components'
 import { Button, Dialog } from '#/components/ui'
+import { useWritesBlocked } from '#/context'
+import { isBoundaryBlock } from '#/lifecycle/write-gate'
 import { TextField } from '#/forms'
 import { color, space } from '#/theme/generated/tokens'
 import { usePersonalClaudeCredential } from './usePersonalClaudeCredential'
@@ -12,11 +14,24 @@ type Props = {
 
 /** The Claude subscription token dialog: the management key, the token, Save and Remove. */
 export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
-  const { token, status, phase, message, notice, readError, editKey, save, remove } =
-    usePersonalClaudeCredential({
-      onChanged,
-      onClose,
-    })
+  const blocked = useWritesBlocked()
+  const {
+    token,
+    status,
+    phase,
+    hasUnsaved,
+    hasUnconfirmed,
+    message,
+    notice,
+    readError,
+    editKey,
+    editToken,
+    save,
+    remove,
+  } = usePersonalClaudeCredential({
+    onChanged,
+    onClose,
+  })
   const ready = status !== undefined && phase === 'idle'
 
   let state = 'Enter the management key to read the token’s status.'
@@ -27,7 +42,11 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
   }
 
   return (
-    <Dialog title="Claude subscription token" onClose={onClose}>
+    <Dialog
+      title="Claude subscription token"
+      onClose={onClose}
+      closeDisabled={isBoundaryBlock(blocked) && hasUnsaved}
+    >
       <Form
         onSubmit={(event) => {
           event.preventDefault()
@@ -48,7 +67,17 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
           type="password"
           autoComplete="off"
           help="From claude setup-token; it starts sk-ant-oat01-."
+          onChange={(event) => editToken(event.target.value)}
         />
+        {hasUnconfirmed &&
+          !message.includes('didn’t confirm') &&
+          (isBoundaryBlock(blocked) || (!message && !readError)) && (
+            <Alert role="alert">
+              {isBoundaryBlock(blocked)
+                ? 'An earlier token change didn’t confirm before the restore; discard to load the restored data and check its status.'
+                : 'An earlier token change wasn’t confirmed; enter the management key to check its status.'}
+            </Alert>
+          )}
         {message && <Alert role="alert">{message}</Alert>}
         {notice && <p role="status">{notice}</p>}
         {readError && <Alert role="alert">{readError}</Alert>}
@@ -59,6 +88,11 @@ export function ClaudeTokenDialog({ onChanged, onClose }: Props) {
           {status?.configured && (
             <Button disabled={!ready} onClick={remove}>
               {phase === 'removing' ? 'Removing…' : 'Remove token'}
+            </Button>
+          )}
+          {blocked === 'update_required' && hasUnsaved && (
+            <Button variant="ghost" onClick={onClose}>
+              Discard and close
             </Button>
           )}
         </Actions>

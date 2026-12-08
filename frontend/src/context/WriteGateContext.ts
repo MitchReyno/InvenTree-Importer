@@ -16,3 +16,19 @@ export function useWritesBlocked(): WriteBlock | null {
 
   return useSyncExternalStore(gate?.subscribe ?? noBlock, () => gate?.blocked() ?? null)
 }
+
+export type BoundaryHandoff = {
+  state: 'reading' | 'failed' | 'read'
+  onRetry: () => void
+  onLoad: () => void
+}
+
+/**
+ * Actions for discarding kept input and adopting a restored history. Rendered inside
+ * `WritesBlockedNotice`, so both the page banner and any open modal above `<main>` offer them.
+ */
+export const BoundaryHandoffContext = createContext<BoundaryHandoff | null>(null)
+
+export function useBoundaryHandoff() {
+  return useContext(BoundaryHandoffContext)
+}

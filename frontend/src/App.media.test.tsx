@@ -1,8 +1,12 @@
 import { screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+import {
+  HISTORY_HEADER,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+} from '@invimport/contracts'
 import App from './App'
-import { render } from './test/render'
+import { fixtureHistory, render } from './test/render'
 
 beforeAll(async () => {
   await import('./components/batches/Batch')
@@ -35,7 +39,7 @@ const media: MediaSnapshotDto = {
 
 function json(value: unknown) {
   return new Response(JSON.stringify(value), {
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', [HISTORY_HEADER]: fixtureHistory },
   })
 }
 
@@ -63,6 +67,7 @@ test.each([true, false, undefined])(
           media_enabled: enabled,
           permission_gate: 'deferred_T11',
           csrf_token: 'a'.repeat(64),
+          history_id: fixtureHistory,
         })
       }
       if (path.endsWith('/activity')) {

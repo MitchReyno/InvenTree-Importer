@@ -569,3 +569,63 @@ test('a stream leaving a subscription that stays authorized gets one replacement
     await fixture.dispose()
   }
 })
+
+test('ready names the history; a head below the last sent cursor is a replacement ready', async () => {
+  const fixture = await manualFixture()
+  let socket: WebSocket | undefined
+  try {
+    const capture = await fixture.seedCapture()
+    const stream = capture.batch.cursor.stream_id
+    const history = (await fixture.http('/bootstrap')).value.history_id
+    assert.equal(typeof history, 'string')
+    const live = await connect(fixture)
+    socket = live.socket
+    live.subscribe(capture.batch.id, [capture.batch.cursor])
+    await until(
+      async () => live.frames,
+      (frames) => frames.some((frame) => frame.type === 'ready'),
+    )
+    const ready = live.frames.find((frame) => frame.type === 'ready')!
+    assert.equal(ready.type, 'ready')
+    assert.equal(ready.history_id, history)
+    const head = BigInt(ready.cursors[0].sequence)
+    const seen = live.frames.length
+
+    // Test-only: the stream's newest event is gone and its head moves back, as after a restore
+    // that kept the same history identity.
+    const client = await fixture.db.pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query('SET LOCAL session_replication_role = replica')
+      await client.query('DELETE FROM ui_event WHERE stream_id=$1 AND sequence=$2', [
+        stream,
+        head.toString(),
+      ])
+      await client.query('UPDATE ui_stream SET head=$2 WHERE id=$1', [
+        stream,
+        (head - 1n).toString(),
+      ])
+      await client.query('COMMIT')
+    } finally {
+      client.release()
+    }
+    await until(
+      async () => live.frames.slice(seen),
+      (frames) => frames.some((frame) => frame.type === 'ready'),
+    )
+    const after = live.frames.slice(seen)
+    const replacement = after.find((frame) => frame.type === 'ready')!
+    assert.equal(replacement.type, 'ready')
+    assert.deepEqual(replacement.cursors, [
+      { stream_id: stream, sequence: (head - 1n).toString(), batch_id: capture.batch.id },
+    ])
+    assert.equal(replacement.history_id, history)
+    assert.deepEqual(
+      after.filter((frame) => frame.type === 'changed'),
+      [],
+    )
+  } finally {
+    socket?.terminate()
+    await fixture.dispose()
+  }
+})

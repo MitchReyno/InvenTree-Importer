@@ -96,7 +96,11 @@ export function DismissWarning({
       )}
       <span>
         {command.pending ? (
-          <Button type="button" disabled={command.busy} onClick={() => void retry()}>
+          <Button
+            type="button"
+            disabled={command.busy || command.boundary}
+            onClick={() => void retry()}
+          >
             Retry exact dismissal
           </Button>
         ) : (

@@ -1,6 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWriteGate } from '#/context'
-import { WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
+import { useDraftHandle } from '#/lifecycle/useDraftHandle'
+import {
+  HistoryChanged,
+  WritesBlocked,
+  isBoundaryBlock,
+  type WriteBlock,
+} from '#/lifecycle/write-gate'
 
 type CredentialStatus = { configured: boolean; revision: string }
 
@@ -34,7 +40,10 @@ export function tokenShapeProblem(token: string) {
 
 /** A management request the VM answered with a refusal, or that never got an answer. */
 class CredentialRequestError extends Error {
-  constructor(readonly status: number | 'insecure' | 'unreachable' | 'invalid' | WriteBlock) {
+  constructor(
+    readonly status:
+      number | 'insecure' | 'unreachable' | 'invalid' | 'unconfirmed_boundary' | WriteBlock,
+  ) {
     super(`credential_request_${status}`)
   }
 }
@@ -53,6 +62,9 @@ function reasonFor(error: unknown) {
   if (status === 'no_database') {
     return 'Intake is running without its database, so the token can’t be changed. Nothing was sent.'
   }
+  if (status === 'history_changed') {
+    return 'Intake’s database was restored, so the token can’t be changed until the restored data loads. Nothing was sent.'
+  }
   if (status === 400) {
     return 'The agent VM refused the token. The saved token is unchanged.'
   }
@@ -63,7 +75,9 @@ function reasonFor(error: unknown) {
 function blockedHere(error: unknown) {
   return (
     error instanceof CredentialRequestError &&
-    (error.status === 'update_required' || error.status === 'no_database')
+    (error.status === 'update_required' ||
+      error.status === 'no_database' ||
+      error.status === 'history_changed')
   )
 }
 
@@ -76,7 +90,8 @@ function refused(error: unknown) {
       error.status === 409 ||
       error.status === 'insecure' ||
       error.status === 'update_required' ||
-      error.status === 'no_database')
+      error.status === 'no_database' ||
+      error.status === 'history_changed')
   )
 }
 
@@ -111,11 +126,29 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   // Held only while the dialog is open, for the requests this generation sends.
   const key = useRef('')
   const gate = useWriteGate()
+  const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
+  const transport = useMemo(() => (gate ? gate.bound(ownerEpoch) : fetch), [gate, ownerEpoch])
+  const draft = useDraftHandle()
   const token = useRef<HTMLInputElement>(null)
+  const tokenPresent = useRef(false)
+  const nextOpId = useRef(0)
+  const inFlightOps = useRef(new Set<number>())
+  const unconfirmedOps = useRef(new Set<number>())
+  const [hasUnsaved, setHasUnsaved] = useState(false)
+  const [hasUnconfirmed, setHasUnconfirmed] = useState(false)
   const generation = useRef(0)
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
   // A save or remove that was sent, whose answer a closing dialog won't wait for.
   const changing = useRef(false)
+
+  const updateDraft = () => {
+    const present =
+      tokenPresent.current || inFlightOps.current.size > 0 || unconfirmedOps.current.size > 0
+    draft.set(present)
+    setHasUnsaved(present)
+    setHasUnconfirmed(unconfirmedOps.current.size > 0)
+  }
+
   const notify = useRef(onChanged)
   useLayoutEffect(() => {
     notify.current = onChanged
@@ -141,10 +174,12 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       held.current = ''
       if (sent.current) {
         sent.current = false
-        void notify.current(undefined)
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined)
+        }
       }
     }
-  }, [])
+  }, [gate, ownerEpoch])
 
   async function request(action: CredentialAction, revision?: string, value?: string) {
     if (!window.isSecureContext) {
@@ -156,7 +191,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     const timer = setTimeout(() => deadline.abort(), MANAGEMENT_TIMEOUT_MS)
     try {
       // The page's write gate refuses it, at send time, once the page needs an update.
-      response = await (gate?.fetch ?? fetch)('/personal-runner/claude', {
+      response = await transport('/personal-runner/claude', {
         method: 'POST',
         cache: 'no-store',
         credentials: 'omit',
@@ -170,6 +205,11 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       })
     } catch (error) {
       clearTimeout(timer)
+      if (error instanceof HistoryChanged) {
+        throw new CredentialRequestError(
+          error.dispatched ? 'unconfirmed_boundary' : 'history_changed',
+        )
+      }
       throw new CredentialRequestError(
         error instanceof WritesBlocked ? error.reason : 'unreachable',
       )
@@ -180,7 +220,14 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     }
     const next = await response
       .json()
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        if (error instanceof HistoryChanged) {
+          throw new CredentialRequestError(
+            error.dispatched ? 'unconfirmed_boundary' : 'history_changed',
+          )
+        }
+        return undefined
+      })
       .finally(() => clearTimeout(timer))
     if (typeof next?.configured !== 'boolean' || typeof next.revision !== 'string') {
       throw new CredentialRequestError('invalid')
@@ -191,9 +238,17 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
   /** The fresh protected read that enables Save and Remove for this generation. */
   async function readStatus(mine: number) {
     setPhase('checking')
+    const eligibleToClear =
+      inFlightOps.current.size === 0 ? new Set(unconfirmedOps.current) : undefined
     try {
       const next = await request('status')
       if (mine === generation.current) {
+        if (!isBoundaryBlock(gate?.blocked() ?? null) && eligibleToClear) {
+          for (const opId of eligibleToClear) {
+            unconfirmedOps.current.delete(opId)
+          }
+        }
+        updateDraft()
         setStatus(next)
         setReadError('')
       }
@@ -213,6 +268,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     generation.current += 1
     const mine = generation.current
     key.current = value
+    updateDraft()
     clearTimeout(pause.current)
     setStatus(undefined)
     setMessage('')
@@ -228,6 +284,11 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     }
   }
 
+  function editToken(value: string) {
+    tokenPresent.current = value.trim() !== ''
+    updateDraft()
+  }
+
   async function change(action: 'save' | 'remove') {
     const value = action === 'save' ? (token.current?.value ?? '') : undefined
     const shape = value === undefined ? undefined : tokenShapeProblem(value)
@@ -239,28 +300,64 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       return
     }
     const mine = generation.current
+    const opId = ++nextOpId.current
+    const eligibleToClear =
+      inFlightOps.current.size === 0 ? new Set(unconfirmedOps.current) : undefined
+    const opDraft = draft.capture()
     setPhase(action === 'save' ? 'saving' : 'removing')
     setMessage('')
     setNotice('')
     changing.current = true
+    inFlightOps.current.add(opId)
+    updateDraft()
     try {
       const next = await request(action, status.revision, value)
+      if (opDraft?.isRetired()) {
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined, true)
+        }
+        return
+      }
+      inFlightOps.current.delete(opId)
       if (mine !== generation.current) {
+        if (
+          isBoundaryBlock(gate?.blocked() ?? null) ||
+          (gate !== undefined && gate.epoch() !== ownerEpoch)
+        ) {
+          unconfirmedOps.current.add(opId)
+        }
+        updateDraft()
         // Closed or rekeyed meanwhile: the change is done now, so the card reads the VM again.
-        void notify.current(undefined, true)
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined, true)
+        }
         return
       }
       changing.current = false
       // The VM stored it: the token sent is cleared so it can't be sent twice, keeping any newer edit.
       if (token.current && token.current.value === value) {
         token.current.value = ''
+        tokenPresent.current = false
+      }
+      if (!isBoundaryBlock(gate?.blocked() ?? null)) {
+        unconfirmedOps.current.delete(opId)
+        if (eligibleToClear) {
+          for (const prevOpId of eligibleToClear) {
+            unconfirmedOps.current.delete(prevOpId)
+          }
+        }
       }
       // Confirmed once the change's effects are recorded, such as the model list marked stale.
       const marked = await onChanged(next.configured)
-      // A dialog closed or rekeyed meanwhile has moved on; this confirmation doesn't close it.
-      if (mine !== generation.current) {
+      if (opDraft?.isRetired()) {
         return
       }
+      // A dialog closed or rekeyed meanwhile has moved on; this confirmation doesn't close it.
+      if (mine !== generation.current) {
+        updateDraft()
+        return
+      }
+      updateDraft()
       if (marked === false) {
         // The change is done, but the server couldn't mark the model list; the dialog says so.
         setStatus(next)
@@ -270,23 +367,43 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       }
       onClose()
     } catch (error) {
-      if (blockedHere(error)) {
-        // Refused before sending: nothing changed, so the status stands and isn't read again.
-        changing.current = false
-        if (mine === generation.current) {
-          setPhase('idle')
-          setMessage(reasonFor(error))
+      if (opDraft?.isRetired()) {
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined, true)
         }
         return
       }
+      inFlightOps.current.delete(opId)
       if (mine !== generation.current) {
-        void notify.current(undefined, true)
+        if (!blockedHere(error) && !refused(error)) {
+          unconfirmedOps.current.add(opId)
+        }
+        updateDraft()
+        if (!gate || (gate.epoch() === ownerEpoch && !gate.boundary())) {
+          void notify.current(undefined, true)
+        }
+        return
+      }
+      if (blockedHere(error)) {
+        updateDraft()
+        // Refused before sending: nothing changed, so the status stands and isn't read again.
+        changing.current = false
+        setPhase('idle')
+        setMessage(reasonFor(error))
         return
       }
       changing.current = false
       // Whatever happened, the stored token is read again before another change can be sent.
       setStatus(undefined)
+      if (error instanceof CredentialRequestError && error.status === 'unconfirmed_boundary') {
+        unconfirmedOps.current.add(opId)
+        updateDraft()
+        setPhase('idle')
+        setMessage(UNCONFIRMED)
+        return
+      }
       if (!refused(error)) {
+        unconfirmedOps.current.add(opId)
         // It may have applied, so the card reads the VM again too.
         void onChanged(undefined)
         setMessage(UNCONFIRMED)
@@ -295,6 +412,7 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
       } else {
         setMessage(reasonFor(error))
       }
+      updateDraft()
       await readStatus(mine)
     }
   }
@@ -303,10 +421,13 @@ export function usePersonalClaudeCredential({ onChanged, onClose }: Options) {
     token,
     status,
     phase,
+    hasUnsaved,
+    hasUnconfirmed,
     message,
     notice,
     readError,
     editKey,
+    editToken,
     save: () => void change('save'),
     remove: () => void change('remove'),
   }

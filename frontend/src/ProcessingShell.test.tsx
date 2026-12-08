@@ -1,9 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
-import { validate, type CaptureSnapshotDto, type ProcessingSnapshotDto } from '@invimport/contracts'
+import {
+  HISTORY_HEADER,
+  validate,
+  type CaptureSnapshotDto,
+  type ProcessingSnapshotDto,
+} from '@invimport/contracts'
 import App from './App'
-import { fixtureScope, render } from './test/render'
+import { fixtureHistory, fixtureScope, render } from './test/render'
 
 beforeAll(async () => {
   await import('./components/batches/Batch')
@@ -51,7 +56,9 @@ validate('ProcessingSnapshot', snapshot)
 validate('ProcessingActivity', activity)
 
 function json(value: unknown) {
-  return new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
+  return new Response(JSON.stringify(value), {
+    headers: { 'content-type': 'application/json', [HISTORY_HEADER]: fixtureHistory },
+  })
 }
 
 function retainedApi(activityAvailable: boolean) {
@@ -68,6 +75,7 @@ function retainedApi(activityAvailable: boolean) {
         mutation_enabled: false,
         permission_gate: 'deferred_T11',
         csrf_token: 'a'.repeat(64),
+        history_id: fixtureHistory,
       })
     }
     if (path.endsWith('/connection-status')) {

@@ -320,3 +320,27 @@ test('the Processing projection leaves out proposals that relied on a session in
   expect(text).not.toContain(SENTINEL_ID)
   expect(projected.jobs[0].proposals).toEqual([])
 })
+
+test('a snapshot shows only for the history it was read from; untagged ones are refused', () => {
+  const historyA = { ...scope, historyId: 'c0000000-0000-4000-8000-00000000000a' }
+  const historyB = { ...scope, historyId: 'c0000000-0000-4000-8000-00000000000b' }
+  store().write('processing', historyA, batchId, processing)
+  expect(store().read('processing', historyA, batchId)).toEqual(processing)
+  expect(store().read('processing', historyB, batchId)).toBeUndefined()
+  store().prune(historyB)
+  expect(storedText()).toBe('')
+
+  // Written before histories were reported.
+  store().write('processing', scope, batchId, processing)
+  expect(store().read('processing', historyA, batchId)).toBeUndefined()
+})
+
+test('clearing drops every snapshot and waiting write', () => {
+  const snapshots = store()
+  snapshots.write('processing', scope, batchId, processing)
+  snapshots.write('processing', scope, batchId, { ...processing, capture_revision: '9' })
+  snapshots.clear()
+  now += SNAPSHOT_WRITE_INTERVAL_MS
+  vi.advanceTimersByTime(SNAPSHOT_WRITE_INTERVAL_MS)
+  expect(storedText()).toBe('')
+})

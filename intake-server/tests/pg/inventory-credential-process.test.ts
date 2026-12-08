@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { HISTORY_HEADER } from '@invimport/contracts'
 import { captureProcess } from '../support/capture-process.ts'
 import { clientLevel } from '../support/client-level.ts'
 
@@ -51,13 +52,15 @@ test('a replaced token is used by the running server and again after a restart, 
   }
 
   try {
-    let csrf = (await h.start()).csrf_token
+    let bootstrap = await h.start()
+    let csrf = bootstrap.csrf_token
     const command = (method: string, body?: unknown) =>
       call('/api/v1/inventory-credential', {
         method,
         headers: {
           origin: h.origin,
           ...clientLevel,
+          [HISTORY_HEADER]: bootstrap.history_id,
           'x-intake-csrf': csrf,
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
@@ -79,7 +82,8 @@ test('a replaced token is used by the running server and again after a restart, 
     assert.equal(after.credential_source, 'saved')
 
     await h.stop()
-    csrf = (await h.start()).csrf_token
+    bootstrap = await h.start()
+    csrf = bootstrap.csrf_token
     const restarted = await status()
     assert.equal(restarted.state, 'reachable')
     assert.equal(restarted.credential_source, 'saved')
@@ -90,7 +94,12 @@ test('a replaced token is used by the running server and again after a restart, 
     await call('/api/v1/readiness')
     await call('/api/v1/connection-status/check', {
       method: 'POST',
-      headers: { origin: h.origin, ...clientLevel, 'x-intake-csrf': csrf },
+      headers: {
+        origin: h.origin,
+        ...clientLevel,
+        [HISTORY_HEADER]: bootstrap.history_id,
+        'x-intake-csrf': csrf,
+      },
     })
     await call('/api/v1/not-a-route')
     await call('/api/v1/inventory-credential', {
@@ -98,6 +107,7 @@ test('a replaced token is used by the running server and again after a restart, 
       headers: {
         origin: h.origin,
         ...clientLevel,
+        [HISTORY_HEADER]: bootstrap.history_id,
         'x-intake-csrf': csrf,
         'content-type': 'application/json',
       },

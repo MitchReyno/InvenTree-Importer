@@ -1,9 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { serverQueryKey } from '#/queries/scope'
 import { useServerScope, useWriteGate } from '#/context'
+import { useDraftHandle } from '#/lifecycle/useDraftHandle'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
-import { WritesBlocked, type WriteBlock } from '#/lifecycle/write-gate'
+import {
+  HistoryChanged,
+  WritesBlocked,
+  isBoundaryBlock,
+  type WriteBlock,
+} from '#/lifecycle/write-gate'
 
 type Account = {
   state: 'pending' | 'connected' | 'disconnected' | 'denied'
@@ -33,9 +39,13 @@ const MOST_GUEST_RPCS = 4
 const RUNNER_TIMEOUT_MS = GUEST_RPC_LIMIT_MS * MOST_GUEST_RPCS + 10_000
 
 function blockedMessage(reason: WriteBlock) {
-  return reason === 'update_required'
-    ? 'This app needs an update before it can reach the Codex runner. Nothing was sent.'
-    : 'Intake is running without its database, so the Codex sign-in can’t be changed. Nothing was sent.'
+  if (reason === 'update_required') {
+    return 'This app needs an update before it can reach the Codex runner. Nothing was sent.'
+  }
+  if (reason === 'history_changed') {
+    return 'Intake’s database was restored, so the Codex sign-in can’t be changed until the restored data loads. Nothing was sent.'
+  }
+  return 'Intake is running without its database, so the Codex sign-in can’t be changed. Nothing was sent.'
 }
 
 const FAILED =
@@ -87,6 +97,23 @@ async function callRunner(
   }
 }
 
+class RunnerHttpError extends Error {
+  readonly status: number
+
+  constructor(status: number) {
+    super('runner_refused')
+    this.name = 'RunnerHttpError'
+    this.status = status
+  }
+}
+
+function isPreEffectHttpRefusal(error: unknown): boolean {
+  return (
+    error instanceof RunnerHttpError &&
+    (error.status === 400 || error.status === 403 || error.status === 413)
+  )
+}
+
 async function sendRunnerCall(
   transport: typeof fetch,
   managementKey: string,
@@ -108,7 +135,7 @@ async function sendRunnerCall(
     signal,
   })
   if (!r.ok) {
-    throw new Error('runner_refused')
+    throw new RunnerHttpError(r.status)
   }
   const next = await r.json()
   if (
@@ -148,19 +175,22 @@ function finishLogin(ending: Generation, login: Promise<LoginToFinish>) {
   const transport = ending.transport
   const call = runnerQueue
     .then(async () => {
+      let checked = false
       let loginId = await login
       if (loginId === 'unknown') {
         const found = await callRunner(transport, holder.key, 'status')
+        checked = true
         loginId = found.state === 'pending' ? found.loginId : undefined
       }
       if (!loginId) {
-        return
+        return checked
       }
       // TODO(KI-018): may cancel another tab's pending login, not one this dialog started.
       const final = await callRunner(transport, holder.key, 'status', loginId)
       if (final.state === 'pending') {
         await callRunner(transport, holder.key, 'cancel', loginId)
       }
+      return true
     })
     .finally(() => {
       holder.key = ''
@@ -195,8 +225,70 @@ type Options = {
 export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   // The current generation, holding the key only while the dialog is open.
   const gate = useWriteGate()
-  const transport = gate?.fetch ?? fetch
+  const ownerEpoch = useMemo(() => gate?.epoch(), [gate])
+  const transport = useMemo(() => (gate ? gate.bound(ownerEpoch) : fetch), [gate, ownerEpoch])
+  const draft = useDraftHandle()
+  const nextOpId = useRef(0)
+  const inFlightOps = useRef(new Set<number>())
+  const unconfirmedOps = useRef(new Set<number>())
+  const [hasPending, setHasPending] = useState(false)
+  const [hasUnconfirmed, setHasUnconfirmed] = useState(false)
   const generation = useRef<Generation>({ ended: false, key: '', transport })
+
+  const syncPending = () => {
+    const pending =
+      inFlightOps.current.size > 0 ||
+      unconfirmedOps.current.size > 0 ||
+      pendingLogin.current !== undefined ||
+      startUnconfirmed.current
+    draft.set(pending)
+    setHasPending(pending)
+    setHasUnconfirmed(unconfirmedOps.current.size > 0)
+  }
+
+  const beginOp = () => {
+    const opId = ++nextOpId.current
+    inFlightOps.current.add(opId)
+    syncPending()
+    return opId
+  }
+
+  const isRetiredByHistory = () => {
+    const { gate: latestGate, ownerEpoch: mountEpoch } = ownerRef.current
+    return (
+      latestGate !== undefined &&
+      (isBoundaryBlock(latestGate.blocked()) || latestGate.epoch() !== mountEpoch)
+    )
+  }
+
+  const finishTrackedOp = (
+    opId: number,
+    mine: Generation,
+    outcome: { ok: true } | { ok: false; error: unknown },
+  ) => {
+    inFlightOps.current.delete(opId)
+    const retiredByHistory = isRetiredByHistory()
+    if (outcome.ok) {
+      if (mine.ended && retiredByHistory) {
+        unconfirmedOps.current.add(opId)
+      }
+      syncPending()
+      return { preDispatchBlocked: false }
+    }
+    const { error } = outcome
+    if (error instanceof WritesBlocked && !(error instanceof HistoryChanged && error.dispatched)) {
+      syncPending()
+      return { preDispatchBlocked: true }
+    }
+    const sent = !(error instanceof DroppedCall)
+    const answered = isPreEffectHttpRefusal(error)
+    if (sent && !answered) {
+      unconfirmedOps.current.add(opId)
+    }
+    syncPending()
+    return { preDispatchBlocked: false }
+  }
+
   const pause = useRef<ReturnType<typeof setTimeout>>(undefined)
   // The login a closing dialog must finish or cancel, or a start whose answer will name it.
   const pendingLogin = useRef<string | undefined>(undefined)
@@ -204,8 +296,10 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   // A start that got no answer may have made a login only a status read can name.
   const startUnconfirmed = useRef(false)
   const callbacks = useRef({ onConfirmed, onChanged })
+  const ownerRef = useRef({ gate, ownerEpoch })
   useLayoutEffect(() => {
     callbacks.current = { onConfirmed, onChanged }
+    ownerRef.current = { gate, ownerEpoch }
   })
   const scope = useServerScope()
   // Generations restart with each mount; this keeps an earlier mount's entry out of the key.
@@ -244,14 +338,15 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
   })
 
   // The dialog is open while mounted. Closing ends its generation, drops the key, and finishes
-  // or cancels a login still pending with one final poll.
+  // or cancels a login still pending with one final poll, unless this mount's history ended.
   useEffect(() => {
     const generations = generation
     generations.current = { ended: false, key: '', transport }
     const waiting = pause
+    const onUnmount = latestRetire
     return () => {
       clearTimeout(waiting.current)
-      retire()
+      onUnmount.current(true)
     }
   }, [transport])
 
@@ -259,27 +354,81 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    * Ends the current generation. A login it started is finished or cancelled with its key, ahead
    * of anything the next generation sends; then the key is gone.
    */
-  function retire() {
+  function retire(unmounting = false) {
     const ending = generation.current
+    const opDraft = draft.capture()
     const loginId = pendingLogin.current
     const started = startCall.current
     const unconfirmed = startUnconfirmed.current
     pendingLogin.current = undefined
     startCall.current = undefined
     startUnconfirmed.current = false
-    let outstanding: Promise<LoginToFinish> | undefined
-    if (loginId) {
-      outstanding = Promise.resolve(loginId)
-    } else if (started) {
-      outstanding = startedLogin(started)
-    } else if (unconfirmed) {
-      outstanding = Promise.resolve('unknown')
-    }
-    if (outstanding) {
-      void callbacks.current.onChanged()
-      void finishLogin(ending, outstanding)
-        .catch(() => undefined)
-        .finally(() => void callbacks.current.onChanged())
+    const { gate: ownerGate, ownerEpoch: mountEpoch } = ownerRef.current
+    const historyRetired =
+      ownerGate !== undefined &&
+      (ownerGate.epoch() !== mountEpoch || isBoundaryBlock(ownerGate.blocked()))
+    if (historyRetired && (loginId || started || unconfirmed)) {
+      unconfirmedOps.current.add(++nextOpId.current)
+    } else if (!historyRetired) {
+      let outstanding: Promise<LoginToFinish> | undefined
+      if (loginId) {
+        outstanding = Promise.resolve(loginId)
+      } else if (started) {
+        outstanding = startedLogin(started)
+      } else if (unconfirmed) {
+        outstanding = Promise.resolve('unknown')
+      }
+      if (outstanding) {
+        void callbacks.current.onChanged()
+        const cleanupOpId = ++nextOpId.current
+        inFlightOps.current.add(cleanupOpId)
+        if (!unmounting) {
+          syncPending()
+        }
+        void finishLogin(ending, outstanding)
+          .then(
+            (checked) => {
+              if (opDraft?.isRetired()) {
+                return
+              }
+              inFlightOps.current.delete(cleanupOpId)
+              if (isRetiredByHistory()) {
+                if (checked) {
+                  unconfirmedOps.current.add(cleanupOpId)
+                }
+              } else if (checked) {
+                unconfirmedOps.current.clear()
+              }
+              syncPending()
+            },
+            (error: unknown) => {
+              if (opDraft?.isRetired()) {
+                return
+              }
+              inFlightOps.current.delete(cleanupOpId)
+              const sent = !(error instanceof DroppedCall)
+              const answered = isPreEffectHttpRefusal(error)
+              if (
+                sent &&
+                !answered &&
+                (error instanceof HistoryChanged || !(error instanceof WritesBlocked))
+              ) {
+                unconfirmedOps.current.add(cleanupOpId)
+              }
+              syncPending()
+            },
+          )
+          .finally(() => {
+            inFlightOps.current.delete(cleanupOpId)
+            const latest = ownerRef.current
+            if (
+              !latest.gate ||
+              (latest.gate.epoch() === latest.ownerEpoch && !latest.gate.boundary())
+            ) {
+              void callbacks.current.onChanged()
+            }
+          })
+      }
     }
     endGeneration(ending)
   }
@@ -295,12 +444,26 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       return statusCall.current.call
     }
     const mine = generation.current
-    const call = queueCall(mine, 'status', loginId).then((next) => {
-      if (!mine.ended) {
-        adopt(next)
-      }
-      return next
-    })
+    const opDraft = draft.capture()
+    const opId = beginOp()
+    const call = queueCall(mine, 'status', loginId).then(
+      (next) => {
+        if (opDraft?.isRetired()) {
+          return next
+        }
+        finishTrackedOp(opId, mine, { ok: true })
+        if (!mine.ended) {
+          adopt(next)
+        }
+        return next
+      },
+      (error: unknown) => {
+        if (!opDraft?.isRetired()) {
+          finishTrackedOp(opId, mine, { ok: false, error })
+        }
+        throw error
+      },
+    )
     const entry = { id, call }
     statusCall.current = entry
     void call
@@ -318,10 +481,14 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    * the dialog; denied or expired, the card reads the VM again.
    */
   function adopt(next: Account) {
-    // Any answer says what the guest holds now, settling a start that got none.
+    // Any qualified answer says what the guest holds now, settling unconfirmed work before a boundary.
     startUnconfirmed.current = false
+    if (!isRetiredByHistory()) {
+      unconfirmedOps.current.clear()
+    }
     const wasSigningIn = pendingLogin.current !== undefined
     pendingLogin.current = next.state === 'pending' ? next.loginId : undefined
+    syncPending()
     if (!wasSigningIn || next.state === 'pending') {
       return
     }
@@ -337,6 +504,8 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
       return
     }
     const mine = generation.current
+    const opDraft = draft.capture()
+    const opId = beginOp()
     setBusy(true)
     try {
       const call = queueCall(mine, action, loginId)
@@ -348,6 +517,10 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
           startCall.current = undefined
         }
       })
+      if (opDraft?.isRetired()) {
+        return
+      }
+      finishTrackedOp(opId, mine, { ok: true })
       if (mine.ended) {
         return
       }
@@ -360,6 +533,9 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         // The dialog stays busy, its key held, until the change's effects are recorded.
         setRecording(true)
         const marked = await Promise.resolve(callbacks.current.onChanged()).catch(() => undefined)
+        if (opDraft?.isRetired()) {
+          return
+        }
         if (!mine.ended) {
           setRecording(false)
           setListNotMarked(marked === false)
@@ -368,20 +544,35 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
         void callbacks.current.onChanged()
       }
     } catch (error) {
-      if (error instanceof WritesBlocked) {
+      if (opDraft?.isRetired()) {
+        return
+      }
+      const dispatchedBoundary = error instanceof HistoryChanged && error.dispatched
+      const answered = isPreEffectHttpRefusal(error)
+      const isStartConflict =
+        action === 'start' && error instanceof RunnerHttpError && error.status === 409
+      const sent = !(error instanceof DroppedCall)
+      const preDispatchWritesBlocked = error instanceof WritesBlocked && !dispatchedBoundary
+      if (
+        !mine.ended &&
+        action === 'start' &&
+        sent &&
+        !answered &&
+        !isStartConflict &&
+        !preDispatchWritesBlocked
+      ) {
+        startUnconfirmed.current = true
+      }
+      const { preDispatchBlocked } = finishTrackedOp(opId, mine, { ok: false, error })
+      if (preDispatchBlocked) {
         // Refused before sending: nothing changed, so nothing is read again or left unconfirmed.
-        if (!mine.ended) {
+        if (!mine.ended && error instanceof WritesBlocked) {
           setMessage(blockedMessage(error.reason))
         }
         return
       }
       if (!mine.ended) {
-        const answered = error instanceof Error && error.message === 'runner_refused'
-        const sent = !(error instanceof DroppedCall)
-        if (action === 'start' && sent && !answered) {
-          startUnconfirmed.current = true
-        }
-        if (action !== 'status' && sent && !answered) {
+        if (action !== 'status' && sent && !answered && !isStartConflict && !dispatchedBoundary) {
           // It may have applied before its answer was lost, so the card reads the VM again.
           void callbacks.current.onChanged()
         }
@@ -401,6 +592,7 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
    */
   function editKey(value: string) {
     retire()
+    syncPending()
     const next: Generation = { ended: false, key: value, transport }
     generation.current = next
     clearTimeout(pause.current)
@@ -420,13 +612,17 @@ export function useChatGPTSignIn({ onConfirmed, onChanged }: Options) {
 
   // The key's pause ends after later renders; it reads the protected status through the newest one.
   const latestRequest = useRef(request)
+  const latestRetire = useRef(retire)
   useLayoutEffect(() => {
     latestRequest.current = request
+    latestRetire.current = retire
   })
 
   return {
     listNotMarked,
     recording,
+    hasPending,
+    hasUnconfirmed,
     busy,
     blocked,
     shown,

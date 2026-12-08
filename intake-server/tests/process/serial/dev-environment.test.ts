@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer as portServer } from 'node:net'
+import { HISTORY_HEADER } from '@invimport/contracts'
 import { database } from '#/db/database.ts'
 import { processingCheckpoint } from '../../support/processing-process.ts'
 import { clientLevel } from '../../support/client-level.ts'
@@ -102,6 +103,7 @@ test(
     let child: ChildProcess | undefined
     let output = ''
     let csrf = ''
+    let history = ''
     async function request(path: string, body?: unknown) {
       const response = await fetch(`${origin}/api/v1${path}`, {
         method: body === undefined ? 'GET' : 'POST',
@@ -109,6 +111,7 @@ test(
           origin,
           'content-type': 'application/json',
           ...clientLevel,
+          [HISTORY_HEADER]: history,
           'x-intake-csrf': csrf,
           'idempotency-key': randomUUID(),
         },
@@ -148,7 +151,9 @@ test(
         (value) => value.includes('Development app ready:'),
         45000,
       )
-      csrf = (await request('/bootstrap')).value.csrf_token
+      const bootstrap = (await request('/bootstrap')).value
+      csrf = bootstrap.csrf_token
+      history = bootstrap.history_id
     }
     async function stop() {
       if (child && child.exitCode === null && child.signalCode === null) {
@@ -360,6 +365,7 @@ test(
     const origin = `http://127.0.0.1:${port}`
     let output = ''
     let csrf = ''
+    let history = ''
     const child = spawn(process.execPath, ['tooling/dev.cjs'], {
       cwd: repository,
       env: {
@@ -388,6 +394,7 @@ test(
           origin,
           'content-type': 'application/json',
           ...clientLevel,
+          [HISTORY_HEADER]: history,
           'x-intake-csrf': csrf,
           'idempotency-key': randomUUID(),
         },
@@ -405,7 +412,9 @@ test(
         (value) => value.includes('Development app ready:'),
         60000,
       )
-      csrf = (await request('/bootstrap')).value.csrf_token
+      const bootstrap = (await request('/bootstrap')).value
+      csrf = bootstrap.csrf_token
+      history = bootstrap.history_id
       assert.match(output, /Inventory: mock \(read-only\)\./)
       assert.match(output, /Processing: synthetic-session\/1\./)
       const running = JSON.parse(await readFile(join(root, 'running.json'), 'utf8'))

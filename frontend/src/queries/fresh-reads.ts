@@ -126,6 +126,33 @@ export class FreshReadRegistry {
     return this.#entries.get(hashKey(queryKey))?.adopted?.startOrder
   }
 
+  /**
+   * Revokes verification proof across every tracked key without discarding cached data, so a
+   * restored-history boundary keeps old reads on screen for comparison without treating them as
+   * command-authoritative.
+   */
+  revokeAllVerification() {
+    let changed = false
+    for (const entry of this.#entries.values()) {
+      if (entry.newest !== undefined) {
+        entry.cancelled.add(entry.newest.generation)
+      }
+      if (
+        entry.adopted !== undefined ||
+        entry.adoptedData !== undefined ||
+        entry.produced !== undefined
+      ) {
+        entry.adopted = undefined
+        entry.adoptedData = undefined
+        entry.produced = undefined
+        changed = true
+      }
+    }
+    if (changed) {
+      this.#changed()
+    }
+  }
+
   /** Whether the cache holds a result whose request started after this observer mounted. */
   verified(queryKey: QueryKey, mountOrder: number | undefined) {
     const adopted = this.#entries.get(hashKey(queryKey))?.adopted

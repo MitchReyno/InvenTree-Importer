@@ -7,6 +7,8 @@ import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from '#/queries/client'
 import { ProcessingImages } from './ProcessingImages'
 import { IntakeRequestError } from '@invimport/contracts/client'
+import { WriteGateContext } from '#/context'
+import { createWriteGate } from '#/lifecycle/write-gate'
 import type {
   MediaLitViewRecipeDto,
   MediaSnapshotDto,
@@ -1126,4 +1128,90 @@ test('retargeting a redo draft to a newer proposal holds the navigation guard', 
   await user.click(await within(form).findByRole('button', { name: 'Use the newer proposal' }))
 
   expect(onDirtyChange).toHaveBeenLastCalledWith(true, expect.anything())
+})
+
+test('retains an unedited default redo request across a restore boundary until explicitly discarded', async () => {
+  const user = userEvent.setup()
+  const historyA = '70000000-0000-4000-8000-00000000000a'
+  const historyB = '80000000-0000-4000-8000-00000000000b'
+  const chatReply = deferred<Response>()
+  const bootstrapReply = deferred<Response>()
+  const transport = vi.fn<typeof fetch>(async (input) => {
+    const url = String(input)
+    if (url.includes('/bootstrap')) {
+      return bootstrapReply.promise
+    }
+    return chatReply.promise
+  })
+  const gate = createWriteGate(transport)
+  gate.observeHistory(historyA)
+
+  const chat = vi.fn<NonNullable<ProcessingClient['chat']>>(async () => {
+    await gate.fetch('/api/v1/batches/batch/sessions/images-job/messages', { method: 'POST' })
+    return { item_id: 'item', seq: '4' }
+  })
+  const media = {
+    snapshot: vi.fn(async () => mediaAtRevision),
+    removalImpact: vi.fn(),
+    upload: vi.fn(),
+    edit: vi.fn<MediaClient['edit']>(),
+  }
+  const processing = {
+    images: vi.fn<(batchId: string) => Promise<ProcessingImagesReviewDto>>(async () =>
+      proposalReview(),
+    ),
+    chat,
+  }
+  const onDirtyChange = vi.fn()
+  const cache = createServerQueryClient()
+  render(
+    <WriteGateContext.Provider value={gate}>
+      <ProcessingImages
+        batchId="batch"
+        client={media}
+        processing={processing}
+        lotLabel={(id) => (id === 'lot' ? 'GE S2CN1 diodes' : undefined)}
+        onDirtyChange={onDirtyChange}
+      />
+    </WriteGateContext.Provider>,
+    { cache },
+  )
+
+  await user.click(await screen.findByRole('button', { name: 'Ask Images to redo one' }))
+  const form = screen.getByRole('form', { name: 'Ask Images to redo a crop' })
+
+  await user.click(within(form).getByRole('button', { name: 'Send to Images' }))
+  await vi.waitFor(() => expect(chat).toHaveBeenCalledTimes(1))
+
+  // Restore starts and replacement bootstrap lands separately before the earlier reply settles.
+  act(() => {
+    gate.observeHistory(historyB)
+  })
+  const bootstrapFetch = gate.fetch('/api/v1/bootstrap').catch(() => null)
+  await act(async () => {
+    bootstrapReply.resolve(
+      Response.json(
+        { status: 'ready', history_id: historyB },
+        { headers: { 'X-Intake-History': historyB } },
+      ),
+    )
+    await bootstrapFetch
+  })
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+
+  await act(async () => {
+    chatReply.resolve(
+      Response.json({ item_id: 'item', seq: '4' }, { headers: { 'X-Intake-History': historyA } }),
+    )
+  })
+
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+  expect(await within(form).findByRole('alert')).toHaveTextContent(/database was restored/i)
+  const retry = within(form).getByRole('button', { name: 'Retry' })
+  expect(retry).toBeDisabled()
+  fireEvent.submit(form)
+  expect(chat).toHaveBeenCalledTimes(1)
+
+  await user.click(within(form).getByRole('button', { name: 'Discard request' }))
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false)
 })

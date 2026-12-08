@@ -3,6 +3,8 @@ export interface ServerScope {
   actorId: string
   targetId: string
   targetContextId: string
+  /** The database history the scope's state belongs to; persisted snapshots are tagged with it. */
+  historyId?: string
 }
 
 export function serverQueryKey(scope: ServerScope, ...resourceIds: string[]) {

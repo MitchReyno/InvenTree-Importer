@@ -1,9 +1,12 @@
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { deferred } from '#/test/deferred'
 import { PersonalClaudeCredential } from './PersonalClaudeCredential'
 import { KEY_PAUSE_MS } from './usePersonalClaudeCredential'
-import { WriteGateContext } from '#/context'
+import { BoundaryHandoffContext, WriteGateContext } from '#/context'
+import { clearUnsavedDrafts, hasUnsavedDrafts } from '#/lifecycle/unsaved-drafts'
+import { createDraftHandle } from '#/lifecycle/unsaved-drafts'
 import { createWriteGate, type WriteBlock } from '#/lifecycle/write-gate'
 
 const TOKEN = 'sk-ant-oat01-abcdefghijklmnop'
@@ -369,4 +372,648 @@ it('a save the page refuses after the status was read says so once and reads not
   expect(screen.getByLabelText('Subscription token')).toHaveValue(TOKEN)
   expect(sent()).toEqual([{ action: 'status' }])
   expect(onChanged).not.toHaveBeenCalled()
+})
+
+it('unmounting on a restore adoption sends nothing and drops late answers from the earlier history', async () => {
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const stored = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+    .mockReturnValueOnce(stored.promise)
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+  await enterKey()
+  await screen.findByText('No token is saved.')
+  typeToken(TOKEN)
+  fireEvent.click(save())
+
+  act(() => gate.adoptHistory('70000000-0000-4000-8000-00000000000b'))
+  view.unmount()
+  await act(async () => stored.resolve(Response.json({ configured: true, revision: 'two' })))
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  expect(sent()).toEqual([{ action: 'status' }, { action: 'save', revision: 'one', token: TOKEN }])
+  expect(onChanged).not.toHaveBeenCalled()
+})
+
+it('registers unsaved token input and saving state synchronously and offers boundary discard in the modal', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const stored = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+    .mockReturnValueOnce(stored.promise)
+  const onLoad = vi.fn()
+  const onRetry = vi.fn()
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad, onRetry }}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    expect(hasUnsavedDrafts()).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('No token is saved.')
+
+    typeToken(TOKEN)
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    typeToken('')
+    expect(hasUnsavedDrafts()).toBe(false)
+
+    typeToken(TOKEN)
+    fireEvent.click(save())
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => gate.observeHistory('70000000-0000-4000-8000-00000000000b'))
+    const discard = await screen.findByRole('button', {
+      name: 'Discard unsaved input and load the restored data',
+    })
+    expect(discard).toBeEnabled()
+    fireEvent.click(discard)
+    expect(onLoad).toHaveBeenCalledOnce()
+  } finally {
+    stored.resolve(Response.json({ configured: true, revision: 'two' }))
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('keeps unsaved-drafts clear when a late fenced save rejects after discard and unmount', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const stored = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+    .mockReturnValueOnce(stored.promise)
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('No token is saved.')
+    typeToken(TOKEN)
+    fireEvent.click(save())
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => {
+      clearUnsavedDrafts()
+      gate.adoptHistory('70000000-0000-4000-8000-00000000000b')
+    })
+    view.unmount()
+    expect(hasUnsavedDrafts()).toBe(false)
+
+    await act(async () => stored.reject(new TypeError('network_failed')))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(hasUnsavedDrafts()).toBe(false)
+    expect(onChanged).not.toHaveBeenCalled()
+  } finally {
+    clearUnsavedDrafts()
+  }
+})
+
+it('disables modal Close, Escape and backdrop during a boundary with a token or unconfirmed remove', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removed = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removed.promise)
+  const onLoad = vi.fn()
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad, onRetry: vi.fn() }}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+
+    // Restore arrives after remove was dispatched: fence throws HistoryChanged(200), not pre-dispatch refusal.
+    act(() => {
+      gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+      removed.resolve(Response.json({ configured: false, revision: 'two' }))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(await screen.findByText(/agent VM didn’t confirm the change/)).toBeVisible()
+    expect(screen.queryByText(/Nothing was sent/)).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Claude subscription token' })).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Discard unsaved input and load the restored data' }),
+    ).toBeEnabled()
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('createDraftHandle ignores writes after retire', () => {
+  clearUnsavedDrafts()
+  const handle = createDraftHandle('retired-handle-test')
+  handle.set(true)
+  expect(hasUnsavedDrafts()).toBe(true)
+  handle.retire()
+  expect(hasUnsavedDrafts()).toBe(false)
+  handle.set(true)
+  expect(hasUnsavedDrafts()).toBe(false)
+})
+
+it('retains token drafts under React StrictMode and clears after discard + late rejection', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const stored = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+    .mockReturnValueOnce(stored.promise)
+
+  const view = render(
+    <StrictMode>
+      <WriteGateContext.Provider value={gate}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </WriteGateContext.Provider>
+    </StrictMode>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('No token is saved.')
+    typeToken(TOKEN)
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    fireEvent.click(save())
+    act(() => {
+      clearUnsavedDrafts()
+      gate.adoptHistory('70000000-0000-4000-8000-00000000000b')
+    })
+    view.unmount()
+    expect(hasUnsavedDrafts()).toBe(false)
+
+    await act(async () => stored.reject(new TypeError('network_failed')))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    clearUnsavedDrafts()
+  }
+})
+
+it('keeps lock when a dispatched remove hits a network drop across boundary and survives management-key edits', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removed = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removed.promise)
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+
+    act(() => {
+      gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+      removed.reject(new TypeError('network_failed'))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(await screen.findByText(/agent VM didn’t confirm the change/)).toBeVisible()
+    expect(screen.queryByText(/Nothing was sent/)).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    await enterKey('another-key')
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('holds lock across boundary when management key was edited while remove was already in flight', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removed = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removed.promise)
+    .mockResolvedValue(Response.json({ configured: true, revision: 'one' }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <BoundaryHandoffContext.Provider value={{ state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </BoundaryHandoffContext.Provider>
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    expect(send).toHaveBeenCalledTimes(2)
+
+    // Editing the key before the boundary cannot drop the active in-flight op's tracking.
+    await enterKey('rotated-before-boundary')
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => {
+      gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+      removed.reject(new TypeError('network_failed'))
+    })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+
+    expect(await screen.findByText(/database was restored/)).toBeVisible()
+    expect(
+      screen.getByText(/An earlier token change didn’t confirm before the restore/),
+    ).toBeVisible()
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    await enterKey('rotated-after-boundary')
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('guards modal dismissal across update_required with a dirty token until explicitly discarded', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  send.mockResolvedValueOnce(Response.json({ configured: false, revision: 'one' }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('No token is saved.')
+    typeToken(TOKEN)
+
+    act(() => gate.latch('update_required'))
+    const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Claude subscription token' })).toBeVisible()
+    expect(screen.getByLabelText('Subscription token')).toHaveValue(TOKEN)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+    expect(screen.queryByRole('dialog', { name: 'Claude subscription token' })).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('retains unconfirmed dismissal lock across update_required when rekeyed after late settlement', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removed = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removed.promise)
+    .mockResolvedValue(Response.json({ configured: true, revision: 'one' }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey()
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    expect(send).toHaveBeenCalledTimes(2)
+
+    act(() => gate.latch('update_required'))
+    await act(async () => {
+      removed.resolve(Response.json({ configured: false, revision: 'two' }))
+    })
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+
+    await enterKey('rotated-after-update-required')
+    expect(hasUnsavedDrafts()).toBe(true)
+    const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Claude subscription token' })).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+    expect(screen.queryByRole('dialog', { name: 'Claude subscription token' })).toBeNull()
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    removed.resolve(Response.json({ configured: false, revision: 'two' }))
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('preserves unconfirmed lock across seeded sequences of rekey, boundary latch, and late settlement', async () => {
+  const seeds = [0x1a2b3c4d, 0x2468ace1, 0x51a7c93d]
+  for (const seed of seeds) {
+    let rng = seed
+
+    const nextInt = (max: number) => {
+      rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
+      return (rng >>> 16) % max
+    }
+
+    const sequence: string[] = []
+    clearUnsavedDrafts()
+    send.mockReset()
+    onChanged.mockReset()
+
+    const gate = createWriteGate(send)
+    gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+    const inflight: Array<ReturnType<typeof deferred<Response>>> = []
+    let statusCalls = 0
+    send.mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { action: string }
+      if (body.action === 'status') {
+        statusCalls += 1
+        return Response.json({ configured: true, revision: `rev-${statusCalls}` })
+      }
+      const pending = deferred<Response>()
+      inflight.push(pending)
+      return pending.promise
+    })
+
+    const view = render(
+      <WriteGateContext.Provider value={gate}>
+        <PersonalClaudeCredential onChanged={onChanged} />
+      </WriteGateContext.Provider>,
+    )
+    let dispatchedUnderBlock = false
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+      await enterKey('seed-key-0')
+
+      for (let step = 0; step < 18; step++) {
+        const blockNow = gate.blocked()
+        const isBlocked = blockNow === 'history_changed' || blockNow === 'update_required'
+        const choices: string[] = ['editKey', 'remove']
+        if (blockNow === null) {
+          choices.push('latch_update', 'mark_boundary')
+        } else if (blockNow === 'update_required') {
+          choices.push('mark_boundary')
+        }
+        if (inflight.length > 0) {
+          choices.push('resolve_late', 'reject_late')
+        }
+        const action = choices[nextInt(choices.length)]
+        sequence.push(`${action}@${blockNow ?? 'clear'}`)
+
+        if (action === 'editKey') {
+          await enterKey(`seed-key-${step + 1}`)
+        } else if (action === 'remove') {
+          const button = screen.queryByRole('button', { name: 'Remove token' })
+          if (button && !button.hasAttribute('disabled')) {
+            const before = inflight.length
+            fireEvent.click(button)
+            if (inflight.length > before && isBlocked) {
+              dispatchedUnderBlock = true
+            }
+          }
+        } else if (action === 'latch_update') {
+          act(() => gate.latch('update_required'))
+          if (inflight.length > 0) {
+            dispatchedUnderBlock = true
+          }
+        } else if (action === 'mark_boundary') {
+          act(() => gate.markBoundary())
+          if (inflight.length > 0) {
+            dispatchedUnderBlock = true
+          }
+        } else if (action === 'resolve_late') {
+          const item = inflight.shift()!
+          await act(async () => {
+            item.resolve(Response.json({ configured: false, revision: `late-${step}` }))
+          })
+        } else if (action === 'reject_late') {
+          const item = inflight.shift()!
+          await act(async () => {
+            item.reject(new TypeError('network_failed'))
+          })
+        }
+
+        const afterBlock = gate.blocked()
+        const blockedAfter = afterBlock === 'history_changed' || afterBlock === 'update_required'
+        if (blockedAfter && dispatchedUnderBlock) {
+          try {
+            expect(hasUnsavedDrafts()).toBe(true)
+            expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+          } catch (error) {
+            throw new Error(
+              `Seed ${seed} failed at step ${step} [${sequence.join(', ')}]: ${String(error)}`,
+              { cause: error },
+            )
+          }
+        }
+      }
+    } finally {
+      for (const pending of inflight) {
+        pending.resolve(Response.json({ configured: false, revision: 'cleanup' }))
+      }
+      view.unmount()
+      clearUnsavedDrafts()
+    }
+  }
+})
+
+for (const boundaryKind of ['history_changed', 'update_required'] as const) {
+  it(`holds a remove failure after clearing the key before ${boundaryKind}`, async () => {
+    clearUnsavedDrafts()
+    const gate = createWriteGate(send)
+    gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+    const removed = deferred<Response>()
+    send
+      .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+      .mockReturnValueOnce(removed.promise)
+
+    const view = render(
+      <WriteGateContext.Provider value={gate}>
+        <BoundaryHandoffContext.Provider
+          value={
+            boundaryKind === 'history_changed'
+              ? { state: 'read', onLoad: vi.fn(), onRetry: vi.fn() }
+              : null
+          }
+        >
+          <PersonalClaudeCredential onChanged={onChanged} />
+        </BoundaryHandoffContext.Provider>
+      </WriteGateContext.Provider>,
+    )
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+      await enterKey('key-1')
+      await screen.findByText('A token is saved.')
+      fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+
+      // Clear the key while remove is in flight, then lose the reply before any boundary.
+      fireEvent.change(screen.getByLabelText('Personal runner management key'), {
+        target: { value: '' },
+      })
+      await act(async () => {
+        removed.reject(new TypeError('network_failed'))
+      })
+
+      expect(hasUnsavedDrafts()).toBe(true)
+      expect(
+        screen.getByText(/An earlier token change wasn’t confirmed; enter the management key/),
+      ).toBeVisible()
+
+      act(() => {
+        if (boundaryKind === 'history_changed') {
+          gate.observeHistory('70000000-0000-4000-8000-00000000000b')
+        } else {
+          gate.latch('update_required')
+        }
+      })
+
+      expect(hasUnsavedDrafts()).toBe(true)
+      const dialog = screen.getByRole('dialog', { name: 'Claude subscription token' })
+      expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+      fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+      expect(screen.getByRole('dialog', { name: 'Claude subscription token' })).toBeVisible()
+
+      if (boundaryKind === 'update_required') {
+        fireEvent.click(screen.getByRole('button', { name: 'Discard and close' }))
+        expect(screen.queryByRole('dialog', { name: 'Claude subscription token' })).toBeNull()
+        expect(hasUnsavedDrafts()).toBe(false)
+      }
+    } finally {
+      removed.resolve(Response.json({ configured: false, revision: 'two' }))
+      view.unmount()
+      clearUnsavedDrafts()
+    }
+  })
+}
+
+it('holds an unanswered remove when follow-up status also fails, then clears once status succeeds', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockRejectedValueOnce(new TypeError('remove_dropped'))
+    .mockRejectedValueOnce(new TypeError('status_dropped'))
+    .mockResolvedValueOnce(Response.json({ configured: false, revision: 'two' }))
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey('key-1')
+    await screen.findByText('A token is saved.')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    await screen.findByText(/agent VM didn’t confirm the change/)
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    // Rekeying starts a qualified status read that succeeds and clears the unconfirmed hold.
+    await enterKey('key-2')
+    await screen.findByText('No token is saved.')
+    expect(hasUnsavedDrafts()).toBe(false)
+  } finally {
+    view.unmount()
+    clearUnsavedDrafts()
+  }
+})
+
+it('keeps unconfirmed remove held when a concurrent readStatus started before remove failed', async () => {
+  clearUnsavedDrafts()
+  const gate = createWriteGate(send)
+  gate.observeHistory('70000000-0000-4000-8000-00000000000a')
+  const removeOp = deferred<Response>()
+  const rekeyStatus = deferred<Response>()
+  send
+    .mockResolvedValueOnce(Response.json({ configured: true, revision: 'one' }))
+    .mockReturnValueOnce(removeOp.promise)
+    .mockReturnValueOnce(rekeyStatus.promise)
+
+  const view = render(
+    <WriteGateContext.Provider value={gate}>
+      <PersonalClaudeCredential onChanged={onChanged} />
+    </WriteGateContext.Provider>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Subscription token…' }))
+    await enterKey('key-1')
+    await screen.findByText('A token is saved.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove token' }))
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+
+    await enterKey('key-2')
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+
+    await act(async () => {
+      removeOp.reject(new TypeError('network_failed'))
+    })
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    await act(async () => {
+      rekeyStatus.resolve(Response.json({ configured: true, revision: 'one' }))
+    })
+    await screen.findByText('A token is saved.')
+    expect(hasUnsavedDrafts()).toBe(true)
+
+    act(() => {
+      gate.latch('update_required')
+    })
+    expect(hasUnsavedDrafts()).toBe(true)
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+  } finally {
+    removeOp.resolve(Response.json({ configured: false, revision: 'two' }))
+    rekeyStatus.resolve(Response.json({ configured: true, revision: 'one' }))
+    view.unmount()
+    clearUnsavedDrafts()
+  }
 })

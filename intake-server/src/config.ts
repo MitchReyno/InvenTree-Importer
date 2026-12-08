@@ -26,6 +26,8 @@ export interface RuntimeFeatures {
   mediaEnabled: boolean
   /** No database: nothing can be saved, which every response's `X-Intake-History` header says. */
   noDatabase?: boolean
+  /** The database history this process serves, read once at startup. */
+  historyId?: string
 }
 
 /** Explicit injected server configuration only. Never discovers or loads a .env. */
@@ -76,6 +78,7 @@ export function bootstrap(
     media_enabled: features.mediaEnabled,
     permission_gate: 'deferred_T11',
     csrf_token: csrfToken,
+    ...(features.historyId ? { history_id: features.historyId } : {}),
   }
 }
 
