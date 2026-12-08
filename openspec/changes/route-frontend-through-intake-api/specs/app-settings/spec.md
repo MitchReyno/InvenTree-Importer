@@ -175,7 +175,7 @@ Each provider card SHALL open its subscription sign-in in a dialog that does not
 
 - **GIVEN** the Codex dialog polling a sign-in
 - **WHEN** a status result that includes the device code is stored for the poll
-- **THEN** the cached result has no user code, and the code on screen is held only by the dialog
+- **THEN** the cached seed and the cached poll result have no user code, including before the next poll resolves, and the code on screen is held only by the dialog
 
 ### Requirement: Closing a sign-in dialog drops its work
 

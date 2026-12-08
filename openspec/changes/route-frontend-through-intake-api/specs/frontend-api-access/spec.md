@@ -38,7 +38,7 @@ Bundle assets, including lazy-loaded route chunks, SHALL load as they do now and
 
 - **GIVEN** the development UI
 - **WHEN** its page loads in a browser
-- **THEN** the page opens no WebSocket except the intake API's live path
+- **THEN** the page attempts no WebSocket except the intake API's live path, counting an attempt the server does not accept
 
 ### Requirement: Clicked links are not app requests
 
