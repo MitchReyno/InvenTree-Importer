@@ -40,7 +40,7 @@ export function JobEarlierAttempts({ batchId, jobId, attemptId, count, history }
 
   return (
     <EarlierAttempts
-      count={Math.max(count, attempts?.length ?? 0)}
+      count={attempts?.length ?? count}
       attempts={attempts}
       status={status}
       onToggle={setOpen}

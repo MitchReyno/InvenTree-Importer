@@ -486,7 +486,21 @@ test('an untracked older batch keeps the Map badge fresh across Map -> Records o
           label: 'Stray photo',
           group_id: null,
           linked_subject_ids: [],
-          versions: [],
+          // An upload stores its original version in the same transaction, queued for decoding.
+          versions: [
+            {
+              id: '61000000-0000-4000-8000-000000000006',
+              evidence_id: '60000000-0000-4000-8000-000000000006',
+              kind: 'original',
+              digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+              byte_size: '2048',
+              media_type: 'image/jpeg',
+              state: 'queued',
+              decoder_build: null,
+              recipe: null,
+              pages: [],
+            },
+          ],
         },
       ],
       attachments: [],
