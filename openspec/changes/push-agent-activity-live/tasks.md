@@ -348,7 +348,7 @@ This list is a reference, not a checklist. A scenario is owned by the PR that sh
 - [x] PR-A: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged. Merged as #321; the review loop stopped by agreement after round 18, with no Critical or Important findings in rounds 14–18 and its remaining items in `notes.md`.
 - [x] PR-B1: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged. Merged as #336 after three review rounds and a focused check of the last fix; every finding was fixed with a regression test.
 - [x] PR-B2: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#369](https://github.com/MitchReyno/InvenTree-Importer/pull/369).
-- [ ] PR-B2b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
+- [x] PR-B2b: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged as [#376](https://github.com/MitchReyno/InvenTree-Importer/pull/376).
 - [ ] PR-B3: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-B4: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
 - [ ] PR-B5: local review rounds clean on the exact head; independent exact-head review; selected CI green; merged.
