@@ -1,7 +1,8 @@
 /**
  * Session profiles share one handler; each has its own instruction digest and tool profile.
- * Only `shared-vm-agent/3` has the web tool surface. `shared-vm-agent/4` is the stage profile: it
- * seals only `/7` inputs, and no configuration selects it yet.
+ * The VM tool profiles `shared-vm-agent/3` and `/4` have the web tool surface. `/4` is the stage
+ * profile: it seals only `/7` inputs, and only under the test-only stage input switch until
+ * switch-on.
  */
 export const sessionHandlerVersion = 'processing/5'
 export const sessionCommandQueue = 'bench-sessions'
@@ -39,9 +40,19 @@ export const sessionProfiles = {
 } as const
 export type SessionProfileId = keyof typeof sessionProfiles
 
-/** Whether sessions under this processing profile have web access; only the VM tool profile does. */
+/** The VM profiles whose turns run through a tool worker, with web access and protected hosts. */
+export function vmToolProfile(profileId: unknown): boolean {
+  return profileId === 'shared-vm-agent/3' || profileId === 'shared-vm-agent/4'
+}
+
+/** Every profile a paired VM deployment runs as a native agent. */
+export function vmAgentProfile(profileId: unknown): boolean {
+  return profileId === 'shared-vm-agent/1' || vmToolProfile(profileId)
+}
+
+/** Whether sessions under this processing profile have web access; only the VM tool profiles do. */
 export function webAccess(profileId: string | undefined): 'available' | 'unavailable' {
-  return profileId === 'shared-vm-agent/3' ? 'available' : 'unavailable'
+  return vmToolProfile(profileId) ? 'available' : 'unavailable'
 }
 
 export function isSessionProfile(profileId: string): profileId is SessionProfileId {

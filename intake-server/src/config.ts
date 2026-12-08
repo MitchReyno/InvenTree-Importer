@@ -153,6 +153,7 @@ export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): Pro
     profileId !== 'native-agent/2' &&
     profileId !== 'shared-vm-agent/1' &&
     profileId !== 'shared-vm-agent/3' &&
+    profileId !== 'shared-vm-agent/4' &&
     profileId !== 'synthetic-session/1'
   ) {
     throw new Error('unsupported_processing_profile')
@@ -173,15 +174,22 @@ export function processingConfig(config: DevConfig, env: NodeJS.ProcessEnv): Pro
 }
 
 /**
- * The test-only fixture switch that seals `bench-intake-input/7` for new `synthetic-session/1`
- * leads on the local synthetic route. No launcher or environment file sets it: the development
- * loader doesn't pass it, and only tests that start their own processes do.
+ * The test-only fixture switch that seals `bench-intake-input/7` for new leads of
+ * `synthetic-session/1` on the local synthetic route and of the stage profile `shared-vm-agent/4`,
+ * which seals nothing else and so needs it. No launcher or environment file sets it: the
+ * development loader doesn't pass it, and only tests that start their own processes do.
  */
 function stageInputSwitch(value: string | undefined, profileId: string) {
   if (value === undefined || value === '') {
+    if (profileId === 'shared-vm-agent/4') {
+      throw new Error('unsupported_processing_profile')
+    }
     return undefined
   }
-  if (value !== 'local' || profileId !== 'synthetic-session/1') {
+  if (
+    value !== 'local' ||
+    (profileId !== 'synthetic-session/1' && profileId !== 'shared-vm-agent/4')
+  ) {
     throw new Error('unsupported_processing_profile')
   }
   return value

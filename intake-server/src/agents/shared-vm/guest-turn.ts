@@ -4,8 +4,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { TLSSocket } from 'node:tls'
-import { validate } from '@invimport/contracts'
-import type { ProcessingInputV6Dto } from '@invimport/contracts'
+import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
+import { sessionManifest } from './session-manifest.ts'
 import { syntheticTurn, type SyntheticResult } from '#/agents/session/synthetic-turn.ts'
 import { evidenceRequest } from './evidence-request.ts'
 import { guestEvidenceReplyLimit, Frames, protocol } from './frames.ts'
@@ -106,11 +106,10 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   ) {
     throw new Error('invalid_turn')
   }
-  validate('ProcessingInputV6', command.manifest)
-  const manifest = command.manifest as ProcessingInputV6Dto
+  const manifest = sessionManifest(command.manifest)
   if (
     isolated
-      ? manifest.profile_id !== 'shared-vm-agent/3'
+      ? !vmToolProfile(manifest.profile_id)
       : !['synthetic-session/1', 'shared-vm-agent/1'].includes(manifest.profile_id)
   ) {
     throw new Error('invalid_profile')
@@ -118,8 +117,7 @@ export async function serveGuestTurn(socket: TLSSocket, options: GuestTurnOption
   if (
     provider &&
     !(
-      (manifest.profile_id === 'shared-vm-agent/1' ||
-        manifest.profile_id === 'shared-vm-agent/3') &&
+      vmAgentProfile(manifest.profile_id) &&
       manifest.agent?.provider === provider &&
       manifest.agent.authentication === 'subscription'
     )

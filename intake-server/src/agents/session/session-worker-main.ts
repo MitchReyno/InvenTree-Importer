@@ -16,6 +16,7 @@ import {
   isSessionProfile,
   sessionCommandQueue,
   sessionHandlerVersion,
+  vmAgentProfile,
 } from '#/processing/session-policy.ts'
 import { nativeAgentHost, privateDirectory } from '#/agents/environment.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
@@ -93,7 +94,7 @@ async function statusNotConfigured(): Promise<BridgeProviderStatuses> {
  * effect, so a misconfigured worker refuses before it recovers or touches retained sessions.
  */
 function vmBridgeConfiguration(env: NodeJS.ProcessEnv, profileId: string) {
-  const vmProfile = profileId === 'shared-vm-agent/1' || profileId === 'shared-vm-agent/3'
+  const vmProfile = vmAgentProfile(profileId)
   if (!env.INTAKE_VM_PAIR) {
     if (vmProfile) {
       throw new Error('session_agent_configuration_required')
@@ -121,8 +122,9 @@ async function main() {
     throw new Error('session_agent_configuration_required')
   }
   const vmBridge = vmBridgeConfiguration(process.env, config.profileId)
-  // The paired bridge's guest runs `/6` inputs only, so its route keeps today's pipeline.
-  if (vmBridge && config.stageInputs) {
+  // The synthetic profile's paired guest runs `/6` inputs only, so its route keeps today's
+  // pipeline; the stage profile runs `/7` in the VM.
+  if (vmBridge && config.stageInputs && config.profileId === 'synthetic-session/1') {
     throw new Error('session_agent_configuration_required')
   }
   const schedulerUrl = schedulerDatabaseUrl(process.env.INTAKE_AGENT_SCHEDULER_DATABASE_URL)
@@ -261,6 +263,7 @@ async function main() {
             : syntheticSessionDriver,
         'shared-vm-agent/1': bridge?.driver,
         'shared-vm-agent/3': bridge?.driver,
+        'shared-vm-agent/4': bridge?.driver,
       },
       // Every session of a worker with a bridge runs in the VM, so the VM's size bounds them all.
       turnCapacity: bridge?.turnCapacity,

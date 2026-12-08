@@ -1,5 +1,6 @@
 import { evidenceFormatHeader, TurnEvidenceReleases } from './evidence-release.ts'
 import { evidenceRequest } from './evidence-request.ts'
+import { vmAgentProfile, vmToolProfile } from '#/processing/session-policy.ts'
 import { checkServerIdentity, createServer, type TLSSocket } from 'node:tls'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer as createTcpServer, type Socket } from 'node:net'
@@ -975,8 +976,7 @@ export async function startSessionBridge(
         }
         if (
           typeof msg.mcp === 'string' &&
-          (context.manifest.profile_id === 'shared-vm-agent/1' ||
-            context.manifest.profile_id === 'shared-vm-agent/3')
+          vmAgentProfile(context.manifest.profile_id)
         ) {
           const response = await fetch(turn.toolUrl, {
             method: 'POST',
@@ -1149,14 +1149,15 @@ function routeKey(route: { subscription: unknown; toolWorker: boolean }) {
   return `${String(route.subscription ?? 'none')}:${route.toolWorker ? 'tools' : 'plain'}`
 }
 
-/** The guest route a manifest needs: a tool worker for `/3`, and its subscription relay if any. */
+/** The guest route a manifest needs: a tool worker for `/3` and `/4`, and its subscription relay if any. */
 function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
   const profile = manifest.profile_id
   const agent = isRecord(manifest.agent) ? manifest.agent : undefined
-  const vmProfile = profile === 'shared-vm-agent/1' || profile === 'shared-vm-agent/3'
   const subscription =
-    vmProfile && agent?.authentication === 'subscription' ? agent.provider : undefined
-  return { toolWorker: profile === 'shared-vm-agent/3', subscription }
+    vmAgentProfile(profile) && agent?.authentication === 'subscription'
+      ? agent.provider
+      : undefined
+  return { toolWorker: vmToolProfile(profile), subscription }
 }
 
 /** `receivedAt` dates a guest's answer; Codex's comes from a check `age_ms` before it. */
