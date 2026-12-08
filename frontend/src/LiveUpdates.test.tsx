@@ -1158,6 +1158,24 @@ describe('relevance-scoped reconciliation', () => {
     view.unmount()
   })
 
+  test('a read that fails after the hint is made once per hint, not followed up', async () => {
+    const { reads, keys, view, socket, registry } = twoBatches()
+    await live(socket)
+    reads.a.mockImplementation(() => {
+      throw new Error('server_unreachable')
+    })
+    const before = reads.a.mock.calls.length
+    for (const sequence of ['2', '3']) {
+      act(() => socket.frame(changedFrame(sequence, { topics: ['capture'] })))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200)
+      })
+    }
+    expect(reads.a).toHaveBeenCalledTimes(before + 2)
+    expect(registry.failedAfterHint(keys.a)).toBe(true)
+    view.unmount()
+  })
+
   test('a continuous frame stream keeps one read in flight per key and settles after the last', async () => {
     const { reads, held, keys, view, socket, registry } = twoBatches()
     await live(socket)

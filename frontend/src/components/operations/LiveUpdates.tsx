@@ -259,7 +259,14 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
             pass.command = false
             await queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
             await idle(hash)
-            if (!stopped && tracked && !pass.queued && !registry.adoptedAfterHint(queryKey)) {
+            // A post-hint read that failed isn't repeated here; its owner retries it.
+            if (
+              !stopped &&
+              tracked &&
+              !pass.queued &&
+              !registry.adoptedAfterHint(queryKey) &&
+              !registry.failedAfterHint(queryKey)
+            ) {
               await queryClient.invalidateQueries(
                 { queryKey, exact: true },
                 { cancelRefetch: false },

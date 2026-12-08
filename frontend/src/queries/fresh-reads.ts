@@ -96,6 +96,8 @@ interface KeyEntry {
   lastRead?: number
   /** When the key last failed, paused or was reported unavailable, in the shared order. */
   failedAt?: number
+  /** The start order of the last request that failed or paused. */
+  failedStart?: number
   /** Each mounted observer's mount order. */
   observers: Map<symbol, number>
   followUpScheduled: boolean
@@ -349,6 +351,19 @@ export class FreshReadRegistry {
       return false
     }
     return adopted.startOrder > entry.displayStamp || this.#covered(entry, 'display')
+  }
+
+  /**
+   * Whether a request started after the last relevant hint has failed or paused since the last
+   * adopted read: reading again at once would only repeat it, so reconciliation leaves the retry
+   * to the read's owner.
+   */
+  failedAfterHint(queryKey: QueryKey) {
+    const entry = this.#entries.get(hashKey(queryKey))
+    if (entry?.failedStart === undefined || !this.unavailableSinceRead(queryKey)) {
+      return false
+    }
+    return entry.failedStart > entry.displayStamp && entry.failedStart > entry.startBoundary
   }
 
   /**
@@ -610,6 +625,7 @@ export class FreshReadRegistry {
         // A cancel is replaced, not failed.
         if (action.type === 'pause' || !isCancelledError(action.error)) {
           entry.failedAt = this.nextOrder()
+          entry.failedStart = entry.newest?.startOrder
         }
         this.#clear(entry)
         return
