@@ -413,6 +413,54 @@ The cases that exist hold: each forces the order it claims, witnesses its "nothi
 
 Checks on this branch: `pnpm test:known-issues`, prettier and `remark --frail` on the changed Markdown, and `pnpm lint:readability`. The two TODO comments are the only change to code.
 
+## PR-F: real-VM smoke scenarios
+
+**2026-12-08.** Tasks 8.1 to 8.5, run on Mitch's personal Lima VM `bench-agent-m1-local` (4 CPUs, 4 GiB, 20 GiB disk; the bridge reports 3,915 MiB and a turn capacity of 3). Each run paired an isolated directory, `/tmp/bench-pair-<id>`, which `smoke.sh` removes on exit. Synthetic credentials only: `admission` and `gate-cancel` copy in an inert sentinel Claude token. The VM's own pairing directory, `/var/tmp/bench-personal-m1`, and its credential stores were not touched. Its five `bench-*` services ran throughout and were never restarted or changed. One leftover directory, `/tmp/bench-pair-cf1ca01f5ff6c280`, dates from 2026-11-09 and is not from these runs; it was left alone.
+
+**8.1 findings.**
+
+- **Admission.** The fake provider is admitted on the direct route when its `initialize` control reply arrives. Delaying that reply past the 45 s bound times admission out.
+- **Capacity.** `bridge.turnCapacity()` reaches the runner through the smoke world's `turnCapacity` dependency. It reports 1 until a guest greets with its memory.
+- **Hold marker.** The guest directory is mounted read-only at `/run/bench-pair` in the greeting peer, so a VM-side marker can hold it. The hold-every-guest fallback was not needed.
+- **Tool sessions.** These live at `<pair>/tool-sessions/<lineage>`, which is `/home/node/sessions/<lineage>` in the worker, so the tests write the fake CLI's settings there.
+
+**Departures from the plan.**
+
+- **No new hold mode in `vm-lifecycle-worker.mjs`.** Its existing sibling loop already holds a non-browser turn until a `finish sibling` delivery. The capacity and greeting cases drive that loop with `nextDelivery`.
+- **`held-guest-main.sh`, not `.mjs`.** The `controlled-greeting` entrypoint is a shell script run under `tini`, the image's existing init. It holds only the greeting peer's `guest-main.ts` invocation and execs every other command at once.
+- **The scenario modes run from the checkout only.** They read the VM's container events and markers through `limactl` themselves, so `smoke.sh` refuses an app image for them.
+- **The greeting-cancel case primes capacity and waits for the gate.** It runs a warm-up turn first, as the capacity mode does, because the bridge reports a capacity of 1 until a guest greets. It also waits for the sibling's provider start report, which releases the startup gate, before setting the hold. Otherwise the held turn waits at the gate and asks for no guest. It then checks that the sibling's three containers are the VM's only guests, so no guest started before the hold can carry the held turn.
+- **A recorded command is `turn_child` `vm`.** The claim sets `turn_child` to `none` (`slots.ts`), so "the sibling greeted" now waits for `vm`, and "no command recorded" asserts `none`. The relay-lanes case gained the same witness: while the extra session holds its slot, `turn_child` is seen as `none` and never `vm`.
+- **Each control is awaited only as far as its claim.** Under the VM-capacity control the extra session claims, then its turn waits for a guest the VM's own capacity holds back. So the control polls for the claim, then releases every turn and drives the extra session again if its invocation returned `queued`.
+- **Every case waits for its guests to go.** `noGuestLeft()` in `vm-smoke.ts` waits up to 60 s, so the mode's final leftover check never races a teardown.
+- **A step fails unless its named cases passed.** The admission bypass step's name pattern (`gate`) matched no test, so it passed as an empty run. It now selects its case, and `smoke.sh`'s `passed` check requires a `✔ <name>` line for each case a step names.
+- **`containerLogs` merges error output.** `docker logs` writes a container's stderr to its own stderr. The peer's `held` line is on stderr.
+
+**8.4 runs.** Every run on head `556243f0`, each mode its own run on its labelled image (VM image IDs: `controlled-lifecycle` `6c76214aea00`, `controlled-provider` `b76121a49186`, `controlled-greeting` `d0f46faf09e4`). Session limit 4.
+
+| Mode | Image | Cases | Result | Run time |
+| --- | --- | --- | --- | --- |
+| `capacity` | `controlled-lifecycle` | VM capacity binding (lanes 8); relay lanes binding (lanes 2); each case's control with its limit lifted (lanes 8, then 4) | passed | 48.6 s, 60.3 s, 16.6 s, 17.5 s |
+| `admission` | `controlled-provider` | always slow; slow once; two turns; two turns with the gate bypassed | passed | 153.8 s, 57.0 s, 27.9 s, 23.6 s |
+| `gate-cancel` | `controlled-provider` | normal run; `startupHoldMs: 0` bypass run | passed | 24.7 s, 10.3 s |
+| `greeting-cancel` | `controlled-greeting` | held peer cancelled before greeting | passed | 10.1 s |
+
+VM capacity 3 turns (3,915 MiB reported). No `bench-tool-*` container or run pairing directory was left after any run.
+
+**8.4 negative runs**, each a temporary edit restored from a backup copy (`cmp` clean):
+
+| Mode | Broken | Fails with |
+| --- | --- | --- |
+| `capacity` | the held turns finish at once (`nextDelivery` always finishes) | the VM-capacity case's extra session returns `finished`, not `queued` |
+| `admission` | the admission reply is not delayed (`ms: 0`) | the always-slow case's first run returns `finished`, not `queued` |
+| `gate-cancel` | the first CLI's admission reply is not held | "the first CLI reaches its held admission reply within 120000 ms" |
+| `gate-cancel` | `startup-gate.ts` adds no abort listener for a queued waiter | "the second turn settles within 10 s" |
+| `greeting-cancel` | the hold marker is never set | "the peer reports it is held" |
+
+**Not covered.** How much memory real provider turns use: `measure-turn-memory.sh` samples it, but a real-provider run needs Mitch's go-ahead and accounts. The out-of-memory kill (KI-036). The smoke suite in CI.
+
+**Note for review.** For a subscription relay, `relay.mjs` carries its provider's status and catalogue connections by `docker exec` into `bench-claude-management` and `bench-claude-catalog`. The scenario modes set `INTAKE_VM_CLAUDE_SUBSCRIPTION=1`, as the existing `controlled` mode does, so their relays open those pumps into the personal services. These are read-only byte pumps, and the services were not restarted or changed. The pumps are still a touch point on the personal VM.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:

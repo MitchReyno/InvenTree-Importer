@@ -188,11 +188,11 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - Verification: each mode's output on the PR, with the VM's size, the configured lanes and session limit, the reported capacity and the runner image IDs; `pnpm test:dev` if relay tests are touched; `pnpm lint:tooling`; the intake-server fast suite, typecheck and `pnpm format:check`.
 - Risks and decisions: the admission mode takes several minutes because the admission bound is 45 s; that is accepted rather than adding a production override. A real-provider memory run needs the user's go-ahead and accounts; it is offered on the PR, not run by default.
 
-- [ ] 8.1 Read the deployment README's smoke and relay sections. Confirm how the fake provider is admitted on the direct route, which control reply a delay makes admission time out, how `bridge.turnCapacity` reaches the runner, and whether a VM-side directory is visible to a guest for the hold marker (if not, use the hold-every-guest fallback the design describes).
-- [ ] 8.2 Add the fixture modes and the process tests; run each without the smoke environment and confirm it is skipped.
-- [ ] 8.3 Add the modes, deadline and watchdog to `smoke.sh`, and the sampler.
-- [ ] 8.4 Run each mode on a dedicated qualification VM, each as its own run on its matching image (the label check passing); show one assertion per mode fails when the fixture is broken, then restore it.
-- [ ] 8.5 Update the deployment README and `intake-server/TESTING.md`; run the markdown check.
+- [x] 8.1 Read the deployment README's smoke and relay sections. Confirm how the fake provider is admitted on the direct route, which control reply a delay makes admission time out, how `bridge.turnCapacity` reaches the runner, and whether a VM-side directory is visible to a guest for the hold marker (if not, use the hold-every-guest fallback the design describes).
+- [x] 8.2 Add the fixture modes and the process tests; run each without the smoke environment and confirm it is skipped.
+- [x] 8.3 Add the modes, deadline and watchdog to `smoke.sh`, and the sampler.
+- [x] 8.4 Run each mode on a dedicated qualification VM, each as its own run on its matching image (the label check passing); show one assertion per mode fails when the fixture is broken, then restore it.
+- [x] 8.5 Update the deployment README and `intake-server/TESTING.md`; run the markdown check.
 - [ ] 8.6 Put each mode's output, the VM size and image IDs on the PR, and state what isn't covered.
 
 ## Delivery evidence and lifecycle follow-up
