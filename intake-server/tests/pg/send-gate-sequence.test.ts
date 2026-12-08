@@ -239,3 +239,59 @@ test('a photo note edit that starts during the send waits until the frame has go
   assert.equal(raced, 'waiting')
   await edit
 })
+
+test('a fresh Examine turn whose photo is removed before the send is put back and opens without it', async (t) => {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  t.after(() => fixture.dispose())
+  fixture.config.stageInputs = 'local'
+  const capture = await fixture.seedCapture()
+  const batchId = capture.batch.id
+  await photoWithNote(fixture, batchId, 'Tray', 'LED 0603 red ×500')
+  const removed = await photoWithNote(fixture, batchId, 'Reel', 'Capacitor 100n ×4000')
+  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  const {
+    rows: [lead],
+  } = await fixture.db.pool.query<{ attempt_id: string }>(
+    `SELECT current_attempt_id AS attempt_id FROM processing_job WHERE batch_id=$1 AND stage='examine'`,
+    [batchId],
+  )
+  await grantMedia(fixture.db.pool, fixture.api.name, 'api')
+  const openings: string[] = []
+  let sent = 0
+  const stateRoot = await mkdtemp(join(tmpdir(), 'bench-send-gate-'))
+  t.after(() => rm(stateRoot, { recursive: true, force: true }))
+  const deps = {
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot, env: {} },
+    toolUrl: 'http://127.0.0.1:1/mcp',
+    drivers: {
+      'synthetic-session/1': async (turn: { text: string }, context: SessionDriverContext) => {
+        openings.push(turn.text)
+        // The operator removes a photo while the turn waits for a peer.
+        if (openings.length === 1) {
+          const revision = await fixture.db.pool.query<{ revision: string }>(
+            'SELECT revision::text FROM media_batch WHERE batch_id=$1',
+            [batchId],
+          )
+          await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+            expected_revision: revision.rows[0].revision,
+            change: { kind: 'remove', evidence_ids: [removed.evidence] },
+          })
+        }
+        await context.recordChild!({ kind: 'vm', command: '{}' })
+        await context.sendGate!(async () => void sent++)
+      },
+    },
+  }
+  assert.equal(
+    await runSessionTurn(deps as never, lead.attempt_id, AbortSignal.timeout(30000)),
+    'queued',
+  )
+  assert.ok(openings[0].includes(removed.evidence))
+  assert.equal(sent, 0)
+  // Claimed again, the opening leaves the removed photo out.
+  await runSessionTurn(deps as never, lead.attempt_id, AbortSignal.timeout(30000))
+  assert.equal(sent, 1)
+  assert.ok(!openings[1].includes(removed.evidence))
+})

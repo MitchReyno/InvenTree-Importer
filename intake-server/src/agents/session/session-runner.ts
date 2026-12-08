@@ -1463,8 +1463,38 @@ export async function runSessionTurn(
 
     // A Match question or new identity since the claim holds the turn before it is sent. A
     // group's lot held since then keeps its debt: only the lots the turn still works on spend it.
+    // A fresh turn's opening, built at claim, is built again: a lot that has left or a photo
+    // removed since puts the turn back, and the next claim opens from what is current.
+    const openingChanged = async (client: PoolClient) => {
+      if (resumed) {
+        return false
+      }
+      const opening = await openingManifest(client, current.manifest)
+      if (JSON.stringify(opening) !== JSON.stringify(current.opening)) {
+        return true
+      }
+      if (!current.openingLots) {
+        return false
+      }
+      const members = new Map((await memberWork(client, attemptId)).map((lot) => [lot.lotId, lot]))
+      for (const lot of current.openingLots) {
+        const member = members.get(lot.lotId)
+        if (
+          !member ||
+          JSON.stringify(await openingBriefForInput(client, member.manifest)) !==
+            JSON.stringify(lot.brief)
+        ) {
+          return true
+        }
+      }
+      return false
+    }
+
     // The runnable lots are read once, and the same set decides the send and the debts spent.
     const holds = async (client: PoolClient) => {
+      if (await openingChanged(client)) {
+        return true
+      }
       if (!current.group) {
         return matchHoldsTurn(client, current, attemptId)
       }

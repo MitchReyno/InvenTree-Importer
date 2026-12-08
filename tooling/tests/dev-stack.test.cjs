@@ -323,6 +323,7 @@ test('the session worker gets the pinned decoder image and no socket of its own'
     decoderImage: image,
   })
   assert.equal(worker.INTAKE_MEDIA_DECODER_IMAGE, image)
+  assert.equal(worker.INTAKE_MEDIA_LOCAL_DECODER_OWNER, 'shared')
   // Its image tools share the host's local decoder owner with the media worker.
   assert.equal('INTAKE_MEDIA_DISPATCH_SOCKET' in worker, false)
 })

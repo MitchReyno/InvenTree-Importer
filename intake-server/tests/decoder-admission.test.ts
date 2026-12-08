@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { barrier } from './support/test-barrier.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -247,4 +248,19 @@ test('an image tool takes its decoder slot from the shared owner, waiting while 
   setTimeout(() => upload.release(), 200)
   assert.equal((await waiting).toString(), 'tool')
   assert.deepEqual(executed, ['tool'])
+})
+
+test('a decoder slot offered after the image tool’s wait has run out is given back unused', async () => {
+  let released = 0
+  let ran = 0
+  const late = async () => {
+    await delay(150)
+    return { run: async (packet: Buffer) => packet, release: () => void released++ }
+  }
+  await assert.rejects(
+    withWaitingAdmission(image, 'figure', 50, async () => void ran++, late),
+    DecoderDispatcherBusyError,
+  )
+  assert.equal(ran, 0)
+  assert.equal(released, 1)
 })

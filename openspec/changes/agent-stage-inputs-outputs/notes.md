@@ -831,7 +831,21 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 ### PR-G2a review round 4 (Codex gpt-6.2-sol, `5446073f`, 2026-12-08)
 
 - **Fixed — the dev dispatcher gave the image tools decoder slots of their own.** The local media worker takes its slots from the host's shared local owner (`/tmp/bench-intake-media-launcher`, elected on demand and shared across worktrees), so with one slot an upload decode and an image tool could each start a decoder. The per-stack `decoder` child is removed and `dispatcher-main.ts` is back to its deployment-only form. Without a dispatch socket, the session worker's image tools now take each decode's slot from that shared owner through `withWaitingAdmission` (`media/decoder-admission.ts`): they wait up to `IMAGE_TOOL_BUSY_WAIT_MS`, then refuse as busy, and the worker still never launches a decoder itself. Deployment keeps the dispatcher socket. Test: with the one slot held, an image decode reports busy and starts nothing; once the slot frees, a waiting decode runs through the owner.
-- **Registered:** KI-103 (High: a VM Examine opening built at claim is sent after a photo removal), KI-104 (Medium: the plain paired guest accepts a synthetic `/7` manifest; fixture-only), KI-105 (Low: a failed release commit records no diagnostic).
+- **Registered:** KI-103 (High: a VM Examine opening built at claim is sent after a photo removal; fixed in round 5 before merge, so its entry was withdrawn), KI-104 (Medium: the plain paired guest accepts a synthetic `/7` manifest; fixture-only), KI-105 (Low: a failed release commit records no diagnostic).
+
+### PR-G2a review round 5 (Codex gpt-6.2-sol, `3eef95ec`, 2026-12-08)
+
+- **Fixed — a fresh group turn could send the brief of a lot that had left.** The opening is built at claim; a lot Match finished while the turn waited for a peer was still named in it. The same class as rounds 1–3, one level further: the rule now covers what is sent, not only whether to send. Under the gate, a fresh turn builds its opening again (the base opening through `openingManifest`, and each group lot's brief from its current membership) and puts the turn back if anything differs; the next claim opens from what is current. Tests: a two-lot group whose lot leaves before the send is put back and opens without it; a fresh Examine turn whose photo is removed before the send is put back and opens without it (both red without the re-check).
+- **Fixed with it — KI-103** (round 4: an Examine opening sent after a photo removal) is the same rule; its register entry is withdrawn, as the fix lands before merge.
+- **Fixed — a decoder slot offered after an image tool's wait had run out was used.** `withWaitingAdmission` now measures its wait with a monotonic clock and gives a late offer back unused, refusing as busy. Test: a reservation returning after the wait is released and nothing runs.
+- **Fixed — a worker given only the decoder image fell back to the local owner.** Locally, `pnpm dev` now selects the shared owner explicitly (`INTAKE_MEDIA_LOCAL_DECODER_OWNER=shared`); a worker with the image but neither a socket nor that setting refuses the image tools. Task 14's text no longer describes the removed per-stack dispatcher.
+
+### PR-G2a pre-review impact check (round 6)
+
+- **Readers of the opening:** `current.opening` and `current.openingLots` are set at claim (`openingManifest`, `openingBriefForInput`) and read by the turn's text (`groupOpening(openingText(...))`) and now by `openingChanged` in the gate (searched `openingLots` and `opening:` in `agents/session`). A resumed turn sends no opening, so it isn't checked.
+- **What a put-back does:** `holds` returning true raises `SessionCapacityUnavailable`, as a Match hold does: the turn is queued unsent and the next claim rebuilds the opening. A busy operator editing photos can put a fresh turn back once per edit; each claim rebuilds from current state, so it doesn't repeat for the same change.
+- **Siblings:** the pre-gate `holds` transaction runs the same check; local drivers never call the gate, so local turns are unchanged.
+- **Image tool modes:** `INTAKE_MEDIA_LOCAL_DECODER_OWNER` is read only by `configuredImageOperations` (searched in `intake-server/src` and `tooling`); the media worker's own admission is unchanged.
 
 ## Changes to the plan
 

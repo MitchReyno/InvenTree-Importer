@@ -30,7 +30,13 @@ import { claimGroupLots } from '#/agents/session/group-turn.ts'
 import { replaceSession } from '#/processing/session-replacement.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
 import { deliverInstructions, deliverMissingInstructions } from '#/agents/instructions.ts'
-import { claimLotWork, finishedIn, queueLotWork, settleFailedGroup } from '#/processing/lot-work.ts'
+import {
+  claimLotWork,
+  finishLotWork,
+  finishedIn,
+  queueLotWork,
+  settleFailedGroup,
+} from '#/processing/lot-work.ts'
 
 type Batch = Awaited<ReturnType<typeof formedBatch>>
 type Result = Omit<StageToolResult, 'images'>
@@ -950,6 +956,45 @@ test('a lot Match holds just before a group turn is sent keeps its debt; its pee
   for (const peer of peers) {
     assert.equal(after.get(peer), true, peer)
   }
+})
+
+test('a fresh group turn whose lot leaves before the send is put back and opens without it', async (t) => {
+  const batch = await groupBatch(t, { research: 3, images: 3 })
+  const { fixture, batchId } = batch
+  const jobs = await stageJobs(fixture, batchId, 'research')
+  const attemptId = jobs[0].attempt_id!
+  const departed = jobs.find((job) => job.attempt_id === attemptId && job !== jobs[0])!
+  const openings: string[][] = []
+  let sent = 0
+  const deps = {
+    ...batch.deps,
+    drivers: {
+      'synthetic-session/1': async (
+        turn: { text: string },
+        context: { sendGate?: (send: () => Promise<void>) => Promise<void> },
+      ) => {
+        openings.push((JSON.parse(turn.text) as { lots: string[] }).lots)
+        // As Match does when its outcome skips the stage, while the turn waits for a peer.
+        if (openings.length === 1) {
+          await transaction(fixture.writer.pool, (client) => finishLotWork(client, departed.job_id))
+        }
+        await context.sendGate!(async () => void sent++)
+      },
+    },
+  }
+  assert.equal(
+    await runSessionTurn(deps as never, attemptId, new AbortController().signal),
+    'queued',
+  )
+  assert.ok(openings[0].includes(departed.lot_id))
+  assert.equal(sent, 0)
+  // Claimed again, the opening names only the lots still in the group.
+  await runSessionTurn(deps as never, attemptId, new AbortController().signal)
+  assert.equal(sent, 1)
+  assert.ok(
+    openings[1].length > 0 && !openings[1].includes(departed.lot_id),
+    JSON.stringify(openings),
+  )
 })
 
 test('an active group acknowledges a later control while its earlier drawer chat stays unread', async (t) => {

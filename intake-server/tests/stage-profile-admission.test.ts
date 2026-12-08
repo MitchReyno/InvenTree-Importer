@@ -72,8 +72,14 @@ test('a session worker never launches decoders itself for its image tools', () =
       INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock',
     }),
   )
-  assert.ok(configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }))
-  // Without the pinned image the tools are refused.
+  assert.ok(
+    configuredImageOperations({
+      INTAKE_MEDIA_DECODER_IMAGE: image,
+      INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared',
+    }),
+  )
+  // Without the pinned image, or with neither a socket nor the local owner selected, they are refused.
+  assert.equal(configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }), undefined)
   assert.equal(
     configuredImageOperations({ INTAKE_MEDIA_DISPATCH_SOCKET: '/run/decoder/worker.sock' }),
     undefined,

@@ -76,7 +76,9 @@ function agentChildEnvironment({
       state.version === 1 ? state.runnerConfig.schedulerDatabaseUrl : state.schedulerUrl,
     ...(writerUrl ? { INTAKE_AGENT_WRITER_DATABASE_URL: writerUrl } : {}),
     // The image tools take their decoder slots from the host's shared local owner.
-    ...(decoderImage ? { INTAKE_MEDIA_DECODER_IMAGE: decoderImage } : {}),
+    ...(decoderImage
+      ? { INTAKE_MEDIA_DECODER_IMAGE: decoderImage, INTAKE_MEDIA_LOCAL_DECODER_OWNER: 'shared' }
+      : {}),
   }
 }
 

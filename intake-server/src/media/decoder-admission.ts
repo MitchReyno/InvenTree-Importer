@@ -45,9 +45,14 @@ export async function withWaitingAdmission<T>(
   action: () => Promise<T>,
   reserve: typeof reserveLocalDecoder = reserveLocalDecoder,
 ) {
-  const deadline = Date.now() + busyWaitMs
+  const deadline = performance.now() + busyWaitMs
   for (;;) {
     const offer = await reserve(image, kind)
+    // An offer that arrives after the wait has run out is given back unused.
+    if (offer && performance.now() > deadline) {
+      offer.release()
+      throw new DecoderDispatcherBusyError()
+    }
     if (offer) {
       try {
         return await active.run({ image, run: offer.run }, action)
@@ -55,10 +60,10 @@ export async function withWaitingAdmission<T>(
         offer.release()
       }
     }
-    if (Date.now() >= deadline) {
+    if (performance.now() >= deadline) {
       throw new DecoderDispatcherBusyError()
     }
-    await delay(Math.min(250, Math.max(0, deadline - Date.now())))
+    await delay(Math.min(250, Math.max(0, deadline - performance.now())))
   }
 }
 
