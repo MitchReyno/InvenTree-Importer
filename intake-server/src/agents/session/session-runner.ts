@@ -1463,16 +1463,17 @@ export async function runSessionTurn(
 
     // A Match question or new identity since the claim holds the turn before it is sent. A
     // group's lot held since then keeps its debt: only the lots the turn still works on spend it.
+    // The runnable lots are read once, and the same set decides the send and the debts spent.
     const holds = async (client: PoolClient) => {
-      if (await matchHoldsTurn(client, current, attemptId)) {
+      if (!current.group) {
+        return matchHoldsTurn(client, current, attemptId)
+      }
+      const lots = await workingLots(client, current.group)
+      if (!lots.length) {
         return true
       }
-      if (current.group) {
-        const owed = new Set(
-          await owedModes(client, attemptId, await workingLots(client, current.group)),
-        )
-        owedAtStart = owedAtStart.filter((id) => owed.has(id))
-      }
+      const owed = new Set(await owedModes(client, attemptId, lots))
+      owedAtStart = owedAtStart.filter((id) => owed.has(id))
       return false
     }
 
@@ -1481,9 +1482,15 @@ export async function runSessionTurn(
     }
 
     // The whole send decision, worked out again at the send under locks held until it has gone:
-    // the attempt runs and holds its slot (as cancellation locks them), then Match allows it.
+    // the batch's Capture, the attempt running and holding its slot (as cancellation locks
+    // them), then Match allowing it.
     const sendGate = (send: () => Promise<void>) =>
       transaction(pool, async (client) => {
+        // Capture first, as its edits lock it: a note edit that makes a lot's identity stale
+        // either commits before this check sees it, or waits until the frame has gone.
+        await client.query('SELECT 1 FROM public.capture_batch WHERE id=$1 FOR SHARE', [
+          current.manifest.batch_id,
+        ])
         try {
           await requireTurnOwned(client, attemptId, turnNumber, deps.fence)
         } catch (error) {
@@ -1724,15 +1731,12 @@ export async function runSessionTurn(
   return settled
 }
 
-/** Whether Match no longer allows a claimed `/7` lot stage's turn, checked just before it is sent. */
+/** Whether Match no longer allows a claimed single-lot `/7` stage turn, checked just before it is sent. */
 async function matchHoldsTurn(
   client: PoolClient,
-  current: { manifest: SessionInputDto; jobId: string; group?: LotGroup },
+  current: { manifest: SessionInputDto; jobId: string },
   attemptId: string,
 ) {
-  if (current.group) {
-    return (await deliveryLineages(client, current.group, true)).length === 1
-  }
   const { manifest } = current
   if (
     manifest.schema_version !== 'bench-intake-input/7' ||

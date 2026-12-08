@@ -10,6 +10,9 @@ import { processingFixture } from '../support/processing.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { runSessionTurn, type SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { cancelProcessing } from '#/processing/commands.ts'
+import { editMedia } from '#/media/edit.ts'
+import { grantMedia } from '#/media/grants.ts'
+import { setTimeout as delay } from 'node:timers/promises'
 
 /** What can land in a gap between the calls a VM turn makes before its command is sent. */
 type GateEvent = 'none' | 'cancel' | 'hold' | 'locked'
@@ -189,4 +192,50 @@ test('a lead turn cancelled before its send sends nothing', { timeout: 300000 },
       }
     }
   }
+})
+
+test('a photo note edit that starts during the send waits until the frame has gone', async (t) => {
+  const batch = await formedBatch(t, { stageInputs: true })
+  const { fixture, batchId } = batch
+  const lot = await batch.lot('led 0603 red')
+  const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
+  await grantMedia(fixture.db.pool, fixture.api.name, 'api')
+  const {
+    rows: [photo],
+  } = await fixture.db.pool.query<{ evidence_id: string }>(
+    'SELECT evidence_id FROM media_evidence_note WHERE batch_id=$1 LIMIT 1',
+    [batchId],
+  )
+  const editNote = async () => {
+    const revision = await fixture.db.pool.query<{ revision: string }>(
+      'SELECT revision::text FROM media_batch WHERE batch_id=$1',
+      [batchId],
+    )
+    await editMedia(fixture.api.pool, fixture.config, batchId, randomUUID(), {
+      expected_revision: revision.rows[0].revision,
+      change: { kind: 'evidence_note', evidence_id: photo.evidence_id, text: 'Two reels, not one' },
+    })
+  }
+  let edit: Promise<void> | undefined
+  let raced: string | undefined
+  const deps = {
+    ...batch.deps,
+    drivers: {
+      'synthetic-session/1': async (_turn: unknown, context: SessionDriverContext) => {
+        await context.recordChild!({ kind: 'vm', command: '{}' })
+        await context.sendGate!(async () => {
+          // The operator saves the note while the frame is being written.
+          edit = editNote()
+          raced = await Promise.race([
+            edit.then(() => 'committed'),
+            delay(1000).then(() => 'waiting'),
+          ])
+        })
+      },
+    },
+  }
+  await runSessionTurn(deps as never, research.attempt_id!, AbortSignal.timeout(30000))
+  // The edit can't change what the send decided until the frame has gone; then it commits.
+  assert.equal(raced, 'waiting')
+  await edit
 })

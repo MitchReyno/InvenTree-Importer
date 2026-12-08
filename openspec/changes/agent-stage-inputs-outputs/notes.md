@@ -820,6 +820,13 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 - **Lock order:** the gate takes job → attempt (as `attemptStillRunning` and cancellation do), then the slot row and the lots' Match rows, both `NOWAIT`. It waits only on the job and attempt, which writers lock in that order; claims and releases update slot rows in several orders, and Match writers lock lots in several orders, so the gate never waits on either and a contended row puts the turn back.
 - **Cancellation timing:** a cancel waiting on the attempt lock commits after the frame is sent; the watcher then aborts the dispatched turn through the existing reap path, as it does for any cancellation after dispatch.
 
+### PR-G2a review round 3 (Codex gpt-6.2-sol, `04a731a9`, 2026-12-08)
+
+- **Fixed — a photo-note edit could make a group's last runnable lot stale inside the gate.** The edit locks the Capture batch, which the gate didn't, and the gate read the runnable lots twice. It now takes `capture_batch FOR SHARE` first (Capture's order, before job and attempt), and a group's runnable lots are read once: the same set decides the send and the debts spent. Test: an edit started during the send waits until the frame has gone (red without the Capture lock: it committed during the send). The same class as rounds 1 and 2: one more input to the send decision; the gate now holds every row the decision reads (Capture batch, job, attempt, slot, Match rows).
+- **Fixed — architecture nit:** the image tools section now says both the decoder image and the dispatcher socket are required, and that this PR wires the dispatcher.
+- **Registered:** KI-101 (Medium: the sequence test injects nothing inside the send), KI-102 (Medium: a backpressured frame can outlive the gate's locks).
+- **Stopping:** this is the third round; per the review-loop rule, the loop stops here and the remaining findings are reported.
+
 ## Changes to the plan
 
 ### Task 5 (PR-E1)
