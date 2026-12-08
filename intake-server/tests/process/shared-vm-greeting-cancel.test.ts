@@ -25,13 +25,20 @@ test(
   async (t) => {
     let finishSibling = false
     const world = await smokeWorld(t, {
-      sessions: 2,
+      sessions: 3,
       sessionLimit: sessionLimit(),
       text: () => 'lifecycle-sibling',
-      nextDelivery: async () => (finishSibling ? { text: 'finish sibling', seq: 1n } : undefined),
+      nextDelivery: async (attempt) =>
+        finishSibling || attempt === warmUp.attempt
+          ? { text: 'finish sibling', seq: 1n }
+          : undefined,
     })
-    const [sibling, held] = world.sessions
+    const [warmUp, sibling, held] = world.sessions
     world.own(() => setGreetingHold(false))
+    // The bridge reports a capacity of one until a guest greets with its memory, which would hold
+    // the second turn in its claim; a finished warm-up turn primes it, as in the capacity mode.
+    assert.equal(await world.run(warmUp), 'finished')
+    assert.ok(world.bridge.turnCapacity() >= 2, `VM capacity ${world.bridge.turnCapacity()}`)
     const siblingRun = world.run(sibling)
     // The sibling has greeted once its command is recorded; `running` is set before greeting.
     await within(
