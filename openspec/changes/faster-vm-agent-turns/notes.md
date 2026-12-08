@@ -124,6 +124,11 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Image pruned mid-launch.** The launcher re-inspects once if its image ID disappears before any container is created.
   - **Minors.** PR-2 owns the database guard; the Ajv decision is left to BI-036; the PR-Z subject is the standard one; BI-036 links to the evidence rather than copying it.
 
+- **2026-12-08T19:55+11:00, round 8 (GPT-6.2 Sol), option 1 only: 2 blocking findings and 1 minor, all fixed.** Both blockers were about which real cases the qualification can actually run; the round 7 design itself held.
+  1. **Offline tool turns can't pass.** Tool-route admission needs subscription state. The offline gate now selects the `claude` and `codex` plain cases plus the lifecycle cancellation case, and completed native tool turns move to the live gate.
+  2. **Live plain subscription cases weren't selected.** They now have named, must-run commands with their `INTAKE_TEST_LIVE_*` opt-ins, beside `live-tools.sh`.
+  - **Minor.** The refresh regression asserts every container's image ID, egress included.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
