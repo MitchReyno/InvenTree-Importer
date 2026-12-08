@@ -658,6 +658,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
       ...failedJob(),
       attempt_id: attempt4Id,
       attempt_number: '4',
+      earlier_sessions: 3,
       state: 'running',
       session_state: 'running',
     })
@@ -764,6 +765,66 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
       await vi.advanceTimersByTimeAsync(15_000)
     })
     expect(api.processing.history).toHaveBeenCalledTimes(4)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a closed earlier-attempts fold counts a new attempt from Processing, not cached history', async () => {
+  vi.useFakeTimers()
+  try {
+    const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
+    render(
+      <RetainedPollIntervalContext.Provider value={15_000}>
+        <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+          <ApiClientsProvider value={{ agents: api.agents }}>
+            <ProcessingWorkspace
+              batch={batch}
+              client={api.processing}
+              view="research"
+              navigate={vi.fn()}
+              onDirtyChange={vi.fn()}
+              onSaved={vi.fn().mockResolvedValue(undefined)}
+            />
+          </ApiClientsProvider>
+        </ServerStateProvider>
+      </RetainedPollIntervalContext.Provider>,
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    const outputs = screen.getByRole('region', { name: 'Outputs' })
+    const details = within(outputs).getByText('2 earlier attempts').closest('details')!
+    act(() => {
+      details.open = true
+      details.dispatchEvent(new Event('toggle'))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(within(details).getByText('2 earlier attempts failed')).toBeInTheDocument()
+    act(() => {
+      details.open = false
+      details.dispatchEvent(new Event('toggle'))
+    })
+
+    // Another tab starts attempt 4; only the retained Processing poll sees it.
+    api.processing.read.mockResolvedValue(
+      snapshotWith({
+        ...failedJob(),
+        attempt_id: 'ac000000-0000-4000-8000-00000000000d',
+        attempt_number: '4',
+        earlier_sessions: 3,
+        state: 'running',
+        session_state: 'running',
+      }),
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+
+    expect(api.processing.history).toHaveBeenCalledTimes(1)
+    expect(within(outputs).getByText('3 earlier attempts')).toBeInTheDocument()
   } finally {
     vi.useRealTimers()
   }
