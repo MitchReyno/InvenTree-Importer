@@ -762,6 +762,16 @@ Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt fo
 
 Merged in #274. Task 5 (PR-E1) adds recipe `/2` and the decoder operations behind `inspect_region`, `preview_images` and `match_logo`; nothing outside tests calls them yet. Task 1 (PR-A) is recorded above.
 
+## PR-G2 split and gap analysis (2026-12-08)
+
+After PR-I2 merged, a read of the code against task 11 found almost none of it built, so Mitch split PR-G2 into three PRs: PR-G2a (task 14, the VM stage profile behind the test switch), PR-G2b (task 15, the activity popover's Match row) and PR-G2c (task 11, the switch-on, cutover, effects activation and live run). He also chose to revise `/4`'s pack web lines now, to cut `pnpm dev`'s owned fake over to `/3` effects at switch-on, and to keep the route setting; the design's "Switch-on decisions" records them. He asked that the VM be what this change delivers working, so the VM live run is the acceptance test.
+
+What the read found:
+- Only the building blocks exist: the `/4` and `synthetic-session/1` profile rows, the test switch `INTAKE_TEST_STAGE_INPUTS=local` read by `configuredInputVersion` and the bridge refusal, PR-F2's effects fence and switch with no caller, and the evidence-image release confirmation on `/3`.
+- "Admission" isn't a profile list in `session-admission.ts` any more; that file checks the provider CLI only. A profile is checked in `processingConfig`, the bridge configuration and driver map, and the coordinator, guest and tool-worker routes, so task 14 lists those.
+- The web gates named in the plan are still the right ones after `simplify-vm-agent-web-and-setup`; `webAccess` also has readers in `main.ts`, the history read and the session runner. Several of the plan's line references have moved.
+- Since `concurrent-vm-relay-turns`, one relay carries several turns, so the release acknowledgement's bounded hold must fit concurrent turns, and 14.4's re-check runs after the coordinator acquires a peer.
+
 ## Changes to the plan
 
 ### Task 5 (PR-E1)
