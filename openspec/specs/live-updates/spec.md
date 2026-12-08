@@ -19,8 +19,8 @@ The web process SHALL serve the `bench-intake-live/3` WebSocket at `/api/v1/live
 #### Scenario: Refused subscription
 
 - **GIVEN** an open socket
-- **WHEN** it sends a wrong CSRF token (`subscription_refused`), a `bench-intake-live/3` subscription carrying `batch_id` or duplicate stream cursors (`invalid_subscription`), sends no subscription within five seconds, or sends a binary or second frame
-- **THEN** the server closes it with code 1008.
+- **WHEN** it sends a wrong CSRF token or two cursors for the same stream at different sequences (`subscription_refused`), a `bench-intake-live/3` subscription carrying `batch_id` or two identical cursors (`invalid_subscription`), sends no subscription within five seconds, or sends a binary or second frame
+- **THEN** the server closes it with code 1008 and the reason shown.
 
 #### Scenario: Protocol mismatch
 
@@ -36,7 +36,7 @@ The web process SHALL serve the `bench-intake-live/3` WebSocket at `/api/v1/live
 
 ### Requirement: Live commit-ordered cursor hints
 
-Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's committed head sequence as an exact decimal string, a `reset` flag, the `topics` its newly committed events touch, `progress_count` and `status_covered` (`0` and `false` until progress delivery is enabled). Topics SHALL come from a fixed list, and every event kind SHALL map to at least one topic; a reset, an unlistable window or an event kind without a mapping names every topic. Hints SHALL reflect only committed events read in a repeatable-read, read-only transaction, and MUST NOT carry event payloads, domain data or commands.
+Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's committed head sequence as an exact decimal string, a `reset` flag, the `topics` its newly committed events touch (from a fixed list), `progress_count` and `status_covered` (`0` and `false` until progress delivery is enabled). Hints SHALL reflect only committed events read in a repeatable-read, read-only transaction, and MUST NOT carry event payloads, domain data or commands.
 
 #### Scenario: Committed edit
 
@@ -49,6 +49,12 @@ Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's comm
 - **GIVEN** a client that read a batch snapshot with cursor `n` and subscribes with it
 - **WHEN** a single edit commits after the snapshot and before the initial projection reads the heads, and the stream is within the tracked 100-stream window
 - **THEN** the initial `ready` carries `n + 1`; no `changed` frame repeats that head.
+
+#### Scenario: Window whose topics cannot be listed
+
+- **GIVEN** a subscribed client whose stream is already tracked, with no replacement `ready` due
+- **WHEN** the next window is a reset, cannot be listed, or holds an event kind with no topic mapping
+- **THEN** its `changed` frame names every topic; every kind an installed trigger writes maps to at least one topic.
 
 #### Scenario: Uncommitted event
 

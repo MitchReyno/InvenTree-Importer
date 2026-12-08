@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+import { validate, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
@@ -776,21 +776,48 @@ describe('ReviewMapStage', () => {
   it('polls on the 15 s safety interval for truncated live streams and updates links changed elsewhere', async () => {
     vi.useFakeTimers()
     try {
-      const updated = {
-        ...snapshot,
-        revision: '10',
+      const lotId = 'a0000000-0000-4000-8000-000000000001'
+      const polledBatch = {
+        ...batch,
+        lots: [lot(lotId, 'Packet A')],
+      } as unknown as CaptureSnapshotDto
+      const before: MediaSnapshotDto = {
+        batch_id: batch.id,
+        revision: '9',
+        groups: [],
         evidence: [
-          { id: 'f1', label: 'Front label', linked_subject_ids: ['a'] },
-          { id: 'f2', label: 'Stray photo', linked_subject_ids: ['a'] },
+          {
+            id: 'e0000000-0000-4000-8000-000000000001',
+            label: 'Front label',
+            group_id: null,
+            linked_subject_ids: [lotId],
+            versions: [],
+          },
+          {
+            id: 'e0000000-0000-4000-8000-000000000002',
+            label: 'Stray photo',
+            group_id: null,
+            linked_subject_ids: [],
+            versions: [],
+          },
         ],
-      } as unknown as MediaSnapshotDto
+        attachments: [],
+        derivations: [],
+      }
+      validate('MediaSnapshot', before)
+      const after: MediaSnapshotDto = {
+        ...before,
+        revision: '10',
+        evidence: [before.evidence[0], { ...before.evidence[1], linked_subject_ids: [lotId] }],
+      }
+      validate('MediaSnapshot', after)
       const client = {
         ...media(),
-        snapshot: vi.fn().mockResolvedValueOnce(snapshot).mockResolvedValueOnce(updated),
+        snapshot: vi.fn().mockResolvedValueOnce(before).mockResolvedValueOnce(after),
       }
       render(
         <RetainedPollIntervalContext.Provider value={15_000}>
-          <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+          <ReviewMapStage batch={polledBatch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
         </RetainedPollIntervalContext.Provider>,
         {
           clients: { media: client },

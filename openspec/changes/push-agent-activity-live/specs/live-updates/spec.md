@@ -13,8 +13,8 @@ The web process SHALL serve the `bench-intake-live/3` WebSocket at `/api/v1/live
 #### Scenario: Refused subscription
 
 - **GIVEN** an open socket
-- **WHEN** it sends a wrong CSRF token (`subscription_refused`), a `bench-intake-live/3` subscription carrying `batch_id` or duplicate stream cursors (`invalid_subscription`), sends no subscription within five seconds, or sends a binary or second frame
-- **THEN** the server closes it with code 1008.
+- **WHEN** it sends a wrong CSRF token or two cursors for the same stream at different sequences (`subscription_refused`), a `bench-intake-live/3` subscription carrying `batch_id` or two identical cursors (`invalid_subscription`), sends no subscription within five seconds, or sends a binary or second frame
+- **THEN** the server closes it with code 1008 and the reason shown.
 
 #### Scenario: Protocol mismatch
 
@@ -95,6 +95,12 @@ Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's comm
 - **GIVEN** a call site that appends an event kind missing from the topic table
 - **WHEN** the server is typechecked or tested
 - **THEN** the check fails naming that kind.
+
+#### Scenario: Window whose topics cannot be listed
+
+- **GIVEN** a subscribed client whose stream is already tracked, with no replacement `ready` due
+- **WHEN** the next window is a reset, cannot be listed, or holds an event kind with no topic mapping
+- **THEN** its `changed` frame names every topic; every kind an installed trigger writes maps to at least one topic.
 
 #### Scenario: Uncommitted event
 
@@ -448,7 +454,13 @@ Published progress SHALL live in an overlay kept apart from retained reads. Its 
 
 - **GIVEN** the session page for a job in an already tracked subscribed stream, showing its newest history page
 - **WHEN** the agent records a proposal that falls within the newest page's range and its summary is delivered in a `progress` frame before the covering `changed` frame (with no replacement `ready` due)
-- **THEN** its summary appears at the end of the transcript as a pending entry, and is replaced by the full entry with its links and details when the history read lands; when a replacement `ready` takes precedence instead, the retained history read supplies the entry.
+- **THEN** its summary appears at the end of the transcript as a pending entry, and is replaced by the full entry with its links and details when the history read lands.
+
+#### Scenario: Transcript tail when a replacement ready takes precedence
+
+- **GIVEN** the session page for a job in a subscribed stream, showing its newest history page
+- **WHEN** the agent records a proposal within the newest page's range in the same projection pass as a stream-set change, so a replacement `ready` is sent instead of its `progress` and `changed` frames
+- **THEN** no pending entry appears for it, and the retained history read that the replacement `ready` triggers supplies the full entry.
 
 #### Scenario: Older read lands after a pushed line
 

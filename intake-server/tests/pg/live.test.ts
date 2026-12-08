@@ -159,6 +159,7 @@ test('WebSocket rejects cross-origin upgrades, bad authorization, stale protocol
     response.destroy()
     rejected.terminate()
     const validCsrf = (await fixture.http('/bootstrap')).value.csrf_token as string
+    const repeatedStream = randomUUID()
     for (const [message, code, expectedReason] of [
       [
         {
@@ -204,6 +205,34 @@ test('WebSocket rejects cross-origin upgrades, bad authorization, stale protocol
         },
         1008,
         'invalid_subscription',
+      ],
+      // The schema's uniqueItems rejects identical cursor objects.
+      [
+        {
+          type: 'subscribe',
+          protocol: LIVE_PROTOCOL,
+          csrf_token: validCsrf,
+          cursors: [
+            { stream_id: repeatedStream, sequence: '1' },
+            { stream_id: repeatedStream, sequence: '1' },
+          ],
+        },
+        1008,
+        'invalid_subscription',
+      ],
+      // Distinct objects for one stream pass the schema; the stream-ID check refuses them.
+      [
+        {
+          type: 'subscribe',
+          protocol: LIVE_PROTOCOL,
+          csrf_token: validCsrf,
+          cursors: [
+            { stream_id: repeatedStream, sequence: '1' },
+            { stream_id: repeatedStream, sequence: '2' },
+          ],
+        },
+        1008,
+        'subscription_refused',
       ],
       [{ type: 'cancel', run_id: randomUUID() }, 1008, 'invalid_subscription'],
     ] as const) {
