@@ -27,7 +27,7 @@ LABEL bench.fixture-target=controlled-lifecycle
 # Holds a turn's greeting peer before it greets, while the VM-side hold marker exists.
 FROM controlled-lifecycle AS controlled-greeting
 COPY --chmod=0555 intake-server/tests/fixtures/held-guest-main.sh /opt/fixture/held-guest-main.sh
-ENTRYPOINT ["/opt/fixture/held-guest-main.sh"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/opt/fixture/held-guest-main.sh"]
 LABEL bench.fixture-target=controlled-greeting
 
 FROM runner AS personal
