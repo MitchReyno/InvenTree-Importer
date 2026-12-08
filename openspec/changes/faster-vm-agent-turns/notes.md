@@ -1,0 +1,67 @@
+# Implementation notes
+
+Planned in PR-0. Nothing is implemented yet: PR-1 and PR-2 deliver prebuilt guest code, PR-3 delivers prepared guests, and PR-Z archives the change.
+
+## Changes to the plan
+
+None.
+
+## Unexpected challenges
+
+None yet.
+
+## Decisions made during implementation
+
+None yet.
+
+## Plan review
+
+Scope and bar for plan review: the plan must deliver option 1 before option 2, keep turn isolation and the guest's authority unchanged, and say how each PR is verified. A finding is blocking if following the plan would ship a defect a real VM turn can reach, break an existing spec requirement, or leave a task unverifiable.
+
+- **2026-12-08T14:40+11:00, round 1 (GPT-6.2 Sol): 8 blocking findings, all fixed in the plan.**
+  1. **Build inputs.** The build script was outside the runner build context, and the image has no `.node-version`. Fix: a dockerignore exception, and the target taken from the build's own Node.
+  2. **TypeScript at run time.** Workspace packages export `.ts`, so leaving them external still loads TypeScript. Fix: bundle `@invimport/*`, and add a smoke check under `--no-experimental-strip-types`.
+  3. **Spec coverage.** "Relays carry concurrent turns" also forbids idle guests, and replenishment ignored capacity. Fix: modify both requirements and add the last-free-lane scenario. Its sync order with `catch-version-skew-early` is recorded.
+  4. **Readiness.** A live launcher is not a ready guest. Fix: *preparing*, *ready* and *claimed* states, a `ready` line, a `docker wait` watch and a safe fallback window.
+  5. **Teardown and orphans.** Fix: lanes stay reserved until the launcher exits, plus a lock and `started` marker sweep for hard deaths.
+  6. **Stale image or profile.** A refresh could leave an old image or seccomp profile in a prepared guest. Fix: a generation check at handover.
+  7. **VM-wide memory.** Fix: a reserve added to the always-on allowance, qualified at 2 GiB and 4 GiB under load.
+  8. **Checks that miss the bundles.** Fix: a smoke script that runs every entry point and real guest path, and timing from `go`.
+
+  Two minor findings (index wording, `.cjs` script) were also fixed.
+- **Impact check before round 2.**
+  - **Lock, marker and sweep.** Read every launcher path that the lock, the `started` marker and the sweep touch: `tool-turn.sh` cleanup, and the reap receipt in `$turn/reap/turn`. The plain route has no turn directory, so prepared guests are now limited to tool-capable relays; the spec and design say so.
+  - **Search.** `grep plain` over the change found one other mention (task 3's launcher list), now fixed.
+  - **Unaffected readers.** The coordinator's readers of the always-on allowance are `turn-capacity.ts` and its tests only.
+- **2026-12-08T15:20+11:00, round 2 (GPT-6.2 Sol): 7 blocking findings; the loop was not converging, so the design changed.**
+  - **Same class as round 1.** Five findings repeated round 1's class: teardown before confirmed removal, the sweep mistaking claimed turns, an unpinned image and profile, a fallback outliving the coordinator's wait, and memory not covering real configurations. The shared rule is now stated once in the design ("One rule") and checked as an invariant by the sequence test.
+  - **Design changes that remove cases instead of patching them:**
+    - the age limit is dropped;
+    - each guest pins its image ID and profile copy;
+    - one periodic sweep owns every unconfirmed removal, and only prepared launches are labelled for it;
+    - a lane is released only on confirmed removal;
+    - the fallback has a single deadline inside the coordinator's 45 s;
+    - preparation is gated on real `MemTotal`.
+  - **Bundling.** Inlined contracts code resolves its packages from `intake-server`, so those become direct dependencies, the build checks that every external resolves, and the lifecycle fixture is bundled.
+  - **Evidence.** The latency evidence gained `guest_go`, `guest_claimed` and `vm_turn_admitted`, and the real-VM harness is named apart from the fake-Lima tests.
+  - **Minor.** The tool-capable qualifier is now used throughout.
+- **Impact check before round 3.**
+  - **Age limit.** A search for age-limit wording (`age limit`, `expire`, `backstop`, `10 minutes`) found two stale mentions of the old state names; both are fixed.
+  - **Launcher exit code.** The relay reads no launcher exit code today (`relay.mjs` has no `code` checks), so exit code 3 is new and only PR-3's code reads it. The cold path's ignored removal failure is pre-existing; task 4 records it in the register unless it is fixed alongside.
+  - **Lock and sweep ordering.** The sweep must never see a labelled container before its lock exists, so the launcher now takes its lock before its first container.
+
+- **2026-12-08T15:55+11:00, round 3 (GPT-6.2 Sol): 6 blocking findings; plan review paused for a design decision.**
+  - **Option 1 finding, fixed.** The lifecycle fixture can't be bundled from `tests/fixtures`. It now gets its own build stage beside `frames.ts`, and the cancellation qualification checks it. The index wording minor is also fixed.
+  - **Option 2 findings, the same class for a third round:**
+    - a superseded guest holds the only lane at capacity 1;
+    - the relay can't know the coordinator's real remaining wait, which starts before `go`, and a refusal before greeting can read as `agent_vm_unavailable`;
+    - a lost removal acknowledgement leaves a lane held forever;
+    - `started` doesn't mean the coordinator dispatched anything;
+    - guests in *removing* are outside the memory reserve, and 448 MiB holds only at a reported 4096 MiB.
+
+    The cause is the one the reviewer named: the socket, the launcher and the sweep each hold part of one run's state. The rule in the design doesn't converge while the relay owns that state. The design must change so the class can't occur, and that choice changes what an idle guest holds, so it goes to Mitch (design "Risks and open decisions").
+
+## Open items
+
+- **Option 2 lifecycle owner: decision needed before PR-3.** See design "Risks and open decisions".
+- `catch-version-skew-early` modifies "Relays start guests only on demand"; the sync order is settled at PR-Z (task 5.2).

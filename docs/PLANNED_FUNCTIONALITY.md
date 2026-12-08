@@ -239,6 +239,16 @@ Repository Markdown is uneven. Some documents are long unbroken paragraphs, head
 - Prerequisites: None. The earlier intake readability pass (#44) is already merged and is not a blocker. No BI item has to land first.
 - OpenSpec: [improve-markdown-readability](../openspec/changes/improve-markdown-readability/)
 
+#### BI-035 — Faster VM agent turns
+
+Every VM agent turn starts its guest containers from cold, and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. First, the runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports. Then each eligible tool-capable provider relay keeps one prepared guest ready, with its validators compiled, so a claimed turn skips container and Node start-up. Every turn still runs in containers of its own.
+
+- Change: `faster-vm-agent-turns`
+- Status: Proposed
+- Size: M — a build step, then an import split in the guest, then a prepared guest in the relay and turn launcher: three PRs after the plan.
+- Prerequisites: None. Coordinate with BI-022 (`agent-stage-inputs-outputs`) PR-G2, which changes the same guest files.
+- OpenSpec: [faster-vm-agent-turns](../openspec/changes/faster-vm-agent-turns/)
+
 ### Unassessed
 
 #### BI-019 — Agent interaction improvements
