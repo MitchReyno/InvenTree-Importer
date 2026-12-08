@@ -40112,6 +40112,7 @@ export interface components {
         SessionHistoryCursor: string;
         SessionHistoryQuery: {
             before?: string;
+            attempt_id?: string;
         };
         RegroupMove: {
             observation_id: string;
@@ -46966,6 +46967,7 @@ export interface components {
         SessionInboxSubmission: {
             idempotency_key: string;
             text: string;
+            attempt_id?: string;
         };
         SessionInboxReceipt: {
             item_id: string;

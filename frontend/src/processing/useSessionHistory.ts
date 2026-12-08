@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { serverQueryKey } from '#/queries/scope'
+import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/context'
 import { appendOlderPage, mergeNewestPage, type HeldHistory } from './session-history'
 import { nextHistoryOrder } from './pending-sends'
@@ -9,23 +9,54 @@ import type { ProcessingClient } from './types'
 type HistoryRead = NonNullable<ProcessingClient['history']>
 
 /** Reads the newest page, placed in the order send receipts share, so a send can tell it's covered. */
-export async function readNewestHistory(read: HistoryRead, batchId: string, jobId: string) {
+export async function readNewestHistory(
+  read: HistoryRead,
+  batchId: string,
+  jobId: string,
+  attemptId?: string,
+) {
   const readOrder = nextHistoryOrder()
-  const page = await read(batchId, jobId)
+  const page = attemptId
+    ? await read(batchId, jobId, undefined, attemptId)
+    : await read(batchId, jobId)
 
   return { ...page, readOrder }
 }
 
+/** A job's newest history page: of one session (`attemptId`), or of all its sessions. */
+export function newestHistoryKey(
+  scope: ServerScope,
+  batchId: string,
+  jobId: string,
+  attemptId?: string,
+) {
+  return serverQueryKey(
+    scope,
+    'processing',
+    batchId,
+    'history',
+    jobId,
+    'newest',
+    attemptId ?? 'all',
+  )
+}
+
 /**
- * The drawer's history: only the newest page, re-read on every live hint or poll. Under the
+ * The drawer's history: only the newest page of its session (`attemptId`), or of the job's
+ * sessions before the drawer has pinned one, re-read on every live hint or poll. Under the
  * batch's Processing key, so the same invalidations reach it.
  */
-export function useNewestHistory(read: HistoryRead, batchId: string, jobId: string) {
+export function useNewestHistory(
+  read: HistoryRead,
+  batchId: string,
+  jobId: string,
+  attemptId?: string,
+) {
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
   const query = useQuery({
-    queryKey: serverQueryKey(scope, 'processing', batchId, 'history', jobId, 'newest'),
-    queryFn: () => readNewestHistory(read, batchId, jobId),
+    queryKey: newestHistoryKey(scope, batchId, jobId, attemptId),
+    queryFn: () => readNewestHistory(read, batchId, jobId, attemptId),
     refetchInterval: pollInterval,
   })
   useReportRefreshing(query.data !== undefined && query.isFetching)

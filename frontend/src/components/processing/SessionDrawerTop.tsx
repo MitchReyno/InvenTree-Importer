@@ -12,14 +12,23 @@ export type SessionDrawerProps = {
   read: NonNullable<ProcessingClient['history']>
   subjectLabel: (id: string | null) => string
   paused?: boolean
+  /** The session the drawer shows, as `SessionPanel` reads it. */
+  attemptId?: string
 }
 
 /**
  * The drawer's header, right under its title and above its questions. It shares the drawer's
  * newest-history query, so it reads nothing more; until that read lands it shows nothing.
  */
-export function SessionDrawerTop({ batchId, job, read, subjectLabel, paused }: SessionDrawerProps) {
-  const history = useNewestHistory(read, batchId, job.id)
+export function SessionDrawerTop({
+  batchId,
+  job,
+  read,
+  subjectLabel,
+  paused,
+  attemptId,
+}: SessionDrawerProps) {
+  const history = useNewestHistory(read, batchId, job.id, attemptId)
   if (!history.data) {
     return null
   }

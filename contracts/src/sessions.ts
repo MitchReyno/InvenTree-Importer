@@ -781,7 +781,16 @@ export const SessionToolResult = Type.Union([
 ])
 
 /** An operator chat message; answers keep using the question answer route. */
-export const SessionInboxSubmission = object({ idempotency_key: Id, text: message })
+export const SessionInboxSubmission = object({
+  idempotency_key: Id,
+  text: message,
+  /**
+   * The session the message is for. Given, the lot must feed that session now: its job's current
+   * attempt, its membership active and not held by Match; otherwise `session_not_reading`. Absent,
+   * the message waits on the lot for whichever session holds it next.
+   */
+  attempt_id: Type.Optional(Id),
+})
 export const SessionInboxReceipt = object({ item_id: Id, seq: Revision })
 
 /**
@@ -1092,7 +1101,15 @@ export const SessionHistoryMetadata = object({
   /** Whether Start fresh would be accepted for the job now. */
   start_fresh: StartFreshEligibility,
 })
-export const SessionHistoryQuery = object({ before: Type.Optional(SessionHistoryCursor) })
+export const SessionHistoryQuery = object({
+  before: Type.Optional(SessionHistoryCursor),
+  /**
+   * One session of the job's: its own rows and its lots' items while each was in it, read as the
+   * history's current attempt. A lot's own item belongs to the session holding it when it arrived,
+   * or, while none held it, to the next one.
+   */
+  attempt_id: Type.Optional(Id),
+})
 /**
  * Where a `/7` attempt's brief sits in the history: at the attempt's queue time, before every row
  * at that time, with its stage and its sections' counts as sealed. Its entries are a read of their

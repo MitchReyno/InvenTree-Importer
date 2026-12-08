@@ -29,7 +29,7 @@ import { latestSessionFailures } from '#/agents/failures.ts'
 import { agentSessions } from '#/agents/schema.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
 import { pausedAmong, pausedBatchIds } from '#/agents/pause.ts'
-import { readSessionLots } from './session-lots.ts'
+import { heldGroupLots, readSessionLots } from './session-lots.ts'
 
 const SESSION_PAGE_SIZE = 50
 const BATCH_SUMMARY_LIMIT = 1000
@@ -103,7 +103,7 @@ function dayBounds(query: AgentSessionQueryDto) {
 /**
  * One row per job in the caller's account, its newest session attempt first, with each chip's
  * rule as a column. Parameters: $1–$3 the account, $4 the batch or null, $5–$6 the day bounds or
- * null, $7 the filter. Done today ends by the attempt's latest transition, never `finished_at`.
+ * null, $7 the filter, $8 the ended states, $9 the held lot jobs. Done today ends by the attempt's latest transition, never `finished_at`.
  */
 const CLASSIFIED_SESSIONS = `
   WITH accounted AS (
@@ -138,16 +138,18 @@ const CLASSIFIED_SESSIONS = `
               COALESCE(j.current_attempt_id=scoped.attempt_id, false) DESC,
               m.joined_at DESC, scoped.number DESC, scoped.attempt_id DESC
   ),
-  -- One row per newest session, keyed by a lot still in it before one that left, so its drawer and
-  -- page send to a lot the session reads; then by its anchor job while that is the anchor's newest,
-  -- else by the first lot whose newest it is. Each job keys at most one row and opens that session.
+  -- One row per newest session, keyed by a lot still working in it (in it, and not held by Match),
+  -- then one still in it, so its drawer and page send to a lot the session reads; then by its anchor
+  -- job while that is the anchor's newest, else by the first lot whose newest it is. Each job keys
+  -- at most one row and opens that session.
   listed AS (
     SELECT DISTINCT ON (served.attempt_id) served.attempt_id, served.job_id
       FROM served
       JOIN scoped ON scoped.attempt_id=served.attempt_id
       JOIN public.processing_attempt_lot m
         ON m.attempt_id=served.attempt_id AND m.job_id=served.job_id
-     ORDER BY served.attempt_id, m.state='active' DESC, served.job_id=scoped.job_id DESC,
+     ORDER BY served.attempt_id, (m.state='active' AND NOT m.job_id=ANY($9::uuid[])) DESC,
+              m.state='active' DESC, served.job_id=scoped.job_id DESC,
               m.joined_at, served.job_id
   ),
   newest AS (
@@ -190,6 +192,8 @@ interface ListScope {
   batchId: string | null
   day: { start: Date; end: Date } | null
   filter: AgentSessionFilter
+  /** The lot jobs Match holds in the scope's live groups (`heldGroupLots`). */
+  held: readonly string[]
 }
 
 function scopeParameters(scope: ListScope) {
@@ -202,6 +206,7 @@ function scopeParameters(scope: ListScope) {
     scope.day?.end ?? null,
     scope.filter,
     ENDED_STATES,
+    scope.held,
   ]
 }
 
@@ -246,9 +251,9 @@ async function pageRows(client: PoolClient, scope: ListScope, cursor: SessionCur
        JOIN public.agent_session s ON s.attempt_id=m.attempt_id
        JOIN public.processing_input i ON i.id=m.input_id
       WHERE m.matches
-        AND ($9::timestamptz IS NULL OR (m.queued_at, m.attempt_id) < ($9::timestamptz, $10::uuid))
+        AND ($10::timestamptz IS NULL OR (m.queued_at, m.attempt_id) < ($10::timestamptz, $11::uuid))
       ORDER BY m.queued_at DESC, m.attempt_id DESC
-      LIMIT $11`,
+      LIMIT $12`,
     [
       ...scopeParameters(scope),
       cursor?.queuedAt ?? null,
@@ -322,7 +327,7 @@ async function batchSummaries(client: PoolClient, scope: ListScope) {
           GROUP BY batch_id, archived
        ) g
       ORDER BY g.newest DESC, g.batch_id DESC
-      LIMIT $9`,
+      LIMIT $10`,
     [...scopeParameters(scope), BATCH_SUMMARY_LIMIT + 1],
   )
   const batches = rows.rows.slice(0, BATCH_SUMMARY_LIMIT).map((row) => ({
@@ -381,7 +386,7 @@ async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageR
                             WHERE lane.attempt_id=scoped.attempt_id) AS occupies_slot
          FROM scoped
          JOIN served ON served.job_id=scoped.job_id
-        WHERE served.attempt_id=ANY($9::uuid[])
+        WHERE served.attempt_id=ANY($10::uuid[])
           AND NOT EXISTS (SELECT 1 FROM listed WHERE listed.attempt_id=scoped.attempt_id)
      )
      SELECT e.* FROM (
@@ -399,7 +404,7 @@ async function earlierAttempts(client: PoolClient, scope: ListScope, rows: PageR
             WHERE t.attempt_id=f.attempt_id ORDER BY t.sequence DESC LIMIT 1
          ) latest ON true
      ) e
-     WHERE e.position <= $10 OR e.occupies_slot
+     WHERE e.position <= $11 OR e.occupies_slot
      ORDER BY e.row_attempt_id, e.position`,
     [...scopeParameters(scope), [...earlier.keys()], MAX_EARLIER_ATTEMPTS],
   )
@@ -433,7 +438,7 @@ function listScope(config: ProcessingConfig, query: AgentSessionQueryDto): ListS
   if (filter === 'done_today' && !day) {
     fail('invalid_session_query', 400)
   }
-  return { config, batchId: query.batch_id ?? null, day, filter }
+  return { config, batchId: query.batch_id ?? null, day, filter, held: [] }
 }
 
 interface SessionDisplayData {
@@ -521,6 +526,7 @@ export async function listAgentSessions(
   const cursor = query.before === undefined ? null : decodeSessionCursor(query.before)
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    scope.held = await heldGroupLots(client, binding, scope.batchId)
     const rows = await pageRows(client, scope, cursor)
     const page = rows.slice(0, SESSION_PAGE_SIZE)
     const attemptIds = page.map((row) => row.attempt_id)

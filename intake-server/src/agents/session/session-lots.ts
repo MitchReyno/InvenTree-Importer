@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg'
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { SessionGroupLotDto } from '@invimport/contracts'
+import type { ProcessingConfig } from '#/processing/attempts.ts'
 import { executeDatabaseQuery, queryDatabase } from '#/db/database.ts'
 import { matchHolds } from '#/processing/match/held.ts'
 import { fail } from '#/processing/model.ts'
@@ -61,4 +62,36 @@ export async function readSessionLots(client: PoolClient, attemptIds: readonly s
     lots.set(row.attemptId, [...(lots.get(row.attemptId) ?? []), lot])
   }
   return lots
+}
+
+/**
+ * The lot jobs Match holds in the live lot groups of the caller's account (one batch, or all), so a
+ * group's row routes through a lot still working in it.
+ */
+export async function heldGroupLots(
+  client: PoolClient,
+  config: ProcessingConfig,
+  batchId: string | null,
+) {
+  const db = queryDatabase(client)
+  const rows = await executeDatabaseQuery(
+    db
+      .select({ jobId: processingAttemptLots.jobId })
+      .from(processingAttemptLots)
+      .innerJoin(processingJobs, eq(processingJobs.id, processingAttemptLots.jobId))
+      .where(
+        and(
+          eq(processingAttemptLots.state, 'active'),
+          sql`EXISTS (SELECT 1 FROM public.processing_lot_group g
+                       WHERE g.attempt_id = ${processingAttemptLots.attemptId})`,
+          sql`EXISTS (SELECT 1 FROM public.capture_batch b
+                       WHERE b.id = ${processingJobs.batchId} AND b.actor_id = ${config.actorId}
+                         AND b.target_id = ${config.targetId}
+                         AND b.target_context_id = ${config.targetContextId}
+                         AND (${batchId}::uuid IS NULL OR b.id = ${batchId}::uuid))`,
+          matchHolds(db),
+        ),
+      ),
+  )
+  return rows.map((row) => row.jobId)
 }

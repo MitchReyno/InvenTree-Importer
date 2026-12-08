@@ -799,13 +799,22 @@ export function ProcessingWorkspace({
     }
   }, [focusKey, loaded])
   const drawerJob = snapshot?.jobs.find((job) => job.id === sessionJobId && job.session_state)
-  if (drawer.route === route && drawer.jobId !== null && drawer.attemptId === null && drawerJob) {
+  // Only a verified read pins the drawer: a restored snapshot's attempt IDs are stand-ins.
+  if (
+    drawer.route === route &&
+    drawer.jobId !== null &&
+    drawer.attemptId === null &&
+    drawerJob &&
+    !waitingForRead
+  ) {
     setDrawer({ ...drawer, attemptId: drawerJob.attempt_id ?? null })
   }
   const liveSessionJob =
     drawerJob && (drawer.attemptId === null || drawerJob.attempt_id === drawer.attemptId)
       ? drawerJob
       : undefined
+  // The session the drawer shows, once pinned: its history, header and sends name it.
+  const drawerAttempt = (drawer.route === route && drawer.attemptId) || undefined
 
   /**
    * Opens a job's session in the drawer while this read holds it live, and the row's attempt if it
@@ -822,7 +831,7 @@ export function ProcessingWorkspace({
       location.hash = page
       return
     }
-    setSessionJobId(jobId, row?.attemptId ?? job?.attempt_id ?? null)
+    setSessionJobId(jobId, waitingForRead ? null : (row?.attemptId ?? job?.attempt_id ?? null))
   }
 
   // The page's answer has folded; focus follows once its target has rendered, even after a
@@ -1466,6 +1475,7 @@ export function ProcessingWorkspace({
                           job={sessionJob}
                           read={client.history}
                           subjectLabel={subjectLabel}
+                          attemptId={drawerAttempt}
                         />
                       </AiMark>
                     }
@@ -1483,6 +1493,7 @@ export function ProcessingWorkspace({
                       read={client.history}
                       subjectLabel={subjectLabel}
                       paused={snapshot?.paused === true}
+                      attemptId={drawerAttempt}
                     />
                     {closeBlocked && (
                       <div role="alert">
@@ -1539,6 +1550,8 @@ export function ProcessingWorkspace({
                       startFresh={() => restart(sessionJob)}
                       freshDisabled={runnerDisabled || !client.replaceSession}
                       freshReason={freshUnavailable(sessionJob)}
+                      attemptId={drawerAttempt}
+                      live={liveSessionJob !== undefined}
                     />
                   </Dialog>
                 )}

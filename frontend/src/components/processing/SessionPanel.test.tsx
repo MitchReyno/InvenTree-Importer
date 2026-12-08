@@ -37,12 +37,14 @@ function mount(
   read: () => Promise<SessionHistoryDto>,
   chat: () => Promise<{ seq: string; item_id: string }> = () =>
     Promise.resolve({ seq: '9', item_id: H.inboxItem }),
+  props: { attemptId?: string } = {},
 ) {
   const client = { history: vi.fn(read), chat: vi.fn(chat) }
   const cache = createServerQueryClient()
-  render(<SessionPanel batchId={H.batch} job={job} client={client} startFresh={vi.fn()} />, {
-    cache,
-  })
+  render(
+    <SessionPanel batchId={H.batch} job={job} client={client} startFresh={vi.fn()} {...props} />,
+    { cache },
+  )
   return Object.assign(client, { cache })
 }
 
@@ -450,4 +452,22 @@ test('a send that fails after its scope ended does not come back when the scope 
   expect(screen.queryByText(/Sent before leaving/)).toBeNull()
   fireEvent.change(screen.getByLabelText('Message Research'), { target: { value: 'Again' } })
   expect(screen.getByRole('button', { name: 'Send' })).not.toBeDisabled()
+})
+
+test('a drawer pinned to its session reads and sends to that session', async () => {
+  const client = mount(() => Promise.resolve(history([status(1, 5, 'Reading')])), undefined, {
+    attemptId: H.attempt,
+  })
+  await screen.findByLabelText('Message Research')
+  expect(client.history).toHaveBeenCalledWith(H.batch, H.job, undefined, H.attempt)
+
+  send('Check the reel label')
+  await waitFor(() =>
+    expect(client.chat).toHaveBeenCalledWith(
+      H.batch,
+      H.job,
+      expect.objectContaining({ text: 'Check the reel label', attempt_id: H.attempt }),
+      expect.any(String),
+    ),
+  )
 })

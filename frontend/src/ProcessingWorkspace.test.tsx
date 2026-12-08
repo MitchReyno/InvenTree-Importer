@@ -19,6 +19,7 @@ import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
+import { snapshots } from './queries/snapshots'
 import { serverQueryKey, type ServerScope } from './queries/scope'
 import type { ProcessingClient } from './processing/types'
 import { ApiClientsProvider } from './context'
@@ -592,7 +593,8 @@ test('a job with a session opens its timeline and chat in a drawer', async () =>
   // Docked on the right, as on the canvas, rather than centred.
   expect(drawer).toHaveAttribute('data-placement', 'side')
 
-  await waitFor(() => expect(history).toHaveBeenCalledWith(batchId, jobId))
+  // The drawer reads its own session, pinned once a fresh read gives its attempt.
+  await waitFor(() => expect(history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId))
   // Every session drawer answers its questions in place, not only Inventory's.
   expect(
     await within(drawer).findByRole('form', {
@@ -825,6 +827,22 @@ const answerBox = (prompt: string) =>
   within(screen.getByRole('form', { name: `Session question: ${prompt}` })).getByRole('textbox', {
     name: 'Clarification',
   })
+
+test('a drawer opened from a restored snapshot pins its session only once the fresh read lands', async () => {
+  sessionStorage.clear()
+  // A reload's stored Processing read: its attempt IDs are display-only stand-ins.
+  snapshots.write('processing', scope, batchId, inventorySnapshot())
+  const { client } = mountInventoryDrawer(inventorySnapshot())
+
+  await screen.findByRole('dialog', { name: 'Inventory · Packet A' })
+  await waitFor(() =>
+    expect(client.history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId),
+  )
+  const pins = client.history.mock.calls.flatMap((call) => (call[3] ? [call[3]] : []))
+  expect(new Set(pins)).toEqual(new Set([attemptId]))
+  expect(screen.getByRole('dialog', { name: 'Inventory · Packet A' })).toBeInTheDocument()
+  sessionStorage.clear()
+})
 
 test('a failed or paused read keeps a drawer answer’s draft and its guard', async () => {
   const user = userEvent.setup()
@@ -2566,7 +2584,10 @@ function groupRead(otherQuestions: ProcessingQuestionDto[], waiting = true) {
  * the attempt's lots as `historyAttempts` does, from `readSessionLots` (intake-server's
  * `agents/tools/history.ts` and `agents/session/session-lots.ts`).
  */
-function mountGroup(read: ProcessingSnapshotDto, { page = false } = {}) {
+function mountGroup(
+  read: ProcessingSnapshotDto,
+  { page = false, cache = createServerQueryClient() } = {},
+) {
   const client = {
     ...clientFixture(),
     read: vi.fn().mockResolvedValue(read),
@@ -2591,7 +2612,7 @@ function mountGroup(read: ProcessingSnapshotDto, { page = false } = {}) {
     chat: vi.fn(),
   } satisfies ProcessingClient
   render(
-    <ServerStateProvider scope={scope} client={createServerQueryClient()}>
+    <ServerStateProvider scope={scope} client={cache}>
       <ProcessingWorkspace
         batch={twoLots}
         client={client}
@@ -2605,6 +2626,66 @@ function mountGroup(read: ProcessingSnapshotDto, { page = false } = {}) {
   )
   return client
 }
+
+test.each(['the Processing read', 'the history'])(
+  'a group’s drawer kept for an unsaved answer stays on its session when %s lands first',
+  async (first) => {
+    const user = userEvent.setup()
+    const cache = createServerQueryClient()
+    const read = groupRead([packetBQuestion('Is Packet B a reel?', 'open')])
+    const client = mountGroup(read, { cache })
+    const drawer = await screen.findByRole('dialog', { name: 'Research · 2 lots' })
+    const form = await within(drawer).findByRole('form', {
+      name: 'Session question for Packet B: Is Packet B a reel?',
+    })
+    await user.type(within(form).getByRole('textbox', { name: 'Clarification' }), 'Yes, a reel')
+    await waitFor(() =>
+      expect(client.history).toHaveBeenCalledWith(batchId, jobId, undefined, attemptId),
+    )
+
+    // Lot A is released and claimed into a session of its own; the server's job history (unpinned)
+    // now reads that session as current, while the group's own read stays the group's.
+    const next = 'f8000000-0000-4000-8000-00000000000f'
+    const groupHistory = await client.history.mock.results[0].value
+    client.history.mockImplementation(
+      (_batch: string, _job: string, _before?: string, pin?: string) =>
+        Promise.resolve(
+          pin === attemptId
+            ? groupHistory
+            : sessionHistory([], {
+                attempts: [attemptHeader({ id: next, state: 'running', session_state: 'running' })],
+              }),
+        ),
+    )
+    const moved: ProcessingSnapshotDto = {
+      ...read,
+      jobs: read.jobs.map((job) =>
+        job.id === jobId ? { ...job, attempt_id: next, attempt_number: '2', questions: [] } : job,
+      ),
+    }
+    client.read.mockResolvedValue(moved)
+    const readKey = serverQueryKey(scope, 'processing', batchId)
+    const historyKey = serverQueryKey(scope, 'processing', batchId, 'history')
+    await act(async () => {
+      if (first === 'the history') {
+        await cache.refetchQueries({ queryKey: historyKey })
+      }
+      await cache.refetchQueries({ queryKey: readKey, exact: true })
+      await cache.refetchQueries({ queryKey: historyKey })
+    })
+
+    expect(screen.getByRole('dialog', { name: 'Research · 2 lots' })).toBeInTheDocument()
+    expect(within(drawer).getByRole('list', { name: 'Lots in this session' })).toBeVisible()
+    expect(client.history).not.toHaveBeenCalledWith(batchId, jobId, undefined, next)
+    expect(within(drawer).getByDisplayValue('Yes, a reel')).toBeVisible()
+    await user.type(
+      within(drawer).getByRole('textbox', { name: /^Message/ }),
+      'Still there?{Enter}',
+    )
+    expect(client.chat).not.toHaveBeenCalled()
+    expect(within(drawer).getByText(/moved on from this session/)).toBeVisible()
+  },
+)
 
 test('a group’s drawer, opened from one lot, answers another lot’s question', async () => {
   const user = userEvent.setup()

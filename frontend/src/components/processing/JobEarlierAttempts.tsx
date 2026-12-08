@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { serverQueryKey } from '#/queries/scope'
 import { useServerScope } from '#/context'
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
 import type { ProcessingClient } from '#/processing/types'
-import { readNewestHistory } from '#/processing/useSessionHistory'
+import { newestHistoryKey, readNewestHistory } from '#/processing/useSessionHistory'
 import { earlierAttemptsOf } from '#/processing/session-history'
 
 type Props = {
@@ -22,9 +21,9 @@ type Props = {
 export function JobEarlierAttempts({ batchId, jobId, count, history }: Props) {
   const scope = useServerScope()
   const [opened, setOpened] = useState(false)
-  // The drawer's newest page, so opening either reads the history once.
+  // The job's newest page of all its sessions, as a drawer reads it before it pins one.
   const query = useQuery({
-    queryKey: serverQueryKey(scope, 'processing', batchId, 'history', jobId, 'newest'),
+    queryKey: newestHistoryKey(scope, batchId, jobId),
     queryFn: () => readNewestHistory(history, batchId, jobId),
     enabled: opened,
   })

@@ -446,18 +446,24 @@ export function earlierAttemptsOf(session: SessionHistoryDto['session']): Earlie
 }
 
 /**
- * Why the history's lot can't message the session it shows: its membership ended while the group
- * goes on, so the session no longer reads that lot's messages.
+ * Why the history's lot can't message the session it shows while that session goes on: the lot
+ * has left it, or Match holds the lot, so the session doesn't read the lot's messages.
  */
-export function leftSessionReason(session: SessionHistoryDto['session']) {
+export function sessionSendReason(session: SessionHistoryDto['session']) {
   const shown = session.attempts.find((attempt) => attempt.id === session.current_attempt_id)
   const own = shown?.lots?.find((lot) => lot.job_id === session.job_id)
 
-  const goesOn = shown?.lots?.some((lot) => lot.membership === 'active') === true
+  const working = (lot: { membership: string; held: boolean }) =>
+    lot.membership === 'active' && !lot.held
 
-  return own && own.membership !== 'active' && goesOn
-    ? 'This lot has left this session. Send messages from a lot still in it.'
-    : undefined
+  const goesOn = shown?.lots?.some((lot) => lot.membership === 'active') === true
+  if (!own || !goesOn || working(own)) {
+    return undefined
+  }
+
+  return own.membership === 'active'
+    ? 'Match is holding this lot, so this session isn’t reading its messages. Send from a lot still working in it.'
+    : 'This lot has left this session. Send messages from a lot still in it.'
 }
 
 /** A drawer's session: its job's attempt as the history lists it, or the history's current one. */

@@ -5,7 +5,7 @@ import {
   citedSources,
   conversation,
   drawerItems,
-  leftSessionReason,
+  sessionSendReason,
   mergeNewestPage,
   shownUnder,
   viewedPhotos,
@@ -415,15 +415,20 @@ describe('who can message a session', () => {
     history([], { attempts: [attemptHeader({ lots })] }).session
 
   it('a lot that left a group still running can’t, and is told why', () => {
-    expect(leftSessionReason(session(lot(H.job, 'cancelled'), lot(other, 'active')))).toMatch(
+    expect(sessionSendReason(session(lot(H.job, 'cancelled'), lot(other, 'active')))).toMatch(
       /has left this session/,
     )
   })
 
+  it('a lot Match holds can’t while another lot works on, and is told why', () => {
+    const heldLot = { ...lot(H.job, 'active'), held: true }
+    expect(sessionSendReason(session(heldLot, lot(other, 'active')))).toMatch(/Match is holding/)
+  })
+
   it('a lot whose session has ended for every lot still can, as any ended session', () => {
-    expect(leftSessionReason(session(lot(H.job, 'finished')))).toBeUndefined()
+    expect(sessionSendReason(session(lot(H.job, 'finished')))).toBeUndefined()
     expect(
-      leftSessionReason(session(lot(H.job, 'finished'), lot(other, 'finished'))),
+      sessionSendReason(session(lot(H.job, 'finished'), lot(other, 'finished'))),
     ).toBeUndefined()
   })
 })

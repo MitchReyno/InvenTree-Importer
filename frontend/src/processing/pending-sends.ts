@@ -236,13 +236,22 @@ export function unreadPendingSends(sends: readonly PendingSend[], read: HeldRead
  */
 function settledReads(client: QueryClient, scope: ServerScope, batchId: string, jobId: string) {
   const reads: HeldRead[] = []
-  for (const which of ['newest', 'page'] as const) {
-    const key = serverQueryKey(scope, 'processing', batchId, 'history', jobId, which)
-    const query = client.getQueryCache().find<HeldRead>({ queryKey: key, exact: true })
-    if (query?.state.fetchStatus === 'fetching') {
+  // The newest reads, every `newestHistoryKey` under this prefix (one per session a drawer showed,
+  // and the job's), and the page's one read.
+  const queries = [
+    ...client.getQueryCache().findAll({
+      queryKey: serverQueryKey(scope, 'processing', batchId, 'history', jobId, 'newest'),
+    }),
+    ...client.getQueryCache().findAll({
+      queryKey: serverQueryKey(scope, 'processing', batchId, 'history', jobId, 'page'),
+      exact: true,
+    }),
+  ]
+  for (const query of queries) {
+    if (query.state.fetchStatus === 'fetching') {
       return null
     }
-    const read = query?.state.data
+    const read = query.state.data as HeldRead | undefined
     if (read) {
       reads.push(read)
     }

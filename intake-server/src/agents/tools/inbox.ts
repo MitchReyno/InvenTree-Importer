@@ -14,6 +14,8 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { appendEvent } from '#/db/authority.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { fail } from '#/processing/model.ts'
+import { matchHolds } from '#/processing/match/held.ts'
+import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.ts'
@@ -35,6 +37,8 @@ export interface InboxSubmission {
   payload: InboxEntry['payload']
   /** True for a browser whose write contract this server doesn't support: replay only. */
   receiptOnly?: boolean
+  /** The session the item is for, which must read the lot's lineage now (`readsLot`). */
+  attemptId?: string
 }
 
 /**
@@ -149,6 +153,12 @@ export async function appendSessionInbox(
   }
   if (submission.receiptOnly) {
     fail('update_required', 409)
+  }
+  if (
+    submission.attemptId &&
+    !(await readsLot(client, submission.lineageId, submission.attemptId))
+  ) {
+    fail('session_not_reading', 409)
   }
   // An archived batch takes no new input, so nothing wakes a session for it.
   if (job.archived) {
@@ -443,4 +453,34 @@ export async function sessionInboxItem(client: PoolClient, lineageId: string, it
       ),
   )
   return rows[0]
+}
+
+/**
+ * Whether a session reads a lot job's lineage now: the attempt is the job's current one and, for a
+ * lot group, the job's membership in it is active and Match doesn't hold the lot, whose lineage
+ * the group skips until Match clears it.
+ */
+async function readsLot(client: PoolClient, jobId: string, attemptId: string) {
+  const db = queryDatabase(client)
+  const rows = await executeDatabaseQuery(
+    db
+      .select({
+        grouped: sql<boolean>`EXISTS (SELECT 1 FROM public.processing_lot_group g
+                                       WHERE g.attempt_id = ${attemptId}::uuid)`,
+        membership: processingAttemptLots.state,
+        held: sql<boolean>`${matchHolds(db)}`,
+      })
+      .from(processingJobs)
+      .leftJoin(
+        processingAttemptLots,
+        and(
+          eq(processingAttemptLots.attemptId, processingJobs.currentAttemptId),
+          eq(processingAttemptLots.jobId, processingJobs.id),
+        ),
+      )
+      .where(and(eq(processingJobs.id, jobId), eq(processingJobs.currentAttemptId, attemptId))),
+  )
+  const row = rows[0]
+
+  return row !== undefined && (!row.grouped || (row.membership === 'active' && !row.held))
 }

@@ -8,7 +8,7 @@ import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
 import {
   conversation,
   filterCount,
-  leftSessionReason,
+  sessionSendReason,
   type ConversationFilter,
 } from '#/processing/session-history'
 import { useSessionPageHistory } from '#/processing/useSessionHistory'
@@ -195,7 +195,7 @@ export function SessionPage(props: Props) {
             refresh={() => void query.refetch()}
             startFresh={props.startFresh}
             freshReason={freshReason}
-            sendUnavailable={props.sendUnavailable ?? leftSessionReason(session)}
+            sendUnavailable={props.sendUnavailable ?? sessionSendReason(session)}
             freshDisabled={
               props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id
             }

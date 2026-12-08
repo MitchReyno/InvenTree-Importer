@@ -341,8 +341,16 @@ export function storedHistoryRow(row: StoredHistoryRow, jobId: string): HistoryR
   }
 }
 
-/** One page of stored rows, newest first, from both streams in the history's total order. */
-async function historyRows(client: PoolClient, jobId: string, before?: HistoryPosition) {
+/**
+ * One page of stored rows, newest first, from both streams in the history's total order: of every
+ * session that held the job, or only of `attemptId`'s.
+ */
+async function historyRows(
+  client: PoolClient,
+  jobId: string,
+  before?: HistoryPosition,
+  attemptId?: string,
+) {
   const rows = await client.query<StoredHistoryRow>(
     `SELECT h.stream, h.attempt_id, h.attempt_number, h.seq::text, h.kind, h.payload,
             h.created_at, h.item_id, h.actor_id, h.idempotency_key, h.lineage_id
@@ -358,18 +366,28 @@ async function historyRows(client: PoolClient, jobId: string, before?: HistoryPo
             -- A release is the record behind a photo view's citation, not a step of its own.
             AND o.kind<>'photo_release'
             AND (o.kind<>'proposal' OR public.processing_proposal_job((o.payload->>'proposal_id')::uuid)=m.job_id)
+          WHERE $7::uuid IS NULL OR o.session_id=$7::uuid
          UNION ALL
          SELECT ${INBOX_STREAM}, NULL, i.session_lineage_id, i.session_lineage_id, NULL, i.seq,
                 i.kind, i.payload, i.created_at, i.id, i.actor_id, i.idempotency_key
            FROM public.agent_session_inbox i
           -- The job's own items, and another lot's while both lots were in one of its sessions.
-          WHERE (i.session_lineage_id=$1 OR i.id IN (
+          WHERE ((i.session_lineage_id=$1 AND ($7::uuid IS NULL OR EXISTS (
+                  -- Before the session's end, and after every earlier session of the job ended.
+                  SELECT 1 FROM public.processing_attempt_lot w
+                   WHERE w.attempt_id=$7::uuid AND w.job_id=$1
+                     AND i.created_at < COALESCE(w.ended_at, 'infinity')
+                     AND NOT EXISTS (
+                       SELECT 1 FROM public.processing_attempt_lot o
+                        WHERE o.job_id=$1 AND o.attempt_id<>w.attempt_id AND o.joined_at < w.joined_at
+                          AND i.created_at < COALESCE(o.ended_at, 'infinity')))))
+             OR i.id IN (
                   SELECT peer_item.id
                     FROM public.processing_attempt_lot mine
                     JOIN public.processing_attempt_lot peer
                       ON peer.attempt_id=mine.attempt_id AND peer.job_id<>mine.job_id
                     JOIN public.agent_session_inbox peer_item ON peer_item.session_lineage_id=peer.job_id
-                   WHERE mine.job_id=$1
+                   WHERE mine.job_id=$1 AND ($7::uuid IS NULL OR mine.attempt_id=$7::uuid)
                      AND peer_item.created_at >= GREATEST(mine.joined_at, peer.joined_at)
                      AND peer_item.created_at < LEAST(COALESCE(mine.ended_at, 'infinity'),
                                                       COALESCE(peer.ended_at, 'infinity'))))
@@ -389,6 +407,7 @@ async function historyRows(client: PoolClient, jobId: string, before?: HistoryPo
       before?.attemptId ?? null,
       before?.seq ?? null,
       SESSION_HISTORY_PAGE_SIZE + 1,
+      attemptId ?? null,
     ],
   )
   return rows.rows.map((row) => storedHistoryRow(row, jobId))
@@ -436,19 +455,26 @@ export async function readSessionHistory(
   config: ProcessingConfig,
   batchId: string,
   jobId: string,
-  options: { before?: string } = {},
+  options: { before?: string; attemptId?: string } = {},
 ): Promise<SessionHistoryDto> {
   const before = readCursor(options.before, jobId)
   return transaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const job = await scopedSessionJob(client, config, batchId, jobId)
     const { snapshot } = await captureInTransaction(client, config, batchId)
-    const { headers: attempts, briefs: attemptBriefs } = await historyAttempts(client, job)
+    const { headers: attempts, briefs: allBriefs } = await historyAttempts(client, job)
+    const shown = options.attemptId ?? job.currentAttemptId
+    if (options.attemptId && !attempts.some((attempt) => attempt.id === options.attemptId)) {
+      fail('session_not_found', 404)
+    }
+    const attemptBriefs = options.attemptId
+      ? allBriefs.filter((brief) => brief.attemptId === options.attemptId)
+      : allBriefs
     const eligibility = await startFreshEligibility(client, config, [job.id], {
       captures: new Map([[batchId, snapshot]]),
     })
     const ackedSeq = await inboxCursor(client, jobId)
-    const rows = await historyRows(client, jobId, before)
+    const rows = await historyRows(client, jobId, before, options.attemptId)
     const page = rows.slice(0, SESSION_HISTORY_PAGE_SIZE)
     const peers = new Set(page.filter((row) => row.stream === 'inbox').map((row) => row.jobId))
     peers.delete(jobId)
@@ -471,7 +497,7 @@ export async function readSessionHistory(
         batch_id: job.batchId,
         stage: job.stage,
         subject_id: job.subjectId,
-        current_attempt_id: job.currentAttemptId,
+        current_attempt_id: shown,
         attempts,
         inbox_acked_seq: ackedSeq.toString(),
         start_fresh: eligibility.get(job.id)!,

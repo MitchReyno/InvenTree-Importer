@@ -5,7 +5,7 @@ import {
 } from '#/components/agents/SessionFailureDetails'
 import type { ProcessingJobDto } from '@invimport/contracts'
 import type { ProcessingClient } from '#/processing/types'
-import { drawerItems, leftSessionReason } from '#/processing/session-history'
+import { drawerItems, sessionSendReason } from '#/processing/session-history'
 import {
   newestInboxSeq,
   unreadPendingSends,
@@ -30,7 +30,14 @@ interface Props {
   /** Why Start fresh would be refused now, from the batch's Processing read. */
   freshReason?: string
   startFresh: () => void
+  /** The session the drawer shows, once a fresh read has given it; its history and sends name it. */
+  attemptId?: string
+  /** Whether the job's live session is still the one shown; a kept drawer's may have moved on. */
+  live?: boolean
 }
+
+const MOVED_ON =
+  'This lot has moved on from this session. Open its newest session to send a message.'
 
 /**
  * The drawer's session: the newest page of its history, messages and answers in their place,
@@ -43,8 +50,10 @@ export function SessionPanel({
   startFresh,
   freshDisabled,
   freshReason,
+  attemptId,
+  live = true,
 }: Props) {
-  const history = useNewestHistory(client.history, batchId, job.id)
+  const history = useNewestHistory(client.history, batchId, job.id, attemptId)
   const storeKey = usePendingSendKey(batchId, job.id)
   const pending = usePendingSends(storeKey)
   const step = processingStepFor(job.stage)
@@ -109,13 +118,20 @@ export function SessionPanel({
         label={`Message ${STEP_LABEL[step] ?? 'Processing'}`}
         state={sessionState}
         newestInboxSeq={newestInboxSeq(entries)}
-        sendUnavailable={leftSessionReason(session)}
-        send={(text, key) => client.chat(batchId, job.id, { idempotency_key: key, text }, key)}
+        sendUnavailable={live ? sessionSendReason(session) : MOVED_ON}
+        send={(text, key) =>
+          client.chat(
+            batchId,
+            job.id,
+            { idempotency_key: key, text, ...(attemptId ? { attempt_id: attemptId } : {}) },
+            key,
+          )
+        }
         refresh={() => void history.refetch()}
         startFresh={startFresh}
         freshReason={freshReason ?? startFreshReason(session.start_fresh)}
         freshDisabled={
-          freshDisabled || history.isError || session.current_attempt_id !== job.attempt_id
+          freshDisabled || !live || history.isError || session.current_attempt_id !== job.attempt_id
         }
       />
     </>
