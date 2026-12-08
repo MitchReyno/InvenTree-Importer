@@ -23,7 +23,7 @@ import {
   retainedResponse,
   type CommandScope,
 } from '#/db/authority.ts'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { processingChannelConfigured, type ProcessingConfig } from '#/processing/attempts.ts'
 import { ProcessingError } from '#/processing/model.ts'
 import { isSessionProfile } from '#/processing/session-policy.ts'
 import type { CredentialCommand } from './shared-vm/credential-command.ts'
@@ -149,9 +149,16 @@ export function commandLocks(lockPool: Pool) {
 
 export type CommandLocks = ReturnType<typeof commandLocks>
 
-/** Refuses at once when this profile runs no agent sessions, so no worker can answer. */
+/**
+ * Refuses at once when this profile runs no agent sessions, so no worker can answer, or when no
+ * channel secret is configured, so nothing could be sealed against other database roles.
+ */
 function requireSessions(config: ProcessingConfig) {
-  if (!config.profileId || !isSessionProfile(config.profileId)) {
+  if (
+    !config.profileId ||
+    !isSessionProfile(config.profileId) ||
+    !processingChannelConfigured(config)
+  ) {
     throw new ProcessingError('credential_not_configured', 503)
   }
 }
@@ -207,6 +214,26 @@ async function retainedReceipt(pool: Pool, scope: CommandScope, semantic: unknow
   }
 }
 
+/** Time a change keeps after the guest's answer for its receipt write, within the route's budget. */
+const RECEIPT_RESERVE_MS = 3000
+
+/**
+ * A request's deadline on the monotonic clock, set when its route is entered: the lock, the
+ * receipt read, the guest call and the receipt write all fit inside it and the socket's margin.
+ */
+export function commandDeadline(provider: StatusProvider) {
+  return performance.now() + CREDENTIAL_COMMAND_BUDGET_MS[provider]
+}
+
+/** What is left of `deadline` for the guest call, keeping `reserveMs`; none refuses unsent. */
+function budgetLeft(deadline: number, reserveMs = 0) {
+  const left = Math.floor(deadline - performance.now() - reserveMs)
+  if (left <= 0) {
+    throw new ProcessingError('credential_unavailable', 503)
+  }
+  return left
+}
+
 /**
  * Runs a mutating command once per key. Holding the scope, it reads the receipt; a completed one
  * is returned without asking the guest. Otherwise the guest is asked, outside any transaction,
@@ -221,6 +248,7 @@ async function mutate<T>(
     command: CredentialCommand
     acknowledge: (answer: WorkerCommandAnswer | undefined) => T
   },
+  deadline: number,
 ): Promise<T> {
   requireSessions(context.config)
   const scope: CommandScope = {
@@ -234,12 +262,14 @@ async function mutate<T>(
     if (prior !== undefined) {
       return prior as T
     }
-    // Another API process may hold the scope once this one's lock session is lost.
+    // Another API process may hold the scope once this one's lock session is lost; checked again
+    // just before publishing. Losing it later is safe: the worker sends a key to the guest once,
+    // and `idempotent` keeps the first receipt.
     if (!held()) {
       throw new ProcessingError('credential_unavailable', 503)
     }
-    const budgetMs = CREDENTIAL_COMMAND_BUDGET_MS[input.provider]
-    const answer = await context.worker.send(input.command, input.key, budgetMs)
+    const budgetMs = budgetLeft(deadline, RECEIPT_RESERVE_MS)
+    const answer = await context.worker.send(input.command, input.key, budgetMs, held)
     const result = input.acknowledge(answer)
     await transaction(context.pool, (client) =>
       idempotent(client, scope, input.semantic, async () => result),
@@ -256,12 +286,13 @@ function tokenDigest(token: string) {
 /** Whether a Claude token is saved, and the revision Save and Remove must name. Changes nothing. */
 export async function readClaudeCredential(
   context: CredentialCommandContext,
+  deadline = commandDeadline('claude'),
 ): Promise<ClaudeCredentialDto> {
   requireSessions(context.config)
   const answer = await context.worker.send(
     { provider: 'claude', action: 'read' },
     null,
-    CREDENTIAL_COMMAND_BUDGET_MS.claude,
+    budgetLeft(deadline),
   )
   if (answer?.provider === 'claude' && answer.outcome === 'read') {
     return { saved: answer.saved, revision: answer.revision }
@@ -291,6 +322,7 @@ function refuse(error: ProcessingError): never {
 export function changeClaudeCredential(
   context: CredentialCommandContext,
   body: ClaudeCredentialChangeDto,
+  deadline = commandDeadline('claude'),
 ): Promise<ClaudeCredentialChangeResultDto> {
   const command: CredentialCommand =
     body.action === 'save'
@@ -300,13 +332,17 @@ export function changeClaudeCredential(
   if (body.action === 'save') {
     semantic.token_sha256 = tokenDigest(body.token)
   }
-  return mutate(context, {
-    provider: 'claude',
-    key: body.idempotency_key,
-    semantic,
-    command,
-    acknowledge: (answer) => claudeAcknowledgement(body.action, answer),
-  })
+  return mutate(
+    context,
+    {
+      provider: 'claude',
+      key: body.idempotency_key,
+      semantic,
+      command,
+      acknowledge: (answer) => claudeAcknowledgement(body.action, answer),
+    },
+    deadline,
+  )
 }
 
 /**
@@ -360,6 +396,7 @@ function codexAcknowledgement(
 export function changeCodexSignIn(
   context: CredentialCommandContext,
   body: CodexSignInCommandDto,
+  deadline = commandDeadline('codex'),
 ): Promise<CodexSignInCommandResultDto> {
   const loginId = body.action === 'cancel' ? body.login_id : undefined
   const command: CredentialCommand =
@@ -370,13 +407,17 @@ export function changeCodexSignIn(
   if (loginId !== undefined) {
     semantic.login_id = loginId
   }
-  return mutate(context, {
-    provider: 'codex',
-    key: body.idempotency_key,
-    semantic,
-    command,
-    acknowledge: (answer) => codexAcknowledgement(body, answer),
-  })
+  return mutate(
+    context,
+    {
+      provider: 'codex',
+      key: body.idempotency_key,
+      semantic,
+      command,
+      acknowledge: (answer) => codexAcknowledgement(body, answer),
+    },
+    deadline,
+  )
 }
 
 /**
@@ -386,17 +427,14 @@ export function changeCodexSignIn(
 export async function pollCodexSignIn(
   context: CredentialCommandContext,
   body: CodexSignInPollDto,
+  deadline = commandDeadline('codex'),
 ): Promise<CodexSignInStatusDto> {
   requireSessions(context.config)
   const command: CredentialCommand =
     body.login_id === undefined
       ? { provider: 'codex', action: 'status' }
       : { provider: 'codex', action: 'status', login_id: body.login_id }
-  const answer = await context.worker.send(
-    command,
-    body.idempotency_key,
-    CREDENTIAL_COMMAND_BUDGET_MS.codex,
-  )
+  const answer = await context.worker.send(command, body.idempotency_key, budgetLeft(deadline))
   if (answer?.provider !== 'codex') {
     throw refusedAnswer(answer, false)
   }

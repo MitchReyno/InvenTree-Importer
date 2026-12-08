@@ -15,6 +15,7 @@ import {
   changeCodexSignIn,
   pollCodexSignIn,
   readClaudeCredential,
+  commandDeadline,
   type CredentialCommandContext,
 } from './credential-commands.ts'
 
@@ -47,7 +48,7 @@ export function registerCredentialRoutes(
     { schema: { response: { 200: schemas.ClaudeCredential } } },
     (request, reply) => {
       holdConnection(request, reply, 'claude')
-      return readClaudeCredential(context)
+      return readClaudeCredential(context, commandDeadline('claude'))
     },
   )
   scope.post<{ Body: ClaudeCredentialChangeDto }>(
@@ -60,7 +61,7 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, 'claude')
-      return changeClaudeCredential(context, request.body)
+      return changeClaudeCredential(context, request.body, commandDeadline('claude'))
     },
   )
   scope.post<{ Body: CodexSignInCommandDto }>(
@@ -73,7 +74,7 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, 'codex')
-      return changeCodexSignIn(context, request.body)
+      return changeCodexSignIn(context, request.body, commandDeadline('codex'))
     },
   )
   // A POST, not a GET: a poll can complete or end a sign-in.
@@ -87,7 +88,7 @@ export function registerCredentialRoutes(
     },
     (request, reply) => {
       holdConnection(request, reply, 'codex')
-      return pollCodexSignIn(context, request.body)
+      return pollCodexSignIn(context, request.body, commandDeadline('codex'))
     },
   )
 }

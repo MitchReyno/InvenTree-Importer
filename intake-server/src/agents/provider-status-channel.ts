@@ -345,14 +345,16 @@ async function exchange(
 
 /**
  * Sends one notification on a short pool query, only while `expiresAt` hasn't passed: taking the
- * connection, the query and a lost connection all end at that time.
+ * connection, the query and a lost connection all end at that time. `proceed` is checked last,
+ * just before the query. Answers whether the query was issued, and so may have been delivered.
  */
 export async function notifyBefore(
   pool: Pool,
   channel: string,
   payload: string,
   expiresAt: number,
-) {
+  proceed: () => boolean = () => true,
+): Promise<boolean> {
   const expiry = new AbortController()
   const timer = setTimeout(() => expiry.abort(), Math.max(0, expiresAt - Date.now()))
   const expired = abortedAt(expiry.signal)
@@ -361,7 +363,7 @@ export async function notifyBefore(
     const client = await Promise.race([connecting, expired]).catch(() => undefined)
     if (!client) {
       void connecting.then((late) => late.release()).catch(() => {})
-      return
+      return false
     }
     let healthy = true
 
@@ -372,7 +374,7 @@ export async function notifyBefore(
 
     client.on('error', lost)
     try {
-      if (Date.now() < expiresAt) {
+      if (Date.now() < expiresAt && proceed()) {
         const query = client.query('SELECT pg_notify($1, $2)', [channel, payload])
         query.catch(() => {})
         const sent = await Promise.race([
@@ -383,7 +385,10 @@ export async function notifyBefore(
           expired,
         ])
         healthy &&= sent === true
+        // The query was issued, so the notification may have gone out.
+        return true
       }
+      return false
     } finally {
       client.off('error', lost)
       // A notification still running at expiry, or a lost connection, is closed, not reused.

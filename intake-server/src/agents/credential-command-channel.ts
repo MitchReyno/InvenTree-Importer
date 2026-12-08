@@ -7,7 +7,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID }
 import type { Notification, Pool, PoolClient } from 'pg'
 import { CREDENTIAL_COMMAND_BUDGET_MS } from '@invimport/contracts'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { ProcessingConfig } from '#/processing/attempts.ts'
+import { processingChannelConfigured, type ProcessingConfig } from '#/processing/attempts.ts'
 import type { BridgeCommandAnswer } from './shared-vm/coordinator.ts'
 import {
   credentialCommand,
@@ -52,8 +52,14 @@ export interface CommandHeader {
 export type WorkerCommandAnswer =
   | BridgeCommandAnswer
   | { provider: StatusProvider; outcome: 'already_dispatched' | 'not_configured' }
+  // The API's own: the request was never published, so the guest was not asked.
+  | { provider: StatusProvider; outcome: 'not_sent' }
 
+/** The channel key; a missing or short secret gives none, since anyone could derive that key. */
 function commandKey(binding: Binding) {
+  if (!processingChannelConfigured(binding)) {
+    throw new Error('processing_channel_unconfigured')
+  }
   return createHmac('sha256', binding.channelSecret).update(PROTOCOL).digest()
 }
 
@@ -402,13 +408,16 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
 
   /**
    * Sends `command` and waits for the worker's answer until `budgetMs` passes. Undefined means no
-   * answer came in time: the guest may or may not have acted.
+   * answer came in time: the guest may or may not have acted. `proceed` is checked immediately
+   * before publishing, with this call's deadline; when either fails nothing is published.
    */
   const send = async (
     command: CredentialCommand,
     dispatchKey: string | null,
     budgetMs: number,
+    proceed: () => boolean = () => true,
   ): Promise<WorkerCommandAnswer | undefined> => {
+    const notSent: WorkerCommandAnswer = { provider: command.provider, outcome: 'not_sent' }
     const expiresAt = Date.now() + budgetMs
     const deadline = performance.now() + budgetMs
     const expiry = new AbortController()
@@ -417,7 +426,7 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
     const id = randomUUID()
     try {
       if ((await Promise.race([start().then(() => true), expired])) !== true) {
-        return undefined
+        return notSent
       }
       const answered = new Promise<WorkerCommandAnswer>((resolve) => {
         waiters.set(id, { provider: command.provider, resolve, deadline })
@@ -433,7 +442,16 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
         expires_at: expiresAt,
       }
       const sealed = sealMessage(binding, header, { command })
-      await notifyBefore(sendPool, COMMAND_REQUEST_CHANNEL, sealed, expiresAt)
+      const published = await notifyBefore(
+        sendPool,
+        COMMAND_REQUEST_CHANNEL,
+        sealed,
+        expiresAt,
+        () => performance.now() < deadline && proceed(),
+      )
+      if (!published) {
+        return notSent
+      }
       return await Promise.race([answered, expired])
     } finally {
       waiters.delete(id)

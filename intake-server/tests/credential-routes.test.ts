@@ -7,7 +7,11 @@ import type { Pool } from 'pg'
 import { createServer } from '#/api/server.ts'
 import { devConfig } from '#/config.ts'
 import { registerAgents } from '#/agents/routes.ts'
-import { commandLocks } from '#/agents/credential-commands.ts'
+import {
+  commandLocks,
+  pollCodexSignIn,
+  readClaudeCredential,
+} from '#/agents/credential-commands.ts'
 import type { WorkerCommandAnswer } from '#/agents/credential-command-channel.ts'
 import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
 import type { ProcessingConfig } from '#/processing/attempts.ts'
@@ -59,7 +63,8 @@ function server(
   const sent: Sent[] = []
   const worker = {
     send: async (command: CredentialCommand, dispatchKey: string | null, budgetMs: number) => {
-      const request = { command, dispatchKey, budgetMs }
+      // What is left of the request's deadline, to the second: a few milliseconds go before sending.
+      const request = { command, dispatchKey, budgetMs: Math.ceil(budgetMs / 1000) * 1000 }
       sent.push(request)
       return answer(request)
     },
@@ -175,6 +180,48 @@ test('a profile without agent sessions refuses at once, asking no worker', async
   assert.equal(read.statusCode, 503)
   assert.equal(read.json().code, 'credential_not_configured')
   assert.equal(sent.length, 0)
+})
+
+test('a missing or short channel secret refuses at once, so nothing is sealed or sent', async (t) => {
+  for (const channelSecret of ['', 'too-short']) {
+    const { app, sent } = server(t, async () => pending, { ...processing, channelSecret })
+    const saved = await app.inject({
+      method: 'POST',
+      url: '/api/v1/agents/credentials/claude',
+      headers: await commandHeaders(app),
+      payload: {
+        idempotency_key: randomUUID(),
+        action: 'save',
+        revision,
+        token: 'sk-ant-oat01-unsealed-sentinel-token',
+      },
+    })
+    assert.equal(saved.statusCode, 503)
+    assert.equal(saved.json().code, 'credential_not_configured')
+    assert.equal(sent.length, 0)
+  }
+})
+
+test('a request whose deadline has passed before sending is refused unsent', async () => {
+  const sent: unknown[] = []
+  const context = {
+    pool: noDatabase,
+    config: processing,
+    worker: {
+      send: async (...args: unknown[]) => {
+        sent.push(args)
+        return undefined
+      },
+    },
+    locks: commandLocks(noDatabase),
+  }
+  await assert.rejects(readClaudeCredential(context, performance.now() - 1), {
+    code: 'credential_unavailable',
+  })
+  await assert.rejects(pollCodexSignIn(context, { idempotency_key: randomUUID() }, 0), {
+    code: 'credential_unavailable',
+  })
+  assert.deepEqual(sent, [])
 })
 
 test('a refused token shape is not echoed, and reaches no worker', async (t) => {

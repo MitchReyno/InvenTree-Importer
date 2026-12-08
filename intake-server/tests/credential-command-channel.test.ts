@@ -411,3 +411,35 @@ test('a caller waiting through a failed listen is answered once the listener rec
     await client.close()
   }
 })
+
+test('no key comes from a missing or short secret, so nothing is sealed under a known key', () => {
+  for (const channelSecret of ['', 'too-short']) {
+    const weak = { ...binding, channelSecret }
+    assert.throws(() => sealMessage(weak, header(), { command: save }), /processing_channel/)
+    const sealed = sealMessage(binding, header(), { command: save })
+    assert.equal(openMessage(weak, 'request', sealed), undefined)
+  }
+})
+
+test('a lock lost, or a deadline passed, before publishing sends nothing and says so', async () => {
+  const listen = listeningPool()
+  const send = notifyingPool()
+  const client = credentialCommandClient(listen.pool, send.pool, binding)
+  try {
+    assert.deepEqual(await client.send(save, randomUUID(), 2000, () => false), {
+      provider: 'claude',
+      outcome: 'not_sent',
+    })
+    assert.equal(send.sent.length, 0)
+  } finally {
+    await client.close()
+  }
+  // The listener never becomes ready, so the deadline passes before anything is published.
+  const never = { connect: () => new Promise(() => {}) } as unknown as Pool
+  const waiting = credentialCommandClient(never, send.pool, binding)
+  assert.deepEqual(await waiting.send(save, randomUUID(), 100), {
+    provider: 'claude',
+    outcome: 'not_sent',
+  })
+  assert.equal(send.sent.length, 0)
+})
