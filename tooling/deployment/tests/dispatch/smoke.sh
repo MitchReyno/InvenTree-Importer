@@ -90,6 +90,18 @@ watched() {
   wait "$pid"
 }
 test_file() { node --import tsx --test --test-concurrency=1 "$@"; }
+# Fails unless the step's log shows each named case passed: a name pattern that matches nothing,
+# or a case skipped for the wrong mode, otherwise passes as an empty run.
+passed() {
+  local step=$1 name
+  shift
+  for name in "$@"; do
+    if ! grep -qF "✔ $name (" "$state/$step.log"; then
+      echo "smoke: $lifecycle step $step did not pass: $name" >&2
+      return 1
+    fi
+  done
+}
 # The scenario modes: each step is one process test, or one case of it, against fresh relays.
 scenarios() {
   # The tests' session limit; the relay control raises the lanes to it.
@@ -99,27 +111,36 @@ scenarios() {
       # VM capacity binds below the default lanes; then the relay's lanes bind below both.
       start_relay 8
       watched vm-bound test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
+      passed vm-bound 'with VM capacity binding, an extra session stays queued without claiming'
       start_relay 2
       watched relay-bound test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
+      passed relay-bound 'with relay lanes binding, an extra session claims and is requeued without a command'
       # Each control lifts its case's limit, so the case's first assertion must fail.
       start_relay 8
       INTAKE_TEST_VM_CONTROL=1 watched vm-control test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
+      passed vm-control 'with VM capacity binding, an extra session stays queued without claiming'
       start_relay "$INTAKE_TEST_VM_SESSION_LIMIT"
       INTAKE_TEST_VM_CONTROL=1 watched relay-control test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
+      passed relay-control 'with relay lanes binding, an extra session claims and is requeued without a command'
       ;;
     admission)
       start_relay 8
       watched admission test_file tests/process/shared-vm-admission.test.ts
-      INTAKE_TEST_VM_CONTROL=1 watched admission-bypass test_file --test-name-pattern='gate' tests/process/shared-vm-admission.test.ts
+      passed admission 'a CLI always too slow to admit is requeued for each counted retry, then fails for admission' 'a CLI too slow to admit once is requeued once, then finishes' 'a second turn starts no guest until the first turn held at admission reports its start'
+      INTAKE_TEST_VM_CONTROL=1 watched admission-bypass test_file --test-name-pattern='second turn starts no guest' tests/process/shared-vm-admission.test.ts
+      passed admission-bypass 'a second turn starts no guest until the first turn held at admission reports its start'
       ;;
     gate-cancel)
       start_relay 8
       watched gate-cancel test_file tests/process/shared-vm-gate-cancel.test.ts
+      passed gate-cancel 'a turn cancelled at the startup gate settles cancelled while its sibling holds the gate'
       INTAKE_TEST_VM_CONTROL=1 watched gate-bypass test_file tests/process/shared-vm-gate-cancel.test.ts
+      passed gate-bypass 'a turn cancelled at the startup gate settles cancelled while its sibling holds the gate'
       ;;
     greeting-cancel)
       start_relay 8
       watched greeting-cancel test_file tests/process/shared-vm-greeting-cancel.test.ts
+      passed greeting-cancel 'a turn cancelled while its guest is held before greeting has its containers removed'
       ;;
   esac
   local left
