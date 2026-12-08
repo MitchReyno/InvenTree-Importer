@@ -176,6 +176,12 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   3. Each matrix row runs in its own environment, clearing the route, tools, lifecycle and live-test variables first.
   - **Minors.** L3's launch records come from the reprovision that loaded the image, or a rerun of the provider launchers. The stale-image warning already exists, so it's verified, not changed.
 
+- **2026-12-08T23:45+11:00, round 14 (GPT-6.2 Sol), option 1 only: 1 blocking finding and 2 minors, all fixed.** Blocking findings fell from three per round (rounds 11–13) to one.
+  1. **L3's freshness check is executable.** It uses a real profile with subscription authentication for both providers, a read-only baseline of each subscription row's `refresh_seq`, request time and result timestamp, and polling until all three have moved.
+  - **Minors.**
+    - The bundles use linked source maps, and the build checks one mapped stack frame.
+    - The proposal no longer lists `ProcessingCommandV5` as a guest validator; the host validates it.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
