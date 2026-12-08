@@ -84,7 +84,7 @@ Events that change several fields in one checkpoint are applied together: `store
 
 The design's event list now names both, and says how one save covers several events.
 
-**Task 1: characterization findings.** A crash before any tool call leaves nothing for the next turn to repeat or miss, on `/6` and `/7`. A crash after a write whose reply is lost repeats that write, as KI-003 records; a lost `propose_lot` reply forms a second lot, which takes the identity. The test pins both as today's behaviour. Every checkpoint a `/7` turn renames into place is checked as it lands, so a file holding a new identity without its settled readings or owned proposal fails the test. Removing the save after a recorded observation, or adding one between a `/7` identity's key and its settling, each fails the sweep.
+**Task 1: characterization findings.** A crash before any tool call leaves nothing for the next turn to repeat or miss, on `/6` and `/7`. A crash after a write whose reply is lost repeats that write, as KI-003 records; a lost `propose_lot` reply forms a second lot, which takes the readings from the first and the identity. The test pins both as today's behaviour. Every checkpoint a `/7` turn renames into place is checked as it lands, so a file holding a new identity without its settled readings or owned proposal fails the test. Removing the save after a recorded observation, or adding one between a `/7` identity's key and its settling, each fails the sweep.
 
 **Task 2: decisions.**
 
@@ -95,6 +95,37 @@ The design's event list now names both, and says how one save covers several eve
 - The codec keeps fields it does not know, top-level and on observations, so a checkpoint from a later release survives a rollback. It decodes only the flag combinations a release writes: no release has set `published` without `lotId`, or `unformed` with it (checked in each version of the file since #318).
 - A checkpoint that parses to something other than an object now fails as `synthetic_checkpoint_unreadable`; before, it failed with a `TypeError`. Either fails the turn before any call.
 - The media manifest is now decoded before the checkpoint is read, so a turn with both a bad manifest and an unreadable checkpoint reports the manifest. Neither makes a call.
+
+### PR-A review round 1
+
+**2026-12-08.** Reviewed `00d65a71`: three blocking findings, all in the characterization, and one Low. All four hold; each is fixed.
+
+1. **The crash sweep missed the checkpoint saves.** It stopped the turn around tool calls only, and the `/7` save check reads only identities whose key is already on disk. Saving `lotSettled` before `identityPublished` passed both. Fixed: a second sweep stops each turn just before and just after every rename onto the checkpoint (10 saves under `/6`, 9 under `/7`), then runs the next turn and requires a settled checkpoint: nothing pending, every reading placed and settled, each lot's identity stated and owned. The call sweep now requires the same. A lost save repeats only the write a lost reply would; a save that landed repeats nothing. The no-op turn now counts its saves (two), so dropping either unconditional save fails.
+2. **The reference server allowed histories production cannot produce.** It answered `stale` with no conflict and changed nothing, and a lost `propose_lot` reply left the readings in both lots. Fixed, each behaviour citing `intake-server/src`: another Examine session revises the first cited observation before the first `propose_lot` (`recordObservation` with `observation_id`); `propose_lot` answers `stale` only with `conflictsFor`'s conflicts; a move leaves the old lot and bumps both sets (`setActiveLot`); `/7` `propose` refuses a source at another revision or set version (`requireCurrentReliance`), and `/6` does not (KI-001). The summary now shows each lot's members and each proposal's cited set and revisions, and the uninterrupted turn checks the retry's base revision.
+3. **No released multi-key `/6` checkpoint.** The release at `4c0ca4e3` appended each identity key and dropped a lot's keys only when settling it, so a stop between identity and estimate after the set moved on leaves two keys. Fixed with a fixture in that release's shape. The next turn uses the last key: it sends only the owed estimate, as with one key.
+4. **Low: ARCHITECTURE.md overstated when changes are saved.** It now lists the deferred events and the two unconditional saves.
+
+Findings while fixing:
+
+- With another session's revision before the first `propose_lot`, a `/7` identity cites only photo2. The lead cites an observation only at the revision it recorded, and production refuses one cited at an older revision. The removal and Undo test turns that revision off, so it still covers an identity citing two readings.
+- After the two-key checkpoint settles, both keys stay. The pre-refactor lead (`069f00f2`) does the same, checked by running the test against it. Only the last key matching a lot is read, so nothing misreads the leftover. Pinned as today's behaviour; not recorded in the register, since no reader goes wrong.
+- Removal is not modelled in `propose_lot`'s conflicts. No turn that calls it runs with a photo removed, and the docstring says so.
+
+Pre-review impact check:
+
+- Readers of the changed fixture: `referenceServer`, `runToCompletion`, `watchingSaves` (now built on `aroundSaves`) and `summary()` are used only in `synthetic-lead-resume.test.ts`. Its 17 tests pass.
+- Siblings: `grep -rn "error: 'stale'" intake-server/tests` finds one other scripted reply, `STALE` in `synthetic-lead.test.ts:705`. It claimed to be "as the server gives it" with no conflict. It now carries one `changed` observation conflict, citing `conflictsFor`. The lead never reads `conflicts` (`grep -n conflicts synthetic-lead.ts` finds none), so its tests pass unchanged.
+- Ordering: nothing moved in production code. The rename hook runs the crash before or after the real rename, and restores `rename` in `finally`.
+- Set and clear: the concurrent revision runs once per server, before the first `propose_lot`.
+
+Adversarial pass: the events a turn can meet between its steps are a lost call (before or after), a lost save (before or after), another writer's revision before forming, and Review's removal and Undo between turns. Each has a sweep or a test.
+
+Negative controls, each restoring `synthetic-lead.ts` from a copy taken before the edit (diff empty after):
+
+- Saving `lotSettled` before the `/7` `identityPublished`: only the new `/7` save sweep fails (`a crash after save 8 …: … has its identity`).
+- Dropping the `noticesApplied` save: the no-op count and both save sweeps fail.
+
+Checks: lead tests (`synthetic-lead`, `-resume`, `-state`) 179/179; fast suite 1011/1011; typecheck, `lint:readability`, `format:check` clean; `test:known-issues` 38/38; `openspec validate --strict` valid.
 
 ## Register rule pass
 

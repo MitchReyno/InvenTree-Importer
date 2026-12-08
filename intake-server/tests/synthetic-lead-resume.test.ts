@@ -100,6 +100,8 @@ interface ServerLot {
   id: string
   name: string
   version: number
+  /** The revision the lot or its observation set last changed at. */
+  changedRevision: number
   members: string[]
 }
 
@@ -110,26 +112,37 @@ interface ServerLot {
  * - `record_observation` adds an observation at the next batch revision
  *   (`capture/evidence-observations.ts` `recordObservation`); a call the handler refuses outright
  *   answers `validation_failed` (`agents/tools/handlers.ts` `record_observation`, `validated`).
- * - `propose_lot` answers `stale` with the batch revision when a row changed since its base
- *   revision (`proposeLot`, `conflictsFor`); here the first call is answered so, as when another
- *   writer moves a row meanwhile. Each observation joining a lot raises its observation-set
- *   version by one (`bumpObservationSet`).
+ * - Unless told not to, just before the lead's first `propose_lot`, another Examine session revises the first
+ *   observation it cites with the same reading, which moves the observation to the next revision
+ *   without marking it operator-edited (`recordObservation` with `observation_id`).
+ * - `propose_lot` answers `stale` with the batch revision and one conflict per row newer than its
+ *   base revision, and changes nothing (`proposeLot`, `conflictsFor`): a cited observation that is
+ *   missing or newer, or a named lot that is missing or changed. Otherwise the call takes the next
+ *   revision; each observation not already in the lot leaves the lot it was in and joins this
+ *   one, raising both lots' observation-set versions by one and their changed revision
+ *   (`setActiveLot`, `bumpObservationSet`). Moving an observation leaves its own revision.
+ *   Removal is not modelled here: the turns that call it run with every photo present.
  * - `read_batch` gives `/6` its batch view and `/7` one brief page listing lots with their members
  *   and set versions, observations at their revisions and each photo's current note
  *   (`agents/tools/handlers.ts` `read_batch`). A removed photo's observations are neither listed
  *   nor members, and its note is not listed.
  * - `fetch_evidence` refuses a removed photo as `media_evidence_removed` (`handlers.ts`
  *   `fetch_evidence`).
- * - `propose` accepts and returns the proposal's id (`handlers.ts` `propose`).
+ * - `propose` returns the proposal's id (`handlers.ts` `propose`). Under `/7` it first refuses as
+ *   `stale` a proposal relying on an observation at another revision, or on a lot's observation
+ *   set at another version (`handlers.ts` `requireCurrentReliance`); `/6` skips that check
+ *   (KI-001).
  */
-function referenceServer(photos: Photo[]) {
+function referenceServer(photos: Photo[], { concurrentRevision = true } = {}) {
   let revision = 1
   let ids = 0
-  let staleOnce = true
+  let revisingConcurrently = concurrentRevision
+  /** Each `propose_lot` call's base revision and whether it was stale. */
+  const lotCalls: { base: number; stale: boolean }[] = []
   const removed = new Set<string>()
   const observations: ServerObservation[] = []
   const lots: ServerLot[] = []
-  const proposals: { kind: string; lot: string; value?: string }[] = []
+  const proposals: { kind: string; lot: string; value?: string; cites: string }[] = []
   const writes: string[] = []
 
   const nextId = () => {
@@ -209,26 +222,100 @@ function referenceServer(photos: Photo[]) {
     return { ok: true, id: observation.id, revision: observation.revision }
   }
 
-  const proposeLot = (args: Record<string, unknown>): Reply => {
-    if (staleOnce) {
-      staleOnce = false
-      return { ok: false, error: 'stale', revision: String(revision), conflicts: [] }
+  const lotHolding = (observationId: string) =>
+    lots.find((lot) => lot.members.includes(observationId))
+
+  const conflictsFor = (base: number, observationIds: string[], lotId: unknown) => {
+    const conflicts: Reply[] = []
+    for (const id of observationIds) {
+      const row = observations.find((each) => each.id === id)
+      if (!row) {
+        conflicts.push({ kind: 'observation', id, reason: 'missing', revision: null })
+      } else if (Number(row.revision) > base) {
+        conflicts.push({
+          kind: 'observation',
+          id,
+          reason: 'changed',
+          revision: row.revision,
+          lot_id: lotHolding(id)?.id ?? null,
+          operator_edited: false,
+        })
+      }
     }
-    const added = args.observation_ids as string[]
-    let lot = lots.find((each) => each.id === args.lot_id)
-    if (!lot) {
-      lot = { id: nextId(), name: `L${lots.length + 1}`, version: 0, members: [] }
-      lots.push(lot)
+    if (typeof lotId === 'string') {
+      const lot = lots.find((each) => each.id === lotId)
+      if (!lot) {
+        conflicts.push({ kind: 'lot', id: lotId, reason: 'missing', revision: null })
+      } else if (lot.changedRevision > base) {
+        const changed = String(lot.changedRevision)
+        conflicts.push({ kind: 'lot', id: lotId, reason: 'changed', revision: changed })
+      }
     }
-    const joining = added.filter((id) => !lot.members.includes(id))
-    lot.members.push(...joining)
-    lot.version += joining.length
-    const estimate = args.estimated_quantity ? ` estimate ${String(args.estimated_quantity)}` : ''
-    writes.push(`lot ${lot.name} +${joining.length}${estimate}`)
-    return { ok: true, id: lot.id, revision: nextRevision() }
+    return conflicts
   }
 
-  const propose = (args: Record<string, unknown>): Reply => {
+  const proposeLot = (args: Record<string, unknown>): Reply => {
+    const cited = args.observation_ids as string[]
+    if (revisingConcurrently) {
+      revisingConcurrently = false
+      const revised = observations.find((each) => each.id === cited[0])!
+      revised.revision = nextRevision()
+      writes.push(`another session revises ${revised.photo.name}#${revised.marking}`)
+    }
+    const base = Number(args.base_revision)
+    const conflicts = conflictsFor(base, cited, args.lot_id)
+    lotCalls.push({ base, stale: conflicts.length > 0 })
+    if (conflicts.length) {
+      return { ok: false, error: 'stale', revision: String(revision), conflicts }
+    }
+    const next = Number(nextRevision())
+    let lot = lots.find((each) => each.id === args.lot_id)
+    if (!lot) {
+      lot = {
+        id: nextId(),
+        name: `L${lots.length + 1}`,
+        version: 0,
+        changedRevision: next,
+        members: [],
+      }
+      lots.push(lot)
+    }
+    const target = lot
+    const joining = cited.filter((id) => !target.members.includes(id))
+    for (const id of joining) {
+      const from = lotHolding(id)
+      if (from) {
+        from.members = from.members.filter((member) => member !== id)
+        from.version += 1
+        from.changedRevision = next
+      }
+      target.members.push(id)
+      target.version += 1
+    }
+    if (joining.length || args.estimated_quantity) {
+      target.changedRevision = next
+    }
+    const estimate = args.estimated_quantity ? ` estimate ${String(args.estimated_quantity)}` : ''
+    writes.push(`lot ${target.name} +${joining.length}${estimate}`)
+    return { ok: true, id: target.id, revision: String(next) }
+  }
+
+  /** Whether every observation and set a `/7` proposal relies on is current. */
+  const reliesOnCurrent = (proposal: unknown) =>
+    lotSourcesOf(proposal).every((source) => {
+      if (source.kind === 'evidence_observation') {
+        const row = observations.find((each) => each.id === source.evidence_observation_id)
+        return row !== undefined && row.revision === String(source.revision)
+      }
+      const lot = lots.find((each) => each.id === source.lot_id)
+      return lot !== undefined && String(lot.version) === String(source.version)
+    })
+
+  const propose = (args: Record<string, unknown>, mode: 6 | 7): Reply => {
+    if (mode === 7 && !reliesOnCurrent(args.proposal)) {
+      writes.push('refused stale proposal')
+      return { ok: false, error: 'stale' }
+    }
     const proposal = args.proposal as {
       schema_version: string
       subject_id: string
@@ -239,8 +326,44 @@ function referenceServer(photos: Photo[]) {
     const value = proposal.quantity?.value
     const described = kind ? `identity ${name}` : `estimate ${name} ${value}`
     writes.push(`${described}${kind && value ? ` with ${value}` : ''}`)
-    proposals.push({ kind: kind ? 'identity' : 'estimate', lot: name, value })
+    proposals.push({
+      kind: kind ? 'identity' : 'estimate',
+      lot: name,
+      value,
+      cites: citedBy(proposal),
+    })
     return { ok: true, id: nextId() }
+  }
+
+  /** The observation-set and observation sources anywhere in a proposal. */
+  const lotSourcesOf = (proposal: unknown) => {
+    const sources: Reply[] = []
+    const visit = (value: unknown) => {
+      if (Array.isArray(value)) {
+        value.forEach(visit)
+      } else if (value && typeof value === 'object') {
+        const kind = (value as Reply).kind
+        if (kind === 'observation_set' || kind === 'evidence_observation') {
+          sources.push(value as Reply)
+        }
+        Object.values(value).forEach(visit)
+      }
+    }
+    visit(proposal)
+    return sources
+  }
+
+  /** The observation set and the observations a proposal relies on, by photo and revision. */
+  const citedBy = (proposal: unknown) => {
+    const sources = lotSourcesOf(proposal)
+    const set = sources.find((each) => each.kind === 'observation_set')
+    const read = sources
+      .filter((each) => each.kind === 'evidence_observation')
+      .map((each) => {
+        const observation = observations.find((row) => row.id === each.evidence_observation_id)
+        return `${observation?.photo.name ?? 'unknown'}@${String(each.revision)}`
+      })
+    return `set ${set ? String(set.version) : '-'} [${[...new Set(read)].sort().join(' ')}]`
   }
 
   const fetchEvidence = (args: Record<string, unknown>): Reply => {
@@ -268,7 +391,7 @@ function referenceServer(photos: Photo[]) {
         case 'propose_lot':
           return Promise.resolve(proposeLot(args))
         case 'propose':
-          return Promise.resolve(propose(args))
+          return Promise.resolve(propose(args, mode))
         default:
           throw new Error(`unexpected tool ${name}`)
       }
@@ -277,15 +400,21 @@ function referenceServer(photos: Photo[]) {
 
   const summary = () => ({
     observations: observations.map((each) => `${each.photo.name}#${each.marking}`),
-    lots: lots.map((lot) => `${lot.name}: ${lot.members.length} members at set ${lot.version}`),
+    lots: lots.map((lot) => {
+      const members = lot.members.map(
+        (id) => observations.find((each) => each.id === id)!.photo.name,
+      )
+      return `${lot.name}: [${members.join(' ')}] at set ${lot.version}`
+    }),
     proposals: proposals.map(
-      (each) => `${each.kind} ${each.lot}${each.value ? ` ${each.value}` : ''}`,
+      (each) => `${each.kind} ${each.lot}${each.value ? ` ${each.value}` : ''} ${each.cites}`,
     ),
   })
 
   return {
     call,
     writes,
+    lotCalls,
     summary,
     remove: (evidenceId: string) => removed.add(evidenceId),
     restore: (evidenceId: string) => removed.delete(evidenceId),
@@ -317,20 +446,31 @@ async function savedCheckpoint(cwd: string): Promise<Record<string, unknown> | u
 }
 
 /**
- * Runs `run` with `check` called on each checkpoint the lead saves, as it lands: the lead writes
- * beside and renames over, so each rename onto the checkpoint is a durable state.
+ * Runs `run` with `around` told of each save onto the checkpoint, numbered from 0: the lead
+ * writes beside and renames over, so each rename is one durable state. Whatever either hook
+ * throws reaches the lead as a failed save.
  */
-async function watchingSaves(check: (path: string) => Promise<void>, run: () => Promise<void>) {
+async function aroundSaves(
+  around: {
+    before?: (save: number) => void
+    after?: (save: number, path: string) => Promise<void>
+  },
+  run: () => Promise<void>,
+) {
   const fsPromises = createRequire(import.meta.url)('node:fs/promises') as {
     rename: (from: string, to: string) => Promise<void>
   }
   const rename = fsPromises.rename
-  const failures: unknown[] = []
+  let saves = 0
   fsPromises.rename = async (from, to) => {
-    await rename(from, to)
-    if (to.endsWith('synthetic-lead.json')) {
-      await check(to).catch((error: unknown) => failures.push(error))
+    if (!to.endsWith('synthetic-lead.json')) {
+      return rename(from, to)
     }
+    const save = saves
+    saves += 1
+    around.before?.(save)
+    await rename(from, to)
+    await around.after?.(save, to)
   }
   syncBuiltinESMExports()
   try {
@@ -339,6 +479,15 @@ async function watchingSaves(check: (path: string) => Promise<void>, run: () => 
     fsPromises.rename = rename
     syncBuiltinESMExports()
   }
+}
+
+/** Runs `run` with `check` called on each checkpoint the lead saves, as it lands. */
+async function watchingSaves(check: (path: string) => Promise<void>, run: () => Promise<void>) {
+  const failures: unknown[] = []
+  await aroundSaves(
+    { after: (_save, path) => check(path).catch((error: unknown) => void failures.push(error)) },
+    run,
+  )
   if (failures.length) {
     throw failures[0]
   }
@@ -372,9 +521,14 @@ function crashing(server: Call, crash: CrashPoint | undefined, calls: string[]):
 }
 
 /** Turns until one completes, after a first turn that may die at `crash`. */
-async function runToCompletion(server: Server, mode: 6 | 7, cwd: string, crash?: CrashPoint) {
+async function runToCompletion(
+  server: Server,
+  mode: 6 | 7,
+  cwd: string,
+  crash?: CrashPoint,
+  calls: string[] = [],
+) {
   const input = leadInput(REFERENCE, mode)
-  const calls: string[] = []
   let crashed = false
   try {
     await syntheticLeadTurn(crashing(server.call(mode), crash, calls), input, cwd, [])
@@ -406,6 +560,32 @@ function writeDifference(expected: string[], actual: string[]) {
 }
 
 /**
+ * Fails unless the checkpoint a completed turn leaves is settled: nothing pending, every reading
+ * placed and settled with its identity, and each lot holding one with its identity stated and its
+ * proposal owned.
+ */
+function assertSettled(saved: Record<string, unknown>, at: string) {
+  assert.deepEqual(saved.pending, [], `${at}: nothing pending`)
+  const placed = Object.values(saved.observations as Record<string, Reply | null>).filter(
+    (observation) => observation !== null,
+  )
+  assert.ok(placed.length, `${at}: readings recorded`)
+  for (const observation of placed) {
+    assert.equal(typeof observation.lotId, 'string', `${at}: ${String(observation.id)} placed`)
+    assert.equal(observation.published, true, `${at}: ${String(observation.id)} settled`)
+  }
+  for (const lot of new Set(placed.map((observation) => String(observation.lotId)))) {
+    const keys = saved.identityPublished as string[]
+    assert.ok(
+      keys.some((key) => key.startsWith(`${lot}@`)),
+      `${at}: ${lot} has its identity`,
+    )
+    const owned = Object.values(saved.proposalLots as Record<string, string>).includes(lot)
+    assert.ok(owned, `${at}: ${lot}'s identity is owned`)
+  }
+}
+
+/**
  * Fails the reference turn at every tool call, both before the call reaches the server and after
  * its reply is lost, then runs the next turn to completion. A crash before a call must leave the
  * batch as an uninterrupted turn does. For a crash after one, returns each point whose writes differ
@@ -431,8 +611,12 @@ async function sweepCrashes(mode: 6 | 7) {
           assert.deepEqual(difference, [], at)
           assert.deepEqual(server.summary(), reference.summary(), at)
         } else if (difference.length) {
-          differences.push(`after ${index} ${tool}: ${difference.join(', ')}`)
+          const { lots, proposals } = server.summary()
+          differences.push(
+            `after ${index} ${tool}: ${difference.join(', ')}; ${[...lots, ...proposals].join('; ')}`,
+          )
         }
+        assertSettled((await savedCheckpoint(cwd))!, `a crash ${when} call ${index}`)
       })
     }
   }
@@ -447,11 +631,26 @@ test('the uninterrupted /6 reference turn records, forms once after a stale repl
       'record photo1#LED 0603 red',
       'refused record photo1#Bad part',
       'record photo2#LED 0603 red',
+      'another session revises photo1#LED 0603 red',
       'lot L1 +2 estimate 5',
       'identity L1',
       'estimate L1 5',
     ])
     assert.equal(calls.filter((name) => name === 'propose_lot').length, 2)
+    // The retry plans from the read after the revision that made the first call stale.
+    assert.deepEqual(server.lotCalls, [
+      { base: 3, stale: true },
+      { base: 4, stale: false },
+    ])
+    // A `/6` identity cites the revision the lead recorded; `/6` does not check it (KI-001).
+    assert.deepEqual(server.summary(), {
+      observations: ['photo1#LED 0603 red', 'photo2#LED 0603 red'],
+      lots: ['L1: [photo1 photo2] at set 2'],
+      proposals: [
+        'identity L1 set 2 [photo1@2 photo2@3]',
+        'estimate L1 5 set 2 [photo1@2 photo2@3]',
+      ],
+    })
   })
 })
 
@@ -459,14 +658,15 @@ test('a /6 turn failed at any call resumes without repeating a saved write or mi
   const { referenceCalls, differences } = await sweepCrashes(6)
   assert.ok(referenceCalls.length > 10)
   // Only a write whose reply was lost before its checkpoint is repeated, since the next turn
-  // cannot know it landed (KI-003). A lost lot reply forms a second lot, which takes the identity.
+  // cannot know it landed (KI-003). A lost lot reply forms a second lot, which takes the readings
+  // from the first and the identity.
   assert.deepEqual(differences, [
-    'after 2 record_observation: +record photo1#LED 0603 red',
-    'after 3 record_observation: +refused record photo1#Bad part',
-    'after 5 record_observation: +record photo2#LED 0603 red',
-    'after 11 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
-    'after 15 propose: +identity L1',
-    'after 19 propose: +estimate L1 5',
+    'after 2 record_observation: +record photo1#LED 0603 red; L1: [photo1 photo2] at set 2; identity L1 set 2 [photo1@3 photo2@4]; estimate L1 5 set 2 [photo1@3 photo2@4]',
+    'after 3 record_observation: +refused record photo1#Bad part; L1: [photo1 photo2] at set 2; identity L1 set 2 [photo1@2 photo2@3]; estimate L1 5 set 2 [photo1@2 photo2@3]',
+    'after 5 record_observation: +record photo2#LED 0603 red; L1: [photo1 photo2] at set 2; identity L1 set 2 [photo1@2 photo2@4]; estimate L1 5 set 2 [photo1@2 photo2@4]',
+    'after 11 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5; L1: [] at set 4; L2: [photo1 photo2] at set 2; identity L2 set 2 [photo1@2 photo2@3]; estimate L2 5 set 2 [photo1@2 photo2@3]',
+    'after 15 propose: +identity L1; L1: [photo1 photo2] at set 2; identity L1 set 2 [photo1@2 photo2@3]; identity L1 set 2 [photo1@2 photo2@3]; estimate L1 5 set 2 [photo1@2 photo2@3]',
+    'after 19 propose: +estimate L1 5; L1: [photo1 photo2] at set 2; identity L1 set 2 [photo1@2 photo2@3]; estimate L1 5 set 2 [photo1@2 photo2@3]; estimate L1 5 set 2 [photo1@2 photo2@3]',
   ])
 })
 
@@ -498,12 +698,123 @@ test('a /7 turn failed at any call resumes as a /6 one does, and never saves a h
   await watchingSaves(identitiesSettled, async () => {
     differences = (await sweepCrashes(7)).differences
   })
+  // Another session revised photo1's reading, so a `/7` identity cites only photo2's.
   assert.deepEqual(differences, [
-    'after 2 record_observation: +record photo1#LED 0603 red',
-    'after 3 record_observation: +refused record photo1#Bad part',
-    'after 5 record_observation: +record photo2#LED 0603 red',
-    'after 9 propose_lot: +lot L2 +2, +identity L2 with 5, -identity L1 with 5',
-    'after 11 propose: +identity L1 with 5',
+    'after 2 record_observation: +record photo1#LED 0603 red; L1: [photo1 photo2] at set 2; identity L1 5 set 2 [photo2@4]',
+    'after 3 record_observation: +refused record photo1#Bad part; L1: [photo1 photo2] at set 2; identity L1 5 set 2 [photo2@3]',
+    'after 5 record_observation: +record photo2#LED 0603 red; L1: [photo1 photo2] at set 2; identity L1 5 set 2 [photo2@4]',
+    'after 9 propose_lot: +lot L2 +2, +identity L2 with 5, -identity L1 with 5; L1: [] at set 4; L2: [photo1 photo2] at set 2; identity L2 5 set 2 [photo2@3]',
+    'after 11 propose: +identity L1 with 5; L1: [photo1 photo2] at set 2; identity L1 5 set 2 [photo2@3]; identity L1 5 set 2 [photo2@3]',
+  ])
+})
+
+/**
+ * Fails the reference turn at every save onto its checkpoint, both before the file is renamed into
+ * place and just after, then runs the next turn to completion. Returns each save, labelled by the
+ * tool call before it, and every crash whose writes differ from an uninterrupted turn's. Each
+ * recovered checkpoint must be settled.
+ */
+async function sweepSaveCrashes(mode: 6 | 7) {
+  const reference = referenceServer(REFERENCE)
+  const saves: string[] = []
+  await withCwd(async (cwd) => {
+    const calls: string[] = []
+    await aroundSaves(
+      {
+        before: (save) => {
+          saves.push(
+            `save ${save} after ${calls.length ? `call ${calls.length - 1} ${calls.at(-1)}` : 'no call'}`,
+          )
+        },
+      },
+      () => runToCompletion(reference, mode, cwd, undefined, calls).then(() => undefined),
+    )
+  })
+  const differences: string[] = []
+  for (const [index, save] of saves.entries()) {
+    for (const when of ['before', 'after'] as const) {
+      await withCwd(async (cwd) => {
+        const server = referenceServer(REFERENCE)
+        const input = leadInput(REFERENCE, mode)
+        let armed = true
+        const die = (at: number) => {
+          if (armed && at === index) {
+            armed = false
+            throw new Crash(`crash ${when} ${save}`)
+          }
+        }
+        await aroundSaves(
+          {
+            before: (at) => when === 'before' && die(at),
+            after: async (at) => {
+              if (when === 'after') {
+                die(at)
+              }
+            },
+          },
+          () => assert.rejects(syntheticLeadTurn(server.call(mode), input, cwd, []), Crash, save),
+        )
+        await syntheticLeadTurn(server.call(mode), input, cwd, [])
+        const at = `a crash ${when} ${save}`
+        assertSettled((await savedCheckpoint(cwd))!, at)
+        const difference = writeDifference(reference.writes, server.writes)
+        if (difference.length) {
+          differences.push(`${when} ${save}: ${difference.join(', ')}`)
+        }
+      })
+    }
+  }
+  return { saves, differences }
+}
+
+test('a /6 turn stopped at any save resumes settled, repeating only what the lost save held', async () => {
+  const { saves, differences } = await sweepSaveCrashes(6)
+  assert.deepEqual(saves, [
+    'save 0 after call 1 fetch_evidence',
+    'save 1 after call 2 record_observation',
+    'save 2 after call 3 record_observation',
+    'save 3 after call 4 fetch_evidence',
+    'save 4 after call 5 record_observation',
+    'save 5 after call 11 propose_lot',
+    'save 6 after call 11 propose_lot',
+    'save 7 after call 11 propose_lot',
+    'save 8 after call 15 propose',
+    'save 9 after call 19 propose',
+  ])
+  // A save lost after its write repeats that write, as a lost reply does; one that landed
+  // repeats nothing.
+  assert.deepEqual(differences, [
+    'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+    'before save 2 after call 3 record_observation: +refused record photo1#Bad part',
+    'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+    'before save 5 after call 11 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+    'before save 8 after call 15 propose: +identity L1',
+    'before save 9 after call 19 propose: +estimate L1 5',
+  ])
+})
+
+test('a /7 turn stopped at any save resumes settled, repeating only what the lost save held', async () => {
+  let swept: Awaited<ReturnType<typeof sweepSaveCrashes>> | undefined
+  await watchingSaves(identitiesSettled, async () => {
+    swept = await sweepSaveCrashes(7)
+  })
+  assert.deepEqual(swept!.saves, [
+    'save 0 after call 1 fetch_evidence',
+    'save 1 after call 2 record_observation',
+    'save 2 after call 3 record_observation',
+    'save 3 after call 4 fetch_evidence',
+    'save 4 after call 5 record_observation',
+    'save 5 after call 9 propose_lot',
+    'save 6 after call 9 propose_lot',
+    'save 7 after call 9 propose_lot',
+    'save 8 after call 11 propose',
+  ])
+  assert.deepEqual(swept!.differences, [
+    'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+    'before save 2 after call 3 record_observation: +refused record photo1#Bad part',
+    'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+    'before save 5 after call 9 propose_lot: +lot L2 +2, +identity L2 with 5, -identity L1 with 5',
+    'before save 8 after call 11 propose: +identity L1 with 5',
   ])
 })
 
@@ -559,8 +870,14 @@ test('a turn that changes nothing still saves its checkpoint', async () => {
     // An empty file is not a checkpoint any turn writes, so only a save replaces it.
     const settled = await readFile(checkpointPath(cwd), 'utf8')
     await writeFile(checkpointPath(cwd), settled.replace('"revision":"', '"revision":"0'))
-    await syntheticLeadTurn(server.call(7), leadInput(REFERENCE, 7), cwd, [])
+    const saved: unknown[] = []
+    await aroundSaves(
+      { after: async (_save, path) => void saved.push(JSON.parse(await readFile(path, 'utf8'))) },
+      () => syntheticLeadTurn(server.call(7), leadInput(REFERENCE, 7), cwd, []),
+    )
     assert.equal(await readFile(checkpointPath(cwd), 'utf8'), settled)
+    // Once when its photos are examined, and once when its notices are applied.
+    assert.equal(saved.length, 2)
   })
 })
 
@@ -727,7 +1044,7 @@ test("an earlier release's identity key, with the set version only, is stated ag
 
 test('a settled lot keeps its stated identity and its readings their lot, through removal and Undo', async () => {
   await withCwd(async (cwd) => {
-    const server = referenceServer(REFERENCE)
+    const server = referenceServer(REFERENCE, { concurrentRevision: false })
     const input = leadInput(REFERENCE, 7)
     await syntheticLeadTurn(server.call(7), input, cwd, [])
     const settled = (await savedCheckpoint(cwd))!
@@ -772,9 +1089,57 @@ test('a settled lot keeps its stated identity and its readings their lot, throug
     assert.deepEqual(restored.pending, [])
     assert.deepEqual(citedBy(restored), [[first, second].sort().join(',')])
     assert.deepEqual(server.summary().proposals, [
-      'identity L1 5',
-      'identity L1 5',
-      'identity L1 5',
+      'identity L1 5 set 2 [photo1@2 photo2@3]',
+      'identity L1 5 set 2 [photo1@2]',
+      'identity L1 5 set 2 [photo1@2 photo2@3]',
     ])
   })
+})
+
+/**
+ * The checkpoint the released `/6` lead left when stopped after stating an identity and before its
+ * estimate: the lot pending, its readings not yet settled, and no fields newer than that release.
+ * `older` keys, stated before the lot's set moved on, stay first, as that release appended each
+ * key and dropped a lot's keys only on settling it.
+ */
+function releasedBeforeEstimate(saved: Record<string, unknown>, older: (key: string) => string[]) {
+  for (const field of ['itemFromNote', 'proposalLots', 'selectedFrom', 'estimateSent']) {
+    delete saved[field]
+  }
+  const [key] = saved.identityPublished as string[]
+  const [lot] = key.split('@')
+  for (const observation of Object.values(saved.observations as Record<string, Reply | null>)) {
+    if (observation) {
+      delete observation.fromNote
+      delete observation.published
+    }
+  }
+  return { ...saved, pending: [lot], identityPublished: [...older(key), key] }
+}
+
+test("a released /6 checkpoint holding a lot's earlier identity key uses its last one", async () => {
+  // Stated first at set 1 from the first reading, then at set 2 once the second joined.
+  const earlier = (key: string) => {
+    const [lot, , cited, notes] = key.split('@')
+    return [[lot, '1', cited.split(',')[0], notes].join('@')]
+  }
+  const single = await nextTurnAfter(6, (saved) => releasedBeforeEstimate(saved, () => []))
+  const both = await nextTurnAfter(6, (saved) => releasedBeforeEstimate(saved, earlier))
+  // The current identity is not stated again: only the estimate it waited for is sent.
+  assert.deepEqual(both.writes, ['estimate L1 5'])
+  assert.deepEqual(both.writes, single.writes)
+  // Settling keeps the keys as they were, as the code before the state module did; only the last
+  // one matching the lot is ever read.
+  assert.deepEqual(both.saved.pending, [])
+  const [current] = single.saved.identityPublished as string[]
+  assert.deepEqual(both.saved.identityPublished, [...earlier(current), current])
+  // Its readings settle; the release kept no proposal ids, so neither checkpoint owns one.
+  assert.deepEqual(both.saved.observations, single.saved.observations)
+  for (const observation of Object.values(
+    both.saved.observations as Record<string, Reply | null>,
+  )) {
+    assert.equal(observation === null || observation.published === true, true)
+  }
+  assert.deepEqual(both.saved.proposalLots, {})
+  assert.deepEqual(single.saved.proposalLots, {})
 })
