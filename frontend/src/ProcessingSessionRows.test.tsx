@@ -8,6 +8,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingJobDto,
   type ProcessingSnapshotDto,
+  type SessionHistoryDto,
   type StartFreshEligibilityDto,
 } from '@invimport/contracts'
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
@@ -728,7 +729,7 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
 
     // Another tab runs Start fresh on this untracked older batch, advancing the job without live hints.
     // The history read is held, so for a moment Processing names attempt 4 and history doesn't.
-    const heldHistory = deferred<Awaited<ReturnType<typeof api.processing.history>>>()
+    const heldHistory = deferred<SessionHistoryDto>()
     api.processing.read.mockResolvedValue(replacementSnapshot)
     api.processing.history.mockReturnValueOnce(heldHistory.promise)
     await act(async () => {
