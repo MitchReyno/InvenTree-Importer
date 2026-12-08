@@ -33,13 +33,12 @@ async function connect(fixture: Awaited<ReturnType<typeof manualFixture>>) {
   return {
     socket,
     frames,
-    subscribe: (batchId: string | null, cursors: unknown[] = []) =>
+    subscribe: (cursors: unknown[] = []) =>
       socket.send(
         JSON.stringify({
           type: 'subscribe',
           protocol: LIVE_PROTOCOL,
           csrf_token: bootstrap.value.csrf_token,
-          batch_id: batchId,
           cursors,
         }),
       ),
@@ -56,14 +55,10 @@ test('commit-ordered projection hints retain exact cursors, reset gaps and refus
     await client.query('BEGIN')
     const next = await appendEvent(client, stream, 'capture_changed', { safe: true })
     assert.equal(BigInt(next), BigInt(before) + 1n)
-    const hidden = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
-      capture.batch.cursor,
-    ])
+    const hidden = await liveProjection(fixture.api.pool, fixture.config, [capture.batch.cursor])
     assert.equal(hidden.heads[0].sequence, before)
     await client.query('COMMIT')
-    const committed = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
-      capture.batch.cursor,
-    ])
+    const committed = await liveProjection(fixture.api.pool, fixture.config, [capture.batch.cursor])
     assert.equal(committed.heads[0].sequence, next)
     assert.equal(committed.heads[0].reset, false)
     await fixture.db.pool.query('UPDATE ui_stream SET head=$2 WHERE id=$1', [
@@ -73,32 +68,21 @@ test('commit-ordered projection hints retain exact cursors, reset gaps and refus
     await client.query('BEGIN')
     await appendEvent(client, stream, 'capture_changed', {})
     await client.query('COMMIT')
-    const exact = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
+    const exact = await liveProjection(fixture.api.pool, fixture.config, [
       { stream_id: stream, sequence: '9007199254740992' },
     ])
     assert.equal(exact.heads[0].sequence, '9007199254740993')
     assert.equal(exact.heads[0].reset, false)
-    const expired = await liveProjection(fixture.api.pool, fixture.config, null, [
-      capture.batch.cursor,
-    ])
+    const expired = await liveProjection(fixture.api.pool, fixture.config, [capture.batch.cursor])
     assert.equal(expired.heads[0].reset, true)
-    const future = await liveProjection(fixture.api.pool, fixture.config, null, [
+    const future = await liveProjection(fixture.api.pool, fixture.config, [
       { stream_id: stream, sequence: '9007199254740994' },
     ])
     assert.equal(future.heads[0].reset, true)
     const otherActor = { ...fixture.config, actorId: randomUUID() }
-    assert.deepEqual((await liveProjection(fixture.api.pool, otherActor, null, [])).heads, [])
+    assert.deepEqual((await liveProjection(fixture.api.pool, otherActor, [])).heads, [])
     await assert.rejects(
-      liveProjection(fixture.api.pool, otherActor, capture.batch.id, []),
-      /live_batch_unavailable/,
-    )
-    await assert.rejects(
-      liveProjection(
-        fixture.api.pool,
-        { ...fixture.config, targetContextId: randomUUID() },
-        null,
-        [],
-      ),
+      liveProjection(fixture.api.pool, { ...fixture.config, targetContextId: randomUUID() }, []),
       /live_context_changed/,
     )
   } finally {
@@ -115,7 +99,7 @@ test('actual WebSocket publishes committed edits, reconnects from retained curso
     const capture = await fixture.seedCapture()
     const first = await connect(fixture)
     socket = first.socket
-    first.subscribe(capture.batch.id)
+    first.subscribe()
     await until(
       async () => first.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
@@ -144,10 +128,7 @@ test('actual WebSocket publishes committed edits, reconnects from retained curso
     const second = await connect(fixture)
     socket = second.socket
     // A subscription names cursors without the batch binding `ready` adds.
-    second.subscribe(
-      capture.batch.id,
-      ready.cursors.map(({ stream_id, sequence }) => ({ stream_id, sequence })),
-    )
+    second.subscribe(ready.cursors.map(({ stream_id, sequence }) => ({ stream_id, sequence })))
     await until(
       async () => second.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
@@ -177,19 +158,20 @@ test('WebSocket rejects cross-origin upgrades, bad authorization, stale protocol
     assert.equal(response.statusCode, 403)
     response.destroy()
     rejected.terminate()
-    for (const [message, code] of [
+    const validCsrf = (await fixture.http('/bootstrap')).value.csrf_token as string
+    for (const [message, code, expectedReason] of [
       [
         {
           type: 'subscribe',
           protocol: LIVE_PROTOCOL,
           csrf_token: '0'.repeat(64),
-          batch_id: null,
           cursors: [],
         },
         1008,
+        'subscription_refused',
       ],
-      [{ type: 'subscribe', protocol: 'bench-intake-live/0' }, 1002],
-      // A tab from before topics speaks /1 and is told to update.
+      [{ type: 'subscribe', protocol: 'bench-intake-live/0' }, 1002, 'version_mismatch'],
+      // Tabs from earlier protocols (/1, /2) are told to update before contract validation runs.
       [
         {
           type: 'subscribe',
@@ -199,14 +181,39 @@ test('WebSocket rejects cross-origin upgrades, bad authorization, stale protocol
           cursors: [],
         },
         1002,
+        'version_mismatch',
       ],
-      [{ type: 'cancel', run_id: randomUUID() }, 1008],
+      [
+        {
+          type: 'subscribe',
+          protocol: 'bench-intake-live/2',
+          csrf_token: '0'.repeat(64),
+          batch_id: null,
+          cursors: [],
+        },
+        1002,
+        'version_mismatch',
+      ],
+      [
+        {
+          type: 'subscribe',
+          protocol: LIVE_PROTOCOL,
+          csrf_token: validCsrf,
+          batch_id: null,
+          cursors: [],
+        },
+        1008,
+        'invalid_subscription',
+      ],
+      [{ type: 'cancel', run_id: randomUUID() }, 1008, 'invalid_subscription'],
     ] as const) {
       const { socket } = await connect(fixture)
       sockets.push(socket)
       const closed = once(socket, 'close', { signal: AbortSignal.timeout(5000) })
       socket.send(JSON.stringify(message))
-      assert.equal((await closed)[0], code)
+      const [actualCode, actualReason] = (await closed) as [number, Buffer]
+      assert.equal(actualCode, code)
+      assert.equal(actualReason.toString(), expectedReason)
     }
     assert.equal((await fixture.fake.records()).filter((row) => row.method === 'POST').length, 0)
   } finally {
@@ -222,7 +229,7 @@ test('WebSocket connection and input bounds reject excess peers without any targ
     for (let index = 0; index < 8; index++) {
       const connection = await connect(fixture)
       sockets.push(connection.socket)
-      connection.subscribe(null)
+      connection.subscribe()
     }
     const excess = new WebSocket(fixture.config.origin.replace('http:', 'ws:') + '/api/v1/live', {
       headers: { origin: fixture.config.origin },
@@ -253,7 +260,7 @@ test('a subscribed socket sends its heartbeat while the next projection is waiti
   try {
     const peer = await connect(fixture)
     socket = peer.socket
-    peer.subscribe(null)
+    peer.subscribe()
     await until(
       async () => peer.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
@@ -317,9 +324,7 @@ test('a retained event of a kind this server does not map still hints its stream
       [stream],
     )
     assert.equal(isEventKind('retired_kind'), false)
-    const projected = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
-      capture.batch.cursor,
-    ])
+    const projected = await liveProjection(fixture.api.pool, fixture.config, [capture.batch.cursor])
     assert.equal(BigInt(projected.heads[0].sequence), before + 1n)
     // A kind this server can't map is a reset, so the browser rereads everything.
     assert.equal(projected.heads[0].reset, true)
@@ -341,9 +346,7 @@ test('a short window with a missing row is a reset naming every topic', async ()
        SELECT $1, head, 'capture_changed', convert_to('{}','UTF8') FROM head`,
       [stream],
     )
-    const projected = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
-      capture.batch.cursor,
-    ])
+    const projected = await liveProjection(fixture.api.pool, fixture.config, [capture.batch.cursor])
     assert.equal(BigInt(projected.heads[0].sequence), BigInt(capture.batch.cursor.sequence) + 2n)
     assert.equal(projected.heads[0].reset, true)
     assert.deepEqual(projected.heads[0].topics, [...LIVE_TOPICS])
@@ -395,7 +398,7 @@ test('a window names the topics of its committed kinds; a reset names every topi
     })
     await appendEvent(client, stream, 'capture_observation', {})
     await client.query('COMMIT')
-    const mixed = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, from)
+    const mixed = await liveProjection(fixture.api.pool, fixture.config, from)
     assert.equal(mixed.heads[0].reset, false)
     assert.deepEqual(mixed.heads[0].topics, ['capture', 'status'])
 
@@ -404,11 +407,11 @@ test('a window names the topics of its committed kinds; a reset names every topi
       await appendEvent(client, stream, 'session_changed', {})
     }
     await client.query('COMMIT')
-    const overflow = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, from)
+    const overflow = await liveProjection(fixture.api.pool, fixture.config, from)
     assert.equal(overflow.heads[0].reset, true)
     assert.deepEqual(overflow.heads[0].topics, [...LIVE_TOPICS])
 
-    const unknown = await liveProjection(fixture.api.pool, fixture.config, capture.batch.id, [
+    const unknown = await liveProjection(fixture.api.pool, fixture.config, [
       { stream_id: stream, sequence: '0' },
     ])
     assert.equal(unknown.heads[0].reset, true)
@@ -432,7 +435,7 @@ test('an edit committed before the initial ready is in its cursor; one after it 
     assert.equal(before.status, 200)
     const live = await connect(fixture)
     socket = live.socket
-    live.subscribe(capture.batch.id, [capture.batch.cursor])
+    live.subscribe([capture.batch.cursor])
     await until(
       async () => live.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
@@ -485,7 +488,7 @@ test('a stream leaving a subscription that stays authorized gets one replacement
     const stream = first.batch.cursor.stream_id
     const live = await connect(fixture)
     socket = live.socket
-    live.subscribe(null)
+    live.subscribe()
     await until(
       async () => live.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),
@@ -580,7 +583,7 @@ test('ready names the history; a head below the last sent cursor is a replacemen
     assert.equal(typeof history, 'string')
     const live = await connect(fixture)
     socket = live.socket
-    live.subscribe(capture.batch.id, [capture.batch.cursor])
+    live.subscribe([capture.batch.cursor])
     await until(
       async () => live.frames,
       (frames) => frames.some((frame) => frame.type === 'ready'),

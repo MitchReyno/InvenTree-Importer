@@ -8,25 +8,25 @@ Tell open browsers promptly that retained batch state has changed, through a bou
 
 ### Requirement: Live authorized channel
 
-The web process SHALL serve the `bench-intake-live/1` WebSocket at `/api/v1/live` only to same-origin clients of a configured server, with at most eight connections. Each socket MUST authorize itself with one text `subscribe` frame carrying the current bootstrap CSRF token within five seconds; the token never appears in the URL.
+The web process SHALL serve the `bench-intake-live/3` WebSocket at `/api/v1/live` only to same-origin clients of a configured server, with at most eight connections. Each socket MUST authorize itself with one text `subscribe` frame carrying the current bootstrap CSRF token within five seconds; the token never appears in the URL.
 
 #### Scenario: Valid subscription
 
 - **GIVEN** a configured server and a same-origin socket
-- **WHEN** the client sends `subscribe` with the current CSRF token, an optional batch ID and its retained cursors
-- **THEN** the server replies with a `ready` frame listing the current cursor for each scoped stream.
+- **WHEN** the client sends `subscribe` with the current CSRF token and its retained cursors
+- **THEN** the server replies with a `ready` frame listing the current cursor for each tracked stream (up to the newest 100 streams in scope, setting `truncated: true` when more exist).
 
 #### Scenario: Refused subscription
 
 - **GIVEN** an open socket
-- **WHEN** it sends a wrong CSRF token or duplicate stream cursors, sends no subscription within five seconds, or sends a binary or second frame
+- **WHEN** it sends a wrong CSRF token (`subscription_refused`), a `bench-intake-live/3` subscription carrying `batch_id` or duplicate stream cursors (`invalid_subscription`), sends no subscription within five seconds, or sends a binary or second frame
 - **THEN** the server closes it with code 1008.
 
 #### Scenario: Protocol mismatch
 
 - **GIVEN** an open socket
-- **WHEN** the subscription names another protocol version such as `bench-intake-live/0`
-- **THEN** the server closes it with code 1002 so the client can require a reload.
+- **WHEN** the subscription names another protocol version such as `bench-intake-live/2` or `bench-intake-live/1`
+- **THEN** the server closes it with code 1002 (`version_mismatch`), distinct from 1008 (`invalid_subscription`), so the client can require a reload.
 
 #### Scenario: Refused upgrade
 
@@ -36,13 +36,19 @@ The web process SHALL serve the `bench-intake-live/1` WebSocket at `/api/v1/live
 
 ### Requirement: Live commit-ordered cursor hints
 
-Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's committed head sequence as an exact decimal string, and a `reset` flag. Hints SHALL reflect only committed events read in a repeatable-read, read-only transaction, and MUST NOT carry event payloads, domain data or commands.
+Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's committed head sequence as an exact decimal string, a `reset` flag, the `topics` its newly committed events touch, `progress_count` and `status_covered` (`0` and `false` until progress delivery is enabled). Topics SHALL come from a fixed list, and every event kind SHALL map to at least one topic; a reset, an unlistable window or an event kind without a mapping names every topic. Hints SHALL reflect only committed events read in a repeatable-read, read-only transaction, and MUST NOT carry event payloads, domain data or commands.
 
 #### Scenario: Committed edit
 
-- **GIVEN** a subscribed client
+- **GIVEN** a subscribed client whose stream is already tracked after its initial `ready`, with no replacement `ready` due
 - **WHEN** a Capture edit commits
-- **THEN** the client receives a `changed` frame whose sequence equals the edit response's cursor, with `reset: false` and no payload.
+- **THEN** the client receives a `changed` frame whose sequence equals the edit response's cursor, with `reset: false`, topics that include `capture`, and no payload.
+
+#### Scenario: Edit before initial ready
+
+- **GIVEN** a client that read a batch snapshot with cursor `n` and subscribes with it
+- **WHEN** a single edit commits after the snapshot and before the initial projection reads the heads, and the stream is within the tracked 100-stream window
+- **THEN** the initial `ready` carries `n + 1`; no `changed` frame repeats that head.
 
 #### Scenario: Uncommitted event
 
@@ -58,23 +64,29 @@ Each `changed` frame SHALL carry only the batch ID, stream ID, the stream's comm
 
 ### Requirement: Live reset on gaps
 
-The server SHALL set `reset: true` for a stream when the client's cursor is unknown, ahead of the committed head, more than 128 events behind, or when the retained events between the cursor and the head are not contiguous. A reset tells the client to reload a complete snapshot rather than rely on an incomplete event tail.
+The server SHALL set `reset: true` for a stream when the client's cursor is unknown, more than 128 events behind, or when the retained events between the cursor and the head are not contiguous, unless an initial or replacement `ready` is due, which takes precedence. A reset tells the client to reload a complete snapshot rather than rely on an incomplete event tail. A cursor ahead of the committed head SHALL instead produce a replacement `ready` frame on the channel.
 
 #### Scenario: Cursor too far behind or ahead
 
 - **GIVEN** a client cursor more than 128 events behind the head, or a cursor greater than the head
 - **WHEN** the projection is read
-- **THEN** that stream's hint has `reset: true`.
+- **THEN** a cursor too far behind gets a hint with `reset: true` (or only the `ready` that is due), and a cursor ahead of the head gets a replacement `ready` frame rather than a `changed` frame.
 
 ### Requirement: Live scope and stream limit
 
-The projection SHALL include only batches of the configured actor, target and context, ordering the subscribed batch first and then the most recently updated, and SHALL track at most 100 streams, flagging `truncated` in the `ready` frame when more exist. A subscribed batch outside that scope, or a rotated target context, MUST end the subscription.
+The projection SHALL include only batches of the configured actor, target and context, ordering the most recently updated first, and SHALL track at most 100 streams, flagging `truncated` in the `ready` frame when more exist. A rotated target context MUST end the subscription.
+
+#### Scenario: Capped subscription
+
+- **GIVEN** 101 batches in scope and a client subscribing with a retained cursor for the oldest batch
+- **WHEN** the server builds the initial `ready` frame
+- **THEN** `ready` lists only the newest 100 tracked streams with `truncated: true`, and the retained cursor does not pin the older batch into the tracked set.
 
 #### Scenario: Foreign scope
 
 - **GIVEN** a projection read for a different actor
-- **WHEN** it lists streams or names a batch of the configured actor
-- **THEN** it returns no streams, or fails with `live_batch_unavailable` for the named batch.
+- **WHEN** it lists streams
+- **THEN** it returns no streams.
 
 #### Scenario: Target context rotated
 
@@ -120,9 +132,9 @@ Domain transactions that change retained batch state (Capture edits and manual d
 
 #### Scenario: Snapshot then hint
 
-- **GIVEN** a client that read a batch snapshot with cursor `n`
-- **WHEN** it subscribes with that cursor and a later edit commits
-- **THEN** it receives a hint for `n + 1` without a reset.
+- **GIVEN** a client that read a batch snapshot with cursor `n`, subscribed with that cursor and received its initial `ready` tracking that stream at `n`, with no replacement `ready` due
+- **WHEN** a single edit commits after that `ready`
+- **THEN** it receives a `changed` hint for `n + 1` without a reset.
 
 ### Requirement: Live client reconciliation and polling fallback
 

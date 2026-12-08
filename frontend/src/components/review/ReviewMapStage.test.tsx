@@ -772,4 +772,47 @@ describe('ReviewMapStage', () => {
     await pickOption(userEvent.setup(), 'Link Stray photo to a lot', 'Packet A', stray)
     expect(within(stray).getByRole('button', { name: 'Link' })).toBeEnabled()
   })
+
+  it('polls on the 15 s safety interval for truncated live streams and updates links changed elsewhere', async () => {
+    vi.useFakeTimers()
+    try {
+      const updated = {
+        ...snapshot,
+        revision: '10',
+        evidence: [
+          { id: 'f1', label: 'Front label', linked_subject_ids: ['a'] },
+          { id: 'f2', label: 'Stray photo', linked_subject_ids: ['a'] },
+        ],
+      } as unknown as MediaSnapshotDto
+      const client = {
+        ...media(),
+        snapshot: vi.fn().mockResolvedValueOnce(snapshot).mockResolvedValueOnce(updated),
+      }
+      render(
+        <RetainedPollIntervalContext.Provider value={15_000}>
+          <ReviewMapStage batch={batch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+        </RetainedPollIntervalContext.Provider>,
+        {
+          clients: { media: client },
+          commands: { edit: vi.fn(async () => true), reload: vi.fn(async () => undefined) },
+        },
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      const strayBefore = screen.getByRole('listitem', { name: /Stray photo/ })
+      expect(within(strayBefore).getByRole('button', { name: 'Link' })).toBeInTheDocument()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000)
+      })
+      expect(client.snapshot).toHaveBeenCalledTimes(2)
+      const strayAfter = screen.getByRole('listitem', { name: /Stray photo/ })
+      expect(
+        within(strayAfter).getByRole('button', { name: /Unlink Packet A from Stray photo/ }),
+      ).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

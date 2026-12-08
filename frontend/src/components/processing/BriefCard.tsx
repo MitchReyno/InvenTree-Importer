@@ -3,7 +3,7 @@ import styled from 'styled-components'
 import { useQuery } from '@tanstack/react-query'
 import type { SessionHistoryBriefDto, SessionHistoryBriefRefDto } from '@invimport/contracts'
 import { EventTime } from '#/components/ui'
-import { useServerScope } from '#/context'
+import { useRetainedPollInterval, useServerScope } from '#/context'
 import { briefRefSummary, briefSummaryId } from '#/processing/brief-view'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { color, radius, space, typeVar } from '#/theme/generated/tokens'
@@ -49,6 +49,7 @@ export function BriefCard({
   load: BriefLoader
 }) {
   const scope = useServerScope()
+  const pollInterval = useRetainedPollInterval()
   const { batchId, jobId } = context
   const summaryId = briefSummaryId(reference.attempt_id)
   const [open, setOpen] = useState(false)
@@ -62,6 +63,7 @@ export function BriefCard({
     queryKey: briefQueryKey(scope, batchId, jobId, reference.attempt_id, opening),
     queryFn: () => load(batchId, jobId, reference.attempt_id),
     enabled: open,
+    refetchInterval: open ? pollInterval : false,
   })
 
   function toggled(event: SyntheticEvent<HTMLDetailsElement>) {

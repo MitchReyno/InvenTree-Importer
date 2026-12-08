@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useServerScope } from '#/context'
+import { useServerScope, useRetainedPollInterval } from '#/context'
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
 import type { ProcessingClient } from '#/processing/types'
 import { newestHistoryKey, readNewestHistory } from '#/processing/useSessionHistory'
@@ -22,26 +22,28 @@ type Props = {
  */
 export function JobEarlierAttempts({ batchId, jobId, attemptId, count, history }: Props) {
   const scope = useServerScope()
-  const [opened, setOpened] = useState(false)
+  const pollInterval = useRetainedPollInterval()
+  const [open, setOpen] = useState(false)
   // The job's newest page of all its sessions, as a drawer reads it before it pins one.
   const query = useQuery({
     queryKey: newestHistoryKey(scope, batchId, jobId),
     queryFn: () => readNewestHistory(history, batchId, jobId),
-    enabled: opened,
+    enabled: open,
+    refetchInterval: open ? pollInterval : false,
   })
   // TODO(KI-080): earlier attempts carry no page link, so they can't be opened from here.
   const attempts = query.data ? earlierAttemptsOf(query.data.session, attemptId) : undefined
   let status: 'loading' | 'failed' | undefined
-  if (opened && !attempts) {
+  if (open && !attempts) {
     status = query.isError ? 'failed' : 'loading'
   }
 
   return (
     <EarlierAttempts
-      count={attempts?.length ?? count}
+      count={Math.max(count, attempts?.length ?? 0)}
       attempts={attempts}
       status={status}
-      onOpen={() => setOpened(true)}
+      onToggle={setOpen}
     />
   )
 }

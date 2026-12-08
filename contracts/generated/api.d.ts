@@ -29974,9 +29974,8 @@ export interface components {
             /** @constant */
             type: "subscribe";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             csrf_token: string;
-            batch_id: string | null;
             cursors: {
                 stream_id: string;
                 /** Format: int64 */
@@ -29987,7 +29986,7 @@ export interface components {
             /** @constant */
             type: "ready";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             cursors: {
                 stream_id: string;
                 /** Format: int64 */
@@ -30000,7 +29999,7 @@ export interface components {
             /** @constant */
             type: "changed";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             batch_id: string;
             stream_id: string;
             /** Format: int64 */
@@ -30014,7 +30013,7 @@ export interface components {
             /** @constant */
             type: "changed";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             batch_id: string;
             stream_id: string;
             /** Format: int64 */
@@ -30028,7 +30027,7 @@ export interface components {
             /** @constant */
             type: "progress";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
             batch_id: string;
             stream_id: string;
             /** Format: int64 */
@@ -30050,7 +30049,7 @@ export interface components {
             /** @constant */
             type: "heartbeat";
             /** @constant */
-            protocol: "bench-intake-live/2";
+            protocol: "bench-intake-live/3";
         };
         Readiness: {
             /** @constant */

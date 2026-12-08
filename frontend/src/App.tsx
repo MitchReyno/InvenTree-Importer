@@ -649,7 +649,6 @@ export default function App() {
               <ApiClientsProvider value={apiClients}>
                 <LiveUpdates
                   csrfToken={bootstrap?.csrf_token ?? null}
-                  batchId={currentBatch ?? null}
                   showStatus={false}
                   refreshBootstrap={refreshBootstrap}
                 >
