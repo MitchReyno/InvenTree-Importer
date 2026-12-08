@@ -424,7 +424,7 @@ test(
  * A cleared `/4` Research lot's turn through the paired VM. With `hold`, Match starts holding the
  * lot after the runner's own pre-send check, while the coordinator waits for a peer.
  */
-async function researchTurnOnVm(t: TestContext, hold: boolean) {
+async function researchTurnOnVm(t: TestContext, hold: boolean | 'locked') {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-stage-hold-')))
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
@@ -477,11 +477,23 @@ async function researchTurnOnVm(t: TestContext, hold: boolean) {
   )
   await peerWait
   await delay(200)
-  if (hold) {
+  if (hold === true) {
     await fixture.db.pool.query(
       'UPDATE processing_match SET identity_revision = identity_revision + 1 WHERE lot_id=$1',
       [lot.id],
     )
+  }
+  // A Match writer (such as a Capture edit correcting identities) holding the lot's row across
+  // the send, in whatever order it locks its lots.
+  let writer: { query: (text: string, values?: unknown[]) => Promise<unknown>; release: () => void }
+  if (hold === 'locked') {
+    writer = await fixture.db.pool.connect()
+    await writer.query('BEGIN')
+    await writer.query('SELECT 1 FROM processing_match WHERE lot_id=$1 FOR UPDATE', [lot.id])
+    // Released well after the gate would have sent had it waited for the lock.
+    setTimeout(() => {
+      void writer.query('COMMIT').finally(() => writer.release())
+    }, 3000)
   }
   const socket = connect({
     ...(await pairing(join(root, 'bench-guest'))),
@@ -522,6 +534,13 @@ test(
     assert.equal(held.sent, 0)
     assert.equal(held.settled, 'queued')
     assert.deepEqual(held.row, { session_state: 'queued', turn_count: '0' })
+
+    // A Match writer holding the lot's row: the gate never waits on it, so it can't deadlock with
+    // a writer that locks lots in another order; the turn goes back unsent.
+    const locked = await researchTurnOnVm(t, 'locked')
+    assert.equal(locked.sent, 0)
+    assert.equal(locked.settled, 'queued')
+    assert.deepEqual(locked.row, { session_state: 'queued', turn_count: '0' })
 
     // The control: without the hold the same turn reaches the provider.
     const control = await researchTurnOnVm(t, false)

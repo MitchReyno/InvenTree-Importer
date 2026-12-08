@@ -23,6 +23,9 @@ import { supersedeJobAttempts } from '#/processing/supersede.ts'
 import { cancelProcessing } from '#/processing/commands.ts'
 import { appendSessionInbox } from '#/agents/tools/inbox.ts'
 import { lotGroupOf, notifyGroup } from '#/processing/lot-groups.ts'
+import { currentOutcome, readMatch } from '#/processing/match/state.ts'
+import { sendMatchItem } from '#/processing/match/queue.ts'
+import { stageModeOf } from '#/processing/match/modes.ts'
 import { claimGroupLots } from '#/agents/session/group-turn.ts'
 import { replaceSession } from '#/processing/session-replacement.ts'
 import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
@@ -877,6 +880,76 @@ test('drawer chat waits while Match holds every lot, then arrives when one lot c
         (item.payload as { text: string }).text === 'How is the tray going?',
     ),
   )
+})
+
+test('a lot Match holds just before a group turn is sent keeps its debt; its peer spends its own', async (t) => {
+  const batch = await groupBatch(t, { research: 3, images: 3 })
+  const { fixture, batchId } = batch
+  const jobs = await stageJobs(fixture, batchId, 'research')
+  const attemptId = jobs[0].attempt_id!
+  await runSessionTurn(batch.deps, attemptId, new AbortController().signal)
+  // Match tells each lot's lane its mode, which the group session acknowledges.
+  const capture = (await fixture.http(`/batches/${batchId}`)).value as { revision: string }
+  await transaction(fixture.api.pool, async (client) => {
+    for (const job of jobs) {
+      const row = (await readMatch(client, job.lot_id))!
+      const outcome = (await currentOutcome(client, row))!.outcome
+      await sendMatchItem(
+        client,
+        capture,
+        job.job_id,
+        row,
+        0n,
+        outcome,
+        stageModeOf(outcome, 'research')!,
+      )
+    }
+  })
+  const token = await running(fixture, attemptId)
+  const page = await result(tools(batch).read_inbox(token, { after_seq: '0' }))
+  assert.ok(page.read_token, JSON.stringify(page))
+  await result(tools(batch).read_inbox(token, { after_seq: '0', read_token: page.read_token }))
+  const owed = async () =>
+    (
+      await fixture.db.pool.query<{ lot_id: string; continued: boolean }>(
+        'SELECT lot_id, continued FROM processing_attempt_mode WHERE attempt_id=$1 AND applied ORDER BY lot_id',
+        [attemptId],
+      )
+    ).rows
+  const before = await owed()
+  assert.ok(before.length >= 2, JSON.stringify(before))
+  assert.ok(before.every((row) => !row.continued))
+  const [held, ...peers] = before.map((row) => row.lot_id)
+  await fixture.db.pool.query(
+    "UPDATE agent_session SET session_state='queued' WHERE attempt_id=$1",
+    [attemptId],
+  )
+  // As the coordinator does: Match holds one lot while the turn waits for a peer, then it sends.
+  let sent = 0
+  const deps = {
+    ...batch.deps,
+    drivers: {
+      'synthetic-session/1': async (
+        _turn: unknown,
+        context: { sendGate?: (send: () => Promise<void>) => Promise<void> },
+      ) => {
+        await fixture.db.pool.query(
+          'UPDATE processing_match SET identity_revision = identity_revision + 1 WHERE lot_id=$1',
+          [held],
+        )
+        await context.sendGate!(async () => void sent++)
+      },
+    },
+  }
+  // The turn ran: its group's open questions may leave it waiting, but it settles having run.
+  const settled = await runSessionTurn(deps as never, attemptId, new AbortController().signal)
+  assert.ok(['finished', 'waiting_input'].includes(settled), settled)
+  assert.equal(sent, 1)
+  const after = new Map((await owed()).map((row) => [row.lot_id, row.continued]))
+  assert.equal(after.get(held), false)
+  for (const peer of peers) {
+    assert.equal(after.get(peer), true, peer)
+  }
 })
 
 test('an active group acknowledges a later control while its earlier drawer chat stays unread', async (t) => {

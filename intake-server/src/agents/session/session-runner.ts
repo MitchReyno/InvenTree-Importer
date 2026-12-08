@@ -1290,7 +1290,7 @@ export async function runSessionTurn(
   // The modes this turn starts owing a continuation for: spent only when it settles having run,
   // so a turn that never reached the provider leaves them owed.
   // The modes this turn starts owing, read in the claim's own transaction.
-  const owedAtStart = current.owedAtStart
+  let owedAtStart = current.owedAtStart
 
   // Read lazily, inside the turn's error handling, so a failure here still settles the claim.
   let delivered: bigint | undefined
@@ -1460,20 +1460,34 @@ export async function runSessionTurn(
       }
     }
 
-    // A Match question or new identity since the claim holds the turn before it is sent.
-    const holds = (client: PoolClient) => matchHoldsTurn(client, current, attemptId)
+    // A Match question or new identity since the claim holds the turn before it is sent. A
+    // group's lot held since then keeps its debt: only the lots the turn still works on spend it.
+    const holds = async (client: PoolClient) => {
+      if (await matchHoldsTurn(client, current, attemptId)) {
+        return true
+      }
+      if (current.group) {
+        const owed = new Set(
+          await owedModes(client, attemptId, await workingLots(client, current.group)),
+        )
+        owedAtStart = owedAtStart.filter((id) => owed.has(id))
+      }
+      return false
+    }
+
     if (await transaction(pool, holds)) {
       throw new SessionCapacityUnavailable()
     }
+
     // Checked again at the send itself, with Match's writers waiting until it has gone.
     const sendGate = (send: () => Promise<void>) =>
       transaction(pool, async (client) => {
-        await lockMatchRows(client, current, attemptId)
-        if (await holds(client)) {
+        if (!(await lockMatchRows(client, current, attemptId)) || (await holds(client))) {
           throw new SessionCapacityUnavailable()
         }
         await send()
       })
+
     const driver = deps.drivers?.[current.manifest.profile_id] ?? builtInDriver(host, current)
     await driver(turn, {
       manifest: current.manifest,
@@ -1724,7 +1738,19 @@ async function matchHoldsTurn(
   return !gate.allowed
 }
 
-/** Shares the Match rows of the turn's lots, which every Match change locks for update first. */
+/** The lots of a group whose lineages can take this turn's work. */
+async function workingLots(client: PoolClient, group: LotGroup) {
+  const runnable = new Set(await deliveryLineages(client, group, true))
+  return (await memberWork(client, group.attemptId))
+    .filter((lot) => runnable.has(lot.jobId))
+    .map((lot) => lot.lotId)
+}
+
+/**
+ * Shares the Match rows of the turn's lots, which every Match change locks for update first.
+ * It never waits: a writer holding a row (in whatever order it locks its lots) puts the turn
+ * back instead, so the gate can't deadlock with it. Returns whether it holds them.
+ */
 async function lockMatchRows(
   client: PoolClient,
   current: { manifest: SessionInputDto; group?: LotGroup },
@@ -1735,10 +1761,20 @@ async function lockMatchRows(
     : current.manifest.subject_id
       ? [current.manifest.subject_id]
       : []
-  await client.query(
-    'SELECT 1 FROM public.processing_match WHERE lot_id = ANY($1::uuid[]) ORDER BY lot_id FOR SHARE',
-    [lots],
-  )
+  await client.query('SAVEPOINT match_rows')
+  try {
+    await client.query(
+      'SELECT 1 FROM public.processing_match WHERE lot_id = ANY($1::uuid[]) ORDER BY lot_id FOR SHARE NOWAIT',
+      [lots],
+    )
+  } catch (error) {
+    if ((error as { code?: string }).code === '55P03') {
+      await client.query('ROLLBACK TO SAVEPOINT match_rows')
+      return false
+    }
+    throw error
+  }
+  return true
 }
 
 /**
