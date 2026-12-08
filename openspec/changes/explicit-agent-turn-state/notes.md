@@ -399,6 +399,20 @@ Pre-review impact check:
 Checks: the new file and `agent-child.test.ts` on macOS, 38/38; the Linux `--init` loop, 30 of 30 passed, 0 failed, 0 hung, 7.2 to 8.4 s a run; the fast suite, 989/989; `tsc --noEmit`, readability lint, format check, `pnpm test:known-issues` (38/38), `openspec validate --strict` and the markdown lint, all clean. The full PostgreSQL and process tiers are left to CI.
 
 
+### PR-B post-merge review
+
+**2026-12-08.** #378 merged after round 3 without a clean round, so the merge (`48c0555c`) had a fresh review against its parent. Every case was checked against the round-2 checklist and every plan and KI claim against `child.ts` and `session-adapters.ts`. The checks already run on `bae648ac`, which has the same test and source content, were not rerun. Six mutations were run against the two child files and the 11 fast test files of `AgentChild`'s users (221 tests), each restored from a copy with `cmp` clean after. All six pass the 221 tests. Five were shown to change behaviour by a scratch probe that passed on today's code and failed under each; the probe was not committed. The sixth, the `send()` guard, changes only whether a write is attempted.
+
+The cases that exist hold: each forces the order it claims, witnesses its "nothing happened" claims, is bounded and has its negative control. The gaps are cases that do not exist, a new class: the 3.1 table was built from the design's event table and verification list, not from each event in each state.
+
+- **KI-097 (Medium), three orderings unpinned.** A cancellation after the output has closed is ignored, because `close` removes the abort listener (`child.ts:102`). A non-zero exit with frames still queued fails first and drops them (`child.ts:121,370–376`); with `json` framing that decides the Claude subscription check. A cancellation or refusal during a memory exit's drain wins over the memory exit (`child.ts:255–267`). At Low, a send after a memory exit attempts no write (`child.ts:354`). Mutations, all passing the net: the listener kept after `close`; the queue read before the failure; `reject()` ignored once the CLI was killed for memory; the memory guard removed from `send()`.
+- **KI-098 (Low), invalid UTF-8 not discriminated.** The UTF-8 limit row and the malformed `json` body are not JSON under any decoding, so either decoder without `fatal` (`child.ts:107,318`) passes. `TODO(KI-098)` marks both sites in the test file.
+- **Plan and KI claims fixed here, not registered.** The design and KI-035 said the callback-only Codex path leaves `AgentChild` recording nothing and keeping its output. The write does, but `failDelivery`'s abort reaches `AgentChild` through the turn signal while the output is open (`session-adapters.ts:452–457,469`, `child.ts:97–102`), so it records `agent_cancelled` and discards the queue. Both now say so. The design's event table now says `close` removes the abort listener and that an abort after a memory exit still fails the child.
+- **A limit for PR-C, recorded in task 4's risks.** The close-before-or-after drain case calls `close()` under the mocked global `setTimeout` with no `within` bound. It stays bounded only because `close()` waits with the `timers/promises` binding imported at load: the mock replaces that module's property, not an ESM binding taken before it (checked on Node 24.22.2), so round 3's note that such a delay "still runs on the real clock" holds only for the imported binding. An interpreter whose reap tick used the global `setTimeout` would stall that case until the runner's 60 s timeout.
+- Task 3's lifecycle row is ticked: #378 merged with CI green on `5aaee38a`.
+
+Checks on this branch: `pnpm test:known-issues`, prettier and `remark --frail` on the changed Markdown, and `pnpm lint:readability`. The two TODO comments are the only change to code.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
@@ -418,6 +432,8 @@ Defects in today's code, recorded in the [known-issues register](../../../docs/K
 - [KI-085](../../../docs/known-issues/KI-085.md) (Low): the resume test pins the checkpoint's key order, so it fails on the pre-refactor lead unless each save's fields are compared as a set (PR-A post-merge review).
 - [KI-086](../../../docs/known-issues/KI-086.md) (Low): no sweep scenario reaches a dropped lot, an unformed group or a forgotten cached lot, so a drop split over two saves passes every lead test (PR-A post-merge review).
 - [KI-087](../../../docs/known-issues/KI-087.md) (Low): the checkpoint guard lets a JSON array through and has no test (PR-A post-merge review).
+- [KI-097](../../../docs/known-issues/KI-097.md) (Medium): the `AgentChild` characterization does not pin a cancellation after the output closes, a non-zero exit with frames queued or a failure during a memory exit's drain (PR-B post-merge review). PR-C adds the cases first.
+- [KI-098](../../../docs/known-issues/KI-098.md) (Low): the child tests pass with a decoder that replaces invalid UTF-8 (PR-B post-merge review).
 
 Overlapping entries this change does not fix: KI-005 and KI-006 (intermittent tests the child and adapter checks run), and the synthetic lead's KI-001, KI-002, KI-003, KI-008, KI-009, KI-011 to KI-016 and KI-025 to KI-027, whose behaviour PR-A preserves.
 
