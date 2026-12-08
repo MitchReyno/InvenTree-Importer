@@ -223,3 +223,19 @@ test('an awaited reload retained past a later hint reads again rather than resol
   await settle(a.pending[2], 'current')
   expect(resolved).toBe('current')
 })
+
+test('a merged older page keeps the newest read adopted; a plain cache write does not', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'newest')
+
+  registry.merge<string>(keyA, (held) => `${held} + older`)
+  expect(client.getQueryData(keyA)).toBe('newest + older')
+  expect(registry.adoptedAfterHint(keyA)).toBe(true)
+  expect(registry.verified(keyA, a.mountOrder)).toBe(true)
+  expect(registry.verifiedData(keyA)).toBe('newest + older')
+
+  client.setQueryData(keyA, 'receipt')
+  expect(registry.adoptedAfterHint(keyA)).toBe(false)
+  expect(registry.verified(keyA, a.mountOrder)).toBe(false)
+})

@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useServerScope, useRetainedPollInterval } from '#/context'
+import { freshReads } from '#/queries/fresh-reads'
+import { serverQueryKey } from '#/queries/scope'
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
 import type { ProcessingClient } from '#/processing/types'
-import { newestHistoryKey, readNewestHistory } from '#/processing/useSessionHistory'
+import { readNewestHistory } from '#/processing/useSessionHistory'
 import { earlierAttemptsOf } from '#/processing/session-history'
 
 type Props = {
@@ -23,11 +25,16 @@ type Props = {
 export function JobEarlierAttempts({ batchId, jobId, attemptId, count, history }: Props) {
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
+  const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
-  // The job's newest page of all its sessions, as a drawer reads it before it pins one.
+  // The job's newest page of all its sessions, under its own key: its attempt list follows
+  // session changes, not the status lines a drawer's transcript does.
+  const queryKey = serverQueryKey(scope, 'processing', batchId, 'history', jobId, 'attempts')
   const query = useQuery({
-    queryKey: newestHistoryKey(scope, batchId, jobId),
-    queryFn: () => readNewestHistory(history, batchId, jobId),
+    queryKey,
+    queryFn: freshReads(queryClient).track(queryKey, () =>
+      readNewestHistory(history, batchId, jobId),
+    ),
     enabled: open,
     refetchInterval: open ? pollInterval : false,
   })

@@ -53,6 +53,8 @@ interface KeyEntry {
   manualUpdate?: number
   /** `cancel` is running, so a state change restoring the adopted data is its revert. */
   expectRevert?: boolean
+  /** `merge` is writing, so this cache write extends the adopted read rather than replacing it. */
+  merging?: boolean
   /** The start order of the last network read adopted; a cache write, failure or pause keeps it. */
   lastRead?: number
   /** When the key last failed, paused or was reported unavailable, in the shared order. */
@@ -202,6 +204,24 @@ export class FreshReadRegistry {
       return false
     }
     return adopted.startOrder > entry.commandStamp && adopted.startOrder > entry.startBoundary
+  }
+
+  /**
+   * Writes data that only adds to the adopted read, such as an older history page, keeping that
+   * read's proof. Any other cache write replaces the proof.
+   */
+  merge<T>(queryKey: QueryKey, updater: (held: T | undefined) => T | undefined) {
+    const entry = this.#entries.get(hashKey(queryKey))
+    if (entry) {
+      entry.merging = true
+    }
+    try {
+      this.#client.setQueryData<T>(queryKey, updater)
+    } finally {
+      if (entry) {
+        entry.merging = false
+      }
+    }
   }
 
   /** Whether the read on screen is the verifying one, not a retained read a hint overtook. */
@@ -537,6 +557,14 @@ export class FreshReadRegistry {
     if (manual) {
       // A cache write between a request's return and its adoption keeps that request pending.
       entry.manualUpdate = state.dataUpdateCount
+      if (entry.merging && entry.adopted !== undefined) {
+        if (entry.adopted === entry.verifiedRead) {
+          entry.verifiedData = state.data
+        }
+        entry.adoptedData = state.data
+        this.#changed()
+        return
+      }
       this.#clear(entry)
       return
     }

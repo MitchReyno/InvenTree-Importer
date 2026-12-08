@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
 import { useRetainedPollInterval, useServerScope } from '#/context'
 import type { ProcessingClient } from './types'
@@ -10,9 +11,11 @@ import type { ProcessingClient } from './types'
 export function useBatchActivity(read: ProcessingClient['batchActivity'], batchId: string) {
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
+  const queryClient = useQueryClient()
+  const queryKey = serverQueryKey(scope, 'processing', batchId, 'activity')
   return useQuery({
-    queryKey: serverQueryKey(scope, 'processing', batchId, 'activity'),
-    queryFn: () => read!(batchId),
+    queryKey,
+    queryFn: freshReads(queryClient).track(queryKey, () => read!(batchId)),
     enabled: read !== undefined,
     refetchInterval: pollInterval,
   })

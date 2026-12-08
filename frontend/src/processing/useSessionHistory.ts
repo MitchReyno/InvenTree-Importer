@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
 import { useReportRefreshing, useRetainedPollInterval, useServerScope } from '#/context'
 import { appendOlderPage, mergeNewestPage, type HeldHistory } from './session-history'
@@ -54,9 +55,13 @@ export function useNewestHistory(
 ) {
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
+  const queryClient = useQueryClient()
+  const queryKey = newestHistoryKey(scope, batchId, jobId, attemptId)
   const query = useQuery({
-    queryKey: newestHistoryKey(scope, batchId, jobId, attemptId),
-    queryFn: () => readNewestHistory(read, batchId, jobId, attemptId),
+    queryKey,
+    queryFn: freshReads(queryClient).track(queryKey, () =>
+      readNewestHistory(read, batchId, jobId, attemptId),
+    ),
     refetchInterval: pollInterval,
   })
   useReportRefreshing(query.data !== undefined && query.isFetching)
@@ -88,12 +93,12 @@ export function useSessionPageHistory(
   const [older, setOlder] = useState<'idle' | 'loading' | 'failed'>('idle')
   const query = useQuery({
     queryKey,
-    queryFn: async () => {
+    queryFn: freshReads(queryClient).track(queryKey, async () => {
       const page = await readNewestHistory(read, batchId, jobId, attemptId)
       // Merged with what is held when the page lands, so an older page loaded meanwhile stays.
       const merged = mergeNewestPage(queryClient.getQueryData<HeldHistory>(queryKey), page)
       return { ...merged, readOrder: page.readOrder }
-    },
+    }),
     refetchInterval: pollInterval,
   })
   useReportRefreshing(query.data !== undefined && query.isFetching)
@@ -108,7 +113,8 @@ export function useSessionPageHistory(
       const page = await (attemptId
         ? read(batchId, jobId, cursor, attemptId)
         : read(batchId, jobId, cursor))
-      queryClient.setQueryData<HeldHistory>(queryKey, (held) =>
+      // An older page only extends the newest read, so its freshness stays.
+      freshReads(queryClient).merge<HeldHistory>(queryKey, (held) =>
         held ? appendOlderPage(held, page, cursor) : held,
       )
       setOlder('idle')

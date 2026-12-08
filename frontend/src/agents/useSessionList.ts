@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import type { AgentSessionFilter, AgentSessionListDto } from '@invimport/contracts'
+import { freshReads } from '#/queries/fresh-reads'
 import { useFreshRead } from '#/queries/useFreshRead'
 import { useServerScope } from '#/context'
 import { localDayBounds, mergedRows, sessionListKey, type SessionListRead } from './session-list'
@@ -57,7 +58,9 @@ export function useSessionList(read: SessionListRead, options: Options) {
   const later = useQueries({
     queries: cursors.map((before) => ({
       queryKey: sessionListKey(scope, { ...base, before }),
-      queryFn: () => read({ ...base, before }),
+      queryFn: freshReads(queryClient).track(sessionListKey(scope, { ...base, before }), () =>
+        read({ ...base, before }),
+      ),
       enabled,
       refetchInterval: options.refetchInterval,
     })),
