@@ -28,6 +28,8 @@ shift 3
 [ "$1" = docker ] || exit 2
 if [ "$2" = exec ]; then
   case "$8" in *catalog.sock) exec node -e "$7" "$SOCKETS/$4.catalog.sock" ;; esac
+  # No credential command service runs here.
+  case "$8" in *command.sock) exit 1 ;; esac
   exec node -e "$7" "$SOCKETS/$4.sock"
 fi
 exec sleep 600

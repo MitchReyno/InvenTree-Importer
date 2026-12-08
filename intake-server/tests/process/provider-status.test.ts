@@ -19,13 +19,14 @@ import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
 import { pairing } from '#/agents/shared-vm/pair.ts'
 import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
-import { credentialStore } from '#/agents/shared-vm/claude-credential.ts'
+import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
 import {
   claudeStatusReader,
   codexStatusReader,
   startStatusService,
 } from '#/agents/shared-vm/credential-status.ts'
 import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import { claudeCommandRunner, startCommandService } from '#/agents/shared-vm/credential-command.ts'
 import { lastSignInFailures } from '#/agents/sign-in-failures.ts'
 
 const relay = resolve(import.meta.dirname, '../../../tooling/deployment/bridge/relay.mjs')
@@ -39,8 +40,9 @@ shift 3
 if [ "$2" = exec ]; then
   container=$4
   pump=$7
-  # The relay also carries the model catalogue socket, beside the status one.
+  # The relay also carries the model catalogue and credential command sockets, beside the status one.
   case "$8" in *catalog.sock) exec node -e "$pump" "$STATUS_SOCKETS/$container.catalog.sock" ;; esac
+  case "$8" in *command.sock) exec node -e "$pump" "$STATUS_SOCKETS/$container.command.sock" ;; esac
   exec node -e "$pump" "$STATUS_SOCKETS/$container.sock"
 fi
 exec sleep 600
@@ -178,6 +180,56 @@ test(
 )
 
 test(
+  "a credential command crosses the relay's own command connection and saves the token",
+  { timeout: 120000 },
+  async (t) => {
+    // Short: a Unix socket path is limited to about 100 bytes.
+    const root = await mkdtemp('/tmp/command-relay-')
+    t.after(() => rm(root, { recursive: true, force: true }))
+    await pairedCertificates(root)
+    const bin = join(root, 'bin')
+    const sockets = join(root, 'sockets')
+    await mkdir(bin)
+    await mkdir(sockets)
+    await writeFile(join(bin, 'limactl'), FAKE_LIMACTL)
+    await chmod(join(bin, 'limactl'), 0o755)
+    const store = join(root, 'claude-store')
+    await mkdir(store)
+    const claude = credentialStore(store)
+    t.after(() => claude.close())
+    const server = await startCommandService(
+      'claude',
+      claudeCommandRunner(claude),
+      join(root, 'bench-guest'),
+      join(sockets, 'bench-claude-management.command.sock'),
+    )
+    assert.ok(server)
+    t.after(() => server.close())
+    const port = await freePort()
+    const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+    t.after(() => bridge.close())
+    startRelay(t, bin, sockets, port, 'INTAKE_VM_CLAUDE_SUBSCRIPTION')
+
+    let read: Awaited<ReturnType<typeof bridge.credentialCommand>> | undefined
+    for (let i = 0; i < 60; i++) {
+      read = await bridge.credentialCommand({ provider: 'claude', action: 'read' }, 2000)
+      if (read.outcome === 'read') {
+        break
+      }
+      await delay(500)
+    }
+    assert.ok(read?.outcome === 'read', JSON.stringify(read))
+    const token = 'sk-ant-oat01-relay-command-sentinel'
+    const saved = await bridge.credentialCommand(
+      { provider: 'claude', action: 'save', revision: read.revision, token },
+      5000,
+    )
+    assert.ok(saved.outcome === 'saved', JSON.stringify(saved))
+    assert.equal(readClaudeToken(store), token)
+  },
+)
+
+test(
   'a VM turn the provider refused sign-in for, through the real session runner, is the last-session line',
   { timeout: 60000 },
   async (t) => {
@@ -241,8 +293,8 @@ shift 3
 [ "$1" = sudo ] && shift
 [ "$1" = docker ] || exit 2
 if [ "$2" = exec ]; then
-  # Only the status pumps are counted; the catalogue's has no service here.
-  case "$8" in *catalog.sock) exit 1 ;; esac
+  # Only the status pumps are counted; the catalogue and command sockets have no service here.
+  case "$8" in *catalog.sock|*command.sock) exit 1 ;; esac
   count=$(cat "$STATUS_SOCKETS/count" 2>/dev/null || echo 0)
   count=$((count + 1))
   echo "$count" > "$STATUS_SOCKETS/count"

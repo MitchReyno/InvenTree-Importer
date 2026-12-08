@@ -1,0 +1,364 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { once } from 'node:events'
+import { connect as connectNet } from 'node:net'
+import { connect as connectTls, createServer as createTlsServer, type TLSSocket } from 'node:tls'
+import { setTimeout as delay } from 'node:timers/promises'
+import { CLAUDE_TOKEN_PATTERN as CONTRACT_TOKEN_PATTERN } from '@invimport/contracts'
+import { pairedCertificates } from './support/vm-pairing.ts'
+import { freePort } from './support/manual-process.ts'
+import { pairing } from '#/agents/shared-vm/pair.ts'
+import { Frames, protocol } from '#/agents/shared-vm/frames.ts'
+import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
+import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
+import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
+import {
+  CLAUDE_TOKEN_PATTERN,
+  claudeCommandRunner,
+  codexCommandRunner,
+  serveCredentialCommands,
+  type CommandRunner,
+} from '#/agents/shared-vm/credential-command.ts'
+
+const token = 'sk-ant-oat01-credential-command-sentinel'
+const replacement = 'sk-ant-oat01-credential-command-replacement'
+const loginId = 'be8d5568-670e-4618-a98a-557c7c7862d0'
+const device = {
+  type: 'chatgptDeviceCode',
+  loginId,
+  verificationUrl: 'https://auth.openai.com/codex/device',
+  userCode: 'ABCD-1234',
+}
+
+async function scratch(t: TestContext, prefix: string) {
+  const root = await mkdtemp(join(tmpdir(), prefix))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  return root
+}
+
+/** A paired coordinator bridge, as the session worker runs it. */
+async function coordinator(t: TestContext, root: string) {
+  await pairedCertificates(root)
+  const port = await freePort()
+  const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port)
+  t.after(() => bridge.close())
+  return { bridge, port }
+}
+
+/** The relay's byte pump: the command socket's bytes to `port` and back. */
+async function relay(t: TestContext, socketPath: string, port: number) {
+  const guest = connectNet(socketPath)
+  await once(guest, 'connect')
+  const host = connectNet(port, '127.0.0.1')
+  await once(host, 'connect')
+  guest.pipe(host).pipe(guest)
+  const closed = Promise.all([once(guest, 'close'), once(host, 'close')])
+  for (const socket of [guest, host]) {
+    socket.on('error', () => socket.destroy())
+    socket.on('close', () => {
+      guest.destroy()
+      host.destroy()
+    })
+  }
+  t.after(() => {
+    guest.destroy()
+    host.destroy()
+  })
+  return { closed }
+}
+
+/** A credential process's command endpoint, in its own private socket directory. */
+async function commandService(
+  t: TestContext,
+  root: string,
+  provider: 'claude' | 'codex',
+  run: CommandRunner,
+) {
+  // Short: a Unix socket path is limited to about 100 bytes.
+  const socketPath = join(root, provider[0] + 'c', 'c.sock')
+  const server = await serveCredentialCommands({
+    provider,
+    pairing: await pairing(join(root, 'bench-guest')),
+    socketPath,
+    run,
+  })
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())))
+  return socketPath
+}
+
+async function claudeStore(t: TestContext, root: string) {
+  const directory = join(root, 'store')
+  await mkdir(directory)
+  const store = credentialStore(directory)
+  t.after(() => store.close())
+  return { directory, store }
+}
+
+/** A turn peer, as the relay's guest container greets the coordinator between turns. */
+async function turnPeer(
+  t: TestContext,
+  root: string,
+  port: number,
+  greeting: Record<string, unknown>,
+) {
+  const socket = connectTls({
+    ...(await pairing(join(root, 'bench-guest'))),
+    port,
+    host: '127.0.0.1',
+    servername: 'bench-coordinator',
+  })
+  t.after(() => socket.destroy())
+  socket.on('error', () => socket.destroy())
+  await once(socket, 'secureConnect')
+  await new Frames(socket).send({ ready: protocol, ...greeting })
+  return socket
+}
+
+async function waitFor(check: () => boolean | Promise<boolean>, what: string, withinMs = 2000) {
+  const until = Date.now() + withinMs
+  while (Date.now() < until) {
+    if (await check()) {
+      return
+    }
+    await delay(10)
+  }
+  assert.fail('timed out waiting for ' + what)
+}
+
+function fakeCodexRpc() {
+  const calls: string[] = []
+  const rpc = () => ({
+    initialize: async () => {},
+    close: async () => {},
+    connected: async () => false,
+    request: async (method: string) => {
+      calls.push(method)
+      return method === 'account/login/start' ? device : {}
+    },
+  })
+  return { calls, rpc }
+}
+
+test('the guest accepts the token shape the contract accepts, and no other', () => {
+  assert.equal(CLAUDE_TOKEN_PATTERN.source, CONTRACT_TOKEN_PATTERN)
+})
+
+test('a paired save at the current revision is stored and answered without the token', async (t) => {
+  const root = await scratch(t, 'cmd-save-')
+  const { bridge, port } = await coordinator(t, root)
+  const { directory, store } = await claudeStore(t, root)
+  const socketPath = await commandService(t, root, 'claude', claudeCommandRunner(store))
+  await relay(t, socketPath, port)
+
+  const read = await bridge.credentialCommand({ provider: 'claude', action: 'read' }, 2000)
+  assert.ok(read.outcome === 'read')
+  assert.equal(read.saved, false)
+
+  const saved = await bridge.credentialCommand(
+    { provider: 'claude', action: 'save', revision: read.revision, token },
+    2000,
+  )
+  assert.ok(saved.outcome === 'saved')
+  assert.notEqual(saved.revision, read.revision)
+  assert.equal(saved.revision, store.status().revision)
+  assert.ok(!JSON.stringify(saved).includes(token))
+  // Later launches read the new token.
+  assert.equal(readClaudeToken(directory), token)
+
+  const removed = await bridge.credentialCommand(
+    { provider: 'claude', action: 'remove', revision: saved.revision },
+    2000,
+  )
+  assert.ok(removed.outcome === 'removed')
+  assert.equal(readClaudeToken(directory), undefined)
+})
+
+test('a save at a stale revision writes nothing and is not success', async (t) => {
+  const root = await scratch(t, 'cmd-stale-')
+  const { bridge, port } = await coordinator(t, root)
+  const { directory, store } = await claudeStore(t, root)
+  const first = store.status().revision
+  assert.equal(store.change(first, token), true)
+  const socketPath = await commandService(t, root, 'claude', claudeCommandRunner(store))
+  await relay(t, socketPath, port)
+
+  const stale = await bridge.credentialCommand(
+    { provider: 'claude', action: 'save', revision: first, token: replacement },
+    2000,
+  )
+  assert.deepEqual(stale, { provider: 'claude', outcome: 'stale' })
+  assert.equal(readClaudeToken(directory), token)
+})
+
+test('only the paired coordinator gets a command through, and nothing changes otherwise', async (t) => {
+  const root = await scratch(t, 'cmd-impostor-')
+  await pairedCertificates(root)
+  const { directory, store } = await claudeStore(t, root)
+  const socketPath = await commandService(t, root, 'claude', claudeCommandRunner(store))
+  const other = join(root, 'other')
+  await mkdir(other)
+  await pairedCertificates(other)
+
+  // A server with the guest's own identity, and one from another pairing: neither is the paired
+  // coordinator, so the guest's handshake fails and no greeting or answer is sent.
+  for (const identity of [join(root, 'bench-guest'), join(other, 'bench-coordinator')]) {
+    const impostor = createTlsServer({
+      ...(await pairing(identity)),
+      requestCert: true,
+      rejectUnauthorized: false,
+    })
+    const received: Buffer[] = []
+    impostor.on('secureConnection', (socket: TLSSocket) => {
+      socket.on('data', (data: Buffer) => received.push(data))
+      socket.on('error', () => socket.destroy())
+      // It tries a command anyway.
+      void new Frames(socket)
+        .send({
+          credential_command: {
+            provider: 'claude',
+            action: 'save',
+            revision: store.status().revision,
+            token,
+          },
+        })
+        .catch(() => {})
+    })
+    impostor.on('tlsClientError', () => {})
+    impostor.listen(0, '127.0.0.1')
+    await once(impostor, 'listening')
+    t.after(() => impostor.close())
+    const address = impostor.address()
+    assert.ok(address && typeof address === 'object')
+    const relayed = await relay(t, socketPath, address.port)
+    await relayed.closed
+    assert.deepEqual(received, [], 'the guest answered an impostor')
+  }
+  assert.equal(readClaudeToken(directory), undefined)
+})
+
+test('an older or missing guest refuses the change, which changes nothing', async (t) => {
+  const root = await scratch(t, 'cmd-older-')
+  const { bridge, port } = await coordinator(t, root)
+  const command = { provider: 'codex' as const, action: 'start' as const }
+
+  assert.deepEqual(await bridge.credentialCommand(command, 2000), {
+    provider: 'codex',
+    outcome: 'vm_unreachable',
+  })
+  // A guest image that greets without the command capability.
+  await turnPeer(t, root, port, { codexSubscription: true, providerStatus: true })
+  await waitFor(async () => {
+    const answer = await bridge.credentialCommand(command, 2000)
+    return answer.outcome === 'guest_outdated'
+  }, 'the older guest')
+  // A current image whose command connection isn't up.
+  await turnPeer(t, root, port, {
+    codexSubscription: true,
+    providerStatus: true,
+    credentialCommands: true,
+  })
+  await waitFor(async () => {
+    const answer = await bridge.credentialCommand(command, 2000)
+    return answer.outcome === 'service_unavailable'
+  }, 'the missing command connection')
+})
+
+test('a second command while one runs is refused busy, and nothing is queued', async (t) => {
+  const root = await scratch(t, 'cmd-busy-')
+  const { bridge, port } = await coordinator(t, root)
+  const { store } = await claudeStore(t, root)
+  const runs: string[] = []
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const run: CommandRunner = async (command) => {
+    runs.push(command.action)
+    await held
+    return claudeCommandRunner(store)(command)
+  }
+  const socketPath = await commandService(t, root, 'claude', run)
+  await relay(t, socketPath, port)
+
+  const first = bridge.credentialCommand({ provider: 'claude', action: 'read' }, 5000)
+  await waitFor(() => runs.length === 1, 'the first command')
+  const second = await bridge.credentialCommand(
+    { provider: 'claude', action: 'remove', revision: store.status().revision },
+    5000,
+  )
+  assert.deepEqual(second, { provider: 'claude', outcome: 'busy' })
+  release()
+  assert.equal((await first).outcome, 'read')
+  await delay(100)
+  assert.deepEqual(runs, ['read'])
+})
+
+test('a command past its deadline is dropped, and the change the guest commits stays', async (t) => {
+  const root = await scratch(t, 'cmd-late-')
+  const { bridge, port } = await coordinator(t, root)
+  const { directory, store } = await claudeStore(t, root)
+  let finished = false
+  const run: CommandRunner = async (command) => {
+    await delay(400)
+    const answer = await claudeCommandRunner(store)(command)
+    finished = true
+    return answer
+  }
+  const socketPath = await commandService(t, root, 'claude', run)
+  await relay(t, socketPath, port)
+  const revision = store.status().revision
+
+  const late = await bridge.credentialCommand(
+    { provider: 'claude', action: 'save', revision, token },
+    150,
+  )
+  assert.deepEqual(late, { provider: 'claude', outcome: 'timeout' })
+  // The guest's work was not cancelled: it saves, and a following read shows the new revision.
+  await waitFor(() => finished, 'the guest to finish')
+  assert.equal(readClaudeToken(directory), token)
+  assert.notEqual(store.status().revision, revision)
+})
+
+test('a Codex start answers the device code, and a cancel ends that sign-in', async (t) => {
+  const root = await scratch(t, 'cmd-codex-')
+  const { bridge, port } = await coordinator(t, root)
+  const { calls, rpc } = fakeCodexRpc()
+  const account = new CodexAccount(join(root, 'codex-state'), rpc)
+  const socketPath = await commandService(t, root, 'codex', codexCommandRunner(account))
+  await relay(t, socketPath, port)
+
+  const started = await bridge.credentialCommand({ provider: 'codex', action: 'start' }, 5000)
+  assert.deepEqual(started, {
+    provider: 'codex',
+    outcome: 'pending',
+    login_id: loginId,
+    verification_url: device.verificationUrl,
+    user_code: device.userCode,
+  })
+  const cancelled = await bridge.credentialCommand(
+    { provider: 'codex', action: 'cancel', login_id: loginId },
+    5000,
+  )
+  assert.deepEqual(cancelled, { provider: 'codex', outcome: 'disconnected' })
+  assert.ok(calls.includes('account/login/cancel'))
+})
+
+test('a Codex start that finds an expired attempt only cleans it up', async (t) => {
+  const root = await scratch(t, 'cmd-expired-')
+  const { bridge, port } = await coordinator(t, root)
+  const { calls, rpc } = fakeCodexRpc()
+  const account = new CodexAccount(join(root, 'codex-state'), rpc)
+  const socketPath = await commandService(t, root, 'codex', codexCommandRunner(account))
+  await relay(t, socketPath, port)
+  assert.equal((await account.action('start'))?.state, 'pending')
+  const realNow = Date.now
+  // Past the 15 minute expiry, before the cleanup timer runs.
+  t.mock.method(Date, 'now', () => realNow() + 16 * 60_000)
+
+  const answer = await bridge.credentialCommand({ provider: 'codex', action: 'start' }, 5000)
+  assert.deepEqual(answer, { provider: 'codex', outcome: 'disconnected' })
+  assert.equal(calls.filter((call) => call === 'account/login/start').length, 1)
+})

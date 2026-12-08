@@ -1583,6 +1583,304 @@
         ]
       }
     },
+    "/api/v1/agents/credentials/claude": {
+      "get": {
+        "x-intake-client": {
+          "timeoutMs": 25000,
+          "errorMode": "typed"
+        },
+        "responses": {
+          "200": {
+            "description": "ClaudeCredential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeCredential"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 25000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeCredentialChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ClaudeCredentialChangeResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeCredentialChangeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/credentials/codex": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 100000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodexSignInCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CodexSignInCommandResult",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodexSignInCommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/credentials/codex/status": {
+      "post": {
+        "x-intake-client": {
+          "timeoutMs": 100000,
+          "errorMode": "typed"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodexSignInPoll"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CodexSignInStatus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodexSignInStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "ErrorDto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agents/sign-in-failures": {
       "get": {
         "x-intake-client": {
@@ -142643,6 +142941,288 @@
             ]
           }
         }
+      },
+      "ClaudeCredential": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "saved",
+          "revision"
+        ],
+        "properties": {
+          "saved": {
+            "type": "boolean"
+          },
+          "revision": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      },
+      "ClaudeCredentialChange": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action",
+              "revision",
+              "token"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "save",
+                "type": "string"
+              },
+              "revision": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "token": {
+                "pattern": "^sk-ant-oat01-[A-Za-z0-9_-]{10,2048}$",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action",
+              "revision"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "remove",
+                "type": "string"
+              },
+              "revision": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ClaudeCredentialChangeResult": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "outcome",
+          "revision"
+        ],
+        "properties": {
+          "outcome": {
+            "anyOf": [
+              {
+                "const": "saved",
+                "type": "string"
+              },
+              {
+                "const": "removed",
+                "type": "string"
+              }
+            ]
+          },
+          "revision": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          }
+        }
+      },
+      "CodexSignInCommand": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "start",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action",
+              "login_id"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "cancel",
+                "type": "string"
+              },
+              "login_id": {
+                "pattern": "^[a-fA-F0-9-]{36}$",
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "idempotency_key",
+              "action"
+            ],
+            "properties": {
+              "idempotency_key": {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+                "type": "string"
+              },
+              "action": {
+                "const": "disconnect",
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "CodexSignInCommandResult": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "login_id",
+              "verification_url"
+            ],
+            "properties": {
+              "state": {
+                "const": "pending",
+                "type": "string"
+              },
+              "login_id": {
+                "pattern": "^[a-fA-F0-9-]{36}$",
+                "type": "string"
+              },
+              "verification_url": {
+                "pattern": "^https://",
+                "maxLength": 2048,
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "const": "disconnected",
+                "type": "string"
+              },
+              "login_id": {
+                "pattern": "^[a-fA-F0-9-]{36}$",
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "CodexSignInPoll": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "idempotency_key"
+        ],
+        "properties": {
+          "idempotency_key": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
+            "type": "string"
+          },
+          "login_id": {
+            "pattern": "^[a-fA-F0-9-]{36}$",
+            "type": "string"
+          }
+        }
+      },
+      "CodexSignInStatus": {
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state",
+              "login_id",
+              "verification_url",
+              "user_code"
+            ],
+            "properties": {
+              "state": {
+                "const": "pending",
+                "type": "string"
+              },
+              "login_id": {
+                "pattern": "^[a-fA-F0-9-]{36}$",
+                "type": "string"
+              },
+              "verification_url": {
+                "pattern": "^https://",
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "user_code": {
+                "minLength": 1,
+                "maxLength": 64,
+                "type": "string"
+              }
+            }
+          },
+          {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "anyOf": [
+                  {
+                    "const": "connected",
+                    "type": "string"
+                  },
+                  {
+                    "const": "disconnected",
+                    "type": "string"
+                  },
+                  {
+                    "const": "denied",
+                    "type": "string"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       },
       "AgentCatalogModel": {
         "additionalProperties": false,

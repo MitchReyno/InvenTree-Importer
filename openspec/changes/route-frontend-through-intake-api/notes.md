@@ -1,6 +1,6 @@
 # Implementation notes
 
-Planning only. Nothing is implemented yet. The other artifacts hold the plan after the latest review. This file records what those reviews changed and the bar for later rounds.
+Task 1 (PR-A) is implemented; tasks 2 to 4 are not. The other artifacts hold the plan after the latest review. This file records what those reviews changed, what implementation decided or met, and the bar for later rounds.
 
 ## Changes to the plan
 
@@ -26,13 +26,27 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 - **2026-12-08T15:52+11:00, planning:** The ninth review was read-only and approved `8d402fc8`. No blocking finding. One below-bar nuance left as written: a plain status call still sets `busy`, so a catalogue read that has not yet passed the second `busy` check in `startModelsRead` can return `unavailable` without `stopCatalogRead()` being called (`codex-login.ts`).
 - **2026-12-08T15:54+11:00, planning:** Wording only, before merge. "Replayed command" now says the payload matches and names the remembered outcome. "Editing the key while signing in" is listed under "Agent settings section". Image refresh is qualified as managed-VM behaviour. A repeated status poll stores no poll response. The catalogue sentence now includes the second busy check.
 
+## Task 1.1 confirmation
+
+- **2026-12-08T17:06+11:00, PR-A:** Confirmed against the design. `admit` and `liveRequest` in `provider-status-channel.ts` read `Date.now` directly; the command channel uses its own clock that does not move backward. The API held four connections in `main.ts`, and the role's limit of 6 is set in `tests/support/manual.ts` and `src/dev/readonly-setup.ts`, so the reply listener and the lock connection fit. `carryStatus` in `relay.mjs` carries any socket, so the command socket needed one more call. `CodexAccount.perform('start')` answers `disconnected` when it only ends an expired attempt, and `connected` when the account is already signed in. `idempotent` takes a transaction-scoped advisory lock on the scope, so the in-flight session lock uses a different identity (`credential-command-in-flight`) and cannot wait on itself.
+
 ## Unexpected challenges
 
-None yet.
+- **2026-12-08T17:06+11:00, PR-A:** Fastify's `app.inject` gives a request a stand-in socket with no `setTimeout`, so the per-route timeout skips a socket without one. The slow-reply test uses a real listener, and fails with a socket hang-up when the route timeout is removed.
+- **2026-12-08T17:06+11:00, PR-A:** `node:test` runs `t.after` hooks in the order they were registered, so a fixture disposed first waited forever for connections a later hook would have returned. The PG test runs its cleanups in reverse order before disposing the fixture.
+- **2026-12-08T17:06+11:00, PR-A:** The relay's new command pump made the process tier's fake `limactl` route that pump to the status socket. Each fake now routes or refuses `command.sock` on its own.
 
 ## Decisions made during implementation
 
-None yet. The review decisions are in `design.md`.
+The review decisions are in `design.md`. These settle what it left open:
+
+- **2026-12-08T17:06+11:00, PR-A:** Claude's budget is 15 s and Codex's 90 s, so a dead worker does not hold a Claude read for 90 s. The budgets and both 5 s margins live in the contracts, which the generator, the routes and the worker's deadline check share.
+- **2026-12-08T17:06+11:00, PR-A:** Codex status is its own route, `POST /api/v1/agents/credentials/codex/status`, rather than an action on the command route, because it keeps no receipt.
+- **2026-12-08T17:06+11:00, PR-A:** An older guest image is told apart by the turn greeting: a current one sends `credentialCommands`. Without it the API reports `credential_guest_outdated`.
+- **2026-12-08T17:06+11:00, PR-A:** A dispatch key is consumed even when the guest answers `busy` or refuses, the stricter choice: a retry uses a new key.
+- **2026-12-08T17:06+11:00, PR-A:** The guest keeps its own copy of the token pattern, since its image may not carry the contracts. A fast test checks it equals the contract's.
+- **2026-12-08T17:06+11:00, PR-A:** Task 1.4: the status listener's extra-channel handlers now receive the payload (`undefined` after a relisten), and `notifyBefore` is shared by the status and command replies. The status socket gained no action.
+- **2026-12-08T17:06+11:00, PR-A:** A Codex start that finds the account signed in is refused (`codex_already_signed_in`) and keeps no receipt, as the expired-attempt cleanup does (`codex_sign_in_expired`).
 
 ## Open items
 
