@@ -155,6 +155,12 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
     3. O1 reuses `tests/dispatch/smoke.sh` unchanged, synthetic case and four-journal check included, and task 2 names both database edges.
 - **Impact check before round 11.** A search for label, fallback, either-order, O3–O6 and `guest-bundle-smoke` wording over the change: every match was removed or rewritten. The `tsx` follow-up line in task 3.2 is gone, since there is no fallback.
 
+- **2026-12-08T22:15+11:00, round 11 (GPT-6.2 Sol), option 1 only: 3 blocking findings and 2 minors, all fixed.** None asked for mixed-version support back.
+  1. **L3** now needs a fresh status and catalogue result from the VM after a service restart: Claude `not_listed`, Codex a fresh list. Cached lists or `unavailable` fail it.
+  2. **L1** names its owned PostgreSQL setup, the two database settings, and each provider's test-name pattern.
+  3. **Rollout** is scoped: a managed VM refreshes automatically; an unmanaged VM needs `pnpm vm:setup`; a standalone launcher needs the matching image loaded first. The stale `tsx` fallback sentence is removed from the proposal.
+  - **Minors.** O2's pass condition is the cancellation test's own assertions. The PR-2 guard also checks resolved inputs under `src/db/`.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.

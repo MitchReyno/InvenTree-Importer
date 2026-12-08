@@ -74,7 +74,7 @@ The proposal's measurements show where the time goes. A cold `tsx` load of the t
   - `session-runner.ts` re-exports nothing new. Its own callers import the moved helpers from the new module, and the guest imports only the new module.
   - The implementer lists the exact helpers from the bundle's metafile and records them in `notes.md`.
 - **Type-only imports stay.** `import type { SessionDriverContext }` is erased, so `tool-worker.ts`'s type import from `session-runner.ts` costs nothing at runtime.
-- **The guard.** A test bundles each guest entry with esbuild's metafile. It fails if any bundle imports `drizzle-orm`, `pg`, `#/db/*`, or any other path on a short deny-list kept in the test.
+- **The guard.** A test bundles each guest entry with esbuild's metafile. It fails on either of two things: an emitted import of `drizzle-orm`, `pg` or their subpaths, or any resolved input file under `intake-server/src/db/` in the metafile, since a database helper can be inlined and leave no import behind. Further paths can go on a short deny-list kept in the test.
 - **Alternative rejected: esbuild tree-shaking.** It cannot drop these imports, because the code it keeps still calls them. The probe bundle still imported `pg` and `drizzle-orm` by name.
 
 ### Runner digest
@@ -119,10 +119,10 @@ The matrix reuses the existing harnesses and adds no new smoke script. Every row
 | Row | Image | Harness and settings | Pass condition (existing) | Expected launches |
 | --- | --- | --- | --- | --- |
 | O1 | `controlled-provider` runner, built and loaded as `tooling/deployment/README.md` describes | `tests/dispatch/smoke.sh "$vm" <runner>`, unchanged: its plain relay, the `shared-vm.test.ts` cases (the live ones skip by design) and the synthetic session-worker case | The script's four completed journals, which prove both native plain turns and the synthetic ask/resume session ran | Bundle supervisor for every run |
-| O2 | `controlled-lifecycle` runner | The same script with `INTAKE_TEST_VM_LIFECYCLE=controlled`, as the README's cancellation qualification | The cancellation test and its journals | Bundle worker (the fixture) and supervisor; egress as today |
-| L1 | `personal` | One paired plain relay per case, with `INTAKE_VM_CLAUDE_SUBSCRIPTION=1` or `INTAKE_VM_CODEX_SUBSCRIPTION=1`, `INTAKE_VM_BUILTIN_TOOLS` unset, and the test's pairing directory and coordinator port. Then `shared-vm.test.ts` with `INTAKE_TEST_LIVE_CLAUDE=personal-subscription` or `INTAKE_TEST_LIVE_CODEX=chatgpt-subscription` | The selected case passes; a skip of the selected case fails the row | Bundle supervisor |
+| O2 | `controlled-lifecycle` runner | The same script with `INTAKE_TEST_VM_LIFECYCLE=controlled`, as the README's cancellation qualification | `shared-vm-cancellation.test.ts`'s own assertions: the cancelled turn settles, its capability is revoked, and the sibling stays live and then finishes. This branch exits before the journal count. | Bundle worker (the fixture) and supervisor; egress as today |
+| L1 | `personal` | One paired plain relay per case, with `INTAKE_VM_CLAUDE_SUBSCRIPTION=1` or `INTAKE_VM_CODEX_SUBSCRIPTION=1`, `INTAKE_VM_BUILTIN_TOOLS` unset, and the test's pairing directory and coordinator port. An owned loopback PostgreSQL, started and removed as `tests/dispatch/smoke.sh` does, with `INTAKE_TEST_ADMIN_URL` and `INTAKE_TEST_ALLOW_CREATE_DATABASE=owned-sandbox`. Then `shared-vm.test.ts` with `--test-name-pattern` set to `sealed personal-subscription session` and `INTAKE_TEST_LIVE_CLAUDE=personal-subscription`, or to `sealed chatgpt-subscription session` and `INTAKE_TEST_LIVE_CODEX=chatgpt-subscription` | The selected case passes; a skip of the selected case fails the row | Bundle supervisor |
 | L2 | `personal` | `tests/dispatch/live-tools.sh`, once for Claude and once for Codex | Its existing checks | Bundle worker and supervisor; egress as today |
-| L3 | `personal`, through `pnpm dev` | The Settings page's provider status and model catalogue, for both providers with linked accounts | Each provider shows as paired, and its catalogue is not empty | Bundle `credential` and `catalog` |
+| L3 | `personal`, through `pnpm dev`, after restarting the provider services | A fresh status and catalogue request for each provider, read from the VM's results, not the Settings page's retained lists | Both providers report paired in a fresh status. Claude's fresh catalogue result is `not_listed`, the expected result for a setup token. Codex returns a fresh, non-empty CLI list. A cached list or `unavailable` fails the row. | Bundle `credential` and `catalog` |
 
 A completed native tool turn is not attempted offline: tool-route admission needs subscription state the controlled provider can't satisfy, so L2 is the production worker's proof. Unit tests (`test_tool_turn.py` and `test_operator_key.py`) check every launcher's argument list, including the flag.
 
@@ -131,8 +131,10 @@ A completed native tool turn is not attempted offline: tool-route admission need
 - **No data migration.** The change touches no database, contract version or persisted guest state.
 - **Rollout.** Rollout is the runner image refresh `pnpm dev` already does when the digest changes, plus restarting `pnpm dev`.
 - **Launcher and image from the same version.** The launchers and the runner image must come from the same checkout; mixed versions are not supported.
-  - **The normal path.** `pnpm dev` already refreshes the runner when its digest changes, before it starts the relays, so the two always match.
-  - **A manual relay or provider-script restart** after pulling a new checkout must be preceded by `pnpm vm:setup`. `tooling/deployment/README.md` says so.
+  - **Managed VM.** `pnpm dev` refreshes the runner when its digest changes, before it starts the relays, so the two always match.
+  - **Unmanaged VM.** `pnpm dev` only warns about a stale image. After pulling or rolling back, run `pnpm vm:setup` before restarting `pnpm dev`.
+  - **Standalone launchers.** Before restarting a manual relay or provider script, load the runner image built from the same checkout.
+  - **Where it's documented.** `tooling/deployment/README.md` states both rules, and the stale-image warning names `pnpm vm:setup`.
   - **Mismatched anyway.** A new launcher on an old image finds no `dist/guest`, so the guest exits before greeting and the turn is handled as any failed start is today. An old launcher on a new image still runs, because the image keeps `src` and `tsx` from the app stage.
   - **No check in the launchers.** They don't inspect the image, retry or fall back.
 - **Rollback.** Reverting PR-1 restores the `tsx` launches, and the image refresh follows the digest. Reverting PR-2 restores the imports.

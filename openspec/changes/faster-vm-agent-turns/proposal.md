@@ -51,7 +51,7 @@ In scope:
 
 - **Prebuilt guest code (option 1).**
   - A build step in the runner image bundles each guest entry point (`guest-main`, `tool-worker`, `credential-main`, `catalog-main`) to JavaScript with source maps. The workspace packages (`@invimport/*`), which export TypeScript, go into the bundles; third-party packages stay installed.
-  - Every guest launch command runs the bundles when the image has them, and falls back to `tsx` on an older image.
+  - Every guest launch command runs the bundles. Launchers and the runner image come from the same version.
   - The two image stages used only by tests keep working.
   - In PR-2, a guard test fails if a guest bundle imports the database layer. PR-1 still bundles those imports.
   - Every launch disables TypeScript loading, and the existing dispatch and live qualification harnesses run every entry point on the built image.
