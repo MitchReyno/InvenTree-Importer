@@ -86,6 +86,7 @@ import {
   claimSessionSlot,
   recordSlotTurn,
   recordTurnChild,
+  requireTurnOwned,
   releaseSessionSlot,
   TurnAttemptNotRunning,
   type TurnChild,
@@ -1479,9 +1480,22 @@ export async function runSessionTurn(
       throw new SessionCapacityUnavailable()
     }
 
-    // Checked again at the send itself, with Match's writers waiting until it has gone.
+    // The whole send decision, worked out again at the send under locks held until it has gone:
+    // the attempt runs and holds its slot (as cancellation locks them), then Match allows it.
     const sendGate = (send: () => Promise<void>) =>
       transaction(pool, async (client) => {
+        try {
+          await requireTurnOwned(client, attemptId, turnNumber, deps.fence)
+        } catch (error) {
+          if (error instanceof TurnAttemptNotRunning) {
+            turnControl.abort()
+          }
+          // A slot another change holds: put the turn back rather than wait on it.
+          if ((error as { code?: string }).code === '55P03') {
+            throw new SessionCapacityUnavailable()
+          }
+          throw error
+        }
         if (!(await lockMatchRows(client, current, attemptId)) || (await holds(client))) {
           throw new SessionCapacityUnavailable()
         }

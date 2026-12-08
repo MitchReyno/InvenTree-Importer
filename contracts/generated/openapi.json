@@ -49201,6 +49201,10 @@
                 "type": "string"
               },
               {
+                "const": "shared-vm-agent/4",
+                "type": "string"
+              },
+              {
                 "const": "synthetic-session/1",
                 "type": "string"
               }
@@ -98513,6 +98517,10 @@
                   },
                   {
                     "const": "shared-vm-agent/3",
+                    "type": "string"
+                  },
+                  {
+                    "const": "shared-vm-agent/4",
                     "type": "string"
                   },
                   {

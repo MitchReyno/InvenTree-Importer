@@ -1,0 +1,192 @@
+import { test, type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { PoolClient } from 'pg'
+import { formedBatch, photoWithNote } from '../support/lot-pipeline.ts'
+import { processingFixture } from '../support/processing.ts'
+import { triggerExamine } from '#/processing/examine-trigger.ts'
+import { runSessionTurn, type SessionDriverContext } from '#/agents/session/session-runner.ts'
+import { cancelProcessing } from '#/processing/commands.ts'
+
+/** What can land in a gap between the calls a VM turn makes before its command is sent. */
+type GateEvent = 'none' | 'cancel' | 'hold' | 'locked'
+const EVENTS: GateEvent[] = ['none', 'cancel', 'hold', 'locked']
+
+/**
+ * One turn of a `/7` Research session whose driver does what the shared-VM coordinator does:
+ * records the VM child, then sends its command through the send gate. `beforeChild` lands
+ * before the child is recorded, `beforeSend` between recording it and the send.
+ */
+async function gatedTurn(t: TestContext, beforeChild: GateEvent, beforeSend: GateEvent) {
+  const batch = await formedBatch(t, { stageInputs: true })
+  const { fixture, batchId } = batch
+  const lot = await batch.lot('led 0603 red')
+  const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
+  const writers: PoolClient[] = []
+  const land = async (event: GateEvent) => {
+    if (event === 'cancel') {
+      const revision = await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [research.job_id],
+      )
+      await cancelProcessing(
+        fixture.api.pool,
+        fixture.config,
+        batchId,
+        research.job_id,
+        randomUUID(),
+        {
+          expected_revision: revision.rows[0].revision,
+          attempt_id: research.attempt_id!,
+        },
+      )
+    } else if (event === 'hold') {
+      // Through the writer holding the row, if one is: its own change, committed with it.
+      await (writers.at(-1) ?? fixture.db.pool).query(
+        'UPDATE processing_match SET identity_revision = identity_revision + 1 WHERE lot_id=$1',
+        [lot.id],
+      )
+    } else if (event === 'locked' && !writers.length) {
+      // A Match writer holding the lot's row across the send, released once the turn has settled.
+      const writer = await fixture.db.pool.connect()
+      writers.push(writer)
+      await writer.query('BEGIN')
+      await writer.query('SELECT 1 FROM processing_match WHERE lot_id=$1 FOR UPDATE', [lot.id])
+    }
+  }
+  let sent = 0
+  const deps = {
+    ...batch.deps,
+    drivers: {
+      'synthetic-session/1': async (_turn: unknown, context: SessionDriverContext) => {
+        await land(beforeChild)
+        await context.recordChild!({ kind: 'vm', command: '{}' })
+        await land(beforeSend)
+        await context.sendGate!(async () => void sent++)
+      },
+    },
+  }
+  let settled: string
+  try {
+    settled = await runSessionTurn(deps as never, research.attempt_id!, AbortSignal.timeout(30000))
+  } catch (error) {
+    settled = 'threw:' + (error as Error).message
+  } finally {
+    for (const writer of writers) {
+      await writer.query('COMMIT')
+      writer.release()
+    }
+  }
+  const attempt = await fixture.db.pool.query<{ state: string }>(
+    'SELECT state FROM processing_attempt WHERE id=$1',
+    [research.attempt_id],
+  )
+  return { sent, settled, attempt: attempt.rows[0].state }
+}
+
+test(
+  'a VM turn sends only when, at the send, its attempt runs and Match allows it',
+  { timeout: 600000 },
+  async (t) => {
+    for (const beforeChild of EVENTS) {
+      for (const beforeSend of EVENTS) {
+        const sequence = `beforeChild=${beforeChild} beforeSend=${beforeSend}`
+        const { sent, settled, attempt } = await gatedTurn(t, beforeChild, beforeSend)
+        const landed = [beforeChild, beforeSend].filter((event) => event !== 'none')
+        const detail = `${sequence}: sent=${sent} settled=${settled} attempt=${attempt}`
+        if (!landed.length) {
+          assert.equal(sent, 1, detail)
+          continue
+        }
+        // Anything that landed before the send stops it.
+        assert.equal(sent, 0, detail)
+        if (landed.includes('cancel')) {
+          assert.equal(attempt, 'cancelled', detail)
+        } else {
+          // A Match hold or a writer holding the row puts the turn back, unsent.
+          assert.equal(settled, 'queued', detail)
+          assert.equal(attempt, 'queued', detail)
+        }
+      }
+    }
+  },
+)
+
+/** The Examine lead's turn, which Match doesn't gate: a cancellation is the only event. */
+async function gatedLeadTurn(t: TestContext, beforeChild: GateEvent, beforeSend: GateEvent) {
+  const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
+  t.after(() => fixture.dispose())
+  fixture.config.stageInputs = 'local'
+  const capture = await fixture.seedCapture()
+  await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500')
+  await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
+  const {
+    rows: [lead],
+  } = await fixture.db.pool.query<{ job_id: string; attempt_id: string; revision: string }>(
+    `SELECT j.id AS job_id, j.current_attempt_id AS attempt_id, j.revision::text AS revision
+     FROM processing_job j WHERE j.batch_id=$1 AND j.stage='examine'`,
+    [capture.batch.id],
+  )
+  const land = async (event: GateEvent) => {
+    if (event === 'cancel') {
+      const revision = await fixture.db.pool.query<{ revision: string }>(
+        'SELECT revision::text FROM processing_job WHERE id=$1',
+        [lead.job_id],
+      )
+      await cancelProcessing(
+        fixture.api.pool,
+        fixture.config,
+        capture.batch.id,
+        lead.job_id,
+        randomUUID(),
+        { expected_revision: revision.rows[0].revision, attempt_id: lead.attempt_id },
+      )
+    }
+  }
+  let sent = 0
+  const stateRoot = await mkdtemp(join(tmpdir(), 'bench-send-gate-'))
+  t.after(() => rm(stateRoot, { recursive: true, force: true }))
+  const deps = {
+    pool: fixture.runner.pool,
+    config: fixture.config,
+    host: { codexExecutable: 'unused', claudeExecutable: 'unused', stateRoot, env: {} },
+    // The stub driver sends nothing to the tool server.
+    toolUrl: 'http://127.0.0.1:1/mcp',
+    drivers: {
+      'synthetic-session/1': async (_turn: unknown, context: SessionDriverContext) => {
+        await land(beforeChild)
+        await context.recordChild!({ kind: 'vm', command: '{}' })
+        await land(beforeSend)
+        await context.sendGate!(async () => void sent++)
+      },
+    },
+  }
+  try {
+    await runSessionTurn(deps as never, lead.attempt_id, AbortSignal.timeout(30000))
+  } catch {
+    // A cancellation can settle the turn by throwing; the attempt's state below is what counts.
+  }
+  const attempt = await fixture.db.pool.query<{ state: string }>(
+    'SELECT state FROM processing_attempt WHERE id=$1',
+    [lead.attempt_id],
+  )
+  return { sent, attempt: attempt.rows[0].state }
+}
+
+test('a lead turn cancelled before its send sends nothing', { timeout: 300000 }, async (t) => {
+  for (const beforeChild of ['none', 'cancel'] as const) {
+    for (const beforeSend of ['none', 'cancel'] as const) {
+      const { sent, attempt } = await gatedLeadTurn(t, beforeChild, beforeSend)
+      const detail = `beforeChild=${beforeChild} beforeSend=${beforeSend}: sent=${sent} attempt=${attempt}`
+      if (beforeChild === 'none' && beforeSend === 'none') {
+        assert.equal(sent, 1, detail)
+      } else {
+        assert.equal(sent, 0, detail)
+        assert.equal(attempt, 'cancelled', detail)
+      }
+    }
+  }
+})

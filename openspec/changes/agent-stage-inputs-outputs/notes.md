@@ -807,6 +807,19 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 - **Ordering:** `send`'s abort and connection checks now run inside the gate's transaction, after the Match check and before `dispatched`; a refusal there rolls the read-only transaction back and leaves the turn undispatched, the path the checks before the gate already used.
 - **Set and cleared:** the `match_rows` savepoint lives only within the gate's transaction; a lock refusal rolls back to it and the gate then throws, rolling the whole transaction back.
 
+### PR-G2a review round 2 (Codex gpt-6.2-sol, `7d716543`, 2026-12-08)
+
+- **Fixed — the scheduler refused every `/4` command.** `ProcessingCommandV5` listed no `/4`, so `executeSessionCommand` rejected the commands normal queueing seals; the process tests called `runSessionTurn` directly and missed it. `/4` is added and the contract artifacts regenerated. Test: a normally queued `/4` command runs through `executeSessionCommand` (red with `invalid_contract` before). The admission sweep (`git grep shared-vm-agent/3` in `contracts/src`, `intake-server/src`, `frontend/src`, `tooling`) found no other list missing `/4`: the `/6` input profiles leave it out by design, since `/4` seals only `/7`.
+- **Fixed — a cancellation committed before the send could still be sent.** For a lead turn, which Match doesn't gate, a cancel committing after the child was recorded and before the watcher's poll was sent. (A lot turn was already refused, as Match's gate checks its lineage.)
+- **Design change, not another patch.** Rounds 1 and 2 found the same class: a decision taken earlier (at claim, or by the watcher) and acted on at the send. The rule now: the send gate works the whole send decision out again from a fresh read, under locks held until the frame has gone. `requireTurnOwned` (`agents/session/slots.ts`) checks the supervisor fence and locks the job, attempt and slot rows for share in cancellation's order; then the lots' Match rows are taken `NOWAIT` and Match's gate is checked. A sequence test (`tests/pg/send-gate-sequence.test.ts`) injects every combination of none, cancel, Match hold and a Match writer holding the row at both gaps (before the child is recorded, and between that and the send), for a lot turn and for the lead, and checks the invariant: a command is sent only when nothing landed, a cancellation leaves the attempt cancelled, a hold or held row puts the turn back unsent.
+- **Registered:** the release tests' gaps (two turns on one relay, a suppressed acknowledgement, a write that fails after staging) join KI-095.
+
+### PR-G2a pre-review impact check (round 3)
+
+- **Readers of the gate:** `sendGate` is called only by the coordinator's `send` (searched `sendGate` in `intake-server/src`); local drivers never call it. `requireTurnOwned` is new; `attemptStillRunning` keeps its one other caller, `recordTurnChild`.
+- **Lock order:** the gate takes job → attempt (as `attemptStillRunning` and cancellation do), then the slot row and the lots' Match rows, both `NOWAIT`. It waits only on the job and attempt, which writers lock in that order; claims and releases update slot rows in several orders, and Match writers lock lots in several orders, so the gate never waits on either and a contended row puts the turn back.
+- **Cancellation timing:** a cancel waiting on the attempt lock commits after the frame is sent; the watcher then aborts the dispatched turn through the existing reap path, as it does for any cancellation after dispatch.
+
 ## Changes to the plan
 
 ### Task 5 (PR-E1)

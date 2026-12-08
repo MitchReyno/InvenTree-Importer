@@ -23,6 +23,7 @@ import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
+import { executeSessionCommand } from '#/agents/session/session-execution.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
 import { startSessionBridge } from '#/agents/shared-vm/coordinator.ts'
 import { serveGuestTurn } from '#/agents/shared-vm/guest-turn.ts'
@@ -424,16 +425,11 @@ test(
  * A cleared `/4` Research lot's turn through the paired VM. With `hold`, Match starts holding the
  * lot after the runner's own pre-send check, while the coordinator waits for a peer.
  */
-async function researchTurnOnVm(t: TestContext, hold: boolean | 'locked') {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-stage-hold-')))
-  t.after(() => rm(root, { recursive: true, force: true }))
-  await pairedCertificates(root)
-  await mkdir(join(root, 'reap'))
-  await mkdir(join(root, 'policy'))
-  const batch = await formedBatch(t, {
+/** A batch formed under `/4` by normal queueing, its successors sealing a VM subscription. */
+function vmStageBatch(t: TestContext) {
+  return formedBatch(t, {
     stageInputs: true,
     profileId: 'shared-vm-agent/4',
-    // Successors seal the VM's subscription selection.
     beforeMatch: async (fixture) => {
       const settings = await fixture.http('/agent-settings')
       await saveAgentSettings(
@@ -452,6 +448,37 @@ async function researchTurnOnVm(t: TestContext, hold: boolean | 'locked') {
       )
     },
   })
+}
+
+test('the scheduler runs a normally queued /4 command', { timeout: 120000 }, async (t) => {
+  const batch = await vmStageBatch(t)
+  const lot = await batch.lot('led 0603 red')
+  const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
+  const {
+    rows: [command],
+  } = await batch.fixture.db.pool.query<{ workflow_id: string; payload_bytes: Buffer }>(
+    `SELECT c.workflow_id, c.payload_bytes FROM command c
+     JOIN processing_attempt a ON a.command_id=c.id WHERE a.id=$1`,
+    [research.attempt_id],
+  )
+  let ran = 0
+  const deps = { ...batch.deps, drivers: { 'shared-vm-agent/4': async () => void ran++ } }
+  await executeSessionCommand(
+    deps,
+    command.workflow_id,
+    JSON.parse(command.payload_bytes.toString('utf8')),
+    AbortSignal.timeout(30000),
+  )
+  assert.equal(ran, 1)
+})
+
+async function researchTurnOnVm(t: TestContext, hold: boolean | 'locked') {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-stage-hold-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await pairedCertificates(root)
+  await mkdir(join(root, 'reap'))
+  await mkdir(join(root, 'policy'))
+  const batch = await vmStageBatch(t)
   const { fixture } = batch
   const lot = await batch.lot('led 0603 red')
   const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!

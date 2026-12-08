@@ -13805,7 +13805,7 @@ export interface components {
             attempt_id: string;
             input_id: string;
             input_sha256: string;
-            profile_id: "native-agent/2" | "shared-vm-agent/1" | "shared-vm-agent/2" | "shared-vm-agent/3" | "synthetic-session/1";
+            profile_id: "native-agent/2" | "shared-vm-agent/1" | "shared-vm-agent/2" | "shared-vm-agent/3" | "shared-vm-agent/4" | "synthetic-session/1";
             /** @constant */
             handler_version: "processing/5";
             command_id: string;
@@ -23106,7 +23106,7 @@ export interface components {
             attempt_id: string;
             input_id: string;
             input_sha256: string;
-            profile_id: "native-agent/2" | "shared-vm-agent/1" | "shared-vm-agent/2" | "shared-vm-agent/3" | "synthetic-session/1";
+            profile_id: "native-agent/2" | "shared-vm-agent/1" | "shared-vm-agent/2" | "shared-vm-agent/3" | "shared-vm-agent/4" | "synthetic-session/1";
             /** @constant */
             handler_version: "processing/5";
             command_id: string;
