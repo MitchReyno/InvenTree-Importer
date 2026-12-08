@@ -53,20 +53,26 @@ async function capacityWorld(t: TestContext, options: { turnCapacity?: number })
   return { world, rest, capacity, admitted, finish }
 }
 
-/** Ends every held turn, drives the queued one again and checks nothing is left in the VM. */
+/**
+ * Ends every held turn, then the extra one: `extraRun`, its invocation still running, if given; a
+ * returned invocation is driven again. Then checks nothing is left in the VM.
+ */
 async function releaseAll(
   world: Awaited<ReturnType<typeof capacityWorld>>,
   held: { session: SmokeSession; run: Promise<unknown> }[],
   extra: SmokeSession,
+  extraRun?: Promise<unknown>,
 ) {
   held.forEach(({ session }) => world.finish(session))
+  world.finish(extra)
   for (const { run } of held) {
     assert.equal(await run, 'finished')
   }
   // A returned invocation doesn't restart itself; the runner is invoked again, as the
   // supervisor's wake sweep would.
-  world.finish(extra)
-  assert.equal(await world.world.run(extra), 'finished')
+  if ((await extraRun) !== 'finished') {
+    assert.equal(await world.world.run(extra), 'finished')
+  }
   await within(
     async () => (await guestContainers()).length === 0,
     'no guest container left',
@@ -92,15 +98,31 @@ test(
       180_000,
     )
     const extra = world.rest[capacity]
-    const result = await world.world.run(extra)
-    const state = await sessionState(world.world.pool, extra.attempt)
     if (smokeControl) {
-      // Lifted, the extra session claims, so the case's first assertion fails.
-      assert.notEqual(result === 'queued' && state.turn_count === '0', true)
+      // Lifted, the extra session claims, so the case's first assertion fails. Its turn then
+      // waits for a guest the VM's own capacity holds back, so it is not awaited until release.
+      const run = world.world.run(extra)
+      let settled = false
+      run.then(
+        () => (settled = true),
+        () => (settled = true),
+      )
+      await within(
+        async () => {
+          const state = await sessionState(world.world.pool, extra.attempt)
+          return settled || (state.session_state === 'running' && state.turn_count === '1')
+        },
+        'the extra session claims',
+        120_000,
+      )
+      const state = await sessionState(world.world.pool, extra.attempt)
+      assert.notEqual(state.session_state === 'queued' && state.turn_count === '0', true)
       progress('control: the extra session claimed')
-      await releaseAll(world, held, extra)
+      await releaseAll(world, held, extra, run)
       return
     }
+    const result = await world.world.run(extra)
+    const state = await sessionState(world.world.pool, extra.attempt)
     assert.equal(result, 'queued')
     assert.equal(state.session_state, 'queued')
     assert.equal(state.turn_count, '0')
