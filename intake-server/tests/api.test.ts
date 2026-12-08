@@ -359,7 +359,8 @@ test('a chat body an outdated tab shaped differently is update-required, not a v
     const host = { host: '127.0.0.1:4310' }
     const csrf = (await app.inject({ url: '/api/v1/bootstrap', headers: host })).json().csrf_token
     const headers = { ...host, origin: config.origin, 'x-intake-csrf': csrf }
-    const newer = { idempotency_key: id, text: 'Hello', attempt_id: secondId }
+    // `reply_to` is a field no build's chat schema accepts.
+    const newer = { idempotency_key: id, text: 'Hello', reply_to: secondId }
     const url = `/api/v1/batches/${id}/processing/${thirdId}/inbox`
     for (const level of outdatedLevels) {
       const refused = await app.inject({

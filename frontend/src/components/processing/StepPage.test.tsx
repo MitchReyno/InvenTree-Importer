@@ -113,7 +113,10 @@ describe('StepPage', () => {
       }),
     ).toHaveAttribute('href', `#${b}/processing/examine/q1`)
     await userEvent.click(screen.getByRole('button', { name: 'Open session: Examine · Packet B' }))
-    expect(onOpenSession).toHaveBeenCalledWith('j2')
+    expect(onOpenSession).toHaveBeenCalledWith(
+      'j2',
+      expect.objectContaining({ href: expect.stringContaining('/sessions/j2') }),
+    )
     expect(
       within(screen.getByRole('region', { name: 'Outputs' })).getByText('Output cards'),
     ).toBeVisible()
@@ -121,6 +124,85 @@ describe('StepPage', () => {
       'href',
       `#${b}/capture`,
     )
+  })
+
+  it('gives a lot group one row and one session, naming its lots and where each stands', () => {
+    const grouped: ProcessingSource = {
+      ...source,
+      sessions: [
+        {
+          jobId: 'j3',
+          step: 'research',
+          subject: '3 lots',
+          lotId: null,
+          state: 'running',
+          status: null,
+          lots: [
+            { lotId: 'l1', label: 'Crystal', status: { kind: 'job', state: 'running' } },
+            { lotId: 'l2', label: 'LED reel', status: { kind: 'held' } },
+            { lotId: 'l3', label: 'Diode reel', status: { kind: 'left', how: 'released' } },
+          ],
+        },
+      ],
+    }
+    render(
+      <StepPage
+        batchId={b}
+        step="research"
+        source={grouped}
+        summary={{ text: '3 lots', state: 'working' }}
+        onOpenSession={vi.fn()}
+      />,
+    )
+
+    const head = screen.getByRole('heading', { name: 'Research' }).parentElement!
+    expect(head).toHaveTextContent('3 lots · 1 session')
+    expect(screen.getByRole('button', { name: 'Open session: Research · 3 lots' })).toBeVisible()
+    const lots = within(screen.getByRole('list', { name: 'Lots in Research · 3 lots' }))
+    expect(lots.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Crystal⟳Working',
+      'LED reel…Waiting on Match',
+      'Diode reel–Left this session',
+    ])
+  })
+
+  it('keeps a failed session from the loaded list while its lots wait for another one', () => {
+    const failed = {
+      jobId: 'j9',
+      step: 'images' as const,
+      subject: '2 lots',
+      lotId: null,
+      state: 'failed' as const,
+      status: null,
+    }
+    render(
+      <StepPage
+        batchId={b}
+        step="images"
+        source={source}
+        sessionList={{
+          rows: [failed],
+          more: {
+            canLoadMore: false,
+            loadingMore: false,
+            moreFailed: false,
+            loadMore: vi.fn(),
+            retryMore: vi.fn(),
+          },
+        }}
+        summary={{ text: '2 lots', state: 'queued' }}
+        onOpenSession={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('heading', { name: 'Images' }).parentElement).toHaveTextContent(
+      '2 lots · 1 session',
+    )
+    expect(
+      within(screen.getByRole('region', { name: 'Sessions' })).getByRole('button', {
+        name: 'Open session: Images · 2 lots',
+      }),
+    ).toBeVisible()
   })
 
   it('says a step has no retained work instead of inventing progress or sessions', () => {

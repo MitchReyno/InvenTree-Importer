@@ -9,6 +9,7 @@ import type {
 } from '@invimport/contracts'
 import { failureCauseText } from '@invimport/contracts'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
+import { processingStepFor, sessionPageHref, type ProcessingStep } from '#/navigation/batch-route'
 
 /** One attempt before a session's current one, from the session list or the history metadata. */
 export type EarlierAttempt = {
@@ -19,10 +20,33 @@ export type EarlierAttempt = {
   /** When it ended, else when it was queued. */
   at: string
   failure?: SessionFailureSummaryDto
+  /** The session page that shows it, when that is another lot's than the row's. */
+  pageHref?: string
+  /** It still holds a slot, though a later session replaced it. */
+  occupiesSlot?: boolean
+}
+
+/**
+ * The other lot's session page that lists a folded attempt. The row's own page needs no link, and
+ * the earlier native runner's record, with no session state, is on no page.
+ */
+// TODO(KI-063): the link opens the page at its newest history, not at the attempt.
+function foldedPageHref(
+  session: AgentSessionDto,
+  attempt: AgentSessionDto['earlier_attempts'][number],
+  step: ProcessingStep,
+) {
+  const ownPage = attempt.job_id === session.job_id
+  const onNoPage = attempt.session_state === null
+  if (ownPage || onNoPage) {
+    return undefined
+  }
+  return sessionPageHref(session.batch_id, step, attempt.job_id, attempt.attempt_id)
 }
 
 /** A list row's earlier attempts, newest first. */
 export function earlierFromList(session: AgentSessionDto): EarlierAttempt[] {
+  const step = processingStepFor(session.stage)
   return session.earlier_attempts.map((attempt) => ({
     id: attempt.attempt_id,
     number: attempt.number,
@@ -30,6 +54,8 @@ export function earlierFromList(session: AgentSessionDto): EarlierAttempt[] {
     sessionState: attempt.session_state,
     at: attempt.ended_at ?? attempt.queued_at,
     failure: attempt.failure,
+    pageHref: foldedPageHref(session, attempt, step),
+    occupiesSlot: attempt.occupies_slot,
   }))
 }
 
@@ -96,16 +122,17 @@ export function failureHeadline(failure: SessionFailureSummaryDto | undefined) {
 }
 
 /**
- * Rows of every loaded page, in order, each job once: a job that moved to an earlier page
- * between reads keeps its first place.
+ * Rows of every loaded page, in order, each job and each session once: a job that moved to an
+ * earlier page between reads keeps its first place, and so does a group listed under another of
+ * its lots once its anchor lot moved on.
  */
 export function mergedRows(pages: readonly (AgentSessionListDto | undefined)[]) {
   const seen = new Set<string>()
   const rows: AgentSessionDto[] = []
   for (const page of pages) {
     for (const row of page?.sessions ?? []) {
-      if (!seen.has(row.job_id)) {
-        seen.add(row.job_id)
+      if (!seen.has(row.job_id) && !seen.has(row.attempt_id)) {
+        seen.add(row.job_id).add(row.attempt_id)
         rows.push(row)
       }
     }

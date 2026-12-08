@@ -14,9 +14,12 @@ import { executeDatabaseQuery, queryDatabase, transaction } from '#/db/database.
 import { appendEvent } from '#/db/authority.ts'
 import { captureBatches } from '#/capture/schema.ts'
 import { fail } from '#/processing/model.ts'
+import { matchHolds } from '#/processing/match/held.ts'
+import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.ts'
+import { ownItemInSession, sessionSpans } from './session-spans.ts'
 
 export const INBOX_READ_LIMIT = 20
 
@@ -35,6 +38,8 @@ export interface InboxSubmission {
   payload: InboxEntry['payload']
   /** True for a browser whose write contract this server doesn't support: replay only. */
   receiptOnly?: boolean
+  /** The session the item is for, which must read the lot's lineage now (`readsLot`). */
+  attemptId?: string
 }
 
 /**
@@ -141,7 +146,11 @@ export async function appendSessionInbox(
       existing[0].kind === submission.kind &&
       canonicalRecord(existing[0].payload) === canonicalRecord(submission.payload) &&
       existing[0].actorId === submission.actorId
-    if (!same) {
+    // A send that names its session replays only to that session's item.
+    const sameSession =
+      !submission.attemptId ||
+      (await inSession(client, submission.lineageId, submission.attemptId, existing[0].createdAt))
+    if (!same || !sameSession) {
       // An outdated tab gets only an exact receipt; anything else tells it to reload.
       fail(submission.receiptOnly ? 'update_required' : 'idempotency_conflict', 409)
     }
@@ -149,6 +158,13 @@ export async function appendSessionInbox(
   }
   if (submission.receiptOnly) {
     fail('update_required', 409)
+  }
+  // TODO(KI-074): the named session is checked here but not stored, so delivery follows the lot.
+  if (
+    submission.attemptId &&
+    !(await readsLot(client, submission.lineageId, submission.attemptId))
+  ) {
+    fail('session_not_reading', 409)
   }
   // An archived batch takes no new input, so nothing wakes a session for it.
   if (job.archived) {
@@ -443,4 +459,44 @@ export async function sessionInboxItem(client: PoolClient, lineageId: string, it
       ),
   )
   return rows[0]
+}
+
+/**
+ * Whether a session reads a lot job's lineage now: the attempt is the job's current one and, for a
+ * lot group, the job's membership in it is active and Match doesn't hold the lot, whose lineage
+ * the group skips until Match clears it.
+ */
+async function readsLot(client: PoolClient, jobId: string, attemptId: string) {
+  const db = queryDatabase(client)
+  const rows = await executeDatabaseQuery(
+    db
+      .select({
+        grouped: sql<boolean>`EXISTS (SELECT 1 FROM public.processing_lot_group g
+                                       WHERE g.attempt_id = ${attemptId}::uuid)`,
+        membership: processingAttemptLots.state,
+        held: sql<boolean>`${matchHolds(db)}`,
+      })
+      .from(processingJobs)
+      .leftJoin(
+        processingAttemptLots,
+        and(
+          eq(processingAttemptLots.attemptId, processingJobs.currentAttemptId),
+          eq(processingAttemptLots.jobId, processingJobs.id),
+        ),
+      )
+      .where(and(eq(processingJobs.id, jobId), eq(processingJobs.currentAttemptId, attemptId))),
+  )
+  const row = rows[0]
+
+  return row !== undefined && (!row.grouped || (row.membership === 'active' && !row.held))
+}
+
+/** Whether the lot's own item, created at `createdAt`, belongs to session `attemptId`. */
+async function inSession(client: PoolClient, jobId: string, attemptId: string, createdAt: Date) {
+  const rows = await client.query<{ held: boolean }>(
+    `WITH spans AS (${sessionSpans('$1::uuid')})
+     SELECT ${ownItemInSession('spans', '$1::uuid', '$2::uuid', '$3::timestamptz')} AS held`,
+    [jobId, attemptId, createdAt],
+  )
+  return rows.rows[0].held
 }

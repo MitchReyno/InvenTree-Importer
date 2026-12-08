@@ -266,12 +266,14 @@ test('Start fresh eligibility is allowed or names one refusal', () => {
     earlier_attempts: [
       {
         attempt_id: id(9),
+        job_id: id(7),
         number: 2,
         state: 'superseded',
         session_state: 'failed',
         queued_at: at,
         ended_at: at,
         failure: summary,
+        occupies_slot: false,
       },
     ],
     earlier_attempt_count: 2,

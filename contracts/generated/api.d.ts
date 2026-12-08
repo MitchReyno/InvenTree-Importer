@@ -25560,11 +25560,11 @@ export interface components {
             /** Format: int64 */
             revision: string;
             state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
-            attempt_id: string;
-            input_sha256: string;
+            attempt_id?: string;
+            input_sha256?: string;
             /** Format: int64 */
-            attempt_number: string;
-            qualification: "fixture_only" | "native_unverified";
+            attempt_number?: string;
+            qualification?: "fixture_only" | "native_unverified";
             can_cancel?: boolean;
             blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
             session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
@@ -25584,6 +25584,7 @@ export interface components {
                 reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                 settings_revision?: string | null;
             };
+            earlier_sessions?: number;
             chat_eligible?: boolean;
             proposals: {
                 id: string;
@@ -27275,11 +27276,11 @@ export interface components {
                 /** Format: int64 */
                 revision: string;
                 state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
-                attempt_id: string;
-                input_sha256: string;
+                attempt_id?: string;
+                input_sha256?: string;
                 /** Format: int64 */
-                attempt_number: string;
-                qualification: "fixture_only" | "native_unverified";
+                attempt_number?: string;
+                qualification?: "fixture_only" | "native_unverified";
                 can_cancel?: boolean;
                 blocked_code?: "media_not_ready" | "media_input_capacity" | "worker_version_conflict";
                 session_state?: "queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable";
@@ -27299,6 +27300,7 @@ export interface components {
                     reason: "unsupported_processing_profile" | "batch_archived" | "subject_retired" | "media_not_ready" | "media_input_capacity" | "session_not_replaceable" | "session_reap_pending" | "inventory_waiting" | "identity_waiting" | "match_waiting" | "agent_profile_retired" | "unsupported_processing_stage" | "agent_settings_required" | "retained_evidence_required" | "unsupported_processing_input" | "processing_input_capacity" | "processing_channel_unconfigured";
                     settings_revision?: string | null;
                 };
+                earlier_sessions?: number;
                 chat_eligible?: boolean;
                 proposals: {
                     id: string;
@@ -30371,6 +30373,7 @@ export interface components {
                 };
                 earlier_attempts: {
                     attempt_id: string;
+                    job_id: string;
                     number: number;
                     state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
                     session_state: ("queued" | "running" | "waiting_input" | "finished" | "cancelling" | "cancelled" | "interrupted" | "failed" | "waiting_for_login" | "waiting_for_capacity" | "resume_unavailable") | null;
@@ -30397,11 +30400,20 @@ export interface components {
                             at: string;
                         };
                     };
+                    occupies_slot: boolean;
                 }[];
                 earlier_attempt_count: number;
                 batch_title?: string;
                 subject_label?: string | null;
                 subject_live_lot?: boolean;
+                lots?: {
+                    job_id: string;
+                    lot_id: string;
+                    state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                    membership: "active" | "released" | "finished" | "cancelled" | "failed";
+                    held: boolean;
+                    label?: string | null;
+                }[];
             }[];
             filter: "needs_attention" | "working" | "waiting" | "queued" | "done_today" | "all";
             counts: {
@@ -34356,6 +34368,14 @@ export interface components {
                             at: string;
                         };
                     };
+                    lots?: {
+                        job_id: string;
+                        lot_id: string;
+                        state: "unclaimed" | "queued" | "running" | "waiting_for_user" | "waiting_for_login" | "waiting_for_capacity" | "ready" | "failed" | "cancelled" | "superseded" | "interrupted";
+                        membership: "active" | "released" | "finished" | "cancelled" | "failed";
+                        held: boolean;
+                        label?: string | null;
+                    }[];
                 }[];
                 /** Format: int64 */
                 inbox_acked_seq: string;
@@ -40092,6 +40112,7 @@ export interface components {
         SessionHistoryCursor: string;
         SessionHistoryQuery: {
             before?: string;
+            attempt_id?: string;
         };
         RegroupMove: {
             observation_id: string;
@@ -46946,6 +46967,7 @@ export interface components {
         SessionInboxSubmission: {
             idempotency_key: string;
             text: string;
+            attempt_id?: string;
         };
         SessionInboxReceipt: {
             item_id: string;

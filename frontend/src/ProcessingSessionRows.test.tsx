@@ -69,6 +69,7 @@ function failedJob(start_fresh: StartFreshEligibilityDto = { allowed: true }): P
     attempt_number: '3',
     qualification: 'native_unverified',
     session_state: 'failed',
+    earlier_sessions: 2,
     start_fresh,
     proposals: [],
     questions: [],
@@ -180,6 +181,8 @@ test('the overview’s rows and start time come from the batch’s session list,
     earlier_attempt_count: 2,
     earlier_attempts: [2, 1].map((number) => ({
       attempt_id: S.attempt(number),
+      job_id: H.job,
+      occupies_slot: false,
       number,
       state: 'superseded' as const,
       session_state: 'failed' as const,
@@ -251,6 +254,18 @@ test('a step card on a direct visit folds its earlier attempts from the history 
     expect.stringContaining('Attempt 1'),
   ])
   expect(attempts[0]).toHaveTextContent("The Claude CLI refused this session's setup")
+})
+
+test('a lot that joined a group anchored on a first attempt still folds its own earlier sessions', async () => {
+  // The group numbers its attempts on its anchor lot, which is on its first.
+  const api = clients(
+    { ...failedJob(), attempt_number: '1', earlier_sessions: 2 },
+    sessionList({ next_before: 'bW9yZQ' }),
+  )
+  mount(api, 'research')
+
+  const outputs = await screen.findByRole('region', { name: 'Outputs' })
+  expect(await within(outputs).findByText('2 earlier attempts')).toBeVisible()
 })
 
 test('the drawer’s Start fresh is disabled with its reason while an earlier attempt holds a slot', async () => {
@@ -386,6 +401,29 @@ test('a failed row in Processing’s session list offers Start fresh, its failur
   await waitFor(() => expect(api.processing.replaceSession).toHaveBeenCalledTimes(1))
 })
 
+test('a failed group’s row in Processing names the lot its Review link opens', async () => {
+  const other = 'f7000000-0000-4000-8000-00000000000f'
+  const row = sessionRow({
+    attempt_id: H.attempt,
+    batch_id: H.batch,
+    job_id: H.job,
+    subject_id: H.lot,
+    state: 'failed',
+    session_state: 'failed',
+    lots: [
+      { job_id: H.job, lot_id: H.lot, state: 'failed', membership: 'failed', held: false },
+      { job_id: other, lot_id: other, state: 'failed', membership: 'failed', held: false },
+    ],
+  })
+  mount(clients(failedJob(), sessionList({ sessions: [row] })), 'overview')
+
+  const card = await screen.findByRole('region', { name: 'Agent sessions' })
+  const recovery = await within(card).findByRole('group', { name: 'Recover Research · 2 lots' })
+  expect(
+    within(recovery).getByRole('link', { name: 'Open lot in Review: GE S2CN1 diodes' }),
+  ).toHaveAttribute('href', `#${H.batch}/review/lots/${H.lot}`)
+})
+
 test('Start fresh sends the capture revision of the read that gave the job’s revision', async () => {
   const api = clients(failedJob())
   // The batch prop still holds revision 8; this mount's Processing read is at 9.
@@ -460,7 +498,7 @@ test('without the session list a failed row says where its cause is, and still o
   expect(within(card).queryByText('Failed · the cause wasn’t recorded')).not.toBeInTheDocument()
   expect(within(card).getByRole('link', { name: /^Open full session:/ })).toHaveAttribute(
     'href',
-    `#${H.batch}/processing/research/sessions/${H.job}`,
+    `#${H.batch}/processing/research/sessions/${H.job}/${H.attempt}`,
   )
   const recovery = within(card).getByRole('group', { name: /^Recover/ })
   expect(within(recovery).getByRole('button', { name: 'Start fresh' })).toBeVisible()

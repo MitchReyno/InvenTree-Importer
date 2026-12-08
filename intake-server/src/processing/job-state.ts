@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg'
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import type {
   CaptureSnapshotDto,
   ProcessingBlockerDto,
@@ -51,7 +51,7 @@ export async function selectedJobs(client: PoolClient, batchId: string) {
       .select(jobColumns)
       .from(processingJobs)
       // The job's own attempt, or the lot group's it is a member of, with the lot's own input.
-      // A lot job waiting unclaimed has no attempt and isn't listed yet.
+      // A lot job waiting unclaimed has no attempt; `unclaimedJobs` lists it.
       .innerJoin(processingLotWork, eq(processingLotWork.jobId, processingJobs.id))
       .innerJoin(processingAttempts, eq(processingAttempts.id, processingLotWork.attemptId))
       .innerJoin(processingInputs, eq(processingInputs.id, processingLotWork.inputId))
@@ -61,6 +61,22 @@ export async function selectedJobs(client: PoolClient, batchId: string) {
 }
 
 export type SelectedJob = Awaited<ReturnType<typeof selectedJobs>>[number]
+
+/** Lot jobs waiting for a session: queued, with no attempt until a claim takes them. */
+export async function unclaimedJobs(client: PoolClient, batchId: string) {
+  return executeDatabaseQuery(
+    queryDatabase(client)
+      .select({
+        id: processingJobs.id,
+        subjectId: processingJobs.subjectId,
+        stage: processingJobs.stage,
+        revision: processingJobs.revision,
+      })
+      .from(processingJobs)
+      .where(and(eq(processingJobs.batchId, batchId), eq(processingJobs.state, 'unclaimed')))
+      .orderBy(processingJobs.subjectId, processingJobs.stage),
+  )
+}
 
 export interface InputCurrency {
   current: boolean
@@ -131,7 +147,8 @@ export function currentJobState(job: SelectedJob, currency: InputCurrency): Proc
  */
 export function staleOpenQuestion(
   question: { state: string; attemptId: string },
-  job: { state: ProcessingStateDto; attemptId: string },
+  // An unclaimed job has no attempt, so every question it kept is from an earlier one.
+  job: { state: ProcessingStateDto; attemptId: string | null },
 ) {
   return (
     question.state === 'open' &&

@@ -5,6 +5,8 @@ import {
   citedSources,
   conversation,
   drawerItems,
+  earlierAttemptsOf,
+  sessionSendReason,
   mergeNewestPage,
   shownUnder,
   viewedPhotos,
@@ -396,5 +398,64 @@ describe('the brief a session started from', () => {
     const held = mergeNewestPage(undefined, history([status(1, 2, 'Started')]))
 
     expect(conversation(held).map((item) => item.kind)).toEqual(['attempt', 'entry'])
+  })
+})
+
+describe('who can message a session', () => {
+  const other = 'f6000000-0000-4000-8000-00000000000f'
+
+  const lot = (job: string, membership: 'active' | 'finished' | 'cancelled') => ({
+    job_id: job,
+    lot_id: job,
+    state: membership === 'active' ? ('running' as const) : ('ready' as const),
+    membership,
+    held: false,
+  })
+
+  const session = (...lots: ReturnType<typeof lot>[]) =>
+    history([], { attempts: [attemptHeader({ lots })] }).session
+
+  it('a lot that left a group still running can’t, and is told why', () => {
+    expect(sessionSendReason(session(lot(H.job, 'cancelled'), lot(other, 'active')))).toMatch(
+      /has left this session/,
+    )
+  })
+
+  it('a lot Match holds can’t while another lot works on, and is told why', () => {
+    const heldLot = { ...lot(H.job, 'active'), held: true }
+    expect(sessionSendReason(session(heldLot, lot(other, 'active')))).toMatch(/Match is holding/)
+  })
+
+  it('a lot whose session has ended for every lot still can, as any ended session', () => {
+    expect(sessionSendReason(session(lot(H.job, 'finished')))).toBeUndefined()
+    expect(
+      sessionSendReason(session(lot(H.job, 'finished'), lot(other, 'finished'))),
+    ).toBeUndefined()
+  })
+})
+
+describe('earlierAttemptsOf', () => {
+  const attempts = [1, 2, 3].map((number) =>
+    attemptHeader({
+      id: `f0000000-0000-4000-8000-00000000000${number}`,
+      number,
+      queued_at: at(number * 10),
+      state: number === 3 ? 'running' : 'failed',
+    }),
+  )
+
+  const read = (shown: string) => ({
+    ...history([], { attempts }).session,
+    current_attempt_id: shown,
+  })
+
+  it('lists only the attempts before the one shown, newest first', () => {
+    // A session kept after its lot moved on: the attempt after it isn't earlier.
+    expect(earlierAttemptsOf(read(attempts[1].id)).map((attempt) => attempt.number)).toEqual([1])
+    expect(earlierAttemptsOf(read(attempts[2].id)).map((attempt) => attempt.number)).toEqual([2, 1])
+    // A step card counts from its own attempt, whatever the read calls current.
+    expect(
+      earlierAttemptsOf(read(attempts[2].id), attempts[1].id).map((attempt) => attempt.number),
+    ).toEqual([1])
   })
 })

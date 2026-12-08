@@ -391,7 +391,7 @@ test('V3 human answers create fresh restricted continuations and retain exact re
     assert.equal(continued.jobs.find((job) => job.stage === 'reading')!.attempt_id, readingId)
     const fresh = await claimAttempt(
       fixture,
-      continued.jobs.find((job) => job.stage === 'research')!.attempt_id,
+      continued.jobs.find((job) => job.stage === 'research')!.attempt_id!,
     )
     assert.ok(fresh)
     assert.equal(fresh.manifest.schema_version, 'bench-intake-input/3')
