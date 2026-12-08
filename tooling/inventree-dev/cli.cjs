@@ -10,6 +10,15 @@ const seeding = require('./seed.cjs')
 
 const repository = resolve(__dirname, '../..')
 const intake = join(repository, 'intake-server')
+const intakeRequire = createRequire(join(intake, 'package.json'))
+const {
+  DOCKER_NOT_RUNNING_MESSAGE,
+  DOCKER_NOT_RUNNING_STATUS,
+  dockerNotRunning,
+  dockerPath,
+  isDockerNotRunning,
+  requireDockerDaemon,
+} = intakeRequire('#/dev/docker-cli.ts')
 const USAGE = `pnpm inventree:dev <command>
 
   up [--no-seed]   start the local InvenTree at ${lib.ORIGIN}, ready and seeded
@@ -50,7 +59,6 @@ function spawnCapture(command, args, options) {
 
 async function context(settings) {
   const identity = await import(pathToFileURL(join(intake, 'src/dev/pg-identity.ts')).href)
-  const { dockerPath } = await import(pathToFileURL(join(intake, 'src/dev/docker-cli.ts')).href)
   const stateDir = identity.stateDirectory(settings)
   const docker = await dockerPath(settings)
   const childEnv = {
@@ -58,6 +66,7 @@ async function context(settings) {
     ...(settings.INTAKE_DEV_STATE ? { INTAKE_DEV_STATE: settings.INTAKE_DEV_STATE } : {}),
     BENCH_INVENTREE_DEV_STATE: stateDir,
   }
+  requireDockerDaemon(docker, childEnv)
   let pool
   const ctx = {
     env: settings,
@@ -73,11 +82,14 @@ async function context(settings) {
         [join(intake, 'scripts/dev-services.cjs'), 'start'],
         { env: childEnv, cwd: repository, quiet: false },
       )
+      if (result.status === DOCKER_NOT_RUNNING_STATUS) {
+        throw dockerNotRunning(true)
+      }
       if (result.status !== 0) throw new lib.InventreeDevError('postgres_start_failed')
     },
     query: async (text) => {
       if (!pool) {
-        const { Pool } = createRequire(join(intake, 'package.json'))('pg')
+        const { Pool } = intakeRequire('pg')
         pool = new Pool({
           connectionString: (await identity.sharedServerAdmin(settings)).toString(),
           max: 1,
@@ -116,6 +128,13 @@ async function main() {
 }
 
 main().catch((error) => {
+  if (isDockerNotRunning(error)) {
+    if (!error.explained) {
+      process.stderr.write(`${DOCKER_NOT_RUNNING_MESSAGE}\n`)
+    }
+    process.exitCode = DOCKER_NOT_RUNNING_STATUS
+    return
+  }
   // Driver and child-process errors may carry configuration; name only stable codes.
   const code = /^[a-z_]+$/.test(error?.message ?? '') ? error.message : 'inventree_dev_failed'
   process.stderr.write(`${code}\n`)
