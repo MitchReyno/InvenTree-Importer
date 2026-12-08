@@ -897,8 +897,11 @@ export async function startSessionBridge(
       if (socket.destroyed) {
         throw new Error('paired_guest_unavailable')
       }
-      dispatched = true
-      await frames.send(command)
+      const send = async () => {
+        dispatched = true
+        await frames.send(command)
+      }
+      await (context.sendGate ? context.sendGate(send) : send())
       for (;;) {
         const msg = await frames.read()
         context.signal.throwIfAborted()

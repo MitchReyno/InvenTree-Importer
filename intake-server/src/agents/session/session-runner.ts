@@ -15,6 +15,7 @@ import {
   lotGroupOf,
   lotGroupOfLineage,
   sessionLineageFor,
+  type LotGroup,
 } from '#/processing/lot-groups.ts'
 import {
   claimGroupLots,
@@ -204,6 +205,12 @@ export interface SessionDriverContext {
    * Called by a driver that hands images over itself, after it has; the runner provides it.
    */
   releaseView?: (viewSeq: string) => Promise<void>
+  /**
+   * Sends the turn under the lot's Match lock, after checking Match still lets it run, for a
+   * driver that waits between the runner's own check and the send. Throws
+   * `SessionCapacityUnavailable`, having sent nothing, when Match now holds it.
+   */
+  sendGate?: (send: () => Promise<void>) => Promise<void>
   /** A lot group's lots, each with its own sealed input, in membership order; absent otherwise. */
   lots?: readonly MemberWork[]
   /** Where the turn's raw output record goes; absent when nothing keeps it. */
@@ -1454,16 +1461,19 @@ export async function runSessionTurn(
     }
 
     // A Match question or new identity since the claim holds the turn before it is sent.
-    if (
-      current.group
-        ? await transaction(
-            pool,
-            async (client) => (await deliveryLineages(client, current.group!, true)).length === 1,
-          )
-        : await matchHoldsTurn(pool, current.manifest, attemptId, current.jobId)
-    ) {
+    const holds = (client: PoolClient) => matchHoldsTurn(client, current, attemptId)
+    if (await transaction(pool, holds)) {
       throw new SessionCapacityUnavailable()
     }
+    // Checked again at the send itself, with Match's writers waiting until it has gone.
+    const sendGate = (send: () => Promise<void>) =>
+      transaction(pool, async (client) => {
+        await lockMatchRows(client, current, attemptId)
+        if (await holds(client)) {
+          throw new SessionCapacityUnavailable()
+        }
+        await send()
+      })
     const driver = deps.drivers?.[current.manifest.profile_id] ?? builtInDriver(host, current)
     await driver(turn, {
       manifest: current.manifest,
@@ -1472,6 +1482,7 @@ export async function runSessionTurn(
       identity: { attemptId, turn: turnNumber.toString(), lineage: current.lineageId! },
       recordChild,
       releaseView: (viewSeq) => recordPhotoRelease(pool, attemptId, viewSeq),
+      sendGate,
       ...(current.lots ? { lots: current.lots } : {}),
       ...(rawOutput ? { rawOutput } : {}),
     })
@@ -1687,11 +1698,14 @@ export async function runSessionTurn(
 
 /** Whether Match no longer allows a claimed `/7` lot stage's turn, checked just before it is sent. */
 async function matchHoldsTurn(
-  pool: Pool,
-  manifest: SessionInputDto,
+  client: PoolClient,
+  current: { manifest: SessionInputDto; jobId: string; group?: LotGroup },
   attemptId: string,
-  lineageId: string,
 ) {
+  if (current.group) {
+    return (await deliveryLineages(client, current.group, true)).length === 1
+  }
+  const { manifest } = current
   if (
     manifest.schema_version !== 'bench-intake-input/7' ||
     manifest.subject_id === null ||
@@ -1699,21 +1713,32 @@ async function matchHoldsTurn(
   ) {
     return false
   }
-  const { subject_id: lotId, stage } = manifest
-  const gate = await transaction(pool, (client) =>
-    matchGate(
-      client,
-      lotId,
-      stage,
-      'match' in manifest ? manifest.match : undefined,
-      manifest.schema_version,
-      {
-        attemptId,
-        lineageId,
-      },
-    ),
+  const gate = await matchGate(
+    client,
+    manifest.subject_id,
+    manifest.stage,
+    'match' in manifest ? manifest.match : undefined,
+    manifest.schema_version,
+    { attemptId, lineageId: current.jobId },
   )
   return !gate.allowed
+}
+
+/** Shares the Match rows of the turn's lots, which every Match change locks for update first. */
+async function lockMatchRows(
+  client: PoolClient,
+  current: { manifest: SessionInputDto; group?: LotGroup },
+  attemptId: string,
+) {
+  const lots = current.group
+    ? (await memberWork(client, attemptId)).map((member) => member.lotId)
+    : current.manifest.subject_id
+      ? [current.manifest.subject_id]
+      : []
+  await client.query(
+    'SELECT 1 FROM public.processing_match WHERE lot_id = ANY($1::uuid[]) ORDER BY lot_id FOR SHARE',
+    [lots],
+  )
 }
 
 /**

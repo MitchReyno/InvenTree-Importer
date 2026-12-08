@@ -13,7 +13,7 @@ import { processingFixture } from '../support/processing.ts'
 import { freePort } from '../support/manual-process.ts'
 import { pairedCertificates } from '../support/vm-pairing.ts'
 import { singleProvider } from '../support/agent-settings.ts'
-import { photoWithNote } from '../support/lot-pipeline.ts'
+import { formedBatch, photoWithNote } from '../support/lot-pipeline.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
 import { BlobStore } from '#/media/blob-store.ts'
 import { readMediaStoreIdentity } from '#/media/store-identity.ts'
@@ -417,5 +417,115 @@ test(
     assert.equal(turn.forwarded[0]?.tool, 'fetch_evidence', JSON.stringify(turn.forwarded))
     assert.equal(await turn.views(), 1)
     assert.equal(await turn.settledReleases(), 0)
+  },
+)
+
+/**
+ * A cleared `/4` Research lot's turn through the paired VM. With `hold`, Match starts holding the
+ * lot after the runner's own pre-send check, while the coordinator waits for a peer.
+ */
+async function researchTurnOnVm(t: TestContext, hold: boolean) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-stage-hold-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await pairedCertificates(root)
+  await mkdir(join(root, 'reap'))
+  await mkdir(join(root, 'policy'))
+  const batch = await formedBatch(t, {
+    stageInputs: true,
+    profileId: 'shared-vm-agent/4',
+    // Successors seal the VM's subscription selection.
+    beforeMatch: async (fixture) => {
+      const settings = await fixture.http('/agent-settings')
+      await saveAgentSettings(
+        fixture.api.pool,
+        fixture.config,
+        singleProvider({
+          expected_revision: (settings.value as { revision: string }).revision,
+          selection: {
+            provider: 'claude',
+            authentication: 'subscription',
+            model: DEFAULT_MODEL_BEFORE_SAVE.claude,
+          },
+          lots_per_session: { research: 1, images: 1 },
+          session_concurrency: 8,
+        }),
+      )
+    },
+  })
+  const { fixture } = batch
+  const lot = await batch.lot('led 0603 red')
+  const research = (await batch.successors(lot.id)).find((row) => row.stage === 'research')!
+  const port = await freePort()
+  const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
+    protectedHosts,
+  })
+  t.after(() => bridge.close())
+  let waiting!: () => void
+  const peerWait = new Promise<void>((resolve) => (waiting = resolve))
+  const session = runSessionTurn(
+    {
+      ...batch.deps,
+      drivers: {
+        'shared-vm-agent/4': (turn, context) => {
+          waiting()
+          return bridge.driver(turn, context)
+        },
+      },
+    },
+    research.attempt_id,
+    AbortSignal.timeout(30000),
+  )
+  await peerWait
+  await delay(200)
+  if (hold) {
+    await fixture.db.pool.query(
+      'UPDATE processing_match SET identity_revision = identity_revision + 1 WHERE lot_id=$1',
+      [lot.id],
+    )
+  }
+  const socket = connect({
+    ...(await pairing(join(root, 'bench-guest'))),
+    port,
+    host: '127.0.0.1',
+    servername: 'bench-coordinator',
+  })
+  t.after(() => socket.destroy())
+  await once(socket, 'secureConnect')
+  let sent = 0
+  const guest = serveGuestTurn(socket, {
+    provider: 'claude',
+    isolated: true,
+    reapProof: true,
+    sessionsRoot: join(root, 'guest-sessions'),
+    reapPath: join(root, 'reap', 'turn'),
+    policyPath: join(root, 'policy', 'policy.json'),
+    runNative: async () => {
+      sent++
+    },
+  }).catch(() => undefined)
+  const settled = await session
+  await guest
+  const {
+    rows: [row],
+  } = await fixture.db.pool.query<{ session_state: string; turn_count: string }>(
+    'SELECT session_state, turn_count FROM agent_session WHERE attempt_id=$1',
+    [research.attempt_id],
+  )
+  return { settled, sent, row }
+}
+
+test(
+  'a Match hold that lands while the coordinator waits for a peer puts the turn back unsent',
+  { timeout: 120000 },
+  async (t) => {
+    const held = await researchTurnOnVm(t, true)
+    assert.equal(held.sent, 0)
+    assert.equal(held.settled, 'queued')
+    assert.deepEqual(held.row, { session_state: 'queued', turn_count: '0' })
+
+    // The control: without the hold the same turn reaches the provider.
+    const control = await researchTurnOnVm(t, false)
+    assert.equal(control.sent, 1)
+    assert.equal(control.settled, 'finished')
   },
 )
