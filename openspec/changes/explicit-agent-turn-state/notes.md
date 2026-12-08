@@ -64,13 +64,13 @@
 | spawn `error` | a CLI that cannot be spawned fails as unavailable |
 | `exit` after the last output | a CLI that exits after its last frame is read to the end |
 | `exit` before the last output (clean exit, descendant still writing) | output after a clean exit is still read |
-| `close` with a partial line | an unterminated last line is a truncated frame |
-| `close`, `json` framing, trailing body and malformed body | json framing parses the trailing body at close, and refuses a malformed one |
+| `close` with a partial line, final only at `close` | an unterminated last line is a truncated frame, at close |
+| `close`, `json` framing, trailing body in two chunks and malformed body, each final only at `close` | json framing parses the trailing body at close, and refuses a malformed one |
 | stdout refusals: output, queue, frame (terminated and not), UTF-8, JSON; stderr past 128 KiB | each output limit refuses the turn with its own code |
 | abort before output | cancelled before any output stays cancelled |
 | abort after output, with a frame queued; escalation of a group ignoring `SIGTERM` | a cancelled group … loses its queued output and is killed by the escalation |
-| `close()` reap needing several kills | the reap sends `SIGKILL` every tick until the group is gone |
-| `close()` reap deadline reached with the group still there | a group still there at the reap deadline is reported pending, and reaped by a later close |
+| `close()` reap needing several kills, after the CLI's streams have closed | after the streams close, the reap sends `SIGKILL` every tick until the group is gone |
+| `close()` reap deadline reached with the group still there after the streams closed | a group still there at the reap deadline after the streams close is reported pending, and reaped by a later close |
 | `send()` after the output closed and after `close()` | a send after the output has closed, and after close, is refused without a write |
 | stdin `error` (EPIPE) after a result, clean exit | today a write refused by a CLI that exits cleanly after its result discards the result |
 | stdin `error` (EPIPE), failing exit: `close` keeps `agent_input_closed` | today a write refused by a CLI that fails keeps the closed input |
@@ -92,12 +92,12 @@ The two refused-write cases task 5 changes are marked `TODAY'S REFUSED WRITE` in
 - Early drain timer: the timer wakes only past the deadline and never re-arms. The new early-timer case fails. As first written, it held the clock 199 ms past the exit as the test saw it, which was already past the deadline, and passed under the mutation. It now freezes the clock from the start, so the deadline is known exactly.
 - Refused-write discard: the stdin `error` handler ignores the error. Both `TODAY'S REFUSED WRITE` cases fail.
 
-**Task 3.4: runs.** The new file with `agent-child.test.ts`, 38 tests a run since review round 1 (35 before it):
+**Task 3.4: runs.** The new file with `agent-child.test.ts`, 38 tests a run since review round 1 (35 before it). The table is from after review round 3:
 
 | Host | Runs | Pass | Fail | Hang | Time a run |
 | --- | --- | --- | --- | --- | --- |
 | macOS | 1 | 1 | 0 | 0 | 7.6 s |
-| Linux, `node:24.22.2-bookworm` under `docker run --init` | 30 | 30 | 0 | 0 | 7.0–7.7 s |
+| Linux, `node:24.22.2-bookworm` under `docker run --init` | 30 | 30 | 0 | 0 | 7.2–8.4 s |
 
 The Linux runs copied the worktree without `node_modules`, installed it there (`pnpm install --frozen-lockfile --filter @invimport/intake-server...`) and ran each pass under `timeout 60`; a hang would exit 124. Before round 1, the 35-test file passed 30 of 30 on Linux too (7.2–11.2 s a run), as did an earlier loop before the early-timer fix. The intake-server fast suite passes, 989 of 989.
 
@@ -156,8 +156,8 @@ Checks after the round: the 3.4 runs below (macOS once, Linux 30 of 30); intake-
 **2026-12-08.** Reviewed `f9f58259`: five blocking findings and a Low. All hold. Findings 1 to 4 are design rule 2 again, and finding 5 rule 1 again. Because this is the second round in a row on the same class, the rule is now a checklist that every case in the file is held to, and that every later case must meet:
 
 - **(a) Every ordering a case claims is forced, not observed.** The test holds the output, the exit or the close with a marker until it has asserted the state before it, and asserts that state, including a read still pending over a bounded window, before releasing it. The Node-reported sequence of a refused in-flight write (callback, then `error`, then `exit`) is the one exception: it is the platform's order, which the cases record and assert, not an order they claim `AgentChild` imposes.
-- **(b) Every "nothing happened" claim is witnessed.** No write attempted is shown by the write-callback log having no entry; no spawn by the spawn spy's call count; no input error by the log at the witnessed `close`.
-- **(c) Every loop waiting on a stream state is bounded and fails with a diagnostic.** `until` (3 s), `within` (3 s by default, 5 s for `close()` under a reap mock), `stillPending` (100 ms) and `sendUntilBackedUp` (at most 64 sends) each fail naming what never happened, inside the `try` whose `finally` closes the child.
+- **(b) Every "nothing happened" claim is witnessed at the boundary where it would happen, at the time it would happen.** No write attempted is shown by `write call`, logged synchronously when `stdin.write` is called, staying unchanged through the refusal and 50 ms after it (amended in round 3: the round-2 witness counted callbacks, which a scheduled write could run after the assertion); no spawn by the spawn spy's call count; no input error by the log at the witnessed `close`. Each witness has a case where it does fire, so it is shown to be live.
+- **(c) Every loop is bounded and fails with a diagnostic** (amended in round 3: every loop, not only those waiting on a stream state). A loop whose body can complete without yielding to the timers needs a count bound, since a time bound never gets to run. `until` (3 s), `within` (3 s by default, 5 s for `close()` under a reap mock), `stillPending` (100 ms), `sendUntilBackedUp` (at most 64 sends) and `readAll` (at most the frames each case expects) each fail naming what never happened, inside the `try` whose `finally` closes the child.
 - **(d) Each case's negative control is named in the table below.**
 
 Fixes:
@@ -206,6 +206,54 @@ Pre-review impact check:
 - Leftovers: a mutation that leaves a group unreaped (`reap kills once`) leaves a process behind once the runner's timeout kills the run; the loop's processes were cleaned up after it.
 
 Checks: the new file and `agent-child.test.ts` on macOS, 38/38; the Linux `--init` loop, 30 runs in `node:24.22.2-bookworm` under `timeout 60` each, 30 passed, 0 failed, 0 hung, 7.0 to 8.5 s a run; the fast suite (`pnpm test`), 989/989; `tsc --noEmit`, readability lint, format check, `pnpm test:known-issues` (38/38), `openspec validate --strict` and the markdown lint, all clean. The full PostgreSQL and process tiers are left to CI.
+
+### PR-B review round 3
+
+**2026-12-08.** Reviewed `fb46f599`: five Important findings and a Low. All hold. Findings 1 to 4 are design rule 2 again: checklist (a) and (d) for findings 1 and 2, and holes in checklist (b) and (c) themselves for findings 3 and 4. Both of those checklist rules are amended above, and the amended rules are applied to every case in the file. Finding 5 is rule 1 again, plus rule 3 on settlement claims.
+
+1. **The reap continues after the streams close.** Both reap cases now use a CLI that leaves a descendant in its group holding none of its streams and ignoring SIGTERM, then exits. The test witnesses Node's `close` and checks the group is still there before calling `close()`. One case holds back the first three `SIGKILL`s and requires at least four, with the group gone afterwards. The other holds back every kill until the reap deadline, then requires a later `close()` to leave the group gone. The negative control loops only while `!this.ended`, dropping `groupAlive()`.
+2. **The truncated line and the malformed body are final only at close.** Each error case writes its bytes and exits while a descendant holds the output open. With the bytes and the exit witnessed, a read stays pending for 100 ms and no close is logged; only after the release and the witnessed close does it fail. The JSON body now arrives in two chunks, each released by a marker. A read started after the first chunk stays pending, then returns the body at close. The negative controls refuse a partial line as it arrives and refuse a JSON prefix on its first failed parse.
+3. **No-write claims witness the call, not the callback.** `witnessProcess` logs `write call` synchronously when `stdin.write` is called. `refusedWithoutWrite` asserts that count is unchanged through the refusal and for 50 ms after it. It is applied to every no-write claim in the file: both sends in the post-close case, and the send refused by the failed turn in the failure-then-memory case. The callback-only case asserts `write call` comes before its `ERR_STREAM_DESTROYED` callback, so the witness is shown to fire. The negative controls schedule a write 10 ms after each kind of refusal. The spawn-unavailable case makes no no-write claim; its send refuses before a child exists.
+4. **Every loop is bounded.** `readAll` takes the most frames its case expects and stops with `more than N frames` on the first extra frame. A queue that returns its head without consuming it never yields to the timers, so a time bound alone could not stop it. Every call passes its count. The sweep of the file's loops found these: `until`, `stillPending`, `within` and `delay` run on the real clock even in the drain cases, whose mocked timers replace only the global `setTimeout`; the drain cases' own `until` and `within` calls passing shows this, and a scratch test confirmed that a `timers/promises` delay still runs on the real clock with only `setTimeout` mocked. `sendUntilBackedUp` stops at 64 sends. The `for` loops over `cases`, `[false, true]` and `chunked`'s chunks are finite. The fixtures' `setInterval` waits run in the CLI process, which each case's `finally` reaps. The negative control makes `next()` return the head without consuming it; the affected cases fail with `more than N frames` instead of hanging.
+5. **KI-035 and the design name the Codex settlement window.** A callback-only refusal fails a Codex turn only if its rejection wins the delivery's race against `stopDelivery()` (`session-adapters.ts:101,667`) and the body sees the abort (`:637,657`) before it accepts `turn/completed` (`:646`). After that point the `catch` that maps it to `agent_delivery_failed` (`:662`) is behind the body, and the turn stays completed. An in-flight refusal is different: the stdin `error` makes `AgentChild` record the failure and clear its queue directly (`child.ts:143`), with no delivery race.
+
+Low: the proposal's BI-029 entry now says its PR-A (the recorder in `AgentChild`) merged in #362 (`13440e72`) and its PR-B (storage at settlement) is still to come. BI-029 PR-A is all PR-C's BI-029 prerequisite asks for, so PR-C now waits only on this PR-B. PR-E still waits on BI-029 PR-B.
+
+Mutations: 32 in `child.ts`, each applied to a copy and restored from it, with `cmp` clean after. The six new ones are in bold. Every case is failed by at least one, and each new one fails for the reason named above. The reap mutation that used to hang the run until its 120 s bound now fails within the cases' 5 s:
+
+| Case | Mutations that fail it |
+| --- | --- |
+| a CLI that cannot be spawned fails the turn as unavailable | spawn `error` ignored |
+| a CLI that exits after its last frame is read to the end | `exit` drops the queued frames; **`next()` returns the head without consuming it** |
+| a cancelled group that ignores SIGTERM loses its queued output and is killed by the escalation | abort listener not added; no escalation timer |
+| a drain timer that fires just before its deadline waits again, then ends the waiting read | `exit` ends the output; timer-only drain cutoff; drain timer not re-armed; **`next()` returns the head without consuming it** |
+| a failure followed by a memory exit keeps the failure | abort listener not added; memory exit replaces any failure; **write scheduled after a failed-turn refusal** |
+| a group still there at the reap deadline after the streams close is reported pending, and reaped by a later close | no reap deadline; reap kills once only; **reap loops only until the streams close** (no `groupAlive()`) |
+| a send after the output has closed, and after close, is refused without a write | `send()` without its closed-output guard; **write scheduled after a closed-input refusal**; **`next()` returns the head without consuming it** |
+| a send once the CLI has exited fails only in its callback and does not fail the turn | `exit` ends the output; `send()` refuses once `exit` is seen; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
+| a turn cancelled before any output stays cancelled, and output after it is discarded | abort listener not added |
+| a turn cancelled before the CLI starts never spawns it | spawn before the abort check |
+| a write refused by a CLI the kernel then kills for memory reports the memory exit at close | stdin `error` ignored; memory exit does not replace `agent_input_closed`; memory replacement at `exit`, not `close` |
+| after the streams close, the reap sends SIGKILL every tick until the group is gone | reap kills once only; **reap loops only until the streams close** (no `groupAlive()`) |
+| an unterminated last line is a truncated frame, at close | `exit` ends the output; partial last line read as the end; **partial line refused as it arrives** |
+| close before or after the drain deadline still reads the queued frames, then the memory exit | `close()` drops the queue; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
+| each output limit refuses the turn with its own code | no queue limit; no frame limit; no output limit; no error-output limit; invalid lines skipped |
+| error output past the drain deadline is discarded before the timer runs | no stderr drain guard; timer-only drain cutoff; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
+| json framing parses the trailing body at close, and refuses a malformed one | `exit` ends the output; `json` body parsed as soon as it parses; **`json` prefix refused on its first failed parse**; **`next()` returns the head without consuming it** |
+| output past the drain deadline is discarded before the timer runs | no stdout drain guard; timer-only drain cutoff; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
+| output that arrives after the CLI exited cleanly is still read | `exit` ends the output; **`next()` returns the head without consuming it** |
+| queued frames are read after the drain deadline has passed by the clock, then the memory exit | timer-only drain cutoff; `exit` drops the queued frames; **`next()` returns the head without consuming it** |
+| today a write refused by a CLI that exits cleanly after its result discards the result | stdin `error` ignored |
+| today a write refused by a CLI that fails keeps the closed input, not the process failure | stdin `error` ignored |
+
+Pre-review impact check:
+
+- Readers: the file is test-only. Search `grep -rn "an unterminated last line is a truncated frame\|the reap sends SIGKILL every tick\|a group still there at the reap deadline" openspec docs intake-server`. Matches: the 3.1 table, updated; the round-2 mutation table, left as the record of that commit.
+- Siblings: `readAll(` has 12 calls, each with its count. Of the `t.mock.method(process, 'kill'` mocks, the two reap cases and the refused-then-memory case restore theirs in `finally`. `chunked(` has two calls, each with a release reachable before `finally`'s `close()`.
+- Ordering: `closedWithGroupLeft` returns only after the witnessed close, so the reap mocks are installed after it and act only on the reap.
+- Leftovers: a reap case that fails leaves its descendant until `finally`'s unmocked `close()` reaps it. The loop's stray processes were cleaned up afterwards.
+
+Checks: the new file and `agent-child.test.ts` on macOS, 38/38; the Linux `--init` loop, 30 of 30 passed, 0 failed, 0 hung, 7.2 to 8.4 s a run; the fast suite, 989/989; `tsc --noEmit`, readability lint, format check, `pnpm test:known-issues` (38/38), `openspec validate --strict` and the markdown lint, all clean. The full PostgreSQL and process tiers are left to CI.
 
 ## Register rule pass
 
