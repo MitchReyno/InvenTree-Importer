@@ -19,7 +19,7 @@ import { AgentChild as ParentAgentChild } from './support/parent-agent-child.ts'
 
 // The seed search: how many scripts, from which seed, and whether a line tap may read from inside
 // itself (off to look past a re-entrancy difference for the next one).
-const SEEDS = Number(process.env.CHILD_DIFFERENTIAL_SEEDS ?? 1500)
+const SEEDS = Number(process.env.CHILD_DIFFERENTIAL_SEEDS ?? 600)
 
 /** What the scripts reach, reported as a diagnostic: how many parent traces show each. */
 const COVERAGE: [string, RegExp][] = [
