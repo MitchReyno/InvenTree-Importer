@@ -193,7 +193,7 @@ Checks: listed in the PR body.
 - KI-085: run against the pre-refactor lead, 12 of the resume file's 23 tests fail only because each save's fields are listed in key order; with the fields compared as a set, all 23 pass.
 - KI-086: a mutation that splits `drop` into two saves passes all 185 lead tests. One more case of the save-boundaries class: the sweep stops at every save its scenarios reach, and none reaches `lotDropped`, `groupUnformed` or `lotForgotten`.
 - KI-087: the unreadable-checkpoint guard lets an array through and has no test.
-- KI-088: the design's status list and task 2.5 have drifted from the merged code.
+- Plan drift, fixed in the findings PR rather than registered: the design listed a `refused` status the code keeps as `null`, and task 2.5 was unchecked though #375's CI ran the full PG and process tiers green at 5cc6684f.
 
 ## Register rule pass
 
@@ -214,7 +214,6 @@ Defects in today's code, recorded in the [known-issues register](../../../docs/K
 - [KI-085](../../../docs/known-issues/KI-085.md) (Low): the resume test pins the checkpoint's key order, so it fails on the pre-refactor lead unless each save's fields are compared as a set (PR-A post-merge review).
 - [KI-086](../../../docs/known-issues/KI-086.md) (Low): no sweep scenario reaches a dropped lot, an unformed group or a forgotten cached lot, so a drop split over two saves passes every lead test (PR-A post-merge review).
 - [KI-087](../../../docs/known-issues/KI-087.md) (Low): the checkpoint guard lets a JSON array through and has no test (PR-A post-merge review).
-- [KI-088](../../../docs/known-issues/KI-088.md) (Low): the design lists a `refused` status the code does not have, and task 2.5 is unchecked though PR-A merged (PR-A post-merge review).
 
 Overlapping entries this change does not fix: KI-005 and KI-006 (intermittent tests the child and adapter checks run), and the synthetic lead's KI-001, KI-002, KI-003, KI-008, KI-009, KI-011 to KI-016 and KI-025 to KI-027, whose behaviour PR-A preserves.
 
