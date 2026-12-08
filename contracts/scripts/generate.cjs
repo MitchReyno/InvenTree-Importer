@@ -2,13 +2,24 @@ const { mkdir, readFile, writeFile } = require('node:fs/promises')
 const { resolve } = require('node:path')
 const generateOpenApiTypes = require('@invimport/openapi-generator')
 // Pinned Node natively erases the runtime schema module's types; no tsx/tool loader.
-const { schemas, Id, Revision, MEDIA_SOURCE_MAX_BYTES } = require('../src/index.ts')
+const {
+  schemas,
+  Id,
+  Revision,
+  MEDIA_SOURCE_MAX_BYTES,
+  CREDENTIAL_COMMAND_BUDGET_MS,
+  CREDENTIAL_SOCKET_MARGIN_MS,
+  CREDENTIAL_CLIENT_MARGIN_MS,
+} = require('../src/index.ts')
 
 const SETUP_TIMEOUT_MS = 5000
 const CAPTURE_TIMEOUT_MS = 10000
 const MANUAL_TIMEOUT_MS = 45000
 // Exceeds the server's 15-second bounded candidate snapshot plus its context fences.
 const CATALOGUE_SNAPSHOT_TIMEOUT_MS = 20000
+// Outside the server's wait and its connection's extra time, so the server's refusal arrives first.
+const credentialTimeout = (provider) =>
+  CREDENTIAL_COMMAND_BUDGET_MS[provider] + CREDENTIAL_SOCKET_MARGIN_MS + CREDENTIAL_CLIENT_MARGIN_MS
 
 function schemaName(reference) {
   const prefix = '#/components/schemas/'
@@ -331,6 +342,26 @@ async function main() {
             },
           ],
         },
+      },
+      '/api/v1/agents/credentials/claude': {
+        get: get('ClaudeCredential', credentialTimeout('claude')),
+        post: post(
+          'ClaudeCredentialChange',
+          'ClaudeCredentialChangeResult',
+          '200',
+          credentialTimeout('claude'),
+        ),
+      },
+      '/api/v1/agents/credentials/codex': {
+        post: post(
+          'CodexSignInCommand',
+          'CodexSignInCommandResult',
+          '200',
+          credentialTimeout('codex'),
+        ),
+      },
+      '/api/v1/agents/credentials/codex/status': {
+        post: post('CodexSignInPoll', 'CodexSignInStatus', '200', credentialTimeout('codex')),
       },
       '/api/v1/agents/sign-in-failures': {
         get: get('ProviderSignInFailures', CAPTURE_TIMEOUT_MS),

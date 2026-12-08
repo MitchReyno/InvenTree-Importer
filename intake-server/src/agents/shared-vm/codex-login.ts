@@ -14,6 +14,12 @@ type Login = { rpc: AccountRpc; device: Device; home: string; expires: number }
 
 const unavailable = () => new Error('codex_account_unavailable')
 
+/**
+ * Marks an action's `disconnected` result that only ended an expired sign-in attempt. A symbol, so
+ * the management listener's JSON answer is unchanged.
+ */
+export const ENDED_EXPIRED = Symbol('ended-expired-sign-in')
+
 type AccountRpc = Pick<LoginRpc, 'request' | 'connected' | 'close' | 'completion'> & {
   initialize(): Promise<unknown>
 }
@@ -543,7 +549,9 @@ export class CodexAccount {
           }
           await this.abandon()
         }
-        return { state: 'disconnected' }
+        return expired
+          ? { state: 'disconnected', [ENDED_EXPIRED]: true }
+          : { state: 'disconnected' }
       }
       if (action !== 'status') {
         throw unavailable()

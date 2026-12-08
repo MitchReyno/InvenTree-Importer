@@ -1,0 +1,445 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { Pool } from 'pg'
+import {
+  COMMAND_REPLY_CHANNEL,
+  COMMAND_REQUEST_CHANNEL,
+  credentialCommandClient,
+  credentialCommandServer,
+  nondecreasingClock,
+  openMessage,
+  sealMessage,
+  type CommandHeader,
+  type CommandRunner,
+  type WorkerCommandAnswer,
+} from '#/agents/credential-command-channel.ts'
+import { serveProviderStatusRequests } from '#/agents/provider-status-channel.ts'
+import type { CredentialCommand } from '#/agents/shared-vm/credential-command.ts'
+
+const binding = {
+  actorId: '10000000-0000-4000-8000-000000000001',
+  targetId: '10000000-0000-4000-8000-000000000002',
+  targetContextId: '10000000-0000-4000-8000-000000000003',
+  channelSecret: 'channel-secret-for-the-credential-command-tests',
+}
+const token = 'sk-ant-oat01-channel-sentinel-token'
+const revision = '20000000-0000-4000-8000-000000000001'
+const save: CredentialCommand = { provider: 'claude', action: 'save', revision, token }
+const poll: CredentialCommand = { provider: 'codex', action: 'status' }
+
+function header(overrides: Partial<CommandHeader> = {}): CommandHeader {
+  return {
+    protocol: 'bench-credential-command/1',
+    kind: 'request',
+    id: randomUUID(),
+    actor_id: binding.actorId,
+    target_id: binding.targetId,
+    target_context_id: binding.targetContextId,
+    dispatch_key: randomUUID(),
+    expires_at: Date.now() + 5000,
+    ...overrides,
+  }
+}
+
+/** A pool whose clients record each `pg_notify` and answer every other query at once. */
+function notifyingPool() {
+  const sent: { channel: string; payload: string }[] = []
+  const clients: EventEmitter[] = []
+  const pool = {
+    connect: async () => {
+      const client = Object.assign(new EventEmitter(), {
+        query: async (sql: string, values?: string[]) => {
+          if (sql.includes('pg_notify') && values) {
+            sent.push({ channel: values[0], payload: values[1] })
+          }
+          return { rows: [] }
+        },
+        release: () => {},
+      })
+      clients.push(client)
+      return client
+    },
+    query: async (sql: string, values?: string[]) => {
+      if (sql.includes('pg_notify') && values) {
+        sent.push({ channel: values[0], payload: values[1] })
+      }
+      return { rows: [] }
+    },
+  } as unknown as Pool
+  return { pool, sent, clients }
+}
+
+function recordingRunner(answer: WorkerCommandAnswer = { provider: 'claude', outcome: 'stale' }) {
+  const runs: CredentialCommand[] = []
+  const run: CommandRunner = async (command) => {
+    runs.push(command)
+    return command.provider === answer.provider
+      ? answer
+      : { provider: command.provider, outcome: 'busy' }
+  }
+  return { runs, run }
+}
+
+async function settle() {
+  await delay(20)
+}
+
+test('a sealed command carries no plaintext token, and opens only as itself', () => {
+  const sealedHeader = header()
+  const payload = sealMessage(binding, sealedHeader, { command: save })
+  assert.ok(!payload.includes(token))
+  assert.ok(!payload.includes('oat01'))
+  assert.ok(
+    !Buffer.from(payload).toString('base64').includes(Buffer.from(token).toString('base64')),
+  )
+
+  const opened = openMessage(binding, 'request', payload)
+  assert.deepEqual(opened, { header: sealedHeader, body: { command: save } })
+  // A request cannot pass as a reply, nor open under another secret or scope.
+  assert.equal(openMessage(binding, 'reply', payload), undefined)
+  assert.equal(
+    openMessage({ ...binding, channelSecret: 'another-secret' }, 'request', payload),
+    undefined,
+  )
+  assert.equal(openMessage({ ...binding, actorId: randomUUID() }, 'request', payload), undefined)
+
+  // Moving the sealed body under a changed header fails authentication.
+  const message = JSON.parse(payload) as Record<string, string>
+  const changes: Partial<CommandHeader>[] = [
+    { dispatch_key: randomUUID() },
+    { expires_at: sealedHeader.expires_at + 1 },
+    { id: randomUUID() },
+  ]
+  for (const change of changes) {
+    const moved = JSON.stringify({ ...message, h: JSON.stringify({ ...sealedHeader, ...change }) })
+    assert.equal(openMessage(binding, 'request', moved), undefined, JSON.stringify(change))
+  }
+})
+
+test('the same message reaches the guest once, after a listener reconnect too', async () => {
+  const { pool, sent, clients } = notifyingPool()
+  const { runs, run } = recordingRunner()
+  const commands = credentialCommandServer(pool, binding, run)
+  const status = serveProviderStatusRequests(
+    pool,
+    binding,
+    async () => {
+      throw new Error('no status here')
+    },
+    { [COMMAND_REQUEST_CHANNEL]: commands.receive },
+  )
+  try {
+    const payload = sealMessage(binding, header(), { command: save })
+    const notify = (client: EventEmitter) =>
+      client.emit('notification', { channel: COMMAND_REQUEST_CHANNEL, payload })
+
+    await settle()
+    const first = clients[0]
+    notify(first)
+    notify(first)
+    await settle()
+    assert.equal(runs.length, 1)
+
+    // The listening connection fails; the worker listens again on a new one.
+    first.emit('error', new Error('terminated'))
+    const relistened = Date.now() + 3000
+    while (clients.length < 2 && Date.now() < relistened) {
+      await delay(20)
+    }
+    await settle()
+    notify(clients.at(-1)!)
+    await settle()
+    assert.equal(runs.length, 1)
+    // One reply went out, sealed and without the token.
+    const replies = sent.filter((message) => message.channel === COMMAND_REPLY_CHANNEL)
+    assert.equal(replies.length, 1)
+    assert.ok(!replies[0].payload.includes(token))
+  } finally {
+    await status.close()
+    await commands.close()
+  }
+})
+
+test('a wall clock stepped back revives no expired message', async () => {
+  const { pool } = notifyingPool()
+  const { runs, run } = recordingRunner()
+  let wall = Date.now()
+  const commands = credentialCommandServer(
+    pool,
+    binding,
+    run,
+    nondecreasingClock(() => wall),
+  )
+  const start = wall
+  const replayed = sealMessage(binding, header({ expires_at: start + 1000 }), { command: save })
+
+  commands.receive(replayed)
+  await settle()
+  assert.equal(runs.length, 1)
+  // Past its expiry, another message prunes it from the accepted set.
+  wall = start + 2000
+  commands.receive(sealMessage(binding, header({ expires_at: wall + 1000 }), { command: save }))
+  await settle()
+  assert.equal(runs.length, 2)
+  // The wall clock steps back to before the first expiry.
+  wall = start
+  commands.receive(replayed)
+  await settle()
+  assert.equal(runs.length, 2)
+  await commands.close()
+})
+
+test('a dispatch key reaches the guest once, on a new message too, and a refusal is not success', async () => {
+  const { pool, sent } = notifyingPool()
+  const { runs, run } = recordingRunner({
+    provider: 'codex',
+    outcome: 'pending',
+    login_id: 'be8d5568-670e-4618-a98a-557c7c7862d0',
+    verification_url: 'https://auth.openai.com/codex/device',
+    user_code: 'ABCD-1234',
+  })
+  const commands = credentialCommandServer(pool, binding, run)
+  const key = randomUUID()
+
+  commands.receive(sealMessage(binding, header({ dispatch_key: key }), { command: poll }))
+  await settle()
+  // The same poll again, as a new message with the same key.
+  const again = header({ dispatch_key: key })
+  commands.receive(sealMessage(binding, again, { command: poll }))
+  await settle()
+  assert.equal(runs.length, 1)
+
+  const reply = sent.map((message) => openMessage(binding, 'reply', message.payload)).at(-1)
+  assert.equal(reply?.header.id, again.id)
+  assert.deepEqual(reply?.body, { answer: { provider: 'codex', outcome: 'already_dispatched' } })
+  // The next poll has its own key and reaches the guest.
+  commands.receive(sealMessage(binding, header(), { command: poll }))
+  await settle()
+  assert.equal(runs.length, 2)
+  await commands.close()
+})
+
+test('a second command while one runs is answered busy, and is not run later', async () => {
+  const { pool, sent } = notifyingPool()
+  const runs: CredentialCommand[] = []
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const commands = credentialCommandServer(pool, binding, async (command) => {
+    runs.push(command)
+    await held
+    return { provider: 'claude', outcome: 'saved', revision }
+  })
+  commands.receive(sealMessage(binding, header(), { command: save }))
+  await settle()
+  const second = header()
+  commands.receive(sealMessage(binding, second, { command: save }))
+  await settle()
+  const busy = openMessage(binding, 'reply', sent.at(-1)!.payload)
+  assert.equal(busy?.header.id, second.id)
+  assert.deepEqual(busy?.body, { answer: { provider: 'claude', outcome: 'busy' } })
+  release()
+  await commands.close()
+  assert.equal(runs.length, 1)
+})
+
+test('a request past its deadline, or too far ahead, is not run', async () => {
+  const { pool } = notifyingPool()
+  const { runs, run } = recordingRunner()
+  const commands = credentialCommandServer(pool, binding, run)
+  commands.receive(sealMessage(binding, header({ expires_at: Date.now() - 1 }), { command: save }))
+  commands.receive(
+    sealMessage(binding, header({ expires_at: Date.now() + 10 * 60_000 }), { command: save }),
+  )
+  // A body that isn't a command the guest would accept.
+  commands.receive(
+    sealMessage(binding, header(), { command: { ...save, token: 'sk-ant-api03-x' } }),
+  )
+  await settle()
+  assert.equal(runs.length, 0)
+  await commands.close()
+})
+
+/** A reply listener's pool: its one client lets a test deliver notifications. */
+function listeningPool() {
+  const listeners: EventEmitter[] = []
+  const pool = {
+    connect: async () => {
+      const client = Object.assign(new EventEmitter(), {
+        query: async () => ({ rows: [] }),
+        release: () => {},
+      })
+      listeners.push(client)
+      return client
+    },
+  } as unknown as Pool
+  return { pool, listeners }
+}
+
+test('the API takes the reply to its own request, and drops one after its deadline', async () => {
+  const listen = listeningPool()
+  const send = notifyingPool()
+  const client = credentialCommandClient(listen.pool, send.pool, binding)
+  try {
+    const answering = client.send(save, randomUUID(), 2000)
+    await settle()
+    const request = openMessage(binding, 'request', send.sent[0].payload)
+    assert.ok(request)
+    assert.ok(!send.sent[0].payload.includes(token))
+    // Another request's reply, then a reply carrying a token, are both ignored.
+    const other = sealMessage(
+      binding,
+      { ...request.header, kind: 'reply', id: randomUUID() },
+      {
+        answer: { provider: 'claude', outcome: 'stale' },
+      },
+    )
+    const leaking = sealMessage(
+      binding,
+      { ...request.header, kind: 'reply' },
+      {
+        answer: { provider: 'claude', outcome: 'saved', revision, token },
+      },
+    )
+    const reply = sealMessage(
+      binding,
+      { ...request.header, kind: 'reply' },
+      {
+        answer: { provider: 'claude', outcome: 'saved', revision },
+      },
+    )
+    for (const payload of [other, leaking, reply]) {
+      listen.listeners[0].emit('notification', { channel: COMMAND_REPLY_CHANNEL, payload })
+    }
+    assert.deepEqual(await answering, { provider: 'claude', outcome: 'saved', revision })
+
+    // No reply in time is no answer: the guest may or may not have acted.
+    const started = Date.now()
+    const late = client.send(save, randomUUID(), 300)
+    await settle()
+    const lateRequest = openMessage(binding, 'request', send.sent[1].payload)!
+    assert.equal(await late, undefined)
+    assert.ok(Date.now() - started < 600)
+    const lateReply = sealMessage(
+      binding,
+      { ...lateRequest.header, kind: 'reply' },
+      {
+        answer: { provider: 'claude', outcome: 'saved', revision },
+      },
+    )
+    listen.listeners[0].emit('notification', { channel: COMMAND_REPLY_CHANNEL, payload: lateReply })
+  } finally {
+    await client.close()
+  }
+})
+
+test('a reply arriving at or after the deadline is no answer, whatever settles first', async (t) => {
+  const listen = listeningPool()
+  const realNow = performance.now.bind(performance)
+  let late = 0
+  t.mock.method(performance, 'now', () => realNow() + late)
+  // The notification query delivers the reply, but only once the deadline has passed; the query
+  // then completes at once, before the API's own expiry timer has fired.
+  const sendPool = {
+    connect: async () =>
+      Object.assign(new EventEmitter(), {
+        query: async (_sql: string, values: string[]) => {
+          const request = openMessage(binding, 'request', values[1])!
+          const reply = sealMessage(
+            binding,
+            { ...request.header, kind: 'reply' },
+            { answer: { provider: 'claude', outcome: 'saved', revision } },
+          )
+          late = 1000
+          listen.listeners[0].emit('notification', {
+            channel: COMMAND_REPLY_CHANNEL,
+            payload: reply,
+          })
+          return { rows: [] }
+        },
+        release: () => {},
+      }),
+  } as unknown as Pool
+  const client = credentialCommandClient(listen.pool, sendPool, binding)
+  try {
+    assert.equal(await client.send(save, randomUUID(), 300), undefined)
+  } finally {
+    await client.close()
+  }
+})
+
+test('a caller waiting through a failed listen is answered once the listener recovers', async () => {
+  const listeners: EventEmitter[] = []
+  let attempts = 0
+  const listenPool = {
+    connect: async () => {
+      attempts += 1
+      if (attempts === 1) {
+        throw new Error('connection refused')
+      }
+      const client = Object.assign(new EventEmitter(), {
+        query: async () => ({ rows: [] }),
+        release: () => {},
+      })
+      listeners.push(client)
+      return client
+    },
+  } as unknown as Pool
+  const send = notifyingPool()
+  const client = credentialCommandClient(listenPool, send.pool, binding)
+  try {
+    const answering = client.send(save, randomUUID(), 5000)
+    while (send.sent.length === 0) {
+      await delay(20)
+    }
+    const request = openMessage(binding, 'request', send.sent[0].payload)!
+    const reply = sealMessage(
+      binding,
+      { ...request.header, kind: 'reply' },
+      {
+        answer: { provider: 'claude', outcome: 'saved', revision },
+      },
+    )
+    listeners[0].emit('notification', { channel: COMMAND_REPLY_CHANNEL, payload: reply })
+    assert.deepEqual(await answering, { provider: 'claude', outcome: 'saved', revision })
+    assert.equal(attempts, 2)
+  } finally {
+    await client.close()
+  }
+})
+
+test('no key comes from a missing or short secret, so nothing is sealed under a known key', () => {
+  for (const channelSecret of ['', 'too-short']) {
+    const weak = { ...binding, channelSecret }
+    assert.throws(() => sealMessage(weak, header(), { command: save }), /processing_channel/)
+    const sealed = sealMessage(binding, header(), { command: save })
+    assert.equal(openMessage(weak, 'request', sealed), undefined)
+  }
+})
+
+test('a lock lost, or a deadline passed, before publishing sends nothing and says so', async () => {
+  const listen = listeningPool()
+  const send = notifyingPool()
+  const client = credentialCommandClient(listen.pool, send.pool, binding)
+  try {
+    assert.deepEqual(await client.send(save, randomUUID(), 2000, () => false), {
+      provider: 'claude',
+      outcome: 'not_sent',
+    })
+    assert.equal(send.sent.length, 0)
+  } finally {
+    await client.close()
+  }
+  // The listener never becomes ready, so the deadline passes before anything is published.
+  const never = { connect: () => new Promise(() => {}) } as unknown as Pool
+  const waiting = credentialCommandClient(never, send.pool, binding)
+  assert.deepEqual(await waiting.send(save, randomUUID(), 100), {
+    provider: 'claude',
+    outcome: 'not_sent',
+  })
+  assert.equal(send.sent.length, 0)
+})
