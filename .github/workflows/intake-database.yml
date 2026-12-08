@@ -1,0 +1,159 @@
+name: Intake database
+
+on:
+  workflow_call:
+
+jobs:
+  # PostgreSQL files, four shards. Intake PostgreSQL is the stable check for the group.
+  intake-pg:
+    name: Intake ${{ matrix.tier.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Let every shard finish so the rollup can publish every report.
+      fail-fast: false
+      matrix:
+        tier:
+          - { name: 'PostgreSQL 1/4', script: 'test:pg', shard: '1/4', group: 'pg' }
+          - { name: 'PostgreSQL 2/4', script: 'test:pg', shard: '2/4', group: 'pg' }
+          - { name: 'PostgreSQL 3/4', script: 'test:pg', shard: '3/4', group: 'pg' }
+          - { name: 'PostgreSQL 4/4', script: 'test:pg', shard: '4/4', group: 'pg' }
+    services: &intake-shard-services
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-owned-disposable-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+          --cpus 1 --memory 512m --pids-limit 128
+    env: &intake-shard-env
+      INTAKE_TEST_ADMIN_URL: postgresql://postgres:ci-owned-disposable-only@127.0.0.1:5432/postgres
+      INTAKE_TEST_ALLOW_CREATE_DATABASE: owned-sandbox
+    steps: &intake-shard-steps
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Build bounded decoder and isolated resource probe images
+        run: |
+          mkdir -p .temp/ci-media
+          node intake-server/scripts/build-media-image.cjs --output-file .temp/ci-media/decoder-image
+          IFS= read -r INTAKE_MEDIA_DECODER_IMAGE < .temp/ci-media/decoder-image
+          export INTAKE_MEDIA_DECODER_IMAGE
+          node intake-server/scripts/build-media-probe.cjs --output-file .temp/ci-media/probe-image
+          IFS= read -r INTAKE_MEDIA_PROBE_IMAGE < .temp/ci-media/probe-image
+          {
+            printf 'INTAKE_MEDIA_DECODER_IMAGE=%s\n' "$INTAKE_MEDIA_DECODER_IMAGE"
+            printf 'INTAKE_MEDIA_PROBE_IMAGE=%s\n' "$INTAKE_MEDIA_PROBE_IMAGE"
+          } >> "$GITHUB_ENV"
+      - name: Record the shard
+        env:
+          SHARD_NAME: ${{ matrix.tier.name }}
+          SHARD_KEY: ${{ matrix.tier.shard }}
+          TIER_SCRIPT: ${{ matrix.tier.script }}
+          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
+        run: |
+          mkdir -p "$REPORT_DIR"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          destination = Path(os.environ["REPORT_DIR"]) / "shard.json"
+          destination.write_text(
+              json.dumps(
+                  {
+                      "name": os.environ["SHARD_NAME"],
+                      "script": os.environ["TIER_SCRIPT"],
+                      "shard": os.environ["SHARD_KEY"],
+                  },
+                  indent=2,
+              )
+              + "\n",
+              encoding="utf-8",
+          )
+          PY
+      - name: Run ${{ matrix.tier.script }} ${{ matrix.tier.shard }}
+        id: tests
+        env:
+          INTAKE_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+          INTAKE_TEST_SHARD: ${{ matrix.tier.shard }}
+          INTAKE_TEST_JUNIT: ${{ github.workspace }}/.temp/ci-shard-reports/junit.xml
+          TIER_SCRIPT: ${{ matrix.tier.script }}
+        run: pnpm --filter @invimport/intake-server run "$TIER_SCRIPT"
+      - name: Upload the shard report
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: intake-shard-${{ matrix.tier.group }}-${{ strategy.job-index }}
+          path: .temp/ci-shard-reports/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Parallel process files in two shards, plus the serial process files.
+  intake-process:
+    name: Intake ${{ matrix.tier.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tier:
+          - { name: 'process 1/2', script: 'test:process:parallel', shard: '1/2', group: 'process' }
+          - { name: 'process 2/2', script: 'test:process:parallel', shard: '2/2', group: 'process' }
+          - { name: 'process serial', script: 'test:process:serial', shard: '', group: 'process' }
+    services: *intake-shard-services
+    env: *intake-shard-env
+    steps: *intake-shard-steps
+
+  # Require "Test / Intake database / Intake PostgreSQL". Skipped with the shards; a skipped
+  # required check does not block a merge, and this job fails when any shard
+  # failed or was cancelled.
+  intake-pg-report:
+    name: Intake PostgreSQL
+    needs: intake-pg
+    if: ${{ always() && !cancelled() && needs.intake-pg.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: intake-shard-pg-*
+          path: .temp/ci-shard-reports
+      - name: Publish the combined report
+        env:
+          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
+          SHARD_RESULT: ${{ needs.intake-pg.result }}
+          REPORT_TITLE: Intake PostgreSQL
+        run: python3 .github/scripts/shard_report.py
+
+  # Require "Test / Intake database / Intake process". Same skip and failure rules as above.
+  intake-process-report:
+    name: Intake process
+    needs: intake-process
+    if: ${{ always() && !cancelled() && needs.intake-process.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: intake-shard-process-*
+          path: .temp/ci-shard-reports
+      - name: Publish the combined report
+        env:
+          REPORT_DIR: ${{ github.workspace }}/.temp/ci-shard-reports
+          SHARD_RESULT: ${{ needs.intake-process.result }}
+          REPORT_TITLE: Intake process
+        run: python3 .github/scripts/shard_report.py

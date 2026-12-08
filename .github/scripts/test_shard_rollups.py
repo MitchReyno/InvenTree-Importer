@@ -6,6 +6,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 TEST_WORKFLOW = WORKFLOWS / "test.yml"
+INTAKE_DATABASE_WORKFLOW = WORKFLOWS / "intake-database.yml"
 CI_WORKFLOW = WORKFLOWS / "ci.yml"
 PACKAGE = ROOT / "intake-server" / "package.json"
 
@@ -33,7 +34,7 @@ RETIRED_NODE_20_ACTIONS = (
 
 class ShardRollupTests(unittest.TestCase):
     def test_each_group_has_a_rollup_that_follows_its_shards(self) -> None:
-        workflow = TEST_WORKFLOW.read_text(encoding="utf-8")
+        workflow = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
         for shard_job, rollup_name in (
             ("intake-pg", "Intake PostgreSQL"),
             ("intake-process", "Intake process"),
@@ -73,6 +74,22 @@ class ShardRollupTests(unittest.TestCase):
                 self.assertIn("INTAKE_TEST_JUNIT", package)
                 self.assertIn(f'"{script}":', package)
         self.assertEqual(package.count("--test-reporter=junit"), 3)
+
+    def test_database_shards_are_nested_under_test(self) -> None:
+        caller = TEST_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            "name: Intake database\n    if: ${{ inputs.intake }}\n",
+            caller,
+        )
+        database_job = caller.split("name: Intake database\n", 1)[1].split(
+            "uses: ./.github/workflows/intake-database.yml\n", 1
+        )[0]
+        self.assertIn("actions: write", database_job)
+        self.assertNotIn("intake-pg:", caller)
+        self.assertNotIn("fail-fast:", caller)
+        nested = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("intake-pg:\n", nested)
+        self.assertIn("intake-process:\n", nested)
 
     def test_workflow_actions_run_on_node_24(self) -> None:
         workflow = "\n".join(
