@@ -159,6 +159,7 @@ export async function appendSessionInbox(
   if (submission.receiptOnly) {
     fail('update_required', 409)
   }
+  // TODO(KI-074): the named session is checked here but not stored, so delivery follows the lot.
   if (
     submission.attemptId &&
     !(await readsLot(client, submission.lineageId, submission.attemptId))

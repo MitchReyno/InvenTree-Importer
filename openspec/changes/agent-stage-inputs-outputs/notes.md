@@ -721,7 +721,7 @@ Found while checking: KI-073, an App test of Settings' back link that fails sinc
 
 **Round 11 impact check.** Searched `historyRows(`, `resolveHistoryEntries(`, `context.jobs`, `sessionPageHref(`, `retryUnavailable`, `sendUnavailable`, `nameLots` and `onlySession`.
 - `historyRows` has one caller; only a pinned read sets `members`, which the resolver reads only for proposals; inbox IDs still follow `jobs`, so the activity read and unpinned reads are unchanged.
-- Every `sessionPageHref` caller passes an attempt or `null` (checked by the type); `null` remains only for a workspace opening a job with no row.
+- Every `sessionPageHref` caller passes an attempt or `null` (checked by the type); `null` is passed only where no session is in hand: a workspace opening a job with no row, and links whose context or proposal names no attempt.
 - `retryUnavailable` is set by the drawer's panel (unpinned only) and the page (the workspace's read and archive reasons); `sendUnavailable` is unchanged.
 - `nameLots` is set by the drawer and now the page; `onlySession` is used only by the page.
 
@@ -730,6 +730,16 @@ Found while checking: KI-073, an App test of Settings' back link that fails sinc
 - A retry is blocked by the gate or `retryUnavailable`, not by the session no longer reading the lot, and shows in a cancelled session as well.
 - The chat route passes `outdatedWrite(request)` and the named attempt.
 - Closing the drawer clears its session's draft, and any draft typed before the session was pinned (`UNPINNED_SESSION`, now shared by the drawer and the page).
+
+**Round 11 (Codex, on 3061888d): no Critical, five Important, three Minor; stopped for Mitch.** The shared cause is the same class: the opening lot still controls some of a session's behaviour.
+1. A named send is checked against its session when accepted but stored by lot lineage, so after the lot leaves the group an unread message can reach the lot's next session.
+2. A group's unconfirmed send is held under the lot it went through, so reopening the session through another lot hides its Retry.
+3. A draft typed in an unpinned drawer vanishes when the first verified read pins the session, and closing then deletes it.
+4. A row drawn from a restored snapshot can link to its stand-in attempt ID, which the history read doesn't know.
+5. A pinned page's opening brief and first divider come from the lot in the URL, not the session.
+Minor: the boundary check isn't applied to a decoded refusal; earlier-attempt folds name attempts without linking them; the drawer's retry isn't gated on archive or a pending read, and the notes overstate `sessionPageHref`'s `null` callers.
+
+**Round 11 decision (Mitch, 2026-12-08): register all eight and merge.** No round-11 finding was Critical. The five Important and three Minor findings are KI-074 to KI-081, each marked with a `TODO` at its code site; a follow-up change would make the session, not the lot, own sends, drafts and the opening brief.
 
 **Execution.** Each fix's test was written first and failed; each fix, removed again from a backup copy, made its test fail, and the file was restored from the backup and checked with `cmp`.
 

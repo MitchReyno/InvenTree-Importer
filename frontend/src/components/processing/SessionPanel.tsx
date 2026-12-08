@@ -58,6 +58,7 @@ export function SessionPanel({
   live = true,
 }: Props) {
   const history = useNewestHistory(client.history, batchId, job.id, attemptId)
+  // TODO(KI-076): the key changes when the session pins, so an unpinned draft disappears.
   const storeKey = usePendingSendKey(batchId, job.id, attemptId ?? UNPINNED_SESSION)
   const pending = usePendingSends(storeKey)
   const step = processingStepFor(job.stage)
@@ -124,6 +125,7 @@ export function SessionPanel({
         state={sessionState}
         newestInboxSeq={newestInboxSeq(entries)}
         sendUnavailable={sendReason(attemptId, live, session)}
+        // TODO(KI-081): also wait for the Processing read and refuse in an archived batch.
         retryUnavailable={attemptId ? undefined : UNPINNED}
         send={(text, key) =>
           client.chat(batchId, job.id, { idempotency_key: key, text, attempt_id: attemptId! }, key)

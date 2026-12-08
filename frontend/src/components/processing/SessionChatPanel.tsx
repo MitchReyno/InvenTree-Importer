@@ -98,6 +98,7 @@ async function deliver(
     if (!hasPendingSendKey(session.storeKey, key)) {
       return 'unconfirmed'
     }
+    // TODO(KI-079): accept a dispatched refusal only if no history boundary began meanwhile.
     if (notReading(error)) {
       dropPendingSend(session.storeKey, key)
       refresh?.()

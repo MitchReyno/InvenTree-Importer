@@ -29,6 +29,7 @@ export function JobEarlierAttempts({ batchId, jobId, attemptId, count, history }
     queryFn: () => readNewestHistory(history, batchId, jobId),
     enabled: opened,
   })
+  // TODO(KI-080): earlier attempts carry no page link, so they can't be opened from here.
   const attempts = query.data ? earlierAttemptsOf(query.data.session, attemptId) : undefined
   let status: 'loading' | 'failed' | undefined
   if (opened && !attempts) {

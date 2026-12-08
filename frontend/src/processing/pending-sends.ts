@@ -98,6 +98,7 @@ export function pendingSendKey(
   jobId: string,
   attemptId: string,
 ) {
+  // TODO(KI-075): keyed by lot, so another lot of the same session can't find these sends.
   return [scopeKey(scope), batchId, jobId, attemptId].join('|')
 }
 
