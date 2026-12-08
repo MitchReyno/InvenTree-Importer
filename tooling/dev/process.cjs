@@ -1,5 +1,7 @@
 const { spawn } = require('node:child_process')
+const { StringDecoder } = require('node:string_decoder')
 const { setTimeout: delay } = require('node:timers/promises')
+const { createLineWriter, formatLogLine, useColor } = require('./log-format.cjs')
 
 /** `group` signals the whole process group, for commands that run their real work in a child. */
 function launch(name, command, args, { group = false, ...options }, ready) {
@@ -22,12 +24,40 @@ function launch(name, command, args, { group = false, ...options }, ready) {
       resolve({ code, signal })
     })
   })
+  // Ready checks read `text`, the child's own output. The terminal gets one formatted line per
+  // record, so a JSON event and a ready token look the same kind of log.
+  const color = useColor(process.stdout)
+  const writers = []
   for (const stream of [child.stdout, child.stderr]) {
+    const decoder = new StringDecoder('utf8')
+    const lines = createLineWriter((line) => {
+      const rendered = formatLogLine(line, { service: name, color })
+      if (rendered.length > 0) {
+        process.stdout.write(`${rendered}\n`)
+      }
+    })
+    writers.push(lines)
     stream.on('data', (bytes) => {
-      process.stdout.write(`[${name}] ${bytes}`)
-      text = (text + bytes.toString()).slice(-16384)
+      const chunk = decoder.write(bytes)
+      if (chunk.length > 0) {
+        text = (text + chunk).slice(-16384)
+        lines.push(chunk)
+      }
+    })
+    stream.on('end', () => {
+      const rest = decoder.end()
+      if (rest.length > 0) {
+        text = (text + rest).slice(-16384)
+        lines.push(rest)
+      }
+      lines.flush()
     })
   }
+  child.once('close', () => {
+    for (const lines of writers) {
+      lines.flush()
+    }
+  })
   return {
     name,
     child,

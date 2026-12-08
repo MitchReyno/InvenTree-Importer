@@ -1,0 +1,192 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { setTimeout: delay } = require('node:timers/promises')
+const { launch, stop } = require('../dev/process.cjs')
+const { createLineWriter, formatLogLine, useColor } = require('../dev/log-format.cjs')
+
+const now = () => new Date(2026, 11, 8, 12, 48, 1)
+
+function plain(line, service) {
+  return formatLogLine(line, { service, now, color: false })
+}
+
+function stripAnsi(text) {
+  return text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+}
+
+test('ready tokens, JSON events and Lima logfmt share one line', () => {
+  assert.equal(plain('DEV_UI_READY', 'ui'), '12:48:01 info  ui              ready')
+  assert.equal(
+    plain('{"event":"web_ready","mode":"restricted_local","web":"available"}', 'api'),
+    '12:48:01 info  api             web ready  mode=restricted_local web=available',
+  )
+  assert.equal(
+    plain('{"event":"target_health","outcome":"reachable","elapsedMs":120}', 'api'),
+    '12:48:01 info  api             target health  outcome=reachable elapsedMs=120',
+  )
+  assert.equal(plain('DEV_MEDIA_READY', 'media'), '12:48:01 info  media           ready')
+  assert.equal(
+    plain(
+      'Bench Intake session supervisor ready. No session starts until a queued command is claimed.',
+      'agents',
+    ),
+    '12:48:01 info  agents          Bench Intake session supervisor ready. No session starts until a queued command is claimed.',
+  )
+  assert.equal(
+    plain(
+      'time="2026-12-08T12:46:27+11:00" level=info msg="Using the existing instance `bench-agent-m1-local`"',
+      'limactl',
+    ),
+    '12:48:01 info  limactl         Using the existing instance `bench-agent-m1-local`',
+  )
+})
+
+test('a host-agent line nested inside Lima msg is unwrapped once', () => {
+  const line =
+    'time="2026-12-08T12:46:27+11:00" level=info msg="[hostagent] time=\\"2026-12-08T12:46:27+11:00\\" level=info msg=\\"Removing PID file `/Users/mitch/.lima/bench-agent-m1-local/ha.pid` left behind by a previous boot\\""'
+  assert.equal(
+    plain(line, 'limactl'),
+    '12:48:01 info  limactl         [hostagent] Removing PID file `/Users/mitch/.lima/bench-agent-m1-local/ha.pid` left behind by a previous boot',
+  )
+})
+
+test('Lima fields stay on the line and empty ones are left off', () => {
+  const line =
+    'time="2026-12-08T12:46:50+11:00" level=info msg="[hostagent] gvproxy API request" component=services-api endpoint=/services/forwarder/expose local="127.0.0.1:56698" method=POST outcome=success protocol=tcp remote="192.168.5.15:22" source='
+  assert.equal(
+    plain(line, 'limactl'),
+    '12:48:01 info  limactl         [hostagent] gvproxy API request  component=services-api endpoint=/services/forwarder/expose local=127.0.0.1:56698 method=POST outcome=success protocol=tcp remote=192.168.5.15:22',
+  )
+})
+
+test('failure and retry events choose a level, and a health miss is a warning', () => {
+  assert.equal(
+    plain('{"event":"web_startup_refused","code":"bad"}', 'api'),
+    '12:48:01 error api             web startup refused  code=bad',
+  )
+  assert.equal(
+    plain('{"event":"agent_reap_recheck_retrying"}', 'agents'),
+    '12:48:01 warn  agents          agent reap recheck retrying',
+  )
+  assert.equal(
+    plain('{"event":"target_health","outcome":"unreachable","elapsedMs":10}', 'api'),
+    '12:48:01 warn  api             target health  outcome=unreachable elapsedMs=10',
+  )
+  assert.equal(
+    plain('Development UI failed.', 'ui'),
+    '12:48:01 error ui              Development UI failed.',
+  )
+})
+
+test('a line that merely contains an equals sign stays prose', () => {
+  assert.equal(
+    plain('Defaults used: INTAKE_VM_NAME=bench-agent', 'dev'),
+    '12:48:01 info  dev             Defaults used: INTAKE_VM_NAME=bench-agent',
+  )
+})
+
+test('values with spaces are quoted, and incoming colour and carriage returns are removed', () => {
+  assert.equal(
+    plain('{"event":"note","path":"has space"}', 'api'),
+    '12:48:01 info  api             note  path="has space"',
+  )
+  assert.equal(
+    plain('\u001b[32mDEV_UI_READY\u001b[0m', 'ui'),
+    '12:48:01 info  ui              ready',
+  )
+  assert.equal(plain('old\rnew', 'ui'), '12:48:01 info  ui              new')
+  assert.equal(plain('   \n', 'ui'), '')
+})
+
+test('colour paints time, level, service and fields, and NO_COLOR removes it', () => {
+  const colored = formatLogLine(
+    '{"event":"web_ready","mode":"restricted_local","web":"available"}',
+    { service: 'api', now, color: true },
+  )
+  assert.equal(
+    stripAnsi(colored),
+    '12:48:01 info  api             web ready  mode=restricted_local web=available',
+  )
+  assert.match(colored, /\u001b\[2m12:48:01\u001b\[0m/)
+  assert.match(colored, /\u001b\[36minfo\u001b\[0m/)
+  assert.match(colored, /\u001b\[1;36mapi\u001b\[0m/)
+  assert.match(colored, /\u001b\[2mmode=restricted_local web=available\u001b\[0m/)
+  assert.match(
+    formatLogLine('{"event":"web_startup_refused","code":"bad"}', {
+      service: 'api',
+      now,
+      color: true,
+    }),
+    /\u001b\[31merror\u001b\[0m/,
+  )
+  const env = { NO_COLOR: '1', FORCE_COLOR: '1' }
+  assert.equal(useColor({ isTTY: true }, env), false)
+  assert.equal(useColor({ isTTY: false }, { FORCE_COLOR: '1' }), true)
+  assert.equal(useColor({ isTTY: true }, { FORCE_COLOR: '0' }), false)
+  assert.equal(useColor({ isTTY: true }, {}), true)
+  assert.equal(useColor({ isTTY: false }, {}), false)
+  assert.equal(useColor({ isTTY: true }, { NO_COLOR: '' }), true)
+})
+
+test('chunks join into lines, a trailing piece waits, and a huge piece is released', () => {
+  const lines = []
+  const writer = createLineWriter((line) => lines.push(line), { maxPending: 8 })
+  writer.push('DEV_')
+  writer.push('UI_READY\n{"event":"web_ready"}\n')
+  assert.deepEqual(lines, ['DEV_UI_READY', '{"event":"web_ready"}'])
+  writer.push('partial')
+  assert.equal(lines.length, 2)
+  writer.flush()
+  assert.equal(lines[2], 'partial')
+  const overflow = []
+  const capped = createLineWriter((line) => overflow.push(line), { maxPending: 8 })
+  capped.push('123456789')
+  assert.deepEqual(overflow, ['123456789'])
+})
+
+test('launch renders child lines and still watches the original ready text', async () => {
+  const previous = process.env.NO_COLOR
+  process.env.NO_COLOR = '1'
+  const chunks = []
+  const original = process.stdout.write
+  process.stdout.write = (chunk, encoding, callback) => {
+    const done = typeof encoding === 'function' ? encoding : callback
+    chunks.push(Buffer.isBuffer(chunk) ? chunk.toString() : String(chunk))
+    if (typeof done === 'function') {
+      done()
+    }
+    return true
+  }
+  const script = [
+    "process.stdout.write('DEV_MEDIA_READY\\n')",
+    "process.stdout.write(JSON.stringify({event:'web_ready',mode:'restricted_local',web:'available'})+'\\n')",
+    "process.stderr.write(JSON.stringify({event:'web_startup_refused',code:'bad'})+'\\n')",
+    'setInterval(() => {}, 1000)',
+  ].join(';')
+  let owned
+  try {
+    owned = launch('demo', process.execPath, ['-e', script], {}, (text) =>
+      text.includes('DEV_MEDIA_READY'),
+    )
+    await owned.ready(5000)
+    const deadline = Date.now() + 2000
+    while (!chunks.join('').includes('web startup refused') && Date.now() < deadline) {
+      await delay(20)
+    }
+    const output = chunks.join('')
+    assert.match(output, /info {2}demo\s+ready/)
+    assert.match(output, /info {2}demo\s+web ready {2}mode=restricted_local web=available/)
+    assert.match(output, /error demo\s+web startup refused {2}code=bad/)
+    assert.doesNotMatch(output, /\[demo\]/)
+  } finally {
+    process.stdout.write = original
+    if (previous === undefined) {
+      delete process.env.NO_COLOR
+    } else {
+      process.env.NO_COLOR = previous
+    }
+    if (owned) {
+      await stop([owned], 5000)
+    }
+  }
+})
