@@ -22,7 +22,7 @@ The intake server SHALL be the only component that asks a guest to change a Clau
 
 - **GIVEN** a save the guest stored, whose acknowledgement never reached the server
 - **WHEN** the command's deadline passes
-- **THEN** both sides abandon the command, the server does not report success and does not remember it as saved, and a following credential read shows the token saved at the new revision
+- **THEN** the server drops the late reply, does not report success and does not remember the command as saved, the guest keeps the token it already stored, and a following credential read shows that new revision
 
 #### Scenario: Replayed command
 
@@ -41,6 +41,18 @@ The intake server SHALL be the only component that asks a guest to change a Clau
 - **GIVEN** a caller that is not the authenticated paired worker
 - **WHEN** it sends a credential command
 - **THEN** the guest refuses it and changes nothing
+
+#### Scenario: The same command message again
+
+- **GIVEN** a credential command message the worker has already accepted
+- **WHEN** that same message is delivered again before it expires
+- **THEN** the guest is not called again
+
+#### Scenario: A command already running
+
+- **GIVEN** a Codex command in progress on the command endpoint
+- **WHEN** a second command arrives
+- **THEN** it is refused as busy, nothing is queued, and the first command is unchanged
 
 ### Requirement: No browser-facing credential listener
 

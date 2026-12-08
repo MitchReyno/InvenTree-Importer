@@ -8,7 +8,7 @@ The running frontend talks only to the intake API. Credential changes, live upda
 
 ### Requirement: Programmatic requests go to the intake API
 
-Every programmatic request the frontend makes SHALL go to the intake API on the page's own origin, under `/api/v1`. This includes `fetch`, `XMLHttpRequest`, `sendBeacon` and `WebSocket`. The live updates socket SHALL be the intake API's live path on that origin. A request to any other origin, or to any other path on the page origin, SHALL NOT be present in the frontend source.
+Bundle assets, including lazy-loaded route chunks, SHALL load as they do now and are not intake API requests. Calls to `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket` and `EventSource` SHALL be made only by the page's intake transport and, for the live socket, the live-socket module. Each such call SHALL target the page origin under `/api/v1`. The transport SHALL refuse any other target before it is sent.
 
 #### Scenario: A page request
 
@@ -20,7 +20,19 @@ Every programmatic request the frontend makes SHALL go to the intake API on the 
 
 - **GIVEN** the frontend source
 - **WHEN** its request-target check runs
-- **THEN** a programmatic request aimed outside the page origin's `/api/v1` paths fails the check
+- **THEN** a `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket` or `EventSource` outside `frontend/src/lifecycle/write-gate.ts` and `frontend/src/components/operations/LiveUpdates.tsx` fails the check
+
+#### Scenario: A target refused at send time
+
+- **GIVEN** the intake transport
+- **WHEN** a caller hands it a target that is not the page origin under `/api/v1`, including a `Request` built with that URL
+- **THEN** the transport refuses it before anything is sent
+
+#### Scenario: A route chunk
+
+- **GIVEN** a lazy-loaded route chunk
+- **WHEN** the app loads it
+- **THEN** that load is not an intake API request, and the source check allows it
 
 ### Requirement: Clicked links are not app requests
 

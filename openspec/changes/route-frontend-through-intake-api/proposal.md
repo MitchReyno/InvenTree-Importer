@@ -36,10 +36,10 @@ Included:
 
 - Intake API commands for the Claude token and the ChatGPT sign-in, carried to the guest by the paired session worker on a command endpoint separate from the status-only socket.
 - Settings dialogs that collect no management key. Save and Remove wait for a fresh credential read that returns Claude's revision. The Codex dialog still shows the device code and still finishes or cancels a login when it closes.
-- A frontend rule, checked from source, that programmatic requests go only to the intake API on the page origin.
+- A frontend rule that `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket` and `EventSource` are called only by the intake transport and the live-socket module, and only for the intake API on the page origin. The transport refuses any other target before sending. Bundle assets, including lazy-loaded chunks, stay ordinary loads.
 - Removal of the `/personal-runner` proxy, the SSH forwards of ports 14315 and 14317, and the guest HTTP management listener.
 - Setup and image refresh stop requiring the operator key. Existing key files are left in place and are not deleted.
-- Docs: `intake-server/src/agents/ARCHITECTURE.md`, `frontend/ARCHITECTURE.md`, `tooling/deployment/README.md`.
+- Docs: `intake-server/src/agents/ARCHITECTURE.md`, `frontend/ARCHITECTURE.md`, `tooling/deployment/README.md`, the root `README.md`, `docs/development.md` and the reached-by line in `docs/known-issues/KI-018.md`.
 
 Not included:
 
@@ -82,8 +82,8 @@ Recommendation: extend the paired worker. The status socket stays read-only. Cre
 - Intake server: a credential-command route and worker channel beside `provider-status`, the guest credential process, `agents/ARCHITECTURE.md`.
 - Tooling: `tooling/deployment/bridge/relay.mjs`, `tooling/deployment/bridge/personal-claude.sh`, `tooling/deployment/bridge/personal-codex.sh`, `tooling/deployment/tests/test_operator_key.py`, `tooling/dev.cjs`, `tooling/dev/settings.cjs`, `tooling/dev/ui.cjs`, `tooling/dev/vm.cjs`, `tooling/dev/vm-provision.cjs`, `tooling/dev/vm-setup.cjs`, deployment README, launcher tests.
 - Contracts: request and response schemas for the credential commands. The public `ProviderStatus` schema stays as it is.
-- State: no database migration. Mutating commands retain an idempotency replay with the command's outcome and new revision (or Codex state), not the token; Claude's revision read and Codex `status` write no idempotency row. The Claude token remains only in the guest store.
-- Prerequisite: the paired provider-status path from BI-020 is merged. `agent-stage-inputs-outputs` already modifies "Processing switches select the profile", so this change does not copy that requirement while that delta is pending. PR-C stays code and docs; task 4 reconciles its "VM credential management" scenario before overlap and archive (updating the landed text if `agent-stage-inputs-outputs` has synced, or coordinating the two deltas if it has not). Other active changes touch the same capabilities on different requirements; sync order does not merge those texts.
+- State: no database migration. Mutating commands take a claim, then retain an idempotency replay only after the guest acknowledges a completed change. The replay holds the outcome and new revision, or the Codex state and login id, and never the token or the device user code. A refusal is not retained. Claude's revision read is a GET and Codex `status` writes no idempotency row. The Claude token remains only in the guest store. The API's web role gains one connection for the command-reply listener.
+- Prerequisite: the paired provider-status path from BI-020 is merged. `agent-stage-inputs-outputs` already modifies "Processing switches select the profile", so this change does not copy that requirement while that delta is pending. PR-C stays code and docs. Task 4 edits that change's "VM credential management" scenario in its own delta, and records the edit in its `notes.md`, or edits the landed text if that change has already synced. `push-agent-activity-live` still describes the direct `/personal-runner` routes; whichever lands second updates the other, including `tooling/tests/dev-ui-no-database.test.cjs`. Other active changes touch the same capabilities on different requirements; sync order does not merge those texts.
 
 ## Open decisions and assumptions
 
@@ -91,6 +91,6 @@ No unresolved material question.
 
 Assumptions, recorded rather than left open:
 
-- "All connections and requests" means programmatic requests the frontend makes (`fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`). Links the operator clicks are not requests the app makes.
+- "All connections and requests" means programmatic requests the frontend makes (`fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `EventSource`). Those calls stay in the intake transport and the live-socket module. Links the operator clicks are not requests the app makes, and bundle assets are not either.
 - Anyone who can send a Settings command can change subscription credentials. The management key is not replaced with another secret in the page.
 - Existing operator key files stay on disk, unused by the new image, so an older image rolled back onto that machine can still start. New setup does not create a key.

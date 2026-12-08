@@ -227,3 +227,19 @@ If the rebuild or load fails, startup SHALL fail before any relay starts, and sh
 - **GIVEN** `INTAKE_VM_MANAGED=false` and a stale runner image
 - **WHEN** `pnpm dev` starts
 - **THEN** it warns that the image is stale, names `pnpm vm:setup`, and starts as before
+
+### Requirement: Switch values and retired names
+
+Each switch SHALL accept `true`, `false`, `1` or `0` in any letter case, and treat an empty value as unset. The launcher and `pnpm codex:login` SHALL refuse the retired names `INTAKE_TARGET_PROFILE`, `INTAKE_PROCESSING_PROFILE`, `INTAKE_READ_ORIGIN`, `INTAKE_DEV_API_KEY` and `INTAKE_PERSONAL_MANAGEMENT`. Each name that has a replacement SHALL be reported with it. `INTAKE_PERSONAL_MANAGEMENT` SHALL be reported as unused, and SHALL NOT be reported as replaced by `INTAKE_RUN_AGENTS_IN_VM`.
+
+#### Scenario: Invalid switch value
+
+- **GIVEN** a switch set to a value such as `yes`
+- **WHEN** the launcher reads its settings
+- **THEN** it refuses with `invalid_development_setting` and names the variable without echoing its value.
+
+#### Scenario: Retired name
+
+- **GIVEN** an env file or shell setting containing `INTAKE_PROCESSING_PROFILE` or another retired name
+- **WHEN** `pnpm dev` or `pnpm codex:login` starts
+- **THEN** it refuses with `retired_development_setting`, names each retired variable, gives the replacement where one exists, names `INTAKE_PERSONAL_MANAGEMENT` as unused, and echoes no values.

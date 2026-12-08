@@ -159,6 +159,18 @@ Each provider card SHALL open its subscription sign-in in a dialog that does not
 - **WHEN** the operator approves the code at OpenAI
 - **THEN** the dialog closes by itself once the VM confirms the account, and the card's pill says "Signed in"
 
+#### Scenario: Revision read
+
+- **GIVEN** the Claude dialog
+- **WHEN** it reads the current revision
+- **THEN** that read is a GET through the intake API, returns no token, and is not sent by live reconciliation
+
+#### Scenario: Device code from status
+
+- **GIVEN** a Codex sign-in the server has already remembered as started
+- **WHEN** the dialog shows the device code
+- **THEN** the code comes from the following status read, and the remembered start response contains no user code
+
 ### Requirement: Closing a sign-in dialog drops its work
 
 Closing a sign-in dialog SHALL stop its polling, cancel queued requests that have not been sent and ignore any late response. Closing the Codex dialog SHALL first make one final poll through the intake API and cancel a login still pending, as shared-vm-execution requires.
