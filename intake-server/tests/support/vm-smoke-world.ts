@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import type { Pool } from 'pg'
 import { connect, createServer, type Server, type Socket } from 'node:net'
 import { once } from 'node:events'
 import { performance } from 'node:perf_hooks'
@@ -8,6 +9,7 @@ import { join } from 'node:path'
 import type { TestContext } from 'node:test'
 import { processingFixture } from './processing.ts'
 import { ownedResources } from './owned-resources.ts'
+import { noGuestLeft, within } from './vm-smoke.ts'
 import { lotSession } from './sessions.ts'
 import { singleProvider } from './agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
@@ -65,11 +67,24 @@ async function freePort() {
  * and the bridge's start reply (`LANE_START` in `lane-offers.ts`), so a test sees a route's open
  * offers: offered, not started and not closed.
  */
+export interface LaneRecord {
+  /** The relay end's local port: `lane_port` in the relay's `guest_launch` line. */
+  relayPort: number
+  route: string
+  /** When the offer line and the bridge's `go` passed, on the test's monotonic clock. */
+  offeredAt?: number
+  goAt?: number
+}
+
 async function laneWitness(listenPort: number, bridgePort: number) {
   const open = new Map<Socket, string>()
   const sockets = new Set<Socket>()
+  /** Every lane this world saw, in the order its relay connected, kept after it closes. */
+  const records: LaneRecord[] = []
   const server: Server = createServer((relay) => {
     const bridge = connect(bridgePort, '127.0.0.1')
+    const record: LaneRecord = { relayPort: relay.remotePort ?? 0, route: '' }
+    records.push(record)
     sockets.add(relay)
     sockets.add(bridge)
     let fromRelay = Buffer.alloc(0)
@@ -93,6 +108,11 @@ async function laneWitness(listenPort: number, bridgePort: number) {
       const lineEnd = fromRelay.indexOf(0x0a)
       if (lineEnd >= 0) {
         offered = true
+        record.offeredAt = performance.now()
+        record.route = fromRelay
+          .subarray(0, lineEnd)
+          .toString('latin1')
+          .replace(/^bench-lane\/1 /, '')
         if (!started) {
           open.set(relay, fromRelay.subarray(0, lineEnd).toString('latin1'))
         }
@@ -105,6 +125,7 @@ async function laneWitness(listenPort: number, bridgePort: number) {
       fromBridge = Buffer.concat([fromBridge, bytes])
       if (fromBridge.indexOf(0x0a) >= 0) {
         started = true
+        record.goAt = performance.now()
         open.delete(relay)
       }
     })
@@ -128,7 +149,53 @@ async function laneWitness(listenPort: number, bridgePort: number) {
     server.close()
   }
 
-  return { openOffers, close }
+  return { openOffers, records, close }
+}
+
+/** One guest launch from the relay's `guest_launch` line: its run ID and the lane it serves. */
+export interface Launch {
+  runId: string
+  lanePort?: number
+}
+
+/** The launches this run's relays logged so far (`INTAKE_TEST_VM_RELAY_LOG`, written by `smoke.sh`). */
+export async function relayLaunches(): Promise<Launch[]> {
+  const text = await readFile(process.env.INTAKE_TEST_VM_RELAY_LOG!, 'utf8')
+  const launches: Launch[] = []
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('{"event":"guest_launch"')) {
+      continue
+    }
+    const entry = JSON.parse(line) as { run_id: string; lane_port?: number }
+    launches.push({ runId: entry.run_id, lanePort: entry.lane_port })
+  }
+  return launches
+}
+
+/**
+ * Logs every committed slot claim (`agent_slot.attempt_id` set) with the database's clock, from a
+ * trigger, so a claim that a later requeue undid is still counted.
+ */
+async function claimWitness(pool: Pool) {
+  await pool.query(`
+    CREATE TABLE smoke_claim (attempt_id uuid NOT NULL, claimed_at timestamptz NOT NULL DEFAULT clock_timestamp());
+    CREATE FUNCTION smoke_claim_log() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+      SET search_path FROM CURRENT AS $$
+    BEGIN
+      INSERT INTO smoke_claim (attempt_id) VALUES (NEW.attempt_id);
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER smoke_claim_log AFTER UPDATE OF attempt_id ON agent_slot FOR EACH ROW
+      WHEN (NEW.attempt_id IS NOT NULL AND NEW.attempt_id IS DISTINCT FROM OLD.attempt_id)
+      EXECUTE FUNCTION smoke_claim_log();
+  `)
+  return async (attemptId: string) => {
+    const rows = await pool.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM smoke_claim WHERE attempt_id=$1',
+      [attemptId],
+    )
+    return rows.rows[0].count
+  }
 }
 
 /**
@@ -172,6 +239,10 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   own(async () => bridge.close())
   const lanes = await laneWitness(Number(process.env.INTAKE_VM_PORT), bridgePort)
   own(() => lanes.close())
+  const claimsOf = await claimWitness(fixture.db.pool)
+  // Launches logged before this world are other steps'; only later ones can be this world's.
+  const launchBase = (await relayLaunches()).length
+  const worldLaunches = async () => (await relayLaunches()).slice(launchBase)
   const sessions: SmokeSession[] = []
   const profile = { id: 'shared-vm-agent/3', agent: selection, settingsRevision: '1' } as const
   while (sessions.length < options.sessions) {
@@ -188,6 +259,8 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   const entered = new Map<string, number>()
   /** Calls of the real `recordChild` by attempt, counted before each runs. */
   const recordCalls = new Map<string, number>()
+  /** When each attempt's provider start report reached the coordinator (`onStarted`). */
+  const started = new Map<string, number>()
   const driver: SessionDriver = (turn, context) => {
     const attempt = context.identity.attemptId
     entered.set(attempt, performance.now())
@@ -196,6 +269,13 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
       {
         ...turn,
         text: options.text?.(attempt) ?? turn.text,
+        // Stamped at the call: the coordinator releases the startup gate just before it.
+        onStarted: (report) => {
+          if (!started.has(attempt)) {
+            started.set(attempt, performance.now())
+          }
+          return turn.onStarted(report)
+        },
         nextDelivery: options.nextDelivery
           ? () => options.nextDelivery!(attempt)
           : turn.nextDelivery,
@@ -214,6 +294,28 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
   }
   /** How many times the attempt's turns called `recordChild`: each a command recorded. */
   const commandsRecorded = (session: SmokeSession) => recordCalls.get(session.attempt) ?? 0
+  /** Committed slot claims of the session's attempt so far. */
+  const claims = (session: SmokeSession) => claimsOf(session.attempt)
+  /** Lanes of this world whose `go` passed after `since` (monotonic), in order. */
+  const lanesStartedAfter = (since: number) =>
+    lanes.records.filter((lane) => lane.goAt !== undefined && lane.goAt > since)
+  /**
+   * The run ID of the guest the relay launched on `lane`, from its `guest_launch` line, waiting
+   * up to `ms` for the line.
+   */
+  const launchOn = async (lane: LaneRecord, ms: number) => {
+    let found: Launch | undefined
+    await within(
+      async () => {
+        // The latest: a closed lane's port can come back for a later one.
+        found = (await worldLaunches()).findLast((launch) => launch.lanePort === lane.relayPort)
+        return found !== undefined
+      },
+      `the relay's launch on lane ${lane.relayPort}`,
+      ms,
+    )
+    return found!.runId
+  }
   const deps: SessionRunnerDeps = {
     pool: fixture.runner.pool,
     config: fixture.config,
@@ -253,7 +355,15 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     bridge,
     sessions,
     entered,
+    started,
     commandsRecorded,
+    claims,
+    lanesStartedAfter,
+    launchOn,
+    /** The guest launches this world's relays logged so far. */
+    launches: worldLaunches,
+    /** Waits for every guest container this world's relays launched to be removed. */
+    noGuestLeft: async () => noGuestLeft((await worldLaunches()).map((launch) => launch.runId)),
     openOffers: () => lanes.openOffers(SMOKE_ROUTE),
     run,
     cancel,

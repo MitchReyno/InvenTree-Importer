@@ -10,8 +10,7 @@ import {
   controlRequests,
   createdSince,
   deadline,
-  guestContainers,
-  noGuestLeft,
+  guestNames,
   heldSlot,
   progress,
   sessionFileExists,
@@ -69,10 +68,8 @@ test(
     assert.ok(sessionLimit() >= 2)
     assert.ok(world.bridge.turnCapacity() >= 2, `VM capacity ${world.bridge.turnCapacity()}`)
     await within(() => world.openOffers() > 0, 'an open lane offer on the route', 30_000)
-    const firstContainers = new Set((await guestContainers()).map((each) => each.id))
     const since = await vmNow()
-    const ofSecond = async (ms?: number) =>
-      (await createdSince(since, ms)).filter((each) => !firstContainers.has(each.id))
+    const firstEntered = world.entered.get(first.attempt)!
     progress('first turn held at admission; starting the second')
 
     const secondRun = world.run(second)
@@ -81,35 +78,48 @@ test(
       'the second turn enters the driver',
       30_000,
     )
-    const window = deadline(WINDOW_MS - (performance.now() - world.entered.get(second.attempt)!))
+    const secondEntered = world.entered.get(second.attempt)!
+    // The second turn's guest starts with its lane's `go`, which the pass-through stamps.
+    const secondLanes = () => world.lanesStartedAfter(secondEntered)
+    const window = deadline(WINDOW_MS - (performance.now() - secondEntered))
+    assert.ok((await world.claims(second)) >= 1, 'the second turn claimed its slot')
 
     if (smokeControl) {
-      // Bypassed, the second turn's guest starts inside the window.
+      // Bypassed, the second turn's lane is started and its guest created inside the window.
+      await within(() => secondLanes().length > 0, 'a lane started for the second turn', window)
+      const runId = await world.launchOn(secondLanes()[0], 10_000)
       await within(
-        async (ms) => (await ofSecond(ms)).length > 0,
-        'a guest of the second turn',
-        window,
+        async (ms) => {
+          const names = guestNames(runId)
+          return (await createdSince(since, ms)).some((each) => names.includes(each.name))
+        },
+        `the second turn's guest ${runId} is created`,
+        30_000,
       )
-      progress('bypass: the second turn launched a guest')
+      progress(`bypass: the second turn launched guest ${runId}`)
       await world.cancel(second)
       await writeSessionFile(first.job, 'release-admission')
       await writeSessionFile(first.job, 'release-turn')
       const finish = deadline(FINISH_MS)
       await before(secondRun, finish, 'the second turn ends')
       assert.equal(await before(firstRun, finish, 'the first turn finishes'), 'finished')
-      await noGuestLeft()
+      await world.noGuestLeft()
       assertionPassed(t.name)
       return
     }
 
     await delay(Math.max(0, window.remaining()))
-    assert.deepEqual(await ofSecond(), [], 'no guest of the second turn while the first is held')
+    assert.deepEqual(
+      secondLanes(),
+      [],
+      'no lane started for the second turn while the first is held',
+    )
     assert.equal(world.commandsRecorded(second), 0, 'no command of the second turn')
     progress('no launch in the window; cancelling the second turn')
 
     // The first turn's gate hold outlasts settlement, so only cancellation can end the wait.
-    const firstHeld = performance.now() - world.entered.get(first.attempt)!
-    assert.ok(firstHeld + SETTLE_MS < STARTUP_HOLD_MS, `the gate hold has ${firstHeld} ms used`)
+    const gateExpiry = STARTUP_HOLD_MS - (performance.now() - firstEntered)
+    assert.ok(gateExpiry > SETTLE_MS, `the gate hold has ${gateExpiry} ms left`)
     // The settlement bound starts before the cancellation request.
     const settle = deadline(SETTLE_MS)
     await world.cancel(second)
@@ -122,26 +132,18 @@ test(
       'its slot is released',
     )
     assert.equal(world.commandsRecorded(second), 0, 'no command of the second turn')
-    assert.deepEqual(
-      await before(ofSecond(settle.remaining()), settle, 'its guests'),
-      [],
-      'still no guest of the second turn',
-    )
+    assert.deepEqual(secondLanes(), [], 'still no lane started for the second turn')
     // The first turn is still held at its admission reply when the second settles.
+    assert.equal(world.started.has(first.attempt), false, 'the first turn has not started')
     const firstState = await before(sessionState(world.pool, first.attempt), settle, 'the first')
     assert.equal(firstState.session_state, 'running')
-    assert.equal(firstState.native_session_id, null, 'the first turn has not started')
 
     await writeSessionFile(first.job, 'release-admission')
-    await within(
-      async () => (await sessionState(world.pool, first.attempt)).native_session_id !== null,
-      'the first turn starts',
-      60_000,
-    )
+    await within(() => world.started.has(first.attempt), 'the first turn starts', 60_000)
     await writeSessionFile(first.job, 'release-turn')
     assert.equal(await before(firstRun, deadline(FINISH_MS), 'the first turn finishes'), 'finished')
     assert.equal(world.commandsRecorded(first), 1, 'the first turn recorded its command')
-    await noGuestLeft()
+    await world.noGuestLeft()
     assertionPassed(t.name)
   },
 )

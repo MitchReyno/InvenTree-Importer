@@ -507,6 +507,10 @@ async function carryTurn(socket, onClaimed) {
   const runId = randomUUID()
   let claimed = false
   const child = spawn('limactl', guestArgs(runId), { stdio: ['pipe', 'pipe', 'pipe'] })
+  // Names the launch and the lane it serves (this end's coordinator port, when it has one), so an
+  // operator or a smoke test can tie a guest's containers to the connection that asked for them.
+  const lane = typeof socket.localPort === 'number' ? { lane_port: socket.localPort } : {}
+  process.stderr.write(JSON.stringify({ event: 'guest_launch', run_id: runId, ...lane }) + '\n')
   // A launcher that can't be started reports an error, and may not close.
   const exited = new Promise((resolve) => {
     child.once('close', resolve)

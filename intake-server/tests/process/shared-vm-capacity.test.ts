@@ -6,7 +6,6 @@ import {
   before,
   deadline,
   failureCodes,
-  noGuestLeft,
   heldSlot,
   progress,
   relayLanes,
@@ -85,7 +84,7 @@ async function releaseAll(
   if ((await resultOf(Promise.resolve(extraRun), 'the extra invocation')) !== 'finished') {
     assert.equal(await resultOf(world.world.run(extra), 'the extra session'), 'finished')
   }
-  await noGuestLeft()
+  await world.world.noGuestLeft()
 }
 
 test(
@@ -123,8 +122,8 @@ test(
         'the extra session claims',
         120_000,
       )
-      const state = await sessionState(world.world.pool, extra.attempt)
-      assert.notEqual(state.session_state === 'queued' && state.turn_count === '0', true)
+      // Every committed claim is logged by a trigger, so this sees one a requeue later undid.
+      assert.ok((await world.world.claims(extra)) >= 1, 'lifted, the extra session claimed')
       progress('control: the extra session claimed')
       await releaseAll(world, held, extra, run)
       assertionPassed(t.name)
@@ -132,6 +131,9 @@ test(
     }
     const result = await resultOf(world.world.run(extra), 'the extra invocation')
     const state = await sessionState(world.world.pool, extra.attempt)
+    // Logged at every commit through the whole invocation, not read from its end state: a claim
+    // undone by a requeue before dispatch leaves the same end state.
+    assert.equal(await world.world.claims(extra), 0, 'the extra session never claimed a slot')
     assert.equal(result, 'queued')
     assert.equal(state.session_state, 'queued')
     assert.equal(state.turn_count, '0')
@@ -197,12 +199,13 @@ test(
       for (const each of held) {
         assert.equal(await resultOf(each.run, 'a turn finishes'), 'finished')
       }
-      await noGuestLeft()
+      await world.world.noGuestLeft()
       assertionPassed(t.name)
       return
     }
     assert.equal(await resultOf(run, 'the extra invocation'), 'queued')
     assert.equal(claimed, true, 'the extra session claimed before it was requeued')
+    assert.equal(await world.world.claims(extra), 1, 'one committed claim of the extra session')
     assert.equal(slotHeld, true, 'its slot was seen held')
     assert.equal(commanded, false, 'no command was seen on its slot')
     // Counted at every call, so one recorded and cleared between the samples above is seen.

@@ -11,8 +11,7 @@ import {
   createdSince,
   deadline,
   failureCodes,
-  guestContainers,
-  noGuestLeft,
+  guestNames,
   progress,
   sessionFileExists,
   sessionLimit,
@@ -20,7 +19,6 @@ import {
   smokeControl,
   smokeMode,
   vmNow,
-  vmNowNs,
   within,
   writeSessionFile,
 } from '../support/vm-smoke.ts'
@@ -38,6 +36,12 @@ const skip = smokeMode !== 'admission'
 const WINDOW_MS = 15_000
 /** One attempt: the 45 s admission bound, the guest's start and its removal. */
 const ATTEMPT_MS = 150_000
+
+/** Create events of one launch's containers since `since` (VM seconds). */
+async function createdOf(runId: string, since: number, ms?: number) {
+  const names = guestNames(runId)
+  return (await createdSince(since, ms)).filter((each) => names.includes(each.name))
+}
 
 /** Invokes the runner for the session once, bounded from just before the call. */
 function attempt(world: Awaited<ReturnType<typeof smokeWorld>>, session: SmokeSession) {
@@ -71,7 +75,7 @@ test(
     assert.equal(requests.filter((each) => each === 'initialize').length, MAX_STARTUP_RETRIES + 1)
     // Each attempt's guest greeted and its command was recorded before admission timed out.
     assert.equal(world.commandsRecorded(session), MAX_STARTUP_RETRIES + 1)
-    await noGuestLeft()
+    await world.noGuestLeft()
     assertionPassed(t.name)
   },
 )
@@ -90,7 +94,7 @@ test(
     assert.equal(await attempt(world, session), 'finished')
     assert.deepEqual(await failureCodes(world.pool, session.attempt), [])
     assert.equal(world.commandsRecorded(session), 2)
-    await noGuestLeft()
+    await world.noGuestLeft()
     assertionPassed(t.name)
   },
 )
@@ -129,10 +133,12 @@ test(
     )
     assert.ok(world.bridge.turnCapacity() >= 2, `VM capacity ${world.bridge.turnCapacity()}`)
     await within(() => world.openOffers() > 0, 'an open lane offer on the route', 30_000)
-    const firstContainers = new Set((await guestContainers()).map((each) => each.id))
     const since = await vmNow()
-    const ofSecond = async (ms?: number) =>
-      (await createdSince(since, ms)).filter((each) => !firstContainers.has(each.id))
+    const firstEntered = world.entered.get(first.attempt)!
+    // The gate's own hold on the first turn ends here; no window may reach it.
+    const gateExpiry = deadline(
+      DEFAULT_TURN_TIMING.startupHoldMs - (performance.now() - firstEntered),
+    )
 
     const secondRun = world.run(second)
     await within(
@@ -140,15 +146,24 @@ test(
       'the second turn enters the driver',
       30_000,
     )
-    const window = deadline(WINDOW_MS - (performance.now() - world.entered.get(second.attempt)!))
+    const secondEntered = world.entered.get(second.attempt)!
+    // The second turn's guest starts with its lane's `go`, which the pass-through stamps.
+    const secondLanes = () => world.lanesStartedAfter(secondEntered)
+    const window = deadline(WINDOW_MS - (performance.now() - secondEntered))
     if (smokeControl) {
-      // Bypassed, the second turn's guest is created inside the window.
+      // Bypassed, the second turn's lane is started and its guest created inside the window.
       await within(
-        async (ms) => (await ofSecond(ms)).length > 0,
-        'bypassed, a guest of the second turn while the first is held',
+        () => secondLanes().length > 0,
+        'bypassed, the second turn starts a lane while the first is held',
         window,
       )
-      progress('bypass: the second turn launched a guest early')
+      const runId = await world.launchOn(secondLanes()[0], 10_000)
+      await within(
+        async (ms) => (await createdOf(runId, since, ms)).length > 0,
+        'bypassed, its guest is created',
+        30_000,
+      )
+      progress(`bypass: the second turn launched guest ${runId} early`)
       await writeSessionFile(first.job, 'release-admission')
       await writeSessionFile(first.job, 'release-start')
       await writeSessionFile(first.job, 'release-turn')
@@ -157,15 +172,15 @@ test(
         deadline(ATTEMPT_MS),
         'both turns end',
       )
-      await noGuestLeft()
+      await world.noGuestLeft()
       assertionPassed(t.name)
       return
     }
     await delay(Math.max(0, window.remaining()))
     assert.deepEqual(
-      await ofSecond(),
+      secondLanes(),
       [],
-      'no guest of the second turn while the first is held at admission',
+      'no lane started for the second turn while the first is held at admission',
     )
     assert.equal(world.commandsRecorded(second), 0, 'no command of the second turn')
     progress('no launch while held at admission; releasing it to the start report')
@@ -177,34 +192,39 @@ test(
       60_000,
     )
     assert.ok((await controlRequests(first.job)).includes('mcp_status'), 'MCP validation ran')
-    assert.equal(
-      (await sessionState(world.pool, first.attempt)).native_session_id,
-      null,
-      'no start report yet',
-    )
+    assert.equal(world.started.has(first.attempt), false, 'no start report yet')
+    const startHold = deadline(WINDOW_MS)
     await delay(WINDOW_MS)
+    assert.ok(startHold.remaining() <= 0)
     assert.deepEqual(
-      await ofSecond(),
+      secondLanes(),
       [],
-      'no guest of the second turn while the first is admitted but has not reported its start',
+      'no lane started for the second turn while the first is admitted but has not reported its start',
     )
     assert.equal(world.commandsRecorded(second), 0, 'still no command of the second turn')
-    assert.equal(
-      (await sessionState(world.pool, first.attempt)).native_session_id,
-      null,
-      'the first start report is still held',
-    )
+    assert.equal(world.started.has(first.attempt), false, 'the first start report is still held')
+    assert.ok(gateExpiry.remaining() > 0, 'both windows ended inside the gate hold')
 
-    // Both windows ended inside the gate's own hold on the first turn, so only its start report
-    // can have released the gate (`startupHoldMs`, from its driver entry).
-    const firstHeld = performance.now() - world.entered.get(first.attempt)!
-    assert.ok(firstHeld < DEFAULT_TURN_TIMING.startupHoldMs, `the gate hold used ${firstHeld} ms`)
-    const released = await vmNowNs()
     await writeSessionFile(first.job, 'release-start')
-    // The first provider's start report: its session ID stored through `onStarted`.
+    // Only the first start report may now release the gate, before the gate's own hold ends:
+    // the second lane's `go` must follow the report's receipt, both on this test's clock.
     await within(
-      async () => (await sessionState(world.pool, first.attempt)).native_session_id !== null,
-      'the first turn reports its start',
+      () => world.started.has(first.attempt),
+      'the first start report reaches the coordinator',
+      gateExpiry,
+    )
+    await within(
+      () => secondLanes().length > 0,
+      'a lane started for the second turn before the gate hold ends',
+      gateExpiry,
+    )
+    const reportAt = world.started.get(first.attempt)!
+    const lane = secondLanes()[0]
+    assert.ok(lane.goAt! > reportAt, 'the second lane started after the first start report')
+    const runId = await world.launchOn(lane, 10_000)
+    await within(
+      async (ms) => (await createdOf(runId, since, ms)).length > 0,
+      `the second turn's guest ${runId} is created`,
       60_000,
     )
     await within(
@@ -212,22 +232,6 @@ test(
       'the first turn is held',
       30_000,
     )
-    // Only now may the second turn's guest start and reach admission, with the first still live.
-    let secondGuests: Awaited<ReturnType<typeof ofSecond>> = []
-    await within(
-      async (ms) => {
-        secondGuests = await ofSecond(ms)
-        return secondGuests.length > 0
-      },
-      'a guest of the second turn',
-      60_000,
-    )
-    for (const created of secondGuests) {
-      assert.ok(
-        created.timeNs >= released,
-        `${created.name} created after the start report's release`,
-      )
-    }
     await within(
       async (ms) => (await controlRequests(second.job, ms)).includes('initialize'),
       'the second turn reaches admission',
@@ -240,7 +244,7 @@ test(
     assert.equal(await before(secondRun, both, 'the second turn finishes'), 'finished')
     assert.equal(world.commandsRecorded(first), 1, 'the first turn recorded its command')
     assert.equal(world.commandsRecorded(second), 1, 'the second turn recorded its command')
-    await noGuestLeft()
+    await world.noGuestLeft()
     assertionPassed(t.name)
   },
 )

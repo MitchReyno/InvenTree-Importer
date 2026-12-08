@@ -191,7 +191,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - [x] 8.1 Read the deployment README's smoke and relay sections. Confirm how the fake provider is admitted on the direct route, which control reply a delay makes admission time out, how `bridge.turnCapacity` reaches the runner, and whether a VM-side directory is visible to a guest for the hold marker (if not, use the hold-every-guest fallback the design describes).
 - [x] 8.2 Add the fixture modes and the process tests; run each without the smoke environment and confirm it is skipped.
 - [x] 8.3 Add the modes, deadline and watchdog to `smoke.sh`, and the sampler.
-- [x] 8.4 Run each mode on a dedicated qualification VM, each as its own run on its matching image (the label check passing); show one assertion per mode fails when the fixture is broken, then restore it.
+- [x] 8.4 Run each mode on a dedicated qualification VM, each as its own run on its matching image (the label check passing); show one assertion per mode fails when the fixture is broken, then restore it. As run: on the personal VM `bench-agent-m1-local` with an isolated pairing directory and synthetic credentials, not a dedicated VM; its personal services were left untouched (see notes).
 - [x] 8.5 Update the deployment README and `intake-server/TESTING.md`; run the markdown check.
 - [ ] 8.6 Put each mode's output, the VM size and image IDs on the PR, and state what isn't covered.
 

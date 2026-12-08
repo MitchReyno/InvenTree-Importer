@@ -206,6 +206,14 @@ test('the relay forwards guest messages and keeps claim reports to itself', asyn
   await until(() => server.open().length === 2, 'second connection')
   await until(() => relayed.stderr().includes('guest says hello'), 'forwarded line')
   assert.ok(!relayed.stderr().includes(MARKER), relayed.stderr())
+  // The launch names its run and the lane's local port, which the coordinator sees as its peer.
+  const launch = relayed
+    .stderr()
+    .split('\n')
+    .map((line) => (line.startsWith('{') ? JSON.parse(line) : {}))
+    .find((entry) => entry.event === 'guest_launch')
+  assert.match(launch.run_id, /^[0-9a-f-]{36}$/)
+  assert.equal(launch.lane_port, server.sockets[0].remotePort)
 })
 
 test('the marker text ending an overlong line is forwarded, not taken as a claim', async (t) => {

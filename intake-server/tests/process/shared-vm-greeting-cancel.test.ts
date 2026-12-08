@@ -8,7 +8,7 @@ import {
   containerLogs,
   deadline,
   guestContainers,
-  noGuestLeft,
+  guestNames,
   heldSlot,
   progress,
   sessionLimit,
@@ -52,6 +52,8 @@ test(
     )
     assert.ok(world.bridge.turnCapacity() >= 2, `VM capacity ${world.bridge.turnCapacity()}`)
     const siblingRun = world.run(sibling)
+    await within(() => world.entered.has(sibling.attempt), 'the sibling enters the driver', 30_000)
+    const siblingEntered = world.entered.get(sibling.attempt)!
     // The sibling has greeted once its command is recorded (`turn_child` goes from `none`, set at
     // the claim, to `vm`); `running` is set before greeting.
     await within(
@@ -59,44 +61,45 @@ test(
       'the sibling greets',
       120_000,
     )
+    const siblingRunId = await world.launchOn(world.lanesStartedAfter(siblingEntered)[0], 10_000)
     // Its start report releases the startup gate, which would otherwise hold the next turn
     // before it asks for a guest.
-    await within(
-      async () => (await sessionState(world.pool, sibling.attempt)).native_session_id !== null,
-      'the sibling reports its start',
-      120_000,
-    )
+    await within(() => world.started.has(sibling.attempt), 'the sibling reports its start', 120_000)
     await setGreetingHold(true)
-    // Guests start only on demand, but one started before the hold (a probe's, or a spare) and
-    // left idle would carry the held turn past the barrier. So the held turn starts only once
-    // the sibling's three containers are the VM's only guests.
+    // Guests start only on demand, but one of this run's started before the hold (a probe's, or
+    // a spare) and left idle would carry the held turn past the barrier. So the held turn starts
+    // only once the sibling's three containers are the only ones left of this run's launches.
+    const ours = async (ms?: number) => {
+      const names = new Set((await world.launches()).flatMap((each) => guestNames(each.runId)))
+      return (await guestContainers(ms)).filter((each) => names.has(each.name))
+    }
     let guests: string[] = []
     await within(
       async (ms) => {
-        guests = (await guestContainers(ms)).map((each) => each.name)
-        const turns = new Set(guests.map((each) => each.replace(/-(peer|egress)$/, '')))
-        return turns.size === 1 && guests.length === 3
+        guests = (await ours(ms)).map((each) => each.name).sort()
+        return guests.join() === guestNames(siblingRunId).sort().join()
       },
-      "only the sibling's guest in the VM",
+      "only the sibling's guest left of this run's launches",
       30_000,
     )
-    const siblingContainers = new Set((await guestContainers()).map((each) => each.id))
     progress(`sibling greeted; hold set; guests ${guests.join(', ')}; starting the held turn`)
 
     const heldRun = world.run(held)
     await within(() => world.entered.has(held.attempt), 'the held turn enters the driver', 30_000)
+    const heldEntered = world.entered.get(held.attempt)!
     // From driver entry: by the time it passes the turn must be cancelled.
-    const cancelBy = deadline(CANCEL_BY_MS - (performance.now() - world.entered.get(held.attempt)!))
-    // The launcher's three containers for the held turn: `<name>`, `<name>-egress`, `<name>-peer`.
-    let name = ''
+    const cancelBy = deadline(CANCEL_BY_MS - (performance.now() - heldEntered))
+    // The launch on the held turn's lane names its three containers: `<name>`, `-egress`, `-peer`.
     await within(
-      async (ms) => {
-        const peer = (await guestContainers(ms)).find(
-          (each) => !siblingContainers.has(each.id) && each.name.endsWith('-peer'),
-        )
-        name = peer ? peer.name.slice(0, -'-peer'.length) : ''
-        return name !== ''
-      },
+      () => world.lanesStartedAfter(heldEntered).length > 0,
+      'a lane started for the held turn',
+      cancelBy,
+    )
+    const name = guestNames(
+      await world.launchOn(world.lanesStartedAfter(heldEntered)[0], cancelBy.remaining()),
+    )[0]
+    await within(
+      async (ms) => (await guestContainers(ms)).some((each) => each.name === `${name}-peer`),
       'the held turn has a greeting peer',
       cancelBy,
     )
@@ -144,7 +147,7 @@ test(
     finishSibling = true
     assert.equal(await before(siblingRun, deadline(FINISH_MS), 'the sibling finishes'), 'finished')
     assert.equal(world.commandsRecorded(sibling), 1, 'the sibling recorded its command')
-    await noGuestLeft()
+    await world.noGuestLeft()
     assertionPassed(t.name)
   },
 )

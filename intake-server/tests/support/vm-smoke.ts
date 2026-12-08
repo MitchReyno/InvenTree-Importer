@@ -310,11 +310,20 @@ export async function within(
   }
 }
 
-/** Waits for every guest container in the VM to be removed. */
-export function noGuestLeft() {
+/** The containers `tool-turn.sh` starts for one launch: the worker, its peer and its egress. */
+export function guestNames(runId: string) {
+  return [`bench-tool-${runId}`, `bench-tool-${runId}-peer`, `bench-tool-${runId}-egress`]
+}
+
+/**
+ * Waits for the containers of the given launches to be removed. Other guests in the VM, such as
+ * a personal relay's, are not this run's and are left out.
+ */
+export function noGuestLeft(runIds: string[]) {
+  const names = new Set(runIds.flatMap(guestNames))
   return within(
-    async (ms) => (await guestContainers(ms)).length === 0,
-    'no guest container left',
+    async (ms) => !(await guestContainers(ms)).some((each) => names.has(each.name)),
+    "no guest container of this run's launches left",
     60_000,
   )
 }

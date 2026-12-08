@@ -34,10 +34,11 @@ body=''
 cleanup_seconds=${INTAKE_TEST_VM_CLEANUP:-180}
 limactl_bin=$(command -v limactl)
 
-# Runs a command for at most $1 seconds; 124 when it is killed for running out of time.
+# Runs a command for at most $1 seconds (none when $1 is not positive); 124 when it ran out.
 bounded() {
   local seconds=$1 pid end
   shift
+  if ((seconds <= 0)); then return 124; fi
   "$@" <&0 &
   pid=$!
   end=$((SECONDS + seconds))
@@ -52,13 +53,22 @@ bounded() {
   wait "$pid"
 }
 
-# Every process group the run started: the body, and each watched step's own group.
-run_groups() {
-  if [[ -n $body ]]; then echo "$body"; fi
-  if [[ -n $state && -f $state/groups ]]; then cat "$state/groups"; fi
+# Every process the run starts is in one process group, the body's, so ending that group ends
+# all of them. Its ID is taken in a section where a signal only marks the run as interrupted, so
+# cleanup can never run between the launch and the registration.
+signalled=0
+critical=0
+on_signal() {
+  signalled=$1
+  if ((critical == 0)); then exit "$1"; fi
 }
 
-# This run's guest containers: each turn the relays launched, by the run ID the guard recorded.
+# A probe for the registration gaps: sends this shell the signal inside the named gap.
+probe() {
+  if [[ ${INTAKE_TEST_VM_SIGNAL_PROBE:-} == "$1" ]]; then kill -TERM "$smoke_shell"; fi
+}
+
+# This run's guest containers: each turn its relays launched, by the run ID the guard recorded.
 run_guests() {
   if [[ -n $state && -f $state/guest-runs ]]; then
     awk '{ print "bench-tool-" $0; print "bench-tool-" $0 "-peer"; print "bench-tool-" $0 "-egress" }' "$state/guest-runs"
@@ -66,20 +76,24 @@ run_guests() {
 }
 
 # Stops the run's processes, removes the containers and directories it made, then checks each is
-# gone. Bounded as a whole; anything left or not confirmed gone fails the run.
+# gone, all before one absolute deadline. Signals no longer interrupt it. Anything left or not
+# confirmed gone fails the run, and the run's IDs, paths and logs are kept for whoever follows up.
 cleanup() {
-  local status=$? end stop_by left=() group guests existing name out
-  trap - EXIT INT TERM HUP
+  local status=$? end left=() guests existing name out
+  trap '' INT TERM HUP
+  trap - EXIT
   set +e
+  probe cleanup
   end=$((SECONDS + cleanup_seconds))
-  remaining() { local left=$((end - SECONDS)); echo $((left > 1 ? left : 1)); }
-  # A relay stops its own guests on SIGTERM: 20 s for a launcher, then 10 s for its removal.
-  stop_by=$((SECONDS + 40))
-  for group in $(run_groups); do kill -TERM -- "-$group" 2>/dev/null; done
-  for group in $(run_groups); do
-    while kill -0 -- "-$group" 2>/dev/null && ((SECONDS < stop_by && SECONDS < end)); do sleep 0.5; done
-    kill -KILL -- "-$group" 2>/dev/null
-  done
+  remaining() { echo $((end - SECONDS)); }
+  if [[ -n $body ]]; then
+    # A relay stops its own guests on SIGTERM: 20 s for a launcher, then 10 s for its removal.
+    kill -TERM -- "-$body" 2>/dev/null
+    local stop_by=$((SECONDS + 40))
+    while kill -0 -- "-$body" 2>/dev/null && ((SECONDS < stop_by && SECONDS < end)); do sleep 0.5; done
+    kill -KILL -- "-$body" 2>/dev/null
+    sleep 0.5
+  fi
   guests=$(run_guests)
   if [[ -n $guests ]]; then
     existing=$(bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo docker ps -a --format '{{.Names}}' --filter name=bench-tool- < /dev/null)
@@ -94,9 +108,7 @@ cleanup() {
   bounded "$(remaining)" docker rm -f "$db" < /dev/null > /dev/null 2>&1
 
   # What is left: processes, guest containers, the pairing directory, host containers.
-  for group in $(run_groups); do
-    if kill -0 -- "-$group" 2>/dev/null; then left+=("process group $group"); fi
-  done
+  if [[ -n $body ]] && kill -0 -- "-$body" 2>/dev/null; then left+=("process group $body"); fi
   if [[ -n $state ]]; then
     if out=$(bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c \
       'if [ -e "$1" ]; then echo "directory $1"; fi; docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
@@ -106,7 +118,7 @@ cleanup() {
         left+=("VM container $name")
       done
     else
-      left+=("VM state unconfirmed: limactl failed or timed out")
+      left+=("VM pairing directory $remote and guests unconfirmed: limactl failed or ran out of time")
     fi
   fi
   for name in "$db" ${app_image:+"$app"}; do
@@ -121,21 +133,28 @@ cleanup() {
     cat "$state/limactl-refused" >&2
     left+=("a refused command into a personal service")
   fi
-  if [[ -n $state ]]; then
-    rm -rf "$state"
-    if [[ -e $state ]]; then left+=("local directory $state"); fi
-  fi
   if ((${#left[@]})); then
     printf 'smoke: cleanup failed: %s\n' "${left[@]}" >&2
+    echo "smoke: run $id kept for follow-up: local $state, VM $remote, database $db${app_image:+, app $app}" >&2
+    if [[ -n $guests ]]; then echo "smoke: guest launches: $(tr '\n' ' ' <<< "$guests")" >&2; fi
+    exit $((status ? status : 1))
+  fi
+  if [[ -n $state ]] && ! bounded "$(remaining)" rm -rf "$state" < /dev/null; then
+    echo "smoke: cleanup failed: local directory $state not removed in time (run $id)" >&2
     exit $((status ? status : 1))
   fi
   exit "$status"
 }
+smoke_shell=$$
 trap cleanup EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'on_signal 129' HUP
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
+critical=1
 state=$(mktemp -d)
+probe allocation
+critical=0
+if ((signalled)); then exit "$signalled"; fi
 
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
 
@@ -181,7 +200,8 @@ start_relay() {
   fi
   stop_relay
   export INTAKE_TEST_VM_RELAY_TURNS=$1
-  INTAKE_VM_RELAY_TURNS=$1 "${relay_command[@]}" &
+  # Its error output, guest launches included, is kept for the tests to read.
+  INTAKE_VM_RELAY_TURNS=$1 "${relay_command[@]}" 2> >(tee -a "$state/relay.log" >&2) &
   relay=$!
 }
 
@@ -193,18 +213,31 @@ stop_relay() {
   fi
 }
 
-# Runs one scenario step under the mode's deadline and a stall watchdog: the step is ended, in
-# its own process group, once it runs past the deadline or prints nothing for the stall time.
+# A process's descendants, deepest first.
+descendants() {
+  local child
+  for child in $(ps -A -o pid= -o ppid= | awk -v parent="$1" '$2 == parent { print $1 }'); do
+    descendants "$child"
+    echo "$child"
+  done
+}
+
+# Signals a process and its descendants. Each stays in the body's process group, so cleanup ends
+# any the walk misses.
+kill_tree() {
+  kill "-$1" $(descendants "$2") "$2" 2>/dev/null || true
+}
+
+# Runs one scenario step under the mode's deadline and a stall watchdog: the step and its
+# descendants are ended once it runs past the deadline or prints nothing for the stall time.
 watched() {
   local step=$1 stall=${INTAKE_TEST_VM_STALL:-150} log size last started now
   shift
   log="$state/$step.log"
   : > "$log"
-  set -m
   "$@" > >(tee -a "$log") 2>&1 &
   local pid=$!
-  set +m
-  echo "$pid" >> "$state/groups"
+  probe step
   started=$SECONDS last=$SECONDS size=0
   while kill -0 "$pid" 2>/dev/null; do
     sleep 1
@@ -217,9 +250,9 @@ watched() {
     else
       continue
     fi
-    kill -TERM -- "-$pid" 2>/dev/null || true
+    kill_tree TERM "$pid"
     sleep 5
-    kill -KILL -- "-$pid" 2>/dev/null || true
+    kill_tree KILL "$pid"
     wait "$pid" 2>/dev/null || true
     return 124
   done
@@ -305,6 +338,8 @@ scenarios() {
 # Everything that allocates or waits on the VM, Docker or the tests, run as its own process
 # group so the mode's deadline can end all of it.
 run_body() {
+  # Everything it starts stays in its process group.
+  set +m
   relay=''
   sibling=''
   if [[ -n $target ]]; then
@@ -370,7 +405,8 @@ run_body() {
     test_node=(node)
   fi
   if [[ -n $target ]]; then
-    export INTAKE_TEST_VM_NAME="$vm" INTAKE_TEST_VM_GUEST="$remote"
+    export INTAKE_TEST_VM_NAME="$vm" INTAKE_TEST_VM_GUEST="$remote" INTAKE_TEST_VM_RELAY_LOG="$state/relay.log"
+    : > "$state/relay.log"
     cd "$root/intake-server"
     scenarios
     exit
@@ -392,10 +428,14 @@ run_body() {
 
 begun=$SECONDS
 if [[ -n $mode_deadline ]]; then mode_deadline=${INTAKE_TEST_VM_MODE_DEADLINE:-$mode_deadline}; fi
+critical=1
 set -m
 run_body &
+probe launch
 body=$!
 set +m
+critical=0
+if ((signalled)); then exit "$signalled"; fi
 while kill -0 "$body" 2>/dev/null; do
   if [[ -n $mode_deadline ]] && ((SECONDS - begun > mode_deadline)); then
     echo "smoke: mode $lifecycle passed its ${mode_deadline}s deadline" >&2
