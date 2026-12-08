@@ -367,27 +367,35 @@ async function historyRows(
                 NULL::text AS idempotency_key
            FROM public.agent_session_outbox o
            JOIN public.processing_attempt a ON a.id=o.session_id
-           -- The sessions that held the job, a lot group's included.
-           JOIN public.processing_attempt_lot m ON m.attempt_id=a.id AND m.job_id=$1
-            -- A release is the record behind a photo view's citation, not a step of its own.
-            AND o.kind<>'photo_release'
-            AND (o.kind<>'proposal' OR public.processing_proposal_job((o.payload->>'proposal_id')::uuid)=m.job_id)
-          WHERE $7::uuid IS NULL OR o.session_id=$7::uuid
+          -- A release is the record behind a photo view's citation, not a step of its own.
+          WHERE o.kind<>'photo_release'
+            -- One session's whole outbox, every lot's proposals included; otherwise the job's view
+            -- of every session that held it, a lot group's included, with only its own proposals.
+            AND (o.session_id=$7::uuid
+              OR ($7::uuid IS NULL
+                AND EXISTS (SELECT 1 FROM public.processing_attempt_lot m
+                             WHERE m.attempt_id=o.session_id AND m.job_id=$1)
+                AND (o.kind<>'proposal'
+                  OR public.processing_proposal_job((o.payload->>'proposal_id')::uuid)=$1)))
          UNION ALL
          SELECT ${INBOX_STREAM}, NULL, i.session_lineage_id, i.session_lineage_id, NULL, i.seq,
                 i.kind, i.payload, i.created_at, i.id, i.actor_id, i.idempotency_key
            FROM public.agent_session_inbox i
-          -- The job's own items, and another lot's while both lots were in one of its sessions.
-          WHERE ((i.session_lineage_id=$1
-                  AND ($7::uuid IS NULL OR ${ownItemInSession('spans', '$1', '$7::uuid', 'i.created_at')}))
-             OR i.id IN (
-                  SELECT peer_item.id
-                    FROM spans mine
-                    JOIN spans peer ON peer.attempt_id=mine.attempt_id AND peer.job_id<>mine.job_id
-                    JOIN public.agent_session_inbox peer_item ON peer_item.session_lineage_id=peer.job_id
-                   WHERE mine.job_id=$1 AND ($7::uuid IS NULL OR mine.attempt_id=$7::uuid)
-                     AND peer_item.created_at >= GREATEST(mine.joined_at, peer.joined_at)
-                     AND peer_item.created_at < LEAST(mine.until, peer.until)))
+          -- One session's: each of its lots' own items that belong to it. Otherwise the job's own
+          -- items, and another lot's while both lots were in one of its sessions.
+          WHERE (CASE WHEN $7::uuid IS NOT NULL THEN EXISTS (
+                   SELECT 1 FROM public.processing_attempt_lot p
+                    WHERE p.attempt_id=$7::uuid AND p.job_id=i.session_lineage_id
+                      AND ${ownItemInSession('spans', 'p.job_id', '$7::uuid', 'i.created_at')})
+                 ELSE i.session_lineage_id=$1 OR i.id IN (
+                   SELECT peer_item.id
+                     FROM spans mine
+                     JOIN spans peer ON peer.attempt_id=mine.attempt_id AND peer.job_id<>mine.job_id
+                     JOIN public.agent_session_inbox peer_item ON peer_item.session_lineage_id=peer.job_id
+                    WHERE mine.job_id=$1
+                      AND peer_item.created_at >= GREATEST(mine.joined_at, peer.joined_at)
+                      AND peer_item.created_at < LEAST(mine.until, peer.until))
+                 END)
             -- A withdrawn item not given to any attempt was never part of the conversation.
             AND (NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=i.id)
               OR EXISTS (SELECT 1 FROM public.agent_session_inbox_release r WHERE r.item_id=i.id))
@@ -478,6 +486,7 @@ export async function readSessionHistory(
     const context = {
       batchId: job.batchId,
       jobs: new Map([[job.id, job]]),
+      ...(options.attemptId ? { members: await sessionMembers(client, options.attemptId) } : {}),
       capture: snapshot,
       ackedSeq: new Map([[job.id, ackedSeq], ...(await inboxCursors(client, [...peers]))]),
     }
@@ -549,4 +558,15 @@ export async function readSessionBrief(
     validate('SessionHistoryBrief', brief)
     return brief
   })
+}
+
+/** Every lot a session held, with its subject, so a read of the whole session resolves each one's proposals. */
+async function sessionMembers(client: PoolClient, attemptId: string) {
+  const rows = await client.query<{ id: string; subject_id: string | null }>(
+    `SELECT j.id, j.subject_id FROM public.processing_attempt_lot m
+       JOIN public.processing_job j ON j.id=m.job_id
+      WHERE m.attempt_id=$1`,
+    [attemptId],
+  )
+  return new Map(rows.rows.map((row) => [row.id, { subjectId: row.subject_id }]))
 }

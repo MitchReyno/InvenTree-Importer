@@ -1868,6 +1868,75 @@ test('a claim that only takes a retired lot out of its group reports a Processin
   assert.equal(membership.rows[0].state, 'cancelled')
 })
 
+test('a session read pinned to a group session is the same through each of its lots', async (t) => {
+  const batch = await groupBatch(t, { research: 3, images: 3 })
+  const { fixture, batchId } = batch
+  const jobs = await stageJobs(fixture, batchId, 'research')
+  const g1 = jobs[0].attempt_id!
+  const [a, b, c] = jobs.map((job) => job.job_id)
+  await runSessionTurn(batch.deps, g1, new AbortController().signal)
+
+  // Lot B's question is answered, then lot A leaves while B and C go on, and B is messaged.
+  const snapshot = (await fixture.http(`/batches/${batchId}/processing`))
+    .value as ProcessingSnapshotDto
+  const asked = snapshot.jobs
+    .find((job) => job.id === b)!
+    .questions.find((question) => question.state === 'open')!
+  const capture = (await fixture.http(`/batches/${batchId}`)).value as { revision: string }
+  const answered = await fixture.http(`/batches/${batchId}/questions/${asked.id}/answers`, {
+    schema_version: 'bench-intake-answer/2',
+    expected_question_revision: asked.revision,
+    expected_capture_revision: capture.revision,
+    attempt_id: asked.attempt_id,
+    input_sha256: asked.input_sha256,
+    steps: [
+      { step_id: 'left', value: { kind: 'number', value: '7', basis: 'counted' } },
+      { step_id: 'packing', value: { kind: 'choice', option_id: 'bag' } },
+    ],
+  })
+  assert.equal(answered.status, 200, JSON.stringify(answered.value))
+  const revision = await fixture.db.pool.query<{ revision: string }>(
+    'SELECT revision::text FROM processing_job WHERE id=$1',
+    [a],
+  )
+  await cancelProcessing(fixture.api.pool, fixture.config, batchId, a, randomUUID(), {
+    expected_revision: revision.rows[0].revision,
+    attempt_id: g1,
+  })
+  const sent = await fixture.http(`/batches/${batchId}/processing/${b}/inbox`, {
+    idempotency_key: randomUUID(),
+    text: 'Lot B is on a reel after all.',
+    attempt_id: g1,
+  })
+  assert.equal(sent.status, 200, JSON.stringify(sent.value))
+
+  const through = async (job: string) => {
+    const read = await fixture.http(
+      `/batches/${batchId}/processing/${job}/history?attempt_id=${g1}`,
+    )
+    assert.equal(read.status, 200, JSON.stringify(read.value))
+    const history = read.value as SessionHistoryDto
+    // An inbox entry's ID names its lot only when it isn't the opening lot's own.
+    const entries = history.entries.map((entry) => ({
+      ...entry,
+      id: entry.id.replace(/^inbox:(\d+)$/, `inbox:${job}:$1`),
+    }))
+    return { current: history.session.current_attempt_id, briefs: history.briefs, entries }
+  }
+  const viaA = await through(a)
+  for (const job of [b, c]) {
+    assert.deepEqual(await through(job), viaA, `the read through ${job}`)
+  }
+  const answer = (answered.value as { answer_id: string }).answer_id
+  assert.ok(
+    viaA.entries.some(
+      (entry) => entry.details.kind === 'answer' && JSON.stringify(entry).includes(answer),
+    ),
+    'B’s answer is in the read through A',
+  )
+  assert.ok(viaA.entries.some((entry) => entry.summary.includes('on a reel after all')))
+})
+
 test('a group whose anchor lot was cancelled is routed through a lot still in it', async (t) => {
   const { fixture, batchId } = await groupBatch(t, { research: 5, images: 8 })
   const images = await stageJobs(fixture, batchId, 'images')

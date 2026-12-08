@@ -105,6 +105,37 @@ describe('the send store', () => {
     expect(heldSends()).toHaveLength(0)
   })
 
+  it('retires a session’s send only against reads of that session or of all of them', () => {
+    const client = createServerQueryClient()
+
+    const key = (which: 'newest' | 'page', shown: string) =>
+      serverQueryKey(scope, 'processing', 'batch', 'history', 'job', which, shown)
+
+    const item = send('k', 'Hello')
+    startPendingSend(session, item)
+    settlePendingSend(session.storeKey, {
+      ...item,
+      status: 'saved',
+      seq: 3,
+      savedOrder: nextHistoryOrder(),
+    })
+    // A stale read of another session doesn't hold it; a stale read of its own does.
+    client.setQueryData(key('newest', 'other'), { ...history([]), readOrder: 0 })
+    client.setQueryData(key('newest', 'attempt'), { ...history([]), readOrder: 0 })
+    client.setQueryData(key('page', 'all'), { ...history([]), readOrder: nextHistoryOrder() })
+    retireCoveredSends(client, scope)
+    expect(heldSends()).toHaveLength(1)
+
+    client.setQueryData(key('page', 'all'), { ...history([]), readOrder: 0 })
+    client.setQueryData(key('newest', 'attempt'), { ...history([]), readOrder: nextHistoryOrder() })
+    retireCoveredSends(client, scope)
+    expect(heldSends()).toHaveLength(1)
+
+    client.setQueryData(key('page', 'all'), { ...history([]), readOrder: nextHistoryOrder() })
+    retireCoveredSends(client, scope)
+    expect(heldSends()).toHaveLength(0)
+  })
+
   it('ignores a send that settles after its scope ended', () => {
     const item = send('late', 'Hello')
     startPendingSend(session, item)

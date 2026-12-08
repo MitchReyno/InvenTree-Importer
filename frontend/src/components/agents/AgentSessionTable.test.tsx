@@ -165,7 +165,7 @@ test('a group’s folded attempts link to the lot page that shows them, and name
   expect(attempts.queryAllByRole('link')).toHaveLength(1)
   expect(attempts.getByRole('link', { name: 'Attempt 1' })).toHaveAttribute(
     'href',
-    sessionPageHref(S.batch(1), 'research', S.job(2)),
+    sessionPageHref(S.batch(1), 'research', S.job(2), S.attempt(12)),
   )
   expect(attempts.getAllByRole('listitem')[1]).toHaveTextContent(/still holds its slot/)
   expect(attempts.getAllByRole('listitem')[2]).toHaveTextContent(/still holds its slot/)

@@ -104,7 +104,9 @@ export function StepPage({
             recovery={sessionRecovery}
             paused={source.paused}
             onOpen={onOpenSession}
-            pageHref={(session) => sessionPageHref(batchId, session.step, session.jobId)}
+            pageHref={(session) =>
+              sessionPageHref(batchId, session.step, session.jobId, session.attemptId ?? null)
+            }
           />
         </Card>
       )}

@@ -1764,13 +1764,13 @@ test('a failed session whose lots wait for another claim opens its page, having 
     ],
     { attempt_id: attemptId },
   )
-  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId))
+  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId, attemptId))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 test('a listed session whose lot has left the read opens its page', async () => {
   await openListedRow([], { attempt_id: attemptId })
-  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId))
+  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId, attemptId))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
@@ -1778,7 +1778,10 @@ test('a listed session older than the lot’s live one opens its page, not the n
   await openListedRow([{ ...snapshot.jobs[0], stage: 'images', session_state: 'running' }], {
     attempt_id: '40000000-0000-4000-8000-000000000099',
   })
-  expect(location.hash).toBe(sessionPageHref(batchId, 'images', jobId))
+  // The older session's own page, not the lot's newer one.
+  expect(location.hash).toBe(
+    sessionPageHref(batchId, 'images', jobId, '40000000-0000-4000-8000-000000000099'),
+  )
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 

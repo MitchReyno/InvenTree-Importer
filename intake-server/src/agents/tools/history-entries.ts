@@ -48,6 +48,8 @@ export type HistoryRow =
 export interface HistoryContext {
   batchId: string
   jobs: ReadonlyMap<string, HistoryJob>
+  /** Lots whose proposals resolve, when more than `jobs`: every lot of a session read whole. */
+  members?: ReadonlyMap<string, Pick<HistoryJob, 'subjectId'>>
   capture: CaptureSnapshotDto
   ackedSeq: ReadonlyMap<string, bigint>
 }
@@ -213,7 +215,7 @@ async function proposalsOfAttempts(
          ON o.session_id=p.attempt_id AND o.kind='proposal' AND o.payload->>'proposal_id'=p.id::text
       WHERE member.job_id = ANY($1::uuid[]) AND p.attempt_id = ANY($2::uuid[])
       ORDER BY o.session_id, o.seq`,
-    [[...context.jobs.keys()], [...attemptIds]],
+    [[...(context.members ?? context.jobs).keys()], [...attemptIds]],
   )
   const versions = await batchVersions(client, context.batchId)
   const lots = new Set(context.capture.lots.map((lot) => lot.id))
@@ -234,7 +236,10 @@ async function proposalsOfAttempts(
         valueBytes: row.value_bytes,
         valueDigest: row.value_digest,
       },
-      (context.jobs.get(row.job_id) ?? fail('retained_proposal_binding_invalid')).subjectId,
+      (
+        (context.members ?? context.jobs).get(row.job_id) ??
+        fail('retained_proposal_binding_invalid')
+      ).subjectId,
       manifest,
       lots,
       versions,

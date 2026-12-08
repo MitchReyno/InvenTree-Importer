@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import styled from 'styled-components'
 import { IntakeRequestError } from '@invimport/contracts/client'
-import type { ProcessingJobDto } from '@invimport/contracts'
+import type { ProcessingJobDto, SessionHistoryDto } from '@invimport/contracts'
 import type { FailureLoader } from '#/components/agents/SessionFailureDetails'
 import { Banner, Button, FilterChips, Link, Small, media } from '#/components/ui'
 import { batchHref, type ProcessingStep } from '#/navigation/batch-route'
@@ -97,7 +97,8 @@ export function SessionPage(props: Props) {
     focusable?.focus()
     setReveal(null)
   }, [reveal])
-  const held = query.data
+  // A page of one session shows that session alone: its header, dividers and answers.
+  const held = query.data && props.attemptId ? onlySession(query.data, props.attemptId) : query.data
   const questions = useQuestionsWithDrafts(held, props.isAnswerDirty)
   // The session a message goes to: the one shown, or the job's newest the history reads as current.
   const sendAttempt = props.attemptId ?? query.data?.session.current_attempt_id ?? undefined
@@ -126,6 +127,7 @@ export function SessionPage(props: Props) {
     batchId,
     jobId,
     step,
+    ...(props.attemptId ? { attemptId: props.attemptId } : {}),
     showEntry: (entryId: string) => {
       setFilter('all')
       setReveal(entryId)
@@ -212,6 +214,7 @@ export function SessionPage(props: Props) {
             refresh={() => void query.refetch()}
             startFresh={props.startFresh}
             freshReason={freshReason}
+            retryUnavailable={props.sendUnavailable}
             sendUnavailable={
               props.sendUnavailable ??
               pageSendReason(sendAttempt, props.job?.attempt_id, props.attemptId !== undefined) ??
@@ -286,4 +289,18 @@ function pageSendReason(
   return pinned
     ? 'This lot has moved on from this session. Open its newest session to send a message.'
     : 'This session has changed. Wait for its history to refresh before sending.'
+}
+
+/** The read as one session's: its attempt headers narrowed to that session's. */
+function onlySession<T extends { session: SessionHistoryDto['session'] }>(
+  read: T,
+  attemptId: string,
+): T {
+  return {
+    ...read,
+    session: {
+      ...read.session,
+      attempts: read.session.attempts.filter((attempt) => attempt.id === attemptId),
+    },
+  }
 }

@@ -38,19 +38,19 @@ function mount(
   read: () => Promise<SessionHistoryDto>,
   chat: () => Promise<{ seq: string; item_id: string }> = () =>
     Promise.resolve({ seq: '9', item_id: H.inboxItem }),
-  props: { attemptId?: string } = { attemptId: H.attempt },
+  props: { attemptId?: string; live?: boolean } = { attemptId: H.attempt },
 ) {
   const client = { history: vi.fn(read), chat: vi.fn(chat) }
   const cache = createServerQueryClient()
 
-  const panel = (shown: { attemptId?: string }) => (
+  const panel = (shown: { attemptId?: string; live?: boolean }) => (
     <SessionPanel batchId={H.batch} job={job} client={client} startFresh={vi.fn()} {...shown} />
   )
 
   const view = render(panel(props), { cache })
   return Object.assign(client, {
     cache,
-    show: (shown: { attemptId?: string }) => view.rerender(panel(shown)),
+    show: (shown: { attemptId?: string; live?: boolean }) => view.rerender(panel(shown)),
   })
 }
 
@@ -104,7 +104,18 @@ test('the drawer reads only the newest page and folds photo views and web reads 
   expect(screen.getByText('Older entries are on the full session page.')).toBeInTheDocument()
   // "Open full session" sits in the drawer's header, above the panel (`SessionDrawerTop`).
   expect(screen.queryByRole('link', { name: 'Open full session' })).not.toBeInTheDocument()
+  expectLinksName(H.attempt)
 })
+
+/** Every link to a session page names the session the view shows. */
+function expectLinksName(attemptId: string) {
+  const pages = screen
+    .getAllByRole('link')
+    .map((link) => link.getAttribute('href') ?? '')
+    .filter((href) => href.includes('/sessions/'))
+  expect(pages.length).toBeGreaterThan(0)
+  expect(pages.filter((href) => !href.endsWith(`/${attemptId}`))).toEqual([])
+}
 
 test('a failed current attempt shows its failure summary from the history metadata', async () => {
   mount(() =>
@@ -500,9 +511,14 @@ test('an unconfirmed send stays with its session, and its retry names that sessi
   client.show({ attemptId: H.attempt2 })
   await waitFor(() => expect(screen.queryByText(/was not confirmed/)).toBeNull())
 
+  // Back on its own session after the lot moved on: no new message, but the retry recovers it.
   client.chat.mockResolvedValue({ seq: '9', item_id: H.inboxItem })
-  client.show({ attemptId: H.attempt })
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry this message' }))
+  client.show({ attemptId: H.attempt, live: false })
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  const retry = await screen.findByRole('button', { name: 'Retry this message' })
+  expect(retry).toBeEnabled()
+  fireEvent.click(retry)
+  await waitFor(() => expect(client.chat).toHaveBeenCalledTimes(2))
   await waitFor(() =>
     expect(client.chat).toHaveBeenLastCalledWith(
       H.batch,

@@ -222,12 +222,15 @@ export function sessionHref(batchId: string, step: ProcessingStep, jobId: string
 }
 
 /** A link to a job's session page, inside its Processing step. */
-/** A job's session page: of every session that held it, or of `attemptId`'s only. */
+/**
+ * A job's session page: of `attemptId`'s session only, or, given null, of every session that held
+ * the job. A link from a view of one session names that session.
+ */
 export function sessionPageHref(
   batchId: string,
   step: ProcessingStep,
   jobId: string,
-  attemptId?: string,
+  attemptId: string | null,
 ) {
   return batchHref(batchId, {
     tab: 'processing',

@@ -41,7 +41,14 @@ export function HistoryRow({ item, context }: { item: HistoryItem; context: Hist
         <HistoryLine $input={false}>
           <HistoryText>
             {item.summary} ·{' '}
-            <Link href={sessionPageHref(context.batchId, context.step, context.jobId)}>
+            <Link
+              href={sessionPageHref(
+                context.batchId,
+                context.step,
+                context.jobId,
+                context.attemptId ?? null,
+              )}
+            >
               see full session
             </Link>
           </HistoryText>

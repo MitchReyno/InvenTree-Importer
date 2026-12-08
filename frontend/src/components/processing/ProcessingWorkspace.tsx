@@ -829,7 +829,8 @@ export function ProcessingWorkspace({
       Boolean(job?.session_state) &&
       (row?.attemptId === undefined || row.attemptId === job?.attempt_id)
     const page =
-      row?.href ?? (job && sessionPageHref(batch.id, processingStepFor(job.stage), jobId))
+      // Without a row, the lot's whole history.
+      row?.href ?? (job && sessionPageHref(batch.id, processingStepFor(job.stage), jobId, null))
     if (!live && page) {
       location.hash = page
       return
@@ -989,11 +990,16 @@ export function ProcessingWorkspace({
       (question) => question.id === id && question.state === 'open' && !confirmedAnswer(id),
     )
     const question = allQuestions.find((candidate) => candidate.id === id)
+    // A lot group's forms say which lot each is for, as the drawer's do.
+    const groupLots = snapshot.jobs.filter(
+      (job) => question?.attempt_id && job.attempt_id === question.attempt_id,
+    ).length
     return (
       <>
         <DrawerAnswers
           batchId={batch.id}
           lotLabel={answeredContext.liveLotLabel}
+          nameLots={groupLots > 1}
           questions={open}
           lookup={(questionId) => allQuestions.find((candidate) => candidate.id === questionId)}
           captureRevision={snapshot.capture_revision}

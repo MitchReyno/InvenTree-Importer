@@ -41,7 +41,7 @@ function foldedPageHref(
   if (ownPage || onNoPage) {
     return undefined
   }
-  return sessionPageHref(session.batch_id, step, attempt.job_id)
+  return sessionPageHref(session.batch_id, step, attempt.job_id, attempt.attempt_id)
 }
 
 /** A list row's earlier attempts, newest first. */

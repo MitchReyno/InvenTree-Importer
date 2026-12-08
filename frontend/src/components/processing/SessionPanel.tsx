@@ -61,7 +61,7 @@ export function SessionPanel({
   const storeKey = usePendingSendKey(batchId, job.id, attemptId ?? NO_SESSION)
   const pending = usePendingSends(storeKey)
   const step = processingStepFor(job.stage)
-  const fullSession = sessionPageHref(batchId, step, job.id, attemptId)
+  const fullSession = sessionPageHref(batchId, step, job.id, attemptId ?? null)
   if (!history.data) {
     return history.isError || history.fetchStatus === 'paused' ? (
       <Small>
@@ -108,7 +108,7 @@ export function SessionPanel({
             <SessionConversation
               label="Session history"
               items={drawerItems(entries)}
-              context={{ batchId, jobId: job.id, step }}
+              context={{ batchId, jobId: job.id, step, ...(attemptId ? { attemptId } : {}) }}
               working={sessionState === 'running'}
               pending={shownPending}
             />
@@ -124,6 +124,7 @@ export function SessionPanel({
         state={sessionState}
         newestInboxSeq={newestInboxSeq(entries)}
         sendUnavailable={sendReason(attemptId, live, session)}
+        retryUnavailable={attemptId ? undefined : UNPINNED}
         send={(text, key) =>
           client.chat(batchId, job.id, { idempotency_key: key, text, attempt_id: attemptId! }, key)
         }

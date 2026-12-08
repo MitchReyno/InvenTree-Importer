@@ -132,12 +132,13 @@ function mount(
   processing: ProcessingClient,
   cache = createServerQueryClient(),
   attemptId?: string,
+  capture = batch,
 ) {
   const onSaved = vi.fn().mockResolvedValue(undefined)
   render(
     <ServerStateProvider scope={scope} client={cache}>
       <ProcessingWorkspace
-        batch={batch}
+        batch={capture}
         client={processing}
         view="research"
         sessionPageJobId={H.job}
@@ -527,13 +528,43 @@ test('the message box sends once to the session’s inbox, and the message shows
 test('a page a link pinned to an earlier session reads that session and can’t message it', async () => {
   const user = userEvent.setup()
   const earlier = attemptHeader({ id: H.attempt2, number: 1, queued_at: at(0), state: 'failed' })
-  const processing = client(history([status(1, 1, 'Working')], { attempts: [earlier] }))
+  // The read lists every attempt of the job, as the server does; the later one has answered a
+  // question, which isn't this session's.
+  const later = attemptHeader({ id: H.attempt, number: 2, queued_at: at(5) })
+  const processing = client(history([status(1, 1, 'Working')], { attempts: [earlier, later] }))
+  const open = snapshot.jobs[0].questions[0]
+  if (!('steps' in open)) {
+    throw new Error('expected a /2 question')
+  }
+  const read = structuredClone(snapshot)
+  read.jobs[0].questions = [
+    {
+      ...open,
+      state: 'answered',
+      revision: '2',
+      session_history: true,
+      answer: {
+        answer_id: H.inboxItem,
+        answered_at: at(6),
+        values: [{ step_id: open.steps[0].id, prompt: 'Later', text: 'Yes', truncated: false }],
+        effects: [],
+        delivery: { state: 'waiting', read_at: null },
+      },
+    },
+  ]
+  validate('ProcessingSnapshot', read)
+  processing.read.mockResolvedValue(read)
   mount(processing, undefined, H.attempt2)
   const box = await screen.findByRole('textbox', { name: 'Message Research' })
   expect(processing.history).toHaveBeenCalledWith(H.batch, H.job, undefined, H.attempt2)
   await user.type(box, 'Still there?{Enter}')
   expect(processing.chat).not.toHaveBeenCalled()
   expect(screen.getByText(/moved on from this session/)).toBeVisible()
+  // Only this session: its own header, no later divider or answers.
+  const header = screen.getByRole('region', { name: /^Research/ })
+  expect(header).toHaveTextContent(/· 1 attempt(?!s)/)
+  expect(screen.queryByText(/Attempt 2/)).toBeNull()
+  expect(screen.queryByRole('region', { name: 'Answered' })).toBeNull()
 })
 
 test('an open question is answered in place through the session question path', async () => {
@@ -555,6 +586,51 @@ test('an open question is answered in place through the session question path', 
     attempt_id: H.attempt,
   })
   await waitFor(() => expect(onSaved).toHaveBeenCalled())
+})
+
+test('a group’s page names each lot on its answer form when two lots get the same question', async () => {
+  const otherJob = 'f6000000-0000-4000-8000-00000000000f'
+  const otherLot = 'f7000000-0000-4000-8000-00000000000f'
+  const otherQuestion = 'f8000000-0000-4000-8000-00000000000f'
+  const capture: CaptureSnapshotDto = {
+    ...batch,
+    lots: [
+      ...batch.lots,
+      {
+        ...batch.lots[0],
+        id: otherLot,
+        label: 'Reel B',
+        contribution_key: 'f9000000-0000-4000-8000-00000000000f',
+      },
+    ],
+  }
+  const [lotA] = snapshot.jobs
+  const read: ProcessingSnapshotDto = {
+    ...snapshot,
+    jobs: [
+      lotA,
+      {
+        ...lotA,
+        id: otherJob,
+        subject_id: otherLot,
+        questions: [
+          { ...lotA.questions[0], id: otherQuestion, job_id: otherJob, subject_id: otherLot },
+        ],
+      },
+    ],
+  }
+  validate('CaptureSnapshot', capture)
+  validate('ProcessingSnapshot', read)
+  const processing = client(history([question(5, 5, { id: otherQuestion }), asked]))
+  processing.read.mockResolvedValue(read)
+  mount(processing, undefined, undefined, capture)
+
+  const prompt = 'Which ATmega328P variant is this?'
+  const forA = await screen.findByRole('form', {
+    name: `Session question for ATmega328P: ${prompt}`,
+  })
+  const forB = screen.getByRole('form', { name: `Session question for Reel B: ${prompt}` })
+  expect(forA).not.toBe(forB)
 })
 
 test('the page folds answered questions into one Answered group, newest first, below the conversation', async () => {

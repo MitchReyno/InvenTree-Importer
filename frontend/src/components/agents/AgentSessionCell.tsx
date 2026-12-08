@@ -33,7 +33,7 @@ type RowProps = {
 export function AgentSessionCell({ session, title, subject, lots, names, loadFailure }: RowProps) {
   const [details, setDetails] = useState(false)
   const step = processingStepFor(session.stage)
-  const href = sessionPageHref(session.batch_id, step, session.job_id)
+  const href = sessionPageHref(session.batch_id, step, session.job_id, session.attempt_id)
   const failed = needsRecovery(session)
   // A retained failure shows whatever the row offers, a cancelled turn's included.
   const showFailure = failed || session.failure !== undefined

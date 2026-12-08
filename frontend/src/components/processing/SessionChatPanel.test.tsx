@@ -1,3 +1,4 @@
+import { IntakeRequestError } from '@invimport/contracts/client'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
@@ -246,6 +247,7 @@ test('a retry waits while sending is unavailable, then reuses the original messa
       send={send}
       startFresh={vi.fn()}
       sendUnavailable={unavailable}
+      retryUnavailable={unavailable}
     />
   )
 
@@ -265,4 +267,37 @@ test('a retry waits while sending is unavailable, then reuses the original messa
   fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
   await screen.findByText(/Queued/)
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+})
+
+test('a cancelled session still offers to retry its unconfirmed message', async () => {
+  const send = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockRejectedValueOnce(new IntakeRequestError(409, 'session_not_reading'))
+
+  const panel = (state: 'running' | 'cancelled') => (
+    <SessionChat
+      storeKey="batch:cancelled-retry"
+      batchId="batch"
+      jobId="job"
+      attemptId="attempt"
+      state={state}
+      send={send}
+      startFresh={vi.fn()}
+    />
+  )
+
+  const view = render(panel('running'))
+  fireEvent.change(screen.getByLabelText('Message this session'), {
+    target: { value: 'Check the reel label' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await screen.findByText(/was not confirmed/)
+
+  view.rerender(panel('cancelled'))
+  fireEvent.click(screen.getByRole('button', { name: 'Retry this message' }))
+  // Never saved: the retry learns so, and the message is no longer held.
+  expect(await screen.findByText(/wasn’t sent/)).toBeVisible()
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+  expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })

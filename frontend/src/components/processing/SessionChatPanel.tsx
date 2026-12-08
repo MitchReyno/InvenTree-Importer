@@ -35,8 +35,13 @@ interface Props {
   startFresh: () => void
   /** The message box's label; the session page names its step. */
   label?: string
-  /** Why a message can't be sent now, such as while the page's Processing read is pending. */
+  /** Why a new message can't be sent now, such as while the page's Processing read is pending. */
   sendUnavailable?: string
+  /**
+   * Why an unconfirmed message can't be retried now: only a wait for a read or an archived batch.
+   * A retry repeats its saved request, so a session that no longer reads the lot doesn't stop it.
+   */
+  retryUnavailable?: string
 }
 
 /** The session said it isn't reading the lot's messages now, so nothing was queued. */
@@ -107,11 +112,51 @@ export function SessionChatPanel({
   freshReason,
   label = 'Message this session',
   sendUnavailable,
+  retryUnavailable,
 }: Props) {
   const [message, setMessage] = useState('')
   const [refused, setRefused] = useState<string | null>(null)
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
   const pending = usePendingSends(storeKey).find((send) => send.status === 'unconfirmed')
+  const session = { storeKey, batchId, jobId, attemptId }
+
+  const settled = (text: string, outcome: Awaited<ReturnType<typeof deliver>>) => {
+    setRefused(outcome === 'refused' ? text : null)
+    if (outcome === 'saved') {
+      setMessage(chatConfirmation(state))
+    }
+  }
+
+  // Retrying repeats the saved request, so it recovers the receipt or learns the message wasn't
+  // sent, even where a new message can't go: after the lot moved on, or the session was cancelled.
+  const unconfirmed = pending?.status === 'unconfirmed' && (
+    <Unconfirmed role="alert">
+      Sending “{pending.text}” was not confirmed. It may already be queued.
+      <span>
+        <Button
+          type="button"
+          disabled={retryUnavailable !== undefined}
+          disabledReason={retryUnavailable}
+          onClick={() =>
+            void deliver(session, pending, send, refresh).then((outcome) =>
+              settled(pending.text, outcome),
+            )
+          }
+        >
+          Retry this message
+        </Button>{' '}
+        <Button type="button" onClick={() => dropPendingSend(storeKey, pending.key)}>
+          Discard
+        </Button>
+      </span>
+    </Unconfirmed>
+  )
+  const refusal = refused !== null && (
+    <Small role="alert">
+      “{refused}” wasn’t sent: this session isn’t reading this lot’s messages now.
+    </Small>
+  )
+
   if (state === 'cancelled') {
     return (
       <Panel>
@@ -126,18 +171,11 @@ export function SessionChatPanel({
             Start a fresh session
           </Button>
         </Paragraph>
+        {unconfirmed}
+        {refusal}
         <SessionChat messages={[]} onSend={() => {}} label={label} showLog={false} disabled />
       </Panel>
     )
-  }
-
-  const session = { storeKey, batchId, jobId, attemptId }
-
-  const settled = (text: string, outcome: Awaited<ReturnType<typeof deliver>>) => {
-    setRefused(outcome === 'refused' ? text : null)
-    if (outcome === 'saved') {
-      setMessage(chatConfirmation(state))
-    }
   }
 
   const submit = (text: string) => {
@@ -168,27 +206,7 @@ export function SessionChatPanel({
           </Button>
         </Paragraph>
       )}
-      {pending?.status === 'unconfirmed' && (
-        <Unconfirmed role="alert">
-          Sending “{pending.text}” was not confirmed. It may already be queued.
-          <span>
-            <Button
-              type="button"
-              disabled={sendUnavailable !== undefined}
-              onClick={() =>
-                void deliver(session, pending, send, refresh).then((outcome) =>
-                  settled(pending.text, outcome),
-                )
-              }
-            >
-              Retry this message
-            </Button>{' '}
-            <Button type="button" onClick={() => dropPendingSend(storeKey, pending.key)}>
-              Discard
-            </Button>
-          </span>
-        </Unconfirmed>
-      )}
+      {unconfirmed}
       <SessionChat
         messages={[]}
         onSend={submit}
@@ -200,11 +218,7 @@ export function SessionChatPanel({
       {pending?.status === 'unconfirmed' && (
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
       )}
-      {refused !== null && (
-        <Small role="alert">
-          “{refused}” wasn’t sent: this session isn’t reading this lot’s messages now.
-        </Small>
-      )}
+      {refusal}
       {sendUnavailable && <Small>{sendUnavailable}</Small>}
       {message && <Small role="status">{message}</Small>}
     </Panel>

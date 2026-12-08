@@ -709,6 +709,22 @@ Found while checking: KI-073, an App test of Settings' back link that fails sinc
 - `earlierAttemptsOf` has two callers, the drawer header and the step card, both changed.
 - `historyRows` has one caller; `sessionSpans`/`ownItemInSession` are used by it and by the inbox replay. Of the six `appendSessionInbox` callers only the HTTP route sets `attemptId`, so answers, revisions and notices replay as before.
 
+**Round 10 (Codex, on 7a2a3ec1): five Important, one Minor; stopped for Mitch.** Four are the same class (a session view's content or links still depend on the lot that opened it, or on the job): a pinned page's dividers, header and Answered fold use every attempt's headers; history-row folds and Processing/Agents row links still open the job-level page; a pinned group read through a lot that left omits the other members' later answers and proposals; and an unconfirmed send can't be retried once the lot moves on, though the server would replay its receipt. The fifth is separate: the session page's answer forms don't name their lot when two members get the same question. Minor: the retirement tests use only legacy keys, so they don't exercise the attempt filter. Rounds 3–10 have each found more cases of the first class, so the loop isn't converging case by case. The rule to test directly: a session view is a function of its attempt alone, so a pinned read through any of its lots is the same, and every link and send from it names that attempt.
+
+**Round 10 fixes (Mitch's decision, 2026-12-08: test the rule, fix, one more round).** The rule is now tested directly: a PG test reads one group session pinned through each of its lots, after one left and another was answered and messaged, and requires the same content; `sessionPageHref` takes `attemptId: string | null`, so every link chooses one session or the lot's whole history, and a DOM sweep checks a pinned drawer's session links. Fixes, each test first with a negative control:
+- A pinned read selects by session: the attempt's whole outbox, every lot's proposals included (`members` in the resolver's context), and each member lot's own items that belong to it by the span rule. Unpinned reads keep the opening lot's view.
+- A pinned page narrows the read to its session's header, so its header, dividers and Answered fold show that session alone.
+- History-row folds, the failure link, Processing and Agents rows, earlier-attempt links, Images' "Open session" and answered questions' links name their session; only a link with no session in hand opens the lot's whole history.
+- A retry repeats its saved request, so it's gated only by a wait for a read, an archived batch or an unpinned drawer (`retryUnavailable`), not by whether the session still reads the lot; a cancelled session's panel offers it too.
+- The session page's answer forms name their lot when the question's session holds more than one.
+- The retirement test exercises per-session keys.
+
+**Round 11 impact check.** Searched `historyRows(`, `resolveHistoryEntries(`, `context.jobs`, `sessionPageHref(`, `retryUnavailable`, `sendUnavailable`, `nameLots` and `onlySession`.
+- `historyRows` has one caller; only a pinned read sets `members`, which the resolver reads only for proposals; inbox IDs still follow `jobs`, so the activity read and unpinned reads are unchanged.
+- Every `sessionPageHref` caller passes an attempt or `null` (checked by the type); `null` remains only for a workspace opening a job with no row.
+- `retryUnavailable` is set by the drawer's panel (unpinned only) and the page (the workspace's read and archive reasons); `sendUnavailable` is unchanged.
+- `nameLots` is set by the drawer and now the page; `onlySession` is used only by the page.
+
 **Execution.** Each fix's test was written first and failed; each fix, removed again from a backup copy, made its test fail, and the file was restored from the backup and checked with `cmp`.
 
 ### Open items

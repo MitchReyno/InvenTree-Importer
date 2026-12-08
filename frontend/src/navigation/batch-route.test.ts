@@ -158,7 +158,9 @@ describe('session pages', () => {
   it('parses and builds a session page inside its step', () => {
     const route = { tab: 'processing', step: 'research', sessionJobId: job } as const
     expect(batchRouteHash(b, route)).toBe(`${b}/processing/research/sessions/${job}`)
-    expect(sessionPageHref(b, 'research', job)).toBe(`#${b}/processing/research/sessions/${job}`)
+    expect(sessionPageHref(b, 'research', job, null)).toBe(
+      `#${b}/processing/research/sessions/${job}`,
+    )
     expect(parseBatchRoute(`${b}/processing/research/sessions/${job}`)).toMatchObject({
       kind: 'route',
       batchId: b,
