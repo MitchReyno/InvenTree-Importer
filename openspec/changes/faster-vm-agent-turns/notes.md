@@ -161,6 +161,15 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   3. **Rollout** is scoped: a managed VM refreshes automatically; an unmanaged VM needs `pnpm vm:setup`; a standalone launcher needs the matching image loaded first. The stale `tsx` fallback sentence is removed from the proposal.
   - **Minors.** O2's pass condition is the cancellation test's own assertions. The PR-2 guard also checks resolved inputs under `src/db/`.
 
+- **2026-12-08T22:45+11:00, round 12 (GPT-6.2 Sol), option 1 only: 2 blocking findings and 1 minor, all fixed.**
+  1. **A third database edge.** It runs through `media/inputs.ts` (`decodeMediaInputs`). PR-2 now moves the decoder, encoding and integrity helpers to a database-free module, with validation and bytes unchanged.
+  2. **L3 now names the owning boundary.**
+     - Status: Claude `saved`, Codex `signed_in`, with Codex polled past `checking`.
+     - Catalogue: Claude is recorded `not_listed` by the host after a refresh request. Codex has a fresh `source=cli`, `read_in=vm` list.
+     - Launch lines come from a reprovision, not a container restart.
+  - **Minor.** PR-2 measures both end-to-end intervals; the events carry a monotonic `at_ms` field.
+- **Impact check before round 13.** A search for `decodeMediaInputs` callers and for the importers of `media/inputs.ts` shows that the move must keep the transaction code's import path working; task 2's pure-move commit covers both sides.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.

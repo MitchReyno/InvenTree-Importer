@@ -47,7 +47,7 @@
   - **Build script.** Add `intake-server/scripts/build-guest.cjs`. It bundles `guest-main`, `tool-worker`, `credential-main` and `catalog-main` to `dist/guest/*.mjs` with source maps, and writes a metafile beside them. It bundles `@invimport/*` packages, keeps third-party packages external, and targets the running Node's version. It fails the build if any external import doesn't resolve from `dist/guest`, keeps `#/*` and relative imports bundled, and fails if any output imports a TypeScript path. It takes an `--entry` option, which the `controlled-lifecycle` build stage uses to bundle the lifecycle fixture after copying it beside `frames.ts` (design "The test-only image stages follow the bundles").
   - **Image.** Add the `guest-build` stage to `runner.Dockerfile`, admit the script in `runner.Dockerfile.dockerignore`, and copy `dist/guest` into `runner`. `controlled-lifecycle` copies its bundled fixture over `dist/guest/tool-worker.mjs`.
   - **Qualification.** Document the design's qualification matrix rows (O1, O2, L1–L3) in `tooling/deployment/README.md`, including L1's relay settings, and how to read each row's `guest_launch` lines.
-  - **Timing.** In the coordinator, add `vm_guest_go` where `startGuest` writes `go` and `vm_guest_greeted` at the validated greeting, keyed by the offer's peer, and add `vm_turn_acquiring` where a turn starts looking for a connection and `vm_turn_admitted` at provider admission, with a per-attempt sample ID; `vm_turn_admitted` is logged once where the startup gate admits the provider (its first validated provider frame, the effort frame included), never for a failure, timeout or cleanup release, with the route, the peer and how the connection was got. `vm_guest_go` and `vm_guest_greeted` say whether a turn or a probe asked for the guest. Unit regressions cover a failed acquisition, a retry and a probe in between, and an effort frame before the session frame.
+  - **Timing.** In the coordinator, add `vm_guest_go` where `startGuest` writes `go` and `vm_guest_greeted` at the validated greeting, keyed by the offer's peer, and add `vm_turn_acquiring` where a turn starts looking for a connection and `vm_turn_admitted` at provider admission, with a per-attempt sample ID, each event carrying a monotonic `at_ms`; `vm_turn_admitted` is logged once where the startup gate admits the provider (its first validated provider frame, the effort frame included), never for a failure, timeout or cleanup release, with the route, the peer and how the connection was got. `vm_guest_go` and `vm_guest_greeted` say whether a turn or a probe asked for the guest. Unit regressions cover a failed acquisition, a retry and a probe in between, and an effort frame before the session frame.
   - **Launch commands.** Change the launches in `tool-turn.sh`, `relay.mjs` `guestArgs`, `personal-claude.sh`, `personal-codex.sh` and the runner `CMD` to `node --no-experimental-strip-types --enable-source-maps dist/guest/<entry>.mjs`. Launcher and image come from the same version (design "Launcher and image from the same version"); document the matched-version rules for unmanaged VMs and standalone launchers in the deployment README, and make the unmanaged stale-image warning name `pnpm vm:setup`.
   - **Launch log.** Each launcher writes a `guest_launch` JSON line to stderr before each container start: run ID, role, image reference and argument list.
   - **Tests.** Update `test_tool_turn.py`, `test_operator_key.py` and the dispatch smoke matchers to expect the bundle launch, including the flag and the `guest_launch` line.
@@ -88,7 +88,7 @@
 - **PR delivery:** PR-2.
 - **Outcome:** no guest bundle imports `drizzle-orm`, `pg` or `#/db/*`, and a test keeps it that way.
 - **Scope and approach:**
-  - **Find the helpers.** List, from PR-1's metafile, the runtime helpers taken on both database edges: `native-turn.ts` → `session-runner.ts`, and `guest-turn.ts` → `synthetic-turn.ts` / `synthetic-lead.ts` → `db/authority.ts`.
+  - **Find the helpers.** List, from PR-1's metafile, the runtime helpers taken on every database edge: `native-turn.ts` → `session-runner.ts`; `guest-turn.ts` → `synthetic-turn.ts` / `synthetic-lead.ts` → `db/authority.ts`; and the same two → `media/inputs.ts` (`decodeMediaInputs`, its canonical encoding and byte-integrity helpers, which move to a database-free `media/` module with validation and bytes unchanged).
   - **Move them** to `agents/session/turn-runtime.ts` (or the nearest database-free owner) in one pure-move commit.
   - **Repoint the importers.** Update the importers on both sides; `session-runner.ts` keeps its database-facing code.
   - **Guard test.** Add `intake-server/tests/guest-bundle-imports.test.ts`. It bundles each guest entry with esbuild's metafile, and fails on emitted `pg` or `drizzle-orm` imports (subpaths included) and on any resolved input under `intake-server/src/db/`.
@@ -104,14 +104,14 @@
   - `pnpm lint:readability`
   - `pnpm lint:unused`
   - Every qualification matrix row on a rebuilt runner.
-  - The guest's module load time before and after, attached to the PR.
+  - Both timing intervals (acquisition to admission by sample ID, and `vm_guest_go` to `vm_guest_greeted`), before and after, attached to the PR.
 - **Risks and decisions:** this task edits files BI-022 also edits. Keep the move mechanical and in its own commit, and rebase on whichever BI-022 PR lands first.
 
 - [ ] 2.1 Re-read the code guidelines. Check BI-022's open PRs for `native-turn.ts`, `session-runner.ts` and `tool-worker.ts`, and record the result in `notes.md`.
 - [ ] 2.2 RED: add the guard test and record its failure naming the database packages.
 - [ ] 2.3 GREEN: move the helpers in one pure-move commit, repoint the importers, and record the moved helper list in `notes.md`.
 - [ ] 2.4 Run the intake unit tests unchanged, typecheck and the lints. Rebuild the runner, and run every qualification matrix row.
-- [ ] 2.5 Measure module load in the image before and after, and attach the result to the PR.
+- [ ] 2.5 Measure both timing intervals before and after, from the events' `at_ms` fields, and attach them to the PR. Label any module-load probe separately.
 - [ ] 2.6 Review PR-2 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 2.7 CI green and PR-2 merged.
 
