@@ -727,13 +727,24 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
     expect(within(details).getByText('2 earlier attempts failed')).toBeInTheDocument()
 
     // Another tab runs Start fresh on this untracked older batch, advancing the job without live hints.
+    // The history read is held, so for a moment Processing names attempt 4 and history doesn't.
+    const heldHistory = deferred<Awaited<ReturnType<typeof api.processing.history>>>()
     api.processing.read.mockResolvedValue(replacementSnapshot)
-    api.processing.history.mockResolvedValue(fourAttempts)
+    api.processing.history.mockReturnValueOnce(heldHistory.promise)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
     })
 
     expect(api.processing.history).toHaveBeenCalledTimes(2)
+    expect(within(details).getByText('3 earlier attempts')).toBeInTheDocument()
+    expect(within(details).getByRole('status')).toHaveTextContent('Loading earlier attempts…')
+    expect(within(details).queryAllByRole('listitem')).toHaveLength(0)
+
+    api.processing.history.mockResolvedValue(fourAttempts)
+    await act(async () => {
+      heldHistory.resolve(fourAttempts)
+      await vi.advanceTimersByTimeAsync(1)
+    })
     expect(within(details).getByText('3 earlier attempts failed')).toBeInTheDocument()
     const attempts = within(details).getAllByRole('listitem')
     expect(attempts.map((item) => item.textContent)).toEqual([
