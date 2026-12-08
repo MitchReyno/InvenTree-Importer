@@ -436,6 +436,80 @@ Each mutation was applied to a copy of `child.ts` taken before the edit, the lif
 
 KI-097 and KI-098 are marked Fixed in the same commit, and the two TODOs that named KI-098 are gone with the inputs they marked.
 
+### Review scope and bar for PR-C
+
+**2026-12-08T19:30+11:00.**
+
+**Scope.** `AgentChild` driven by `transition` in `agents/child-lifecycle.ts` with the same public API, for every event the 4.1 table lists in any order: exit, close, stdout, stderr, the input's `error`, spawn `error`, abort, the drain and escalation timers, `close()`'s reap ticks and the clock. Every user keeps its behaviour: both session adapters, Claude's auth-status check (`json` framing) and probe, the Codex probe, both catalogue readers and the Codex login. BI-029's recorder taps stay at the same points, guarded, and the record travels only through the `RawOutputSink`.
+
+**Non-goals.** Task 5's refused-write option and `input` sub-state; the proposal's "Not included" list.
+
+**Blocking bar.** `AgentChild` is on the deployed path, so it takes the full bar: any observable change in an `AgentChild` user's outcome, frames, failure code, raw-output record or timing is blocking. A test that cannot tell the refactor from a plausible wrong one is blocking too. Anything else is recorded in the register.
+
+### Task 4.1: today's fields, timers and branches against the design
+
+Every row fits a sub-state, event or effect of the design; nothing needed the design revised. The rows marked *elaboration* are detail the design left to the implementation, recorded under departures below.
+
+| Today (`child.ts` at `c45d46ad`) | In `child-lifecycle.ts` |
+| --- | --- |
+| `failure` | `failure`; first wins, `fail()` uses `??=` |
+| `ended` | `output.kind === 'closed'` |
+| `exitSeen` | `process.kind === 'exited'` |
+| `exitedForMemory` | `process.forMemory` |
+| `memoryDrainDeadline` | `output: { kind: 'draining', deadline }` |
+| `killSent` | `killSent`, set in the same result as every `killGroup` |
+| `oomKillsAtStart`, sampled before `spawn` | `oomKillsAtStart`, from `initialLifecycle`; still sampled before `spawn` |
+| `escalation` timer, armed by `??=` | `stopping` (a failure armed it, once) and the `armEscalation` effect; the handle stays in the interpreter for `close()`'s `clearTimeout` |
+| drain wake timer, `wakeAfterMemoryDrain` | `drainWake` event and `armDrainWake(ms)` effect on the global `setTimeout`, which the drain cases' mocked timers tick |
+| `wake` | `wake` effect; the resolver stays in the interpreter |
+| `frames`, `frameSizes`, `queuedBytes` | the interpreter's `FrameQueue`; `enqueue` and `discardQueued` effects; `queuedBytes` travels on the `stdout` event (*elaboration*) |
+| `buffer`, `outputBytes`, `errorBytes` | `stream` in the state (*elaboration*) |
+| `framing`, `limits` | `config` in the state (*elaboration*) |
+| `spawn` listener (`providerIsChild` only) | `spawned` → `recordStarted` |
+| abort listener, removed at `close` | `abort` → `fail('agent_cancelled')`, a no-op once the output has closed; the interpreter still removes the listener first at `close` |
+| `close` listener: `json` body, unterminated line, `ended`, `recordExitFailure`, wake | `close` → `enqueue` or a failure with no tap, `recordUnterminated`, `closed`, `exitFailure`, `wake` |
+| `exit` listener: sample, `exitSeen`, `endedEarly`, deadline, wake or timer | the interpreter samples when `needsOomSample` says so, then `exit` → `recordEndedEarly`, `draining`, `armDrainWake` or `wake` |
+| spawn `error`, stdin `error` | `spawnError`, `inputError` → `fail()` |
+| `receive` discard check | `stdout` → `recordDiscarded` after a failure or past the deadline |
+| `receive` counting, output limit, line loop, tail frame limit | `recordRead`, then `frameChunk`: output limit, then per line the frame limit, UTF-8, the queue limit, JSON, then the tail frame limit; `recordAccepted` and `enqueue` per line, then the refusal's tap and `fail()` |
+| `refuseOutput`, `refuseInvalidLine` | `FrameRefusal.report` and the buffer `fail()` reports as a partial line (`TODO(KI-042)` moved with it) |
+| stderr listener | `stderr` → `recordStderr`, and `fail('agent_output_capacity')` past 128 KiB |
+| `reject()` | `fail()`: `recordPartialLine`, `recordEndedEarly`, `discardQueued`, `terminateGroup`, `armEscalation` once, `wake` |
+| escalation callback (`pid && groupAlive()`, `killSent`, `SIGKILL`) | `escalationDue { groupAlive }` → `killGroup` with `killSent` |
+| `send()` guards | `sendCheck` |
+| `next()` order | `readStep(state, queued, now)` |
+| `close()`: `endedEarly` if open, `stop()` | `closeRequested` → `recordEndedEarly`, `terminateGroup` (no escalation, so `stopping` is unchanged) |
+| `close()` reap loop: `SIGKILL` each tick after 250 ms, 2 s deadline, `delay(20)` | `reapTick { force }` → `killGroup` with `killSent`; the loop, its deadline, `clearTimeout` and the `timers/promises` `delay` stay in `close()` |
+| BI-029 taps: `providerStarted`, `stdoutChunk`, `stdoutDiscarded`, `stdoutLine`, `stdoutInvalidLine`, `stdoutRefused`, `stdoutPartialLine`, `stdoutUnterminated`, `stderrChunk`, `endedEarly` | one recorder effect each, at the same points, each run in its own guard |
+
+### Departures
+
+- **Framing state in the lifecycle record.** The design's record lists the lifecycle fields only, and gives framing to the pure `frameChunk`. To keep `transition` pure, the unterminated buffer and the byte counts are a `stream` field of the state, and the framing and limits a `config` field. The parsed frames stay in the interpreter, as `readStep(state, queued, now)` implies; the bytes they hold reach `frameChunk` on the `stdout` event.
+- **More recorder effects than the design lists.** The design names `recordStarted`, `recordRead`, `recordAccepted`, `recordStderr`, `recordRefused`, `recordPartialLine` and `recordUnterminated`. BI-029's merged code also taps `stdoutDiscarded`, `stdoutInvalidLine` and `endedEarly`, so those are effects too, at their existing points. "`recordRead` first" holds as: each chunk is counted first, by exactly one of `recordRead` or `recordDiscarded`, as today.
+- **Three app events beside the design's inputs.** `escalationDue` carries whether the group was there when the timer ran, so the kill and `killSent` stay conditional as today; `closeRequested` is `close()`'s own early-end tap and `SIGTERM`; `spawned` is the provider-start tap.
+- **One clock reading per event.** Today the exit read `performance.now()` for the deadline and again for the wake timer's delay. Both now use the event's stamp, so the first timer is `Math.ceil(200)` instead of `Math.ceil(200 − ε)`: the same 200 ms unless the two readings were a millisecond apart.
+- **Events Node does not deliver.** Output after `close`, and a second `exit`, cannot arrive. `transition` handles them without a special case; for output after `close` that means the open path, where today a passed drain deadline would have discarded it.
+- **A cancellation after the close is ignored twice.** The interpreter removes the abort listener at `close`, as today, and `transition` also ignores `abort` once the output has closed. A mutation of either alone passes the process-level case; the transition test fails the second.
+
+### Fix-impact and adversarial pass
+
+The calls a turn makes through `AgentChild`, in order, and the events that can land between them (the Claude adapter's turn: construct, the opening `send`, a `next()` loop with deliveries guarded by `exited`, `endInput`, `close()`, then `killedForMemory`; the probes, logins and catalogue readers make a subset):
+
+| Gap | Events that can land there | Covered by |
+| --- | --- | --- |
+| construct → first `send` | abort before spawn, spawn `error`, `spawn`, output, `exit`, `close` | "cancelled before the CLI starts", "cannot be spawned"; transition: `spawned`, `spawnError` |
+| `send`'s check → its write's callback | the CLI's `exit` (input destroyed: callback only), the input's `error` (in flight), abort, `close` | "a send once the CLI has exited", both `TODAY'S REFUSED WRITE` cases, "refused write then memory exit"; the sequence test (any event after any other) |
+| `send` after a failure, after the close, after a memory exit | — (refused before any write) | "failure then memory exit", "a send after the output has closed", "a send after a memory exit" (new) |
+| `next()` deciding to wait → its wake | none: the decision and `this.wake = resolve` run in one synchronous step, as before | — |
+| a waiting `next()` → its wake | output, error output, `exit`, `close`, abort, the drain timer early or due, the escalation | every process-level case; "drain timer fires just before its deadline" |
+| two `next()` calls with no event between | the clock passing the drain deadline | "queued frames are read after the drain deadline has passed by the clock" |
+| the memory exit → the close | abort, refused output, a send, late output and error output | "cancellation or refused output during the drain" (new), "send after a memory exit" (new), "output/error output past the drain deadline" |
+| the close → later calls | abort | "a cancellation after the output has closed is ignored" (new) |
+| `close()`'s first tick → the group gone | the CLI's `exit` by the reap's kill, the close, abort, output | "a SIGKILL the app sends while stopping the CLI is never read as out of memory", both reap cases; the sequence test drives `closeRequested` and `reapTick` among the others |
+| the close with frames queued, non-zero exit | — | "exits non-zero with frames still queued" (new), `lines` and `json` |
+
+Fix impact: the refactor moved every field into the state record or the interpreter (table above). Readers of each field, found by `grep -n "this\.\(failure\|ended\|exitSeen\|exitedForMemory\|memoryDrainDeadline\|killSent\|buffer\|outputBytes\|errorBytes\|queuedBytes\|frames\|frameSizes\|escalation\|wake\)"` on the old `child.ts`, all now read the state through `transition`, `readStep` or `sendCheck`, or the queue through `FrameQueue`. Outside `child.ts`, `grep -rn "as unknown as { child"` finds the tests' access to the private `child` field, which keeps its name. No caller imported `MEMORY_EXIT_DRAIN_MS` or the stderr limit; `ChildLimits` is re-exported from `child.ts`, so `raw-output-capture.test.ts`, its one importer outside the two modules, is unchanged. The two timers that tests mock (the drain wake and the escalation) still use the global `setTimeout`; `close()`'s reap still waits on the `timers/promises` binding imported at load.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
