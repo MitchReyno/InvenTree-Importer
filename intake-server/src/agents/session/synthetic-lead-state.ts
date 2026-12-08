@@ -463,6 +463,7 @@ export class LeadCheckpoint {
       }
     }
     const missing = stored === undefined
+    // TODO(KI-087): an array passes this guard and is decoded as an empty checkpoint.
     if (!missing && (typeof stored !== 'object' || stored === null)) {
       throw new Error('synthetic_checkpoint_unreadable')
     }

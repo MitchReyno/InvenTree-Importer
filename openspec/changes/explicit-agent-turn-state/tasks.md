@@ -74,7 +74,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - [x] 2.2 Add the state module and store; move the turn onto it, one phase at a time, running the lead tests after each.
 - [x] 2.3 Remove the remaining `checkpoint()` calls and the flags they guarded; check no phase shares a mutable local with another.
 - [x] 2.4 Update the synthetic lead's paragraph in `intake-server/src/agents/ARCHITECTURE.md` if it describes the checkpoint; run the markdown check.
-- [ ] 2.5 Run every check in the verification list and put the counts on the PR.
+- [x] 2.5 Run every check in the verification list and put the counts on the PR.
 
 ## 3. Characterize the `AgentChild` lifecycle
 

@@ -72,7 +72,6 @@ test(
           type: 'subscribe',
           protocol: LIVE_PROTOCOL,
           csrf_token: bootstrap.value.csrf_token,
-          batch_id: capture.batch.id,
           cursors: [],
         }),
       )

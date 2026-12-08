@@ -183,7 +183,6 @@ test(
             type: 'subscribe',
             protocol: LIVE_PROTOCOL,
             csrf_token: token,
-            batch_id: batch.id,
             cursors: [],
           }),
         )

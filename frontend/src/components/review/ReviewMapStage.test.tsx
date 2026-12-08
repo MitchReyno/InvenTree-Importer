@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { listedOptions, pickOption, picker, pickerText, searchAndPick } from '#/test/picker'
-import type { CaptureSnapshotDto, MediaSnapshotDto } from '@invimport/contracts'
+import { validate, type CaptureSnapshotDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { fixtureScope, render } from '#/test/render'
 import { deferred } from '#/test/deferred'
@@ -771,5 +771,101 @@ describe('ReviewMapStage', () => {
     await waitFor(() => expect(picker('Link Stray photo to a lot', stray)).toBeEnabled())
     await pickOption(userEvent.setup(), 'Link Stray photo to a lot', 'Packet A', stray)
     expect(within(stray).getByRole('button', { name: 'Link' })).toBeEnabled()
+  })
+
+  it('polls on the 15 s safety interval for truncated live streams and updates links changed elsewhere', async () => {
+    vi.useFakeTimers()
+    try {
+      const lotId = 'a0000000-0000-4000-8000-000000000001'
+      const polledBatch = {
+        ...batch,
+        lots: [lot(lotId, 'Packet A')],
+      } as unknown as CaptureSnapshotDto
+      const before: MediaSnapshotDto = {
+        batch_id: batch.id,
+        revision: '9',
+        groups: [],
+        evidence: [
+          {
+            id: 'e0000000-0000-4000-8000-000000000001',
+            label: 'Front label',
+            group_id: null,
+            linked_subject_ids: [lotId],
+            versions: [
+              {
+                id: 'f0000000-0000-4000-8000-000000000001',
+                evidence_id: 'e0000000-0000-4000-8000-000000000001',
+                kind: 'original',
+                digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                byte_size: '2048',
+                media_type: 'image/jpeg',
+                state: 'queued',
+                decoder_build: null,
+                recipe: null,
+                pages: [],
+              },
+            ],
+          },
+          {
+            id: 'e0000000-0000-4000-8000-000000000002',
+            label: 'Stray photo',
+            group_id: null,
+            linked_subject_ids: [],
+            versions: [
+              {
+                id: 'f0000000-0000-4000-8000-000000000002',
+                evidence_id: 'e0000000-0000-4000-8000-000000000002',
+                kind: 'original',
+                digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                byte_size: '2048',
+                media_type: 'image/jpeg',
+                state: 'queued',
+                decoder_build: null,
+                recipe: null,
+                pages: [],
+              },
+            ],
+          },
+        ],
+        attachments: [],
+        derivations: [],
+      }
+      validate('MediaSnapshot', before)
+      const after: MediaSnapshotDto = {
+        ...before,
+        revision: '10',
+        evidence: [before.evidence[0], { ...before.evidence[1], linked_subject_ids: [lotId] }],
+      }
+      validate('MediaSnapshot', after)
+      const client = {
+        ...media(),
+        snapshot: vi.fn().mockResolvedValueOnce(before).mockResolvedValueOnce(after),
+      }
+      render(
+        <RetainedPollIntervalContext.Provider value={15_000}>
+          <ReviewMapStage batch={polledBatch} retiredLotIds={new Set()} onDirtyChange={vi.fn()} />
+        </RetainedPollIntervalContext.Provider>,
+        {
+          clients: { media: client },
+          commands: { edit: vi.fn(async () => true), reload: vi.fn(async () => undefined) },
+        },
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      const strayBefore = screen.getByRole('listitem', { name: /Stray photo/ })
+      expect(within(strayBefore).getByRole('button', { name: 'Link' })).toBeInTheDocument()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000)
+      })
+      expect(client.snapshot).toHaveBeenCalledTimes(2)
+      const strayAfter = screen.getByRole('listitem', { name: /Stray photo/ })
+      expect(
+        within(strayAfter).getByRole('button', { name: /Unlink Packet A from Stray photo/ }),
+      ).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
