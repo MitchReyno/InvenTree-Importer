@@ -241,7 +241,7 @@ Repository Markdown is uneven. Some documents are long unbroken paragraphs, head
 
 #### BI-035 — Faster VM agent turns
 
-Every VM agent turn starts its guest containers from cold, and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. The runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports, so a turn's guest loads in about half the time. Keeping a guest ready ahead of demand is BI-036.
+Every VM agent turn starts its guest containers from cold, and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. The runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports, aiming to roughly halve the guest's code load (a probe import went from about 1.2 s to 0.6 s); live timings land with PR-1 and PR-2. Keeping a guest ready ahead of demand is BI-036.
 
 - Change: `faster-vm-agent-turns`
 - Status: Proposed

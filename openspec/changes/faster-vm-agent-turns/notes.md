@@ -136,6 +136,17 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
     - old launcher on the new lifecycle image expects `tsx` (O3);
     - live plain cases get one paired plain subscription relay each, with built-in tools unset (L1).
 
+- **2026-12-08T21:10+11:00, round 10 (GPT-6.2 Sol), option 1 only: 5 blocking findings; review paused for a decision.**
+  1. The matrix expects `--no-experimental-strip-types`, which the launch commands don't pass, and the containers are removed before they can be inspected.
+  2. Row O6 would call the real `claude` and `codex` CLIs, because `controlled-provider` doesn't shim the catalogue and credential paths.
+  3. Restricting the plain dispatch smoke drops the synthetic ask/resume case, which PR-2 needs, because `synthetic-turn.ts` reaches `db/authority.ts`.
+  4. Row O5 tests only `tool-turn.sh`'s retry, not the relay's or the personal launchers', or a change of label state.
+  5. The relay's awaited image inspect opens a gap before `carryTurn` installs its close handler.
+
+  Findings 4 and 5 come from the mixed-version launcher fallback added in round 4. Findings 1–3 are the qualification class again. The fixed BI-035 wording was the one minor.
+
+  Ten rounds in, the loop is not converging, so the choice goes to Mitch: drop mixed-version support, or keep patching.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
