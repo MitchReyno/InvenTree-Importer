@@ -6,7 +6,7 @@ import {
   type ProcessingQuestionDto,
 } from '@invimport/contracts'
 import { OPEN_MODAL_SELECTOR } from '#/components/ui'
-import { space } from '#/theme/generated/tokens'
+import { space, typeVar } from '#/theme/generated/tokens'
 import { QuestionAnswer } from './QuestionAnswer'
 
 /** A question as its form pinned it, with the capture revision the answer is checked against. */
@@ -225,5 +225,5 @@ const Answers = styled.div`
 
 const FormLot = styled.p`
   margin: 0 0 ${space[1]};
-  font-weight: 600;
+  font-weight: ${typeVar.bodyStrong.weight};
 `
