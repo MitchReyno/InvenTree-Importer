@@ -988,8 +988,17 @@ export async function startSessionBridge(
           continue
         }
         if (msg.progress === true) {
-          if (typeof msg.delivered === 'string' && deliveredItems.has(msg.delivered)) {
-            turn.onDelivered(BigInt(msg.delivered))
+          // Every item the provider accepted; an older guest reports only its last.
+          const reported =
+            typeof msg.delivered === 'string'
+              ? [msg.delivered]
+              : Array.isArray(msg.delivered)
+                ? msg.delivered
+                : []
+          for (const seq of reported) {
+            if (typeof seq === 'string' && deliveredItems.has(seq)) {
+              turn.onDelivered(BigInt(seq))
+            }
           }
           if (typeof msg.version === 'string' && /^[0-9.]{1,32}$/.test(msg.version)) {
             turn.onCliVersion?.(msg.version)
