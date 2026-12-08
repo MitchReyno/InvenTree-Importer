@@ -78,6 +78,27 @@ test('failure and retry events choose a level, and a health miss is a warning', 
   )
 })
 
+test('a stop event keeps its message and stays on one line', () => {
+  const line = JSON.stringify({
+    event: 'development_decoder_stopped',
+    name: 'Error',
+    message: 'socket hang up',
+    code: 'ECONNRESET',
+    stack: 'Error: socket hang up\n    at connect',
+  })
+  const rendered = plain(line, 'media')
+  assert.equal(rendered.includes('\n'), false)
+  assert.equal(rendered.includes('\r'), false)
+  assert.match(rendered, / error media\s+development decoder stopped\s/)
+  assert.match(rendered, /message="socket hang up"/)
+  assert.match(rendered, /name=Error/)
+  assert.match(rendered, /code=ECONNRESET/)
+  assert.match(rendered, /stack="Error: socket hang up\\n {4}at connect"/)
+  const withReturn = plain(JSON.stringify({ event: 'note', detail: 'left\rright' }), 'api')
+  assert.equal(withReturn.includes('\r'), false)
+  assert.match(withReturn, /detail="left\\rright"/)
+})
+
 test('a line that merely contains an equals sign stays prose', () => {
   assert.equal(
     plain('Defaults used: INTAKE_VM_NAME=bench-agent', 'dev'),
@@ -149,13 +170,10 @@ test('launch renders child lines and still watches the original ready text', asy
   process.env.NO_COLOR = '1'
   const chunks = []
   const original = process.stdout.write
+  // The test runner reports through stdout, so the capture has to forward the write.
   process.stdout.write = (chunk, encoding, callback) => {
-    const done = typeof encoding === 'function' ? encoding : callback
     chunks.push(Buffer.isBuffer(chunk) ? chunk.toString() : String(chunk))
-    if (typeof done === 'function') {
-      done()
-    }
-    return true
+    return original.call(process.stdout, chunk, encoding, callback)
   }
   const script = [
     "process.stdout.write('DEV_MEDIA_READY\\n')",

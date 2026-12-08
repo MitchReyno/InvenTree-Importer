@@ -8,16 +8,8 @@
 const LEVEL_WIDTH = 5
 const SERVICE_WIDTH = 15
 const LEVELS = new Set(['debug', 'info', 'warn', 'error'])
-const DROPPED_FIELDS = new Set([
-  'event',
-  'level',
-  'lvl',
-  'msg',
-  'message',
-  'time',
-  'ts',
-  'timestamp',
-])
+/** Level and time are the columns, so they are not repeated as fields. */
+const COLUMN_FIELDS = new Set(['level', 'lvl', 'time', 'ts', 'timestamp'])
 const LEVEL_COLOR = { debug: '2', info: '36', warn: '33', error: '31' }
 const SERVICE_COLOR = {
   api: '36',
@@ -164,12 +156,13 @@ function parseLogfmt(line) {
   return order.length === 0 ? null : { order, values }
 }
 
-function fieldsFrom(order, values) {
+function fieldsFrom(order, values, usedAsMessage) {
   const fields = {}
   for (const key of order) {
-    if (!DROPPED_FIELDS.has(key)) {
-      fields[key] = values[key]
+    if (COLUMN_FIELDS.has(key) || key === usedAsMessage) {
+      continue
     }
+    fields[key] = values[key]
   }
   return fields
 }
@@ -180,7 +173,8 @@ function logfmtRecord(parsed) {
   if (!level || typeof message !== 'string') {
     return null
   }
-  return { level, message, fields: fieldsFrom(parsed.order, parsed.values) }
+  const usedAsMessage = typeof parsed.values.msg === 'string' ? 'msg' : 'message'
+  return { level, message, fields: fieldsFrom(parsed.order, parsed.values, usedAsMessage) }
 }
 
 /** Lima puts a second logfmt line, prefixed with `[hostagent]`, inside the outer `msg`. */
@@ -212,17 +206,21 @@ function jsonRecord(line) {
   }
   const event = typeof value.event === 'string' ? value.event : null
   let message = null
+  let usedAsMessage = null
   if (event !== null) {
     message = humanizeEvent(event)
+    usedAsMessage = 'event'
   } else if (typeof value.message === 'string') {
     message = value.message
+    usedAsMessage = 'message'
   } else if (typeof value.msg === 'string') {
     message = value.msg
+    usedAsMessage = 'msg'
   }
   if (message === null) {
     return null
   }
-  const fields = fieldsFrom(Object.keys(value), value)
+  const fields = fieldsFrom(Object.keys(value), value, usedAsMessage)
   const explicit = normalizeLevel(value.level ?? value.lvl)
   return { level: explicit ?? inferLevel(event ?? '', fields), message, fields }
 }
@@ -273,8 +271,22 @@ function renderField(key, value) {
     return null
   }
   const bare = /^[A-Za-z0-9_./:@+-]+$/.test(text)
-  const shown = bare ? text : `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+  const shown = bare ? text : `"${escapeField(text)}"`
   return `${key}=${shown}`
+}
+
+/** A field stays inside its quotes, so a stack trace cannot open a second terminal line. */
+function escapeField(text) {
+  return text
+    .replaceAll('\\', '\\\\')
+    .replaceAll('\r', '\\r')
+    .replaceAll('\n', '\\n')
+    .replaceAll('"', '\\"')
+}
+
+/** The message column is not quoted, so a carriage return there would erase the prefix. */
+function flattenMessage(text) {
+  return text.replaceAll('\r', '\\r').replaceAll('\n', '\\n')
 }
 
 function renderFields(fields) {
@@ -319,7 +331,7 @@ function formatLogLine(line, { service, color = false, now = () => new Date() } 
     `${paint(levelName, LEVEL_COLOR[levelName], color)}${levelPad}`,
     `${paint(service, `1;${SERVICE_COLOR[service] ?? '37'}`, color)}${servicePad}`,
   ].join(' ')
-  return `${head} ${record.message}${fieldText}`
+  return `${head} ${flattenMessage(record.message)}${fieldText}`
 }
 
 /** Holds a chunk that ends mid-line. A line with no newline is shown once the stream ends. */
