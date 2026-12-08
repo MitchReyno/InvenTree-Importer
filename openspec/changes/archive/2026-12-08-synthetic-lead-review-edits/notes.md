@@ -1,6 +1,6 @@
 # Implementation notes
 
-In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and makes its identities cite only active lot members.
+Merged in #334 and archived. PR-A re-plans the synthetic lead after a `stale` `propose_lot` and makes its identities cite only active lot members.
 
 ## Changes to the plan
 
@@ -88,4 +88,4 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
 
 ## Archive
 
-2026-12-08T13:18+1100 — Archived; the change has no delta specs. The three delivery checkboxes are now checked from #334: it was opened against `interactive-app` with no reviewers, its checks on the head `85b7c9c8` passed (Changed paths, Intake contracts and HTTP tests, TypeScript, Markdown and Formatting lint; the path-gated jobs were skipped), and it merged as `4c0ca4e3`. The two follow-up PR items above were built by `synthetic-lead-removal-and-notes`. The other open items are KI-001 (`/6` stale identities), KI-002 (estimates from removed photos), KI-003 (operation IDs), KI-004 (notes delivered after sealing) and KI-005 (the `agent-child.test.ts` hang).
+2026-12-08T13:18+1100 — Archived; the change has no delta specs. The three delivery checkboxes are now checked from #334: it was opened against `interactive-app` with no reviewers, its CI passed on the head `85b7c9c8`, and it merged as `4c0ca4e3`. Of the two follow-up PR items, `synthetic-lead-removal-and-notes` fixed Undo before the first identity. For readings from unsealed notes it made such readings settle uncited for the operator; letting a session cite a note delivered after sealing stays open as KI-004. The other open items are KI-001 (`/6` stale identities), KI-002 (estimates from removed photos), KI-003 (operation IDs) and KI-005 (the `agent-child.test.ts` hang).
