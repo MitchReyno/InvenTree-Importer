@@ -34,23 +34,30 @@ body=''
 cleanup_seconds=${INTAKE_TEST_VM_CLEANUP:-180}
 limactl_bin=$(command -v limactl)
 
-# Runs a command for at most $1 seconds (none when $1 is not positive); 124 when it ran out.
+# Runs a command for at most $1 seconds (none when $1 is not positive), its output going to the
+# file $2; 124 when it ran out. The command gets its own process group, which is killed when the
+# command ends or its time runs out, so no descendant outlives it or holds the caller's output.
 bounded() {
-  local seconds=$1 pid end
-  shift
+  local seconds=$1 out=$2 pid end status
+  shift 2
   if ((seconds <= 0)); then return 124; fi
-  "$@" <&0 &
+  set -m
+  "$@" < /dev/null > "$out" 2>&1 &
   pid=$!
+  set +m
   end=$((SECONDS + seconds))
   while kill -0 "$pid" 2>/dev/null; do
     if ((SECONDS >= end)); then
-      kill -KILL "$pid" 2>/dev/null || true
+      kill -KILL -- "-$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
       return 124
     fi
     sleep 0.2
   done
   wait "$pid"
+  status=$?
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  return "$status"
 }
 
 # Every process the run starts is in one process group, the body's, so ending that group ends
@@ -79,11 +86,14 @@ run_guests() {
 # gone, all before one absolute deadline. Signals no longer interrupt it. Anything left or not
 # confirmed gone fails the run, and the run's IDs, paths and logs are kept for whoever follows up.
 cleanup() {
-  local status=$? end left=() guests existing name out
+  local status=$? end left=() guests existing name out scratch
   trap '' INT TERM HUP
   trap - EXIT
   set +e
   probe cleanup
+  # Nothing is allocated before the state directory, so without one there is nothing to remove.
+  if [[ -z $state ]]; then exit "$status"; fi
+  scratch="$state/cleanup.out"
   end=$((SECONDS + cleanup_seconds))
   remaining() { echo $((end - SECONDS)); }
   if [[ -n $body ]]; then
@@ -96,39 +106,39 @@ cleanup() {
   fi
   guests=$(run_guests)
   if [[ -n $guests ]]; then
-    existing=$(bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo docker ps -a --format '{{.Names}}' --filter name=bench-tool- < /dev/null)
+    existing=''
+    if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo docker ps -a --format '{{.Names}}' --filter name=bench-tool-; then
+      existing=$(< "$scratch")
+    fi
     for name in $(comm -12 <(sort <<< "$guests") <(sort <<< "$existing")); do
-      bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo docker rm -f "$name" < /dev/null > /dev/null
+      bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo docker rm -f "$name"
     done
   fi
-  if [[ -n $state ]]; then
-    bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo rm -rf "$remote" < /dev/null > /dev/null
-  fi
-  if [[ -n "$app_image" ]]; then bounded "$(remaining)" docker rm -f "$app" < /dev/null > /dev/null 2>&1; fi
-  bounded "$(remaining)" docker rm -f "$db" < /dev/null > /dev/null 2>&1
+  bounded "$(remaining)" /dev/null "$limactl_bin" shell --workdir=/ "$vm" sudo rm -rf "$remote"
+  if [[ -n "$app_image" ]]; then bounded "$(remaining)" /dev/null docker rm -f "$app"; fi
+  bounded "$(remaining)" /dev/null docker rm -f "$db"
 
   # What is left: processes, guest containers, the pairing directory, host containers.
   if [[ -n $body ]] && kill -0 -- "-$body" 2>/dev/null; then left+=("process group $body"); fi
-  if [[ -n $state ]]; then
-    if out=$(bounded "$(remaining)" "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c \
-      'if [ -e "$1" ]; then echo "directory $1"; fi; docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
-      sh "$remote" < /dev/null); then
-      if grep -q '^directory ' <<< "$out"; then left+=("VM pairing directory $remote"); fi
-      for name in $(comm -12 <(sort <<< "$guests") <(grep -v '^directory ' <<< "$out" | sort)); do
-        left+=("VM container $name")
-      done
-    else
-      left+=("VM pairing directory $remote and guests unconfirmed: limactl failed or ran out of time")
-    fi
+  if bounded "$(remaining)" "$scratch" "$limactl_bin" shell --workdir=/ "$vm" sudo sh -c \
+    'if [ -e "$1" ]; then echo "directory $1"; fi; docker ps -a --format "{{.Names}}" --filter name=bench-tool-' \
+    sh "$remote"; then
+    out=$(< "$scratch")
+    if grep -q '^directory ' <<< "$out"; then left+=("VM pairing directory $remote"); fi
+    for name in $(comm -12 <(sort <<< "$guests") <(grep -v '^directory ' <<< "$out" | sort)); do
+      left+=("VM container $name")
+    done
+  else
+    left+=("VM pairing directory $remote and guests unconfirmed: limactl failed or ran out of time")
   fi
   for name in "$db" ${app_image:+"$app"}; do
-    if ! out=$(bounded "$(remaining)" docker ps -aq --filter "name=^$name\$" < /dev/null); then
+    if ! bounded "$(remaining)" "$scratch" docker ps -aq --filter "name=^$name\$"; then
       left+=("host container $name unconfirmed")
-    elif [[ -n $out ]]; then
+    elif [[ -s $scratch ]]; then
       left+=("host container $name")
     fi
   done
-  if [[ -n $state && -s $state/limactl-refused ]]; then
+  if [[ -s $state/limactl-refused ]]; then
     echo "smoke: refused VM commands into a personal service:" >&2
     cat "$state/limactl-refused" >&2
     left+=("a refused command into a personal service")
@@ -139,7 +149,7 @@ cleanup() {
     if [[ -n $guests ]]; then echo "smoke: guest launches: $(tr '\n' ' ' <<< "$guests")" >&2; fi
     exit $((status ? status : 1))
   fi
-  if [[ -n $state ]] && ! bounded "$(remaining)" rm -rf "$state" < /dev/null; then
+  if ! bounded "$(remaining)" /dev/null rm -rf "$state"; then
     echo "smoke: cleanup failed: local directory $state not removed in time (run $id)" >&2
     exit $((status ? status : 1))
   fi
@@ -354,6 +364,10 @@ run_body() {
     echo "smoke: mode $lifecycle on $image ($(guest docker image inspect --format '{{.Id}}' "$image"), $label)"
   fi
   cd "$state"
+  # Helpers' temporary files (pairing's staging, each test's directories) go under the run's own
+  # state, so cleanup removes them even when a helper is killed before its own cleanup runs.
+  mkdir -m 700 "$state/tmp"
+  export TMPDIR="$state/tmp"
   "$root/tooling/deployment/bridge/pair.sh" "$vm" "$state/host" "$remote"
   if [[ $lifecycle == controlled || -n $target ]]; then
     export INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1

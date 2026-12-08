@@ -9,12 +9,14 @@ import {
   deadline,
   guestContainers,
   guestNames,
+  lifecycleSince,
   heldSlot,
   progress,
   sessionLimit,
   sessionState,
   setGreetingHold,
   smokeMode,
+  vmNow,
   within,
 } from '../support/vm-smoke.ts'
 
@@ -84,6 +86,8 @@ test(
     )
     progress(`sibling greeted; hold set; guests ${guests.join(', ')}; starting the held turn`)
 
+    // The engine's event log from here on records the held turn's containers' lifecycles.
+    const since = await vmNow()
     const heldRun = world.run(held)
     await within(() => world.entered.has(held.attempt), 'the held turn enters the driver', 30_000)
     const heldEntered = world.entered.get(held.attempt)!
@@ -124,18 +128,35 @@ test(
       'no greeting: no command on its slot',
     )
     assert.equal(world.commandsRecorded(held), 0, 'no greeting: no command recorded')
+    // Each of the three was created and started by this launch, and none has exited.
+    const lifecycle = await before(lifecycleSince(since, cancelBy.remaining()), cancelBy, 'events')
+    const ids = new Map<string, string>()
+    for (const each of guestNames(name.slice('bench-tool-'.length))) {
+      const created = lifecycle.filter((event) => event.name === each && event.action === 'create')
+      assert.equal(created.length, 1, `${each} created once`)
+      const id = created[0].id
+      ids.set(each, id)
+      const actions = lifecycle.filter((event) => event.id === id).map((event) => event.action)
+      assert.ok(actions.includes('start'), `${each} started`)
+      assert.ok(!actions.includes('die'), `${each} has not exited before cancellation`)
+    }
     // The removal bound starts before the cancellation request, which must start in time.
     const removal = deadline(REMOVAL_MS)
     assert.ok(cancelBy.remaining() > 0, `cancelled within ${CANCEL_BY_MS} ms of driver entry`)
     await world.cancel(held)
     progress('held peer seen; cancelled')
-    // Well inside the 45 s tool-worker peer wait, so only cancellation can remove them in time.
+    // Well inside the 45 s tool-worker peer wait, so only cancellation can remove them in time:
+    // the three containers that were running, by ID, are destroyed.
     await within(
-      async (ms) =>
-        !(await guestContainers(ms)).some(
-          (each) => each.name === name || each.name.startsWith(`${name}-`),
-        ),
-      'the held turn’s peer, worker and egress are removed',
+      async (ms) => {
+        const destroyed = new Set(
+          (await lifecycleSince(since, ms))
+            .filter((event) => event.action === 'destroy')
+            .map((event) => event.id),
+        )
+        return [...ids.values()].every((id) => destroyed.has(id))
+      },
+      'the held turn’s running peer, worker and egress are removed',
       removal,
     )
     assert.equal(await before(heldRun, deadline(FINISH_MS), 'the held turn settles'), 'cancelled')

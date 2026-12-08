@@ -151,27 +151,39 @@ test(
     const secondLanes = () => world.lanesStartedAfter(secondEntered)
     const window = deadline(WINDOW_MS - (performance.now() - secondEntered))
     if (smokeControl) {
-      // Bypassed, the second turn's lane is started and its guest created inside the window.
+      // Bypassed, the second turn's lane is started, the relay launches its guest and the guest is
+      // created, all inside the one window, while the first turn is still held at admission.
+      let firstEnded = false
+      void firstRun.finally(() => (firstEnded = true))
       await within(
         () => secondLanes().length > 0,
         'bypassed, the second turn starts a lane while the first is held',
         window,
       )
-      const runId = await world.launchOn(secondLanes()[0], 10_000)
+      const runId = await world.launchOn(secondLanes()[0], window)
       await within(
         async (ms) => (await createdOf(runId, since, ms)).length > 0,
-        'bypassed, its guest is created',
-        30_000,
+        'bypassed, its guest is created inside the window',
+        window,
+      )
+      assert.equal(firstEnded, false, 'the first turn was still running at the witness')
+      assert.equal(world.started.has(first.attempt), false, 'the first turn was still held')
+      assert.ok(
+        await sessionFileExists(first.job, 'admission-held'),
+        'the first CLI still holds its admission reply',
+      )
+      assert.equal(
+        (await controlRequests(first.job)).includes('mcp_status'),
+        false,
+        'its admission got no further',
       )
       progress(`bypass: the second turn launched guest ${runId} early`)
       await writeSessionFile(first.job, 'release-admission')
       await writeSessionFile(first.job, 'release-start')
       await writeSessionFile(first.job, 'release-turn')
-      await before(
-        Promise.allSettled([firstRun, secondRun]),
-        deadline(ATTEMPT_MS),
-        'both turns end',
-      )
+      const both = deadline(ATTEMPT_MS)
+      assert.equal(await before(firstRun, both, 'the first turn finishes'), 'finished')
+      await before(Promise.allSettled([secondRun]), both, 'the second turn ends')
       await world.noGuestLeft()
       assertionPassed(t.name)
       return
@@ -221,11 +233,12 @@ test(
     const reportAt = world.started.get(first.attempt)!
     const lane = secondLanes()[0]
     assert.ok(lane.goAt! > reportAt, 'the second lane started after the first start report')
-    const runId = await world.launchOn(lane, 10_000)
+    // Its launch and the guest's creation also fall before the gate's own hold ends.
+    const runId = await world.launchOn(lane, gateExpiry)
     await within(
       async (ms) => (await createdOf(runId, since, ms)).length > 0,
-      `the second turn's guest ${runId} is created`,
-      60_000,
+      `the second turn's guest ${runId} is created before the gate hold ends`,
+      gateExpiry,
     )
     await within(
       (ms) => sessionFileExists(first.job, 'turn-held', ms),

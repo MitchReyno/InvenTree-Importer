@@ -226,6 +226,47 @@ export async function createdSince(since: number, ms?: number): Promise<CreateEv
     .filter((created) => created.name.startsWith('bench-tool-'))
 }
 
+/** One lifecycle event of a guest container, from the VM engine's event log. */
+export interface LifecycleEvent {
+  name: string
+  id: string
+  action: 'create' | 'start' | 'die' | 'destroy'
+  timeNs: bigint
+}
+
+/**
+ * Guest containers' `create`, `start`, `die` and `destroy` events from `since` (VM seconds) to
+ * now: a durable record, so a container that started and exited between two reads still shows.
+ */
+export async function lifecycleSince(since: number, ms?: number): Promise<LifecycleEvent[]> {
+  const until = await vmNow(ms)
+  const out = await inVm(
+    [
+      'docker',
+      'events',
+      '--since',
+      String(since),
+      '--until',
+      String(until + 1),
+      '--filter',
+      'type=container',
+      ...['create', 'start', 'die', 'destroy'].flatMap((each) => ['--filter', `event=${each}`]),
+      '--format',
+      '{{.Actor.Attributes.name}} {{.Actor.ID}} {{.Action}} {{.TimeNano}}',
+    ],
+    undefined,
+    ms,
+  )
+  return out
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const [name, id, action, time] = line.split(' ')
+      return { name, id, action: action as LifecycleEvent['action'], timeNs: BigInt(time) }
+    })
+    .filter((event) => event.name.startsWith('bench-tool-'))
+}
+
 /** Guest containers in the VM now, running or not. */
 export async function guestContainers(ms?: number): Promise<Created[]> {
   const out = await inVm(

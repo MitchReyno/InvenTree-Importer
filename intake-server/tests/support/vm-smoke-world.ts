@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import type { TestContext } from 'node:test'
 import { processingFixture } from './processing.ts'
 import { ownedResources } from './owned-resources.ts'
-import { noGuestLeft, within } from './vm-smoke.ts'
+import { type Deadline, noGuestLeft, within } from './vm-smoke.ts'
 import { lotSession } from './sessions.ts'
 import { singleProvider } from './agent-settings.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
@@ -205,7 +205,9 @@ async function claimWitness(pool: Pool) {
  * sees the route's open lane offers through a pass-through in front of the bridge.
  */
 export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
-  const own = ownedResources(t)
+  // Each release stands alone (a socket, a directory, a sandbox database), so one that fails
+  // doesn't keep the rest, the run's directory under `smoke.sh`'s state among them.
+  const own = ownedResources(t, { continuePastFailure: true })
   const root = await mkdtemp(join(tmpdir(), 'vm-smoke-'))
   own(() => rm(root, { recursive: true, force: true }))
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/3' })
@@ -301,9 +303,9 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
     lanes.records.filter((lane) => lane.goAt !== undefined && lane.goAt > since)
   /**
    * The run ID of the guest the relay launched on `lane`, from its `guest_launch` line, waiting
-   * up to `ms` for the line.
+   * until `by` for the line.
    */
-  const launchOn = async (lane: LaneRecord, ms: number) => {
+  const launchOn = async (lane: LaneRecord, by: Deadline | number) => {
     let found: Launch | undefined
     await within(
       async () => {
@@ -312,7 +314,7 @@ export async function smokeWorld(t: TestContext, options: SmokeWorldOptions) {
         return found !== undefined
       },
       `the relay's launch on lane ${lane.relayPort}`,
-      ms,
+      by,
     )
     return found!.runId
   }

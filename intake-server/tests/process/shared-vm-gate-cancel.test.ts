@@ -85,16 +85,30 @@ test(
     assert.ok((await world.claims(second)) >= 1, 'the second turn claimed its slot')
 
     if (smokeControl) {
-      // Bypassed, the second turn's lane is started and its guest created inside the window.
+      // Bypassed, the second turn's lane is started, the relay launches its guest and the guest is
+      // created, all inside the one window, while the first turn is still held at admission.
+      let firstEnded = false
+      void firstRun.finally(() => (firstEnded = true))
       await within(() => secondLanes().length > 0, 'a lane started for the second turn', window)
-      const runId = await world.launchOn(secondLanes()[0], 10_000)
+      const runId = await world.launchOn(secondLanes()[0], window)
       await within(
         async (ms) => {
           const names = guestNames(runId)
           return (await createdSince(since, ms)).some((each) => names.includes(each.name))
         },
-        `the second turn's guest ${runId} is created`,
-        30_000,
+        `the second turn's guest ${runId} is created inside the window`,
+        window,
+      )
+      assert.equal(firstEnded, false, 'the first turn was still running at the witness')
+      assert.equal(world.started.has(first.attempt), false, 'the first turn was still held')
+      assert.ok(
+        await sessionFileExists(first.job, 'admission-held'),
+        'the first CLI still holds its admission reply',
+      )
+      assert.equal(
+        (await controlRequests(first.job)).includes('mcp_status'),
+        false,
+        'its admission got no further',
       )
       progress(`bypass: the second turn launched guest ${runId}`)
       await world.cancel(second)
