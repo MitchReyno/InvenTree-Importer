@@ -1116,6 +1116,8 @@ test('a page, its cursor and its metadata come from one snapshot', async () => {
       ['Written during the read'],
     )
     assert.equal(next.session.attempts[0].state, 'ready')
+    // The batch stream's cursor comes with the page, for display freshness.
+    assert.equal(raced.stream_cursor?.stream_id, capture.batch.cursor?.stream_id)
   })
 })
 

@@ -134,11 +134,15 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
 
     // A frame says saved state changed: each relevant read is stamped now, so commands with no
     // revision wait for a read started after it, not from when reconciliation gets to run.
-    const hinted = (signal: LiveSignal) => {
+    const hinted = (signal: LiveSignal, cursor?: { stream_id: string; sequence: string }) => {
       if (stopped) {
         return
       }
-      registry.noteHint((queryKey) => relevanceOf(queryKey, signal), signal.kind === 'boundary')
+      registry.noteHint(
+        (queryKey) => relevanceOf(queryKey, signal),
+        signal.kind === 'boundary',
+        cursor && { streamId: cursor.stream_id, sequence: BigInt(cursor.sequence) },
+      )
       collect(signal)
       reconcile()
     }
@@ -377,7 +381,7 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
           } else if (frame.type === 'changed') {
             const previous = boundCursor(bindings, frame)
             previous.sequence = frame.sequence
-            hinted({ kind: 'changed', batchId: frame.batch_id, topics: frame.topics })
+            hinted({ kind: 'changed', batchId: frame.batch_id, topics: frame.topics }, frame)
           } else if (frame.type === 'progress') {
             // Display-only, and nothing shows it yet: checked like its window's hint, then dropped.
             boundCursor(bindings, frame)

@@ -24,6 +24,37 @@ interface Request {
   overtaken?: boolean
 }
 
+/** A stream position a hint announced, or a read's response carried. */
+export interface StreamCursor {
+  streamId: string
+  sequence: bigint
+}
+
+/** A relevant hint a key's adopted read may cover by cursor, for display only. */
+interface StampedHint {
+  order: number
+  display: boolean
+  command: boolean
+  cursor?: StreamCursor
+}
+
+/** Past this many uncovered hints a key stops tracking them and needs a read after them. */
+const MAX_STAMPED_HINTS = 256
+
+/** The batch stream cursor a read's data carries (`stream_cursor`, or a snapshot's `cursor`). */
+function cursorOf(data: unknown): StreamCursor | undefined {
+  if (typeof data !== 'object' || data === null) {
+    return undefined
+  }
+  const record = data as { stream_cursor?: unknown; cursor?: unknown }
+  const raw = (record.stream_cursor ?? record.cursor) as
+    { stream_id?: unknown; sequence?: unknown } | undefined
+  if (typeof raw?.stream_id !== 'string' || typeof raw.sequence !== 'string') {
+    return undefined
+  }
+  return { streamId: raw.stream_id, sequence: BigInt(raw.sequence) }
+}
+
 /** Every read is relevant: what an unscoped hint means. */
 const EVERY_READ = (): Relevance => ({ command: true, display: true })
 
@@ -47,6 +78,10 @@ interface KeyEntry {
   displayStamp: number
   /** The latest `ready`, reset or coverage loss: only a read started after it counts as current. */
   startBoundary: number
+  /** Relevant hints since the adopted read started, for cursor coverage. */
+  hints: StampedHint[]
+  /** The newest hint dropped from `hints` to bound it: no read started before it is covered. */
+  hintsLostAt?: number
   /** The data that result put in the cache; a state change keeps the proof only if it restores it. */
   adoptedData?: unknown
   /** The query's data update count at the last manual write, to tell which write is newest. */
@@ -203,7 +238,32 @@ export class FreshReadRegistry {
     if (entry === undefined || adopted === undefined) {
       return false
     }
-    return adopted.startOrder > entry.commandStamp && adopted.startOrder > entry.startBoundary
+    if (adopted.startOrder <= entry.startBoundary) {
+      return false
+    }
+    return adopted.startOrder > entry.commandStamp || this.#covered(entry, 'command')
+  }
+
+  /**
+   * Whether the adopted read's own stream cursor covers every hint of this kind that landed after
+   * it started: same stream, at or past the hint's sequence. Display currency only; command gates
+   * and boundaries keep start order.
+   */
+  #covered(entry: KeyEntry, kind: 'display' | 'command') {
+    const adopted = entry.adopted
+    if (adopted === undefined || (entry.hintsLostAt ?? 0) > adopted.startOrder) {
+      return false
+    }
+    const cursor = cursorOf(entry.adoptedData)
+    return entry.hints
+      .filter((hint) => hint[kind] && hint.order > adopted.startOrder)
+      .every(
+        (hint) =>
+          cursor !== undefined &&
+          hint.cursor !== undefined &&
+          hint.cursor.streamId === cursor.streamId &&
+          cursor.sequence >= hint.cursor.sequence,
+      )
   }
 
   /**
@@ -283,7 +343,10 @@ export class FreshReadRegistry {
     if (entry === undefined || adopted === undefined) {
       return false
     }
-    return adopted.startOrder > entry.displayStamp && adopted.startOrder > entry.startBoundary
+    if (adopted.startOrder <= entry.startBoundary) {
+      return false
+    }
+    return adopted.startOrder > entry.displayStamp || this.#covered(entry, 'display')
   }
 
   /**
@@ -378,8 +441,12 @@ export class FreshReadRegistry {
    * retained data. A boundary (`ready`, a reset or coverage loss) also moves each relevant key's
    * start-order boundary.
    */
-  noteHint(relevant: (queryKey: QueryKey) => Relevance = EVERY_READ, boundary = false) {
-    this.#stamp(relevant, boundary)
+  noteHint(
+    relevant: (queryKey: QueryKey) => Relevance = EVERY_READ,
+    boundary = false,
+    cursor?: StreamCursor,
+  ) {
+    this.#stamp(relevant, boundary, cursor)
     this.#changed()
   }
 
@@ -389,10 +456,17 @@ export class FreshReadRegistry {
     this.#changed()
   }
 
-  #stamp(relevant: (queryKey: QueryKey) => Relevance, boundary: boolean) {
+  #stamp(relevant: (queryKey: QueryKey) => Relevance, boundary: boolean, cursor?: StreamCursor) {
     const order = this.nextOrder()
     for (const entry of this.#entries.values()) {
       const relevance = relevant(entry.queryKey)
+      if (relevance.display || relevance.command) {
+        entry.hints.push({ order, ...relevance, cursor: boundary ? undefined : cursor })
+        if (entry.hints.length > MAX_STAMPED_HINTS) {
+          const dropped = entry.hints.splice(0, entry.hints.length - MAX_STAMPED_HINTS)
+          entry.hintsLostAt = dropped.at(-1)!.order
+        }
+      }
       if (relevance.display) {
         entry.displayStamp = order
       }
@@ -446,7 +520,12 @@ export class FreshReadRegistry {
     if (!running || !fetching || entry.adopted === running) {
       return
     }
-    const replacement = entry.commandStamp > 0 && running.startOrder > entry.commandStamp
+    // A replacement started after the key's previous command stamp, or, before the key's first,
+    // a refresh of a key that already adopted a read. Anything else is a cold initial read.
+    const replacement =
+      entry.commandStamp > 0
+        ? running.startOrder > entry.commandStamp
+        : entry.lastRead !== undefined
     running.overtaken = true
     if (!replacement) {
       // Reverting and silent, so an awaited reload rejects and waits for the replacement.
@@ -462,6 +541,7 @@ export class FreshReadRegistry {
         commandStamp: 0,
         displayStamp: 0,
         startBoundary: 0,
+        hints: [],
         generations: 0,
         cancelled: new Set(),
         observers: new Map(),
@@ -498,6 +578,8 @@ export class FreshReadRegistry {
           commandStamp: entry.commandStamp,
           displayStamp: entry.displayStamp,
           startBoundary: entry.startBoundary,
+          hints: entry.hints,
+          hintsLostAt: entry.hintsLostAt,
           generations: entry.generations,
           cancelled: new Set(),
           failedAt: entry.failedAt,
@@ -586,6 +668,8 @@ export class FreshReadRegistry {
       return
     }
     entry.adopted = entry.newest
+    // Hints before this read started are behind it whatever its cursor says.
+    entry.hints = entry.hints.filter((hint) => hint.order > (entry.newest?.startOrder ?? 0))
     if (!entry.newest?.overtaken) {
       entry.verifiedRead = entry.newest
       entry.verifiedData = state.data

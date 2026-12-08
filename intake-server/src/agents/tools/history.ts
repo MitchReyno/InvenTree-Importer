@@ -512,6 +512,8 @@ export async function readSessionHistory(
       entries,
       ...(briefs.length > 0 ? { briefs } : {}),
       ...(olderRemain && oldest ? { before: encodeHistoryCursor(positionOf(oldest)) } : {}),
+      // Read in the same snapshot as the rows, so a client can tell which hints it covers.
+      stream_cursor: snapshot.cursor,
     }
     validate('SessionHistory', history)
     return history

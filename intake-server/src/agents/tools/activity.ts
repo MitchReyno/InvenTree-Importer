@@ -141,6 +141,8 @@ export async function readBatchActivity(
           agent_note: statuses.get(job.currentAttemptId) ?? null,
         }
       }),
+      // Read in the same snapshot as the rows, so a client can tell which hints it covers.
+      stream_cursor: snapshot.cursor,
     }
     validate('BatchActivity', activity)
     return activity

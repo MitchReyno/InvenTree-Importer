@@ -317,6 +317,7 @@ test('a batch of another account is not found, and a limit outside 1–20 is ref
     const call = tools(fixture)
     const research = await lotSession(fixture, capture, capture.packetA)
     const token = await issue(fixture, research.attempt)
+    const before = await readBatchActivity(fixture.api.pool, fixture.config, capture.batch.id)
     await call('status', token, { text: 'Reading the label' })
     await call(
       'ask',
@@ -333,6 +334,9 @@ test('a batch of another account is not found, and a limit outside 1–20 is ref
     // The owner reads it; the same batch under another actor, target or context is not found.
     const owned = await readBatchActivity(fixture.api.pool, fixture.config, capture.batch.id)
     assert.equal(owned.entries.length, 1)
+    // The batch stream's cursor from the same snapshot, which the published actions advanced.
+    assert.equal(owned.stream_cursor?.stream_id, capture.batch.cursor?.stream_id)
+    assert.ok(BigInt(owned.stream_cursor!.sequence) > BigInt(before.stream_cursor!.sequence))
     for (const field of ['actorId', 'targetId', 'targetContextId'] as const) {
       await assert.rejects(
         readBatchActivity(

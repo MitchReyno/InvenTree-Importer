@@ -239,3 +239,50 @@ test('a merged older page keeps the newest read adopted; a plain cache write doe
   expect(registry.adoptedAfterHint(keyA)).toBe(false)
   expect(registry.verified(keyA, a.mountOrder)).toBe(false)
 })
+
+test('a read whose stream cursor covers a later hint is current for display, never for commands', async () => {
+  const registry = freshReads(client)
+  const keyed = ['intake', 'fixture', 'processing', 'b', 'activity']
+  const stream = 'stream-b'
+  const pending: ReturnType<
+    typeof deferred<{ stream_cursor: { stream_id: string; sequence: string } }>
+  >[] = []
+  const observer = new QueryObserver(client, {
+    queryKey: keyed,
+    queryFn: registry.track(keyed, () => {
+      const next = deferred<{ stream_cursor: { stream_id: string; sequence: string } }>()
+      pending.push(next)
+      return next.promise
+    }),
+  })
+  const unsubscribe = observer.subscribe(() => undefined)
+  pending[0].resolve({ stream_cursor: { stream_id: stream, sequence: '4' } })
+  await vi.advanceTimersByTimeAsync(0)
+  void observer.refetch()
+
+  // The read in flight was answered at sequence 6; hints for 5 and 6 land before it does.
+  const status = only(keyed, { command: false, display: true })
+  const session = only(keyed, COMMAND)
+  registry.noteHint(status, false, { streamId: stream, sequence: 5n })
+  pending[1].resolve({ stream_cursor: { stream_id: stream, sequence: '6' } })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(registry.adoptedAfterHint(keyed)).toBe(true)
+
+  // A later hint it can't cover stales it.
+  registry.noteHint(status, false, { streamId: stream, sequence: 7n })
+  expect(registry.adoptedAfterHint(keyed)).toBe(false)
+
+  // Covered for display, a command-relevant hint still needs a read started after it.
+  void observer.refetch()
+  registry.noteHint(session, false, { streamId: stream, sequence: 8n })
+  pending[2].resolve({ stream_cursor: { stream_id: stream, sequence: '8' } })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(registry.adoptedAfterHint(keyed)).toBe(true)
+  expect(registry.nonStatusCurrent(keyed)).toBe(true)
+  expect(registry.settledAfterHint(keyed, 0)).toBe(false)
+
+  // Another stream's hint, or a boundary, is never covered.
+  registry.noteHint(status, false, { streamId: 'stream-c', sequence: 1n })
+  expect(registry.adoptedAfterHint(keyed)).toBe(false)
+  unsubscribe()
+})
