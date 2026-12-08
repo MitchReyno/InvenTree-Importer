@@ -4,9 +4,31 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-TEST_WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
-CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+WORKFLOWS = ROOT / ".github" / "workflows"
+TEST_WORKFLOW = WORKFLOWS / "test.yml"
+CI_WORKFLOW = WORKFLOWS / "ci.yml"
 PACKAGE = ROOT / "intake-server" / "package.json"
+
+# These majors are the first releases that run on Node 24 without turning on
+# pnpm caching or changing how artifacts are zipped. setup-node v5 would cache
+# pnpm because package.json sets packageManager, and download-artifact v6 still
+# defaults to Node 20.
+NODE_24_ACTIONS = (
+    "actions/checkout@v5",
+    "actions/setup-node@v6",
+    "pnpm/action-setup@v5",
+    "astral-sh/setup-uv@v7",
+    "actions/upload-artifact@v6",
+    "actions/download-artifact@v7",
+)
+RETIRED_NODE_20_ACTIONS = (
+    "actions/checkout@v4",
+    "actions/setup-node@v4",
+    "pnpm/action-setup@v4",
+    "astral-sh/setup-uv@v6",
+    "actions/upload-artifact@v4",
+    "actions/download-artifact@v4",
+)
 
 
 class ShardRollupTests(unittest.TestCase):
@@ -27,8 +49,8 @@ class ShardRollupTests(unittest.TestCase):
                 self.assertIn(f"name: {rollup_name}\n", workflow)
         self.assertEqual(workflow.count("fail-fast: false"), 2)
         self.assertIn("python3 .github/scripts/shard_report.py", workflow)
-        self.assertIn("actions/upload-artifact@v4", workflow)
-        self.assertEqual(workflow.count("actions/download-artifact@v4"), 2)
+        self.assertIn("actions/upload-artifact@v6", workflow)
+        self.assertEqual(workflow.count("actions/download-artifact@v7"), 2)
         self.assertIn("INTAKE_TEST_JUNIT", workflow)
         self.assertIn(
             "name: intake-shard-${{ matrix.tier.group }}-${{ strategy.job-index }}",
@@ -51,6 +73,17 @@ class ShardRollupTests(unittest.TestCase):
                 self.assertIn("INTAKE_TEST_JUNIT", package)
                 self.assertIn(f'"{script}":', package)
         self.assertEqual(package.count("--test-reporter=junit"), 3)
+
+    def test_workflow_actions_run_on_node_24(self) -> None:
+        workflow = "\n".join(
+            path.read_text(encoding="utf-8") for path in sorted(WORKFLOWS.glob("*.yml"))
+        )
+        for action in NODE_24_ACTIONS:
+            with self.subTest(action=action):
+                self.assertIn(action, workflow)
+        for action in RETIRED_NODE_20_ACTIONS:
+            with self.subTest(action=action):
+                self.assertNotIn(action, workflow)
 
 
 if __name__ == "__main__":
