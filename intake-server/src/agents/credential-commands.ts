@@ -50,6 +50,21 @@ export interface CredentialCommandContext {
 export function commandLocks(lockPool: Pool) {
   const inFlight = new Set<string>()
   let session: Promise<PoolClient> | undefined
+  const released = new WeakSet<PoolClient>()
+
+  /**
+   * Stops using a lock session and discards its connection, which releases every lock it held.
+   * Error, failed unlock and shutdown all come here, so a connection is released once.
+   */
+  const drop = (opening: Promise<PoolClient>, client?: PoolClient) => {
+    if (session === opening) {
+      session = undefined
+    }
+    if (client && !released.has(client)) {
+      released.add(client)
+      client.release(true)
+    }
+  }
 
   /** The connection that holds the locks; a lost one releases them all, and the next is opened. */
   const lockSession = () => {
@@ -57,19 +72,8 @@ export function commandLocks(lockPool: Pool) {
       const opening = lockPool.connect()
       session = opening
       void opening.then(
-        (client) => {
-          client.on('error', () => {
-            if (session === opening) {
-              session = undefined
-            }
-            client.release(true)
-          })
-        },
-        () => {
-          if (session === opening) {
-            session = undefined
-          }
-        },
+        (client) => client.on('error', () => drop(opening, client)),
+        () => drop(opening),
       )
     }
     return session
@@ -94,12 +98,15 @@ export function commandLocks(lockPool: Pool) {
     const client = await opening
     await client
       .query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [identity])
-      .catch(() => client.release(true))
+      .catch(() => drop(opening, client))
   }
 
   return {
-    /** Runs `work` holding the scope, or refuses at once when another request holds it. */
-    async hold<T>(scope: CommandScope, work: () => Promise<T>): Promise<T> {
+    /**
+     * Runs `work` holding the scope, or refuses at once when another request holds it. `work` gets
+     * a check that the advisory lock is still held: a lost session has released it.
+     */
+    async hold<T>(scope: CommandScope, work: (held: () => boolean) => Promise<T>): Promise<T> {
       const identity = canonical([
         'credential-command-in-flight',
         scope.actorId,
@@ -119,7 +126,7 @@ export function commandLocks(lockPool: Pool) {
           throw new ProcessingError('credential_command_in_progress', 409)
         }
         try {
-          return await work()
+          return await work(() => session === locked.opening)
         } finally {
           await unlock(locked.opening, identity)
         }
@@ -132,7 +139,7 @@ export function commandLocks(lockPool: Pool) {
       session = undefined
       if (open) {
         await open.then(
-          (client) => client.release(true),
+          (client) => drop(open, client),
           () => {},
         )
       }
@@ -163,8 +170,9 @@ function refusedAnswer(
   answer: WorkerCommandAnswer | undefined,
   mutating: boolean,
 ): ProcessingError {
-  if (!answer || answer.outcome === 'timeout') {
-    // No answer in time: the guest may have acted. A following read shows what it holds.
+  if (!answer || answer.outcome === 'timeout' || answer.outcome === 'lost') {
+    // No answer in time, or one lost after the command was sent: the guest may have acted. A
+    // following read shows what it holds.
     return new ProcessingError(
       mutating ? 'credential_outcome_unknown' : 'credential_unavailable',
       503,
@@ -177,15 +185,25 @@ function refusedAnswer(
 /** The receipt read, with a different payload under the same key reported as a conflict. */
 async function retainedReceipt(pool: Pool, scope: CommandScope, semantic: unknown) {
   const client = await pool.connect()
+  let broken = false
+
+  // A connection that fails mid-read also reports the failure here; it is not reused.
+  const onError = () => {
+    broken = true
+  }
+
+  client.on('error', onError)
   try {
     return await retainedResponse(client, scope, semantic)
   } catch (error) {
     if (error instanceof CommandPayloadConflict) {
       throw new ProcessingError('payload_conflict', 409)
     }
+    broken = true
     throw error
   } finally {
-    client.release()
+    client.release(broken)
+    client.removeListener('error', onError)
   }
 }
 
@@ -211,10 +229,14 @@ async function mutate<T>(
     resourceKey: input.provider,
     key: input.key,
   }
-  return context.locks.hold(scope, async () => {
+  return context.locks.hold(scope, async (held) => {
     const prior = await retainedReceipt(context.pool, scope, input.semantic)
     if (prior !== undefined) {
       return prior as T
+    }
+    // Another API process may hold the scope once this one's lock session is lost.
+    if (!held()) {
+      throw new ProcessingError('credential_unavailable', 503)
     }
     const budgetMs = CREDENTIAL_COMMAND_BUDGET_MS[input.provider]
     const answer = await context.worker.send(input.command, input.key, budgetMs)
@@ -307,7 +329,8 @@ function codexAcknowledgement(
           verification_url: answer.verification_url,
         }
       }
-      if (answer.outcome === 'disconnected') {
+      // A start that only ended an expired attempt started nothing.
+      if (answer.outcome === 'expired' || answer.outcome === 'disconnected') {
         return refuse(new ProcessingError('codex_sign_in_expired', 409))
       }
       if (answer.outcome === 'connected') {
@@ -315,13 +338,18 @@ function codexAcknowledgement(
       }
       break
     case 'cancel':
-      if (answer.outcome === 'disconnected') {
+      // The named attempt has ended either way, which is what Cancel asks.
+      if (answer.outcome === 'disconnected' || answer.outcome === 'expired') {
         return { state: 'disconnected', login_id: body.login_id }
       }
       break
     case 'disconnect':
       if (answer.outcome === 'disconnected') {
         return { state: 'disconnected' }
+      }
+      // Only an expired attempt was ended, not the account's sign-in.
+      if (answer.outcome === 'expired') {
+        return refuse(new ProcessingError('codex_sign_in_expired', 409))
       }
       break
   }
@@ -386,6 +414,10 @@ export async function pollCodexSignIn(
     answer.outcome === 'denied'
   ) {
     return { state: answer.outcome }
+  }
+  // A poll that ended an expired attempt leaves the account signed out.
+  if (answer.outcome === 'expired') {
+    return { state: 'disconnected' }
   }
   throw refusedAnswer(answer, false)
 }

@@ -9,7 +9,7 @@ import { connect, type ConnectionOptions } from 'node:tls'
 import { Frames } from './frames.ts'
 import { pairing } from './pair.ts'
 import { settled } from '#/events/settled.ts'
-import type { CodexAccount } from './codex-login.ts'
+import { ENDED_EXPIRED, type CodexAccount } from './codex-login.ts'
 import type { credentialStore } from './claude-credential.ts'
 import type { StatusProvider } from './provider-status.ts'
 
@@ -52,6 +52,8 @@ export type GuestCommandAnswer =
       user_code: string
     }
   | { provider: 'codex'; outcome: 'connected' | 'disconnected' | 'denied' }
+  // The action only ended a sign-in attempt that had expired.
+  | { provider: 'codex'; outcome: 'expired' }
   | { provider: StatusProvider; outcome: 'busy' | 'unavailable' }
 
 function hasExactly(value: Record<string, unknown>, keys: string[]) {
@@ -181,7 +183,10 @@ function claudeAnswer(answer: Record<string, unknown>): GuestCommandAnswer | und
 function codexAnswer(answer: Record<string, unknown>): GuestCommandAnswer | undefined {
   const outcome = answer.outcome
   if (
-    (outcome === 'connected' || outcome === 'disconnected' || outcome === 'denied') &&
+    (outcome === 'connected' ||
+      outcome === 'disconnected' ||
+      outcome === 'denied' ||
+      outcome === 'expired') &&
     hasExactly(answer, ['provider', 'outcome'])
   ) {
     return { provider: 'codex', outcome }
@@ -249,9 +254,12 @@ export function codexCommandRunner(account: Pick<CodexAccount, 'action'>): Comma
     if (command.provider !== 'codex') {
       return { provider: 'codex', outcome: 'unavailable' }
     }
-    let result: Record<string, unknown>
+    let result: Record<string | symbol, unknown>
     try {
-      result = (await account.action(command.action, command.login_id)) as Record<string, unknown>
+      result = (await account.action(command.action, command.login_id)) as Record<
+        string | symbol,
+        unknown
+      >
     } catch {
       // `action` throws when it is busy, the login id doesn't match, or the provider failed.
       return { provider: 'codex', outcome: 'unavailable' }
@@ -265,6 +273,9 @@ export function codexCommandRunner(account: Pick<CodexAccount, 'action'>): Comma
         verification_url: String(result.verificationUrl),
         user_code: String(result.userCode),
       }
+    }
+    if (state === 'disconnected' && result[ENDED_EXPIRED] === true) {
+      return { provider: 'codex', outcome: 'expired' }
     }
     if (state === 'connected' || state === 'disconnected' || state === 'denied') {
       return { provider: 'codex', outcome: state }

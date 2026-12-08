@@ -105,7 +105,8 @@ export type BridgeCommandAnswer =
   | GuestCommandAnswer
   | {
       provider: StatusProvider
-      outcome: 'vm_unreachable' | 'guest_outdated' | 'service_unavailable' | 'timeout'
+      // `timeout` and `lost` come after the command was sent, so the guest may have acted.
+      outcome: 'vm_unreachable' | 'guest_outdated' | 'service_unavailable' | 'timeout' | 'lost'
     }
 
 /** Time a guest's answer needs to arrive once its read has ended. */
@@ -485,9 +486,11 @@ export async function startSessionBridge(
     const abandon = () => socket.destroy()
 
     deadline.addEventListener('abort', abandon, { once: true })
+    let sent = false
     try {
       deadline.throwIfAborted()
       await frames.send({ credential_command: command }, COMMAND_FRAME_LIMIT)
+      sent = true
       const frame = await frames.read(COMMAND_FRAME_LIMIT)
       deadline.throwIfAborted()
       if (!('credential_answer' in frame) || Object.keys(frame).length !== 1) {
@@ -498,7 +501,11 @@ export async function startSessionBridge(
       return answer
     } catch {
       socket.destroy()
-      return { provider, outcome: deadline.aborted ? 'timeout' : 'service_unavailable' }
+      if (deadline.aborted) {
+        return { provider, outcome: 'timeout' }
+      }
+      // Once sent, the guest may have committed the command before its answer was lost.
+      return { provider, outcome: sent ? 'lost' : 'service_unavailable' }
     } finally {
       deadline.removeEventListener('abort', abandon)
     }

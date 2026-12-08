@@ -213,15 +213,17 @@ test(
 )
 
 test(
-  'refusals keep no receipt: a stale revision, a busy guest, an expired start and a signed-in start',
+  'refusals keep no receipt: a stale revision, a busy guest, a lost answer, an expired cleanup and a signed-in start',
   { timeout: 90_000 },
   async (t) => {
     const fixture = await fixtureFor(t)
     const answers: WorkerCommandAnswer[] = [
       { provider: 'claude', outcome: 'stale' },
       { provider: 'claude', outcome: 'busy' },
-      { provider: 'codex', outcome: 'disconnected' },
+      { provider: 'claude', outcome: 'lost' },
+      { provider: 'codex', outcome: 'expired' },
       { provider: 'codex', outcome: 'connected' },
+      { provider: 'codex', outcome: 'expired' },
       { provider: 'codex', outcome: 'unavailable' },
     ]
     const { context } = await stack(fixture, async () => answers.shift()!)
@@ -242,9 +244,22 @@ test(
       revision,
     })
     assert.equal(await refusal(busy), 'credential_busy')
-    // A start that only ended an expired attempt started nothing.
+    // The guest may have saved before its answer was lost.
+    const lost = changeClaudeCredential(context, {
+      idempotency_key: randomUUID(),
+      action: 'save',
+      revision,
+      token,
+    })
+    assert.equal(await refusal(lost), 'credential_outcome_unknown')
+    // A start or a disconnect that only ended an expired attempt did nothing asked of it.
     assert.equal(await refusal(start()), 'codex_sign_in_expired')
     assert.equal(await refusal(start()), 'codex_already_signed_in')
+    const disconnect = changeCodexSignIn(context, {
+      idempotency_key: randomUUID(),
+      action: 'disconnect',
+    })
+    assert.equal(await refusal(disconnect), 'codex_sign_in_expired')
     assert.equal(
       await refusal(
         changeCodexSignIn(context, {

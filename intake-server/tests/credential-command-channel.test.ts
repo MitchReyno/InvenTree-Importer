@@ -336,3 +336,78 @@ test('the API takes the reply to its own request, and drops one after its deadli
     await client.close()
   }
 })
+
+test('a reply arriving at or after the deadline is no answer, whatever settles first', async (t) => {
+  const listen = listeningPool()
+  const realNow = performance.now.bind(performance)
+  let late = 0
+  t.mock.method(performance, 'now', () => realNow() + late)
+  // The notification query delivers the reply, but only once the deadline has passed; the query
+  // then completes at once, before the API's own expiry timer has fired.
+  const sendPool = {
+    connect: async () =>
+      Object.assign(new EventEmitter(), {
+        query: async (_sql: string, values: string[]) => {
+          const request = openMessage(binding, 'request', values[1])!
+          const reply = sealMessage(
+            binding,
+            { ...request.header, kind: 'reply' },
+            { answer: { provider: 'claude', outcome: 'saved', revision } },
+          )
+          late = 1000
+          listen.listeners[0].emit('notification', {
+            channel: COMMAND_REPLY_CHANNEL,
+            payload: reply,
+          })
+          return { rows: [] }
+        },
+        release: () => {},
+      }),
+  } as unknown as Pool
+  const client = credentialCommandClient(listen.pool, sendPool, binding)
+  try {
+    assert.equal(await client.send(save, randomUUID(), 300), undefined)
+  } finally {
+    await client.close()
+  }
+})
+
+test('a caller waiting through a failed listen is answered once the listener recovers', async () => {
+  const listeners: EventEmitter[] = []
+  let attempts = 0
+  const listenPool = {
+    connect: async () => {
+      attempts += 1
+      if (attempts === 1) {
+        throw new Error('connection refused')
+      }
+      const client = Object.assign(new EventEmitter(), {
+        query: async () => ({ rows: [] }),
+        release: () => {},
+      })
+      listeners.push(client)
+      return client
+    },
+  } as unknown as Pool
+  const send = notifyingPool()
+  const client = credentialCommandClient(listenPool, send.pool, binding)
+  try {
+    const answering = client.send(save, randomUUID(), 5000)
+    while (send.sent.length === 0) {
+      await delay(20)
+    }
+    const request = openMessage(binding, 'request', send.sent[0].payload)!
+    const reply = sealMessage(
+      binding,
+      { ...request.header, kind: 'reply' },
+      {
+        answer: { provider: 'claude', outcome: 'saved', revision },
+      },
+    )
+    listeners[0].emit('notification', { channel: COMMAND_REPLY_CHANNEL, payload: reply })
+    assert.deepEqual(await answering, { provider: 'claude', outcome: 'saved', revision })
+    assert.equal(attempts, 2)
+  } finally {
+    await client.close()
+  }
+})

@@ -26,6 +26,21 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 - **2026-12-08T15:52+11:00, planning:** The ninth review was read-only and approved `8d402fc8`. No blocking finding. One below-bar nuance left as written: a plain status call still sets `busy`, so a catalogue read that has not yet passed the second `busy` check in `startModelsRead` can return `unavailable` without `stopCatalogRead()` being called (`codex-login.ts`).
 - **2026-12-08T15:54+11:00, planning:** Wording only, before merge. "Replayed command" now says the payload matches and names the remembered outcome. "Editing the key while signing in" is listed under "Agent settings section". Image refresh is qualified as managed-VM behaviour. A repeated status poll stores no poll response. The catalogue sentence now includes the second busy check.
 
+## PR-A review rounds
+
+- **2026-12-08T17:40+11:00, PR-A round 1** (GPT-6.2 Sol, read-only, on `7a58ff8c`): eight findings, all Important. Fixed:
+  1. A reply that arrives at or after the API's deadline, by the monotonic clock, is no answer, even when it settles before the expiry timer fires.
+  2. A caller waiting through a failed `LISTEN` wakes when the listener recovers; readiness is replaced only once a ready listener is lost.
+  3. A handler whose lock session is lost before the guest call refuses instead of sending.
+  4. A failed unlock, a connection error and shutdown drop a lock session through one helper, which releases its connection once.
+  5. The receipt read discards a connection that failed mid-read, as `transaction` does.
+  6. The guest marks an action that only ended an expired attempt (a symbol on `CodexAccount.action`'s result, so the management listener's JSON is unchanged), and answers `expired`; a disconnect or start answered `expired` is refused with no receipt, while a cancel of its named attempt counts.
+  7. A coordinator connection lost after the command was sent answers `lost`, reported as `credential_outcome_unknown`.
+
+  Deferred: a replay after both a clock step backward and a worker restart, recorded in `design.md` under "Risks and open decisions", since closing it needs replay state that outlives the worker.
+
+  Impact check: `rg -n '\.action\(' intake-server/src` finds `credential-http.ts:65` (JSON drops the symbol; a test asserts the body), `credential-command.ts` (maps it to `expired`) and the cleanup timer in `codex-login.ts` (ignores the result). The outcome readers, by `rg -n "outcome === '|case '" intake-server/src/agents/credential-commands.ts intake-server/src/agents/credential-command-channel.ts`: `refusedAnswer` (`lost` as `timeout`), `replyAnswer` (`lost` added to the bridge refusals), each Codex action in `codexAcknowledgement`, and `pollCodexSignIn` (`expired` as signed out). `held` is read only by `mutate`; `isReady` only by the listen loop. Each fix has a regression, and the two channel ones were checked to fail with their fix removed.
+
 ## Task 1.1 confirmation
 
 - **2026-12-08T17:06+11:00, PR-A:** Confirmed against the design. `admit` and `liveRequest` in `provider-status-channel.ts` read `Date.now` directly; the command channel uses its own clock that does not move backward. The API held four connections in `main.ts`, and the role's limit of 6 is set in `tests/support/manual.ts` and `src/dev/readonly-setup.ts`, so the reply listener and the lock connection fit. `carryStatus` in `relay.mjs` carries any socket, so the command socket needed one more call. `CodexAccount.perform('start')` answers `disconnected` when it only ends an expired attempt, and `connected` when the account is already signed in. `idempotent` takes a transaction-scoped advisory lock on the scope, so the in-flight session lock uses a different identity (`credential-command-in-flight`) and cannot wait on itself.

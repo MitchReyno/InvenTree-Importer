@@ -171,6 +171,7 @@ const BRIDGE_REFUSALS = new Set<unknown>([
   'guest_outdated',
   'service_unavailable',
   'timeout',
+  'lost',
   'already_dispatched',
   'not_configured',
 ])
@@ -320,6 +321,8 @@ function abortedAt(signal: AbortSignal) {
 interface Waiter {
   provider: StatusProvider
   resolve: (answer: WorkerCommandAnswer) => void
+  /** The reply deadline on the monotonic clock; a reply arriving then or later is not taken. */
+  deadline: number
 }
 
 /**
@@ -333,8 +336,12 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
   let listening: Promise<void> | undefined
   let ready: Promise<void> | undefined
   let becomeReady: (() => void) | undefined
+  let isReady = false
 
+  // Replaced only once a ready listener is lost, so a caller waiting through failed attempts wakes
+  // on the next success.
   const resetReady = () => {
+    isReady = false
     ready = new Promise<void>((resolve) => {
       becomeReady = resolve
     })
@@ -346,7 +353,7 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
     }
     const opened = openMessage(binding, 'reply', message.payload)
     const waiter = opened ? waiters.get(opened.header.id) : undefined
-    if (!opened || !waiter) {
+    if (!opened || !waiter || performance.now() >= waiter.deadline) {
       return
     }
     const answer = replyAnswer(waiter.provider, opened.body)
@@ -368,12 +375,15 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
         client.on('error', lose)
         client.on('notification', receive)
         await client.query(`LISTEN ${COMMAND_REPLY_CHANNEL}`)
+        isReady = true
         becomeReady?.()
         await Promise.race([lost, abortedAt(stopping.signal)])
       } catch {
         // Listen again below.
       } finally {
-        resetReady()
+        if (isReady) {
+          resetReady()
+        }
         client?.off('notification', receive)
         // The error listener stays: the destroyed client may still report its error.
         client?.release(true)
@@ -400,6 +410,7 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
     budgetMs: number,
   ): Promise<WorkerCommandAnswer | undefined> => {
     const expiresAt = Date.now() + budgetMs
+    const deadline = performance.now() + budgetMs
     const expiry = new AbortController()
     const timer = setTimeout(() => expiry.abort(), budgetMs)
     const expired = abortedAt(expiry.signal)
@@ -409,7 +420,7 @@ export function credentialCommandClient(listenPool: Pool, sendPool: Pool, bindin
         return undefined
       }
       const answered = new Promise<WorkerCommandAnswer>((resolve) => {
-        waiters.set(id, { provider: command.provider, resolve })
+        waiters.set(id, { provider: command.provider, resolve, deadline })
       })
       const header: CommandHeader = {
         protocol: PROTOCOL,

@@ -17,6 +17,8 @@ import { CodexAccount } from '#/agents/shared-vm/codex-login.ts'
 import { credentialStore, readClaudeToken } from '#/agents/shared-vm/claude-credential.ts'
 import {
   CLAUDE_TOKEN_PATTERN,
+  COMMAND_FRAME_LIMIT,
+  COMMAND_PROTOCOL,
   claudeCommandRunner,
   codexCommandRunner,
   serveCredentialCommands,
@@ -346,19 +348,57 @@ test('a Codex start answers the device code, and a cancel ends that sign-in', as
   assert.ok(calls.includes('account/login/cancel'))
 })
 
-test('a Codex start that finds an expired attempt only cleans it up', async (t) => {
-  const root = await scratch(t, 'cmd-expired-')
-  const { bridge, port } = await coordinator(t, root)
-  const { calls, rpc } = fakeCodexRpc()
+for (const action of ['start', 'disconnect'] as const) {
+  test(`a Codex ${action} that finds an expired attempt only cleans it up, and says so`, async (t) => {
+    const root = await scratch(t, 'cmd-expired-')
+    const { bridge, port } = await coordinator(t, root)
+    const { calls, rpc } = fakeCodexRpc()
+    const account = new CodexAccount(join(root, 'codex-state'), rpc)
+    const socketPath = await commandService(t, root, 'codex', codexCommandRunner(account))
+    await relay(t, socketPath, port)
+    assert.equal((await account.action('start'))?.state, 'pending')
+    const realNow = Date.now
+    // Past the 15 minute expiry, before the cleanup timer runs.
+    t.mock.method(Date, 'now', () => realNow() + 16 * 60_000)
+
+    const answer = await bridge.credentialCommand({ provider: 'codex', action }, 5000)
+    assert.deepEqual(answer, { provider: 'codex', outcome: 'expired' })
+    assert.equal(calls.filter((call) => call === 'account/login/start').length, 1)
+    assert.ok(!calls.includes('account/logout'))
+  })
+}
+
+test('the management listener still answers an expired cleanup as plain disconnected', async (t) => {
+  const root = await scratch(t, 'cmd-expired-json-')
+  const { rpc } = fakeCodexRpc()
   const account = new CodexAccount(join(root, 'codex-state'), rpc)
-  const socketPath = await commandService(t, root, 'codex', codexCommandRunner(account))
-  await relay(t, socketPath, port)
   assert.equal((await account.action('start'))?.state, 'pending')
   const realNow = Date.now
-  // Past the 15 minute expiry, before the cleanup timer runs.
   t.mock.method(Date, 'now', () => realNow() + 16 * 60_000)
+  assert.equal(JSON.stringify(await account.action('disconnect')), '{"state":"disconnected"}')
+})
 
-  const answer = await bridge.credentialCommand({ provider: 'codex', action: 'start' }, 5000)
-  assert.deepEqual(answer, { provider: 'codex', outcome: 'disconnected' })
-  assert.equal(calls.filter((call) => call === 'account/login/start').length, 1)
+test('an answer lost after the command was sent is not a refusal before sending', async (t) => {
+  const root = await scratch(t, 'cmd-lost-')
+  const { bridge, port } = await coordinator(t, root)
+  // A guest command connection that takes the command, then drops without answering.
+  const socket = connectTls({
+    ...(await pairing(join(root, 'bench-guest'))),
+    port,
+    host: '127.0.0.1',
+    servername: 'bench-coordinator',
+  })
+  t.after(() => socket.destroy())
+  socket.on('error', () => socket.destroy())
+  await once(socket, 'secureConnect')
+  const frames = new Frames(socket)
+  await frames.send({ ready: COMMAND_PROTOCOL, provider: 'claude' })
+  const received = frames.read(COMMAND_FRAME_LIMIT).then(() => socket.destroy())
+
+  const answer = await bridge.credentialCommand(
+    { provider: 'claude', action: 'remove', revision: '20000000-0000-4000-8000-000000000001' },
+    5000,
+  )
+  await received
+  assert.deepEqual(answer, { provider: 'claude', outcome: 'lost' })
 })
