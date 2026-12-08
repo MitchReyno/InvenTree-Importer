@@ -184,6 +184,7 @@ test(
       assert.deepEqual(running.children.map((item: { name: string }) => item.name).sort(), [
         'agents',
         'api',
+        'decoder',
         'media',
         'ui',
       ])
@@ -421,6 +422,7 @@ test(
       assert.deepEqual(running.children.map((item: { name: string }) => item.name).sort(), [
         'agents',
         'api',
+        'decoder',
         'inventory',
         'media',
         'ui',

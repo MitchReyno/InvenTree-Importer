@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const {
   agentChildEnvironment,
+  decoderDispatchEnvironment,
   developmentNeedsDocker,
   prepareDevelopment,
   supervisedEnv,
@@ -307,6 +308,40 @@ test('the agent worker launches with its databases and protected origins, never 
   assert.equal(tailnet.INTAKE_AGENT_SCHEDULER_DATABASE_URL, state.schedulerUrl)
   assert.equal(tailnet.INTAKE_AGENT_WRITER_DATABASE_URL, 'postgres://127.0.0.1/writer')
   assert.equal(tailnet.INTAKE_VM_EVIDENCE_DELIVERY, 'file')
+})
+
+test('the session worker gets the decoder through a dispatcher of its own checkout', () => {
+  const image = `sha256:${'a'.repeat(64)}`
+  const dispatch = decoderDispatchEnvironment({ image, root: '/state/root', tmp: '/tmp' })
+  const other = decoderDispatchEnvironment({ image, root: '/state/other', tmp: '/tmp' })
+  assert.equal(dispatch.INTAKE_MEDIA_DECODER_IMAGE, image)
+  assert.match(
+    dispatch.INTAKE_MEDIA_DISPATCH_SOCKET,
+    /^\/tmp\/bench-decoder-[a-f0-9]{12}\/worker\.sock$/,
+  )
+  // Within the shortest socket path limit (macOS, 104 bytes) for a typical temporary directory.
+  assert.ok(dispatch.INTAKE_MEDIA_DISPATCH_SOCKET.length < 104)
+  assert.match(dispatch.INTAKE_MEDIA_DISPATCH_OWNER, /^dev-[a-f0-9]{12}$/)
+  // Another checkout's stack never shares the socket or retires these decoders.
+  assert.notEqual(other.INTAKE_MEDIA_DISPATCH_SOCKET, dispatch.INTAKE_MEDIA_DISPATCH_SOCKET)
+  assert.notEqual(other.INTAKE_MEDIA_DISPATCH_OWNER, dispatch.INTAKE_MEDIA_DISPATCH_OWNER)
+
+  const worker = agentChildEnvironment({
+    resolved: resolveDevelopmentSettings(
+      { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true' },
+      { stateDirectory: '/state' },
+    ),
+    settings: { INTAKE_USE_MOCK_AI_AGENTS: 'false', INTAKE_RUN_AGENTS_IN_VM: 'true' },
+    profile: 'shared-vm-agent/3',
+    root: '/state/root',
+    state: { version: 3, processingUrl: 'p', schedulerUrl: 's' },
+    publicOrigin: 'http://127.0.0.1:4330',
+    targetEnv: { INTAKE_READ_ORIGIN: 'https://inventory.example.com' },
+    decoder: dispatch,
+  })
+  assert.equal(worker.INTAKE_MEDIA_DECODER_IMAGE, image)
+  assert.equal(worker.INTAKE_MEDIA_DISPATCH_SOCKET, dispatch.INTAKE_MEDIA_DISPATCH_SOCKET)
+  assert.equal('INTAKE_MEDIA_DISPATCH_OWNER' in worker, false)
 })
 
 test('docker is skipped only for a reap check that uses an external database and no VM', () => {

@@ -6,6 +6,7 @@ import { webAccess } from '#/processing/session-policy.ts'
 import { turnPolicy } from '#/agents/shared-vm/turn-policy.ts'
 import { bridgeProtectedHosts } from '#/agents/shared-vm/protected-hosts.ts'
 import { catalogRoute } from '#/agents/model-catalog/readers.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
 
 const development = devConfig({
   INTAKE_DEV_API_KEY: 'owned-fake-key',
@@ -59,4 +60,19 @@ test('shared-vm-agent/4 has the web access /3 has: readiness, the egress policy 
 test('shared-vm-agent/4 reads subscription model lists in the guest, as /3 does', () => {
   assert.equal(catalogRoute('shared-vm-agent/4', 'subscription'), 'guest')
   assert.equal(catalogRoute('shared-vm-agent/4', 'api_key'), undefined)
+})
+
+test('a session worker runs image tools only through a decoder dispatcher', () => {
+  const image = 'sha256:' + 'a'.repeat(64)
+  const socket = '/run/decoder/worker.sock'
+  assert.ok(
+    configuredImageOperations({
+      INTAKE_MEDIA_DECODER_IMAGE: image,
+      INTAKE_MEDIA_DISPATCH_SOCKET: socket,
+    }),
+  )
+  // Without the dispatcher the worker would launch decoders itself, so the tools refuse instead.
+  assert.equal(configuredImageOperations({ INTAKE_MEDIA_DECODER_IMAGE: image }), undefined)
+  assert.equal(configuredImageOperations({ INTAKE_MEDIA_DISPATCH_SOCKET: socket }), undefined)
+  assert.equal(configuredImageOperations({}), undefined)
 })

@@ -38,6 +38,16 @@ export function isolatedImageOperations(image: string): SessionImageOperations {
   }
 }
 
+/**
+ * A session worker's image tools: the pinned decoder image run through the decoder dispatcher.
+ * Without both, the tools are refused, so a worker never launches decoders itself.
+ */
+export function configuredImageOperations(env: NodeJS.ProcessEnv) {
+  return env.INTAKE_MEDIA_DECODER_IMAGE && env.INTAKE_MEDIA_DISPATCH_SOCKET
+    ? isolatedImageOperations(env.INTAKE_MEDIA_DECODER_IMAGE)
+    : undefined
+}
+
 /** A version a session may be given: pinned in its input or sent to it as a notice. */
 export interface DeliverableVersion {
   evidence_id: string

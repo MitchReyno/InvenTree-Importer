@@ -33,7 +33,7 @@ import {
 import { evidenceImageMode } from '#/agents/tools/handlers.ts'
 import { evidenceDelivery } from '#/agents/shared-vm/stage-evidence.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
-import { isolatedImageOperations } from '#/agents/tools/image-tools.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
 import { drivingTurns } from './driving-turns.ts'
 import {
   interruptRunningSessions,
@@ -240,10 +240,7 @@ async function main() {
       cropCacheDir: join(host.stateRoot, 'region-crops'),
       config,
       store,
-      // The image tools run in the pinned decoder image; without one they are refused.
-      imageOperations: process.env.INTAKE_MEDIA_DECODER_IMAGE
-        ? isolatedImageOperations(process.env.INTAKE_MEDIA_DECODER_IMAGE)
-        : undefined,
+      imageOperations: configuredImageOperations(process.env),
     })
     const deps: SessionRunnerDeps = {
       pool: db.pool,
