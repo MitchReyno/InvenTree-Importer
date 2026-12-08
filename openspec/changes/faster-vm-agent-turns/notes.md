@@ -188,6 +188,11 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   3. **L1** runs on the already-linked personal installation; only the database and the coordinator port are disposable.
   - **Minor.** The lifecycle fixture ships with its own linked map.
 
+- **2026-12-09T00:55+11:00, round 16 (GPT-6.2 Sol), option 1 only: 2 blocking findings and 1 minor, all fixed.**
+  1. **One order for every version switch.** A pull, a rollback in place, or another checkout all follow the same steps: drain, stop the relays, refresh or restore the image and the provider services, start the matching launchers, then confirm one turn. The unmanaged instructions now point to that order.
+  2. **Deadlines.** Every matrix row has an outer deadline and bounded cleanup that confirms the relay exited. A timeout or an unconfirmed cleanup fails the row.
+  - **Minor.** On a repeat run, L3 reuses its launch records when they name the same image ID, or else reruns the provider scripts.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
