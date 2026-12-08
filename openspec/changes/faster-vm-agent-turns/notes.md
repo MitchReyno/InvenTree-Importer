@@ -182,6 +182,12 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
     - The bundles use linked source maps, and the build checks one mapped stack frame.
     - The proposal no longer lists `ProcessingCommandV5` as a guest validator; the host validates it.
 
+- **2026-12-09T00:20+11:00, round 15 (GPT-6.2 Sol), option 1 only: 3 blocking findings and 1 minor, all fixed.** Two of them follow from requiring matched versions, and are now part of the rollout rules.
+  1. **One version per VM at a time.** Relays keep a mutable tag, so drain and stop them before another checkout refreshes the VM, or use a separate VM, and run one turn after each switch.
+  2. **Packaged rollback** keeps the matching launcher checkout with each image pair, and reprovisions the provider services before restarting.
+  3. **L1** runs on the already-linked personal installation; only the database and the coordinator port are disposable.
+  - **Minor.** The lifecycle fixture ships with its own linked map.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.

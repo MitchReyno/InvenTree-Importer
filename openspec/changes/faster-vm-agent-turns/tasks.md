@@ -78,7 +78,7 @@
   - [ ] 1.3.3 Switch every guest launch command, and update the dispatch smoke matchers.
   - [ ] 1.3.4 Add the `vm_guest_go`, `vm_guest_greeted`, `vm_turn_acquiring` and `vm_turn_admitted` events, and measure the baseline with them before the bundles are switched on.
 - [ ] 1.4 Rebuild the runner with `pnpm vm:setup`. Run every qualification matrix row (O1, O2, L1–L3) and record each row's result, with its `guest_launch` lines, for the PR.
-- [ ] 1.5 Update the deployment README and agents architecture.
+- [ ] 1.5 Update the deployment README and agents architecture. In the README, cover the matched-version rules, one version per VM at a time (drain and stop relays before another checkout refreshes the VM, or use a separate VM; run one turn after each switch), and the "Verify a release or roll back the image pair" section's matching launcher checkout and provider reprovision.
 - [ ] 1.6 Measure from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted`, before and after, for each route. Attach the results to the PR, and record any departure from the design in `notes.md`.
 - [ ] 1.7 Review PR-1 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 1.8 CI green and PR-1 merged.
