@@ -62,10 +62,14 @@ class ShardRollupTests(unittest.TestCase):
 
     def test_the_caller_can_upload_and_download_shard_reports(self) -> None:
         workflow = CI_WORKFLOW.read_text(encoding="utf-8")
+        database_job = workflow.split("name: Intake database\n", 1)[1].split(
+            "uses: ./.github/workflows/intake-database.yml", 1
+        )[0]
+        self.assertIn("actions: write", database_job)
         test_job = workflow.split("name: Test\n", 1)[1].split(
             "uses: ./.github/workflows/test.yml", 1
         )[0]
-        self.assertIn("actions: write", test_job)
+        self.assertNotIn("actions: write", test_job)
 
     def test_shard_scripts_can_write_a_junit_report(self) -> None:
         package = PACKAGE.read_text(encoding="utf-8")
@@ -75,20 +79,30 @@ class ShardRollupTests(unittest.TestCase):
                 self.assertIn(f'"{script}":', package)
         self.assertEqual(package.count("--test-reporter=junit"), 3)
 
-    def test_database_shards_are_nested_under_test(self) -> None:
-        caller = TEST_WORKFLOW.read_text(encoding="utf-8")
+    def test_database_shards_are_their_own_actions_group(self) -> None:
+        # The Actions list collapses only a workflow ci.yml calls. A call inside
+        # Test is shown flat under Test, so this job stays beside Test and is
+        # always called. The shard jobs skip when intake is not selected.
+        ci = CI_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn(
-            "name: Intake database\n    if: ${{ inputs.intake }}\n",
-            caller,
+            "name: Intake database\n"
+            "    needs: changes\n"
+            "    permissions:\n"
+            "      contents: read\n"
+            "      actions: write\n"
+            "    uses: ./.github/workflows/intake-database.yml\n"
+            "    with:\n"
+            "      intake: ${{ needs.changes.outputs.intake == 'true' }}\n",
+            ci,
         )
-        database_job = caller.split("name: Intake database\n", 1)[1].split(
-            "uses: ./.github/workflows/intake-database.yml\n", 1
-        )[0]
-        self.assertIn("actions: write", database_job)
+        caller = TEST_WORKFLOW.read_text(encoding="utf-8")
+        self.assertNotIn("intake-database", caller)
         self.assertNotIn("intake-pg:", caller)
         self.assertNotIn("fail-fast:", caller)
         nested = INTAKE_DATABASE_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("intake-pg:\n", nested)
+        self.assertIn("if: ${{ inputs.intake }}\n", nested)
+        self.assertEqual(nested.count("if: ${{ inputs.intake }}"), 2)
         self.assertIn("intake-process:\n", nested)
 
     def test_workflow_actions_run_on_node_24(self) -> None:

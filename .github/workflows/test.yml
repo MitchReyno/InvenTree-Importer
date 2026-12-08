@@ -103,13 +103,3 @@ jobs:
         run: pnpm --filter @invimport/media-decoder test
       - name: Test public HTTP and protected-target boundaries
         run: pnpm --filter @invimport/intake-server test
-
-  # Puts the PostgreSQL and process shards, and their rollup checks, under one
-  # row in the Actions tree. Skipped when the intake tiers are not selected.
-  intake-database:
-    name: Intake database
-    if: ${{ inputs.intake }}
-    permissions:
-      contents: read
-      actions: write
-    uses: ./.github/workflows/intake-database.yml

@@ -2,11 +2,16 @@ name: Intake database
 
 on:
   workflow_call:
+    inputs:
+      intake:
+        type: boolean
+        required: true
 
 jobs:
   # PostgreSQL files, four shards. Intake PostgreSQL is the stable check for the group.
   intake-pg:
     name: Intake ${{ matrix.tier.name }}
+    if: ${{ inputs.intake }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -101,6 +106,7 @@ jobs:
   # Parallel process files in two shards, plus the serial process files.
   intake-process:
     name: Intake ${{ matrix.tier.name }}
+    if: ${{ inputs.intake }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -114,7 +120,7 @@ jobs:
     env: *intake-shard-env
     steps: *intake-shard-steps
 
-  # Require "Test / Intake database / Intake PostgreSQL". Skipped with the shards; a skipped
+  # Require "Intake database / Intake PostgreSQL". Skipped with the shards; a skipped
   # required check does not block a merge, and this job fails when any shard
   # failed or was cancelled.
   intake-pg-report:
@@ -137,7 +143,7 @@ jobs:
           REPORT_TITLE: Intake PostgreSQL
         run: python3 .github/scripts/shard_report.py
 
-  # Require "Test / Intake database / Intake process". Same skip and failure rules as above.
+  # Require "Intake database / Intake process". Same skip and failure rules as above.
   intake-process-report:
     name: Intake process
     needs: intake-process
