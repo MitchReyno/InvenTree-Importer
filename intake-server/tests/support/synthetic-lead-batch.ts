@@ -1,0 +1,827 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { conforms, validationIssues, type SessionInputDto } from '@invimport/contracts'
+import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
+
+/**
+ * A batch the synthetic Examine lead works on, answering its tools and filling its inbox as the
+ * intake server does. Every argument the lead sends and every reply and notice this returns is
+ * checked against `@invimport/contracts`, so the batch can only reach states the server can.
+ *
+ * Each behaviour names the `intake-server/src` code it follows:
+ *
+ * - Arguments that do not match the tool's schema are refused as `validation_failed`
+ *   (`agents/tools/handlers.ts` `validated`; schemas per tool in `agents/tools/server.ts`, a `/7`
+ *   session's from `STAGE_TOOLS` and `STAGE_READ_BATCH`, as `publishedProposal` checks them).
+ * - Every reply carries the pending inbox count (`handlers.ts` `ok`, `withLeadSession`).
+ * - `record_observation` adds an observation at the next batch revision
+ *   (`capture/evidence-observations.ts` `recordObservation`).
+ * - `propose_lot` answers `stale`, with one conflict per cited observation that is missing or
+ *   newer than the base revision and for a named lot that is missing or changed, and changes
+ *   nothing (`proposeLot`, `conflictsFor`; the reply's shape and message from
+ *   `withLeadSession`). Otherwise the call takes the next revision. An observation the operator
+ *   edited is only suggested for the lot (`editedObservation`, `suggestMembership`); any other
+ *   leaves the lot it was in and joins this one, bumping both lots' observation sets and changed
+ *   revisions (`setActiveLot`, `bumpObservationSet`). Moving one leaves its own revision.
+ * - `read_batch` gives `/6` its `LeadBatchView` (`leadBatchView`) and `/7` one brief page with
+ *   the lots, the observations and each photo's note (`readBriefPage`). A removed photo's
+ *   observations and note are not listed, nor counted as members.
+ * - `fetch_evidence` refuses a removed photo (`agents/tools/image-tools.ts`), as `record_observation`
+ *   does (`withLeadSession`, `requirePresentVersion`).
+ * - `propose` refuses a proposal relying on a removed photo's evidence
+ *   (`handlers.ts` `refuseRemovedSources`). Under `/7` it also refuses as `stale` one relying on an
+ *   observation at another revision or a set at another version (`requireCurrentReliance`); `/6`
+ *   skips that check (KI-001).
+ * - Review correcting an observation's region marks it operator-edited at the next revision
+ *   (`applyOneObservationEdit`). Only a `/7` lead is told, in a `revision/2` item naming the
+ *   region before and after and the proposals made stale (`processing/currentness.ts`
+ *   `observationCorrected`, `notifyRevision`).
+ * - Review removing a photo tells the lead with the evidence removed and the proposals made stale
+ *   under `/7`, and with only its fields and reason under `/6` (`evidenceRemoved`,
+ *   `notifyRevision`). Undo tells the lead of the restored evidence (`evidenceRestored`).
+ * - A turn reads its pending inbox and acknowledges it once the turn completes
+ *   (`agents/session/synthetic-turn.ts` `syntheticTurn`).
+ */
+
+export type Reply = Record<string, unknown>
+export type Call = (name: string, args: Record<string, unknown>) => Promise<Reply>
+
+/** Pinned ids, so lots form and observations sort in the same order on every run. */
+export const pinnedId = (prefix: string, n: number) =>
+  `${prefix.padStart(8, '0')}-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+export const BATCH_ID = pinnedId('ba', 1)
+const ACTOR_ID = pinnedId('ac', 1)
+const CREATED_AT = '2026-12-04T00:00:00.000Z'
+
+export interface Photo {
+  name: string
+  evidenceId: string
+  versionId: string
+  noteId: string
+  note: string
+}
+
+export const photo = (n: number, note: string): Photo => ({
+  name: `photo${n}`,
+  evidenceId: pinnedId('e', n),
+  versionId: pinnedId('f', n),
+  noteId: pinnedId('a', n),
+  note,
+})
+
+/** One more character than a marking may hold (`EvidenceReadings`), so recording it is refused. */
+export const OVERLONG_MARKING = `Bad part ${'x'.repeat(256)}`
+
+/**
+ * The reference batch: two photos of one marking with a printed count, and an item on the first
+ * photo whose marking is too long to record.
+ */
+export const REFERENCE = [
+  photo(1, `LED 0603 red ×5; ${OVERLONG_MARKING}`),
+  photo(2, 'LED 0603 red ×5'),
+]
+
+export const digestOf = (text: string) => createHash('sha256').update(text).digest('hex')
+
+export function leadInput(photos: readonly Photo[], version: 6 | 7): SessionInputDto {
+  const media = scopeMediaInputs(
+    {
+      batch_id: BATCH_ID,
+      revision: '1',
+      groups: [],
+      derivations: [],
+      attachments: [],
+      evidence: photos.map((each, index) => ({
+        id: each.evidenceId,
+        label: `Photo ${index + 1}`,
+        group_id: null,
+        linked_subject_ids: [],
+        note: {
+          id: each.noteId,
+          version: '1',
+          text: each.note,
+          actor_id: ACTOR_ID,
+          created_at: CREATED_AT,
+        },
+        versions: [
+          {
+            id: each.versionId,
+            evidence_id: each.evidenceId,
+            kind: 'original',
+            digest: 'a'.repeat(64),
+            byte_size: '10',
+            media_type: 'image/png',
+            state: 'ready',
+            decoder_build: 'test',
+            recipe: null,
+            pages: [],
+          },
+        ],
+      })),
+    } as unknown as Parameters<typeof scopeMediaInputs>[0],
+    BATCH_MEDIA_SCOPE,
+  )
+  return {
+    schema_version: `bench-intake-input/${version}`,
+    capture_revision: '1',
+    media: { manifest: media.bytes.toString('utf8'), sha256: media.digest.toString('hex') },
+  } as unknown as SessionInputDto
+}
+
+interface Row {
+  id: string
+  photo: Photo
+  page: number
+  region: Record<string, unknown>
+  readings: { markings: string[] } & Record<string, unknown>
+  visibleCount: number | null
+  revision: number
+  operatorEdited: boolean
+}
+
+interface Lot {
+  id: string
+  name: string
+  label: string
+  version: number
+  changedRevision: number
+  members: string[]
+  suggested: string[]
+  estimate: string | null
+  basis: string | null
+}
+
+interface Proposal {
+  id: string
+  kind: 'identity' | 'estimate'
+  schema: string
+  lot: string
+  value?: string
+  cites: string
+  observations: string[]
+  notes: string[]
+  sets: string[]
+  stale: boolean
+}
+
+export interface InboxItem {
+  id: string
+  seq: string
+  created_at: string
+  kind: string
+  payload: Record<string, unknown>
+}
+
+const ARGS: Record<string, (mode: 6 | 7) => string> = {
+  read_batch: (mode) => (mode === 7 ? 'SessionReadBriefBatchArgs' : 'SessionReadBatchArgs'),
+  fetch_evidence: () => 'SessionFetchEvidenceArgs',
+  record_observation: () => 'RecordObservationArgs',
+  propose_lot: (mode) => (mode === 7 ? 'ProposeLotStageArgs' : 'ProposeLotArgs'),
+  propose: (mode) => (mode === 7 ? 'SessionStageProposeArgs' : 'SessionProposeArgs'),
+}
+
+type SchemaName = Parameters<typeof conforms>[0]
+
+function assertConforms(name: SchemaName, value: unknown, what: string) {
+  assert.ok(
+    conforms(name, value),
+    `${what} does not match ${name}: ${JSON.stringify(validationIssues(name, value))}`,
+  )
+}
+
+export interface BatchOptions {
+  /** Review corrects the first observation the lead's first `propose_lot` cites, just before it. */
+  reviewCorrectsBeforeFirstLot?: boolean
+  /** The server fails the first fetch of this photo (`tool_failed`), as on a transient error. */
+  failFirstFetchOf?: string
+}
+
+/** A batch server's whole state, as JSON, so a captured batch can be served again. */
+export interface BatchSnapshot {
+  revision: number
+  ids: number
+  seq: number
+  acknowledged: number
+  removed: string[]
+  rows: (Omit<Row, 'photo'> & { evidenceId: string })[]
+  lots: Lot[]
+  proposals: Proposal[]
+  inbox: InboxItem[]
+  writes: string[]
+}
+
+export function leadBatch(
+  mode: 6 | 7,
+  photos: readonly Photo[],
+  options: BatchOptions = {},
+  from?: BatchSnapshot,
+) {
+  let revision = from?.revision ?? 1
+  let ids = from?.ids ?? 0
+  let seq = from?.seq ?? 0
+  let acknowledged = from?.acknowledged ?? 0
+  let correctBeforeLot = options.reviewCorrectsBeforeFirstLot ?? false
+  let failFetch = options.failFirstFetchOf
+  const removed = new Set<string>(from?.removed)
+  const rows: Row[] = (from?.rows ?? []).map(({ evidenceId, ...row }) => ({
+    ...row,
+    photo: photos.find((each) => each.evidenceId === evidenceId)!,
+  }))
+  const lots: Lot[] = structuredClone(from?.lots ?? [])
+  const proposals: Proposal[] = structuredClone(from?.proposals ?? [])
+  const inbox: InboxItem[] = structuredClone(from?.inbox ?? [])
+  const writes: string[] = [...(from?.writes ?? [])]
+  /** Each `propose_lot` call's base revision and whether it was stale. */
+  const lotCalls: { base: number; stale: boolean }[] = []
+
+  const nextId = (prefix = 'd') => {
+    ids += 1
+    return pinnedId(prefix, ids)
+  }
+
+  const nextRevision = () => {
+    revision += 1
+    return revision
+  }
+
+  const live = (row: Row) => !removed.has(row.photo.evidenceId)
+  const rowOf = (id: string) => rows.find((row) => row.id === id)
+  const lotHolding = (id: string) => lots.find((lot) => lot.members.includes(id))
+  const photoOf = (versionId: unknown) => photos.find((each) => each.versionId === versionId)
+  const liveMembers = (lot: Lot) => lot.members.filter((id) => live(rowOf(id)!))
+  const pending = () => inbox.filter((item) => Number(item.seq) > acknowledged).length
+
+  const ok = (extra: Reply = {}): Reply => ({ ok: true, pending_inbox: pending(), ...extra })
+  const refused = (error: string, message: string, extra: Reply = {}): Reply => ({
+    ok: false,
+    error,
+    message,
+    pending_inbox: pending(),
+    ...extra,
+  })
+
+  const notify = (kind: string, payload: Record<string, unknown>) => {
+    seq += 1
+    const item = { id: nextId('c'), seq: String(seq), created_at: CREATED_AT, kind, payload }
+    assertConforms('SessionInboxItem', item, `the ${kind} notice`)
+    inbox.push(item)
+  }
+
+  const observationOf = (row: Row) => ({
+    id: row.id,
+    evidence_version_id: row.photo.versionId,
+    page: row.page,
+    region: row.region,
+    readings: row.readings,
+    visible_count: row.visibleCount,
+    status: 'active',
+    supersedes_observation_id: null,
+    origin: 'agent',
+    agent_session_id: pinnedId('5e', 1),
+    operator_edited: row.operatorEdited,
+    revision: String(row.revision),
+    lot_id: lotHolding(row.id)?.id ?? null,
+    suggested_lot_ids: lots.filter((lot) => lot.suggested.includes(row.id)).map((lot) => lot.id),
+  })
+
+  const lotFields = (lot: Lot) => ({
+    label: lot.label,
+    origin: 'agent',
+    operator_edited: false,
+    reexamine: false,
+    retired: false,
+    part_subject_id: null,
+    estimated_quantity: lot.estimate,
+    observation_ids: liveMembers(lot),
+    suggested_observation_ids: lot.suggested.filter((id) => live(rowOf(id)!)),
+  })
+
+  const view6 = (): Reply => {
+    const batch = {
+      revision: String(revision),
+      lots: lots.map((lot) => ({
+        id: lot.id,
+        ...lotFields(lot),
+        observation_set_version: String(lot.version),
+      })),
+      parts: [],
+      observations: rows.filter(live).map((row) => {
+        const { id, evidence_version_id, page, region, visible_count, status, operator_edited } =
+          observationOf(row)
+        return {
+          id,
+          evidence_version_id,
+          page,
+          region,
+          markings: row.readings.markings,
+          visible_count,
+          status,
+          supersedes_observation_id: null,
+          lot_id: lotHolding(row.id)?.id ?? null,
+          operator_edited,
+        }
+      }),
+    }
+    assertConforms('LeadBatchView', batch, 'the /6 batch view')
+    return ok({ batch })
+  }
+
+  const brief7 = (): Reply => {
+    const entries = [
+      ...photos
+        .filter((each) => !removed.has(each.evidenceId))
+        .map((each) => ({
+          kind: 'note',
+          source: 'human',
+          note_id: each.noteId,
+          subject_id: null,
+          evidence_id: each.evidenceId,
+          group_id: null,
+          text: each.note,
+          text_sha256: digestOf(each.note),
+          actor_id: ACTOR_ID,
+          created_at: CREATED_AT,
+        })),
+      ...rows.filter(live).map((row) => ({ kind: 'observation', observation: observationOf(row) })),
+      ...lots.map((lot) => ({
+        kind: 'lot',
+        lot_id: lot.id,
+        ...lotFields(lot),
+        excluded: null,
+        reexamine_reasons: [],
+        reexamine_reasons_omitted: 0,
+        quantity_basis: lot.basis,
+        observation_set_version: lot.version ? String(lot.version) : null,
+      })),
+    ]
+    const count = (kind: string) => entries.filter((entry) => entry.kind === kind).length
+    const brief = {
+      view: 'current',
+      stage: 'examine',
+      lot_id: null,
+      revision: String(revision),
+      sha256: digestOf(JSON.stringify(entries)),
+      sections: [
+        { name: 'human', count: count('note') },
+        { name: 'observations', count: count('observation') },
+        { name: 'lots', count: count('lot') },
+      ],
+      page: 1,
+      page_count: 1,
+      entries,
+      next_page_token: null,
+      newer: null,
+    }
+    assertConforms('SessionBriefPage', brief, 'the /7 brief page')
+    return ok({ revision: String(revision), brief })
+  }
+
+  const recordObservation = (args: Record<string, unknown>): Reply => {
+    const at = photoOf(args.evidence_version_id)
+    if (!at) {
+      return refused('source_not_delivered', 'That evidence was not delivered to this session.')
+    }
+    if (removed.has(at.evidenceId)) {
+      return refused('media_evidence_removed', 'That evidence was deleted by the operator.')
+    }
+    const readings = args.readings as Row['readings']
+    const row: Row = {
+      id: nextId(),
+      photo: at,
+      page: (args.page as number | undefined) ?? 1,
+      region: args.region as Row['region'],
+      readings,
+      visibleCount: (args.visible_count as number | undefined) ?? null,
+      revision: nextRevision(),
+      operatorEdited: false,
+    }
+    rows.push(row)
+    writes.push(`record ${at.name}#${readings.markings[0]}`)
+    return ok({ revision: String(row.revision), id: row.id, suggested: false })
+  }
+
+  const conflictsFor = (base: number, cited: string[], lotId: unknown) => {
+    const conflicts: Reply[] = []
+    for (const id of cited) {
+      const row = rowOf(id)
+      if (!row) {
+        conflicts.push({ kind: 'observation', id, reason: 'missing', revision: null })
+      } else if (row.revision > base) {
+        conflicts.push({
+          kind: 'observation',
+          id,
+          reason: row.operatorEdited ? 'operator_edited' : 'changed',
+          revision: String(row.revision),
+          lot_id: lotHolding(id)?.id ?? null,
+          operator_edited: row.operatorEdited,
+        })
+      }
+    }
+    if (typeof lotId === 'string') {
+      const lot = lots.find((each) => each.id === lotId)
+      if (!lot) {
+        conflicts.push({ kind: 'lot', id: lotId, reason: 'missing', revision: null })
+      } else if (lot.changedRevision > base) {
+        conflicts.push({
+          kind: 'lot',
+          id: lotId,
+          reason: 'changed',
+          revision: String(lot.changedRevision),
+          operator_edited: false,
+        })
+      }
+    }
+    return conflicts
+  }
+
+  const proposeLot = (args: Record<string, unknown>): Reply => {
+    const cited = args.observation_ids as string[]
+    if (correctBeforeLot) {
+      correctBeforeLot = false
+      correct(cited[0])
+    }
+    const base = Number(args.base_revision)
+    const conflicts = conflictsFor(base, cited, args.lot_id)
+    lotCalls.push({ base, stale: conflicts.length > 0 })
+    if (conflicts.length) {
+      writes.push('stale lot')
+      return refused('stale', 'Rows changed after base_revision; re-read and re-plan.', {
+        revision: String(revision),
+        conflicts,
+      })
+    }
+    const next = nextRevision()
+    let lot = lots.find((each) => each.id === args.lot_id)
+    if (!lot) {
+      lot = {
+        id: nextId(),
+        name: `L${lots.length + 1}`,
+        label: String(args.label),
+        version: 0,
+        changedRevision: next,
+        members: [],
+        suggested: [],
+        estimate: null,
+        basis: null,
+      }
+      lots.push(lot)
+    }
+    const target = lot
+    if (typeof args.estimated_quantity === 'string') {
+      target.estimate = args.estimated_quantity
+      target.basis = String(args.quantity_basis)
+      target.changedRevision = next
+    }
+    let suggested = false
+    const joined: string[] = []
+    for (const id of cited.filter((each) => !target.members.includes(each))) {
+      if (rowOf(id)!.operatorEdited) {
+        suggested = true
+        if (!target.suggested.includes(id)) {
+          target.suggested.push(id)
+        }
+        continue
+      }
+      const from = lotHolding(id)
+      if (from) {
+        from.members = from.members.filter((member) => member !== id)
+        from.version += 1
+        from.changedRevision = next
+      }
+      target.members.push(id)
+      target.version += 1
+      target.changedRevision = next
+      joined.push(id)
+    }
+    const estimate = args.estimated_quantity ? ` estimate ${String(args.estimated_quantity)}` : ''
+    const suggestion = suggested ? ' (suggested)' : ''
+    writes.push(`lot ${target.name} +${joined.length}${suggestion}${estimate}`)
+    return ok({ revision: String(next), id: target.id, suggested })
+  }
+
+  /** The sources a proposal relies on or cites, anywhere in it. */
+  const sourcesOf = (proposal: unknown) => {
+    const found = { observations: [] as Reply[], notes: [] as string[], sets: [] as Reply[] }
+    const visit = (value: unknown) => {
+      if (Array.isArray(value)) {
+        value.forEach(visit)
+      } else if (value && typeof value === 'object') {
+        const source = value as Reply
+        if (source.kind === 'evidence_observation') {
+          found.observations.push(source)
+        } else if (source.kind === 'observation_set') {
+          found.sets.push(source)
+        } else if (source.kind === 'note') {
+          found.notes.push(String(source.note_id))
+        } else if (typeof source.observation_id === 'string' && 'marking' in source) {
+          found.observations.push({ evidence_observation_id: source.observation_id })
+        }
+        Object.values(source).forEach(visit)
+      }
+    }
+    visit(proposal)
+    return found
+  }
+
+  const propose = (args: Record<string, unknown>): Reply => {
+    const proposal = args.proposal as {
+      schema_version: string
+      subject_id: string
+      quantity?: { value: string }
+    }
+    const sources = sourcesOf(proposal)
+    const observationIds = [
+      ...new Set(sources.observations.map((each) => String(each.evidence_observation_id))),
+    ]
+    const removedPhoto = (evidenceId: string) => removed.has(evidenceId)
+    if (
+      observationIds.some((id) => {
+        const row = rowOf(id)
+        return row !== undefined && removedPhoto(row.photo.evidenceId)
+      }) ||
+      sources.notes.some((id) =>
+        photos.some((each) => each.noteId === id && removedPhoto(each.evidenceId)),
+      )
+    ) {
+      writes.push('refused removed proposal')
+      return refused(
+        'media_evidence_removed',
+        'A cited source was deleted by the operator; cite current evidence.',
+      )
+    }
+    if (mode === 7) {
+      const current =
+        sources.observations.every((source) => {
+          const row = rowOf(String(source.evidence_observation_id))
+          return (
+            source.revision === undefined ||
+            (row !== undefined && String(row.revision) === String(source.revision))
+          )
+        }) &&
+        sources.sets.every((source) => {
+          const lot = lots.find((each) => each.id === source.lot_id)
+          return lot !== undefined && String(lot.version) === String(source.version)
+        })
+      if (!current) {
+        writes.push('refused stale proposal')
+        return refused(
+          'stale',
+          'A relied-on observation is not active at the revision cited; read your brief again and cite its current revision.',
+        )
+      }
+    }
+    const identity = proposal.schema_version === 'examine-identity/1' || !proposal.quantity
+    const lot = lots.find((each) => each.id === proposal.subject_id)
+    const name = lot?.name ?? 'unknown lot'
+    const value =
+      proposal.quantity?.value ?? (proposal as { estimate?: { value?: string } }).estimate?.value
+    const set = sources.sets[0]
+    const read = observationIds
+      .map((id) => {
+        const row = rowOf(id)
+        const at = sources.observations.find((each) => each.evidence_observation_id === id)
+        return `${row?.photo.name ?? 'unknown'}${at?.revision ? `@${String(at.revision)}` : ''}`
+      })
+      .sort()
+    const cites = `set ${set ? String(set.version) : '-'} [${[...new Set(read)].join(' ')}]`
+    const id = nextId('b')
+    proposals.push({
+      id,
+      kind: identity ? 'identity' : 'estimate',
+      schema: proposal.schema_version,
+      lot: name,
+      value,
+      cites,
+      observations: observationIds,
+      notes: sources.notes,
+      sets: sources.sets.map((each) => String(each.lot_id)),
+      stale: false,
+    })
+    const described = identity ? `identity ${name}` : `estimate ${name} ${value}`
+    writes.push(`${described}${identity && value ? ` with ${value}` : ''}`)
+    return ok({ id })
+  }
+
+  const fetchEvidence = (args: Record<string, unknown>): Reply => {
+    const at = photos.find(
+      (each) => each.evidenceId === args.evidence_id || each.versionId === args.version_id,
+    )
+    if (!at) {
+      return refused('source_not_delivered', 'That evidence was not delivered to this session.')
+    }
+    if (removed.has(at.evidenceId)) {
+      return refused('media_evidence_removed', 'That evidence was deleted by the operator.')
+    }
+    if (failFetch === at.evidenceId) {
+      failFetch = undefined
+      writes.push(`failed fetch ${at.name}`)
+      return refused('tool_failed', 'The tool failed; retry later.')
+    }
+    return ok({
+      pages: [{ page: 1, width: 100, height: 100 }],
+      evidence_label: `${at.name}: ${at.note}`.slice(0, 256),
+      ...(at.note ? { evidence_note: at.note } : {}),
+    })
+  }
+
+  const answer = (name: string, args: Record<string, unknown>): Reply => {
+    const schema = ARGS[name]
+    assert.ok(schema, `unexpected tool ${name}`)
+    if (!conforms(schema(mode) as SchemaName, args)) {
+      writes.push(`refused ${name}`)
+      return refused('validation_failed', `Arguments do not match ${schema(mode)}.`)
+    }
+    switch (name) {
+      case 'read_batch':
+        return mode === 6 ? view6() : brief7()
+      case 'fetch_evidence':
+        return fetchEvidence(args)
+      case 'record_observation':
+        return recordObservation(args)
+      case 'propose_lot':
+        return proposeLot(args)
+      default:
+        return propose(args)
+    }
+  }
+
+  /** Review's action due just before a call that `when` matches, once. */
+  let reviewing:
+    { when: (name: string, args: Record<string, unknown>) => boolean; act: () => void } | undefined
+
+  const call: Call = (name, args) => {
+    if (reviewing?.when(name, args)) {
+      const { act } = reviewing
+      reviewing = undefined
+      act()
+    }
+    const reply = answer(name, args)
+    assertConforms('SessionToolResult', reply, `the ${name} reply`)
+    return Promise.resolve(reply)
+  }
+
+  /** Proposals not yet stale that rely on any of `observationIds`, `noteIds` or `lotIds`. */
+  const relying = (observationIds: string[], noteIds: string[], lotIds: string[]) =>
+    proposals.filter(
+      (proposal) =>
+        !proposal.stale &&
+        (proposal.observations.some((id) => observationIds.includes(id)) ||
+          proposal.notes.some((id) => noteIds.includes(id)) ||
+          (mode === 7 && proposal.sets.some((id) => lotIds.includes(id)))),
+    )
+
+  const staleChanges = (stale: Proposal[], reason: string) =>
+    stale
+      .map((proposal) => {
+        proposal.stale = true
+        return {
+          kind: 'proposal',
+          proposal_id: proposal.id,
+          proposal_kind: proposal.schema,
+          state: 'stale',
+          reason,
+        }
+      })
+      .sort((a, b) => a.proposal_id.localeCompare(b.proposal_id))
+
+  const tellLead = (fields: string[], reason: string, changes: Reply[]) => {
+    if (mode === 6) {
+      notify('revision', { fields, reason })
+      return
+    }
+    notify('revision', {
+      schema_version: 'bench-intake-revision/2',
+      fields,
+      reason,
+      changes,
+      source: { kind: 'operator', actor_id: ACTOR_ID },
+      brief_revision: String(revision),
+    })
+  }
+
+  /** Review corrects the observation's region: it is the operator's from now on. */
+  const correct = (observationId: string) => {
+    const row = rowOf(observationId)!
+    const before = row.region
+    const after = {
+      kind: 'pixels',
+      x: 1,
+      y: 1,
+      width: 10,
+      height: 10,
+      source_width: 100,
+      source_height: 100,
+    }
+    row.region = after
+    row.operatorEdited = true
+    row.revision = nextRevision()
+    writes.push(`review corrects ${row.photo.name}#${row.readings.markings[0]}`)
+    if (mode === 7) {
+      const stale = relying([observationId], [], [])
+      tellLead(
+        ['markings', 'identity'],
+        'The operator corrected an observation’s reading; look at its lot again.',
+        [
+          { kind: 'region', observation_id: observationId, region_from: before, region_to: after },
+          ...staleChanges(stale, 'operator_correction'),
+        ],
+      )
+    }
+  }
+
+  const removeEvidence = (evidenceId: string) => {
+    removed.add(evidenceId)
+    nextRevision()
+    const gone = rows.filter((row) => row.photo.evidenceId === evidenceId).map((row) => row.id)
+    const notes = photos.filter((each) => each.evidenceId === evidenceId).map((each) => each.noteId)
+    const lotIds = lots
+      .filter((lot) => lot.members.some((id) => gone.includes(id)))
+      .map((lot) => lot.id)
+    writes.push(`review removes ${photos.find((each) => each.evidenceId === evidenceId)!.name}`)
+    tellLead(
+      ['identity'],
+      'The operator deleted evidence from this batch; observations on it no longer count. Revise the lots that relied on them.',
+      [
+        { kind: 'evidence', evidence_id: evidenceId, removed: true },
+        ...staleChanges(relying(gone, notes, lotIds), 'evidence_removed'),
+      ],
+    )
+  }
+
+  const restoreEvidence = (evidenceId: string) => {
+    removed.delete(evidenceId)
+    nextRevision()
+    const at = photos.find((each) => each.evidenceId === evidenceId)!
+    writes.push(`review restores ${at.name}`)
+    notify('evidence', { evidence_id: at.evidenceId, version_id: at.versionId })
+  }
+
+  const summary = () => ({
+    observations: rows.map((row) => `${row.photo.name}#${row.readings.markings[0]}`),
+    lots: lots.map((lot) => {
+      const members = lot.members.map((id) => rowOf(id)!.photo.name)
+      const suggested = lot.suggested.map((id) => rowOf(id)!.photo.name)
+      return `${lot.name}: [${members.join(' ')}]${suggested.length ? ` suggested [${suggested.join(' ')}]` : ''} at set ${lot.version}`
+    }),
+    proposals: proposals.map(
+      (each) =>
+        `${each.kind} ${each.lot}${each.value ? ` ${each.value}` : ''} ${each.cites}${each.stale ? ' stale' : ''}`,
+    ),
+  })
+
+  return {
+    mode,
+    call,
+    writes,
+    lotCalls,
+    summary,
+    /** The inbox items a turn would read now: at most 20, as `read_inbox` returns. */
+    pendingInbox: () => inbox.filter((item) => Number(item.seq) > acknowledged).slice(0, 20),
+    acknowledge: (upTo: string) => {
+      acknowledged = Math.max(acknowledged, Number(upTo))
+    },
+    removeEvidence,
+    restoreEvidence,
+    /** Review corrects an observation's region, which makes it the operator's. */
+    correct,
+    snapshot: (): BatchSnapshot =>
+      structuredClone({
+        revision,
+        ids,
+        seq,
+        acknowledged,
+        removed: [...removed],
+        rows: rows.map(({ photo, ...row }) => ({ ...row, evidenceId: photo.evidenceId })),
+        lots,
+        proposals,
+        inbox,
+        writes,
+      }),
+    /** Review acts once, just before the next call `when` matches reaches the server. */
+    reviewBefore: (
+      when: (name: string, args: Record<string, unknown>) => boolean,
+      act: () => void,
+    ) => {
+      reviewing = { when, act }
+    },
+  }
+}
+
+export type LeadBatch = ReturnType<typeof leadBatch>
+
+/** One lead turn as the runtime runs it: read the pending inbox, turn, then acknowledge it. */
+export async function leadTurn<Inbox>(
+  batch: LeadBatch,
+  input: SessionInputDto,
+  cwd: string,
+  turn: (call: Call, input: SessionInputDto, cwd: string, inbox: Inbox) => Promise<unknown>,
+  call: Call = batch.call,
+) {
+  const items = batch.pendingInbox()
+  await turn(call, input, cwd, items as unknown as Inbox)
+  const last = items.at(-1)
+  if (last) {
+    batch.acknowledge(last.seq)
+  }
+}
