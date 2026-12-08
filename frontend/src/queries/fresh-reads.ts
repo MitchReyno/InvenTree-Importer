@@ -317,19 +317,17 @@ export class FreshReadRegistry {
   }
 
   /**
-   * Whether a verified result's request also started after the last live hint, with no newer read
-   * in flight, so a command that carries no revision acts on state at least as new as the newest
-   * change the app heard of.
+   * Whether a verified result's request also started after the last command-relevant hint, so a
+   * command that carries no revision acts on state at least as new as the newest change the app
+   * heard of. A display-only refetch in flight keeps it; a failure, pause or cache write clears it.
    */
   settledAfterHint(queryKey: QueryKey, mountOrder: number | undefined) {
     const entry = this.#entries.get(hashKey(queryKey))
     const adopted = entry?.adopted
-    const settled = this.#client.getQueryState(queryKey)?.fetchStatus === 'idle'
     if (entry === undefined || adopted === undefined) {
       return false
     }
     return (
-      settled &&
       this.verified(queryKey, mountOrder) &&
       adopted === entry.verifiedRead &&
       adopted.startOrder > entry.commandStamp
@@ -351,6 +349,17 @@ export class FreshReadRegistry {
       return false
     }
     return adopted.startOrder > entry.displayStamp || this.#covered(entry, 'display')
+  }
+
+  /** Whether the adopted read started after the key's command cutoff and last boundary. */
+  adoptedAfterCommand(queryKey: QueryKey) {
+    const entry = this.#entries.get(hashKey(queryKey))
+    const adopted = entry?.adopted
+    return (
+      adopted !== undefined &&
+      adopted.startOrder > entry!.commandStamp &&
+      adopted.startOrder > entry!.startBoundary
+    )
   }
 
   /**
@@ -780,18 +789,39 @@ export async function readReplacingCancels<T>(
 
   const onTimeout = () => registry.noteUnavailable(options.queryKey)
 
-  const deadline = Date.now() + REPLACED_READ_WAIT_MS
+  // One deadline from the first overtaken result bounds every read after it, so a late result
+  // can't land past it; the first read is bounded only by its own replacement wait.
+  let deadline: number | undefined
   for (;;) {
-    const data = await awaitReadReplacingCancels({ ...read, onTimeout })
+    const wait = awaitReadReplacingCancels({ ...read, onTimeout })
+    const data = deadline === undefined ? await wait : await beforeDeadline(wait, deadline)
     if (!registry.tracked(options.queryKey) || registry.readSince(options.queryKey, after ?? 0)) {
       return data
     }
     if (options.signal.aborted) {
       throw new ReadAbandoned()
     }
+    deadline ??= Date.now() + REPLACED_READ_WAIT_MS
     if (Date.now() >= deadline) {
       onTimeout()
       throw new ReadUnavailable('timeout')
+    }
+  }
+
+  async function beforeDeadline<V>(wait: Promise<V>, at: number) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        onTimeout()
+        reject(new ReadUnavailable('timeout'))
+      }, at - Date.now())
+    })
+    // A wait the deadline ends may still settle or fail later; nothing reads it then.
+    wait.catch(() => undefined)
+    try {
+      return await Promise.race([wait, expired])
+    } finally {
+      clearTimeout(timer)
     }
   }
 }

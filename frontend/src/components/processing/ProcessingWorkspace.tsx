@@ -1098,13 +1098,17 @@ export function ProcessingWorkspace({
     isAnswered(namedQuestion, confirmedAnswer) &&
     jobs.some((job) => job.id === namedQuestion.job_id)
 
-  const activityRead = useBatchActivity(client.batchActivity, batch.id)
+  const { query: activityRead, current: activityCurrent } = useBatchActivity(
+    client.batchActivity,
+    batch.id,
+  )
   // Without a session read the batch has no session activity to show.
   const activity = (
     <RecentActivity
       batchId={batch.id}
       entries={client.batchActivity ? activityRead.data?.entries : []}
       failed={activityRead.isError || activityRead.fetchStatus === 'paused'}
+      updating={client.batchActivity !== undefined && !activityCurrent}
       onRetry={client.batchActivity ? () => void activityRead.refetch() : undefined}
     />
   )

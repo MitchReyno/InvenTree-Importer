@@ -280,6 +280,35 @@ test('the summary counts slots from the server’s totals, the model and what ne
   expect(within(summary).getByText('Codex · chosen-model')).toBeInTheDocument()
 })
 
+test('a status hint marks status lines updating but not the totals; a session hint marks the totals', async () => {
+  const cache = createServerQueryClient()
+  const status = sessionRow({
+    attempt_id: S.attempt(40),
+    job_id: S.job(40),
+    batch_id: heyyy,
+    state: 'running',
+    session_state: 'running',
+    occupies_lane: true,
+    latest_status: { text: 'Reading the datasheet', at: '2026-11-06T01:00:00.000Z' },
+  })
+  const list = sessionList({ filter: 'needs_attention', counts, totals, sessions: [status] })
+  const api = { ...client(), sessions: vi.fn(async () => list) }
+  render(<AgentSessions client={api} batches={batches} />, { cache })
+  const summary = await screen.findByRole('region', { name: 'Summary' })
+  expect(await screen.findByText('Reading the datasheet')).toBeInTheDocument()
+
+  act(() => freshReads(cache).noteHint(() => ({ command: false, display: true })))
+  expect(screen.getByText('Reading the datasheet · Updating…')).toBeInTheDocument()
+  expect(within(summary).getByText(/slots in use/)).not.toHaveTextContent('Updating…')
+
+  act(() => freshReads(cache).noteHint())
+  expect(within(summary).getByText(/slots in use/)).toHaveTextContent('· Updating…')
+  await act(async () => {
+    await cache.refetchQueries()
+  })
+  await waitFor(() => expect(screen.queryByText(/Updating…/)).toBeNull())
+})
+
 test('waiting sessions do not count as running: 3 of 3 slots, 2 waiting, each holding no slot', async () => {
   const running = (n: number) =>
     sessionRow({

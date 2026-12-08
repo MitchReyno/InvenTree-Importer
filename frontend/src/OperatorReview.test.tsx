@@ -1053,9 +1053,12 @@ test('a lot the lead session forms waits behind a dirty Review draft, then appea
     vi.mocked(operator.read).mockResolvedValue(next.operator)
     // The server's manual workspace follows the batch revision, as on a real refetch.
     vi.mocked(manual.workspace).mockResolvedValue({ ...workspace, revision: '13' })
+    // A live refetch: the tracked GETs read the newer revision, which verifies it.
     await act(async () => {
-      cache.setQueryData(serverQueryKey(fixtureScope, 'operator-review', batchId), next.operator)
-      cache.setQueryData(serverQueryKey(fixtureScope, 'capture', batchId), next.capture)
+      await cache.refetchQueries({
+        queryKey: serverQueryKey(fixtureScope, 'operator-review', batchId),
+      })
+      await cache.refetchQueries({ queryKey: serverQueryKey(fixtureScope, 'capture', batchId) })
     })
   }
 

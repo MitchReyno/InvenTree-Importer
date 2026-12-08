@@ -259,12 +259,13 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
             pass.command = false
             await queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
             await idle(hash)
-            // A post-hint read that failed isn't repeated here; its owner retries it.
+            // Follow up until the adopted read is current for display (cursor coverage counts) and
+            // started after the command cutoff (it doesn't). A post-hint failure is its owner's.
             if (
               !stopped &&
               tracked &&
               !pass.queued &&
-              !registry.adoptedAfterHint(queryKey) &&
+              !(registry.adoptedAfterHint(queryKey) && registry.adoptedAfterCommand(queryKey)) &&
               !registry.failedAfterHint(queryKey)
             ) {
               await queryClient.invalidateQueries(
@@ -388,7 +389,13 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
           } else if (frame.type === 'changed') {
             const previous = boundCursor(bindings, frame)
             previous.sequence = frame.sequence
-            hinted({ kind: 'changed', batchId: frame.batch_id, topics: frame.topics }, frame)
+            // A reset can't list what changed: like `ready`, it reconciles the whole scope by start
+            // order, with no cursor coverage.
+            if (frame.reset) {
+              hinted({ kind: 'boundary' })
+            } else {
+              hinted({ kind: 'changed', batchId: frame.batch_id, topics: frame.topics }, frame)
+            }
           } else if (frame.type === 'progress') {
             // Display-only, and nothing shows it yet: checked like its window's hint, then dropped.
             boundCursor(bindings, frame)

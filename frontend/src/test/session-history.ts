@@ -358,12 +358,14 @@ export function history(
     acked = '100',
     startFresh = { allowed: true },
     briefs,
+    stream_cursor,
   }: {
     before?: string
     attempts?: SessionHistoryAttemptDto[]
     acked?: string
     startFresh?: StartFreshEligibilityDto
     briefs?: SessionHistoryBriefRefDto[]
+    stream_cursor?: SessionHistoryDto['stream_cursor']
   } = {},
 ): SessionHistoryDto {
   // The read lists attempts newest first, as the server does.
@@ -382,6 +384,7 @@ export function history(
     entries,
     ...(briefs ? { briefs } : {}),
     ...(before ? { before } : {}),
+    ...(stream_cursor ? { stream_cursor } : {}),
   }
   validate('SessionHistory', page)
   return page

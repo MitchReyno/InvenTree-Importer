@@ -141,8 +141,8 @@ test('a silent cancel and replace never verifies the cancelled request, and keep
   })
   await waitFor(() => expect(pending).toHaveLength(3))
   // The adopted read survives the cancel, so commands with a revision stay available through the
-  // refresh; commands with none wait for it to settle.
-  expect(state('A')).toBe('refreshing verified before-hint one')
+  // refresh, and with no hint since, so do commands with none.
+  expect(state('A')).toBe('refreshing verified after-hint one')
 
   await act(async () => pending[1].resolve({ value: 'cancelled' }))
   expect(state('A')).toContain('one')
@@ -528,6 +528,35 @@ test('a failed read with no poll of its own retries every 15 s until it recovers
     await waitFor(() => expect(state('A')).toBe('current verified after-hint back'))
 
     // Recovered, it polls no more.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000)
+    })
+    expect(pending).toHaveLength(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a read an awaited reload gave up on retries every 15 s, though its query holds a success', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const { read, pending } = scriptedReads<{ value: string }>()
+    render(
+      <>
+        <Grab />
+        <Observer name="A" read={read} />
+      </>,
+    )
+    await act(async () => pending[0].resolve({ value: 'one' }))
+    await waitFor(() => expect(state('A')).toContain('verified'))
+
+    act(() => freshReads(client!).noteUnavailable(key))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_500)
+    })
+    expect(pending).toHaveLength(2)
+    await act(async () => pending[1].resolve({ value: 'two' }))
+    await waitFor(() => expect(state('A')).toContain('two'))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(31_000)
     })

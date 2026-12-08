@@ -260,11 +260,13 @@ export function AgentSessions({ client, batches }: Props) {
                     ))}
                   </Slots>
                 )}
-                <Muted>
+                <Muted aria-busy={!fresh.nonStatusCurrent}>
                   {limit === undefined
                     ? `${inUse} slots in use`
                     : `${inUse} of ${limit} slots in use`}
                   {queued > 0 && ` · ${queued} queued`}
+                  {/* A session change may have moved the totals; status traffic doesn't. */}
+                  {!fresh.nonStatusCurrent && ' · Updating…'}
                 </Muted>
               </Block>
               <Block>
@@ -362,6 +364,7 @@ export function AgentSessions({ client, batches }: Props) {
                       rows={batchRows}
                       names={batchNames}
                       loadFailure={client.failure}
+                      statusCurrent={fresh.displayCurrent}
                     />
                   )}
                   {batchRows.length < batch.matching && (

@@ -300,8 +300,11 @@ export function Batch({
   // Lots the Examine lead session forms appear live on Capture and Review. A screen holding an
   // unsaved draft keeps its revision; Review then offers the explicit reload instead.
   const reviewing = batchRoute?.tab === 'review'
+  // Only a verified GET becomes the editable snapshot; an overtaken read shown as retained data
+  // doesn't. Receipts take their own acceptance path.
+  const verifiedCapture = captureFresh.verifiedData
   useEffect(() => {
-    const latest = captureQuery.data
+    const latest = verifiedCapture
     const clean =
       (stage === 'capture' && !processingSelected && !captureDirty.current) ||
       (reviewing && !draftDirty)
@@ -310,7 +313,7 @@ export function Batch({
     }
   }, [
     batch,
-    captureQuery.data,
+    verifiedCapture,
     captureQuery.dataUpdatedAt,
     processingSelected,
     stage,

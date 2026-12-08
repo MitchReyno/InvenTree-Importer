@@ -670,3 +670,38 @@ test('a cold Capture mount whose first read a hint overtook stays read-only unti
     expect(screen.queryByText('Showing saved data while it updates')).not.toBeInTheDocument(),
   )
 })
+
+test('after the first load, a newer read a hint overtook is shown but never becomes the editable snapshot', async () => {
+  const captureKey = serverQueryKey(fixtureScope, 'capture', batchId)
+  const reads = [deferred<CaptureSnapshotDto>(), deferred<CaptureSnapshotDto>()]
+  const read = vi.fn().mockResolvedValueOnce(saved)
+  for (const next of reads) {
+    read.mockReturnValueOnce(next.promise)
+  }
+  mount(read, `${batchId}/capture`)
+  expect(await screen.findByLabelText('Batch title')).toHaveValue('Packet questions')
+
+  // A hint's replacement reads revision 9, but a second hint overtakes it before it lands.
+  act(() => freshReads(cache).noteHint())
+  act(() => {
+    void cache.invalidateQueries({ queryKey: captureKey })
+  })
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+  act(() => freshReads(cache).noteHint())
+  await act(async () => reads[0].resolve(answered))
+  expect(cache.getQueryData(captureKey)).toEqual(answered)
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  })
+  expect(screen.getByLabelText('Batch title')).toHaveValue('Packet questions')
+
+  // The verified follow-up is adopted.
+  act(() => {
+    void cache.invalidateQueries({ queryKey: captureKey })
+  })
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+  await act(async () => reads[1].resolve(answered))
+  await waitFor(() =>
+    expect(screen.getByLabelText('Batch title')).toHaveValue('Packet questions, answered'),
+  )
+})

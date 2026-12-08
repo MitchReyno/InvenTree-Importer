@@ -2,12 +2,16 @@ import { useCallback, useSyncExternalStore } from 'react'
 import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { freshReads } from './fresh-reads'
 
-/** How current a tracked read must be: `shown` allows a refresh in flight; `settled` does not. */
-export type AfterHint = 'shown' | 'settled'
+/**
+ * How current a tracked read must be: `shown` for status text, `nonStatus` for the other fields
+ * a display shows (status-only traffic leaves them current), `settled` for a command.
+ */
+export type AfterHint = 'shown' | 'nonStatus' | 'settled'
 
 /**
- * Whether one tracked read holds a successful result whose request started after the last live
- * hint. `settled` also needs no newer read in flight, for a command checked at dispatch.
+ * Whether one tracked read holds a successful result current for the last live hint. `shown`
+ * counts display hints and cursor coverage; `settled` needs a verified read started after the last
+ * command-relevant hint, for a command checked at dispatch, and survives a display-only refetch.
  */
 export function readAfterHint(client: QueryClient, key: QueryKey, level: AfterHint) {
   const state = client.getQueryState(key)
@@ -18,6 +22,9 @@ export function readAfterHint(client: QueryClient, key: QueryKey, level: AfterHi
   if (level === 'settled') {
     // Any tracked request verifies it, so the order to compare from is the start.
     return registry.settledAfterHint(key, 0)
+  }
+  if (level === 'nonStatus') {
+    return registry.nonStatusCurrent(key)
   }
 
   return registry.adoptedAfterHint(key)

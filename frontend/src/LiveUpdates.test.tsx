@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { QueryObserver, useQuery } from '@tanstack/react-query'
+import { QueryObserver, useQuery, type QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { LIVE_PROTOCOL, LIVE_TOPICS, validate, type ProviderStatusDto } from '@invimport/contracts'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
@@ -1155,6 +1155,102 @@ describe('relevance-scoped reconciliation', () => {
     expect(reads.a).toHaveBeenCalledTimes(started + 1)
     expect(registry.adoptedAfterHint(keys.a)).toBe(true)
     expect(registry.settledAfterHint(keys.a, 0)).toBe(true)
+    view.unmount()
+  })
+
+  test('a reset reconciles the whole scope, as ready does', async () => {
+    const { reads, keys, view, socket, registry } = twoBatches()
+    await live(socket)
+    const before = counts(reads)
+    act(() => socket.frame(changedFrame('2', { reset: true, topics: [...LIVE_TOPICS] })))
+    expect(registry.settledAfterHint(keys.b, 0)).toBe(false)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(counts(reads)).toEqual({ a: before.a + 1, b: before.b + 1, list: before.list + 1 })
+    view.unmount()
+  })
+
+  /** A tracked Processing read whose responses carry the batch stream cursor the test gives. */
+  function processingReader(client: QueryClient, registry: ReturnType<typeof freshReads>) {
+    const key = serverQueryKey(fixtureScope, 'processing', batch)
+    const pending: ReturnType<typeof deferred<unknown>>[] = []
+    const read = vi.fn(() => {
+      const next = deferred<unknown>()
+      pending.push(next)
+      return next.promise
+    })
+    const observer = new QueryObserver(client, {
+      queryKey: key,
+      queryFn: registry.track(key, read),
+    })
+    const stop = observer.subscribe(() => undefined)
+
+    const answer = (index: number, sequence: string) =>
+      pending[index].resolve({ stream_cursor: { stream_id: stream, sequence } })
+
+    return { key, read, observer, stop, answer }
+  }
+
+  test('a read covering a session hint by cursor, but started before it, is followed up for commands', async () => {
+    const { client, view, socket, registry } = twoBatches()
+    const processing = processingReader(client, registry)
+    await live(socket)
+    // `ready` replaced the mount read; its reconciliation read lands.
+    await act(async () => {
+      processing.answer(1, '1')
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    act(() => {
+      void processing.observer.refetch()
+    })
+    // The session change commits before the GET reads, so its response covers the hint.
+    act(() => socket.frame(changedFrame('2', { topics: ['sessions'] })))
+    // Reconciliation joins the GET still in flight.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150)
+    })
+    expect(processing.read).toHaveBeenCalledTimes(3)
+    await act(async () => {
+      processing.answer(2, '2')
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(registry.adoptedAfterHint(processing.key)).toBe(true)
+    expect(registry.settledAfterHint(processing.key, 0)).toBe(false)
+    // Current for display, it started before the command cutoff: one follow-up.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(processing.read).toHaveBeenCalledTimes(4)
+    await act(async () => {
+      processing.answer(3, '2')
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(registry.settledAfterHint(processing.key, 0)).toBe(true)
+    processing.stop()
+    view.unmount()
+  })
+
+  test('a status-only refetch in flight keeps the revisionless gate open', async () => {
+    const { client, view, socket, registry } = twoBatches()
+    await live(socket)
+    const processing = processingReader(client, registry)
+    await act(async () => {
+      processing.answer(0, '1')
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(registry.settledAfterHint(processing.key, 0)).toBe(true)
+
+    act(() => socket.frame(changedFrame('2', { topics: ['status'] })))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    // Processing shows status lines, so it is refetched; Pause stays usable meanwhile.
+    expect(processing.read).toHaveBeenCalledTimes(2)
+    expect(client.getQueryState(processing.key)?.fetchStatus).toBe('fetching')
+    expect(registry.adoptedAfterHint(processing.key)).toBe(false)
+    expect(registry.settledAfterHint(processing.key, 0)).toBe(true)
+    processing.stop()
     view.unmount()
   })
 

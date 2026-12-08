@@ -104,8 +104,10 @@ export function useFreshRead<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registry, hash, enabled, observer])
 
-  // A failed read retries on its own key while the page is visible.
-  const recovering = client.getQueryState(queryKey)?.status === 'error'
+  // A failed read, or one an awaited reload gave up on, retries on its own key while visible.
+  const recovering =
+    client.getQueryState(queryKey)?.status === 'error' ||
+    (enabled && registry.unavailableSinceRead(queryKey))
   const query = useQuery({
     queryKey,
     queryFn: registry.track(queryKey, () => queryFn()),

@@ -43,6 +43,10 @@ interface Props {
   attention?: BatchAttentionDto
   unavailable: boolean
   fresh: boolean
+  /** Fresh, and read after the last session change: who works and what holds a slot are current. */
+  current?: boolean
+  /** The status lines shown were read after the last status hint (or the read's cursor covers it). */
+  statusCurrent?: boolean
   /** The reads behind the bars started after the last live hint, so working stages may move. */
   moving: boolean
   /** The open batch's counts come from its attention read, which is newer than the header's. */
@@ -62,6 +66,8 @@ export function ActivityPopover({
   attention,
   unavailable,
   fresh,
+  current = fresh,
+  statusCurrent = true,
   moving,
   countsFromAttention,
 }: Props) {
@@ -99,10 +105,10 @@ export function ActivityPopover({
 
   // Inside a batch only the proven idle summary says no agents work; outside one, other batches'
   // settled failures are not in the read, so it only says nothing active is listed.
-  const idle = workSummary({ data, batchId, batchTitle, unavailable, fresh }).idle
+  const idle = workSummary({ data, batchId, batchTitle, unavailable, fresh: current }).idle
   const nothingListed =
     batchId === undefined &&
-    fresh &&
+    current &&
     !!data &&
     !work.length &&
     !sessions.length &&
@@ -133,6 +139,7 @@ export function ActivityPopover({
             paused={batchPaused(data, batch, counts)}
             sessions={sessionsOf(batch)}
             moving={moving}
+            statusCurrent={statusCurrent}
             workKey={workKey}
             resumeUnavailable={resumeUnavailable}
           />
@@ -187,6 +194,7 @@ function ProcessingJob({
   paused,
   sessions,
   moving,
+  statusCurrent,
   workKey,
   resumeUnavailable,
 }: {
@@ -198,6 +206,7 @@ function ProcessingJob({
   paused: boolean
   sessions: Session[]
   moving: boolean
+  statusCurrent: boolean
   workKey: QueryKey
   resumeUnavailable?: string
 }) {
@@ -277,7 +286,7 @@ function ProcessingJob({
         )}
         {!counts && <p>This batch&apos;s stages are not counted in this read.</p>}
         {sessions.map((session) => (
-          <SessionFacts key={session.attempt_id} session={session} />
+          <SessionFacts key={session.attempt_id} session={session} statusCurrent={statusCurrent} />
         ))}
         <p>Batch {batch}</p>
       </Details>
@@ -332,7 +341,7 @@ function sessionsState(sessions: Session[]): WorkState {
   return 'queued'
 }
 
-function SessionFacts({ session }: { session: Session }) {
+function SessionFacts({ session, statusCurrent }: { session: Session; statusCurrent: boolean }) {
   return (
     <p>
       {session.selection === null
@@ -354,6 +363,7 @@ function SessionFacts({ session }: { session: Session }) {
         <>
           {' · '}
           {session.latest_status.text} · <EventTime at={session.latest_status.at} />
+          {!statusCurrent && ' · Updating…'}
         </>
       )}{' '}
       · attempt {session.attempt_id}

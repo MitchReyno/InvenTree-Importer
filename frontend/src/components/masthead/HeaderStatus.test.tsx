@@ -550,6 +550,47 @@ test('a session shows its latest status line, and a waiting session holds no slo
   }
 })
 
+test('a status hint marks the sessions’ status lines updating until a read after it lands', async () => {
+  const user = userEvent.setup()
+  const api = client()
+  const cache = createServerQueryClient()
+  vi.mocked(api.work).mockResolvedValue({
+    ...work(),
+    active_sessions: [
+      {
+        batch_id: batchId,
+        stage: 'research',
+        selection: { provider: 'claude', authentication: 'subscription', model: 'sonnet' },
+        actual_model: 'claude-sonnet-5-5',
+        progress: 'responding',
+        attempt_id: id,
+        job_id: id,
+        state: 'running',
+        occupies_lane: true,
+        session_state: 'running',
+        latest_status: { text: 'Comparing markings', at: '2026-11-06T01:02:03.000Z' },
+        current: true,
+      },
+    ],
+  })
+  render(
+    <ServerStateProvider scope={fixtureScope} client={cache}>
+      <HeaderStatus client={api} batchId={batchId} />
+    </ServerStateProvider>,
+  )
+  await user.click(await screen.findByRole('button', { name: 'Workflow activity' }))
+  const panel = screen.getByRole('dialog', { name: 'Workflow details' })
+  expect(panel).toHaveTextContent('Comparing markings')
+  expect(panel).not.toHaveTextContent('Updating…')
+
+  act(() => freshReads(cache).noteHint(() => ({ command: false, display: true })))
+  expect(panel).toHaveTextContent('· Updating…')
+  await act(async () => {
+    await cache.refetchQueries({ queryKey: serverQueryKey(fixtureScope, 'header-work') })
+  })
+  await waitFor(() => expect(panel).not.toHaveTextContent('Updating…'))
+})
+
 test('the server menu holds the dev badge, a connection check and server settings, and no theme', async () => {
   const user = userEvent.setup()
   render(<HeaderStatus client={client()} batchId={batchId} />)
@@ -957,9 +998,16 @@ test('after live coverage is lost the pill claims no idle until a read started s
   )
   expect(await screen.findByText('This batch · no agents working')).toBeInTheDocument()
 
-  // A plain hint keeps the claim while its reread follows.
-  act(() => freshReads(cache).noteHint())
+  // Status traffic keeps the claim; a session change holds it until a read after it lands.
+  act(() => freshReads(cache).noteHint(() => ({ command: false, display: true })))
   expect(screen.getByText('This batch · no agents working')).toBeInTheDocument()
+  act(() => freshReads(cache).noteHint())
+  expect(screen.queryByText(/no agents working/)).toBeNull()
+  expect(screen.getAllByText('Updating…').length).toBeGreaterThan(0)
+  await act(async () => {
+    await cache.refetchQueries({ queryKey: serverQueryKey(fixtureScope, 'header-work') })
+  })
+  expect(await screen.findByText('This batch · no agents working')).toBeInTheDocument()
 
   const fallback = deferred<Awaited<ReturnType<typeof api.work>>>()
   vi.mocked(api.work).mockReturnValueOnce(fallback.promise)

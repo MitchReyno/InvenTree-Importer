@@ -13,6 +13,8 @@ type Props = {
   entries?: readonly BatchActivityEntryDto[]
   /** The latest read failed or is paused, so any entries shown are the last copy. */
   failed?: boolean
+  /** A live change since the shown read: the entries and notes may be behind until it rereads. */
+  updating?: boolean
   /** Retries only the activity read, leaving jobs and questions undisturbed. */
   onRetry?: () => void
 }
@@ -22,7 +24,13 @@ type Props = {
  * linked to what it concerns, with the job's latest status line as a muted note in the agent's own
  * words. Newest first.
  */
-export function RecentActivity({ batchId, entries, failed = false, onRetry }: Props) {
+export function RecentActivity({
+  batchId,
+  entries,
+  failed = false,
+  updating = false,
+  onRetry,
+}: Props) {
   if (!entries) {
     return failed ? (
       <FailureRow role="status">
@@ -48,10 +56,13 @@ export function RecentActivity({ batchId, entries, failed = false, onRetry }: Pr
       )}
     </FailureRow>
   )
+  // A failure says more than updating, so it wins.
+  const refreshing = !failed && updating && <Small role="status">Updating…</Small>
   if (entries.length === 0) {
     return (
       <>
         {stale}
+        {refreshing}
         <Muted>No agent activity yet.</Muted>
       </>
     )
@@ -59,7 +70,8 @@ export function RecentActivity({ batchId, entries, failed = false, onRetry }: Pr
   return (
     <>
       {stale}
-      <List aria-label="Recent activity">
+      {refreshing}
+      <List aria-label="Recent activity" aria-busy={!failed && updating}>
         {entries.map((item) => {
           const headline = activityHeadline(
             item,

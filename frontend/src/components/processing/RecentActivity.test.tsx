@@ -26,6 +26,22 @@ function show(entries: BatchActivityEntryDto[]) {
 const lotLink = { kind: 'lot' as const, lot_id: H.lot, label: 'GE S2CN1 diodes' }
 
 describe('recent activity', () => {
+  it('says it is updating while a live change is newer than the shown read, unless it failed', () => {
+    const [proposed] = proposal(3, 10, { lotLink })
+    const { rerender } = render(
+      <RecentActivity batchId={H.batch} entries={[item(proposed)]} updating />,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Updating…')
+    expect(screen.getByRole('list', { name: 'Recent activity' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    )
+
+    rerender(<RecentActivity batchId={H.batch} entries={[item(proposed)]} updating failed />)
+    expect(screen.queryByText('Updating…')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('couldn’t be refreshed')
+  })
+
   it('leads with what the app recorded, linked to its lot, with the agent’s note muted', () => {
     const [proposed] = proposal(3, 10, { lotLink })
     const list = show([item(proposed)])

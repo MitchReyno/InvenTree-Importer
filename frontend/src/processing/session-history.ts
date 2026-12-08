@@ -18,6 +18,8 @@ export type HeldHistory = {
   before?: string
   /** The newest page's place in the history read order (`nextHistoryOrder`). */
   readOrder?: number
+  /** The batch stream position the newest page was read at; an older page never replaces it. */
+  stream_cursor?: SessionHistoryDto['stream_cursor']
 }
 
 /** One row of a history list: an entry, a run grouped into one, or the drawer's folded line. */
@@ -71,6 +73,7 @@ export function mergeNewestPage(
     entries: page.entries,
     ...joinBriefs(page.briefs, undefined),
     ...(page.before ? { before: page.before } : {}),
+    ...(page.stream_cursor ? { stream_cursor: page.stream_cursor } : {}),
   }
   if (!held || !page.before) {
     return fresh
@@ -90,6 +93,7 @@ export function mergeNewestPage(
     entries: [...page.entries, ...olderHeld],
     ...joinBriefs(page.briefs, held.briefs),
     ...(held.before ? { before: held.before } : {}),
+    ...(page.stream_cursor ? { stream_cursor: page.stream_cursor } : {}),
   }
 }
 
@@ -115,6 +119,7 @@ export function appendOlderPage(
     ...(page.before ? { before: page.before } : {}),
     // An older page changes nothing about when the newest was read.
     ...(held.readOrder !== undefined ? { readOrder: held.readOrder } : {}),
+    ...(held.stream_cursor ? { stream_cursor: held.stream_cursor } : {}),
   }
 }
 

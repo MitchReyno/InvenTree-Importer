@@ -24,13 +24,23 @@ type RowProps = {
   lots?: readonly SessionLot[]
   names: BatchNames | undefined
   loadFailure?: FailureLoader
+  /** False while a status hint is newer than the read that supplied the status line. */
+  statusCurrent?: boolean
 }
 
 /**
  * One session: its title opens the session page, then its latest status or failure, its earlier
  * attempts folded, and recovery when its current attempt failed.
  */
-export function AgentSessionCell({ session, title, subject, lots, names, loadFailure }: RowProps) {
+export function AgentSessionCell({
+  session,
+  title,
+  subject,
+  lots,
+  names,
+  loadFailure,
+  statusCurrent = true,
+}: RowProps) {
   const [details, setDetails] = useState(false)
   const step = processingStepFor(session.stage)
   const href = sessionPageHref(session.batch_id, step, session.job_id, session.attempt_id)
@@ -69,7 +79,12 @@ export function AgentSessionCell({ session, title, subject, lots, names, loadFai
         />
       )}
       {showFailure && !details && <FailureSummary failure={session.failure} />}
-      {!showFailure && session.latest_status && <Status>{session.latest_status.text}</Status>}
+      {!showFailure && session.latest_status && (
+        <Status>
+          {session.latest_status.text}
+          {!statusCurrent && ' · Updating…'}
+        </Status>
+      )}
       {notes.length > 0 && <Status>{notes.join(' · ')}</Status>}
       <EarlierAttempts
         count={session.earlier_attempt_count}

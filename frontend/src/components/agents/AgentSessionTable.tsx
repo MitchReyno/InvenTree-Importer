@@ -40,11 +40,14 @@ export function AgentSessionTable({
   rows,
   names,
   loadFailure,
+  statusCurrent = true,
 }: {
   caption: string
   rows: readonly AgentSessionDto[]
   names: BatchNames | undefined
   loadFailure?: FailureLoader
+  /** The status lines shown were read after the last status hint (or the read covers it). */
+  statusCurrent?: boolean
 }) {
   return (
     <Table>
@@ -74,6 +77,7 @@ export function AgentSessionTable({
                     lots={shownLots(lots)}
                     names={names}
                     loadFailure={loadFailure}
+                    statusCurrent={statusCurrent}
                   />
                 ),
               },

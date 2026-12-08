@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from './client'
 import { freshReads, readReplacingCancels } from './fresh-reads'
+import { ReadUnavailable } from './replaced-reads'
 import type { Relevance } from './live-relevance'
 
 const keyA = ['intake', 'fixture', 'capture', 'a']
@@ -287,4 +288,38 @@ test('a read whose stream cursor covers a later hint is current for display, nev
   registry.noteHint(status, false, { streamId: 'stream-c', sequence: 1n })
   expect(registry.adoptedAfterHint(keyed)).toBe(false)
   unsubscribe()
+})
+
+test('an awaited reload gives up at one deadline after its first overtaken result, however slow the next read', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  // An earlier hint, so the reload's read is a replacement a later hint keeps, not cancels.
+  registry.noteHint(only(keyA, COMMAND))
+
+  let failure: unknown
+  void readReplacingCancels({
+    client,
+    queryKey: keyA,
+    after: registry.nextOrder(),
+    read: async () => (await a.observer.refetch({ throwOnError: true })).data!,
+    signal: new AbortController().signal,
+  }).catch((error: unknown) => (failure = error))
+  await vi.advanceTimersByTimeAsync(0)
+
+  // Overtaken after 9 s, then the next read never lands.
+  await vi.advanceTimersByTimeAsync(9_000)
+  registry.noteHint(only(keyA, COMMAND))
+  await settle(a.pending[1], 'retained')
+  await vi.advanceTimersByTimeAsync(200)
+  expect(a.pending).toHaveLength(3)
+  await vi.advanceTimersByTimeAsync(9_700)
+  expect(failure).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(failure).toBeInstanceOf(ReadUnavailable)
+  expect(registry.unavailableSinceRead(keyA)).toBe(true)
+
+  // A result after the deadline doesn't revive the wait.
+  await settle(a.pending[2], 'late')
+  expect(failure).toBeInstanceOf(ReadUnavailable)
 })

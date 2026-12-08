@@ -47,6 +47,27 @@ describe('refreshing the newest page', () => {
     expect(refreshed.before).toBeUndefined()
   })
 
+  it('keeps the newest page’s stream cursor through a refresh and Load older', () => {
+    const cursor = (sequence: string) => ({ stream_id: H.batch, sequence })
+
+    const first = mergeNewestPage(
+      undefined,
+      history(older.slice(0, 2), { before: 'c2', stream_cursor: cursor('7') }),
+    )
+    const loaded = appendOlderPage(
+      first,
+      history(older.slice(2), { stream_cursor: cursor('5') }),
+      'c2',
+    )
+    expect(loaded.stream_cursor).toEqual(cursor('7'))
+
+    const refreshed = mergeNewestPage(
+      loaded,
+      history([status(4, 4, 'four'), older[0]], { before: 'c3', stream_cursor: cursor('9') }),
+    )
+    expect(refreshed.stream_cursor).toEqual(cursor('9'))
+  })
+
   it('keeps the entry one new entry pushed off the newest page', () => {
     const first = mergeNewestPage(undefined, history(older.slice(0, 2), { before: 'c2' }))
     const refreshed = mergeNewestPage(

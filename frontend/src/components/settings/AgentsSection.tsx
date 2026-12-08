@@ -264,6 +264,7 @@ export function AgentsSection({
           list={sessions.data}
           failed={sessions.isError}
           limit={shown.session_concurrency}
+          current={sessionsFresh.nonStatusCurrent}
         />
       }
       pause={

@@ -72,6 +72,10 @@ export function ActivityIndicator({
       ? serverQueryKey(scope, 'attention', batchId, cached.revision)
       : undefined
   const workAfterHint = useReadAfterHint(workKey, 'shown')
+  // Who is working and what holds a slot wait for a read after a session change; status-only
+  // traffic leaves them current.
+  const workCurrent = useReadAfterHint(workKey, 'nonStatus')
+  const current = fresh && workCurrent
   const attentionAfterHint = useReadAfterHint(attentionKey, 'shown')
   // The open batch's counts come from whichever read is newer, else from attention when the
   // header doesn't count the batch.
@@ -80,7 +84,13 @@ export function ActivityIndicator({
   const countsFromAttention = !!cached.attention && (attentionNewer || !headerCounts)
   // Bars move only while the reads that drew them started after the newest change the app heard of.
   const moving = fresh && workAfterHint && (!countsFromAttention || attentionAfterHint)
-  const summary = workSummary({ data, batchId, batchTitle: cached.title, unavailable, fresh })
+  const summary = workSummary({
+    data,
+    batchId,
+    batchTitle: cached.title,
+    unavailable,
+    fresh: current,
+  })
   const preferred = shownWork(data, batchId, summary)
   const ownBatch = !!batchId && preferred?.batch_id === batchId
   // Outside its batch the pill names the batch it shows, from that batch's cached read.
@@ -89,7 +99,7 @@ export function ActivityIndicator({
   const attention = batchId && (!preferred || ownBatch) ? cached.attention : undefined
   // Each retained Processing job is one step, so the pill reads all of the batch's jobs.
   const jobs =
-    fresh && data && preferred
+    current && data && preferred
       ? data.work.filter((item) => jobGroup(item) === jobGroup(preferred))
       : []
   // Only steps actually running spin; queued and waiting steps do not.
@@ -99,7 +109,7 @@ export function ActivityIndicator({
   const name = summaryName(summary, batchId, preferred && !ownBatch ? shown.title : undefined)
   // Processing work is agent work, so a fresh desktop pill for it leads with the AI mark. The phone
   // button is the agents status button, so it always carries it.
-  const showMark = layout !== 'bar' || (fresh && preferred?.kind === 'processing')
+  const showMark = layout !== 'bar' || (current && preferred?.kind === 'processing')
   const counts = batchStepCounts(
     data,
     preferred?.batch_id,
@@ -111,14 +121,16 @@ export function ActivityIndicator({
       : preferred
         ? segmentSteps(preferred)
         : []
-  const progress = fresh && preferred?.kind === 'processing' ? processingProgress(counts) : ''
-  const more = fresh && data ? otherOpenJobs(data.work, preferred) : 0
+  const progress = current && preferred?.kind === 'processing' ? processingProgress(counts) : ''
+  const more = current && data ? otherOpenJobs(data.work, preferred) : 0
   const compact = !fresh
     ? compactWord(unavailable, !!data)
-    : compactSummaryWord(summary, !!preferred && slotHeld(preferred))
+    : !current
+      ? 'Updating'
+      : compactSummaryWord(summary, !!preferred && slotHeld(preferred))
   // A held slot outranks the spinner on the phone pill, where its word stands in for the labels.
-  const held = fresh && compact === 'Slot held'
-  const showSegments = fresh && !!preferred && layout !== 'condensed'
+  const held = current && compact === 'Slot held'
+  const showSegments = current && !!preferred && layout !== 'condensed'
   const stepWords = segments
     .map((step) => `${step.label}: ${WORK_STATE[step.state].word.toLowerCase()}`)
     .join(', ')
@@ -208,6 +220,8 @@ export function ActivityIndicator({
         attention={cached.attention}
         unavailable={unavailable}
         fresh={fresh}
+        current={current}
+        statusCurrent={workAfterHint}
         moving={moving}
         countsFromAttention={countsFromAttention}
       />
