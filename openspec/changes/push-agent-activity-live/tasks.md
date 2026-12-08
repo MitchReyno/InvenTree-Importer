@@ -190,9 +190,9 @@ Verify each action, check it, and stage the `tasks.md` update in the same commit
 - Verification: frontend checks as task 2; a manual two-batch check in the dev app; request counts.
 - Risks and decisions: if BI-021 has merged, run its freshness tests in the same suite.
 
-- [ ] 5.1 RED: relevance, cutoff and reconciliation tests per scenario; classification test.
-- [ ] 5.2 GREEN: classification, typed family argument, relevance-scoped `noteHint`, predicate reconciliation, the interval changes.
-- [ ] 5.3 Verify that cancel-before-invalidate applies to exactly the relevant reads. Run the scenarios in the shared test list below whose behaviour this task ships.
+- [x] 5.1 RED: relevance, cutoff and reconciliation tests per scenario; classification test.
+- [x] 5.2 GREEN: classification, typed family argument, relevance-scoped `noteHint`, predicate reconciliation, the interval changes.
+- [x] 5.3 Verify that cancel-before-invalidate applies to exactly the relevant reads. Run the scenarios in the shared test list below whose behaviour this task ships.
 - [ ] 5.4 Update `frontend/ARCHITECTURE.md` (reconciliation and cutoffs); run checks, the manual two-batch check and request counts.
 
 ## 6. Inbox attempt binding and receipt-only retries

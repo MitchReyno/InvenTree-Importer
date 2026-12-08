@@ -50,6 +50,18 @@ In progress. PR-A (tasks 1–2) merged as #321, PR-B1 (task 3) as #336, and PR-B
 - PR-B1 has no migration, so its rollout is a redeploy of the web process and the session worker together (`intake-server/README.md`).
 - A committed head below the client's cursor is still a reset `changed` in PR-B1; PR-B2 replaces it with a replacement `ready`.
 
+## PR-B3: targeted reconciliation
+
+- Status traffic stales for display only the status-affected reads (status lines, transcripts, Recent activity) and the reads that show status text (`SHOWS_STATUS` in `live-relevance.ts`: Processing's snapshot, the session list and the header pill). The plan's interim rule, that `status` counts as `sessions` for display until PR-C, would also have staled and refetched every session-affected summary (sign-in failures, agent settings, attention, the attempts list) on each status line; none of them shows status text.
+- The fence cancels only reads that started before the key's first command-relevant hint. A first version cancelled anything that started before the latest stamp, so under a continuous stream each post-hint replacement was cancelled at the next-but-one hint and a new read overlapped the abandoned one; a continuous-stream test now holds one read in flight per key.
+- Reconciliation follows up a joined read only when it predates the hint and didn't fail after it (`failedAfterHint`); a read that started after the hint and failed is left to its owner's 15 s recovery instead of being repeated on every hint.
+- Cursor coverage keeps, per key, the relevant hints since the adopted read started (at most 256; past that, a read started before the dropped hints can't be covered). It counts for `adoptedAfterHint` and `nonStatusCurrent` only; command gates, verification and BI-021 proof keep start order.
+- Coverage-loss fallback: Capture's snapshot and the Inbox list poll at the retained interval, so a clean Capture view adopts a newer snapshot and an older batch's Inbox summary refreshes while coverage is lost or truncated. This closes `KI-084`.
+- Commands that stay enabled during a refresh dispatch from the verified snapshot (`verifiedData`), and wait while only a retained, unverified read is on screen. Task 7 owns the rendered Updating pill assertions for the commands and renderers that consume this.
+- Request counts were measured with a harness, as in PR-A: the real `App` under fake timers with a healthy hand-driven socket, one minute per case, the same test on the base and the head; the table is in the PR description. Fixture endpoints the harness doesn't serve fail, so their owners' 15 s failed-read recovery shows in the quiet counts.
+- The manual two-batch check in the dev app did not run: `pnpm dev` from this worktree stopped with `development_startup_failed` while other stacks were using the machine. The two-batch behaviour is covered by the harness's other-batch case and the `relevance-scoped reconciliation` tests; 5.4 stays open for it.
+- The full frontend run times out the same load-sensitive files (ChatGPTSignIn, App.media and a few App tests) on the base `0d1b2f51` as on this branch; each passes alone.
+
 ## Open items
 
 - The runner's sign-in is tested against a gate it is handed (`ChatGPTSignIn.test.tsx`), including a poll already out when the gate latches, and the App tests drive a real 1002 close into the gate App creates. App creates exactly one gate and hands that same object to its clients and to `WriteGateContext`, so the two compose; no single test drives a 1002 close into an open sign-in dialog.
