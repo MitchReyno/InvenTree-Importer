@@ -13,7 +13,7 @@ The web process SHALL serve the `bench-intake-live/3` WebSocket at `/api/v1/live
 #### Scenario: Refused subscription
 
 - **GIVEN** an open socket
-- **WHEN** it sends a wrong CSRF token or two cursors for the same stream at different sequences (`subscription_refused`), a `bench-intake-live/3` subscription carrying `batch_id` or two identical cursors (`invalid_subscription`), sends no subscription within five seconds, or sends a binary or second frame
+- **WHEN** it sends a wrong CSRF token or two cursors for the same stream at different sequences (`subscription_refused`), a `bench-intake-live/3` subscription carrying `batch_id`, two identical cursors, or a binary or second frame (`invalid_subscription`), or sends no subscription within five seconds (`subscription_required`)
 - **THEN** the server closes it with code 1008 and the reason shown.
 
 #### Scenario: Protocol mismatch
