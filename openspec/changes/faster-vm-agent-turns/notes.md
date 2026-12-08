@@ -198,6 +198,12 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   2. **Cleanup** must confirm that the relay exited and that none of the row's run-ID containers remain before the next row starts; otherwise qualification on that VM stops.
   - **Minor.** The Codex lock citation now points to `session-adapters.ts` (`runCodexSession`).
 
+- **2026-12-09T02:00+11:00, round 18 (GPT-6.2 Sol), option 1 only: 1 blocking finding and 2 minors, all fixed.**
+  1. **L2** runs `live-tools.sh` with web `off` and with web `on` for each provider, so a policy the bundled supervisor fails to publish is caught by the public-PDF check.
+  - **Minors.**
+    - The unmanaged warning compares the host-local image only, so the plan doesn't treat silence as proof.
+    - The runner's default `Config.Cmd` is asserted after the build.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
