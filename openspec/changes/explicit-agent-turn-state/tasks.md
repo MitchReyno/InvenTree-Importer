@@ -87,10 +87,10 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - Verification: the new file and `agent-child.test.ts` on macOS; then 30 runs in `node:24.22.2-bookworm` with `docker run --init`, each under `timeout 60`, with a Linux install of the workspace, recording pass, fail and hang counts on the PR.
 - Risks and decisions: today's refused-write behaviour is pinned here and deliberately changed in task 5; mark those cases so task 5's diff shows the change.
 
-- [ ] 3.1 Read the guidelines and `intake-server/TESTING.md`. List the orderings against the design's event table.
-- [ ] 3.2 Write the tests; run them on today's code.
-- [ ] 3.3 Show two cases discriminate, restoring the code from backups.
-- [ ] 3.4 Run the Linux `--init` loop and the fast suite; record the results.
+- [x] 3.1 Read the guidelines and `intake-server/TESTING.md`. List the orderings against the design's event table.
+- [x] 3.2 Write the tests; run them on today's code.
+- [x] 3.3 Show two cases discriminate, restoring the code from backups.
+- [x] 3.4 Run the Linux `--init` loop and the fast suite; record the results.
 
 ## 4. `AgentChild` lifecycle machine
 
@@ -118,12 +118,13 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - Prerequisites: task 4.
 - Acceptance: every scenario of "An in-turn message the exiting CLI refuses keeps the turn's output" and the modified "A write to the dying CLI fails first".
 - TDD approach: RED first:
-  - transition and child tests for the refusal: from the callback, from the stream and both in either order; the second notification arriving late, after the write is no longer in flight, with a final frame still queued, which must be read; on the default path, a callback-only refusal that rejects the `send()` without failing the child, as today; output read, exit decides, deadline fails and stops, early wait timer re-arms; an earlier failure keeps winning; cancellation during the wait; exit and deadline in the same tick;
+  - transition and child tests for the refusal: from the callback, from the stream and both in either order; the second notification arriving late, after the write is no longer in flight, with a final frame still queued, which must be read; on the default path, a callback-only refusal that rejects the `send()` without failing the child, as today; with `'awaitExit'`, a callback-only refusal (no `error` event follows) that latches `input` as refused and keeps the output, as the opt-in control;
+  - an adapter test that the Claude delivery attempts no write once the CLI's exit is observed, so it never reaches the callback-only refusal, and returns not delivered; output read, exit decides, deadline fails and stops, early wait timer re-arms; an earlier failure keeps winning; cancellation during the wait; exit and deadline in the same tick;
   - adapter tests with a deterministic fixture that proves the delivery write was attempted and refused before the final frame was read, asserting `failDelivery` and `onDelivered` aren't called, for each row of the design's outcome table, failing today because the output is discarded;
   - runner tests asserting the stored state and cause for each row on the host and VM routes, with a successful turn settling as any successful turn does: queued when the attempt is live and the refused item is still deliverable at settlement; for a group instruction, which both delivery paths record as released before the write (`session-runner.ts:1326–1359`, `lot-delivery.ts:197–218`), an ungroup after that release but before settlement leaves the refused item pending, because ungroup withdraws only unreleased items (`instructions.ts:266–275`), so the session is queued; separately, an ungroup before release withdraws the instruction and no write is attempted for it; every case reaches its state through the production delivery and ungroup paths, never by writing a withdrawal in SQL; and a pair on `read_inbox`: when the agent fetched the item without passing its cursor or token back, it stays pending and the session is queued; when the agent passed its cursor or token back, acknowledging it, the session is finished if there is no other pending input, open question or owed continuation; waiting for input with an open question; queued with a continuation owed; login only on the subscription route; a process failure only with no earlier terminal error or cancellation; the attempt cancelled after the refusal and before settlement, stored `cancelled` on both routes whatever the CLI wrote; a frame-limit failure before a refused write and a memory kill, which keeps the frame-limit failure;
   - task 3's refused-write cases updated to the new outcome only where the option is on, and unchanged for `'fail'`;
   - a PG test that a finished turn with the refused item pending is queued again, and the item is redelivered once.
-  - [KI-035](../../../docs/known-issues/KI-035.md) updated in the same PR: its Area and Direction narrowed to the Codex adapter, and its status left Open.
+  - [KI-035](../../../docs/known-issues/KI-035.md) updated in the same PR: its in-flight case closed for Claude, its Area and Direction narrowed to the Codex adapter's two paths (a steer in flight when the CLI exits, and a steer written between the exit and the output's close), and its status left Open.
 - Verification: the RED failures recorded with their messages, then GREEN; the Linux `--init` loop; all tiers; typecheck, lint, format; a rebuilt personal runner image and one guest-side turn whose delivery write is refused.
 - Risks and decisions: the fixture must refuse the write at the moment intended; the archived notes record one that seemed to and didn't, so the test asserts the refusal happened. An older guest image keeps today's behaviour on VM turns until rebuilt; the PR says so.
 
