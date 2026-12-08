@@ -54,10 +54,10 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - Verification: `pnpm --filter @invimport/intake-server exec tsx --test tests/synthetic-lead.test.ts tests/synthetic-lead-resume.test.ts`; the fast suite.
 - Risks and decisions: the reference batch must be small enough to run once per write call quickly; keep it to the cases listed.
 
-- [ ] 1.1 Read the guidelines listed in the plan context. List every `checkpoint()` call and every in-memory change saved later, and check them against the design's event list.
-- [ ] 1.2 Write the failure-injection test and the checkpoint fixtures; run them on today's code.
-- [ ] 1.3 Show the failure-injection test catches a missing checkpoint, then restore the code from its backup.
-- [ ] 1.4 Run the fast suite and record the counts.
+- [x] 1.1 Read the guidelines listed in the plan context. List every `checkpoint()` call and every in-memory change saved later, and check them against the design's event list.
+- [x] 1.2 Write the failure-injection test and the checkpoint fixtures; run them on today's code.
+- [x] 1.3 Show the failure-injection test catches a missing checkpoint, then restore the code from its backup.
+- [x] 1.4 Run the fast suite and record the counts.
 
 ## 2. One transition function for the lead's state
 
@@ -70,10 +70,10 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - Verification: the lead tests; the fast suite; typecheck; `pnpm lint:readability`; `pnpm format:check`; the PG and process tiers, which run synthetic sessions (`pnpm db:intake test`, `pnpm db:intake test:process`).
 - Risks and decisions: a fix for one of the lead's known issues may land first; then rebase and keep its behaviour, adding its state as a status. The refactor does not fix those issues.
 
-- [ ] 2.1 Write unit tests for `applyLeadEvent` (each event from each status it applies to) and for the codec (each fixture from task 1, and a round trip).
-- [ ] 2.2 Add the state module and store; move the turn onto it, one phase at a time, running the lead tests after each.
-- [ ] 2.3 Remove the remaining `checkpoint()` calls and the flags they guarded; check no phase shares a mutable local with another.
-- [ ] 2.4 Update the synthetic lead's paragraph in `intake-server/src/agents/ARCHITECTURE.md` if it describes the checkpoint; run the markdown check.
+- [x] 2.1 Write unit tests for `applyLeadEvent` (each event from each status it applies to) and for the codec (each fixture from task 1, and a round trip).
+- [x] 2.2 Add the state module and store; move the turn onto it, one phase at a time, running the lead tests after each.
+- [x] 2.3 Remove the remaining `checkpoint()` calls and the flags they guarded; check no phase shares a mutable local with another.
+- [x] 2.4 Update the synthetic lead's paragraph in `intake-server/src/agents/ARCHITECTURE.md` if it describes the checkpoint; run the markdown check.
 - [ ] 2.5 Run every check in the verification list and put the counts on the PR.
 
 ## 3. Characterize the `AgentChild` lifecycle
