@@ -423,6 +423,7 @@ export function Batch({
     return readReplacingCancels({
       client: queryClient,
       queryKey,
+      after: joinRunning ? undefined : freshReads(queryClient).nextOrder(),
       read: async () => {
         const result = await captureQuery.refetch({
           throwOnError: true,

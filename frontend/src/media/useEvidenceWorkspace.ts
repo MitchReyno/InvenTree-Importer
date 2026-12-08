@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { validate, type MediaEditDto, type MediaSnapshotDto } from '@invimport/contracts'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead } from '#/queries/useFreshRead'
-import { readReplacingCancels } from '#/queries/fresh-reads'
+import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 import { useDirtySources } from '#/operator/useDirtySources'
 import { useRetainedCommand } from '#/operator/useRetainedCommand'
@@ -47,6 +47,7 @@ export function useEvidenceWorkspace(
       readReplacingCancels({
         client: cache,
         queryKey: serverQueryKey(scope, 'media', batchId),
+        after: freshReads(cache).nextOrder(),
         read: async () => {
           const result = await refetch({ throwOnError: true })
           if (!result.data) {

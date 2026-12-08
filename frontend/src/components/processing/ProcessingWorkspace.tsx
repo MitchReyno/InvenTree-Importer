@@ -408,6 +408,8 @@ export function ProcessingWorkspace({
     await readReplacingCancels({
       client: queryClient,
       queryKey,
+      // Only a read started after the command counts.
+      after: freshReads(queryClient).nextOrder(),
       read: async () => {
         const result = await snapshotQuery.refetch({ throwOnError: true })
         if (!result.data) {

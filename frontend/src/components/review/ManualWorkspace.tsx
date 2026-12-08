@@ -35,7 +35,7 @@ import {
   useBatchCommands,
 } from '#/context'
 import type { DirtyReport } from '#/navigation/unsaved-changes'
-import { readReplacingCancels } from '#/queries/fresh-reads'
+import { freshReads, readReplacingCancels } from '#/queries/fresh-reads'
 import { useMountSignal } from '#/lifecycle/useMountSignal'
 
 interface Props {
@@ -149,6 +149,7 @@ export function ManualWorkspace({
     return readReplacingCancels({
       client: queryClient,
       queryKey: workspaceKey,
+      after: freshReads(queryClient).nextOrder(),
       read: async () => {
         const result = await workspaceQuery.refetch({ throwOnError: true })
         if (!result.data) {

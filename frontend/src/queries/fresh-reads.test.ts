@@ -2,7 +2,7 @@ import { QueryObserver, type QueryClient, type QueryKey } from '@tanstack/react-
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from './client'
-import { freshReads } from './fresh-reads'
+import { freshReads, readReplacingCancels } from './fresh-reads'
 import type { Relevance } from './live-relevance'
 
 const keyA = ['intake', 'fixture', 'capture', 'a']
@@ -145,4 +145,81 @@ test('coverage loss is a boundary for every key', async () => {
     // Verification already established isn't revoked by a same-history boundary.
     expect(registry.verified(key, mountOrder)).toBe(true)
   }
+})
+
+test('an awaited reload overtaken by a relevant hint resolves only on a read started after it', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+
+  let resolved: string | undefined
+  void readReplacingCancels({
+    client,
+    queryKey: keyA,
+    after: registry.nextOrder(),
+    read: async () => (await a.observer.refetch({ throwOnError: true })).data!,
+    signal: new AbortController().signal,
+  }).then((value) => (resolved = value))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(a.pending).toHaveLength(2)
+
+  // The reload started after the save, but a hint lands before it does: whether it is
+  // cancelled or retained, it can't resolve the wait.
+  registry.noteHint(only(keyA, COMMAND))
+  await settle(a.pending[1], 'overtaken')
+  await vi.advanceTimersByTimeAsync(200)
+  expect(resolved).toBeUndefined()
+  expect(a.pending).toHaveLength(3)
+
+  await settle(a.pending[2], 'current')
+  expect(resolved).toBe('current')
+})
+
+test('an awaited reload ignores a read that started before its minimum order', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  // A read already running when the save lands is joined, but can't satisfy the reload.
+  void a.observer.refetch()
+  const after = registry.nextOrder()
+
+  let resolved: string | undefined
+  void readReplacingCancels({
+    client,
+    queryKey: keyA,
+    after,
+    read: async () => (await a.observer.refetch({ cancelRefetch: false })).data!,
+    signal: new AbortController().signal,
+  }).then((value) => (resolved = value))
+  await settle(a.pending[1], 'before the save')
+  expect(resolved).toBeUndefined()
+  await settle(a.pending[2], 'after the save')
+  expect(resolved).toBe('after the save')
+})
+
+test('an awaited reload retained past a later hint reads again rather than resolving on it', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  registry.noteHint(only(keyA, COMMAND))
+
+  let resolved: string | undefined
+  void readReplacingCancels({
+    client,
+    queryKey: keyA,
+    after: registry.nextOrder(),
+    read: async () => (await a.observer.refetch({ throwOnError: true })).data!,
+    signal: new AbortController().signal,
+  }).then((value) => (resolved = value))
+  await vi.advanceTimersByTimeAsync(0)
+
+  // Started after the first hint, so the second leaves it running as retained data.
+  registry.noteHint(only(keyA, COMMAND))
+  await settle(a.pending[1], 'retained')
+  expect(client.getQueryData(keyA)).toBe('retained')
+  expect(resolved).toBeUndefined()
+  expect(a.pending).toHaveLength(3)
+
+  await settle(a.pending[2], 'current')
+  expect(resolved).toBe('current')
 })

@@ -8,7 +8,13 @@ import {
   type QueryKey,
 } from '@tanstack/react-query'
 import type { Relevance } from './live-relevance'
-import { awaitReadReplacingCancels, type ReplacedReadOptions } from './replaced-reads'
+import {
+  awaitReadReplacingCancels,
+  ReadAbandoned,
+  ReadUnavailable,
+  REPLACED_READ_WAIT_MS,
+  type ReplacedReadOptions,
+} from './replaced-reads'
 
 /** A request a key's query function started: its number for that key and its global start order. */
 interface Request {
@@ -169,6 +175,18 @@ export class FreshReadRegistry {
     }
   }
 
+  /**
+   * Whether the key's last adopted network read started after both `after` and the
+   * key's latest command-relevant hint: what an awaited reload may resolve on. A cache write made
+   * since doesn't change it.
+   */
+  readSince(queryKey: QueryKey, after: number) {
+    const entry = this.#entries.get(hashKey(queryKey))
+    const lastRead = entry?.lastRead
+    // A read started before the key's latest command stamp is the one a hint overtook.
+    return lastRead !== undefined && lastRead > after && lastRead > (entry?.commandStamp ?? 0)
+  }
+
   /** Whether the key's query function goes through `track`, so `noteHint` fences its requests. */
   tracked(queryKey: QueryKey) {
     return (this.#entries.get(hashKey(queryKey))?.generations ?? 0) > 0
@@ -267,6 +285,7 @@ export class FreshReadRegistry {
       await readReplacingCancels({
         client: this.#client,
         queryKey,
+        after: requested,
         read: () =>
           this.#client.fetchQuery({
             queryKey,
@@ -588,14 +607,33 @@ export function freshReads(client: QueryClient) {
 
 /**
  * Awaits a read of a key, waiting through a live update's cancel for the read that replaced it
- * (`awaitReadReplacingCancels`); a replacement that doesn't settle in time leaves the key
- * unavailable in the registry until a newer read lands.
+ * (`awaitReadReplacingCancels`). It resolves only on a tracked read the cache adopted that
+ * started after `after` (when given) and after the key's latest command-relevant hint, reading
+ * again until one lands within `REPLACED_READ_WAIT_MS`. A key that gets none in time reads as
+ * unavailable in the registry until a newer read lands. An untracked key resolves on its read.
  */
-export function readReplacingCancels<T>(options: Omit<ReplacedReadOptions<T>, 'onTimeout'>) {
-  return awaitReadReplacingCancels({
-    ...options,
-    onTimeout: () => freshReads(options.client).noteUnavailable(options.queryKey),
-  })
+export async function readReplacingCancels<T>(
+  options: Omit<ReplacedReadOptions<T>, 'onTimeout'> & { after?: number },
+) {
+  const { after, ...read } = options
+  const registry = freshReads(options.client)
+
+  const onTimeout = () => registry.noteUnavailable(options.queryKey)
+
+  const deadline = Date.now() + REPLACED_READ_WAIT_MS
+  for (;;) {
+    const data = await awaitReadReplacingCancels({ ...read, onTimeout })
+    if (!registry.tracked(options.queryKey) || registry.readSince(options.queryKey, after ?? 0)) {
+      return data
+    }
+    if (options.signal.aborted) {
+      throw new ReadAbandoned()
+    }
+    if (Date.now() >= deadline) {
+      onTimeout()
+      throw new ReadUnavailable('timeout')
+    }
+  }
 }
 
 /** Cancels reads through the registry, so a cancelled request can never verify a command. */
