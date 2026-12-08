@@ -590,6 +590,8 @@ R1, today's single clock reading restored, fails 3: both new drain cases and the
 
 **Adversarial pass.** The exit now makes three `transition` calls in one synchronous `apply`: no process, stream or timer event can land between them, and a recorder tap that throws is caught by `tap`, so the follow-ups still run. A recorder that takes time only moves the clock, which the new process case covers.
 
+**Checks on `c0494a3d`.** `pnpm test:intake`: 292, 114 and 1106 tests, 0 failed. Linux `--init` loop (the same 30 runs as before, fresh install from a copy without `node_modules`): 30 passed (43 tests each), 0 failed, 0 hung, 8.6–19.5 s a run. Process files `session-worker`, `shared-vm-terminal` and `shared-vm-cancellation`: 5 passed, 1 skipped; `sessions` and `shared-vm-tools`: 45 passed, 2 skipped. `pnpm typecheck:intake`, `lint:readability`, `lint:unused`, `format:check`, `test:known-issues`, `openspec validate --strict` and remark passed. The VM guest turn was not run again: the fixes change the memory exit's drain, which the controlled-provider smoke does not reach, and the interpreter's one new case only runs from it.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
