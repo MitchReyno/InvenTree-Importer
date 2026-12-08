@@ -4,7 +4,7 @@
 
 ### Requirement: Credential changes go through the paired worker
 
-The intake server SHALL be the only component that asks a guest to change a Claude token or a ChatGPT sign-in. The request SHALL use a command endpoint open only to the authenticated paired worker, not the status endpoint, and it SHALL NOT accept a management key. A stale revision SHALL NOT write. The answer SHALL carry no token. A guest without that endpoint SHALL refuse the change.
+The intake server SHALL be the only component that asks a guest to change a Claude token or a ChatGPT sign-in. The request SHALL use a command endpoint open only to the authenticated paired worker, not the status endpoint, and it SHALL NOT accept a management key. A stale revision SHALL NOT write. The answer SHALL carry no token. A guest without that endpoint SHALL refuse the change. One idempotency key SHALL reach the guest at most once while the worker process stays up.
 
 #### Scenario: Save at the current revision
 
@@ -29,6 +29,12 @@ The intake server SHALL be the only component that asks a guest to change a Clau
 - **GIVEN** a Codex login that has expired and has not yet been cleaned up
 - **WHEN** an authorized start reaches the guest
 - **THEN** the expired attempt is cleaned up, no new sign-in starts, the answer is not success, and nothing is remembered as a started login
+
+#### Scenario: Same key after the guest was called
+
+- **GIVEN** a mutating command whose guest call has started, and no completed receipt
+- **WHEN** the same idempotency key is presented again, including as a new message after the lock was released
+- **THEN** the guest is not called again and the answer is not success
 
 #### Scenario: Replayed command
 
@@ -128,7 +134,7 @@ Agent Settings SHALL support a runner-owned Codex device-code sign-in through th
 
 ### Requirement: Status reads never change the guest
 
-Each provider's status read SHALL reach that provider's credential process through a status-only endpoint that accepts only the authenticated paired worker, needs no management key and offers no mutating action. A timed-out read SHALL be abandoned on both sides. A provider whose service is missing, older, busy or times out SHALL read as unknown, independently of the other, never as signed out.
+Each provider's display status read SHALL reach that provider's credential process through a status-only endpoint that accepts only the authenticated paired worker, needs no management key and offers no mutating action. The dialog's Codex status command is not this read. A timed-out read SHALL be abandoned on both sides. A provider whose service is missing, older, busy or times out SHALL read as unknown, independently of the other, never as signed out.
 
 #### Scenario: Older guest
 
