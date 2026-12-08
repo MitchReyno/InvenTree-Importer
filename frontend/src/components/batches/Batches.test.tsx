@@ -6,6 +6,7 @@ import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from '#/queries/client'
 import { serverQueryKey } from '#/queries/scope'
 import type { CaptureListQueryDto, InboxWorkflowDto } from '@invimport/contracts'
+import { RetainedPollIntervalContext } from '#/context'
 import { Batches } from './Batches'
 
 const saved = {
@@ -267,4 +268,26 @@ test('a return visit shows the cached list at once while it refreshes', async ()
     list.resolve({ batches: [saved], truncated: false })
     await list.promise
   })
+})
+
+test('the Inbox polls at the retained interval, so a truncated channel still refreshes older batches', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const api = client()
+    render(
+      <RetainedPollIntervalContext.Provider value={15_000}>
+        <Batches client={api} onDirtyChange={vi.fn()} />
+      </RetainedPollIntervalContext.Provider>,
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    const settled = vi.mocked(api.list).mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+    expect(vi.mocked(api.list).mock.calls.length).toBe(settled + 1)
+  } finally {
+    vi.useRealTimers()
+  }
 })

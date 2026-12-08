@@ -33,6 +33,8 @@ describe('relevance of a frame on batch A', () => {
     activity: serverQueryKey(scope, 'processing', batchA, 'activity'),
     sessions: serverQueryKey(scope, 'agent-sessions', 'all'),
     headerWork: serverQueryKey(scope, 'header-work', batchB),
+    signInFailures: serverQueryKey(scope, 'provider-sign-in-failures'),
+    agentSettings: serverQueryKey(scope, 'agent-settings'),
     candidatesB: serverQueryKey(scope, 'catalogue-candidates', batchB, 'part'),
     candidatesSettings: serverQueryKey(scope, 'catalogue-candidates', 'settings', 'part'),
     modelCatalog: serverQueryKey(scope, 'model-catalog'),
@@ -49,7 +51,8 @@ describe('relevance of a frame on batch A', () => {
     // Session-affected batch reads: anything but status moves commands; status shows as sessions.
     ['processing', ['sessions'], [true, true]],
     ['processing', ['status'], [false, true]],
-    ['attempts', ['status'], [false, true]],
+    // The attempt list shows no status text.
+    ['attempts', ['status'], [false, false]],
     // Status-affected reads.
     ['newest', ['status'], [false, true]],
     ['captureStatus', ['status'], [false, true]],
@@ -59,6 +62,11 @@ describe('relevance of a frame on batch A', () => {
     ['sessions', ['sessions'], [true, true]],
     ['sessions', ['status'], [false, true]],
     ['headerWork', ['capture'], [true, true]],
+    ['headerWork', ['status'], [false, true]],
+    // Summaries with no status text ignore status traffic entirely.
+    ['signInFailures', ['status'], [false, false]],
+    ['signInFailures', ['sessions'], [true, true]],
+    ['agentSettings', ['status'], [false, false]],
     // Target catalogue: another batch's review frame can add target records.
     ['candidatesB', ['review'], [true, true]],
     ['candidatesB', ['capture'], [false, false]],

@@ -132,11 +132,18 @@ function mount(read: Client['read'], route = `${batchId}/processing/examine/${qu
     />
   )
 
-  const view = render(ui(route), { cache, clients: { processing: processingRead } })
+  // A connected live channel: Capture reads on hints and recovery, not on a poll.
+  const live = (at: string) => (
+    <RetainedPollIntervalContext.Provider value={false}>
+      {ui(at)}
+    </RetainedPollIntervalContext.Provider>
+  )
+
+  const view = render(live(route), { cache, clients: { processing: processingRead } })
   return {
     client,
     processing: processingRead,
-    show: (at: string) => view.rerender(ui(at)),
+    show: (at: string) => view.rerender(live(at)),
   }
 }
 

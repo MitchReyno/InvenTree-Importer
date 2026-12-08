@@ -173,7 +173,9 @@ export function Batch({
   const captureFresh = useFreshRead({
     queryKey,
     queryFn: () => client.read(id),
-    refetchInterval: updateHealth.truncated ? pollInterval : false,
+    // While coverage is lost or truncated, a clean view adopts a newer snapshot and a dirty
+    // draft compares against it.
+    refetchInterval: pollInterval,
   })
   const captureQuery = captureFresh.query
   const registry = freshReads(queryClient)

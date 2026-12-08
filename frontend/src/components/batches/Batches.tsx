@@ -14,7 +14,7 @@ import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 import { serverQueryKey } from '#/queries/scope'
 import { useFreshRead, type FreshPhase } from '#/queries/useFreshRead'
 import { BatchesSkeleton } from './BatchesSkeleton'
-import { useServerScope } from '#/context'
+import { useRetainedPollInterval, useServerScope } from '#/context'
 
 interface BatchesClient extends Omit<Client, 'list'> {
   list: (query?: CaptureListQueryDto) => Promise<{ batches: InboxBatch[]; truncated: boolean }>
@@ -94,6 +94,7 @@ function inboxListPhase(
 
 export function Batches({ client, onDirtyChange }: Props) {
   const scope = useServerScope()
+  const pollInterval = useRetainedPollInterval()
   const [archived, setArchived] = useState(false)
   const [creating, setCreating] = useState(false)
   const [search, setSearch] = useState('')
@@ -110,10 +111,12 @@ export function Batches({ client, onDirtyChange }: Props) {
     queryFn: () => client.listIdentities!(options),
     enabled: client.listIdentities !== undefined,
   })
-  // TODO(KI-084): no retained interval, so an untracked older batch's counts can stay stale.
+  // Polls at the retained interval: while coverage is lost, and every 15 s while the channel is
+  // truncated, since an older batch outside the newest streams sends no hints.
   const fresh = useFreshRead({
     queryKey: serverQueryKey(scope, 'batches', optionsKey),
     queryFn: () => client.list(options),
+    refetchInterval: pollInterval,
   })
   const identitiesQuery = identitiesFresh.query
   const batchesQuery = fresh.query

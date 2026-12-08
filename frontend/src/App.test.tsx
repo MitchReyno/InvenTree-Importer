@@ -7,6 +7,8 @@ import { Batch } from './components/batches/Batch'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
+import { classifyKey } from './queries/live-relevance'
+import { QueryCache, type QueryKey } from '@tanstack/react-query'
 import { fixtureHistory, fixtureScope } from './test/render'
 import { clearUnsavedDrafts, hasUnsavedDrafts, markUnsavedDraft } from './lifecycle/unsaved-drafts'
 import { clearPending, editPending } from './processing/pending-messages'
@@ -21,7 +23,7 @@ import { Batches } from './components/batches/Batches'
 import type { Client } from './capture/client'
 import { CaptureWorkspace } from './components/capture/CaptureWorkspace'
 import { LIVE_PROTOCOL, validate, type CaptureSnapshotDto } from '@invimport/contracts'
-import { ApiClientsProvider, BatchCommandsProvider } from './context'
+import { ApiClientsProvider, BatchCommandsProvider, RetainedPollIntervalContext } from './context'
 import { batchCommands } from './test/batch-commands'
 import { agentSettings } from '#/test/agent-settings'
 import { stubSubsectionLayout } from '#/test/subsection-layout'
@@ -1219,7 +1221,10 @@ test('stale application observations disable settings until a fresh read', async
     function Wrapper({ children }: { children: ReactNode }) {
       return (
         <ServerStateProvider scope={fixtureScope} client={cache}>
-          {children}
+          {/* A connected live channel, so nothing polls Capture while it goes stale. */}
+          <RetainedPollIntervalContext.Provider value={false}>
+            {children}
+          </RetainedPollIntervalContext.Provider>
         </ServerStateProvider>
       )
     }
@@ -1802,6 +1807,16 @@ test('navigating between the batch list, a batch, agents and settings keeps one 
   })
   HandSocket.opened = []
   vi.stubGlobal('WebSocket', HandSocket)
+  // Every read a route caches must be classified for live relevance.
+  const built: QueryKey[] = []
+  const build = QueryCache.prototype.build
+  const buildSpy = vi.spyOn(QueryCache.prototype, 'build').mockImplementation(function (
+    this: QueryCache,
+    ...args: Parameters<QueryCache['build']>
+  ) {
+    built.push(args[1].queryKey!)
+    return build.apply(this, args)
+  })
   const view = render(<App />)
   try {
     await screen.findByRole('link', { name: 'Open batch' })
@@ -1875,7 +1890,12 @@ test('navigating between the batch list, a batch, agents and settings keeps one 
     expect(connectionReads).toBe(settledReads)
     expect(socket.closed).toBe(false)
     expect(screen.queryByText(/This app needs an update/)).toBeNull()
+
+    const scoped = built.filter((key) => key[0] === 'intake' || key[0] === 'session-brief')
+    expect(scoped.length).toBeGreaterThan(5)
+    expect(scoped.filter((key) => classifyKey(key)?.relevanceClass === undefined)).toEqual([])
   } finally {
+    buildSpy.mockRestore()
     view.unmount()
     vi.unstubAllGlobals()
   }

@@ -5,7 +5,8 @@ import type { QueryKey } from '@tanstack/react-query'
  * Which live signals make a cached read stale, per query family. A frame yields two relevance
  * sets: command relevance moves the cutoffs commands wait on, and display relevance the cutoff
  * displays show as updating against. They differ only for `status`, which changes no command
- * input. Until progress frames are delivered, a `status` topic counts as `sessions` for display.
+ * input. Until progress frames are delivered, a `status` topic counts as `sessions` for the display
+ * of reads that show status text (`SHOWS_STATUS`).
  */
 export const QUERY_FAMILIES = [
   'agent-batch-names',
@@ -88,6 +89,13 @@ const FAMILY_CLASS: Record<QueryFamily, RelevanceClass> = {
   'records-existing-lookup': 'target-catalogue',
 }
 
+/**
+ * Families whose session-affected reads also show status lines (Processing's job rows, the session
+ * list, the header pill). Until progress frames are delivered, status traffic makes them stale for
+ * display as a session change would; it never moves their command cutoff.
+ */
+const SHOWS_STATUS: ReadonlySet<string> = new Set(['processing', 'agent-sessions', 'header-work'])
+
 /** The topics that change what a batch read holds, as opposed to sessions or status lines. */
 const BATCH_CONTENT: readonly LiveTopic[] = ['capture', 'media', 'processing', 'review']
 
@@ -108,6 +116,8 @@ export interface ClassifiedKey {
   relevanceClass: RelevanceClass | undefined
   /** The batch the read describes, if it is batch-scoped. */
   batchId: string | undefined
+  /** A read that shows status lines without being status-affected (`SHOWS_STATUS`). */
+  showsStatus: boolean
 }
 
 const SCOPE_PREFIX_LENGTH = 5
@@ -116,7 +126,12 @@ const SCOPE_PREFIX_LENGTH = 5
 export function classifyKey(queryKey: QueryKey): ClassifiedKey | undefined {
   if (queryKey[0] === 'session-brief') {
     // ['session-brief', origin, actor, target, context, batch, job, attempt, opening]
-    return { family: 'session-brief', relevanceClass: 'brief', batchId: String(queryKey[5]) }
+    return {
+      family: 'session-brief',
+      relevanceClass: 'brief',
+      batchId: String(queryKey[5]),
+      showsStatus: false,
+    }
   }
   if (queryKey[0] !== 'intake') {
     return undefined
@@ -126,7 +141,9 @@ export function classifyKey(queryKey: QueryKey): ClassifiedKey | undefined {
     return undefined
   }
   const relevanceClass = refinedClass(family, rest)
-  return { family, relevanceClass, batchId: batchOf(relevanceClass, rest) }
+  // Processing's own snapshot shows job status lines; its sub-reads are classified apart.
+  const showsStatus = SHOWS_STATUS.has(family) && (family !== 'processing' || rest.length === 1)
+  return { family, relevanceClass, batchId: batchOf(relevanceClass, rest), showsStatus }
 }
 
 function refinedClass(family: string, rest: string[]): RelevanceClass | undefined {
@@ -202,9 +219,16 @@ export function relevanceOf(queryKey: QueryKey, signal: LiveSignal): Relevance {
   }
   const sameBatch = key.batchId === signal.batchId
   const commandTopics = new Set(signal.topics.filter((topic) => topic !== 'status'))
-  const displayTopics = new Set(
-    signal.topics.map((topic): LiveTopic => (topic === 'status' ? 'sessions' : topic)),
-  )
+  // Status-affected reads match status itself; other reads that show status text count it as
+  // sessions, and the rest ignore it.
+  const displayTopics =
+    key.relevanceClass === 'batch-status'
+      ? new Set(signal.topics)
+      : key.showsStatus
+        ? new Set(
+            signal.topics.map((topic): LiveTopic => (topic === 'status' ? 'sessions' : topic)),
+          )
+        : commandTopics
   return {
     command: matches(key.relevanceClass, commandTopics, sameBatch),
     display: matches(key.relevanceClass, displayTopics, sameBatch),

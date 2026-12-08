@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { useQuery } from '@tanstack/react-query'
+import { QueryObserver, useQuery } from '@tanstack/react-query'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { LIVE_PROTOCOL, LIVE_TOPICS, validate, type ProviderStatusDto } from '@invimport/contracts'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
@@ -1106,23 +1106,46 @@ describe('relevance-scoped reconciliation', () => {
     view.unmount()
   })
 
-  test('a status-only frame stales the batch list display but neither refetches content nor moves its commands', async () => {
+  test('a status-only frame stales and refetches nothing that shows no status text', async () => {
     const { reads, keys, view, socket, registry } = twoBatches()
     await live(socket)
     const before = counts(reads)
 
     act(() => socket.frame(changedFrame('2', { topics: ['status'] })))
-    // Stamped synchronously, before the debounce.
-    expect(registry.adoptedAfterHint(keys.list)).toBe(false)
+    expect(registry.adoptedAfterHint(keys.list)).toBe(true)
     expect(registry.adoptedAfterHint(keys.a)).toBe(true)
-    expect(registry.settledAfterHint(keys.list, 0)).toBe(true)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(200)
     })
+    expect(counts(reads)).toEqual(before)
+    view.unmount()
+  })
 
-    // Until progress frames ship, status shows as sessions: the list is read again for display.
-    expect(counts(reads)).toEqual({ ...before, list: before.list + 1 })
-    expect(registry.adoptedAfterHint(keys.list)).toBe(true)
+  test('a status-only frame stales the session list display, synchronously, without moving its commands', async () => {
+    const { view, socket, registry, client } = twoBatches()
+    await live(socket)
+    const sessionsKey = serverQueryKey(fixtureScope, 'agent-sessions', 'all')
+    const read = vi.fn(async () => 'sessions')
+    const observer = new QueryObserver(client, {
+      queryKey: sessionsKey,
+      queryFn: registry.track(sessionsKey, read),
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(registry.adoptedAfterHint(sessionsKey)).toBe(true)
+
+    act(() => socket.frame(changedFrame('2', { topics: ['status'] })))
+    // Stamped before the debounce.
+    expect(registry.adoptedAfterHint(sessionsKey)).toBe(false)
+    expect(registry.settledAfterHint(sessionsKey, 0)).toBe(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(registry.adoptedAfterHint(sessionsKey)).toBe(true)
+    unsubscribe()
     view.unmount()
   })
 
@@ -1160,6 +1183,48 @@ describe('relevance-scoped reconciliation', () => {
     expect(reads.a).toHaveBeenCalledTimes(started + 1)
     expect(client.getQueryData(keys.a)).toBe(`a ${started + 1}`)
     expect(freshReads(client).adoptedAfterHint(keys.a)).toBe(true)
+    view.unmount()
+  })
+
+  test('rollout gate: a slot release hint on a quiet socket refreshes the session list, Settings totals and Start fresh', async () => {
+    const { client, view, socket, registry } = twoBatches()
+    await live(socket)
+    const watched = {
+      sessions: serverQueryKey(fixtureScope, 'agent-sessions', 'all'),
+      settings: serverQueryKey(fixtureScope, 'agent-settings'),
+      // Start fresh eligibility comes with Processing's snapshot.
+      processing: serverQueryKey(fixtureScope, 'processing', batch),
+    }
+    const reads = Object.fromEntries(
+      Object.entries(watched).map(([name, key]) => {
+        const read = vi.fn(async () => name)
+        const observer = new QueryObserver(client, {
+          queryKey: key,
+          queryFn: registry.track(key, read),
+        })
+        return [name, { read, stop: observer.subscribe(() => undefined) }]
+      }),
+    )
+    // Quiet: no routine poll runs.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000)
+    })
+    for (const { read } of Object.values(reads)) {
+      expect(read).toHaveBeenCalledTimes(1)
+    }
+
+    // The session worker released a terminal slot: a sessions hint for the batch.
+    act(() => socket.frame(changedFrame('2', { topics: ['sessions'] })))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    for (const [name, key] of Object.entries(watched)) {
+      expect(reads[name].read).toHaveBeenCalledTimes(2)
+      expect(registry.settledAfterHint(key, 0)).toBe(true)
+    }
+    for (const { stop } of Object.values(reads)) {
+      stop()
+    }
     view.unmount()
   })
 })
