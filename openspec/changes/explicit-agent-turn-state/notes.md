@@ -82,6 +82,20 @@ Two departures from the design's list, both from the `:907` save:
 
 Events that change several fields in one checkpoint are applied together: `store.apply(...events)` runs each and writes once if any is saved at once. `forgetRemoved` and `forgetIfHidden` use it for the identity and the estimate.
 
+The design's event list now names both, and says how one save covers several events.
+
+**Task 1: characterization findings.** A crash before any tool call leaves nothing for the next turn to repeat or miss, on `/6` and `/7`. A crash after a write whose reply is lost repeats that write, as KI-003 records; a lost `propose_lot` reply forms a second lot, which takes the identity. The test pins both as today's behaviour. Every checkpoint a `/7` turn renames into place is checked as it lands, so a file holding a new identity without its settled readings or owned proposal fails the test. Removing the save after a recorded observation, or adding one between a `/7` identity's key and its settling, each fails the sweep.
+
+**Task 2: decisions.**
+
+- `applyLeadEvent` changes the state in place, and the store is the only caller. The turn compares observations by identity (`versionOf`, groups, hidden sets), so a copy per event would have broken those comparisons. The turn reads the state through a deep-readonly view, so the compiler refuses a change made anywhere else.
+- Events name observations by checkpoint key (`version#index`), as the file does, not by observation id.
+- The turn's knowledge that is not persisted (the latest read, removals and edits seen this turn, notes found changed) is one `LeadTurn` object passed to each step, in place of closure variables shared across the old function.
+- Applying Review's notices is the first part of `publishIdentities`, so the turn keeps the design's four steps.
+- The codec keeps fields it does not know, top-level and on observations, so a checkpoint from a later release survives a rollback. It decodes only the flag combinations a release writes: no release has set `published` without `lotId`, or `unformed` with it (checked in each version of the file since #318).
+- A checkpoint that parses to something other than an object now fails as `synthetic_checkpoint_unreadable`; before, it failed with a `TypeError`. Either fails the turn before any call.
+- The media manifest is now decoded before the checkpoint is read, so a turn with both a bad manifest and an unreadable checkpoint reports the manifest. Neither makes a call.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:

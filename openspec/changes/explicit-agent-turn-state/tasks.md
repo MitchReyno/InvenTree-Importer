@@ -70,10 +70,10 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - Verification: the lead tests; the fast suite; typecheck; `pnpm lint:readability`; `pnpm format:check`; the PG and process tiers, which run synthetic sessions (`pnpm db:intake test`, `pnpm db:intake test:process`).
 - Risks and decisions: a fix for one of the lead's known issues may land first; then rebase and keep its behaviour, adding its state as a status. The refactor does not fix those issues.
 
-- [ ] 2.1 Write unit tests for `applyLeadEvent` (each event from each status it applies to) and for the codec (each fixture from task 1, and a round trip).
-- [ ] 2.2 Add the state module and store; move the turn onto it, one phase at a time, running the lead tests after each.
-- [ ] 2.3 Remove the remaining `checkpoint()` calls and the flags they guarded; check no phase shares a mutable local with another.
-- [ ] 2.4 Update the synthetic lead's paragraph in `intake-server/src/agents/ARCHITECTURE.md` if it describes the checkpoint; run the markdown check.
+- [x] 2.1 Write unit tests for `applyLeadEvent` (each event from each status it applies to) and for the codec (each fixture from task 1, and a round trip).
+- [x] 2.2 Add the state module and store; move the turn onto it, one phase at a time, running the lead tests after each.
+- [x] 2.3 Remove the remaining `checkpoint()` calls and the flags they guarded; check no phase shares a mutable local with another.
+- [x] 2.4 Update the synthetic lead's paragraph in `intake-server/src/agents/ARCHITECTURE.md` if it describes the checkpoint; run the markdown check.
 - [ ] 2.5 Run every check in the verification list and put the counts on the PR.
 
 ## 3. Characterize the `AgentChild` lifecycle
