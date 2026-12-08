@@ -204,6 +204,10 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
     - The unmanaged warning compares the host-local image only, so the plan doesn't treat silence as proof.
     - The runner's default `Config.Cmd` is asserted after the build.
 
+- **2026-12-09T02:30+11:00, round 19 (GPT-6.2 Sol), option 1 only: 1 blocking finding and 1 minor, both fixed.**
+  1. **L2's fixture containers** in `live-tools.sh` get a row-owned label before launch, and cleanup confirms none with that label remain.
+  - **Minor.** The helper list for PR-2 comes from the metafile's edges plus the source imports on each edge.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
