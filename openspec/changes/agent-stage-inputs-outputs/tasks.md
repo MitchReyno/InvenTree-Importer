@@ -408,7 +408,7 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 
 - [x] 14.1 RED: write the admission, web-gate, image-tool and release acknowledgement tests.
 - [x] 14.2 GREEN: admit `/4` in every gate, add its web gates and revised pack web lines, mount the decoder socket, and add the release acknowledgement.
-- [ ] 14.3 Run the checks, and get Mitch's review of the revised pack wording.
+- [x] 14.3 Run the checks, and get Mitch's review of the revised pack wording.
 - [x] 14.4 The shared-VM send path re-checks Match holds at the real send point, after the coordinator acquires a peer, serialised against Match changes (was 11.4).
 - [x] 14.5 The VM relay reports each item the provider accepted, per lot, so a lot group's turn on the VM acknowledges each lineage through its accepted prefix (was 11.5, deferred from PR-I1's review round 2).
 

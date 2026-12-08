@@ -826,6 +826,7 @@ Scope and bar as briefed: the six behaviours of task 14; blocking means reachabl
 - **Fixed — architecture nit:** the image tools section now says both the decoder image and the dispatcher socket are required, and that this PR wires the dispatcher.
 - **Registered:** KI-101 (Medium: the sequence test injects nothing inside the send), KI-102 (Medium: a backpressured frame can outlive the gate's locks).
 - **Stopping:** this is the third round; per the review-loop rule, the loop stops here and the remaining findings are reported.
+- **Mitch, 2026-12-08:** approved the `/4` web wording as it stands (the base pack's web lines and the opening's public-pages and datasheet lines), closing 14.3, and asked for a fourth review round.
 
 ## Changes to the plan
 
