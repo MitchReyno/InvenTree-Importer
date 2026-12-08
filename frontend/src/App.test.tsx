@@ -3011,6 +3011,7 @@ test('a superseded malformed bootstrap landing after a newer generation does not
   }
 }, 30_000)
 
+// TODO(KI-071): model the offline phase with real 404s on unregistered Capture/live routes and start dirty handoffs from a DB-backed tab.
 test('bringing the database online under a no-database dirty draft holds the boundary and keeps writes latched after adoption', async () => {
   history.replaceState(null, '', `#${batchId}/batch`)
   navigationServer()
@@ -3128,6 +3129,7 @@ test('a bootstrap refresh returning setup_required for a new history holds a dir
   }
 }, 30_000)
 
+// TODO(KI-071): model the offline phase with real 404s on unregistered Capture/live routes and wait for a post-adoption socket.
 test('bringing the database online under no-database allows same-history CSRF refresh on restart while keeping writes latched', async () => {
   history.replaceState(null, '', `#${batchId}/batch`)
   navigationServer()
