@@ -241,11 +241,11 @@ Repository Markdown is uneven. Some documents are long unbroken paragraphs, head
 
 #### BI-035 — Faster VM agent turns
 
-Every VM agent turn starts its guest containers from cold, and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. First, the runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports. Then each eligible tool-capable provider relay keeps one prepared guest ready, with its validators compiled, so a claimed turn skips container and Node start-up. Every turn still runs in containers of its own.
+Every VM agent turn starts its guest containers from cold, and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. First, the runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports. Then the coordinator keeps one prepared guest connected and idle per tool route, with its validators compiled, so a claimed turn skips container and Node start-up. Every turn still runs in containers of its own.
 
 - Change: `faster-vm-agent-turns`
 - Status: Proposed
-- Size: M — a build step, then an import split in the guest, then a prepared guest in the relay and turn launcher: three PRs after the plan.
+- Size: M — a build step, then an import split in the guest, then a prepared connection per tool route in the coordinator: three PRs after the plan.
 - Prerequisites: None. Coordinate with BI-022 (`agent-stage-inputs-outputs`) PR-G2, which changes the same guest files.
 - OpenSpec: [faster-vm-agent-turns](../openspec/changes/faster-vm-agent-turns/)
 

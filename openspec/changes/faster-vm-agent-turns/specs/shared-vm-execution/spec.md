@@ -4,7 +4,7 @@
 
 ### Requirement: Relays carry concurrent turns
 
-A provider's relay SHALL carry up to its turn capacity (`INTAKE_VM_RELAY_TURNS`, 1–8, default 8) of turn connections at once. A current relay SHALL keep that capacity as open offers, launched lanes and, for a relay that carries tool turns, at most one prepared guest, and SHALL NOT keep a guest connected to the coordinator while idle. An older relay whose connection starts with TLS SHALL still be admitted with its ready lane. The coordinator SHALL admit every relay's turns at full capacity, apart from status and catalogue connections.
+A provider's relay SHALL carry up to its turn capacity (`INTAKE_VM_RELAY_TURNS`, 1–8, default 8) of turn connections at once. A current relay SHALL keep that capacity as open offers and launched lanes. While no turn runs, it SHALL keep a guest only when the coordinator asked for it, as its route's prepared guest or for a waiter, and the coordinator SHALL close a guest asked for a waiter that has gone within 30 s. An older relay whose connection starts with TLS SHALL still be admitted with its ready lane. The coordinator SHALL admit every relay's turns at full capacity, apart from status and catalogue connections.
 
 #### Scenario: Two turns for one provider
 
@@ -16,13 +16,13 @@ A provider's relay SHALL carry up to its turn capacity (`INTAKE_VM_RELAY_TURNS`,
 
 - **GIVEN** a relay with no turns running
 - **WHEN** it has connected
-- **THEN** it holds one open offer, at most one prepared guest, and no guest connection
+- **THEN** it holds one open offer while below its capacity, and no guest containers other than its route's prepared guest, if the coordinator asked for one
 
 #### Scenario: Capacity reached
 
 - **GIVEN** a relay with turn capacity 1 carrying a running turn
 - **WHEN** another turn for the same route needs a connection
-- **THEN** the relay opens no second connection and prepares no guest until the running turn's guest exits
+- **THEN** the relay opens no second connection until the running turn's guest exits
 
 #### Scenario: Older guest image
 
@@ -34,17 +34,13 @@ A provider's relay SHALL carry up to its turn capacity (`INTAKE_VM_RELAY_TURNS`,
 
 - **GIVEN** a relay carrying turns and an open offer
 - **WHEN** it receives SIGTERM
-- **THEN** it closes every connection, ends its prepared guest, opens no new one and exits once their guests have exited
+- **THEN** it closes every connection, opens no new one and exits once their guests have exited
 
 ### Requirement: Relays start guests only on demand
 
-A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only while a turn or terminal probe of its route waits with no idle or starting connection; the relay SHALL then give the offer a guest and, while still below its capacity, open its next offer. A connection that starts with TLS (an older relay) SHALL be admitted as before.
+A relay lane SHALL offer itself to the coordinator with a plaintext line naming its route, without starting a guest, and the relay SHALL keep one offer open while below its turn capacity. The coordinator SHALL ask an offer for a guest only while a turn or terminal probe of its route waits with no idle or starting connection, or to keep its route's prepared guest; the relay SHALL then start the guest and open its next offer. A connection that starts with TLS (an older relay) SHALL be admitted as before.
 
-The only guest a relay SHALL start before the coordinator asks is one prepared guest for its open offer, and only when the relay carries tool turns and prepared guests are on, which they are unless the relay's configuration turns them off. A prepared guest SHALL have its containers started and its code loaded, but SHALL hold no pairing identity, credential, turn policy or coordinator connection, and SHALL run no provider. A prepared guest and the guests running turns SHALL together stay within the relay's turn capacity.
-
-When the coordinator asks the offer for a guest, the relay SHALL give it the prepared guest only if that guest is ready and was started from the runner image and launch security profile current at the request. Otherwise the relay SHALL start a guest as it does without prepared guests, but only while the coordinator still waits for it; if too little of that wait remains, the relay SHALL close the connection, and the turn goes back to the queue. A guest SHALL carry at most one turn connection in its life.
-
-A relay SHALL remove a prepared guest that no turn claimed when it loses a container, when it is passed over at a request, when its offer closes, or when the relay stops. A prepared guest's lane SHALL stay taken until its containers are confirmed removed. A relay SHALL remove the prepared guests that a relay which died left behind, and only those no turn claimed. A relay SHALL prepare no guest when the VM's memory cannot hold one beyond the always-on allowance and one turn.
+For each route whose guests carry tool turns, the coordinator SHALL keep at most one prepared guest: one asked for with no waiter, which connects and waits idle until a turn of its route takes it. A terminal probe SHALL NOT take a prepared guest. It SHALL ask for one only when all of these hold: the route has no prepared guest starting or idle; the VM's latest memory report holds the always-on allowance and one turn; no hold or backoff applies; and prepared guests are on, which they are unless the worker's configuration turns them off. A turn arriving while the prepared guest starts SHALL wait for it as for any starting guest. A turn that leaves SHALL NOT stop the prepared guest. A prepared guest SHALL hold no credential or turn policy before a turn takes it, SHALL be taken like any idle connection, and SHALL carry at most one turn in its life. Before a turn takes a prepared guest, the coordinator SHALL check that the VM's runner image and seccomp profile have not been refreshed since it asked for that guest, and SHALL close the guest instead if they have. The coordinator SHALL close a prepared guest that has been idle for 10 minutes. After closing a prepared guest, or seeing one close, the coordinator SHALL NOT ask for another for that route until the relay's teardown bound has passed. A turn that finds no offer for its route during that wait SHALL be requeued, not failed as unavailable. After a prepared guest fails to start, the coordinator SHALL NOT ask for one for that route for 5 minutes.
 
 #### Scenario: Unclaimed started guest
 
@@ -60,57 +56,69 @@ A relay SHALL remove a prepared guest that no turn claimed when it loses a conta
 
 #### Scenario: Idle relay
 
-- **GIVEN** a tool-capable relay with no turns and prepared guests on, on a VM with memory for one
+- **GIVEN** a tool-capable relay with no turns, prepared guests on, and a VM whose memory report holds a prepared guest
 - **WHEN** it has connected to the coordinator
-- **THEN** it holds one open offer and one prepared guest, and the coordinator has no guest connection from it
+- **THEN** the coordinator asks one of its offers for a guest, the guest connects and waits idle, and the relay holds one further open offer
 
-#### Scenario: Idle relay without prepared guests
+#### Scenario: Idle relay without a prepared guest
 
-- **GIVEN** a relay with no turns, configured without prepared guests, a plain-route relay, or a VM without memory for a prepared guest
+- **GIVEN** a relay with no turns that is plain-route, or whose worker has prepared guests off, or whose VM has not reported memory that holds one
 - **WHEN** it has connected to the coordinator
 - **THEN** it holds one open offer and no guest containers
 
 #### Scenario: A turn needs a connection
 
-- **GIVEN** an idle relay with one open offer and a ready prepared guest
+- **GIVEN** an idle relay with one open offer and no prepared guest
 - **WHEN** a turn of its route starts
-- **THEN** the coordinator asks that offer for a guest, the relay gives it the prepared guest, opens another offer and prepares another guest, and the turn runs on the given guest
+- **THEN** the coordinator asks that offer for a guest, the relay starts one and opens another offer, and the turn runs on the new guest
 
-#### Scenario: The last free lane
+#### Scenario: A turn takes the prepared guest
 
-- **GIVEN** a relay with turn capacity 1, no turns and a ready prepared guest
-- **WHEN** a turn takes the prepared guest
-- **THEN** the relay opens no further offer and prepares no guest until that turn's guest exits
+- **GIVEN** a tool route with an idle prepared guest
+- **WHEN** a turn of its route starts
+- **THEN** the turn runs on the prepared guest without asking for another, and the coordinator then asks for a new prepared guest for the route
 
-#### Scenario: The prepared guest isn't usable
+#### Scenario: A turn arrives while the prepared guest starts
 
-- **GIVEN** a relay whose prepared guest has exited, lost a container, or was started from a runner image or security profile that has since been replaced
-- **WHEN** the coordinator asks its offer for a guest
-- **THEN** the relay removes that guest, starts one as it does without prepared guests, and the turn runs on the new one
+- **GIVEN** a tool route whose prepared guest has been asked for and has not yet connected
+- **WHEN** a turn of its route starts and then gives up before the guest connects
+- **THEN** no second guest is started while the prepared guest is starting, and the prepared guest is not stopped when the turn gives up
 
-#### Scenario: Removal not confirmed
+#### Scenario: Prepared guest idle too long
 
-- **GIVEN** a prepared guest being removed whose container removal fails
-- **WHEN** the relay would open another offer
-- **THEN** that guest's lane stays taken until a later removal confirms its containers are gone
+- **GIVEN** a prepared guest that no turn or probe has taken for 10 minutes
+- **WHEN** the time passes
+- **THEN** the coordinator closes it, its containers are removed, and a new prepared guest is asked for only after the relay's teardown bound
 
-#### Scenario: Too little of the wait left
+#### Scenario: Turn while the prepared guest drains
 
-- **GIVEN** a turn whose offer was given a guest that could not be handed over, with too little of the coordinator's wait left for a cold start
-- **WHEN** the relay would fall back
-- **THEN** it closes the connection without starting a guest, and the turn goes back to the queue
+- **GIVEN** a relay with turn capacity 1 whose prepared guest has just closed and is still being removed
+- **WHEN** a turn of its route waits out its connection wait
+- **THEN** the turn goes back to the queue, and does not fail as unavailable
+
+#### Scenario: Runner or profile refreshed while prepared
+
+- **GIVEN** an idle prepared guest, and `pnpm vm:setup` then replaces the runner image or the browser seccomp profile while `pnpm dev` runs
+- **WHEN** a turn of its route starts
+- **THEN** the coordinator closes the prepared guest, and the turn runs on a guest started after the refresh
+
+#### Scenario: Probe with a prepared guest
+
+- **GIVEN** a tool route with an idle prepared guest
+- **WHEN** a terminal probe of that route needs a connection
+- **THEN** the probe gets a guest of its own, and the prepared guest stays idle
+
+#### Scenario: Prepared guest fails to start
+
+- **GIVEN** a prepared guest that closes before it connects
+- **WHEN** the coordinator next considers its route
+- **THEN** it applies today's failed-start hold, and asks for no prepared guest for that route for 5 minutes
 
 #### Scenario: Credential changed while prepared
 
-- **GIVEN** a prepared Claude guest, and the operator signs out and signs in to another account before a turn claims it
+- **GIVEN** an idle prepared Claude guest, and the operator signs out and signs in to another account before a turn takes it
 - **WHEN** a turn runs on that guest
-- **THEN** the provider runs with the credential current when the turn's manifest arrived, never one read while the guest was prepared
-
-#### Scenario: Relay dies with a prepared guest
-
-- **GIVEN** a relay holding a prepared guest and no turns
-- **WHEN** the relay process is killed and a new relay of its route starts
-- **THEN** the prepared guest's containers are removed without a coordinator connection, no removal proof or held slot is involved, and a guest that had been claimed is left to the removal-proof rules
+- **THEN** the provider runs with the credential current at the turn's credential read, after its manifest, never one read while the guest was idle
 
 #### Scenario: Startup reap check
 

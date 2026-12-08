@@ -61,7 +61,46 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
     The cause is the one the reviewer named: the socket, the launcher and the sweep each hold part of one run's state. The rule in the design doesn't converge while the relay owns that state. The design must change so the class can't occur, and that choice changes what an idle guest holds, so it goes to Mitch (design "Risks and open decisions").
 
+- **2026-12-08T16:30+11:00, decision (Mitch): option A.** The coordinator owns prepared guests as idle connections. The relay-owned design, its start line, VM sweep and launcher changes are dropped; design, spec, proposal and tasks 3–4 were rewritten for option A.
+- **Impact check before round 4.**
+  - **Coordinator readers.** Every reader of the coordinator's idle and admitted connections: `idlePeer` (a prepared connection is taken like any idle one), `busyConnection` and `routeConnected` (both count it as admitted, which only shows the relay is running), `probeTerminal` (a probe that takes it destroys it after; the route is prepared again), `closeIfUnclaimed` (exempted), and `MAX_TURN_PEERS` (unchanged: prepared guests use relay lanes).
+  - **`LaneOffers`.** In `next()`, a prepared start counts as starting. In `wait()`'s release, it is excluded from the starts a leaving waiter stops. `holdUntil` is respected by `prepare()`.
+  - **Search.** `grep -n "carryTurn\|startLane\|sweep\|start line"` over the change found one stale relay-design line, now fixed.
+
+- **2026-12-08T17:10+11:00, round 4 (GPT-6.2 Sol): 6 blocking findings, all fixed in the plan; 2 minors fixed.** This was the first round on option A.
+  1. **Memory released before Docker releases it.** Fix:
+     - a 90 s draining wait (the relay's own teardown bound) before a route is prepared again;
+     - probes no longer take prepared connections;
+     - the reserve is sized on the start-up peak;
+     - the reserve applies only while prepared guests are on.
+  2. **Capacity-1 relays.** Fix: the spec keeps the 30 s unclaimed window and says "one open offer while below capacity". A turn finding its route draining is requeued, not failed; this has a new scenario.
+  3. **Refreshed runner or seccomp profile.** Fix: `vm:setup` writes a generation stamp (VM first, then host). The coordinator records it at the prepare call and re-reads it at claim, closing a stale prepared guest. This has a new scenario.
+  4. **New launcher with an old image (PR-1).** Fix: an image label selects the bundle launch, falling back to `tsx`. The image keeps `src` and `tsx`, so the reverse order works too. Removing the fallback is a follow-up in task 5.3.
+  5. **Smoke script would hang.** Fix: the script builds and loads both test targets itself and runs each entry point with fixture peers, time limits and teardown. The build also rejects TypeScript imports in its output.
+  6. **Latency measure.** Fix: one coordinator clock, from `vm_turn_acquiring` to `vm_turn_admitted` by turn ID, for cold and prepared turns alike. Probes are excluded, and `go` to greeting is reported separately.
+
+  Minors:
+  - the credential test is now characterization;
+  - the delivery map names the coordinator;
+  - PR-1's coordinator log lines are in its overlap check.
+- **Impact check before round 5.**
+  - **Readers of the new draining state.** `prepareRoutes()`, and `noConnection`'s classification, which now requeues a draining route's turn. The startup reap check uses `probeTerminal`, which skips prepared connections, so it starts its own guest as today.
+  - **`idlePeer` callers** (search `idlePeer(`): `turnConnection`, which may take a prepared connection after the stamp check, and `probeTerminal` via `available(true)`, which skips it.
+  - **`ALWAYS_ON_MIB` readers** (search `ALWAYS_ON_MIB`): `turn-capacity.ts` and its test only. The reserve is now conditional on the setting, so the capacity tests cover both values.
+  - **Launch commands** (search `import tsx` in `tooling/deployment`): `tool-turn.sh`, `relay.mjs`, `personal-claude.sh` and `personal-codex.sh`. All four get the label check; smoke scripts that run tests through `tsx` are unchanged.
+- **2026-12-08T17:45+11:00, round 5 (GPT-6.2 Sol): 6 blocking findings.**
+  - **Option 1, fixed in the plan:**
+    - each launcher resolves the image ID and the bundle label in one inspect and launches the whole set by that ID;
+    - the `go`-to-greeting time moves to the coordinator's clock (`vm_guest_go`, `vm_guest_greeted`), because the relay sees only TLS. Gate releases by failure are not samples.
+  - **Option 2, open:**
+    1. at relay capacity 1, a recovery probe can't get a lane while the prepared guest holds it;
+    2. the generation stamp races with the refresh and with dispatch, and the pairing certificate's expiry isn't capped;
+    3. a worker or egress container that dies while the supervisor waits leaves a broken prepared set;
+    4. the 90 s drain bounds the relay's removal attempt, not confirmed removal, and a coordinator restart forgets it.
+
+    Finding 4 is the same class as rounds 1–4 (removal treated as done before it is confirmed). The stopping rule applies: five plan rounds have run, and option 2's findings still block. Option 2 goes back to Mitch for a decision.
+
 ## Open items
 
-- **Option 2 lifecycle owner: decision needed before PR-3.** See design "Risks and open decisions".
+- **Option 2 after round 5: decision needed (Mitch).** See round 5 above.
 - `catch-version-skew-early` modifies "Relays start guests only on demand"; the sync order is settled at PR-Z (task 5.2).

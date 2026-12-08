@@ -5,7 +5,7 @@
 - **Planning artifacts.** The [proposal](proposal.md) states the problem, the measurements and the reuse assessment, and recommends:
   - esbuild bundles;
   - moving the database layer out of the guest's imports;
-  - prepared guests in the relay;
+  - prepared connections owned by the coordinator;
   - no Ajv standalone code.
 
   The [design](design.md) records the decisions, the prepared-guest state table and the checks. The [spec delta](specs/shared-vm-execution/spec.md) modifies "Relays start guests only on demand".
@@ -28,8 +28,8 @@
 | --- | --- | --- | --- |
 | 1. Guest bundles in the runner image | Build, tooling, deployment scripts | None | Proposal scope "Prebuilt guest code"; design "Bundle each guest entry point…", "The test-only image stages follow the bundles", "Runner digest" |
 | 2. No database layer in the guest | Intake server refactor, guard test | 1 | Design "Keep the database layer out of the guest's imports" |
-| 3. Prepared-guest handshake, launcher and sweep in the VM | Intake server, contracts, launcher | 2 | Spec "Idle relay", "Credential changed while prepared", "Relay dies with a prepared guest", "Removal not confirmed"; design "Hand a prepared guest…" (readiness, pinned generation, removal and the sweep, validators) |
-| 4. Prepared guests in the relay | Relay, coordinator constant, deployment, docs | 3 | Spec delta, all scenarios; design state tables, failures, handover ordering, capacity and memory |
+| 3. Validators warmed before the guest greets | Intake server, contracts | 2 | Spec "Credential changed while prepared"; design "The coordinator keeps one prepared connection per tool route" (readiness and validators) |
+| 4. Prepared connections in the coordinator | Intake server (coordinator), tooling settings, docs | 3 | Spec delta, all scenarios; design state table, failures, capacity and memory |
 | 5. Sync specs and archive | Lifecycle | 1–4 merged | Archived change, synced spec |
 
 ## PR delivery map
@@ -37,9 +37,9 @@
 | Bundle | Outcome and included work | Task/checklist coverage | Why this boundary is sensible | Prerequisites and merge order | Base, branch and subject | Verification and merge gates |
 | --- | --- | --- | --- | --- | --- | --- |
 | PR-0 | This plan and BI-035 | Planning | Review the plan before code | None | `interactive-app` ← `docs/faster-vm-agent-turns`; `docs(faster-vm-agent-turns): plan faster VM agent turns` | `openspec validate --strict`, Markdown lint, plan review rounds, CI |
-| PR-1 | Guests run prebuilt bundles | 1 | One build-and-launch change; touches no BI-022 TypeScript, so it can merge while BI-022 is in flight | PR-0 | `interactive-app` ← `feat/faster-vm-agent-turns-bundles`; `feat(faster-vm-agent-turns): run the guest from prebuilt bundles` | Deployment and dev tests, process tier on a rebuilt runner, VM timings on the PR, review, CI |
+| PR-1 | Guests run prebuilt bundles | 1 | One build-and-launch change. Its only BI-022 TypeScript is two log lines in `coordinator.ts`, so the overlap check in 1.1 covers that file | PR-0 | `interactive-app` ← `feat/faster-vm-agent-turns-bundles`; `feat(faster-vm-agent-turns): run the guest from prebuilt bundles` | Deployment and dev tests, process tier on a rebuilt runner, VM timings on the PR, review, CI |
 | PR-2 | The guest stops loading the database layer | 2 | A pure move in BI-022's files, kept apart so a rebase on either side stays mechanical | PR-1 | `interactive-app` ← `refactor/faster-vm-agent-turns-guest-imports`; `refactor(faster-vm-agent-turns): keep the database layer out of the guest` | Intake unit tests, guard test, process tier, VM timings on the PR, review, CI |
-| PR-3 | A prepared guest per relay (blocked on the lifecycle-owner decision) | 3, 4 | The guest handshake, launcher watch and sweep, and the relay state that drives them only work together, and the spec change lands with them | PR-2 | `interactive-app` ← `feat/faster-vm-agent-turns-prepared-guests`; `feat(faster-vm-agent-turns): keep a prepared guest per relay` | Relay scenario and sequence tests, launcher and guest tests, smoke script, process tier with prepared guests on and off, memory-under-load, cleanup and latency evidence on the PR, review, CI |
+| PR-3 | A prepared connection per tool route | 3, 4 | The validator warm-up is what makes a prepared connection worth keeping, and the spec change lands with the coordinator change | PR-2 | `interactive-app` ← `feat/faster-vm-agent-turns-prepared-guests`; `feat(faster-vm-agent-turns): keep a prepared guest per tool route` | Offer, bridge, capacity and sequence tests, guest warm-up tests, smoke script, live runs with prepared connections on and off, memory-under-load, cleanup and latency evidence on the PR, review, CI |
 | PR-Z | Sync the delta spec into the main specs and archive the change | 5 | Closes the change once its delivered work has merged | Every other bundle merged | `interactive-app` ← `docs/faster-vm-agent-turns-archive`; `docs(faster-vm-agent-turns): sync specs and archive` | Overlap check, strict validation, no unchecked box in the archived `tasks.md`, review, CI |
 
 ## 1. Guest bundles in the runner image
@@ -48,11 +48,11 @@
 - **Outcome:** every guest entry point runs from an esbuild bundle built into the runner image, so no turn or guest service loads TypeScript through `tsx`.
 - **Scope and approach:**
   - **Dependencies.** Add `esbuild` 0.28.2 as a direct `intake-server` dependency, at the version `tsx` already locks. Also add `@sinclair/typebox`, `ajv` and `jsonc-parser` at the versions `contracts` locks, because inlined contracts code resolves them from `intake-server`.
-  - **Build script.** Add `intake-server/scripts/build-guest.cjs`. It bundles `guest-main`, `tool-worker`, `credential-main` and `catalog-main` to `dist/guest/*.mjs` with source maps, and writes a metafile beside them. It bundles `@invimport/*` packages, keeps third-party packages external, and targets the running Node's version. It fails the build if any external import doesn't resolve from `dist/guest`. It takes an `--entry` option, which the `controlled-lifecycle` build stage uses to bundle the lifecycle fixture after copying it beside `frames.ts` (design "The test-only image stages follow the bundles").
-  - **Image.** Add the `guest-build` stage to `runner.Dockerfile`, admit the script in `runner.Dockerfile.dockerignore`, and copy `dist/guest` into `runner`. `controlled-lifecycle` copies its bundled fixture over `dist/guest/tool-worker.mjs`.
-  - **Smoke script.** Add `tooling/deployment/tests/guest-bundle-smoke.sh`, run in the VM against the built `controlled-provider` target. It loads every bundle under `node --no-experimental-strip-types`, then runs a tool turn on the Claude route and on the Codex route through `tool-turn.sh`, a plain-route supervisor turn, and the `credential-main` status and `catalog-main` catalogue reads against fixture stores. Any part that cannot run fails the script, rather than being skipped.
-  - **Timing.** Add `guest_go` and `guest_claimed` to the relay's JSON events, and a `vm_turn_admitted` log line where the coordinator records provider admission. Each PR can then measure from `go` to the claim and to admission; the startup gate's one-at-a-time starts pair the events by route.
-  - **Launch commands.** Change the launches in `tool-turn.sh`, `relay.mjs` `guestArgs`, `personal-claude.sh`, `personal-codex.sh` and the runner `CMD` to `node --enable-source-maps dist/guest/<entry>.mjs`.
+  - **Build script.** Add `intake-server/scripts/build-guest.cjs`. It bundles `guest-main`, `tool-worker`, `credential-main` and `catalog-main` to `dist/guest/*.mjs` with source maps, and writes a metafile beside them. It bundles `@invimport/*` packages, keeps third-party packages external, and targets the running Node's version. It fails the build if any external import doesn't resolve from `dist/guest`, keeps `#/*` and relative imports bundled, and fails if any output imports a TypeScript path. It takes an `--entry` option, which the `controlled-lifecycle` build stage uses to bundle the lifecycle fixture after copying it beside `frames.ts` (design "The test-only image stages follow the bundles").
+  - **Image.** Add the `guest-build` stage to `runner.Dockerfile`, label the runner `org.invimport.guest-format=bundle-1`, admit the script in `runner.Dockerfile.dockerignore`, and copy `dist/guest` into `runner`. `controlled-lifecycle` copies its bundled fixture over `dist/guest/tool-worker.mjs`.
+  - **Smoke script.** Add `tooling/deployment/tests/guest-bundle-smoke.sh`, as the design's verification table describes. It builds and loads `controlled-provider` and `controlled-lifecycle` itself. It runs each entry point as it is used, with `--no-experimental-strip-types`, its own fixture peer or store, a time limit and teardown, and asserts a greeting and finished turn, or the status or catalogue reply. It also runs the new launchers against an image without the bundle label. Any step that fails or times out fails the script; nothing is skipped.
+  - **Timing.** In the coordinator, add `vm_guest_go` where `startGuest` writes `go` and `vm_guest_greeted` at the validated greeting, keyed by the offer's peer, and add `vm_turn_acquiring` where a turn starts looking for a connection and `vm_turn_admitted` at provider admission, both with the turn ID; `vm_turn_admitted` also says how the connection was got. Probes log neither.
+  - **Launch commands.** Change the launches in `tool-turn.sh`, `relay.mjs` `guestArgs`, `personal-claude.sh`, `personal-codex.sh` and the runner `CMD` to `node --enable-source-maps dist/guest/<entry>.mjs`, when the image has the bundle label, and to today's `tsx` launch when it doesn't. Each launcher resolves the image ID and label in one inspect and starts the whole set by that ID (design "Launcher and image in either order").
   - **Tests.** Update `test_tool_turn.py` and the dispatch smoke matchers.
   - **Docs.** Document the bundles in `tooling/deployment/README.md` and `intake-server/src/agents/ARCHITECTURE.md`.
 - **Prerequisites:** None.
@@ -71,7 +71,7 @@
   - `pnpm typecheck:intake`
   - `pnpm vm:setup` to rebuild the runner, then `guest-bundle-smoke.sh`, which is the real-image check. The `controlled-lifecycle` target also runs the cancellation qualification (`tests/dispatch/smoke.sh` with `INTAKE_TEST_VM_LIFECYCLE=controlled`). The process tier's shared-VM tests (`tests/process/shared-vm*.test.ts`) run too, as regressions.
   - A live turn on each route through `pnpm dev`.
-  - Before and after timings from `go` to claim and to provider admission, for a few turns per route, attached to the PR.
+  - Before and after timings from `vm_turn_acquiring` to `vm_turn_admitted` by turn ID, and `vm_guest_go` to `vm_guest_greeted`, for a few turns per route, attached to the PR.
 - **Risks and decisions:** a path-relative read or dynamic import in the guest graph would fail only in the bundle. The smoke script is the gate. The one eval `Worker` (`claude-store-reader.ts`) takes a source string and is unaffected.
 
 - [ ] 1.1 Re-read the shared and intake-server code guidelines and the deployment README. Check BI-022's open PRs for the files above, and record the result in `notes.md`.
@@ -80,10 +80,10 @@
   - [ ] 1.3.1 Add the esbuild dependency and `scripts/build-guest.cjs`, and confirm `pnpm-lock.yaml` gains no new package.
   - [ ] 1.3.2 Add the `guest-build` stage, the dockerignore exception, the `runner` copy and the `controlled-lifecycle` override.
   - [ ] 1.3.3 Switch every guest launch command, and update the dispatch smoke matchers.
-  - [ ] 1.3.4 Add the `guest_go`, `guest_claimed` and `vm_turn_admitted` events, and measure the baseline with them before the bundles are switched on.
+  - [ ] 1.3.4 Add the `vm_guest_go`, `vm_guest_greeted`, `vm_turn_acquiring` and `vm_turn_admitted` events, and measure the baseline with them before the bundles are switched on.
 - [ ] 1.4 Rebuild the runner with `pnpm vm:setup`. Run `guest-bundle-smoke.sh`, the process tier's shared-VM tests and a live turn per route on it, and record the results for the PR.
 - [ ] 1.5 Update the deployment README and agents architecture.
-- [ ] 1.6 Measure from `go` to claim and to provider admission, before and after, for each route. Attach the results to the PR, and record any departure from the design in `notes.md`.
+- [ ] 1.6 Measure from `vm_turn_acquiring` to `vm_turn_admitted` by turn ID, and `vm_guest_go` to `vm_guest_greeted`, before and after, for each route. Attach the results to the PR, and record any departure from the design in `notes.md`.
 - [ ] 1.7 Review PR-1 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 1.8 CI green and PR-1 merged.
 
@@ -119,125 +119,89 @@
 - [ ] 2.6 Review PR-2 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 2.7 CI green and PR-2 merged.
 
-## 3. Prepared-guest handshake, launcher and sweep in the VM
+## 3. Validators warmed before the guest greets
 
 - **PR delivery:** PR-3.
-- **Outcome:**
-  - A guest started as prepared warms its validators, pins its image and profile, and reports `ready`. It does nothing turn-specific until the relay writes `start`.
-  - An unclaimed guest that loses a container ends.
-  - A failed removal is reported, not hidden.
-  - One sweep removes, and confirms gone, the prepared guests no launcher owns and no turn claimed.
+- **Outcome:** a guest compiles the contract validators it uses before it listens or greets, so a prepared connection, and any guest, reaches its turn with them compiled. A long-idle guest still reads its credential only after its manifest.
 - **Scope and approach:**
-  - **Supervisor handshake.** `guest-main.ts`, when `INTAKE_VM_PREPARED=1`:
-    - calls `warmContracts`, then writes `ready` to stdout;
-    - reads one line of at most 16 bytes from stdin;
-    - on `start`, writes `started` to `/run/reap` before reading the pairing identity, then hands the rest of stdin to TLS unchanged;
-    - on EOF exits with code 0; on any other line exits with code 1.
-
-    Without the variable, the guest starts as today.
-  - **Validator warm-up.** Add `warmContracts(names)` to `@invimport/contracts`, using the existing compile-and-cache path. The worker calls it before it listens.
-  - **Launcher.** `tool-turn.sh`, when started as prepared:
-    - resolves the image tag to an ID once, and copies `browser-seccomp.json` into the turn directory (recording its absence if missing), then uses both for every container;
-    - reports the pinned image ID and profile digest on stderr;
-    - labels its containers `bench-intake.prepared=1` and `bench-intake.turn-dir=<dir>`;
-    - takes `flock` on `$turn/lock` before its first container and holds it for its life;
-    - watches egress and worker with `docker wait` until `start`.
-
-    Its cleanup, in every mode, checks that no labelled container remains. If none does, it deletes the turn directory and exits with code 0; otherwise it keeps the turn directory and exits with code 3.
-  - **Sweep.** Add `tooling/deployment/bridge/prepared-sweep.sh`. It considers only `bench-intake.prepared=1` containers, removes those whose launcher lock is free and whose turn has no `started` marker, confirms they are gone, deletes their turn directories, and prints the run IDs it confirmed.
-- **Prerequisites:** task 2, and the open decision on who owns a prepared guest's lifecycle (design "Risks and open decisions"). Tasks 3 and 4 are rewritten for the chosen option before PR-3 starts.
-- **Acceptance:**
-  - Spec "Idle relay": no pairing connection while prepared.
-  - Spec "Credential changed while prepared", "Relay dies with a prepared guest" and "Removal not confirmed".
-  - Design "Hand a prepared guest…": readiness, pinned generation, lost while prepared, removal and the sweep, validators.
-- **TDD approach.** RED first, each failing before the change:
-  - **Handshake:** `ready` after warm-up; `start` followed by TLS bytes in the same chunk; EOF; an oversized line; `started` written before pairing is read.
-  - **`warmContracts`:** compiles once and is reused.
-  - **Credential freshness:** the store changes after the worker starts and before its manifest, and the turn uses the new token.
-  - **`test_tool_turn.py`, with the fake Docker:**
-    - one image ID and the profile copy are used for all three containers, including when the tag moves mid-launch and when the profile is absent;
-    - the watch ends an unclaimed set;
-    - a failed removal exits with code 3 and keeps the turn directory;
-    - the sweep removes an unlocked, unstarted prepared turn and keeps a started, a locked and an unlabelled one.
+  - Add `warmContracts(names)` to `@invimport/contracts`, using the existing compile-and-cache path.
+  - `tool-worker.ts` calls it before it listens on its socket.
+  - `guest-main.ts` calls it before it sends its greeting.
+  - Each passes the names it validates.
+- **Prerequisites:** task 2.
+- **Acceptance:** design "The coordinator keeps one prepared connection per tool route" (readiness and validators); spec "Credential changed while prepared".
+- **TDD approach.**
+  - **RED**, each failing before the change:
+    - **`warmContracts`:** compiles each name once, and a later `validate` reuses the validator.
+    - **Greeting order:** the supervisor greets only after warming.
+  - **Characterization** (passes today, and must keep passing): the credential store changes after the worker starts and before its manifest, and the turn uses the new token.
 - **Verification:**
   - `pnpm --filter @invimport/contracts test`
   - `pnpm --filter @invimport/intake-server test`
   - `pnpm typecheck:intake`
-  - `pnpm test:deployment`
-  - `pnpm lint:tooling`
-- **Risks and decisions:**
-  - Bytes the relay sends right after `start` must reach TLS intact. The same-chunk case covers this.
-  - The watch stops at `start`, so a claimed turn keeps today's teardown path.
+- **Risks and decisions:** a warm-up that throws would stop a guest from greeting. `warmContracts` fails only on a faulty schema, which `validate` would also fail on.
 
-- [ ] 3.1 Re-read the code guidelines. Check BI-022's open PRs for `guest-main.ts`, `tool-worker.ts`, `contracts/src/index.ts` and `tool-turn.sh`, and record the result in `notes.md`.
-- [ ] 3.2 RED: add the handshake, warm-up, credential-freshness, launcher and sweep tests, and record their failures.
-- [ ] 3.3 GREEN: implement the handshake, `warmContracts` and its calls, the launcher's pinning, labels, lock, watch and removal check, and the sweep script.
-- [ ] 3.4 Run the contracts, intake and deployment tests, typecheck and the tooling lint.
+- [ ] 3.1 Re-read the code guidelines. Check BI-022's open PRs for `guest-main.ts`, `tool-worker.ts` and `contracts/src/index.ts`, and record the result in `notes.md`.
+- [ ] 3.2 RED: add the warm-up and greeting-order tests and record their failures. Add the credential-freshness characterization test and record that it passes.
+- [ ] 3.3 GREEN: implement `warmContracts` and its calls.
+- [ ] 3.4 Run the contracts and intake tests and typecheck.
 
-## 4. Prepared guests in the relay
+## 4. Prepared connections in the coordinator
 
 - **PR delivery:** PR-3.
-- **Outcome:** each tool-capable relay keeps one prepared guest when the VM's memory allows, and hands it to the next turn. It falls back to a cold start within the coordinator's wait, and releases a lane only on confirmed removal. Prepared guests can be turned off with `INTAKE_VM_PREPARED_GUESTS=0`.
+- **Outcome:** for each tool route, the coordinator keeps one prepared guest connected and idle when the VM's memory allows, and replaces it after a turn takes it. A route whose prepared starts fail backs off. Prepared connections can be turned off with `INTAKE_VM_PREPARED_GUESTS=0`.
 - **Scope and approach:**
-  - **Relay states.** `relay.mjs` gains the *preparing*, *ready* and *removing* states and the fields in the design's table, beside `carryTurn`.
-  - **Handover.** On `go`, the relay runs the five-step handover. It waits at most 5 s for a *preparing* guest, and checks the generation in one `limactl` round trip.
-  - **Fallback.** The cold fallback runs only while the coordinator's 45 s wait leaves at least the launcher's 15 s bound; otherwise the relay closes the socket. It never waits on a removal.
-  - **Removal and the sweep.** A guest being removed keeps its lane until its launcher exits with code 0 or the sweep reports it. The sweep runs at relay start and every 60 s, also when prepared guests are off.
-  - **Memory gate.** The relay reads the VM's `MemTotal` at start, and prepares only if it covers the allowance, the reserve and one turn.
-  - **Events.** Log the design's PR-3 events.
-  - **Memory reserve.** Raise `ALWAYS_ON_MIB` in `turn-capacity.ts` by the measured reserve, and update its tests and the agents architecture's capacity paragraph.
-  - **Settings.** `tooling/dev/vm.cjs` passes `INTAKE_VM_PREPARED_GUESTS` through, and `settings.cjs` validates it.
-  - **Docs.** Update the agents architecture's lane paragraph and the deployment README.
+  - **`lane-offers.ts`.** Add `prepare(route)` and the per-route prepared start, the prepare backoff and the teardown wait, following the design's state table. The existing `next()` and `wait()` keep their behaviour, except that they treat the prepared start as described.
+  - **`coordinator.ts`.**
+    - `prepareRoutes()` runs on a 1 s timer and on each new offer, for tool routes only.
+    - Prepared connections are marked at admission and exempt from `closeIfUnclaimed`. They have a 10-minute idle close, and the 90 s draining wait after they close unclaimed.
+    - Probes skip prepared connections in `idlePeer`.
+    - The claim of a prepared connection re-reads the generation stamp and closes a stale one.
+    - `noConnection` requeues a turn whose route is draining.
+    - `turnCapacity()` adds the reserve only while prepared guests are on.
+    - A route is prepared only if the memory condition holds.
+    - Log the design's PR-3 events.
+    - The option is read from `INTAKE_VM_PREPARED_GUESTS`.
+  - **Memory reserve.** Raise `ALWAYS_ON_MIB` in `turn-capacity.ts` by the measured reserve.
+  - **Settings.** `tooling/dev/environment.cjs` passes `INTAKE_VM_PREPARED_GUESTS` and `INTAKE_VM_GENERATION_FILE` to the worker, and `settings.cjs` validates them.
+  - **Generation stamp.** `vm-provision.cjs` writes the stamp, VM file first and then the host file, whenever `ensureBrowserPolicy` changes the profile or the runner is loaded or retagged. `pnpm test:dev` covers the write order.
+  - **Docs.** Update the agents architecture's lane and capacity paragraphs and the deployment README.
 - **Prerequisites:** task 3.
-- **Acceptance:** every scenario in the spec delta; the design's rule, state tables, failure table, capacity and memory.
+- **Acceptance:** every scenario in the spec delta; the design's state table, failure table, and capacity and memory rules.
 - **TDD approach.**
-  - **RED.** Add to `tooling/tests/relay-turns.test.cjs`, with a fake `limactl` child, and confirm the new cases fail before the change:
-    - **The spec's scenarios:**
-      - an idle relay: tool-capable, plain, off, and with too little memory;
-      - the handover;
-      - the last free lane;
-      - a guest that isn't usable (exited, lost a container, superseded);
-      - removal not confirmed;
-      - too little of the wait left;
-      - relay stop, and relay death followed by a sweep;
-      - a full relay.
-    - **Relay-specific cases:**
-      - `go` while *preparing*;
-      - a write failure on `start`;
-      - the waiter leaving during the fallback;
-      - an offer refused while a guest is being prepared;
-      - a terminal probe served by the prepared guest.
-    - **A seeded random sequence test** over the design's event list, with events injected between the five handover steps. After every step it checks the design's rule and the state tables' invariants, and it prints the seed and sequence on failure.
-    - **`turn-capacity` tests** for the new allowance, at the real `MemTotal` of the 2 GiB and 4 GiB VM settings.
-  - **GREEN.** The relay and constant changes make them pass.
+  - **RED.** Confirm each new case fails before the change:
+    - **`LaneOffers` unit tests** for the spec's scenarios: prepared start; no second start while it starts; a leaving waiter doesn't stop it; backoff after a failed start; the draining wait after an unclaimed close.
+    - **A seeded random sequence test** over the design's event list. After each event it checks the state table's invariants, and it prints the seed and sequence on failure.
+    - **Bridge tests in `shared-vm-startup.test.ts`** with the existing fake relay, for the cases in the verification table.
+    - **`shared-vm-turn-capacity.test.ts`** cases at the real `MemTotal` of the 2 GiB and 4 GiB settings, with prepared guests on and off.
+    - **Bridge cases** for a probe skipping the prepared connection, a stale stamp closing it, and a capacity-1 relay's turn requeued while its route drains.
+  - **GREEN.** The coordinator, offer and constant changes make them pass.
   - **Regressions.** Every bug the sequence test finds gets a hand-written regression.
 - **Verification:**
-  - `node --test tooling/tests/relay-turns.test.cjs tooling/tests/dev-vm.test.cjs`
-  - `pnpm test:dev`
-  - `pnpm lint:tooling`
   - `pnpm --filter @invimport/intake-server test`
+  - `pnpm typecheck:intake`
+  - `pnpm lint:readability`
+  - `pnpm test:dev`
   - `guest-bundle-smoke.sh` on a rebuilt runner.
-  - A live run through `pnpm dev`, with prepared guests on and off, on both routes. The fake-Lima process tests (`concurrent-relay-turns.test.ts`) run as regressions only.
+  - A live run through `pnpm dev` with prepared connections on and off, on both routes. The fake-Lima process tests (`concurrent-relay-turns.test.ts`) run as regressions only.
   - **Manual VM evidence on the PR:**
-    - idle RSS of a prepared set per route;
-    - the VM at its turn capacity from its real `MemTotal`, with both relays replenishing and a terminal probe running, at 2 GiB and 4 GiB, with no OOM kill;
-    - the relay declining to prepare on a VM too small;
-    - SIGTERM and SIGKILL of a relay while its guest is *preparing* and while *ready*, then `docker ps -a` once the next relay's sweep has run;
-    - a stalled `docker rm`;
-    - a `pnpm vm:setup` refresh between preparation and claim, with the turn using a fresh guest;
-    - time from `go` to the claim and to provider admission, for several turns per route, before and after.
+    - peak RSS during start-up and idle RSS of a prepared set per route;
+    - the VM at its turn capacity from its real `MemTotal`, with both routes replenishing and a terminal probe running, at 2 GiB and 4 GiB, with no OOM kill;
+    - a relay restart and a coordinator restart with prepared connections open, then `docker ps -a` once teardown has run;
+    - time from `vm_turn_acquiring` to `vm_turn_admitted` by turn ID, for several turns per route, before and after, prepared and cold;
+    - a `vm:setup` profile refresh and a runner retag with a prepared connection idle, then a turn that runs on a fresh guest.
 - **Risks and decisions:**
-  - If the measured reserve exceeds 448 MiB, stop before the relay work and amend the plan (design "Risks and open decisions").
-  - Record the cold path's unconfirmed removal in the known-issues register, unless it is fixed alongside.
+  - If the reserve would drop a 4 GiB VM below 3 turns at its reported `MemTotal`, stop before the coordinator work and amend the plan.
+  - BI-022 PR-G2 also changes `coordinator.ts`; check its state before starting.
 
-- [ ] 4.1 Re-read the code guidelines. Check BI-022's open PRs for `relay.mjs`, `turn-capacity.ts` and the agents architecture, and record the result in `notes.md`.
-- [ ] 4.2 Measure the idle RSS of one prepared set per route in the VM, and record it and the reserve in `notes.md`. Stop and amend the plan if the reserve exceeds 448 MiB.
-- [ ] 4.3 RED: add the relay scenario cases, the relay-specific cases, the seeded sequence test and the `turn-capacity` cases, and record their failures.
-- [ ] 4.4 GREEN: implement the states, handover, generation check, deadline-bound fallback, confirmed release, periodic sweep, memory gate, events, off switch and allowance.
+- [ ] 4.1 Re-read the code guidelines. Check BI-022's open PRs for `coordinator.ts`, `lane-offers.ts`, `turn-capacity.ts` and the agents architecture, and record the result in `notes.md`.
+- [ ] 4.2 Measure the start-up peak and idle RSS of one prepared set per route in the VM, and the `MemTotal` of the 2 GiB and 4 GiB settings. Record them and the reserve in `notes.md`, and stop and amend the plan if the 4 GiB VM would fall below 3 turns.
+- [ ] 4.3 RED: add the `LaneOffers` cases, the seeded sequence test, the bridge cases and the capacity cases, and record their failures.
+- [ ] 4.4 GREEN: implement the prepared start, the prepare loop, the idle-close exemption and 10-minute close, the backoff and teardown wait, the memory condition, the events, the off switch and the allowance.
   - [ ] 4.4.1 Add a hand-written regression for each failure the sequence test found.
-- [ ] 4.5 Pass the setting through `tooling/dev`, and update the agents architecture and deployment README. Claim a known-issues entry for the cold path's unconfirmed removal, unless it is fixed in this PR.
-- [ ] 4.6 Rebuild the runner. Run the smoke script, and do live runs through `pnpm dev` with prepared guests on and off; record the results.
-- [ ] 4.7 Gather the manual VM evidence (memory under load and on a small VM, cleanup after stop, kill and a stalled removal, refresh between preparation and claim, latency) and attach it to the PR.
+- [ ] 4.5 Pass the setting through `tooling/dev`, and update the agents architecture and deployment README.
+- [ ] 4.6 Rebuild the runner. Run the smoke script, and do live runs through `pnpm dev` with prepared connections on and off; record the results.
+- [ ] 4.7 Gather the manual VM evidence (memory under load, cleanup after relay and coordinator restarts, latency) and attach it to the PR.
 - [ ] 4.8 Review PR-3 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 4.9 CI green and PR-3 merged.
 
@@ -253,7 +217,7 @@
 
 - [ ] 5.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
 - [ ] 5.2 Run `pnpm openspec:overlap --change faster-vm-agent-turns`. If `catch-version-skew-early` has synced first, rewrite this change's modified blocks onto its synced text, keeping both rules (design "Risks and open decisions"). Then sync the delta spec into the main specs.
-- [ ] 5.3 Record the final open items in `notes.md`, archive the change, update BI-035's link and status in the index, and check that the index links resolve.
+- [ ] 5.3 Record the final open items in `notes.md`, including a backlog item to remove the launchers' `tsx` fallback once no supported image lacks the bundle label, archive the change, update BI-035's link and status in the index, and check that the index links resolve.
 
 ## Delivery evidence and lifecycle follow-up
 
