@@ -129,6 +129,13 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   2. **Live plain subscription cases weren't selected.** They now have named, must-run commands with their `INTAKE_TEST_LIVE_*` opt-ins, beside `live-tools.sh`.
   - **Minor.** The refresh regression asserts every container's image ID, egress included.
 
+- **2026-12-08T20:30+11:00, round 9 (GPT-6.2 Sol), option 1 only: 3 blocking findings.** Rounds 7, 8 and 9 all found the same class: a check whose image, launcher, relay settings or expected command didn't match the cases it named. The shared rule is that every qualification case must state all four.
+  - **Design change.** The scattered smoke and live rules became one qualification matrix in the design. Each row names its image, launcher (relay and `tool-turn.sh` from one checkout), relay settings, named cases and expected container command.
+  - **The three findings are rows in it:**
+    - the production worker is proven by live tool turns (L2), with command assertions;
+    - old launcher on the new lifecycle image expects `tsx` (O3);
+    - live plain cases get one paired plain subscription relay each, with built-in tools unset (L1).
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.

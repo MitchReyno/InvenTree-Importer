@@ -46,7 +46,7 @@
   - **Dependencies.** Add `esbuild` 0.28.2 as a direct `intake-server` dependency, at the version `tsx` already locks. Also add `@sinclair/typebox`, `ajv` and `jsonc-parser` at the versions `contracts` locks, because inlined contracts code resolves them from `intake-server`.
   - **Build script.** Add `intake-server/scripts/build-guest.cjs`. It bundles `guest-main`, `tool-worker`, `credential-main` and `catalog-main` to `dist/guest/*.mjs` with source maps, and writes a metafile beside them. It bundles `@invimport/*` packages, keeps third-party packages external, and targets the running Node's version. It fails the build if any external import doesn't resolve from `dist/guest`, keeps `#/*` and relative imports bundled, and fails if any output imports a TypeScript path. It takes an `--entry` option, which the `controlled-lifecycle` build stage uses to bundle the lifecycle fixture after copying it beside `frames.ts` (design "The test-only image stages follow the bundles").
   - **Image.** Add the `guest-build` stage to `runner.Dockerfile`, label the runner `org.invimport.guest-format=bundle-1`, admit the script in `runner.Dockerfile.dockerignore`, and copy `dist/guest` into `runner`. `controlled-lifecycle` copies its bundled fixture over `dist/guest/tool-worker.mjs`.
-  - **Smoke script.** Add `tooling/deployment/tests/guest-bundle-smoke.sh`, as the design's verification table describes. It builds and loads `controlled-provider` and `controlled-lifecycle` itself. It runs each entry point as it is used, with `--no-experimental-strip-types`, its own fixture peer or store, a time limit and teardown, and asserts a greeting and finished turn, or the status or catalogue reply. It also runs the new launchers against an image without the bundle label. Each case asserts the command the containers actually ran (the `.mjs` entry and no `tsx` loader on a labelled image, the `tsx` fallback on an unlabelled one). It runs the offline paired cases by name (the `claude` and `codex` plain cases of `shared-vm.test.ts` with `INTAKE_VM_PAIR`, and `shared-vm-cancellation.test.ts` with `INTAKE_TEST_VM_LIFECYCLE=controlled`) and fails if a selected case does not run. It also retags, and retags and prunes, between a launcher's inspect and launch, asserting every container's `.Image`. Live qualification runs separately on the personal image, each case named and required to run: the `personal-subscription` and `chatgpt-subscription` cases of `shared-vm.test.ts` with their `INTAKE_TEST_LIVE_*` opt-ins, and native tool turns through `live-tools.sh` once per provider. On `controlled-lifecycle` it runs the cancellation qualification with both the new and the old launch. Any step that fails or times out fails the script; nothing is skipped.
+  - **Smoke script and live rows.** Add `tooling/deployment/tests/guest-bundle-smoke.sh` for rows O1–O6 of the design's qualification matrix, and document the L1 and L2 commands (relay settings included) in `tooling/deployment/README.md`. Every row selects its cases by name, fails if a selected case doesn't run, and checks each container's `.Image` and command as the row expects.
   - **Timing.** In the coordinator, add `vm_guest_go` where `startGuest` writes `go` and `vm_guest_greeted` at the validated greeting, keyed by the offer's peer, and add `vm_turn_acquiring` where a turn starts looking for a connection and `vm_turn_admitted` at provider admission, with a per-attempt sample ID; `vm_turn_admitted` is logged once where the startup gate admits the provider (its first validated provider frame, the effort frame included), never for a failure, timeout or cleanup release, with the route, the peer and how the connection was got. `vm_guest_go` and `vm_guest_greeted` say whether a turn or a probe asked for the guest. Unit regressions cover a failed acquisition, a retry and a probe in between, and an effort frame before the session frame.
   - **Launch commands.** Change the launches in `tool-turn.sh`, `relay.mjs` `guestArgs`, `personal-claude.sh`, `personal-codex.sh` and the runner `CMD` to `node --enable-source-maps dist/guest/<entry>.mjs`, when the image has the bundle label, and to today's `tsx` launch when it doesn't. Each launcher resolves the image ID and label in one inspect and starts the whole set by that ID (design "Launcher and image in either order").
   - **Tests.** Update `test_tool_turn.py` and the dispatch smoke matchers.
@@ -65,7 +65,7 @@
   - `node --test tooling/tests/dev-runner-digest.test.cjs tooling/tests/relay-turns.test.cjs`
   - `pnpm lint:tooling`
   - `pnpm typecheck:intake`
-  - `pnpm vm:setup` to rebuild the runner, then `guest-bundle-smoke.sh`, which is the real-image check. The `controlled-lifecycle` target also runs the cancellation qualification (`tests/dispatch/smoke.sh` with `INTAKE_TEST_VM_LIFECYCLE=controlled`). The process tier's shared-VM tests (`tests/process/shared-vm*.test.ts`) run too, as regressions.
+  - `pnpm vm:setup` to rebuild the runner, then every row of the design's qualification matrix: O1–O6 through `guest-bundle-smoke.sh`, and L1 and L2 on the personal image. The fake-Lima process tier runs too, as regressions.
   - A live turn on each route through `pnpm dev`.
   - Before and after timings from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted` for the matching peer, for a few turns per route, attached to the PR.
 - **Risks and decisions:** a path-relative read or dynamic import in the guest graph would fail only in the bundle. The smoke script is the gate. The one eval `Worker` (`claude-store-reader.ts`) takes a source string and is unaffected.
@@ -77,7 +77,7 @@
   - [ ] 1.3.2 Add the `guest-build` stage, the dockerignore exception, the `runner` copy and the `controlled-lifecycle` override.
   - [ ] 1.3.3 Switch every guest launch command, and update the dispatch smoke matchers.
   - [ ] 1.3.4 Add the `vm_guest_go`, `vm_guest_greeted`, `vm_turn_acquiring` and `vm_turn_admitted` events, and measure the baseline with them before the bundles are switched on.
-- [ ] 1.4 Rebuild the runner with `pnpm vm:setup`. Run `guest-bundle-smoke.sh`, the process tier's shared-VM tests and a live turn per route on it, and record the results for the PR.
+- [ ] 1.4 Rebuild the runner with `pnpm vm:setup`. Run every qualification matrix row (O1–O6, L1, L2) and record each row's result for the PR.
 - [ ] 1.5 Update the deployment README and agents architecture.
 - [ ] 1.6 Measure from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted`, before and after, for each route. Attach the results to the PR, and record any departure from the design in `notes.md`.
 - [ ] 1.7 Review PR-1 at its exact head until a round finds nothing blocking, then publish it.
@@ -103,14 +103,14 @@
   - `pnpm typecheck:intake`
   - `pnpm lint:readability`
   - `pnpm lint:unused`
-  - `guest-bundle-smoke.sh` and the process tier's shared-VM tests on a rebuilt runner.
+  - Every qualification matrix row on a rebuilt runner.
   - The guest's module load time before and after, attached to the PR.
 - **Risks and decisions:** this task edits files BI-022 also edits. Keep the move mechanical and in its own commit, and rebase on whichever BI-022 PR lands first.
 
 - [ ] 2.1 Re-read the code guidelines. Check BI-022's open PRs for `native-turn.ts`, `session-runner.ts` and `tool-worker.ts`, and record the result in `notes.md`.
 - [ ] 2.2 RED: add the guard test and record its failure naming the database packages.
 - [ ] 2.3 GREEN: move the helpers in one pure-move commit, repoint the importers, and record the moved helper list in `notes.md`.
-- [ ] 2.4 Run the intake unit tests unchanged, typecheck and the lints. Rebuild the runner, and run `guest-bundle-smoke.sh` and the process tier's shared-VM tests.
+- [ ] 2.4 Run the intake unit tests unchanged, typecheck and the lints. Rebuild the runner, and run every qualification matrix row.
 - [ ] 2.5 Measure module load in the image before and after, and attach the result to the PR.
 - [ ] 2.6 Review PR-2 at its exact head until a round finds nothing blocking, then publish it.
 - [ ] 2.7 CI green and PR-2 merged.
