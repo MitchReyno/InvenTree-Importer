@@ -230,6 +230,7 @@ async function runScenario(scenario: Scenario, stop?: Stop) {
           } catch (error) {
             broken.push(`save ${save}: ${(error as Error).message}`)
           }
+          // TODO(KI-085): fields are listed in key order, so the old lead's saves compare unequal.
           const changed = Object.keys({ ...onDisk, ...saved }).filter(
             (field) =>
               JSON.stringify((onDisk as Checkpoint | undefined)?.[field]) !==
