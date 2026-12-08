@@ -20,9 +20,7 @@ export { RefreshReports, RefreshSignalContext, useReportRefreshing } from './Ref
 export { AskReasonContext, useAskReason } from './AskReasonContext'
 export { IntakeConnectionProvider, useIntakeConnection } from './IntakeConnection'
 export {
-  type BoundaryHandoff,
   BoundaryHandoffContext,
-  useBoundaryHandoff,
   useWriteGate,
   useWritesBlocked,
   WriteGateContext,
