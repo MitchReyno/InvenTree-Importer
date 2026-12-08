@@ -46,9 +46,29 @@ test(
       'the sibling greets',
       120_000,
     )
-    const siblingContainers = new Set((await guestContainers()).map((each) => each.id))
+    // Its start report releases the startup gate, which would otherwise hold the next turn
+    // before it asks for a guest.
+    await within(
+      async () => (await sessionState(world.pool, sibling.attempt)).native_session_id !== null,
+      'the sibling reports its start',
+      120_000,
+    )
     await setGreetingHold(true)
-    progress('sibling greeted; hold set; starting the held turn')
+    // Guests start only on demand, but one started before the hold (a probe's, or a spare) and
+    // left idle would carry the held turn past the barrier. So the held turn starts only once
+    // the sibling's three containers are the VM's only guests.
+    let guests: string[] = []
+    await within(
+      async () => {
+        guests = (await guestContainers()).map((each) => each.name)
+        const turns = new Set(guests.map((each) => each.replace(/-(peer|egress)$/, '')))
+        return turns.size === 1 && guests.length === 3
+      },
+      "only the sibling's guest in the VM",
+      30_000,
+    )
+    const siblingContainers = new Set((await guestContainers()).map((each) => each.id))
+    progress(`sibling greeted; hold set; guests ${guests.join(', ')}; starting the held turn`)
 
     const heldRun = world.run(held)
     await within(() => world.entered.has(held.attempt), 'the held turn enters the driver', 30_000)

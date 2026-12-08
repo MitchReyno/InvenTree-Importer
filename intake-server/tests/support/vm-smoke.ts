@@ -194,8 +194,9 @@ export async function guestContainers(): Promise<Created[]> {
     })
 }
 
+/** A container's output, its error output included, which `docker logs` writes to its own. */
 export async function containerLogs(id: string) {
-  return inVm(['docker', 'logs', id]).catch(() => '')
+  return inVm(['sh', '-c', 'docker logs "$1" 2>&1', 'sh', id]).catch(() => '')
 }
 
 /** Waits for `check` to hold, failing with `what` after `ms`. */
