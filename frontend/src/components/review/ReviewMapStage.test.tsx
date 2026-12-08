@@ -728,12 +728,17 @@ describe('ReviewMapStage', () => {
     expect(unlink).toBeDisabled()
     expect(client.snapshot).toHaveBeenCalledTimes(2)
 
-    // A live hint while the reread is in flight: the edit carries its revision, so the reread is
-    // enough.
+    // A live hint while the reread is in flight fences it: only a read started after the hint
+    // verifies the next edit, which the hint's reconciliation then reads.
     act(() => freshReads(cache).noteHint())
     await act(async () => {
       reread.resolve(linked)
       await reread.promise
+    })
+    expect(unlink).toBeDisabled()
+    vi.mocked(client.snapshot).mockResolvedValueOnce(linked)
+    await act(async () => {
+      await cache.invalidateQueries({ queryKey: serverQueryKey(fixtureScope, 'media', batch.id) })
     })
     await waitFor(() => expect(unlink).toBeEnabled())
     fireEvent.click(unlink)

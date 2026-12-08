@@ -7,15 +7,22 @@ import {
   type QueryFunctionContext,
   type QueryKey,
 } from '@tanstack/react-query'
+import type { Relevance } from './live-relevance'
 import { awaitReadReplacingCancels, type ReplacedReadOptions } from './replaced-reads'
 
 /** A request a key's query function started: its number for that key and its global start order. */
 interface Request {
   generation: number
   startOrder: number
+  /** A command-relevant hint arrived while it ran, so it can be retained but never verify. */
+  overtaken?: boolean
 }
 
+/** Every read is relevant: what an unscoped hint means. */
+const EVERY_READ = (): Relevance => ({ command: true, display: true })
+
 interface KeyEntry {
+  queryKey: QueryKey
   generations: number
   /** The newest request started; only its result can be adopted. */
   newest?: Request
@@ -24,6 +31,14 @@ interface KeyEntry {
   produced?: number
   /** The request whose result the cache holds, while no manual write, failure or pause has replaced it. */
   adopted?: Request
+  /** The newest adopted request that verifies commands: one no relevant hint overtook. */
+  verifiedRead?: Request
+  /** The order of the latest hint relevant to this key's commands; revisionless gates wait on it. */
+  commandStamp: number
+  /** The order of the latest hint relevant to what this key displays. */
+  displayStamp: number
+  /** The latest `ready`, reset or coverage loss: only a read started after it counts as current. */
+  startBoundary: number
   /** The data that result put in the cache; a state change keeps the proof only if it restores it. */
   adoptedData?: unknown
   /** The query's data update count at the last manual write, to tell which write is newest. */
@@ -52,7 +67,6 @@ export class FreshReadRegistry {
   readonly #entries = new Map<string, KeyEntry>()
   readonly #listeners = new Set<() => void>()
   #order = 0
-  #lastHint = 0
   #lastLoss = 0
   #version = 0
   #coverageCheck: (() => void) | undefined
@@ -104,7 +118,7 @@ export class FreshReadRegistry {
     const hash = hashKey(queryKey)
 
     return async (context) => {
-      const request = this.#begin(hash)
+      const request = this.#begin(hash, queryKey)
       const data = await read(context)
       this.#produced(hash, request.generation)
       return data
@@ -114,7 +128,7 @@ export class FreshReadRegistry {
   /** Mounts an observer of a key; the returned cleanup unmounts it. */
   observe(queryKey: QueryKey, observer: symbol, mountOrder: number) {
     const hash = hashKey(queryKey)
-    this.#entry(hash).observers.set(observer, mountOrder)
+    this.#entry(hash, queryKey).observers.set(observer, mountOrder)
 
     return () => {
       this.#entries.get(hash)?.observers.delete(observer)
@@ -139,10 +153,12 @@ export class FreshReadRegistry {
       }
       if (
         entry.adopted !== undefined ||
+        entry.verifiedRead !== undefined ||
         entry.adoptedData !== undefined ||
         entry.produced !== undefined
       ) {
         entry.adopted = undefined
+        entry.verifiedRead = undefined
         entry.adoptedData = undefined
         entry.produced = undefined
         changed = true
@@ -153,10 +169,16 @@ export class FreshReadRegistry {
     }
   }
 
-  /** Whether the cache holds a result whose request started after this observer mounted. */
+  /**
+   * Whether the key holds a verifying result whose request started after this observer mounted:
+   * one no command-relevant hint overtook. A later overtaken read shown as retained data doesn't
+   * revoke it.
+   */
   verified(queryKey: QueryKey, mountOrder: number | undefined) {
-    const adopted = this.#entries.get(hashKey(queryKey))?.adopted
-    return mountOrder !== undefined && adopted !== undefined && adopted.startOrder > mountOrder
+    const verifiedRead = this.#entries.get(hashKey(queryKey))?.verifiedRead
+    return (
+      mountOrder !== undefined && verifiedRead !== undefined && verifiedRead.startOrder > mountOrder
+    )
   }
 
   /**
@@ -165,13 +187,17 @@ export class FreshReadRegistry {
    * change the app heard of.
    */
   settledAfterHint(queryKey: QueryKey, mountOrder: number | undefined) {
-    const adopted = this.#entries.get(hashKey(queryKey))?.adopted
+    const entry = this.#entries.get(hashKey(queryKey))
+    const adopted = entry?.adopted
     const settled = this.#client.getQueryState(queryKey)?.fetchStatus === 'idle'
+    if (entry === undefined || adopted === undefined) {
+      return false
+    }
     return (
       settled &&
       this.verified(queryKey, mountOrder) &&
-      adopted !== undefined &&
-      adopted.startOrder > this.#lastHint
+      adopted === entry.verifiedRead &&
+      adopted.startOrder > entry.commandStamp
     )
   }
 
@@ -181,8 +207,12 @@ export class FreshReadRegistry {
    * that is only being refreshed.
    */
   adoptedAfterHint(queryKey: QueryKey) {
-    const adopted = this.#entries.get(hashKey(queryKey))?.adopted
-    return adopted !== undefined && adopted.startOrder > this.#lastHint
+    const entry = this.#entries.get(hashKey(queryKey))
+    const adopted = entry?.adopted
+    if (entry === undefined || adopted === undefined) {
+      return false
+    }
+    return adopted.startOrder > entry.displayStamp && adopted.startOrder > entry.startBoundary
   }
 
   /**
@@ -205,7 +235,7 @@ export class FreshReadRegistry {
    * shown read no longer verifies a command until a newer one lands.
    */
   noteUnavailable(queryKey: QueryKey) {
-    const entry = this.#entry(hashKey(queryKey))
+    const entry = this.#entry(hashKey(queryKey), queryKey)
     const running = this.#client.getQueryState(queryKey)?.fetchStatus === 'fetching'
     // A read still running when the wait gave up counts once it lands: the failure is placed just
     // before it started.
@@ -268,16 +298,41 @@ export class FreshReadRegistry {
     this.#coverageCheck?.()
   }
 
-  /** Records that a live hint arrived, before any reconciliation it causes. */
-  noteHint() {
-    this.#lastHint = this.nextOrder()
+  /**
+   * Records a live hint synchronously on receipt, before any reconciliation it causes: each tracked
+   * key stamps the orders its relevance names. A command-relevant hint also fences the key's
+   * in-flight read, so it can never verify: a read from before the key's previous command stamp is
+   * cancelled, keeping the data already adopted, while a replacement started after it runs on as
+   * retained data. A boundary (`ready`, a reset or coverage loss) also moves each relevant key's
+   * start-order boundary.
+   */
+  noteHint(relevant: (queryKey: QueryKey) => Relevance = EVERY_READ, boundary = false) {
+    this.#stamp(relevant, boundary)
     this.#changed()
   }
 
-  /** Records that the live channel stopped covering the scope: a hint, and a loss of coverage. */
+  /** Records that the live channel stopped covering the scope: a boundary for every read. */
   noteCoverageLost() {
-    this.#lastHint = this.#lastLoss = this.nextOrder()
+    this.#lastLoss = this.#stamp(EVERY_READ, true)
     this.#changed()
+  }
+
+  #stamp(relevant: (queryKey: QueryKey) => Relevance, boundary: boolean) {
+    const order = this.nextOrder()
+    for (const entry of this.#entries.values()) {
+      const relevance = relevant(entry.queryKey)
+      if (relevance.display) {
+        entry.displayStamp = order
+      }
+      if (relevance.command) {
+        this.#fence(entry)
+        entry.commandStamp = order
+        if (boundary) {
+          entry.startBoundary = order
+        }
+      }
+    }
+    return order
   }
 
   /**
@@ -312,10 +367,29 @@ export class FreshReadRegistry {
     await cancelled
   }
 
-  #entry(hash: string) {
+  /** Fences a key's in-flight read against a command-relevant hint about to be stamped. */
+  #fence(entry: KeyEntry) {
+    const running = entry.newest
+    const fetching = this.#client.getQueryState(entry.queryKey)?.fetchStatus !== 'idle'
+    if (!running || !fetching || entry.adopted === running) {
+      return
+    }
+    const replacement = entry.commandStamp > 0 && running.startOrder > entry.commandStamp
+    running.overtaken = true
+    if (!replacement) {
+      // Reverting and silent, so an awaited reload rejects and waits for the replacement.
+      void this.cancel({ queryKey: entry.queryKey, exact: true }, { revert: true, silent: true })
+    }
+  }
+
+  #entry(hash: string, queryKey: QueryKey) {
     let entry = this.#entries.get(hash)
     if (!entry) {
       entry = {
+        queryKey,
+        commandStamp: 0,
+        displayStamp: 0,
+        startBoundary: 0,
         generations: 0,
         cancelled: new Set(),
         observers: new Map(),
@@ -326,8 +400,8 @@ export class FreshReadRegistry {
     return entry
   }
 
-  #begin(hash: string): Request {
-    const entry = this.#entry(hash)
+  #begin(hash: string, queryKey: QueryKey): Request {
+    const entry = this.#entry(hash, queryKey)
     entry.generations += 1
     entry.newest = { generation: entry.generations, startOrder: this.nextOrder() }
     entry.produced = undefined
@@ -348,6 +422,10 @@ export class FreshReadRegistry {
       if (entry) {
         // Only mounted observers outlive their query; its requests can no longer publish.
         this.#entries.set(hash, {
+          queryKey: entry.queryKey,
+          commandStamp: entry.commandStamp,
+          displayStamp: entry.displayStamp,
+          startBoundary: entry.startBoundary,
           generations: entry.generations,
           cancelled: new Set(),
           failedAt: entry.failedAt,
@@ -428,6 +506,9 @@ export class FreshReadRegistry {
       return
     }
     entry.adopted = entry.newest
+    if (!entry.newest?.overtaken) {
+      entry.verifiedRead = entry.newest
+    }
     entry.adoptedData = state.data
     entry.lastRead = entry.newest?.startOrder
     // Only the newest request can publish, so older cancelled markers are no longer needed.
@@ -438,8 +519,9 @@ export class FreshReadRegistry {
 
   #clear(entry: KeyEntry) {
     entry.adoptedData = undefined
-    if (entry.adopted !== undefined) {
+    if (entry.adopted !== undefined || entry.verifiedRead !== undefined) {
       entry.adopted = undefined
+      entry.verifiedRead = undefined
       this.#changed()
     }
   }
