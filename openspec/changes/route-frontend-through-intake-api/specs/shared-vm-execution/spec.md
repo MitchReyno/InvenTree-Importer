@@ -40,7 +40,7 @@ The intake server SHALL be the only component that asks a guest to change a Clau
 
 - **GIVEN** a Codex status poll that can complete or cancel a login
 - **WHEN** that same poll is presented again
-- **THEN** the guest is not called again, nothing about that poll is stored, and the next scheduled poll uses a new key
+- **THEN** the guest is not called again, the poll response is not stored, the dispatch key is kept, and the next scheduled poll uses a new key
 
 #### Scenario: Replayed command
 

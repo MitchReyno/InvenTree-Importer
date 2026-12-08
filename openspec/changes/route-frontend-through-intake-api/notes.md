@@ -20,6 +20,8 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 
 - **2026-12-08T15:37+11:00, planning:** The sixth review was read-only and blocking. It was another case of the same replay class: the impact check above had left Codex `status` off the guard, and `CodexAccount.action('status', loginId)` can cancel or promote a login (`codex-login.ts`). The rule is now every effectful guest call, not only commands that write a row. Each logical status poll has its own dispatch key, recorded before the guest call and not stored. A replay of that poll does not call the guest. The next poll uses a new key. Search `rg -n "action === " intake-server/src/agents/shared-vm/codex-login.ts` finds `cancel`, `status` and `disconnect`; `start` is the remaining branch. All four are effectful and take a dispatch key. The display status read and Claude's revision `GET` change nothing and stay unkeyed. Idempotency rows are not cleared: `idempotency_immutable` rejects update and delete.
 
+- **2026-12-08T15:43+11:00, planning:** The seventh review was read-only and approved. Its notes were wording. The API returns a stored receipt; the worker only refuses a second dispatch. The overlap test holds the first handler after it has entered the in-process set, which is an order the implementation can reach. A repeated status poll keeps the dispatch key and does not store the poll response. The separate command socket does not keep `readModels` running: that read refuses while a credential action is `busy` or `pending`, and a credential action stops a catalogue read already under way (`codex-login.ts`).
+
 ## Unexpected challenges
 
 None yet.
