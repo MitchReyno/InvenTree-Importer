@@ -1239,7 +1239,6 @@ test('a live subscription with a repeated cursor or over 100 cursors is refused'
     type: 'subscribe',
     protocol: LIVE_PROTOCOL,
     csrf_token: 'a'.repeat(64),
-    batch_id: null,
     cursors,
   })
   const first = '10000000-0000-4000-8000-000000000001'

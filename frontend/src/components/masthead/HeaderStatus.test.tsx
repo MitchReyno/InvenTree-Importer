@@ -1901,7 +1901,7 @@ test('with contact recovery pending, a reconnect, ready and reset send no furthe
   // The recovery check stays open, so only another trigger could send a second one.
   api.checkConnection = vi.fn(() => new Promise<ConnectionStatusDto>(() => undefined))
   const view = render(
-    <LiveUpdates csrfToken={'a'.repeat(64)} batchId={null} refreshBootstrap={() => undefined}>
+    <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={() => undefined}>
       <IntakeConnectionProvider
         read={read}
         refreshBootstrap={() => undefined}

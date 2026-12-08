@@ -138417,7 +138417,6 @@
           "type",
           "protocol",
           "csrf_token",
-          "batch_id",
           "cursors"
         ],
         "properties": {
@@ -138426,23 +138425,12 @@
             "type": "string"
           },
           "protocol": {
-            "const": "bench-intake-live/2",
+            "const": "bench-intake-live/3",
             "type": "string"
           },
           "csrf_token": {
             "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
             "type": "string"
-          },
-          "batch_id": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "cursors": {
             "maxItems": 100,
@@ -138487,7 +138475,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               },
               "cursors": {
@@ -138548,7 +138536,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               },
               "batch_id": {
@@ -138632,7 +138620,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               },
               "batch_id": {
@@ -138716,7 +138704,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               },
               "batch_id": {
@@ -138828,7 +138816,7 @@
                 "type": "string"
               },
               "protocol": {
-                "const": "bench-intake-live/2",
+                "const": "bench-intake-live/3",
                 "type": "string"
               }
             }
