@@ -256,13 +256,14 @@ test('a read whose stream cursor covers a later hint is current for display, nev
     }),
   })
   const unsubscribe = observer.subscribe(() => undefined)
-  pending[0].resolve({ stream_cursor: { stream_id: stream, sequence: '4' } })
+  pending[0].resolve({ stream_cursor: { stream_id: stream, sequence: '3' } })
   await vi.advanceTimersByTimeAsync(0)
-  void observer.refetch()
-
-  // The read in flight was answered at sequence 6; hints for 5 and 6 land before it does.
   const status = only(keyed, { command: false, display: true })
   const session = only(keyed, COMMAND)
+  registry.noteHint(session, false, { streamId: stream, sequence: 4n })
+  void observer.refetch()
+
+  // The read in flight was answered at sequence 6; a hint for 5 lands before it does.
   registry.noteHint(status, false, { streamId: stream, sequence: 5n })
   pending[1].resolve({ stream_cursor: { stream_id: stream, sequence: '6' } })
   await vi.advanceTimersByTimeAsync(0)
@@ -272,7 +273,8 @@ test('a read whose stream cursor covers a later hint is current for display, nev
   registry.noteHint(status, false, { streamId: stream, sequence: 7n })
   expect(registry.adoptedAfterHint(keyed)).toBe(false)
 
-  // Covered for display, a command-relevant hint still needs a read started after it.
+  // A post-hint replacement survives a command hint. Covered for display, it still isn't
+  // settled after that hint.
   void observer.refetch()
   registry.noteHint(session, false, { streamId: stream, sequence: 8n })
   pending[2].resolve({ stream_cursor: { stream_id: stream, sequence: '8' } })

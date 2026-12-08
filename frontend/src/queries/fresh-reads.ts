@@ -78,6 +78,8 @@ interface KeyEntry {
   displayStamp: number
   /** The latest `ready`, reset or coverage loss: only a read started after it counts as current. */
   startBoundary: number
+  /** The key's first command-relevant stamp: the fence never cancels a read started after it. */
+  firstCommandStamp: number
   /** Relevant hints since the adopted read started, for cursor coverage. */
   hints: StampedHint[]
   /** The newest hint dropped from `hints` to bound it: no read started before it is covered. */
@@ -473,6 +475,7 @@ export class FreshReadRegistry {
       if (relevance.command) {
         this.#fence(entry)
         entry.commandStamp = order
+        entry.firstCommandStamp ||= order
         if (boundary) {
           entry.startBoundary = order
         }
@@ -520,12 +523,9 @@ export class FreshReadRegistry {
     if (!running || !fetching || entry.adopted === running) {
       return
     }
-    // A replacement started after the key's previous command stamp, or, before the key's first,
-    // a refresh of a key that already adopted a read. Anything else is a cold initial read.
-    const replacement =
-      entry.commandStamp > 0
-        ? running.startOrder > entry.commandStamp
-        : entry.lastRead !== undefined
+    // A read started after any earlier command stamp is a post-hint replacement and is kept, even
+    // under a continuous stream; a read from before the key's first stamp is cancelled.
+    const replacement = entry.firstCommandStamp > 0 && running.startOrder > entry.firstCommandStamp
     running.overtaken = true
     if (!replacement) {
       // Reverting and silent, so an awaited reload rejects and waits for the replacement.
@@ -541,6 +541,7 @@ export class FreshReadRegistry {
         commandStamp: 0,
         displayStamp: 0,
         startBoundary: 0,
+        firstCommandStamp: 0,
         hints: [],
         generations: 0,
         cancelled: new Set(),
@@ -578,6 +579,7 @@ export class FreshReadRegistry {
           commandStamp: entry.commandStamp,
           displayStamp: entry.displayStamp,
           startBoundary: entry.startBoundary,
+          firstCommandStamp: entry.firstCommandStamp,
           hints: entry.hints,
           hintsLostAt: entry.hintsLostAt,
           generations: entry.generations,

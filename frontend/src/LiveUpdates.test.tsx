@@ -1106,6 +1106,95 @@ describe('relevance-scoped reconciliation', () => {
     view.unmount()
   })
 
+  test("a B frame leaves A's revisionless gate open; an A frame holds it until the automatic read", async () => {
+    const { reads, keys, view, socket, registry } = twoBatches()
+    await live(socket)
+    const mounted = 0
+    expect(registry.settledAfterHint(keys.a, mounted)).toBe(true)
+
+    act(() =>
+      socket.frame(
+        changedFrame('2', { batch_id: batchB, stream_id: streamB, topics: ['capture'] }),
+      ),
+    )
+    expect(registry.settledAfterHint(keys.a, mounted)).toBe(true)
+
+    act(() => socket.frame(changedFrame('2', { topics: ['capture'] })))
+    expect(registry.settledAfterHint(keys.a, mounted)).toBe(false)
+    const before = reads.a.mock.calls.length
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(before + 1)
+    expect(registry.settledAfterHint(keys.a, mounted)).toBe(true)
+    view.unmount()
+  })
+
+  test('a pre-hint read that lands during the debounce is shown but followed up once', async () => {
+    const { client, reads, held, keys, view, socket, registry } = twoBatches()
+    await live(socket)
+    const pre = deferred<string>()
+    held.a = pre
+    act(() => {
+      void client.refetchQueries({ queryKey: keys.a })
+    })
+    const started = reads.a.mock.calls.length
+
+    act(() => socket.frame(changedFrame('2', { topics: ['capture'] })))
+    await act(async () => {
+      pre.resolve('pre-hint')
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    // Kept on screen, but it started before the hint.
+    expect(client.getQueryData(keys.a)).toBe('pre-hint')
+    expect(registry.adoptedAfterHint(keys.a)).toBe(false)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(started + 1)
+    expect(registry.adoptedAfterHint(keys.a)).toBe(true)
+    expect(registry.settledAfterHint(keys.a, 0)).toBe(true)
+    view.unmount()
+  })
+
+  test('a continuous frame stream keeps one read in flight per key and settles after the last', async () => {
+    const { reads, held, keys, view, socket, registry } = twoBatches()
+    await live(socket)
+    const before = counts(reads)
+    let inFlight = 0
+    let most = 0
+    // Each read of A takes 120 ms.
+    reads.a.mockImplementation(() => {
+      inFlight += 1
+      most = Math.max(most, inFlight)
+      const next = deferred<string>()
+      held.a = next
+      setTimeout(() => {
+        inFlight -= 1
+        next.resolve(`a slow`)
+      }, 120)
+    })
+
+    // A frame every 50 ms for 3 s.
+    for (let sequence = 2; sequence <= 61; sequence += 1) {
+      act(() => socket.frame(changedFrame(String(sequence), { topics: ['capture'] })))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50)
+      })
+    }
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(most).toBe(1)
+    // Fewer reads than frames, and B never read.
+    expect(reads.a.mock.calls.length - before.a).toBeLessThan(60)
+    expect(reads.b).toHaveBeenCalledTimes(before.b)
+    expect(registry.adoptedAfterHint(keys.a)).toBe(true)
+    expect(registry.settledAfterHint(keys.a, 0)).toBe(true)
+    view.unmount()
+  })
+
   test('a status-only frame stales and refetches nothing that shows no status text', async () => {
     const { reads, keys, view, socket, registry } = twoBatches()
     await live(socket)
