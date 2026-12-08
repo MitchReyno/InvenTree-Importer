@@ -1,7 +1,10 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { createServer, type IncomingMessage } from 'node:http'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
+import type { AddressInfo } from 'node:net'
+import { setTimeout as delay } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { connect } from 'node:tls'
@@ -12,6 +15,12 @@ import { pairedCertificates } from '../support/vm-pairing.ts'
 import { singleProvider } from '../support/agent-settings.ts'
 import { photoWithNote } from '../support/lot-pipeline.ts'
 import { saveAgentSettings } from '#/agents/settings.ts'
+import { BlobStore } from '#/media/blob-store.ts'
+import { readMediaStoreIdentity } from '#/media/store-identity.ts'
+import { startSessionToolServer } from '#/agents/tools/server.ts'
+import { startMcpProxy } from '#/agents/shared-vm/mcp-proxy.ts'
+import type { nativeTurn } from '#/agents/shared-vm/native-turn.ts'
+import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { triggerExamine } from '#/processing/examine-trigger.ts'
 import { decodeSessionInput } from '#/processing/session-input.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
@@ -22,7 +31,11 @@ import { pairing } from '#/agents/shared-vm/pair.ts'
 const protectedHosts = ['127.0.0.1', 'inventory.example.com']
 
 /** A `/4` Examine lead sealed by normal queueing under the stage input switch. */
-async function stageLead(t: TestContext, web: boolean) {
+async function stageLead(
+  t: TestContext,
+  web: boolean,
+  store?: (fixture: Fixture) => Promise<BlobStore>,
+) {
   const fixture = await processingFixture({ profileId: 'shared-vm-agent/4' })
   t.after(() => fixture.dispose())
   fixture.config.stageInputs = 'local'
@@ -41,7 +54,8 @@ async function stageLead(t: TestContext, web: boolean) {
     }),
   )
   const capture = await fixture.seedCapture()
-  await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500')
+  const blobs = store ? await store(fixture) : undefined
+  const photo = await photoWithNote(fixture, capture.batch.id, 'Tray', 'LED 0603 red ×500', blobs)
   await triggerExamine(fixture.writer.pool, fixture.config, { quietMs: 0 })
   const {
     rows: [lead],
@@ -60,30 +74,113 @@ async function stageLead(t: TestContext, web: boolean) {
     fixture,
     attempt: lead.attempt,
     manifest: decodeSessionInput(lead.manifest_bytes, lead.manifest_digest),
+    photo,
+    store: blobs,
   }
 }
 
+type Fixture = Awaited<ReturnType<typeof processingFixture>>
+
+interface PairedOptions {
+  web: boolean
+  /** Gives the photo real bytes and runs a real tool server behind a forwarder. */
+  tools?: boolean
+  /** Rewrites the tool server's reply to the coordinator's `n`th request (from 1). */
+  tamper?: (n: number, body: string) => string | Promise<string>
+  /** Delays the release commit the coordinator starts on an acknowledgement. */
+  releaseDelayMs?: number
+  releaseHoldMs?: number
+  runNative?: (
+    lead: { evidence: string; version: string },
+    request: Parameters<typeof nativeTurn>[2],
+  ) => Promise<void>
+}
+
 /** Runs the lead's turn through a real coordinator and the real isolated guest handler. */
-async function pairedStageTurn(t: TestContext, web: boolean) {
-  const root = await mkdtemp(join(tmpdir(), 'bench-stage-vm-'))
+async function pairedStageTurn(t: TestContext, options: PairedOptions) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'bench-stage-vm-')))
   t.after(() => rm(root, { recursive: true, force: true }))
   await pairedCertificates(root)
   const sessionsRoot = join(root, 'guest-sessions')
   await mkdir(join(root, 'reap'))
   await mkdir(join(root, 'policy'))
-  const { fixture, attempt, manifest } = await stageLead(t, web)
+  const { fixture, attempt, manifest, photo, store } = await stageLead(
+    t,
+    options.web,
+    options.tools
+      ? async (fixture) =>
+          BlobStore.initialize(join(root, 'blobs'), await readMediaStoreIdentity(fixture.db.pool))
+      : undefined,
+  )
+  // Each request the coordinator forwards, with the releases committed when it arrived.
+  const forwarded: { method: string; tool?: string; releases: number }[] = []
+  let toolUrl = 'http://127.0.0.1:1'
+  if (options.tools) {
+    const server = await startSessionToolServer({
+      pool: fixture.runner.pool,
+      config: fixture.config,
+      store,
+      evidenceImage: 'original',
+      statusIntervalMs: 0,
+    })
+    t.after(() => server.close())
+    const forwarder = createServer(async (req: IncomingMessage, res) => {
+      const chunks: Buffer[] = []
+      for await (const chunk of req) chunks.push(chunk as Buffer)
+      const body = Buffer.concat(chunks).toString()
+      const parsed = JSON.parse(body) as { method: string; params?: { name?: string } }
+      forwarded.push({
+        method: parsed.method,
+        tool: parsed.params?.name,
+        releases: await releases(fixture, attempt),
+      })
+      const n = forwarded.length
+      const reply = await fetch(server.url, {
+        method: 'POST',
+        headers: req.headers as Record<string, string>,
+        body,
+      })
+      const text = await reply.text()
+      const headers: Record<string, string> = {}
+      reply.headers.forEach((value, key) => {
+        if (key !== 'content-length' && key !== 'transfer-encoding') headers[key] = value
+      })
+      res
+        .writeHead(reply.status, headers)
+        .end(options.tamper ? await options.tamper(n, text) : text)
+    })
+    forwarder.listen(0, '127.0.0.1')
+    await once(forwarder, 'listening')
+    t.after(() => forwarder.close())
+    toolUrl = 'http://127.0.0.1:' + (forwarder.address() as AddressInfo).port + '/mcp'
+  }
   const port = await freePort()
   const bridge = await startSessionBridge(join(root, 'bench-coordinator'), port, {
     protectedHosts,
+    ...(options.releaseHoldMs !== undefined ? { releaseHoldMs: options.releaseHoldMs } : {}),
   })
   t.after(() => bridge.close())
+  const commits: Promise<void>[] = []
   const session = runSessionTurn(
     {
       pool: fixture.runner.pool,
       config: fixture.config,
       host: { stateRoot: root, env: {}, claudeExecutable: '/unused', codexExecutable: '/unused' },
-      toolUrl: 'http://127.0.0.1:1',
-      drivers: { 'shared-vm-agent/4': bridge.driver },
+      toolUrl,
+      drivers: {
+        'shared-vm-agent/4': (turn, context: SessionDriverContext) =>
+          bridge.driver(turn, {
+            ...context,
+            releaseView: async (viewSeq) => {
+              const commit = (async () => {
+                await delay(options.releaseDelayMs ?? 0)
+                await context.releaseView!(viewSeq)
+              })()
+              commits.push(commit)
+              await commit
+            },
+          }),
+      },
     },
     attempt,
     AbortSignal.timeout(30000),
@@ -105,12 +202,13 @@ async function pairedStageTurn(t: TestContext, web: boolean) {
     sessionsRoot,
     reapPath: join(root, 'reap', 'turn'),
     policyPath,
-    runNative: async (_context, opening) => {
+    runNative: async (_context, opening, request) => {
       seen.push({
         policy: JSON.parse(await readFile(policyPath, 'utf8')),
         instructions: opening.instructions,
         tools: opening.tools,
       })
+      await options.runNative?.({ evidence: photo.evidence, version: photo.version }, request)
     },
   })
   const result = await session
@@ -121,7 +219,64 @@ async function pairedStageTurn(t: TestContext, web: boolean) {
     "SELECT diagnostic->>'code' AS code FROM agent_session_failure WHERE attempt_id=$1",
     [attempt],
   )
-  return { manifest, seen, result, outcome: recorded.split('\n')[1], failures: failures.rows }
+  return {
+    manifest,
+    seen,
+    result,
+    outcome: recorded.split('\n')[1],
+    failures: failures.rows,
+    forwarded,
+    views: () => count(fixture, attempt, 'photo_view'),
+    /** Waits for every release commit started, then counts the attempt's releases. */
+    settledReleases: async () => {
+      await Promise.allSettled(commits)
+      return releases(fixture, attempt)
+    },
+  }
+}
+
+async function count(fixture: Fixture, attempt: string, kind: 'photo_view' | 'photo_release') {
+  const { rows } = await fixture.db.pool.query<{ count: string }>(
+    'SELECT count(*) FROM agent_session_outbox WHERE session_id=$1 AND kind=$2',
+    [attempt, kind],
+  )
+  return Number(rows[0].count)
+}
+
+const releases = (fixture: Fixture, attempt: string) => count(fixture, attempt, 'photo_release')
+
+/** A provider in the guest: calls tools through the real guest MCP proxy. */
+async function provider(
+  request: Parameters<typeof nativeTurn>[2],
+  script: (
+    call: (name: string, args: unknown, signal?: AbortSignal) => Promise<unknown>,
+  ) => Promise<void>,
+) {
+  const proxy = await startMcpProxy(request, true, 'file')
+  let id = 0
+  const call = async (name: string, args: unknown, signal?: AbortSignal) => {
+    const response = await fetch(proxy.toolUrl, {
+      method: 'POST',
+      signal,
+      headers: { authorization: 'Bearer ' + proxy.capability },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: ++id,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+    })
+    if (response.status !== 200) {
+      throw new Error('proxy_status_' + response.status)
+    }
+    return ((await response.json()) as { result: unknown }).result
+  }
+  try {
+    await script(call)
+  } finally {
+    await proxy.flush()
+    await proxy.close()
+  }
 }
 
 for (const web of [true, false]) {
@@ -129,7 +284,7 @@ for (const web of [true, false]) {
     `a /4 lead runs on the paired VM with its sealed web setting ${web ? 'on' : 'off'}`,
     { timeout: 60000 },
     async (t) => {
-      const { manifest, seen, outcome, failures } = await pairedStageTurn(t, web)
+      const { manifest, seen, outcome, failures } = await pairedStageTurn(t, { web })
       assert.equal(manifest.schema_version, 'bench-intake-input/7')
       assert.equal(manifest.profile_id, 'shared-vm-agent/4')
       assert.deepEqual(manifest.web, { public_pages: web, prefer_datasheets: web })
@@ -147,3 +302,120 @@ for (const web of [true, false]) {
     },
   )
 }
+
+test(
+  'a /4 fetch is released before the next tool request reaches the tool server',
+  { timeout: 60000 },
+  async (t) => {
+    const turn = await pairedStageTurn(t, {
+      web: false,
+      tools: true,
+      // Slower than the turn's next request, faster than the bound.
+      releaseDelayMs: 400,
+      releaseHoldMs: 5000,
+      runNative: (photo, request) =>
+        provider(request, async (call) => {
+          const fetched = (await call('fetch_evidence', {
+            evidence_id: photo.evidence,
+            version_id: photo.version,
+          })) as { structuredContent: { ok: boolean; view_seq?: string } }
+          assert.equal(fetched.structuredContent.ok, true, JSON.stringify(fetched))
+          assert.ok(fetched.structuredContent.view_seq)
+          await call('read_guide', {})
+        }),
+    })
+    assert.deepEqual(turn.failures, [])
+    assert.equal(turn.outcome, 'done')
+    const next = turn.forwarded.find((request) => request.tool === 'read_guide')
+    assert.equal(next?.releases, 1, JSON.stringify(turn.forwarded))
+  },
+)
+
+test(
+  'a release commit slower than the bound lets the next request through, and still records',
+  { timeout: 60000 },
+  async (t) => {
+    const turn = await pairedStageTurn(t, {
+      web: false,
+      tools: true,
+      releaseDelayMs: 1500,
+      releaseHoldMs: 200,
+      runNative: (photo, request) =>
+        provider(request, async (call) => {
+          await call('fetch_evidence', { evidence_id: photo.evidence, version_id: photo.version })
+          await call('read_guide', {})
+        }),
+    })
+    assert.equal(turn.outcome, 'done')
+    const next = turn.forwarded.find((request) => request.tool === 'read_guide')
+    // Not yet released when it passed, so a citation then would have been refused.
+    assert.equal(next?.releases, 0, JSON.stringify(turn.forwarded))
+    assert.equal(await turn.settledReleases(), 1)
+  },
+)
+
+test(
+  'a fetch whose guest staging fails after the view commits is never released',
+  { timeout: 60000 },
+  async (t) => {
+    const turn = await pairedStageTurn(t, {
+      web: false,
+      tools: true,
+      tamper: (_n, body) => {
+        const reply = JSON.parse(body)
+        if (reply.result?.structuredContent?.delivered) {
+          reply.result.structuredContent.delivered.sha256 = '0'.repeat(64)
+        }
+        return JSON.stringify(reply)
+      },
+      runNative: (photo, request) =>
+        provider(request, async (call) => {
+          await assert.rejects(
+            call('fetch_evidence', { evidence_id: photo.evidence, version_id: photo.version }),
+            /proxy_status_502/,
+          )
+          // The turn goes on, and its next request isn't held for a release that never comes.
+          await call('read_guide', {})
+        }),
+    })
+    assert.equal(turn.outcome, 'done')
+    assert.ok(turn.forwarded.some((request) => request.tool === 'read_guide'))
+    assert.equal(await turn.views(), 1)
+    assert.equal(await turn.settledReleases(), 0)
+  },
+)
+
+test(
+  'a fetch whose response write fails sends no acknowledgement and is never released',
+  { timeout: 60000 },
+  async (t) => {
+    const gaveUp = new AbortController()
+    const turn = await pairedStageTurn(t, {
+      web: false,
+      tools: true,
+      // The provider gives up once the view has committed, before its reply is written.
+      tamper: async (n, body) => {
+        if (n === 1) {
+          gaveUp.abort()
+          await delay(300)
+        }
+        return body
+      },
+      runNative: (photo, request) =>
+        provider(request, async (call) => {
+          await assert.rejects(
+            call(
+              'fetch_evidence',
+              { evidence_id: photo.evidence, version_id: photo.version },
+              gaveUp.signal,
+            ),
+          )
+          await call('read_guide', {})
+        }),
+    })
+    assert.equal(turn.outcome, 'done')
+    assert.equal(turn.forwarded[0]?.tool, 'fetch_evidence', JSON.stringify(turn.forwarded))
+    assert.equal(await turn.views(), 1)
+    assert.equal(await turn.settledReleases(), 0)
+  },
+)

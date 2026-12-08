@@ -50,6 +50,8 @@ export interface SessionBridgeOptions {
   /** `INTAKE_VM_EVIDENCE_IMAGE`; `original` lifts the evidence reply limit. */
   evidenceImage?: 'original' | 'preview'
   protectedHosts: readonly string[]
+  /** How long a turn's next tool request waits for a `/7` photo release to commit. */
+  releaseHoldMs?: number
 }
 
 /** How long a provider status read may take, and how much of that may go to finding its peer. */
@@ -89,6 +91,11 @@ const MAX_CATALOG_PEERS = 2 * MAX_CATALOG_PEERS_PER_PROVIDER
 
 /** Time a guest's answer needs to arrive once its read has ended. */
 const GUEST_ANSWER_MARGIN_MS = 100
+/**
+ * Bounds the wait for a released photo view's commit before the turn's next tool request goes
+ * on; a citation of a view still uncommitted is refused as unreleased, and it can fetch again.
+ */
+const RELEASE_HOLD_MS = 5_000
 
 /** Under the API's 2 s request, leaving it time to answer. */
 const STATUS_TIMING: StatusTiming = { deadlineMs: 1800, peerWaitMs: 500 }
@@ -861,6 +868,8 @@ export async function startSessionBridge(
     context.signal.addEventListener('abort', stop, { once: true })
     const deliveredItems = new Set<string>()
     const releases = new TurnEvidenceReleases()
+    // A `/7` release recording in the background, which the turn's next tool request waits for.
+    let releaseCommit: Promise<void> | undefined
     const command = {
       protocol,
       ...context.identity,
@@ -941,18 +950,29 @@ export async function startSessionBridge(
           continue
         }
         if ('releaseId' in msg) {
-          if (!toolWorker || !options?.confirmEvidence) {
+          if (!toolWorker) {
             throw new Error('unexpected_evidence_release')
           }
-          releases.confirm(msg.releaseId, (release) =>
-            options.confirmEvidence!(
+          releases.confirm(msg.releaseId, (release) => {
+            if (release.viewSeq !== undefined) {
+              if (!context.releaseView) {
+                throw new Error('unexpected_evidence_release')
+              }
+              // Not awaited, so the frame loop goes on; a failed commit leaves the view uncitable.
+              releaseCommit = context.releaseView(release.viewSeq).catch(() => undefined)
+              return
+            }
+            if (!options?.confirmEvidence) {
+              throw new Error('unexpected_evidence_release')
+            }
+            options.confirmEvidence(
               context.identity.lineage,
               release.version,
               release.page === undefined
                 ? undefined
                 : { attemptId: context.identity.attemptId, page: release.page },
-            ),
-          )
+            )
+          })
           await frames.send({ ok: true })
           continue
         }
@@ -974,10 +994,16 @@ export async function startSessionBridge(
           await frames.send({ ok: true })
           continue
         }
-        if (
-          typeof msg.mcp === 'string' &&
-          vmAgentProfile(context.manifest.profile_id)
-        ) {
+        if (typeof msg.mcp === 'string' && vmAgentProfile(context.manifest.profile_id)) {
+          if (releaseCommit) {
+            // So a citation right after a fetch finds the view released, unless the commit is slow.
+            const held = releaseCommit
+            releaseCommit = undefined
+            await Promise.race([
+              held,
+              delay(options?.releaseHoldMs ?? RELEASE_HOLD_MS, undefined, { ref: false }),
+            ])
+          }
           const response = await fetch(turn.toolUrl, {
             method: 'POST',
             redirect: 'error',
@@ -1154,9 +1180,7 @@ function guestRoute(manifest: { profile_id?: unknown; agent?: unknown }) {
   const profile = manifest.profile_id
   const agent = isRecord(manifest.agent) ? manifest.agent : undefined
   const subscription =
-    vmAgentProfile(profile) && agent?.authentication === 'subscription'
-      ? agent.provider
-      : undefined
+    vmAgentProfile(profile) && agent?.authentication === 'subscription' ? agent.provider : undefined
   return { toolWorker: vmToolProfile(profile), subscription }
 }
 
