@@ -40,9 +40,10 @@ test(
     assert.equal(await world.run(warmUp), 'finished')
     assert.ok(world.bridge.turnCapacity() >= 2, `VM capacity ${world.bridge.turnCapacity()}`)
     const siblingRun = world.run(sibling)
-    // The sibling has greeted once its command is recorded; `running` is set before greeting.
+    // The sibling has greeted once its command is recorded (`turn_child` goes from `none`, set at
+    // the claim, to `vm`); `running` is set before greeting.
     await within(
-      async () => Boolean((await heldSlot(world.pool, sibling.attempt))?.turn_child),
+      async () => (await heldSlot(world.pool, sibling.attempt))?.turn_child === 'vm',
       'the sibling greets',
       120_000,
     )
@@ -102,9 +103,9 @@ test(
       Math.max(0, enteredAt + 15_000 - Date.now() - 1_000),
     )
     assert.equal(
-      (await heldSlot(world.pool, held.attempt))?.turn_child ?? null,
-      null,
-      'no greeting',
+      (await heldSlot(world.pool, held.attempt))?.turn_child,
+      'none',
+      'no greeting: no command recorded',
     )
     assert.ok(Date.now() - enteredAt < 15_000, 'cancelled within 15 s of driver entry')
     await world.cancel(held)

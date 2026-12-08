@@ -237,7 +237,10 @@ export async function sessionState(pool: Pool, attemptId: string) {
   return rows.rows[0]
 }
 
-/** The attempt's held slot, with the command its turn recorded, if any. */
+/**
+ * The attempt's held slot, if any. Its `turn_child` is `none` from the claim until the turn
+ * records its command, then `vm` (`slots.ts`, migration 0040).
+ */
 export async function heldSlot(pool: Pool, attemptId: string) {
   const rows = await pool.query<{ turn_child: string | null }>(
     'SELECT turn_child FROM agent_slot WHERE attempt_id=$1',
