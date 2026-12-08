@@ -106,7 +106,7 @@ Tasks 1, 3 and 8 can start at once. Tasks 6 and 7 don't depend on tasks 3 to 5.
 - [x] 4.1 Map each of today's fields, timers and branches to a sub-state, event or effect, including each BI-029 tap point; note any that doesn't fit and stop to revise the design.
 - [x] 4.2 Write the transition, read-step and framing tests.
 - [x] 4.3 Implement the module and switch `AgentChild` onto it.
-- [ ] 4.4 Run the characterization, user and BI-029 tests unchanged, and the Linux `--init` loop.
+- [x] 4.4 Run the characterization, user and BI-029 tests unchanged, and the Linux `--init` loop.
 - [x] 4.5 Update the `AgentChild` paragraph in `intake-server/src/agents/ARCHITECTURE.md` (memory exhaustion section) to name the lifecycle module; run the markdown check.
 - [ ] 4.6 Run every check in the verification list and put the results on the PR.
 

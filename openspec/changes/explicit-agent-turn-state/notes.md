@@ -510,6 +510,37 @@ The calls a turn makes through `AgentChild`, in order, and the events that can l
 
 Fix impact: the refactor moved every field into the state record or the interpreter (table above). Readers of each field, found by `grep -n "this\.\(failure\|ended\|exitSeen\|exitedForMemory\|memoryDrainDeadline\|killSent\|buffer\|outputBytes\|errorBytes\|queuedBytes\|frames\|frameSizes\|escalation\|wake\)"` on the old `child.ts`, all now read the state through `transition`, `readStep` or `sendCheck`, or the queue through `FrameQueue`. Outside `child.ts`, `grep -rn "as unknown as { child"` finds the tests' access to the private `child` field, which keeps its name. No caller imported `MEMORY_EXIT_DRAIN_MS` or the stderr limit; `ChildLimits` is re-exported from `child.ts`, so `raw-output-capture.test.ts`, its one importer outside the two modules, is unchanged. The two timers that tests mock (the drain wake and the escalation) still use the global `setTimeout`; `close()`'s reap still waits on the `timers/promises` binding imported at load.
 
+### Lifecycle module mutations
+
+Each was applied to `child-lifecycle.ts` at `2c40ac7e`'s content, run against `child-lifecycle.test.ts`, `agent-child-lifecycle.test.ts` and `agent-child.test.ts` (71 tests), and restored from a copy with `cmp` clean after.
+
+| Mutation | Fails |
+| --- | --- |
+| L1: abort handled after the close | the machine's "a cancellation after the output has closed is ignored" (the interpreter's listener removal still guards the process-level case) |
+| L2: queued frames read before the failure | 3: the characterization's non-zero exit with frames queued, `readStep`'s order, the sequence test |
+| L3: a failure ignored once the CLI exited for memory | 3: the characterization's drain case, the machine's drain failure and drain wake cases |
+| L4: `sendCheck` without its memory guard | 2: the characterization's send after a memory exit, `sendCheck`'s table |
+| L5: a non-fatal UTF-8 decode | 5: both characterization rows, `frameChunk`, the refusal reports, the close's json parse |
+| L6: `killSent` not set with `killGroup` | 7, including `agent-child.test.ts`'s "a SIGKILL the app sends while stopping the CLI is never read as out of memory" and the sequence test |
+| L7: the escalation armed on every failure | 2: the first-failure-wins table, the sequence test |
+| L8: the early drain wake not re-armed | 2: the characterization's "drain timer that fires just before its deadline", the machine's drain wake; `agent-child.test.ts`'s "a memory kill is read from the CLI's own exit" then hung to its 60 s timeout, so the file failed |
+
+### Checks on `2c40ac7e`
+
+| Check | Result |
+| --- | --- |
+| `pnpm test:intake` (contracts, media-decoder, intake-server fast suite) | passed: 292, 114 and 1105 tests, 0 failed |
+| `agent-child-lifecycle.test.ts` and `agent-child.test.ts` | unchanged by the refactor commit; both in the fast suite and the Linux loop |
+| Linux `--init` loop: 30 runs of the two child test files in `node:24.22.2-bookworm` under `docker run --init`, each under `timeout 60`, fresh install from a copy without `node_modules` | 30 runs, 30 passed (42 tests each), 0 failed, 0 hung; 8.6–15.7 s a run |
+| Process files: `session-worker`, `shared-vm-terminal`, `shared-vm-cancellation` | 6 tests: 5 passed, 1 skipped (needs the VM lifecycle environment) |
+| Process files: `sessions`, `shared-vm-tools` | 47 tests: 45 passed, 2 skipped (paired subscriptions) |
+| `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, eslint on the changed tests, `pnpm format:check` | passed |
+| `pnpm test:known-issues`, `openspec validate explicit-agent-turn-state --strict`, remark on the changed docs | passed |
+
+Left to CI: the full intake PostgreSQL and process tiers.
+
+**VM guest turn.** The app image built from `2c40ac7e` and the runner's `controlled-provider` target (on `bench-intake-personal-guest:dev`, the base `pnpm vm:setup` uses) were loaded into `bench-agent-m1-local`, and `tooling/deployment/tests/dispatch/smoke.sh` run against it: a disposable pairing directory and database, fixture providers with fixture-only keys. The sealed Claude and Codex sessions through Processing and the synthetic session that asks, waits and resumes passed, and four sessions finished in the guest; the two paired-subscription cases skipped, as they need a real account. The VM's five personal `bench-*` services were up and unchanged before and after, its personal pairing directory was not touched, and the test image was removed from the guest afterwards.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
