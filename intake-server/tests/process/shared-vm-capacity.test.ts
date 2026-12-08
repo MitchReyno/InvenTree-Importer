@@ -73,12 +73,12 @@ async function releaseAll(
   if ((await extraRun) !== 'finished') {
     assert.equal(await world.world.run(extra), 'finished')
   }
-  await within(
-    async () => (await guestContainers()).length === 0,
-    'no guest container left',
-    60_000,
-  )
+  await noGuestLeft()
 }
+
+/** Waits for every guest container of the case to be removed. */
+const noGuestLeft = () =>
+  within(async () => (await guestContainers()).length === 0, 'no guest container left', 60_000)
 
 test(
   'with VM capacity binding, an extra session stays queued without claiming',
@@ -180,6 +180,7 @@ test(
       for (const each of held) {
         assert.equal(await each.run, 'finished')
       }
+      await noGuestLeft()
       return
     }
     assert.equal(await run, 'queued')
