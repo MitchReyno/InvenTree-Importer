@@ -18,6 +18,8 @@ The dev client and the modulepreload polyfill are not in `frontend/src`. The sam
 
 The dispatched-key guard is read by a later command with that key. The idempotency row is still the only success receipt, read under both locks. The accepted-id set still covers one ciphertext, not the key. Claude's revision `GET` and the dialog's Codex `status` do not take the guard. The guard is set in the worker before `CodexAccount.perform` or the Claude store call, and a worker restart clears it, which is the accepted replay window. A repeated click uses a new key.
 
+- **2026-12-08T15:37+11:00, planning:** The sixth review was read-only and blocking. It was another case of the same replay class: the impact check above had left Codex `status` off the guard, and `CodexAccount.action('status', loginId)` can cancel or promote a login (`codex-login.ts`). The rule is now every effectful guest call, not only commands that write a row. Each logical status poll has its own dispatch key, recorded before the guest call and not stored. A replay of that poll does not call the guest. The next poll uses a new key. Search `rg -n "action === " intake-server/src/agents/shared-vm/codex-login.ts` finds `cancel`, `status` and `disconnect`; `start` is the remaining branch. All four are effectful and take a dispatch key. The display status read and Claude's revision `GET` change nothing and stay unkeyed. Idempotency rows are not cleared: `idempotency_immutable` rejects update and delete.
+
 ## Unexpected challenges
 
 None yet.

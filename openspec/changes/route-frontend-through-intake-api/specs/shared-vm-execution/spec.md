@@ -4,7 +4,7 @@
 
 ### Requirement: Credential changes go through the paired worker
 
-The intake server SHALL be the only component that asks a guest to change a Claude token or a ChatGPT sign-in. The request SHALL use a command endpoint open only to the authenticated paired worker, not the status endpoint, and it SHALL NOT accept a management key. A stale revision SHALL NOT write. The answer SHALL carry no token. A guest without that endpoint SHALL refuse the change. One idempotency key SHALL reach the guest at most once while the worker process stays up.
+The intake server SHALL be the only component that asks a guest to change a Claude token or a ChatGPT sign-in. The request SHALL use a command endpoint open only to the authenticated paired worker, not the status endpoint, and it SHALL NOT accept a management key. A stale revision SHALL NOT write. The answer SHALL carry no token. A guest without that endpoint SHALL refuse the change. One dispatch key SHALL reach the guest at most once while the worker process stays up.
 
 #### Scenario: Save at the current revision
 
@@ -35,6 +35,12 @@ The intake server SHALL be the only component that asks a guest to change a Clau
 - **GIVEN** a mutating command whose guest call has started, and no completed receipt
 - **WHEN** the same idempotency key is presented again, including as a new message after the lock was released
 - **THEN** the guest is not called again and the answer is not success
+
+#### Scenario: Same status poll again
+
+- **GIVEN** a Codex status poll that can complete or cancel a login
+- **WHEN** that same poll is presented again
+- **THEN** the guest is not called again, nothing about that poll is stored, and the next scheduled poll uses a new key
 
 #### Scenario: Replayed command
 
