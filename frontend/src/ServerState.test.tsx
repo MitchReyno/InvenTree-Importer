@@ -55,7 +55,10 @@ test.each([
   )
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
   const oldKey = serverQueryKey(fixtureScope, 'capture', 'same-batch')
-  oldClient.setQueryData(serverQueryKey(fixtureScope, 'retained-other-row'), 'Prior private facts')
+  oldClient.setQueryData(
+    serverQueryKey(fixtureScope, 'records', 'retained-other-row'),
+    'Prior private facts',
+  )
   scope = { ...fixtureScope, ...changed }
   client = newClient
   view.rerender()

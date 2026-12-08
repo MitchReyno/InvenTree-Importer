@@ -1,0 +1,228 @@
+import type { LiveTopicDto as LiveTopic } from '@invimport/contracts'
+import type { QueryKey } from '@tanstack/react-query'
+
+/**
+ * Which live signals make a cached read stale, per query family. A frame yields two relevance
+ * sets: command relevance moves the cutoffs commands wait on, and display relevance the cutoff
+ * displays show as updating against. They differ only for `status`, which changes no command
+ * input. Until progress frames are delivered, a `status` topic counts as `sessions` for display.
+ */
+export const QUERY_FAMILIES = [
+  'agent-batch-names',
+  'agent-session-failure',
+  'agent-sessions',
+  'agent-settings',
+  'attention',
+  'batch-defaults',
+  'batches',
+  'batches-identities',
+  'capture',
+  'catalogue-candidates',
+  'codex-login',
+  'header-connection',
+  'header-connection-recovery',
+  'header-work',
+  'manual',
+  'media',
+  'media-removal-impact',
+  'model-catalog',
+  'operator-review',
+  'preparation-issues',
+  'preparation-tree',
+  'processing',
+  'processing-images',
+  'provider-sign-in-failures',
+  'provider-status',
+  'readiness',
+  'records',
+  'records-existing',
+  'records-existing-lookup',
+] as const
+
+export type QueryFamily = (typeof QUERY_FAMILIES)[number]
+
+type RelevanceClass =
+  | 'batch'
+  | 'batch-sessions'
+  | 'batch-status'
+  | 'scope-summary'
+  | 'target-catalogue'
+  | 'scope-only'
+  | 'effectful'
+  | 'brief'
+
+const FAMILY_CLASS: Record<QueryFamily, RelevanceClass> = {
+  'agent-batch-names': 'batch-sessions',
+  'agent-session-failure': 'scope-summary',
+  'agent-sessions': 'scope-summary',
+  'agent-settings': 'scope-summary',
+  attention: 'batch-sessions',
+  'batch-defaults': 'scope-summary',
+  batches: 'scope-summary',
+  'batches-identities': 'scope-summary',
+  capture: 'batch',
+  'catalogue-candidates': 'target-catalogue',
+  // Its runner status POST can promote an account or cancel a login.
+  'codex-login': 'effectful',
+  'header-connection': 'scope-only',
+  // The forced connection probe, which the server treats as a command.
+  'header-connection-recovery': 'effectful',
+  // Its batch argument orders the actor-wide read; it doesn't filter it.
+  'header-work': 'scope-summary',
+  manual: 'batch',
+  media: 'batch',
+  'media-removal-impact': 'batch',
+  'model-catalog': 'scope-only',
+  'operator-review': 'batch',
+  'preparation-issues': 'batch',
+  'preparation-tree': 'scope-summary',
+  // Refined per key below: status lines, transcripts and activity follow status traffic.
+  processing: 'batch-sessions',
+  'processing-images': 'batch-sessions',
+  'provider-sign-in-failures': 'scope-summary',
+  // Even a plain read can start a Codex account check on a cache miss.
+  'provider-status': 'effectful',
+  readiness: 'scope-only',
+  records: 'batch',
+  'records-existing': 'target-catalogue',
+  'records-existing-lookup': 'target-catalogue',
+}
+
+/** The topics that change what a batch read holds, as opposed to sessions or status lines. */
+const BATCH_CONTENT: readonly LiveTopic[] = ['capture', 'media', 'processing', 'review']
+
+/** What a live signal says changed. `boundary` is a `ready`, a reset or a loss of coverage. */
+export type LiveSignal =
+  { kind: 'changed'; batchId: string; topics: readonly LiveTopic[] } | { kind: 'boundary' }
+
+export interface Relevance {
+  /** The signal moves this key's command cutoff and fences its in-flight read. */
+  command: boolean
+  /** The signal makes this key's displayed read stale. */
+  display: boolean
+}
+
+/** A key's place in the classification, from its prefix-free resource segments. */
+export interface ClassifiedKey {
+  family: string
+  relevanceClass: RelevanceClass | undefined
+  /** The batch the read describes, if it is batch-scoped. */
+  batchId: string | undefined
+}
+
+const SCOPE_PREFIX_LENGTH = 5
+
+/** Classifies a query key; `undefined` for a key outside the server scope's families. */
+export function classifyKey(queryKey: QueryKey): ClassifiedKey | undefined {
+  if (queryKey[0] === 'session-brief') {
+    // ['session-brief', origin, actor, target, context, batch, job, attempt, opening]
+    return { family: 'session-brief', relevanceClass: 'brief', batchId: String(queryKey[5]) }
+  }
+  if (queryKey[0] !== 'intake') {
+    return undefined
+  }
+  const [family, ...rest] = queryKey.slice(SCOPE_PREFIX_LENGTH).map(String)
+  if (family === undefined) {
+    return undefined
+  }
+  const relevanceClass = refinedClass(family, rest)
+  return { family, relevanceClass, batchId: batchOf(relevanceClass, rest) }
+}
+
+function refinedClass(family: string, rest: string[]): RelevanceClass | undefined {
+  if (!(family in FAMILY_CLASS)) {
+    return undefined
+  }
+  const base = FAMILY_CLASS[family as QueryFamily]
+  if (family === 'processing') {
+    const [, part, , view] = rest
+    if (part === 'status' || part === 'activity') {
+      return 'batch-status'
+    }
+    // A job's mounted transcript pages; its earlier-attempts list is a session read.
+    if (part === 'history' && view !== 'attempts') {
+      return 'batch-status'
+    }
+  }
+  return base
+}
+
+function batchOf(relevanceClass: RelevanceClass | undefined, rest: string[]) {
+  const batchScoped =
+    relevanceClass === 'batch' ||
+    relevanceClass === 'batch-sessions' ||
+    relevanceClass === 'batch-status' ||
+    relevanceClass === 'target-catalogue'
+  if (!batchScoped) {
+    return undefined
+  }
+  const [batchId] = rest
+  // Settings' catalogue candidates belong to no batch.
+  return batchId === undefined || batchId === 'settings' ? undefined : batchId
+}
+
+/** Whether a frame with these topics, for this batch or another, makes the class stale. */
+function matches(
+  relevanceClass: RelevanceClass,
+  topics: ReadonlySet<LiveTopic>,
+  sameBatch: boolean,
+): boolean {
+  const any = (wanted: readonly LiveTopic[]) => wanted.some((topic) => topics.has(topic))
+
+  const nonStatus = [...topics].some((topic) => topic !== 'status')
+  switch (relevanceClass) {
+    case 'batch':
+      return sameBatch && any(BATCH_CONTENT)
+    case 'batch-sessions':
+      return sameBatch && nonStatus
+    case 'batch-status':
+      return sameBatch && topics.size > 0
+    case 'scope-summary':
+      return nonStatus
+    case 'target-catalogue':
+      // A manual run on any batch can create target records.
+      return (sameBatch && any(BATCH_CONTENT)) || topics.has('review')
+    case 'brief':
+      return sameBatch && topics.has('media')
+    case 'scope-only':
+    case 'effectful':
+      return false
+  }
+}
+
+/** The relevance of one signal to one cached key. */
+export function relevanceOf(queryKey: QueryKey, signal: LiveSignal): Relevance {
+  const key = classifyKey(queryKey)
+  if (key?.relevanceClass === 'effectful') {
+    return { command: false, display: false }
+  }
+  // An unclassified read is assumed affected by everything; whether it is refetched is separate.
+  if (signal.kind === 'boundary' || key === undefined || key.relevanceClass === undefined) {
+    return { command: true, display: true }
+  }
+  const sameBatch = key.batchId === signal.batchId
+  const commandTopics = new Set(signal.topics.filter((topic) => topic !== 'status'))
+  const displayTopics = new Set(
+    signal.topics.map((topic): LiveTopic => (topic === 'status' ? 'sessions' : topic)),
+  )
+  return {
+    command: matches(key.relevanceClass, commandTopics, sameBatch),
+    display: matches(key.relevanceClass, displayTopics, sameBatch),
+  }
+}
+
+/**
+ * Whether reconciliation may refetch a key: classified reads are read-only by classification,
+ * effectful ones never are, and an unclassified read only when its query registers
+ * `meta.readOnly`.
+ */
+export function refetchable(queryKey: QueryKey, meta: Record<string, unknown> | undefined) {
+  const key = classifyKey(queryKey)
+  if (key?.relevanceClass === 'effectful') {
+    return false
+  }
+  if (key === undefined || key.relevanceClass === undefined) {
+    return meta?.readOnly === true
+  }
+  return true
+}
