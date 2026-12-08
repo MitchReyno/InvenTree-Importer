@@ -1786,10 +1786,14 @@ test('navigating between the batch list, a batch, agents and settings keeps one 
   navigationServer()
   const baseServe = vi.mocked(fetch).getMockImplementation()!
   let connectionReads = 0
+  let batchListReads = 0
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const path = new URL(String(input)).pathname
     if (path.endsWith('/connection-status')) {
       connectionReads += 1
+    }
+    if (path.endsWith('/inbox')) {
+      batchListReads += 1
     }
     if (path.endsWith('/agent-sessions')) {
       return response(sessionList())
@@ -1848,6 +1852,7 @@ test('navigating between the batch list, a batch, agents and settings keeps one 
     expect(socket.closed).toBe(false)
     expect(socket.sent).toHaveLength(1)
     expect(connectionReads).toBe(settledReads)
+    const listReads = batchListReads
 
     act(() => {
       socket.onmessage?.({
@@ -1864,7 +1869,10 @@ test('navigating between the batch list, a batch, agents and settings keeps one 
         }),
       })
     })
-    await waitFor(() => expect(connectionReads).toBe(settledReads + 1))
+    // A capture frame refetches the batch list, a scope summary, but not the scope-only
+    // connection read.
+    await waitFor(() => expect(batchListReads).toBe(listReads + 1))
+    expect(connectionReads).toBe(settledReads)
     expect(socket.closed).toBe(false)
     expect(screen.queryByText(/This app needs an update/)).toBeNull()
   } finally {

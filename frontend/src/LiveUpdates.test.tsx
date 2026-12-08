@@ -12,6 +12,7 @@ import { useRetainedPollInterval, useUpdateHealth, WriteGateContext } from './co
 import { createWriteGate } from './lifecycle/write-gate'
 import { useFreshRead } from './queries/useFreshRead'
 import { freshReads } from './queries/fresh-reads'
+import { deferred } from './test/deferred'
 import { useProviderStatus, type ProviderStatusState } from './components/agents/useProviderStatus'
 
 class Socket {
@@ -276,7 +277,7 @@ describe('protocol /3 frames are checked against the ready binding', () => {
     view.unmount()
   })
 
-  test('valid progress is discarded: it refetches nothing, and its window hint still applies', async () => {
+  test('valid progress is discarded, and a status-only window refetches no batch content', async () => {
     const { socket, read, view } = setup()
     act(() => {
       socket.onopen?.()
@@ -303,7 +304,11 @@ describe('protocol /3 frames are checked against the ready binding', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(200)
     })
-    // This build still reconciles the whole scope on every hint, status-only ones included.
+    expect(read).toHaveBeenCalledTimes(settled)
+    act(() => socket.frame(changedFrame('14', { topics: ['review'] })))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
     expect(read).toHaveBeenCalledTimes(settled + 1)
     expect(socket.closed).toBe(false)
     view.unmount()
@@ -1013,4 +1018,148 @@ test('ready, reset and hints refresh the sign-in failure line without reading pr
   expect(latest.current?.codex.failedAt).toBeNull()
   expect(signInFailures.mock.calls.length).toBeGreaterThanOrEqual(summaryReads + 2)
   expect(providerStatus).toHaveBeenCalledTimes(statusReads)
+})
+
+describe('relevance-scoped reconciliation', () => {
+  const batchB = '20000000-0000-4000-8000-00000000000b'
+  const streamB = '10000000-0000-4000-8000-00000000000b'
+
+  /** Tracked reads of batch A's and B's Capture, the batch list and, unmounted, A's Records. */
+  function twoBatches() {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', Socket)
+    const client = createServerQueryClient()
+    const reads = { a: vi.fn(), b: vi.fn(), list: vi.fn() }
+
+    const data = (value: unknown) => String(value ?? '')
+
+    const held: Record<string, ReturnType<typeof deferred<string>> | undefined> = {}
+    const registry = freshReads(client)
+    const keys = {
+      a: serverQueryKey(fixtureScope, 'capture', batch),
+      b: serverQueryKey(fixtureScope, 'capture', batchB),
+      list: serverQueryKey(fixtureScope, 'batches', 'all'),
+      records: serverQueryKey(fixtureScope, 'records', batch),
+    }
+    client.setQueryData(keys.records, 'cached records')
+
+    function Read({ name }: { name: 'a' | 'b' | 'list' }) {
+      const query = useQuery({
+        queryKey: keys[name],
+        queryFn: registry.track(keys[name], () => {
+          reads[name]()
+          const next = held[name]
+          held[name] = undefined
+          return next ? next.promise : Promise.resolve(`${name} ${reads[name].mock.calls.length}`)
+        }),
+      })
+      return <span>{data(query.data)}</span>
+    }
+
+    const view = render(
+      <ServerStateProvider scope={fixtureScope} client={client}>
+        <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={refreshBootstrap}>
+          <Read name="a" />
+          <Read name="b" />
+          <Read name="list" />
+        </LiveUpdates>
+      </ServerStateProvider>,
+    )
+    const socket = Socket.instances[0]
+    return { client, reads, held, keys, view, socket, registry }
+  }
+
+  async function live(socket: Socket) {
+    act(() => {
+      socket.onopen?.()
+      socket.frame({
+        type: 'ready',
+        protocol: LIVE_PROTOCOL,
+        cursors: [
+          { stream_id: stream, sequence: '1', batch_id: batch },
+          { stream_id: streamB, sequence: '1', batch_id: batchB },
+        ],
+        truncated: false,
+      })
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+  }
+
+  const counts = (reads: Record<string, { mock: { calls: unknown[] } }>) =>
+    Object.fromEntries(Object.entries(reads).map(([name, read]) => [name, read.mock.calls.length]))
+
+  test('a frame for batch A refetches A and the summaries, never B, and only marks inactive reads', async () => {
+    const { client, reads, keys, view, socket } = twoBatches()
+    await live(socket)
+    const before = counts(reads)
+
+    act(() => socket.frame(changedFrame('2', { topics: ['capture'] })))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+
+    expect(counts(reads)).toEqual({ a: before.a + 1, b: before.b, list: before.list + 1 })
+    expect(client.getQueryState(keys.records)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(keys.b)?.isInvalidated).toBe(false)
+    view.unmount()
+  })
+
+  test('a status-only frame stales the batch list display but neither refetches content nor moves its commands', async () => {
+    const { reads, keys, view, socket, registry } = twoBatches()
+    await live(socket)
+    const before = counts(reads)
+
+    act(() => socket.frame(changedFrame('2', { topics: ['status'] })))
+    // Stamped synchronously, before the debounce.
+    expect(registry.adoptedAfterHint(keys.list)).toBe(false)
+    expect(registry.adoptedAfterHint(keys.a)).toBe(true)
+    expect(registry.settledAfterHint(keys.list, 0)).toBe(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+
+    // Until progress frames ship, status shows as sessions: the list is read again for display.
+    expect(counts(reads)).toEqual({ ...before, list: before.list + 1 })
+    expect(registry.adoptedAfterHint(keys.list)).toBe(true)
+    view.unmount()
+  })
+
+  test('a replacement in flight when a hint lands is joined, not cancelled, and followed up once', async () => {
+    const { client, reads, held, keys, view, socket } = twoBatches()
+    await live(socket)
+
+    act(() => socket.frame(changedFrame('2', { topics: ['capture'] })))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    // The owner starts a reload after that hint, such as a post-save read, and it is held.
+    const replacement = deferred<string>()
+    held.a = replacement
+    void client.refetchQueries({ queryKey: keys.a, exact: true })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const started = reads.a.mock.calls.length
+    expect(held.a).toBeUndefined()
+
+    // A second hint lands while it runs: the replacement keeps fetching and no new read starts.
+    act(() => socket.frame(changedFrame('3', { topics: ['capture'] })))
+    expect(client.getQueryState(keys.a)?.fetchStatus).toBe('fetching')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(started)
+
+    // It lands as retained data; one follow-up then reads past the second hint.
+    await act(async () => {
+      replacement.resolve('retained')
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(started + 1)
+    expect(client.getQueryData(keys.a)).toBe(`a ${started + 1}`)
+    expect(freshReads(client).adoptedAfterHint(keys.a)).toBe(true)
+    view.unmount()
+  })
 })

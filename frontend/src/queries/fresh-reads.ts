@@ -169,6 +169,11 @@ export class FreshReadRegistry {
     }
   }
 
+  /** Whether the key's query function goes through `track`, so `noteHint` fences its requests. */
+  tracked(queryKey: QueryKey) {
+    return (this.#entries.get(hashKey(queryKey))?.generations ?? 0) > 0
+  }
+
   /**
    * Whether the key holds a verifying result whose request started after this observer mounted:
    * one no command-relevant hint overtook. A later overtaken read shown as retained data doesn't
