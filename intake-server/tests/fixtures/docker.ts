@@ -10,6 +10,8 @@ interface Scenario {
   fail?: string[]
   /** Commands that fail on their first call only, as when another process wins a race. */
   failOnce?: string[]
+  /** `docker info` reports that no engine is accepting connections. */
+  daemonDown?: boolean
 }
 
 const args = process.argv.slice(2)
@@ -31,6 +33,17 @@ if (scenario.failOnce?.includes(command) && !existsSync(failedBefore)) {
 } else if (scenario.fail?.includes(command)) {
   process.stderr.write(`fixture failure for ${command}\n`)
   process.exitCode = 1
+} else if (command === 'info') {
+  // The same read `requireDockerDaemon` makes before any inventory. A live fixture engine answers;
+  // daemonDown is Docker's own "engine is not running" diagnostic.
+  if (scenario.daemonDown) {
+    process.stderr.write(
+      'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?\n',
+    )
+    process.exitCode = 1
+  } else {
+    process.stdout.write('27.0.3\n')
+  }
 } else if (command === 'ps') {
   process.stdout.write((scenario.containers ?? []).map((row) => JSON.stringify(row)).join('\n'))
 } else if (command === 'volume') {
