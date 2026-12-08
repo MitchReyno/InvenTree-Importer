@@ -25,20 +25,13 @@ export const LIVE_UPDATE_FRESH_MS = 30_000
 
 interface Props {
   csrfToken: string | null
-  batchId: string | null
   refreshBootstrap: () => void
   children: ReactNode
   showStatus?: boolean
 }
 
 /** Socket frames invalidate reads only. Drafts and domain command lifecycles stay with their owners. */
-export function LiveUpdates({
-  csrfToken,
-  batchId,
-  refreshBootstrap,
-  children,
-  showStatus = true,
-}: Props) {
+export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus = true }: Props) {
   const scope = useContext(ServerScopeContext)
   const queryClient = useQueryClient()
   const [health, setHealth] = useState<{ state: LiveConnection; observedAt: number | null }>({
@@ -46,7 +39,7 @@ export function LiveUpdates({
     observedAt: null,
   })
   const gate = useWriteGate()
-  // A latched update stands for the page's lifetime, whatever socket or batch comes next. A server
+  // A latched update stands for the page's lifetime, whatever socket or route comes next. A server
   // without a database blocks writes too, but needs no update and serves no live route.
   const blocked = useWritesBlocked()
   const updateRequired = blocked === 'update_required'
@@ -245,7 +238,6 @@ export function LiveUpdates({
             type: 'subscribe',
             protocol: LIVE_PROTOCOL,
             csrf_token: csrfToken,
-            batch_id: batchId,
             cursors: cursors.current.map(({ stream_id, sequence }) => ({ stream_id, sequence })),
           }),
         )
@@ -365,20 +357,11 @@ export function LiveUpdates({
       onForeground.current = () => undefined
       unwatch()
       socket?.close()
-      // A replacement (another batch or token) covers nothing until its own ready.
+      // A replacement (a rotated token or scope change) covers nothing until its own ready.
       registry.noteCoverageLost()
       replaced.current = true
     }
-  }, [
-    scope,
-    csrfToken,
-    batchId,
-    queryClient,
-    refreshBootstrap,
-    gate,
-    updateRequired,
-    historyChanged,
-  ])
+  }, [scope, csrfToken, queryClient, refreshBootstrap, gate, updateRequired, historyChanged])
   let status = 'Connecting live updates…'
   if (connection === 'live') {
     status = 'Live updates connected'

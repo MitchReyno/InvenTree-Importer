@@ -2,13 +2,23 @@ import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import { validate, type CaptureSnapshotDto, type ProcessingSnapshotDto } from '@invimport/contracts'
+import {
+  validate,
+  type BatchAttentionDto,
+  type BatchRecordsDto,
+  type CaptureSnapshotDto,
+  type MediaSnapshotDto,
+  type ProcessingSnapshotDto,
+} from '@invimport/contracts'
 import type { Client } from '#/capture/client'
 import type { ManualClient } from '#/manual/types'
+import type { MediaClient } from '#/media/types'
 import type { ProcessingClient } from '#/processing/types'
+import type { RecordsClient } from '#/records/useBatchRecords'
 import { createServerQueryClient } from '#/queries/client'
 import { cancelVerified } from '#/queries/fresh-reads'
 import { serverQueryKey } from '#/queries/scope'
+import { RetainedPollIntervalContext, UpdateHealthContext } from '#/context'
 import { deferred } from '#/test/deferred'
 import { fixtureScope, render } from '#/test/render'
 import { Batch } from './Batch'
@@ -424,4 +434,192 @@ test('a read that works at the revision shown clears the notice without remounti
   )
   // Processing kept its mount: no new read of its own.
   expect(processingRead.read).toHaveBeenCalledTimes(processingReads)
+})
+
+test('an untracked older batch on a truncated live channel polls Capture every 15 s and updates a clean view', async () => {
+  vi.useFakeTimers()
+  try {
+    const client = {
+      read: vi.fn().mockResolvedValueOnce(saved).mockResolvedValueOnce(answered),
+    } as unknown as Client
+    render(
+      <UpdateHealthContext.Provider
+        value={{ state: 'live', observedAt: Date.now(), truncated: true }}
+      >
+        <RetainedPollIntervalContext.Provider value={15_000}>
+          <Batch
+            id={batchId}
+            client={client}
+            manual={{} as ManualClient}
+            route={`${batchId}/capture`}
+            onDirtyChange={vi.fn()}
+          />
+        </RetainedPollIntervalContext.Provider>
+      </UpdateHealthContext.Provider>,
+      { cache, clients: { processing: processingClient() } },
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(screen.getByRole('heading', { name: 'Packet questions' })).toBeInTheDocument()
+    expect(client.read).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+    expect(client.read).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('heading', { name: 'Packet questions, answered' })).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('an untracked older batch keeps the Map badge fresh across Map -> Records on a truncated channel', async () => {
+  vi.useFakeTimers()
+  try {
+    const baseMedia: MediaSnapshotDto = {
+      batch_id: batchId,
+      revision: '9',
+      evidence: [
+        {
+          id: '60000000-0000-4000-8000-000000000006',
+          label: 'Stray photo',
+          group_id: null,
+          linked_subject_ids: [],
+          // An upload stores its original version in the same transaction, queued for decoding.
+          versions: [
+            {
+              id: '61000000-0000-4000-8000-000000000006',
+              evidence_id: '60000000-0000-4000-8000-000000000006',
+              kind: 'original',
+              digest: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+              byte_size: '2048',
+              media_type: 'image/jpeg',
+              state: 'queued',
+              decoder_build: null,
+              recipe: null,
+              pages: [],
+            },
+          ],
+        },
+      ],
+      attachments: [],
+      groups: [],
+      derivations: [],
+    }
+    const unlinkedMedia: MediaSnapshotDto = baseMedia
+    validate('MediaSnapshot', unlinkedMedia)
+    const linkedMedia: MediaSnapshotDto = {
+      ...baseMedia,
+      revision: '10',
+      evidence: [{ ...baseMedia.evidence[0], linked_subject_ids: [lotId] }],
+    }
+    validate('MediaSnapshot', linkedMedia)
+    const recordsSnapshot: BatchRecordsDto = {
+      batch_id: batchId,
+      revision: saved.revision,
+      counts: [],
+      records: [],
+    }
+    validate('BatchRecords', recordsSnapshot)
+    const emptyStep = {
+      questions: 0,
+      failed: 0,
+      jobs: 0,
+      ready: 0,
+      running: 0,
+      waiting: 0,
+      queued: 0,
+      ready_lots: 0,
+    }
+    const attentionSnapshot: BatchAttentionDto = {
+      batch_id: batchId,
+      revision: saved.revision,
+      processing: {
+        questions: 0,
+        failed: 0,
+        running: 0,
+        lots: 0,
+        paused: false,
+        steps: {
+          examine: emptyStep,
+          research: emptyStep,
+          images: emptyStep,
+          inventory: emptyStep,
+        },
+      },
+      review: { to_check: 1, changed_after_review: 0, needs_answer: 0, to_decide: 0, records: 0 },
+      changes: { ready: 0, failed: 0, uncertain: 0, runs: 0 },
+      items: [],
+      items_truncated: false,
+    }
+    validate('BatchAttention', attentionSnapshot)
+
+    let currentMedia = unlinkedMedia
+    const mediaSnapshot = vi.fn(async () => currentMedia)
+    const mediaClient = {
+      snapshot: mediaSnapshot,
+      edit: vi.fn(),
+      upload: vi.fn(),
+      removalImpact: vi.fn(),
+    } as unknown as MediaClient
+    const recordsClient = {
+      read: vi.fn(async () => recordsSnapshot),
+    } as unknown as RecordsClient
+    const attentionClient = {
+      read: vi.fn(async () => attentionSnapshot),
+    }
+    const client = {
+      read: vi.fn(async () => saved),
+    } as unknown as Client
+
+    const providers = (route: string) => (
+      <UpdateHealthContext.Provider
+        value={{ state: 'live', observedAt: Date.now(), truncated: true }}
+      >
+        <RetainedPollIntervalContext.Provider value={15_000}>
+          <Batch
+            id={batchId}
+            client={client}
+            manual={{} as ManualClient}
+            route={route}
+            onDirtyChange={vi.fn()}
+          />
+        </RetainedPollIntervalContext.Provider>
+      </UpdateHealthContext.Provider>
+    )
+
+    const { rerender } = render(providers(`${batchId}/review/map`), {
+      cache,
+      clients: {
+        attention: attentionClient,
+        processing: processingClient(),
+        media: mediaClient,
+        records: recordsClient,
+      },
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(screen.getByRole('link', { name: /Map.*1 unused file/ })).toBeInTheDocument()
+
+    // Switch to Records (which mounts no media reader of its own), with Capture revision unchanged.
+    rerender(providers(`${batchId}/review/records`))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    const callsOnRecords = mediaSnapshot.mock.calls.length
+    expect(screen.getByRole('link', { name: /Map.*1 unused file/ })).toBeInTheDocument()
+
+    // Another tab links the stray file via a media-only edit with no live hint on the truncated channel.
+    currentMedia = linkedMedia
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+
+    expect(mediaSnapshot.mock.calls.length).toBeGreaterThan(callsOnRecords)
+    expect(screen.getByRole('link', { name: /^Map$/ })).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
 })

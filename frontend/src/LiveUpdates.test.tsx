@@ -8,7 +8,8 @@ import { createServerQueryClient } from './queries/client'
 import { serverQueryKey } from './queries/scope'
 import { fixtureScope } from './test/render'
 import { LiveUpdates } from './components/operations/LiveUpdates'
-import { useRetainedPollInterval, useUpdateHealth } from './context'
+import { useRetainedPollInterval, useUpdateHealth, WriteGateContext } from './context'
+import { createWriteGate } from './lifecycle/write-gate'
 import { useFreshRead } from './queries/useFreshRead'
 import { freshReads } from './queries/fresh-reads'
 import { useProviderStatus, type ProviderStatusState } from './components/agents/useProviderStatus'
@@ -80,7 +81,7 @@ function setup(read = vi.fn(async () => 'Retained state')) {
 
   const view = render(
     <ServerStateProvider scope={fixtureScope} client={client}>
-      <LiveUpdates csrfToken={'a'.repeat(64)} batchId={batch} refreshBootstrap={refreshBootstrap}>
+      <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={refreshBootstrap}>
         <Probe />
       </LiveUpdates>
     </ServerStateProvider>,
@@ -109,7 +110,10 @@ test('live invalidations suppress idle polling, preserve drafts and restore poll
   })
   vi.stubGlobal('Buffer', nodeBuffer)
   expect(socket.url.search).toBe('')
-  expect(JSON.parse(socket.sent[0]).csrf_token).toBe('a'.repeat(64))
+  const subscribed = JSON.parse(socket.sent[0]) as Record<string, unknown>
+  expect(() => validate('LiveSubscribe', subscribed)).not.toThrow()
+  expect(subscribed.csrf_token).toBe('a'.repeat(64))
+  expect('batch_id' in subscribed).toBe(false)
   expect(screen.getByLabelText('Poll interval')).toHaveTextContent('false')
   await act(async () => {
     await vi.advanceTimersByTimeAsync(110)
@@ -224,7 +228,7 @@ const entry = (index: number) => ({
   summary: 'Proposed a part',
 })
 
-describe('protocol /2 frames are checked against the ready binding', () => {
+describe('protocol /3 frames are checked against the ready binding', () => {
   test.each([
     ['a hint for another batch than its stream', changedFrame('13', { batch_id: otherBatch })],
     ['a hint repeating the current sequence', changedFrame('12')],
@@ -464,7 +468,7 @@ test('reconciliation keeps a settled read verified, never adopts the cancelled r
 
   render(
     <ServerStateProvider scope={fixtureScope} client={client}>
-      <LiveUpdates csrfToken={'a'.repeat(64)} batchId={batch} refreshBootstrap={refreshBootstrap}>
+      <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={refreshBootstrap}>
         <Reads />
       </LiveUpdates>
     </ServerStateProvider>,
@@ -541,7 +545,7 @@ describe('coverage loss retires the whole scope', () => {
    * A live page with one tracked read and a revisionless command checked at dispatch. Reads after
    * the first two can be held, as a fallback GET that has not answered yet.
    */
-  function liveGate() {
+  function liveGate(writeGate?: ReturnType<typeof createWriteGate>) {
     vi.useFakeTimers()
     vi.stubGlobal('WebSocket', Socket)
     const client = createServerQueryClient()
@@ -581,17 +585,22 @@ describe('coverage loss retires the whole scope', () => {
       )
     }
 
-    function page(batchId: string, csrfToken: string) {
-      return (
+    function page(csrfToken: string) {
+      const content = (
         <ServerStateProvider scope={fixtureScope} client={client}>
-          <LiveUpdates csrfToken={csrfToken} batchId={batchId} refreshBootstrap={refreshBootstrap}>
+          <LiveUpdates csrfToken={csrfToken} refreshBootstrap={refreshBootstrap}>
             <Page />
           </LiveUpdates>
         </ServerStateProvider>
       )
+      return writeGate ? (
+        <WriteGateContext.Provider value={writeGate}>{content}</WriteGateContext.Provider>
+      ) : (
+        content
+      )
     }
 
-    const view = render(page(batch, token))
+    const view = render(page(token))
     return {
       read,
       sent,
@@ -664,49 +673,62 @@ describe('coverage loss retires the whole scope', () => {
     expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
   })
 
-  test.each([
-    ['batch navigation', otherBatch, token],
-    ['token rotation', batch, 'b'.repeat(64)],
-  ])(
-    'a local replacement by %s holds revisionless commands until a read started after it',
-    async (_name, nextBatch, nextToken) => {
-      const gate = liveGate()
-      await goLive(Socket.instances[0])
-      press()
-      expect(gate.sent).toHaveBeenCalledOnce()
+  test('a local replacement by token rotation holds revisionless commands until a read started after it', async () => {
+    const gate = liveGate()
+    await goLive(Socket.instances[0])
+    press()
+    expect(gate.sent).toHaveBeenCalledOnce()
 
-      gate.holdReads()
-      expect(gate.afterLoss()).toBe(true)
-      gate.view.rerender(gate.page(nextBatch, nextToken))
-      expect(Socket.instances[0].closed).toBe(true)
-      expect(gate.afterLoss()).toBe(false)
-      const replacement = Socket.instances[1]
-      expect(screen.getByLabelText('Live state')).toHaveTextContent('connecting')
-      press()
-      expect(gate.sent).toHaveBeenCalledOnce()
+    gate.holdReads()
+    expect(gate.afterLoss()).toBe(true)
+    gate.view.rerender(gate.page('b'.repeat(64)))
+    expect(Socket.instances[0].closed).toBe(true)
+    expect(gate.afterLoss()).toBe(false)
+    const replacement = Socket.instances[1]
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('connecting')
+    press()
+    expect(gate.sent).toHaveBeenCalledOnce()
 
-      // With ready held, a fallback read started after the replacement restores the command.
-      act(() => replacement.onopen?.())
-      await gate.releaseReads()
-      expect(screen.getByLabelText('Live state')).toHaveTextContent('connecting')
-      press()
-      expect(gate.sent).toHaveBeenCalledTimes(2)
-      expect(gate.afterLoss()).toBe(true)
+    // With ready held, a fallback read started after the replacement restores the command.
+    act(() => replacement.onopen?.())
+    await gate.releaseReads()
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('connecting')
+    press()
+    expect(gate.sent).toHaveBeenCalledTimes(2)
+    expect(gate.afterLoss()).toBe(true)
 
-      // The replacement's ready fences it again until a read started after it lands.
-      gate.holdReads()
-      await act(async () => {
-        replacement.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: [], truncated: false })
-        await vi.advanceTimersByTimeAsync(0)
-      })
-      expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
-      press()
-      expect(gate.sent).toHaveBeenCalledTimes(2)
-      await gate.releaseReads()
-      press()
-      expect(gate.sent).toHaveBeenCalledTimes(3)
-    },
-  )
+    // The replacement's ready fences it again until a read started after it lands.
+    gate.holdReads()
+    await act(async () => {
+      replacement.frame({ type: 'ready', protocol: LIVE_PROTOCOL, cursors: [], truncated: false })
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('live')
+    press()
+    expect(gate.sent).toHaveBeenCalledTimes(2)
+    await gate.releaseReads()
+    press()
+    expect(gate.sent).toHaveBeenCalledTimes(3)
+  })
+
+  test('a socket retired by token rotation still latches update_required on a single 1002 close', async () => {
+    const writeGate = createWriteGate()
+    const gate = liveGate(writeGate)
+    const retired = Socket.instances[0]
+    await goLive(retired)
+
+    gate.view.rerender(gate.page('b'.repeat(64)))
+    expect(retired.closed).toBe(true)
+    expect(Socket.instances).toHaveLength(2)
+
+    act(() => retired.onclose?.({ code: 1002 }))
+    expect(writeGate.blocked()).toBe('update_required')
+    expect(screen.getByLabelText('Live state')).toHaveTextContent('update_required')
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(32000)
+    })
+    expect(Socket.instances).toHaveLength(2)
+  })
 
   test.each([
     ['drops a stream', [0]],
@@ -857,7 +879,7 @@ test('a hint refreshes each read on its own, so one held read never holds back a
 
   render(
     <ServerStateProvider scope={fixtureScope} client={client}>
-      <LiveUpdates csrfToken={'a'.repeat(64)} batchId={batch} refreshBootstrap={refreshBootstrap}>
+      <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={refreshBootstrap}>
         <Reads />
       </LiveUpdates>
     </ServerStateProvider>,
@@ -932,7 +954,7 @@ test('ready, reset and hints refresh the sign-in failure line without reading pr
 
   render(
     <ServerStateProvider scope={fixtureScope} client={client}>
-      <LiveUpdates csrfToken={'a'.repeat(64)} batchId={batch} refreshBootstrap={refreshBootstrap}>
+      <LiveUpdates csrfToken={'a'.repeat(64)} refreshBootstrap={refreshBootstrap}>
         <Card />
       </LiveUpdates>
     </ServerStateProvider>,

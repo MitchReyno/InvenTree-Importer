@@ -3,7 +3,9 @@ import type { ReactNode } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
   MAX_EXISTING_RECORDS,
+  validate,
   type BatchRecordDto,
+  type BatchRecordsDto,
   type CaptureSnapshotDto,
   type RecordExistingValuesDto,
 } from '@invimport/contracts'
@@ -12,8 +14,13 @@ import { ServerStateProvider } from '#/components/query/ServerStateProvider'
 import { createServerQueryClient } from '#/queries/client'
 import { deferred } from '#/test/deferred'
 import { fixtureScope } from '#/test/render'
-import { deriveExistingKeys, useExistingValues, type RecordsClient } from './useBatchRecords'
-import { WriteGateContext } from '#/context'
+import {
+  deriveExistingKeys,
+  useBatchRecords,
+  useExistingValues,
+  type RecordsClient,
+} from './useBatchRecords'
+import { RetainedPollIntervalContext, WriteGateContext } from '#/context'
 import { createWriteGate, type WriteGate } from '#/lifecycle/write-gate'
 
 afterEach(() => {
@@ -572,4 +579,34 @@ test('values read before a latch that fires while Records is closed are there wh
   expect(result.current.data?.records.map((record) => record.key)).toEqual(['location:a'])
   expect(result.current.closed?.checkedAt.get('location:a')).toEqual(expect.any(Number))
   expect(existingLookup).toHaveBeenCalledOnce()
+})
+
+test('useBatchRecords polls at the retained interval when a truncated live channel skips an older batch', async () => {
+  vi.useFakeTimers()
+  const payload: BatchRecordsDto = {
+    batch_id: batchBase.id,
+    revision: '7',
+    counts: [],
+    records: [],
+  }
+  validate('BatchRecords', payload)
+  const read = vi.fn(async () => payload)
+  const client = createServerQueryClient()
+  renderHook(() => useBatchRecords({ read }, batchBase.id, '7'), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <RetainedPollIntervalContext.Provider value={15_000}>
+        <ServerStateProvider scope={fixtureScope} client={client}>
+          {children}
+        </ServerStateProvider>
+      </RetainedPollIntervalContext.Provider>
+    ),
+  })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  expect(read).toHaveBeenCalledTimes(1)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15_000)
+  })
+  expect(read).toHaveBeenCalledTimes(2)
 })

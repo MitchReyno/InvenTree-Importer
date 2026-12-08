@@ -45,7 +45,6 @@ test('live schemas preserve exact cursors and reject command payloads, overflow 
     type: 'subscribe',
     protocol: LIVE_PROTOCOL,
     csrf_token: 'a'.repeat(64),
-    batch_id: null,
     cursors: [{ stream_id: stream, sequence: '9007199254740993' }],
   }
   validate('LiveSubscribe', subscription)
@@ -57,6 +56,9 @@ test('live schemas preserve exact cursors and reject command payloads, overflow 
   )
   for (const invalid of [
     { ...subscription, protocol: 'bench-intake-live/1' },
+    { ...subscription, protocol: 'bench-intake-live/2' },
+    { ...subscription, batch_id: null },
+    { ...subscription, batch_id: batch },
     { ...subscription, command: { action: 'cancel' } },
     { ...subscription, cursors: [{ stream_id: stream, sequence: 9007199254740992 }] },
     { ...subscription, cursors: [{ stream_id: stream, sequence: '9223372036854775808' }] },
@@ -68,7 +70,7 @@ test('live schemas preserve exact cursors and reject command payloads, overflow 
   assert.throws(() => validate('LiveFrame', { ...changed, private_bytes: 'hidden' }))
 })
 
-test('protocol /2 hints carry topics and progress counts, and ready binds each stream to its batch', () => {
+test('protocol /3 hints carry topics and progress counts, and ready binds each stream to its batch', () => {
   validate('LiveFrame', changed)
   validate('LiveFrame', {
     type: 'ready',
@@ -88,6 +90,7 @@ test('protocol /2 hints carry topics and progress counts, and ready binds each s
   for (const invalid of [
     untopical,
     { ...changed, protocol: 'bench-intake-live/1' },
+    { ...changed, protocol: 'bench-intake-live/2' },
     { ...changed, topics: [] },
     { ...changed, topics: ['capture', 'capture'] },
     { ...changed, topics: ['inventory'] },

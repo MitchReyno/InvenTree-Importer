@@ -11,7 +11,13 @@ import type { CaptureEdit } from '#/capture/types'
 import { ReviewMap } from './ReviewMap'
 import { TellExamine } from './TellExamine'
 import { useDirtySources } from '#/operator/useDirtySources'
-import { useApiClients, useServerScope, useBatchCommands, useReportRefreshing } from '#/context'
+import {
+  useApiClients,
+  useServerScope,
+  useBatchCommands,
+  useReportRefreshing,
+  useRetainedPollInterval,
+} from '#/context'
 
 type Props = {
   batch: CaptureSnapshotDto
@@ -42,6 +48,7 @@ export function ReviewMapStage({
   const { edit, reload } = useBatchCommands()
   const { media, operator } = useApiClients()
   const drafts = useDirtySources(onDirtyChange)
+  const pollInterval = useRetainedPollInterval()
   const scope = useServerScope()
   const queryClient = useQueryClient()
   const key = serverQueryKey(scope, 'media', batch.id)
@@ -50,6 +57,7 @@ export function ReviewMapStage({
     queryKey: key,
     queryFn: () => media!.snapshot(batch.id),
     enabled: Boolean(media),
+    refetchInterval: pollInterval,
   })
   const query = fresh.query
   useReportRefreshing(fresh.phase === 'refreshing')

@@ -62,10 +62,9 @@ async function projectWindow(
 export async function liveProjection(
   pool: Pool,
   config: DevConfig,
-  batchId: string | null,
   cursors: readonly LiveCursorDto[],
 ) {
-  return transaction(pool, (client) => projectHeads(client, config, batchId, cursors))
+  return transaction(pool, (client) => projectHeads(client, config, cursors))
 }
 
 /**
@@ -76,7 +75,6 @@ export async function liveProjection(
 export async function projectHeads(
   client: PoolClient,
   config: DevConfig,
-  batchId: string | null,
   cursors: readonly LiveCursorDto[],
   signal: AbortSignal = new AbortController().signal,
 ) {
@@ -101,12 +99,9 @@ export async function projectHeads(
     `SELECT b.id AS batch_id,b.stream_id,s.head AS sequence
      FROM public.capture_batch b JOIN public.ui_stream s ON s.id=b.stream_id
      WHERE b.actor_id=$1 AND b.target_id=$2 AND b.target_context_id=$3
-     ORDER BY (b.id=$4::uuid) DESC NULLS LAST,b.updated_at DESC,b.id DESC LIMIT $5`,
-    [config.actorId, config.targetId, config.targetContextId, batchId, LIVE_MAX_STREAMS + 1],
+     ORDER BY b.updated_at DESC,b.id DESC LIMIT $4`,
+    [config.actorId, config.targetId, config.targetContextId, LIVE_MAX_STREAMS + 1],
   )
-  if (batchId && !rows.rows.some((row) => row.batch_id === batchId)) {
-    throw new Error('live_batch_unavailable')
-  }
   const previous = new Map(cursors.map((cursor) => [cursor.stream_id, cursor.sequence]))
   const heads: LiveHead[] = []
   for (const row of rows.rows.slice(0, LIVE_MAX_STREAMS)) {
