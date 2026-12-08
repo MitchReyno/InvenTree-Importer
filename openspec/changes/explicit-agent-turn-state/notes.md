@@ -52,6 +52,36 @@
 
 **Impact check.** Readers: task 1's failure-injection test, task 2's codec, and task 8's fixture list and admission process test were updated to match. Siblings, by `grep -n "saved at once\|next save\|checkpoint" design.md tasks.md`: every other save-timing statement concerns events that today save once each; none combines several changes in one checkpoint besides `/7` publication and `settle` itself, which `lotSettled` already covers. By `grep -n "controlled-provider\|guest-tools\|onStarted" design.md tasks.md`: the gate-cancel case also uses `controlled-provider`; its first CLI is held before `system/init`, and the task now puts it in `guest-tools` mode too. Nothing moved in PR order or prerequisites.
 
+## PR-A: synthetic lead
+
+**2026-12-08.** Implementation of tasks 1 and 2 on `refactor/explicit-agent-turn-state-synthetic-lead`, from `interactive-app` at `069f00f2`. No commit since #349 changed `synthetic-lead.ts` except #353, which added a `TODO(KI-…)` comment only.
+
+**Task 1.1: save points against the event list.** `grep -n "checkpoint()" synthetic-lead.ts` gives the twelve calls the design counts:
+
+| Line | Change saved | Design event |
+| --- | --- | --- |
+| `:462` | operator edits a read shows, once seen | `operatorEditSeen` |
+| `:609` | a photo version's items, text and text source, on first read | `itemsRead` |
+| `:644` | an item recording refused outright (`null`) | `observationRefused` |
+| `:659` | a recorded observation | `observationRecorded` |
+| `:769` | a group whose lot was refused outright | `groupUnformed` |
+| `:781` | a formed lot: the marking's lot, the readings' lot, pending | `groupPlaced` |
+| `:799` | photo versions examined, unconditionally | `photosExamined` |
+| `:850` | `settle`, also reached from `drop` | `lotSettled`, `lotDropped` |
+| `:907` | Review's notices, unconditionally after the loop | see below |
+| `:1129` | `forgetRemoved`: identity and estimate | `identityForgotten`, `estimateWithdrawn` |
+| `:1178` | `forgetIfHidden`: either or both, when one relies on a hidden reading | `identityForgotten`, `estimateWithdrawn` |
+| `:1415` | `/6` `recordStated` | `identityStated` |
+
+Changes saved with a later checkpoint: `revision` (`:449`, `:634`, `:717`, `:743`, `:762`, `revisionSeen`); a marking's cached lot deleted after a stale reply (`:747`, `lotForgotten`); `ownIdentity` before `/6` `recordStated` (`proposalOwned`); the `/7` proposal's ownership, key and selection, saved by the `settle` that follows (`identityPublished`); `estimateSent` before its `settle` (`:1554`); a photo found unreadable added to the turn's examined set (`:600`), saved by `:799`; and requeues from notices (`:865–905`, `lotRequeued`).
+
+Two departures from the design's list, both from the `:907` save:
+
+- A stale-proposal notice forgets the lot's identity and requeues it in one step (`:900–904`), saved with the notices, not at once. It is its own event, `proposalStale`, so `identityForgotten` keeps one timing (at once) everywhere else.
+- The notices are saved once after the loop even when none changed anything, as is `examined`. That save is an event, `noticesApplied`, with no change of its own, so the write timing stays as it is.
+
+Events that change several fields in one checkpoint are applied together: `store.apply(...events)` runs each and writes once if any is saved at once. `forgetRemoved` and `forgetIfHidden` use it for the identity and the estimate.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
