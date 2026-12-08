@@ -212,6 +212,13 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   1. **Cleanup finds containers by label, not by launch line.** Every qualification container carries a row-owned label from creation (`INTAKE_QUALIFICATION_ROW`), and cleanup queries that label. A killed relay that never forwarded its `guest_launch` line can no longer hide a container. A regression drops the launch stderr to check this.
   - **Minor.** The dispatch command assertions are marked new, and a `relay-turns.test.cjs` case covers the plain relay's arguments.
 
+- **2026-12-09T03:30+11:00, round 21 (GPT-6.2 Sol), option 1 only: 2 blocking findings and 1 minor; review paused for a decision.**
+  1. L3's reprovisioned provider services are long-lived (`--restart=unless-stopped`). With the row label they can never pass an empty-label check, and without it they're invisible to cleanup.
+  2. The row label doesn't cross the relay's `limactl shell` / `sudo sh -c` hop to `tool-turn.sh`, so tool containers would be unlabelled.
+
+  Rounds 17, 19, 20 and 21 found the same class: automatic proof that a failed or timed-out row left nothing behind. Each fix added plumbing (labels, an environment variable in production launchers) that opened a new gap. The proposal to Mitch is to drop automatic cleanup confirmation in favour of a manual stop-and-inspect rule.
+  - **Minor, fixed.** BI-035 no longer says every turn starts from cold.
+
 ## Open items
 
 - **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.
