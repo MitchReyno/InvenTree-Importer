@@ -36,9 +36,15 @@ import { scopeMediaInputs, BATCH_MEDIA_SCOPE } from '#/media/inputs.ts'
  *   (`applyOneObservationEdit`). Only a `/7` lead is told, in a `revision/2` item naming the
  *   region before and after and the proposals made stale (`processing/currentness.ts`
  *   `observationCorrected`, `notifyRevision`).
- * - Review removing a photo tells the lead with the evidence removed and the proposals made stale
- *   under `/7`, and with only its fields and reason under `/6` (`evidenceRemoved`,
- *   `notifyRevision`). Undo tells the lead of the restored evidence (`evidenceRestored`).
+ * - A `/7` identity carrying a quantity sets its lot's estimate and basis at the next revision,
+ *   unless they are unchanged (`handlers.ts` `leadEstimate`; `capture/evidence-observations.ts`
+ *   `recordLotEstimate`).
+ * - Review removing a photo, or undoing that, advances the media revision and leaves the Capture
+ *   revision the lead reads (`media/edit.ts`, `media/commands.ts` `advanceMediaRevision`). It
+ *   tells the lead with the evidence removed and the proposals made stale under `/7`, naming the
+ *   Capture revision as the brief's, and with only its fields and reason under `/6`
+ *   (`processing/currentness.ts` `evidenceRemoved`, `notifyRevision`). Undo tells the lead of the
+ *   restored evidence (`evidenceRestored`).
  * - A turn reads its pending inbox and acknowledges it once the turn completes
  *   (`agents/session/synthetic-turn.ts` `syntheticTurn`).
  */
@@ -200,6 +206,8 @@ export interface BatchOptions {
 /** A batch server's whole state, as JSON, so a captured batch can be served again. */
 export interface BatchSnapshot {
   revision: number
+  /** Absent from snapshots captured before the media revision was kept apart. */
+  mediaRevision?: number
   ids: number
   seq: number
   acknowledged: number
@@ -217,7 +225,10 @@ export function leadBatch(
   options: BatchOptions = {},
   from?: BatchSnapshot,
 ) {
+  /** The Capture revision, which `read_batch` reports and the lead's writes advance. */
   let revision = from?.revision ?? 1
+  /** The media revision, which Review's removal and Undo advance. */
+  let mediaRevision = from?.mediaRevision ?? 1
   let ids = from?.ids ?? 0
   let seq = from?.seq ?? 0
   let acknowledged = from?.acknowledged ?? 0
@@ -598,6 +609,18 @@ export function leadBatch(
       sets: sources.sets.map((each) => String(each.lot_id)),
       stale: false,
     })
+    const typedEstimate = mode === 7 && proposal.schema_version === 'examine-identity/1'
+    const quantity = proposal.quantity as { value: string; basis: string } | undefined
+    if (
+      typedEstimate &&
+      quantity &&
+      lot &&
+      (lot.estimate !== quantity.value || lot.basis !== quantity.basis)
+    ) {
+      lot.estimate = quantity.value
+      lot.basis = quantity.basis
+      lot.changedRevision = nextRevision()
+    }
     const described = identity ? `identity ${name}` : `estimate ${name} ${value}`
     writes.push(`${described}${identity && value ? ` with ${value}` : ''}`)
     return ok({ id })
@@ -732,7 +755,7 @@ export function leadBatch(
 
   const removeEvidence = (evidenceId: string) => {
     removed.add(evidenceId)
-    nextRevision()
+    mediaRevision += 1
     const gone = rows.filter((row) => row.photo.evidenceId === evidenceId).map((row) => row.id)
     const notes = photos.filter((each) => each.evidenceId === evidenceId).map((each) => each.noteId)
     const lotIds = lots
@@ -751,7 +774,7 @@ export function leadBatch(
 
   const restoreEvidence = (evidenceId: string) => {
     removed.delete(evidenceId)
-    nextRevision()
+    mediaRevision += 1
     const at = photos.find((each) => each.evidenceId === evidenceId)!
     writes.push(`review restores ${at.name}`)
     notify('evidence', { evidence_id: at.evidenceId, version_id: at.versionId })
@@ -788,6 +811,7 @@ export function leadBatch(
     snapshot: (): BatchSnapshot =>
       structuredClone({
         revision,
+        mediaRevision,
         ids,
         seq,
         acknowledged,

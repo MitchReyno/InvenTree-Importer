@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -174,6 +174,8 @@ interface Scenario {
   from?: { checkpoint: Checkpoint; batch: BatchSnapshot }
   /** `turn` runs one lead turn to completion, retrying it after a stop. */
   steps: ('turn' | Review | Rewrite)[]
+  /** The lead; the real one unless a control replaces it. */
+  lead?: typeof syntheticLeadTurn
 }
 
 /**
@@ -254,7 +256,7 @@ async function runScenario(scenario: Scenario, stop?: Stop) {
           turnStarts.push({ calls: calls.length, writes: batch.writes.length })
           for (;;) {
             try {
-              await leadTurn(batch, input, cwd, syntheticLeadTurn, call)
+              await leadTurn(batch, input, cwd, scenario.lead ?? syntheticLeadTurn, call)
               break
             } catch (error) {
               if (!(error instanceof Crash)) {
@@ -287,19 +289,29 @@ function writeDifference(expected: string[], actual: string[]) {
   return [...extra, ...remaining.map((write) => `-${write}`)]
 }
 
+/** What a sweep must find: every caller pins all of it, so none can skip a check. */
+interface SweepExpected {
+  /** The uninterrupted run's saves, each with the fields it changed. */
+  timing: string[]
+  /** Each stop whose writes differ from the uninterrupted run's, with how. */
+  differences: string[]
+  /** The check every run's final checkpoint must pass, after a stop or not. */
+  end: (saved: Checkpoint, at: string) => void
+}
+
 /**
  * Runs `scenario` once uninterrupted, then dies at every tool call and every save, before and
- * after, and runs on to its end. Every checkpoint on disk must keep `durableRules`; the end must
- * pass `end` (settled, unless given). A stop before a call reaches the server loses nothing, so it
- * must change no write. Returns the uninterrupted run, and each stop whose writes differ from it.
+ * after, and runs on to its end. Every checkpoint on disk must keep `durableRules`, and every
+ * run's end must pass `expected.end`. The uninterrupted saves must be `expected.timing`, and the
+ * stops whose writes differ must be `expected.differences`. A stop before a call reaches the
+ * server loses nothing, so it must change no write. Returns the uninterrupted run.
  */
-async function sweep(
-  scenario: Scenario,
-  end: (saved: Checkpoint, at: string) => void = assertSettled,
-) {
+async function sweep(scenario: Scenario, expected: SweepExpected) {
+  const { end } = expected
   const clean = await runScenario(scenario)
   assert.deepEqual(clean.broken, [], 'the uninterrupted run keeps the rules')
   end(clean.final, 'uninterrupted')
+  assert.deepEqual(clean.timing, expected.timing, 'the uninterrupted saves')
   const differences: string[] = []
   const points = [
     ...clean.calls.map((tool, index) => ({
@@ -324,7 +336,8 @@ async function sweep(
       }
     }
   }
-  return { clean, differences }
+  assert.deepEqual(differences, expected.differences, 'the stops that change writes')
+  return clean
 }
 
 /** The reference batch, with Review correcting a reading just before the lead first forms a lot. */
@@ -362,7 +375,36 @@ test('the uninterrupted /6 reference turn records, plans again after a stale rep
 })
 
 test('a /6 turn stopped at any call or save resumes settled, repeating only what it could not know', async () => {
-  const { clean, differences } = await sweep(referenceScenario(6))
+  const clean = await sweep(referenceScenario(6), {
+    end: assertSettled,
+    timing: [
+      'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+      'save 1 after call 2 record_observation: revision, observations',
+      'save 2 after call 3 record_observation: observations',
+      'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+      'save 4 after call 5 record_observation: revision, observations',
+      'save 5 after call 9 read_batch: observations',
+      'save 6 after call 10 propose_lot: revision, lots, pending, observations',
+      'save 7 after call 10 propose_lot: examined',
+      'save 8 after call 10 propose_lot: nothing',
+      'save 9 after call 13 propose: identityPublished, selectedFrom, proposalLots',
+      'save 10 after call 16 propose: pending, estimateSent, observations',
+    ],
+    differences: [
+      'after call 2 record_observation: +record photo1#LED 0603 red',
+      'after call 3 record_observation: +refused record_observation',
+      'after call 5 record_observation: +record photo2#LED 0603 red',
+      'after call 10 propose_lot: +lot L2 +1 (suggested), +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+      'after call 13 propose: +identity L1',
+      'after call 16 propose: +estimate L1 5',
+      'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+      'before save 2 after call 3 record_observation: +refused record_observation',
+      'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+      'before save 6 after call 10 propose_lot: +lot L2 +1 (suggested), +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+      'before save 9 after call 13 propose: +identity L1',
+      'before save 10 after call 16 propose: +estimate L1 5',
+    ],
+  })
   assert.deepEqual(clean.saves, [
     'save 0 after call 1 fetch_evidence',
     'save 1 after call 2 record_observation',
@@ -375,33 +417,6 @@ test('a /6 turn stopped at any call or save resumes settled, repeating only what
     'save 8 after call 10 propose_lot',
     'save 9 after call 13 propose',
     'save 10 after call 16 propose',
-  ])
-  assert.deepEqual(clean.timing, [
-    'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
-    'save 1 after call 2 record_observation: revision, observations',
-    'save 2 after call 3 record_observation: observations',
-    'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
-    'save 4 after call 5 record_observation: revision, observations',
-    'save 5 after call 9 read_batch: observations',
-    'save 6 after call 10 propose_lot: revision, lots, pending, observations',
-    'save 7 after call 10 propose_lot: examined',
-    'save 8 after call 10 propose_lot: nothing',
-    'save 9 after call 13 propose: identityPublished, selectedFrom, proposalLots',
-    'save 10 after call 16 propose: pending, estimateSent, observations',
-  ])
-  assert.deepEqual(differences, [
-    'after call 2 record_observation: +record photo1#LED 0603 red',
-    'after call 3 record_observation: +refused record_observation',
-    'after call 5 record_observation: +record photo2#LED 0603 red',
-    'after call 10 propose_lot: +lot L2 +1 (suggested), +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
-    'after call 13 propose: +identity L1',
-    'after call 16 propose: +estimate L1 5',
-    'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
-    'before save 2 after call 3 record_observation: +refused record_observation',
-    'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
-    'before save 6 after call 10 propose_lot: +lot L2 +1 (suggested), +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
-    'before save 9 after call 13 propose: +identity L1',
-    'before save 10 after call 16 propose: +estimate L1 5',
   ])
 })
 
@@ -425,7 +440,33 @@ test('the uninterrupted /7 reference turn plans around the corrected reading', a
 })
 
 test('a /7 turn stopped at any call or save resumes settled and never saves half an identity', async () => {
-  const { clean, differences } = await sweep(referenceScenario(7))
+  const clean = await sweep(referenceScenario(7), {
+    end: assertSettled,
+    timing: [
+      'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+      'save 1 after call 2 record_observation: revision, observations',
+      'save 2 after call 3 record_observation: observations',
+      'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+      'save 4 after call 5 record_observation: revision, observations',
+      'save 5 after call 7 read_batch: observations',
+      'save 6 after call 8 propose_lot: revision, lots, pending, observations',
+      'save 7 after call 8 propose_lot: examined',
+      'save 8 after call 8 propose_lot: nothing',
+      'save 9 after call 10 propose: pending, identityPublished, selectedFrom, proposalLots, observations',
+    ],
+    differences: [
+      'after call 2 record_observation: +record photo1#LED 0603 red',
+      'after call 3 record_observation: +refused record_observation',
+      'after call 5 record_observation: +record photo2#LED 0603 red',
+      'after call 8 propose_lot: +lot L2 +1 (suggested), +identity L2 with 5, -identity L1 with 5',
+      'after call 10 propose: +identity L1 with 5',
+      'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+      'before save 2 after call 3 record_observation: +refused record_observation',
+      'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+      'before save 6 after call 8 propose_lot: +lot L2 +1 (suggested), +identity L2 with 5, -identity L1 with 5',
+      'before save 9 after call 10 propose: +identity L1 with 5',
+    ],
+  })
   assert.deepEqual(clean.saves, [
     'save 0 after call 1 fetch_evidence',
     'save 1 after call 2 record_observation',
@@ -437,30 +478,6 @@ test('a /7 turn stopped at any call or save resumes settled and never saves half
     'save 7 after call 8 propose_lot',
     'save 8 after call 8 propose_lot',
     'save 9 after call 10 propose',
-  ])
-  assert.deepEqual(clean.timing, [
-    'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
-    'save 1 after call 2 record_observation: revision, observations',
-    'save 2 after call 3 record_observation: observations',
-    'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
-    'save 4 after call 5 record_observation: revision, observations',
-    'save 5 after call 7 read_batch: observations',
-    'save 6 after call 8 propose_lot: revision, lots, pending, observations',
-    'save 7 after call 8 propose_lot: examined',
-    'save 8 after call 8 propose_lot: nothing',
-    'save 9 after call 10 propose: pending, identityPublished, selectedFrom, proposalLots, observations',
-  ])
-  assert.deepEqual(differences, [
-    'after call 2 record_observation: +record photo1#LED 0603 red',
-    'after call 3 record_observation: +refused record_observation',
-    'after call 5 record_observation: +record photo2#LED 0603 red',
-    'after call 8 propose_lot: +lot L2 +1 (suggested), +identity L2 with 5, -identity L1 with 5',
-    'after call 10 propose: +identity L1 with 5',
-    'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
-    'before save 2 after call 3 record_observation: +refused record_observation',
-    'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
-    'before save 6 after call 8 propose_lot: +lot L2 +1 (suggested), +identity L2 with 5, -identity L1 with 5',
-    'before save 9 after call 10 propose: +identity L1 with 5',
   ])
 })
 
@@ -508,41 +525,43 @@ test('a /7 lot keeps its readings and states its identity again through removal 
 })
 
 test('a /7 removal and Undo stopped at any call or save keeps every checkpoint whole', async () => {
-  const { clean, differences } = await sweep(removalScenario(7, REFERENCE[1]))
+  const clean = await sweep(removalScenario(7, REFERENCE[1]), {
+    end: assertSettled,
+    timing: [
+      'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+      'save 1 after call 2 record_observation: revision, observations',
+      'save 2 after call 3 record_observation: observations',
+      'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+      'save 4 after call 5 record_observation: revision, observations',
+      'save 5 after call 6 propose_lot: revision, lots, pending, observations',
+      'save 6 after call 6 propose_lot: examined',
+      'save 7 after call 6 propose_lot: nothing',
+      'save 8 after call 8 propose: pending, identityPublished, selectedFrom, proposalLots, observations',
+      'save 9 after call 9 read_batch: revision',
+      'save 10 after call 9 read_batch: pending, identityPublished',
+      'save 11 after call 12 propose: identityPublished, selectedFrom, proposalLots',
+      'save 12 after call 13 read_batch: revision',
+      'save 13 after call 13 read_batch: nothing',
+      'save 14 after call 15 propose: pending, identityPublished, selectedFrom, proposalLots',
+    ],
+    differences: [
+      'after call 2 record_observation: +record photo1#LED 0603 red',
+      'after call 3 record_observation: +refused record_observation',
+      'after call 5 record_observation: +record photo2#LED 0603 red',
+      'after call 6 propose_lot: +lot L2 +2, +identity L2 with 5, +identity L2 with 5, +identity L2 with 5, -identity L1 with 5, -identity L1 with 5, -identity L1 with 5',
+      'after call 8 propose: +identity L1 with 5',
+      'after call 12 propose: +identity L1 with 5',
+      'after call 15 propose: +identity L1 with 5',
+      'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+      'before save 2 after call 3 record_observation: +refused record_observation',
+      'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+      'before save 5 after call 6 propose_lot: +lot L2 +2, +identity L2 with 5, +identity L2 with 5, +identity L2 with 5, -identity L1 with 5, -identity L1 with 5, -identity L1 with 5',
+      'before save 8 after call 8 propose: +identity L1 with 5',
+      'before save 11 after call 12 propose: +identity L1 with 5',
+      'before save 14 after call 15 propose: +identity L1 with 5',
+    ],
+  })
   assert.equal(clean.saves.length, 15)
-  assert.deepEqual(clean.timing, [
-    'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
-    'save 1 after call 2 record_observation: revision, observations',
-    'save 2 after call 3 record_observation: observations',
-    'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
-    'save 4 after call 5 record_observation: revision, observations',
-    'save 5 after call 6 propose_lot: revision, lots, pending, observations',
-    'save 6 after call 6 propose_lot: examined',
-    'save 7 after call 6 propose_lot: nothing',
-    'save 8 after call 8 propose: pending, identityPublished, selectedFrom, proposalLots, observations',
-    'save 9 after call 9 read_batch: revision',
-    'save 10 after call 9 read_batch: pending, identityPublished',
-    'save 11 after call 12 propose: identityPublished, selectedFrom, proposalLots',
-    'save 12 after call 13 read_batch: revision',
-    'save 13 after call 13 read_batch: nothing',
-    'save 14 after call 15 propose: pending, identityPublished, selectedFrom, proposalLots',
-  ])
-  assert.deepEqual(differences, [
-    'after call 2 record_observation: +record photo1#LED 0603 red',
-    'after call 3 record_observation: +refused record_observation',
-    'after call 5 record_observation: +record photo2#LED 0603 red',
-    'after call 6 propose_lot: +lot L2 +2, +identity L2 with 5, +identity L2 with 5, +identity L2 with 5, -identity L1 with 5, -identity L1 with 5, -identity L1 with 5',
-    'after call 8 propose: +identity L1 with 5',
-    'after call 12 propose: +identity L1 with 5',
-    'after call 15 propose: +identity L1 with 5',
-    'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
-    'before save 2 after call 3 record_observation: +refused record_observation',
-    'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
-    'before save 5 after call 6 propose_lot: +lot L2 +2, +identity L2 with 5, +identity L2 with 5, +identity L2 with 5, -identity L1 with 5, -identity L1 with 5, -identity L1 with 5',
-    'before save 8 after call 8 propose: +identity L1 with 5',
-    'before save 11 after call 12 propose: +identity L1 with 5',
-    'before save 14 after call 15 propose: +identity L1 with 5',
-  ])
 })
 
 test('a /6 lot states its identity and estimate again from what removal leaves, and its identity after Undo', async () => {
@@ -579,49 +598,51 @@ test('a /6 lot states its identity and estimate again from what removal leaves, 
 })
 
 test('a /6 removal and Undo stopped at any call or save keeps every checkpoint whole', async () => {
-  const { clean, differences } = await sweep(removalScenario(6, REFERENCE[0]))
+  const clean = await sweep(removalScenario(6, REFERENCE[0]), {
+    end: assertSettled,
+    timing: [
+      'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+      'save 1 after call 2 record_observation: revision, observations',
+      'save 2 after call 3 record_observation: observations',
+      'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+      'save 4 after call 5 record_observation: revision, observations',
+      'save 5 after call 8 propose_lot: revision, lots, pending, observations',
+      'save 6 after call 8 propose_lot: examined',
+      'save 7 after call 8 propose_lot: nothing',
+      'save 8 after call 12 propose: identityPublished, selectedFrom, proposalLots',
+      'save 9 after call 16 propose: pending, estimateSent, observations',
+      'save 10 after call 17 read_batch: nothing',
+      'save 11 after call 17 read_batch: pending',
+      'save 12 after call 18 read_batch: identityPublished, estimateSent',
+      'save 13 after call 20 propose: identityPublished, selectedFrom, proposalLots',
+      'save 14 after call 23 propose: estimateSent',
+      'save 15 after call 24 read_batch: nothing',
+      'save 16 after call 24 read_batch: nothing',
+      'save 17 after call 29 propose: identityPublished, selectedFrom, proposalLots',
+      'save 18 after call 29 propose: pending',
+    ],
+    differences: [
+      'after call 2 record_observation: +record photo1#LED 0603 red',
+      'after call 3 record_observation: +refused record_observation',
+      'after call 5 record_observation: +record photo2#LED 0603 red',
+      'after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, +identity L2, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5, -identity L1',
+      'after call 12 propose: +identity L1',
+      'after call 16 propose: +estimate L1 5',
+      'after call 20 propose: +identity L1',
+      'after call 23 propose: +estimate L1 5',
+      'after call 29 propose: +identity L1',
+      'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+      'before save 2 after call 3 record_observation: +refused record_observation',
+      'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+      'before save 5 after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, +identity L2, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5, -identity L1',
+      'before save 8 after call 12 propose: +identity L1',
+      'before save 9 after call 16 propose: +estimate L1 5',
+      'before save 13 after call 20 propose: +identity L1',
+      'before save 14 after call 23 propose: +estimate L1 5',
+      'before save 17 after call 29 propose: +identity L1',
+    ],
+  })
   assert.equal(clean.saves.length, 19)
-  assert.deepEqual(clean.timing, [
-    'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
-    'save 1 after call 2 record_observation: revision, observations',
-    'save 2 after call 3 record_observation: observations',
-    'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
-    'save 4 after call 5 record_observation: revision, observations',
-    'save 5 after call 8 propose_lot: revision, lots, pending, observations',
-    'save 6 after call 8 propose_lot: examined',
-    'save 7 after call 8 propose_lot: nothing',
-    'save 8 after call 12 propose: identityPublished, selectedFrom, proposalLots',
-    'save 9 after call 16 propose: pending, estimateSent, observations',
-    'save 10 after call 17 read_batch: revision',
-    'save 11 after call 17 read_batch: pending',
-    'save 12 after call 18 read_batch: identityPublished, estimateSent',
-    'save 13 after call 20 propose: identityPublished, selectedFrom, proposalLots',
-    'save 14 after call 23 propose: estimateSent',
-    'save 15 after call 24 read_batch: revision',
-    'save 16 after call 24 read_batch: nothing',
-    'save 17 after call 29 propose: identityPublished, selectedFrom, proposalLots',
-    'save 18 after call 29 propose: pending',
-  ])
-  assert.deepEqual(differences, [
-    'after call 2 record_observation: +record photo1#LED 0603 red',
-    'after call 3 record_observation: +refused record_observation',
-    'after call 5 record_observation: +record photo2#LED 0603 red',
-    'after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, +identity L2, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5, -identity L1',
-    'after call 12 propose: +identity L1',
-    'after call 16 propose: +estimate L1 5',
-    'after call 20 propose: +identity L1',
-    'after call 23 propose: +estimate L1 5',
-    'after call 29 propose: +identity L1',
-    'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
-    'before save 2 after call 3 record_observation: +refused record_observation',
-    'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
-    'before save 5 after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, +identity L2, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5, -identity L1',
-    'before save 8 after call 12 propose: +identity L1',
-    'before save 9 after call 16 propose: +estimate L1 5',
-    'before save 13 after call 20 propose: +identity L1',
-    'before save 14 after call 23 propose: +estimate L1 5',
-    'before save 17 after call 29 propose: +identity L1',
-  ])
 })
 
 /** A `/6` estimate proposal, as against an identity. */
@@ -681,68 +702,70 @@ test('a /6 estimate refused for a removal forgets its identity and the earlier e
 })
 
 test('a /6 estimate refused for a removal, stopped at any call or save, keeps every checkpoint whole', async () => {
-  const { clean, differences } = await sweep(estimateRefusedScenario)
+  const clean = await sweep(estimateRefusedScenario, {
+    end: assertSettled,
+    timing: [
+      'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+      'save 1 after call 2 record_observation: revision, observations',
+      'save 2 after call 3 record_observation: observations',
+      'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+      'save 4 after call 5 record_observation: revision, observations',
+      'save 5 after call 8 propose_lot: revision, lots, pending, observations',
+      'save 6 after call 8 propose_lot: examined',
+      'save 7 after call 8 propose_lot: nothing',
+      'save 8 after call 12 propose: identityPublished, selectedFrom, proposalLots',
+      'save 9 after call 16 propose: pending, estimateSent, observations',
+      'save 10 after call 17 read_batch: nothing',
+      'save 11 after call 17 read_batch: pending',
+      'save 12 after call 18 read_batch: identityPublished, estimateSent',
+      'save 13 after call 20 propose: identityPublished, selectedFrom, proposalLots',
+      'save 14 after call 23 propose: estimateSent',
+      'save 15 after call 24 read_batch: nothing',
+      'save 16 after call 24 read_batch: nothing',
+      'save 17 after call 29 propose: identityPublished, selectedFrom, proposalLots',
+      'save 18 after call 33 propose: identityPublished, estimateSent',
+      'save 19 after call 36 propose: identityPublished, selectedFrom, proposalLots',
+      'save 20 after call 39 propose: estimateSent',
+      'save 21 after call 40 read_batch: nothing',
+      'save 22 after call 40 read_batch: nothing',
+      'save 23 after call 45 propose: identityPublished, selectedFrom, proposalLots',
+      'save 24 after call 49 propose: pending, estimateSent',
+    ],
+    differences: [
+      'after call 2 record_observation: +record photo1#LED 0603 red',
+      'after call 3 record_observation: +refused record_observation',
+      'after call 5 record_observation: +record photo2#LED 0603 red',
+      'after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, +identity L2, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5, -identity L1, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5',
+      'after call 12 propose: +identity L1',
+      'after call 16 propose: +estimate L1 5',
+      'after call 20 propose: +identity L1',
+      'after call 23 propose: +estimate L1 5',
+      'after call 29 propose: +identity L1',
+      'after call 33 propose: -estimate L1 5',
+      'after call 36 propose: +identity L1',
+      'after call 39 propose: +estimate L1 5',
+      'after call 45 propose: +identity L1',
+      'after call 49 propose: +estimate L1 5',
+      'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+      'before save 2 after call 3 record_observation: +refused record_observation',
+      'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+      'before save 5 after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, +identity L2, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5, -identity L1, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5',
+      'before save 8 after call 12 propose: +identity L1',
+      'before save 9 after call 16 propose: +estimate L1 5',
+      'before save 13 after call 20 propose: +identity L1',
+      'before save 14 after call 23 propose: +estimate L1 5',
+      'before save 17 after call 29 propose: +identity L1',
+      'before save 18 after call 33 propose: -estimate L1 5',
+      'before save 19 after call 36 propose: +identity L1',
+      'before save 20 after call 39 propose: +estimate L1 5',
+      'before save 23 after call 45 propose: +identity L1',
+      'before save 24 after call 49 propose: +estimate L1 5',
+    ],
+  })
   // Stopped after the refusal, the resumed turn finds the earlier estimate still current, since
   // it relies only on the photo left, so it sends one estimate fewer.
   // The save after call 33 is `forgetRemoved`: the identity and the estimate go together.
   assert.equal(clean.saves.length, 25)
-  assert.deepEqual(clean.timing, [
-    'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
-    'save 1 after call 2 record_observation: revision, observations',
-    'save 2 after call 3 record_observation: observations',
-    'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
-    'save 4 after call 5 record_observation: revision, observations',
-    'save 5 after call 8 propose_lot: revision, lots, pending, observations',
-    'save 6 after call 8 propose_lot: examined',
-    'save 7 after call 8 propose_lot: nothing',
-    'save 8 after call 12 propose: identityPublished, selectedFrom, proposalLots',
-    'save 9 after call 16 propose: pending, estimateSent, observations',
-    'save 10 after call 17 read_batch: revision',
-    'save 11 after call 17 read_batch: pending',
-    'save 12 after call 18 read_batch: identityPublished, estimateSent',
-    'save 13 after call 20 propose: identityPublished, selectedFrom, proposalLots',
-    'save 14 after call 23 propose: estimateSent',
-    'save 15 after call 24 read_batch: revision',
-    'save 16 after call 24 read_batch: nothing',
-    'save 17 after call 29 propose: identityPublished, selectedFrom, proposalLots',
-    'save 18 after call 33 propose: identityPublished, estimateSent',
-    'save 19 after call 36 propose: identityPublished, selectedFrom, proposalLots',
-    'save 20 after call 39 propose: estimateSent',
-    'save 21 after call 40 read_batch: revision',
-    'save 22 after call 40 read_batch: nothing',
-    'save 23 after call 45 propose: identityPublished, selectedFrom, proposalLots',
-    'save 24 after call 49 propose: pending, estimateSent',
-  ])
-  assert.deepEqual(differences, [
-    'after call 2 record_observation: +record photo1#LED 0603 red',
-    'after call 3 record_observation: +refused record_observation',
-    'after call 5 record_observation: +record photo2#LED 0603 red',
-    'after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, +identity L2, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5, -identity L1, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5',
-    'after call 12 propose: +identity L1',
-    'after call 16 propose: +estimate L1 5',
-    'after call 20 propose: +identity L1',
-    'after call 23 propose: +estimate L1 5',
-    'after call 29 propose: +identity L1',
-    'after call 33 propose: -estimate L1 5',
-    'after call 36 propose: +identity L1',
-    'after call 39 propose: +estimate L1 5',
-    'after call 45 propose: +identity L1',
-    'after call 49 propose: +estimate L1 5',
-    'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
-    'before save 2 after call 3 record_observation: +refused record_observation',
-    'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
-    'before save 5 after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, +identity L2, +identity L2, +estimate L2 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5, -identity L1, -identity L1, -estimate L1 5, -identity L1, -estimate L1 5',
-    'before save 8 after call 12 propose: +identity L1',
-    'before save 9 after call 16 propose: +estimate L1 5',
-    'before save 13 after call 20 propose: +identity L1',
-    'before save 14 after call 23 propose: +estimate L1 5',
-    'before save 17 after call 29 propose: +identity L1',
-    'before save 18 after call 33 propose: -estimate L1 5',
-    'before save 19 after call 36 propose: +identity L1',
-    'before save 20 after call 39 propose: +estimate L1 5',
-    'before save 23 after call 45 propose: +identity L1',
-    'before save 24 after call 49 propose: +estimate L1 5',
-  ])
 })
 
 test('items are saved when first read, before any of them is recorded', async () => {
@@ -793,6 +816,8 @@ test('a turn that changes nothing still saves its checkpoint, twice', async () =
   const input = leadInput(REFERENCE, 7)
   await withCwd(async (cwd) => {
     await leadTurn(batch, input, cwd, syntheticLeadTurn)
+    // A `/7` identity's estimate advances the batch, so the next turn saves the newer revision.
+    await leadTurn(batch, input, cwd, syntheticLeadTurn)
     // An altered file is not a checkpoint any turn writes, so only a save replaces it.
     const settled = await readFile(checkpointPath(cwd), 'utf8')
     await writeFile(checkpointPath(cwd), settled.replace('"revision":"', '"revision":"0'))
@@ -810,18 +835,19 @@ test('a turn that changes nothing still saves its checkpoint, twice', async () =
 /**
  * The turn after the reference batch's first, from a checkpoint `change` makes of the one that
  * turn saved, with Review's `between` actions first. Returns what the resumed turn called, wrote
- * and saved. The scenario is also swept, so the resumed turn keeps `durableRules` wherever it
- * stops.
+ * and saved. The scenario is also swept against `expected`, so the resumed turn keeps
+ * `durableRules` and its save timing wherever it stops.
  */
 async function nextTurnAfter(
   mode: 6 | 7,
   change: (saved: Checkpoint) => Checkpoint,
+  expected: SweepExpected,
   between: Review[] = [],
 ) {
   const scenario: Scenario = { mode, steps: ['turn', ...between, { rewrite: change }, 'turn'] }
   const run = await runScenario(scenario)
   const start = run.turnStarts[1]
-  await sweep(scenario, () => undefined)
+  await sweep(scenario, expected)
   return {
     saved: run.final,
     calls: run.calls.slice(start.calls),
@@ -838,11 +864,47 @@ test('a missing checkpoint starts afresh and examines every sealed photo', async
   assert.equal(Object.keys(final.items as object).length, 2)
 })
 
+/** Drops `examined`, as a checkpoint from before it was kept. */
+const withoutExamined = (saved: Checkpoint) => {
+  delete saved.examined
+  return saved
+}
+
+/** The sweep of the turn after a checkpoint without `examined`: the backfill is saved after its read. */
+const WITHOUT_EXAMINED: SweepExpected = {
+  end: assertSettled,
+  timing: [
+    'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+    'save 1 after call 2 record_observation: revision, observations',
+    'save 2 after call 3 record_observation: observations',
+    'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+    'save 4 after call 5 record_observation: revision, observations',
+    'save 5 after call 8 propose_lot: revision, lots, pending, observations',
+    'save 6 after call 8 propose_lot: examined',
+    'save 7 after call 8 propose_lot: nothing',
+    'save 8 after call 12 propose: identityPublished, selectedFrom, proposalLots',
+    'save 9 after call 16 propose: pending, estimateSent, observations',
+    'save 10 after call 17 read_batch: examined',
+    'save 11 after call 17 read_batch: nothing',
+  ],
+  differences: [
+    'after call 2 record_observation: +record photo1#LED 0603 red',
+    'after call 3 record_observation: +refused record_observation',
+    'after call 5 record_observation: +record photo2#LED 0603 red',
+    'after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+    'after call 12 propose: +identity L1',
+    'after call 16 propose: +estimate L1 5',
+    'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+    'before save 2 after call 3 record_observation: +refused record_observation',
+    'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+    'before save 5 after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+    'before save 8 after call 12 propose: +identity L1',
+    'before save 9 after call 16 propose: +estimate L1 5',
+  ],
+}
+
 test('a checkpoint without examined photos takes the sealed photos as examined', async () => {
-  const { calls, saved, writes } = await nextTurnAfter(6, (saved) => {
-    delete saved.examined
-    return saved
-  })
+  const { calls, saved, writes } = await nextTurnAfter(6, withoutExamined, WITHOUT_EXAMINED)
   // No photo is fetched to be examined: the turn reads the batch and has nothing to publish.
   assert.deepEqual(calls, ['read_batch'])
   assert.deepEqual(writes, [])
@@ -852,20 +914,73 @@ test('a checkpoint without examined photos takes the sealed photos as examined',
   )
 })
 
-test('a checkpoint from before the newer maps gets them empty and keeps its observations', async () => {
-  const { saved, writes } = await nextTurnAfter(7, (saved) => {
-    for (const field of [
-      'items',
-      'itemTexts',
-      'itemFromNote',
-      'proposalLots',
-      'selectedFrom',
-      'estimateSent',
-    ]) {
-      delete saved[field]
+test('the save sweep fails a lead that saves the examined backfill as it loads', async () => {
+  // The control: the same lead, but one save onto the checkpoint lands before its opening read.
+  const eager: typeof syntheticLeadTurn = async (call, input, cwd, inbox) => {
+    const saved = await savedCheckpoint(cwd)
+    if (saved && !('examined' in saved)) {
+      const beside = `${checkpointPath(cwd)}.eager`
+      await writeFile(
+        beside,
+        JSON.stringify({ ...saved, examined: REFERENCE.map((each) => each.versionId) }),
+      )
+      await rename(beside, checkpointPath(cwd))
     }
-    return saved
-  })
+    return syntheticLeadTurn(call, input, cwd, inbox)
+  }
+  const scenario: Scenario = {
+    mode: 6,
+    steps: ['turn', { rewrite: withoutExamined }, 'turn'],
+    lead: eager,
+  }
+  await assert.rejects(sweep(scenario, WITHOUT_EXAMINED), /the uninterrupted saves/)
+})
+
+test('a checkpoint from before the newer maps gets them empty and keeps its observations', async () => {
+  const { saved, writes } = await nextTurnAfter(
+    7,
+    (saved) => {
+      for (const field of [
+        'items',
+        'itemTexts',
+        'itemFromNote',
+        'proposalLots',
+        'selectedFrom',
+        'estimateSent',
+      ]) {
+        delete saved[field]
+      }
+      return saved
+    },
+    {
+      end: (saved, at) => assertSettled(saved, at, false),
+      timing: [
+        'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+        'save 1 after call 2 record_observation: revision, observations',
+        'save 2 after call 3 record_observation: observations',
+        'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+        'save 4 after call 5 record_observation: revision, observations',
+        'save 5 after call 6 propose_lot: revision, lots, pending, observations',
+        'save 6 after call 6 propose_lot: examined',
+        'save 7 after call 6 propose_lot: nothing',
+        'save 8 after call 8 propose: pending, identityPublished, selectedFrom, proposalLots, observations',
+        'save 9 after call 9 read_batch: revision, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots',
+        'save 10 after call 9 read_batch: nothing',
+      ],
+      differences: [
+        'after call 2 record_observation: +record photo1#LED 0603 red',
+        'after call 3 record_observation: +refused record_observation',
+        'after call 5 record_observation: +record photo2#LED 0603 red',
+        'after call 6 propose_lot: +lot L2 +2, +identity L2 with 5, -identity L1 with 5',
+        'after call 8 propose: +identity L1 with 5',
+        'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+        'before save 2 after call 3 record_observation: +refused record_observation',
+        'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+        'before save 5 after call 6 propose_lot: +lot L2 +2, +identity L2 with 5, -identity L1 with 5',
+        'before save 8 after call 8 propose: +identity L1 with 5',
+      ],
+    },
+  )
   // Nothing new to publish: the identity it stated is unchanged.
   assert.deepEqual(writes, [])
   for (const field of ['items', 'itemTexts', 'itemFromNote', 'proposalLots', 'selectedFrom']) {
@@ -876,15 +991,49 @@ test('a checkpoint from before the newer maps gets them empty and keeps its obse
 })
 
 test('readings without their source text are taken as read from it and kept so', async () => {
-  const { saved, writes } = await nextTurnAfter(6, (saved) => {
-    for (const observation of Object.values(saved.observations as Record<string, Reply | null>)) {
-      if (observation) {
-        delete observation.readFrom
-        delete observation.fromNote
+  const { saved, writes } = await nextTurnAfter(
+    6,
+    (saved) => {
+      for (const observation of Object.values(saved.observations as Record<string, Reply | null>)) {
+        if (observation) {
+          delete observation.readFrom
+          delete observation.fromNote
+        }
       }
-    }
-    return saved
-  })
+      return saved
+    },
+    {
+      end: assertSettled,
+      timing: [
+        'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+        'save 1 after call 2 record_observation: revision, observations',
+        'save 2 after call 3 record_observation: observations',
+        'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+        'save 4 after call 5 record_observation: revision, observations',
+        'save 5 after call 8 propose_lot: revision, lots, pending, observations',
+        'save 6 after call 8 propose_lot: examined',
+        'save 7 after call 8 propose_lot: nothing',
+        'save 8 after call 12 propose: identityPublished, selectedFrom, proposalLots',
+        'save 9 after call 16 propose: pending, estimateSent, observations',
+        'save 10 after call 17 read_batch: nothing',
+        'save 11 after call 17 read_batch: nothing',
+      ],
+      differences: [
+        'after call 2 record_observation: +record photo1#LED 0603 red',
+        'after call 3 record_observation: +refused record_observation',
+        'after call 5 record_observation: +record photo2#LED 0603 red',
+        'after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+        'after call 12 propose: +identity L1',
+        'after call 16 propose: +estimate L1 5',
+        'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+        'before save 2 after call 3 record_observation: +refused record_observation',
+        'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+        'before save 5 after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+        'before save 8 after call 12 propose: +identity L1',
+        'before save 9 after call 16 propose: +estimate L1 5',
+      ],
+    },
+  )
   assert.deepEqual(writes, [])
   for (const observation of Object.values(saved.observations as Record<string, Reply | null>)) {
     assert.equal(observation === null || !('readFrom' in observation), true)
@@ -892,16 +1041,50 @@ test('readings without their source text are taken as read from it and kept so',
 })
 
 test("an earlier release's estimate marks become the sent estimate, with no key", async () => {
-  const { saved, writes } = await nextTurnAfter(6, (saved) => {
-    const [lot, sent] = Object.entries(saved.estimateSent as Record<string, { from: string }>)[0]
-    delete saved.estimateSent
-    return {
-      ...saved,
-      estimateFrom: { [lot]: sent.from },
-      estimateDue: [lot],
-      estimatePending: { [lot]: true },
-    }
-  })
+  const { saved, writes } = await nextTurnAfter(
+    6,
+    (saved) => {
+      const [lot, sent] = Object.entries(saved.estimateSent as Record<string, { from: string }>)[0]
+      delete saved.estimateSent
+      return {
+        ...saved,
+        estimateFrom: { [lot]: sent.from },
+        estimateDue: [lot],
+        estimatePending: { [lot]: true },
+      }
+    },
+    {
+      end: assertSettled,
+      timing: [
+        'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+        'save 1 after call 2 record_observation: revision, observations',
+        'save 2 after call 3 record_observation: observations',
+        'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+        'save 4 after call 5 record_observation: revision, observations',
+        'save 5 after call 8 propose_lot: revision, lots, pending, observations',
+        'save 6 after call 8 propose_lot: examined',
+        'save 7 after call 8 propose_lot: nothing',
+        'save 8 after call 12 propose: identityPublished, selectedFrom, proposalLots',
+        'save 9 after call 16 propose: pending, estimateSent, observations',
+        'save 10 after call 17 read_batch: estimateFrom, estimateDue, estimatePending, estimateSent',
+        'save 11 after call 17 read_batch: nothing',
+      ],
+      differences: [
+        'after call 2 record_observation: +record photo1#LED 0603 red',
+        'after call 3 record_observation: +refused record_observation',
+        'after call 5 record_observation: +record photo2#LED 0603 red',
+        'after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+        'after call 12 propose: +identity L1',
+        'after call 16 propose: +estimate L1 5',
+        'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+        'before save 2 after call 3 record_observation: +refused record_observation',
+        'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+        'before save 5 after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+        'before save 8 after call 12 propose: +identity L1',
+        'before save 9 after call 16 propose: +estimate L1 5',
+      ],
+    },
+  )
   // The estimate's reading is unchanged, so no estimate is owed.
   assert.deepEqual(writes, [])
   const [, sent] = Object.entries(saved.estimateSent as Record<string, unknown>)[0]
@@ -913,17 +1096,51 @@ test("an earlier release's estimate marks become the sent estimate, with no key"
 })
 
 test('a count the quantity contract refuses is dropped on load', async () => {
-  const { saved } = await nextTurnAfter(6, (saved) => {
-    for (const items of Object.values(saved.items as Record<string, Reply[]>)) {
-      items.forEach((item) => item.quantity && (item.quantity = '05'))
-    }
-    for (const observation of Object.values(saved.observations as Record<string, Reply | null>)) {
-      if (observation?.quantity) {
-        observation.quantity = '05'
+  const { saved } = await nextTurnAfter(
+    6,
+    (saved) => {
+      for (const items of Object.values(saved.items as Record<string, Reply[]>)) {
+        items.forEach((item) => item.quantity && (item.quantity = '05'))
       }
-    }
-    return saved
-  })
+      for (const observation of Object.values(saved.observations as Record<string, Reply | null>)) {
+        if (observation?.quantity) {
+          observation.quantity = '05'
+        }
+      }
+      return saved
+    },
+    {
+      end: assertSettled,
+      timing: [
+        'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+        'save 1 after call 2 record_observation: revision, observations',
+        'save 2 after call 3 record_observation: observations',
+        'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+        'save 4 after call 5 record_observation: revision, observations',
+        'save 5 after call 8 propose_lot: revision, lots, pending, observations',
+        'save 6 after call 8 propose_lot: examined',
+        'save 7 after call 8 propose_lot: nothing',
+        'save 8 after call 12 propose: identityPublished, selectedFrom, proposalLots',
+        'save 9 after call 16 propose: pending, estimateSent, observations',
+        'save 10 after call 17 read_batch: items, observations',
+        'save 11 after call 17 read_batch: nothing',
+      ],
+      differences: [
+        'after call 2 record_observation: +record photo1#LED 0603 red',
+        'after call 3 record_observation: +refused record_observation',
+        'after call 5 record_observation: +record photo2#LED 0603 red',
+        'after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+        'after call 12 propose: +identity L1',
+        'after call 16 propose: +estimate L1 5',
+        'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+        'before save 2 after call 3 record_observation: +refused record_observation',
+        'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+        'before save 5 after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, -identity L1, -estimate L1 5',
+        'before save 8 after call 12 propose: +identity L1',
+        'before save 9 after call 16 propose: +estimate L1 5',
+      ],
+    },
+  )
   const quantities = [
     ...Object.values(saved.items as Record<string, Reply[]>).flat(),
     ...Object.values(saved.observations as Record<string, Reply | null>),
@@ -938,6 +1155,41 @@ test("an earlier release's identity key, with the set version only, is stated ag
       const keys = saved.identityPublished as string[]
       saved.identityPublished = keys.map((key) => key.split('@').slice(0, 2).join('@'))
       return saved
+    },
+    {
+      end: assertSettled,
+      timing: [
+        'save 0 after call 1 fetch_evidence: revision, lots, examined, pending, identityPublished, items, itemTexts, itemFromNote, estimateSent, selectedFrom, proposalLots, observations',
+        'save 1 after call 2 record_observation: revision, observations',
+        'save 2 after call 3 record_observation: observations',
+        'save 3 after call 4 fetch_evidence: items, itemTexts, itemFromNote',
+        'save 4 after call 5 record_observation: revision, observations',
+        'save 5 after call 8 propose_lot: revision, lots, pending, observations',
+        'save 6 after call 8 propose_lot: examined',
+        'save 7 after call 8 propose_lot: nothing',
+        'save 8 after call 12 propose: identityPublished, selectedFrom, proposalLots',
+        'save 9 after call 16 propose: pending, estimateSent, observations',
+        'save 10 after call 17 read_batch: nothing',
+        'save 11 after call 17 read_batch: pending',
+        'save 12 after call 23 propose: identityPublished, proposalLots',
+        'save 13 after call 23 propose: pending',
+      ],
+      differences: [
+        'after call 2 record_observation: +record photo1#LED 0603 red',
+        'after call 3 record_observation: +refused record_observation',
+        'after call 5 record_observation: +record photo2#LED 0603 red',
+        'after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, -identity L1, -estimate L1 5, -identity L1',
+        'after call 12 propose: +identity L1',
+        'after call 16 propose: +estimate L1 5',
+        'after call 23 propose: +identity L1',
+        'before save 1 after call 2 record_observation: +record photo1#LED 0603 red',
+        'before save 2 after call 3 record_observation: +refused record_observation',
+        'before save 4 after call 5 record_observation: +record photo2#LED 0603 red',
+        'before save 5 after call 8 propose_lot: +lot L2 +2 estimate 5, +identity L2, +estimate L2 5, +identity L2, -identity L1, -estimate L1 5, -identity L1',
+        'before save 8 after call 12 propose: +identity L1',
+        'before save 9 after call 16 propose: +estimate L1 5',
+        'before save 12 after call 23 propose: +identity L1',
+      ],
     },
     // Review removes a photo and undoes it before the next turn. A `/6` revision notice names no
     // change, so every lot with an identity is checked again.
@@ -979,18 +1231,18 @@ test("an earlier release's two identity keys for a lot are read by the last, and
 })
 
 test("an earlier release's two identity keys, stopped at any call or save, upgrade whole", async () => {
-  const { clean, differences } = await sweep(await twoKeysScenario(), (saved, at) =>
-    assertSettled(saved, at, false),
-  )
-  assert.deepEqual(clean.timing, [
-    'save 0 after call 0 read_batch: revision, observations, itemFromNote, estimateSent, selectedFrom, proposalLots',
-    'save 1 after call 0 read_batch: nothing',
-    'save 2 after call 0 read_batch: nothing',
-    'save 3 after call 6 propose: pending, estimateSent, observations',
-  ])
+  await sweep(await twoKeysScenario(), {
+    end: (saved, at) => assertSettled(saved, at, false),
+    timing: [
+      'save 0 after call 0 read_batch: revision, observations, itemFromNote, estimateSent, selectedFrom, proposalLots',
+      'save 1 after call 0 read_batch: nothing',
+      'save 2 after call 0 read_batch: nothing',
+      'save 3 after call 6 propose: pending, estimateSent, observations',
+    ],
+    differences: [
+      'after call 6 propose: +estimate L1 5',
+      'before save 3 after call 6 propose: +estimate L1 5',
+    ],
+  })
   // Only a stop between the estimate and its save sends it again.
-  assert.deepEqual(differences, [
-    'after call 6 propose: +estimate L1 5',
-    'before save 3 after call 6 propose: +estimate L1 5',
-  ])
 })

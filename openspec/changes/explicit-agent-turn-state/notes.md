@@ -133,7 +133,7 @@ Checks: lead tests (`synthetic-lead`, `-resume`, `-state`) 179/179; fast suite 1
 
 **Rule 1, producible states.** Every state the tests start from or pass through is one the system can produce:
 
-- Every reply, inbox item, `/6` batch view and `/7` brief page the batch server (`tests/support/synthetic-lead-batch.ts`) returns is checked against its `@invimport/contracts` schema. Every call's arguments are checked against the tool's schema, a `/7` session's from `STAGE_TOOLS` and `STAGE_READ_BATCH`, as `server.ts` and `publishedProposal` choose them. An argument the contract rejects is refused as `validation_failed`, so a refusal comes only from an input production refuses too. The reference refusal is now a photo note whose first item is longer than the marking contract's 256 characters.
+- Every reply, inbox item, `/6` batch view and `/7` brief page the batch server (`tests/support/synthetic-lead-batch.ts`) returns is checked against its `@invimport/contracts` schema. Every call's arguments are checked against the tool's schema, a `/7` session's from `STAGE_TOOLS` and `STAGE_READ_BATCH`, as `server.ts` and `publishedProposal` choose them. An argument the contract rejects is refused as `validation_failed`, so a refusal comes only from an input production refuses too. The reference refusal is now a photo note whose second item is longer than the marking contract's 256 characters.
 - Conflicts come only from Review: a correction sets `operatorEdited` and bumps the row's revision (`applyOneObservationEdit`), and `conflictsFor` reports it as `operator_edited`. The second Examine session is gone; the database allows one Examine job per batch.
 - The legacy two-key checkpoint is captured, not built. `tests/fixtures/synthetic-lead-4c0ca4e3-two-keys.json` came from running the lead at `4c0ca4e3` (in a temporary worktree) against this batch server: Review corrected the first cited reading after the identity, the lead stated the identity again from the other reading and appended a second key, and the turn stopped before that publication's estimate. The fixture holds that checkpoint and the server's state (`snapshot()`). HEAD's next turn sends only the estimate, under the last key, as the pre-refactor lead does from the same fixture.
 - Each scenario's uninterrupted writes, lot calls and summary were compared with the pre-refactor lead (`origin/interactive-app`, temporary worktree) on the same batch server: identical for all five.
@@ -169,6 +169,23 @@ Negative controls, each restoring `synthetic-lead.ts` from a copy taken before t
 
 Checks: lead tests (`synthetic-lead`, `-resume`, `-state`) 184/184; fast suite 1016/1016; typecheck, `lint:readability`, `format:check` clean; `test:known-issues` 38/38; `openspec validate --strict` valid.
 
+### PR-A review round 3
+
+**2026-12-08.** Reviewed `21f6bc45`: three blocking findings and a Low. Mitch decided the scope: fix finding 3 at its root, correct the revision counters from finding 1, fix the Low, and record the rest of findings 1 and 2 as one Low entry, KI-082.
+
+1. **Revision counters.** The batch server now keeps the media revision apart from the Capture revision. Review's removal and Undo advance only the media revision (`media/edit.ts`, `advanceMediaRevision`), and the removal notice names the Capture revision as the brief's (`currentness.ts` `evidenceRemoved`). A `/7` identity carrying a quantity now sets its lot's estimate and basis at the next Capture revision unless they are unchanged (`handlers.ts` `leadEstimate`, `recordLotEstimate`). Snapshots captured before the split read the media revision as 1. The traces were repinned with the corrected server and checked against the pre-refactor lead: the same test file and batch server, run in a temporary worktree at `origin/interactive-app` with HEAD's tests, pass 23 of 23 there once each save's changed fields are compared as a set (the refactor writes the checkpoint's keys in another order). The `/6` removal sweeps no longer see a revision change at the read after a removal or Undo; under `/7` the revision changes now come from the typed estimate. The "turn that changes nothing" case runs a second turn first, since the first turn's estimate advances the batch past the revision it saved. The parity check against the real handlers is KI-082.
+2. **Older checkpoint shapes.** Recorded in KI-082, not fixed here.
+3. **Sweep expectations required.** `sweep` takes a `SweepExpected` with the uninterrupted save timing, the stops whose writes differ and the end check, all required, and asserts them itself; no caller can pass a no-op. Every compatibility case through `nextTurnAfter` now pins its timing and differences and checks that every run ends settled (`/7` without `proposalLots` ends settled without ownership). The negative control, "the save sweep fails a lead that saves the examined backfill as it loads", runs the missing-`examined` sweep with a lead that renames the backfilled checkpoint into place before its opening read, and expects the timing assertion to reject it.
+4. **Low.** The note on the reference refusal now says the photo note's second item is overlong.
+
+Pre-review impact check:
+
+- Readers of the changed fake state: `grep -n "revision\b\|nextRevision\|mediaRevision" tests/support/synthetic-lead-batch.ts` lists `view6`, `brief7`, `recordObservation`, `proposeLot`, `propose`, `correct`, the removal and Undo notices and `snapshot`. Only removal and Undo moved to the media counter; the `/6` view and `/7` brief still report the Capture revision; `snapshot()` keeps both. The two-key fixture's snapshot has no media revision and reads it as 1, and its history (a correction, `/6` identities) never used the media counter.
+- Siblings of the estimate write: the `/6` estimate stays `propose_lot`'s (`estimated_quantity`), which already advanced the lot; a `/6` `propose` of an estimate writes no lot estimate in production either.
+- Every `sweep` caller: `grep -n "await sweep(\|nextTurnAfter(" tests/synthetic-lead-resume.test.ts` finds the five scenario sweeps, the two-key sweep, the six `nextTurnAfter` cases and the control; all pass a full `SweepExpected`.
+
+Checks: listed in the PR body.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
@@ -184,6 +201,7 @@ Defects in today's code, recorded in the [known-issues register](../../../docs/K
 
 - [KI-035](../../../docs/known-issues/KI-035.md) (Medium): a turn loses its completed output when its CLI refuses an operator message. This change fixes Claude only; the entry stays open for Codex.
 - [KI-036](../../../docs/known-issues/KI-036.md) (Medium): the out-of-memory kill is not exercised on the real VM.
+- [KI-082](../../../docs/known-issues/KI-082.md) (Low): the synthetic lead's batch server is not parity-checked against production's revision transitions, and the older checkpoint shapes are approximated rather than captured from their writers (PR-A review round 3).
 
 Overlapping entries this change does not fix: KI-005 and KI-006 (intermittent tests the child and adapter checks run), and the synthetic lead's KI-001, KI-002, KI-003, KI-008, KI-009, KI-011 to KI-016 and KI-025 to KI-027, whose behaviour PR-A preserves.
 
