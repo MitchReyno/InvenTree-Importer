@@ -406,8 +406,8 @@ With suggestions 3 and 4 also applied, Match's search core (PR-C1) would start i
 - **TDD approach:** admission tests fail first, with a paired `/4` turn with sealed web on and off, each from an input sealed by normal queueing, Settings › Agents enabling the Web research switches when the actor serves `/4` (readiness and `WebResearchForm`), and a protected origin refused, the VM release acknowledgement through the isolated relay (guest staging failing after the view commits, a response write failing after staging succeeds, an immediate citation behind a delayed acknowledgement, an acknowledgement whose commit is delayed past the bound, and an acknowledgement that never arrives, which leaves the view uncitable and the turn running), and a packaged coordinator running an image tool through the dispatcher and refusing it without the socket. Tests for 14.4 and 14.5 cover a Match hold landing while a turn waits for a peer, and a lot group's VM turn whose provider accepts one lot's items and not another's.
 - **Verification:** contracts tests, intake PG and process tiers, frontend checks (the Web research switches).
 
-- [ ] 14.1 RED: write the admission, web-gate, image-tool and release acknowledgement tests.
-- [ ] 14.2 GREEN: admit `/4` in every gate, add its web gates and revised pack web lines, mount the decoder socket, and add the release acknowledgement.
+- [x] 14.1 RED: write the admission, web-gate, image-tool and release acknowledgement tests.
+- [x] 14.2 GREEN: admit `/4` in every gate, add its web gates and revised pack web lines, mount the decoder socket, and add the release acknowledgement.
 - [ ] 14.3 Run the checks, and get Mitch's review of the revised pack wording.
 - [x] 14.4 The shared-VM send path re-checks Match holds at the real send point, after the coordinator acquires a peer, serialised against Match changes (was 11.4).
 - [x] 14.5 The VM relay reports each item the provider accepted, per lot, so a lot group's turn on the VM acknowledges each lineage through its accepted prefix (was 11.5, deferred from PR-I1's review round 2).

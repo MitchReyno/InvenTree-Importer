@@ -8,6 +8,7 @@ test('session profiles, scripted or real, start the session worker', () => {
     'native-agent/2',
     'shared-vm-agent/1',
     'shared-vm-agent/3',
+    'shared-vm-agent/4',
   ]) {
     assert.deepEqual(processingWorker(profile), {
       entry: 'src/agents/session/session-worker-main.ts',

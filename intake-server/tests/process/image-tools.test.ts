@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createDecoderDispatcher } from '#/media/decoder-dispatcher.ts'
 import { launchDecoder } from '#/media/docker-decoder.ts'
-import { isolatedImageOperations } from '#/agents/tools/image-tools.ts'
+import { configuredImageOperations } from '#/agents/tools/image-tools.ts'
 import { sessionTools, type SessionToolOutput } from '#/agents/tools/handlers.ts'
 import { startSessionToolServer } from '#/agents/tools/server.ts'
 import { runSessionTurn } from '#/agents/session/session-runner.ts'
@@ -58,7 +58,11 @@ test(
     })
     const batch = await formedBatch(t, { stageInputs: true, images: true })
     const { fixture } = batch
-    const operations = isolatedImageOperations(image!)
+    // The session worker's own wiring: the pinned image and the dispatcher's socket.
+    const operations = configuredImageOperations({
+      INTAKE_MEDIA_DECODER_IMAGE: image,
+      INTAKE_MEDIA_DISPATCH_SOCKET: dispatcher.socket,
+    })!
     const session = sessionTools({
       pool: fixture.runner.pool,
       writerPool: fixture.writer.pool,

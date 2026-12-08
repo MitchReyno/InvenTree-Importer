@@ -6,7 +6,7 @@ Departures from the plan, surprises and decisions the design left open, recorded
 
 ### The test-only switch
 
-- The switch is `INTAKE_TEST_STAGE_INPUTS=local`, read into `ProcessingConfig.stageInputs`. It is accepted only with `INTAKE_PROCESSING_PROFILE=synthetic-session/1`; any other value or profile refuses to start (`unsupported_processing_profile`).
+- The switch is `INTAKE_TEST_STAGE_INPUTS=local`, read into `ProcessingConfig.stageInputs`. It is accepted only with `INTAKE_PROCESSING_PROFILE=synthetic-session/1`; any other value or profile refuses to start (`unsupported_processing_profile`). (PR-G2a later admitted it with `shared-vm-agent/4` too; see its decisions below.)
 - No configuration sets it. The development launcher's environment allowlist (`tooling/dev/environment.cjs`) doesn't carry it, so neither `pnpm dev` nor an environment file can turn it on; only tests that start their own processes pass it.
 - A session worker paired to the VM bridge refuses to start with the switch on, so the bridge route keeps sealing `/6`. A worker refusing a retained `/7` input on the bridge route is task 11's, with the route setting that replaces the switch.
 
@@ -771,6 +771,16 @@ What the read found:
 - "Admission" isn't a profile list in `session-admission.ts` any more; that file checks the provider CLI only. A profile is checked in `processingConfig`, the bridge configuration and driver map, and the coordinator, guest and tool-worker routes, so task 14 lists those.
 - The web gates named in the plan are still the right ones after `simplify-vm-agent-web-and-setup`; `webAccess` also has readers in `main.ts`, the history read and the session runner. Several of the plan's line references have moved.
 - Since `concurrent-vm-relay-turns`, one relay carries several turns, so the release acknowledgement's bounded hold must fit concurrent turns, and 14.4's re-check runs after the coordinator acquires a peer.
+
+## PR-G2a (task 14) decisions (2026-12-08)
+
+- **Switch:** `INTAKE_TEST_STAGE_INPUTS=local` is now accepted with `synthetic-session/1` or `shared-vm-agent/4`, and `/4` without it refuses to start, since `/4` seals only `/7`. The bridge refusal of `/7` applies to the paired synthetic worker only.
+- **Release acknowledgement:** the guest's MCP proxy acknowledges a `/7` photo fetch after its response is written, carrying the view's `view_seq`; the coordinator then commits the release (`releaseView`) and holds the next tool request of the same turn until the commit finishes or `RELEASE_HOLD_MS` (5 s) passes, whichever is first. The hold is per turn, so other turns on the relay don't wait. A release committed after the bound still records. A fetch that never acknowledges stays uncitable and the turn keeps running.
+- **14.4 send gate:** the Match re-check runs inside a transaction that takes `FOR SHARE` on the lots' `processing_match` rows, in lot order, and sends the command frame while holding it. Every Match writer takes `FOR UPDATE` through `lockMatch`, so a hold can't land between the check and the send. `recordChild` runs before the gate, so only the frame send happens under the lock.
+- **14.5:** the guest reports every accepted item as a list (`delivered: string[]`); the coordinator still accepts one string from an older guest.
+- **Image tools:** the session worker offers them only with both a decoder image and a dispatcher socket. Deployment gets `host-runner-media.compose.yaml`; `pnpm dev` starts its own dispatcher (`decoder` child) whose socket and decoder label are per state root, with the socket in the temporary directory because a state root path can exceed the socket path limit.
+- **Pack web lines:** the `/4` base pack (migration `0044`) already says what `/3`'s says: provider web search, `WebFetch` to find and skim pages where available, `curl` for raw pages and datasheets, URLs cited in the top-level sources. With the web gates admitting `/4`, its opening adds the per-session public-pages line (`WEB_ON`/`WEB_OFF`) and the datasheet preference. No pack replacement was needed, so the stored digests are unchanged; the wording goes to Mitch for review (14.3).
+- **Not changed:** `originalType` (the raw original attached for a whole JPEG or PNG) and `deferCitation` stay `/3`-only. `/4` cites through the `/7` view release, and the original-mode test for `/4` did not discriminate, so it was dropped.
 
 ## Changes to the plan
 
