@@ -45,8 +45,8 @@ The intake server SHALL be the only component that asks a guest to change a Clau
 #### Scenario: Replayed command
 
 - **GIVEN** a credential command the server has already completed
-- **WHEN** the same idempotency key is presented again
-- **THEN** the server returns the remembered outcome and revision, does not call the guest again, and the remembered record contains no token
+- **WHEN** the same idempotency key is presented again with the same payload
+- **THEN** the server returns the remembered outcome, a Claude revision or the Codex state and login id, does not call the guest again, and the remembered record contains no token
 
 #### Scenario: Older guest image
 

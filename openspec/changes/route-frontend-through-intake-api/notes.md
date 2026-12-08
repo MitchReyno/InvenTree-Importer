@@ -24,6 +24,7 @@ The dispatched-key guard is read by a later command with that key. The idempoten
 
 - **2026-12-08T15:51+11:00, planning:** The eighth review was read-only and approved `a1bc7c2d`. One sentence it had just approved overstated the catalogue stop, so that sentence now matches `changesSignIn` in `codex-login.ts`. Left below the bar, for implementation: older poll wording remains in the earlier notes; "Replayed command" does not yet say the payload must match; "Editing the key while signing in" is grouped under the wrong requirement in the task acceptance line; automatic image refresh is managed-VM behaviour, which the launcher delta already says.
 - **2026-12-08T15:52+11:00, planning:** The ninth review was read-only and approved `8d402fc8`. No blocking finding. One below-bar nuance left as written: a plain status call still sets `busy`, so a catalogue read that has not yet passed the second `busy` check in `startModelsRead` can return `unavailable` without `stopCatalogRead()` being called (`codex-login.ts`).
+- **2026-12-08T15:54+11:00, planning:** Wording only, before merge. "Replayed command" now says the payload matches and names the remembered outcome. "Editing the key while signing in" is listed under "Agent settings section". Image refresh is qualified as managed-VM behaviour. A repeated status poll stores no poll response. The catalogue sentence now includes the second busy check.
 
 ## Unexpected challenges
 

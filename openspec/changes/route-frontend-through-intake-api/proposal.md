@@ -50,7 +50,7 @@ Not included:
 - `pnpm codex:login`. That command signs the host Codex CLI in and does not call the guest management listener.
 - Deleting operator key files already on disk. An older guest image can still find one if it is rolled back onto a machine that has it.
 
-Compatibility: the intake server, the frontend and the runner image ship together. An older guest image has no command endpoint, so a credential change fails and changes nothing; status pills keep working. `pnpm dev` already rebuilds a stale runner image before the relays start. A setup made after this change has no operator key, so rolling its guest image back to one that still serves the management listener needs a key created again.
+Compatibility: the intake server, the frontend and the runner image ship together. An older guest image has no command endpoint, so a credential change fails and changes nothing; status pills keep working. When `pnpm dev` manages the VM, it already rebuilds a stale runner image before the relays start. An unmanaged VM is warned and left on the stale image. A setup made after this change has no operator key, so rolling its guest image back to one that still serves the management listener needs a key created again.
 
 ## Reuse and dependency assessment
 
