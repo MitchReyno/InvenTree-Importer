@@ -11,6 +11,8 @@ type Props = {
   jobId: string
   /** How many sessions before its current one the job took part in, from the Processing read. */
   count: number
+  /** The card's attempt, which its earlier attempts come before. */
+  attemptId?: string
   history: NonNullable<ProcessingClient['history']>
 }
 
@@ -18,7 +20,7 @@ type Props = {
  * A step card's earlier attempts. The card may be on no loaded page of the session list, so the
  * attempts come from the job's history metadata, read when the fold first opens.
  */
-export function JobEarlierAttempts({ batchId, jobId, count, history }: Props) {
+export function JobEarlierAttempts({ batchId, jobId, attemptId, count, history }: Props) {
   const scope = useServerScope()
   const [opened, setOpened] = useState(false)
   // The job's newest page of all its sessions, as a drawer reads it before it pins one.
@@ -27,7 +29,7 @@ export function JobEarlierAttempts({ batchId, jobId, count, history }: Props) {
     queryFn: () => readNewestHistory(history, batchId, jobId),
     enabled: opened,
   })
-  const attempts = query.data ? earlierAttemptsOf(query.data.session) : undefined
+  const attempts = query.data ? earlierAttemptsOf(query.data.session, attemptId) : undefined
   let status: 'loading' | 'failed' | undefined
   if (opened && !attempts) {
     status = query.isError ? 'failed' : 'loading'

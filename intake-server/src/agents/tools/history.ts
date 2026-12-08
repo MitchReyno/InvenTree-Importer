@@ -22,6 +22,7 @@ import { startFreshEligibility } from '#/processing/start-fresh-eligibility.ts'
 import { resolveHistoryEntries, type HistoryRow, type HistoryJob } from './history-entries.ts'
 import { attemptBrief, historyBriefRefs, type AttemptBrief } from './history-briefs.ts'
 import { readSessionLots } from '#/agents/session/session-lots.ts'
+import { ownItemInSession, sessionSpans } from './session-spans.ts'
 
 /** Inbox rows sort as if their attempt were this, below every real attempt ID. */
 export const INBOX_ORDER_ATTEMPT = '00000000-0000-0000-0000-000000000000'
@@ -352,7 +353,12 @@ async function historyRows(
   attemptId?: string,
 ) {
   const rows = await client.query<StoredHistoryRow>(
-    `SELECT h.stream, h.attempt_id, h.attempt_number, h.seq::text, h.kind, h.payload,
+    `WITH spans AS (${sessionSpans(
+      // Every lot that shared a session with the job.
+      `SELECT p.job_id FROM public.processing_attempt_lot p
+         WHERE p.attempt_id IN (SELECT s.attempt_id FROM public.processing_attempt_lot s WHERE s.job_id=$1)`,
+    )})
+     SELECT h.stream, h.attempt_id, h.attempt_number, h.seq::text, h.kind, h.payload,
             h.created_at, h.item_id, h.actor_id, h.idempotency_key, h.lineage_id
        FROM (
          SELECT ${OUTBOX_STREAM} AS stream, o.session_id AS attempt_id,
@@ -372,25 +378,16 @@ async function historyRows(
                 i.kind, i.payload, i.created_at, i.id, i.actor_id, i.idempotency_key
            FROM public.agent_session_inbox i
           -- The job's own items, and another lot's while both lots were in one of its sessions.
-          WHERE ((i.session_lineage_id=$1 AND ($7::uuid IS NULL OR EXISTS (
-                  -- Before the session's end, and after every earlier session of the job ended.
-                  SELECT 1 FROM public.processing_attempt_lot w
-                   WHERE w.attempt_id=$7::uuid AND w.job_id=$1
-                     AND i.created_at < COALESCE(w.ended_at, 'infinity')
-                     AND NOT EXISTS (
-                       SELECT 1 FROM public.processing_attempt_lot o
-                        WHERE o.job_id=$1 AND o.attempt_id<>w.attempt_id AND o.joined_at < w.joined_at
-                          AND i.created_at < COALESCE(o.ended_at, 'infinity')))))
+          WHERE ((i.session_lineage_id=$1
+                  AND ($7::uuid IS NULL OR ${ownItemInSession('spans', '$1', '$7::uuid', 'i.created_at')}))
              OR i.id IN (
                   SELECT peer_item.id
-                    FROM public.processing_attempt_lot mine
-                    JOIN public.processing_attempt_lot peer
-                      ON peer.attempt_id=mine.attempt_id AND peer.job_id<>mine.job_id
+                    FROM spans mine
+                    JOIN spans peer ON peer.attempt_id=mine.attempt_id AND peer.job_id<>mine.job_id
                     JOIN public.agent_session_inbox peer_item ON peer_item.session_lineage_id=peer.job_id
                    WHERE mine.job_id=$1 AND ($7::uuid IS NULL OR mine.attempt_id=$7::uuid)
                      AND peer_item.created_at >= GREATEST(mine.joined_at, peer.joined_at)
-                     AND peer_item.created_at < LEAST(COALESCE(mine.ended_at, 'infinity'),
-                                                      COALESCE(peer.ended_at, 'infinity'))))
+                     AND peer_item.created_at < LEAST(mine.until, peer.until)))
             -- A withdrawn item not given to any attempt was never part of the conversation.
             AND (NOT EXISTS (SELECT 1 FROM public.agent_session_inbox_withdrawal w WHERE w.item_id=i.id)
               OR EXISTS (SELECT 1 FROM public.agent_session_inbox_release r WHERE r.item_id=i.id))

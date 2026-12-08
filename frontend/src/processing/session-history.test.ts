@@ -5,6 +5,7 @@ import {
   citedSources,
   conversation,
   drawerItems,
+  earlierAttemptsOf,
   sessionSendReason,
   mergeNewestPage,
   shownUnder,
@@ -430,5 +431,31 @@ describe('who can message a session', () => {
     expect(
       sessionSendReason(session(lot(H.job, 'finished'), lot(other, 'finished'))),
     ).toBeUndefined()
+  })
+})
+
+describe('earlierAttemptsOf', () => {
+  const attempts = [1, 2, 3].map((number) =>
+    attemptHeader({
+      id: `f0000000-0000-4000-8000-00000000000${number}`,
+      number,
+      queued_at: at(number * 10),
+      state: number === 3 ? 'running' : 'failed',
+    }),
+  )
+
+  const read = (shown: string) => ({
+    ...history([], { attempts }).session,
+    current_attempt_id: shown,
+  })
+
+  it('lists only the attempts before the one shown, newest first', () => {
+    // A session kept after its lot moved on: the attempt after it isn't earlier.
+    expect(earlierAttemptsOf(read(attempts[1].id)).map((attempt) => attempt.number)).toEqual([1])
+    expect(earlierAttemptsOf(read(attempts[2].id)).map((attempt) => attempt.number)).toEqual([2, 1])
+    // A step card counts from its own attempt, whatever the read calls current.
+    expect(
+      earlierAttemptsOf(read(attempts[2].id), attempts[1].id).map((attempt) => attempt.number),
+    ).toEqual([1])
   })
 })

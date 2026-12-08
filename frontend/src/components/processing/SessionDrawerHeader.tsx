@@ -67,9 +67,8 @@ export function SessionDrawerHeader({
     session.attempts.find((attempt) => attempt.id === session.current_attempt_id) ??
     ordered[ordered.length - 1]
   const end = current.ended?.at
-  // Every other attempt is earlier: after a switch to a profile without sessions the shown
-  // attempt is the newest retained one. Numbers repeat across a group's anchor lots, IDs don't.
-  const earlier = earlierAttemptsOf(session).filter((attempt) => attempt.id !== current.id)
+  // Numbers repeat across a group's anchor lots, IDs don't.
+  const earlier = earlierAttemptsOf(session, current.id)
 
   return (
     <Header aria-label="Session details">

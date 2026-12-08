@@ -166,6 +166,20 @@ describe('session pages', () => {
     })
   })
 
+  it('names one session of the job when a link gives its attempt', () => {
+    const attempt = 'a0000000-0000-4000-8000-00000000000a'
+    const route = {
+      tab: 'processing',
+      step: 'research',
+      sessionJobId: job,
+      sessionAttemptId: attempt,
+    } as const
+    const hash = `${b}/processing/research/sessions/${job}/${attempt}`
+    expect(batchRouteHash(b, route)).toBe(hash)
+    expect(sessionPageHref(b, 'research', job, attempt)).toBe(`#${hash}`)
+    expect(parseBatchRoute(hash)).toMatchObject({ kind: 'route', batchId: b, route })
+  })
+
   it('keeps a session page on the Examine step after the legacy redirect', () => {
     expect(redirect(`${b}/processing/reading/sessions/${job}`)).toBe(
       `${b}/processing/examine/sessions/${job}`,

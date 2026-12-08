@@ -25,6 +25,7 @@ import {
   status,
 } from '#/test/session-history'
 import { SessionPanel } from './SessionPanel'
+import { IntakeRequestError } from '@invimport/contracts/client'
 
 const job = {
   id: H.job,
@@ -37,15 +38,20 @@ function mount(
   read: () => Promise<SessionHistoryDto>,
   chat: () => Promise<{ seq: string; item_id: string }> = () =>
     Promise.resolve({ seq: '9', item_id: H.inboxItem }),
-  props: { attemptId?: string } = {},
+  props: { attemptId?: string } = { attemptId: H.attempt },
 ) {
   const client = { history: vi.fn(read), chat: vi.fn(chat) }
   const cache = createServerQueryClient()
-  render(
-    <SessionPanel batchId={H.batch} job={job} client={client} startFresh={vi.fn()} {...props} />,
-    { cache },
+
+  const panel = (shown: { attemptId?: string }) => (
+    <SessionPanel batchId={H.batch} job={job} client={client} startFresh={vi.fn()} {...shown} />
   )
-  return Object.assign(client, { cache })
+
+  const view = render(panel(props), { cache })
+  return Object.assign(client, {
+    cache,
+    show: (shown: { attemptId?: string }) => view.rerender(panel(shown)),
+  })
 }
 
 function send(text: string) {
@@ -89,7 +95,7 @@ test('the drawer reads only the newest page and folds photo views and web reads 
   const list = await screen.findByRole('list', { name: 'Session history' })
 
   expect(client.history).toHaveBeenCalledTimes(1)
-  expect(client.history).toHaveBeenCalledWith(H.batch, H.job)
+  expect(client.history).toHaveBeenCalledWith(H.batch, H.job, undefined, H.attempt)
   expect(list).toHaveTextContent('Read 3 web pages · viewed 2 photos · see full session')
   // Messages sit in the history in their place; there is no separate message list.
   expect(within(list).getByText('Check the datasheet')).toBeInTheDocument()
@@ -470,4 +476,52 @@ test('a drawer pinned to its session reads and sends to that session', async () 
       expect.any(String),
     ),
   )
+})
+
+test('a drawer sends only once it has pinned its session', async () => {
+  mount(() => Promise.resolve(history([status(1, 5, 'Reading')])), undefined, {})
+  const box = await screen.findByLabelText('Message Research')
+  fireEvent.change(box, { target: { value: 'Too early' } })
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  expect(screen.getByText(/Waiting for this session/)).toBeVisible()
+})
+
+test('an unconfirmed send stays with its session, and its retry names that session', async () => {
+  const client = mount(
+    () => Promise.resolve(history([status(1, 5, 'Reading')])),
+    () => Promise.reject(new TypeError('connection reset')),
+  )
+  await screen.findByLabelText('Message Research')
+  send('Check the reel label')
+  expect(await screen.findByText(/was not confirmed/)).toBeVisible()
+  const key = (client.chat.mock.calls[0] as unknown[])[3] as string
+
+  // The lot's next session doesn't offer the other session's message.
+  client.show({ attemptId: H.attempt2 })
+  await waitFor(() => expect(screen.queryByText(/was not confirmed/)).toBeNull())
+
+  client.chat.mockResolvedValue({ seq: '9', item_id: H.inboxItem })
+  client.show({ attemptId: H.attempt })
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry this message' }))
+  await waitFor(() =>
+    expect(client.chat).toHaveBeenLastCalledWith(
+      H.batch,
+      H.job,
+      { idempotency_key: key, text: 'Check the reel label', attempt_id: H.attempt },
+      key,
+    ),
+  )
+})
+
+test('a send the session refuses says it wasn’t sent', async () => {
+  mount(
+    () => Promise.resolve(history([status(1, 5, 'Reading')])),
+    () => Promise.reject(new IntakeRequestError(409, 'session_not_reading')),
+  )
+  await screen.findByLabelText('Message Research')
+  send('Check the reel label')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    /“Check the reel label” wasn’t sent: this session isn’t reading this lot’s messages now/,
+  )
+  expect(screen.queryByText(/was not confirmed/)).toBeNull()
 })

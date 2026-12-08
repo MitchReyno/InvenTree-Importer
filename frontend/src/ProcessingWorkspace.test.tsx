@@ -14,6 +14,7 @@ import {
   type CaptureSnapshotDto,
   type ProcessingQuestionDto,
   type ProcessingSnapshotDto,
+  type SessionHistoryDto,
 } from '@invimport/contracts'
 import { builtinCatalog, CLAUDE_MODELS, modelCatalog, providerCatalog } from '#/test/model-catalog'
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
@@ -2646,15 +2647,26 @@ test.each(['the Processing read', 'the history'])(
     // Lot A is released and claimed into a session of its own; the server's job history (unpinned)
     // now reads that session as current, while the group's own read stays the group's.
     const next = 'f8000000-0000-4000-8000-00000000000f'
-    const groupHistory = await client.history.mock.results[0].value
+    const groupHistory: SessionHistoryDto = await client.history.mock.results[0].value
+    const nextHeader = attemptHeader({
+      id: next,
+      number: 2,
+      queued_at: '2026-12-08T23:00:00.000Z',
+      state: 'running',
+      session_state: 'running',
+    })
+    // A pinned read lists every attempt of the job, the later one included, as the server does.
+    const pinned = {
+      ...groupHistory,
+      session: {
+        ...groupHistory.session,
+        attempts: [nextHeader, ...groupHistory.session.attempts],
+      },
+    }
     client.history.mockImplementation(
       (_batch: string, _job: string, _before?: string, pin?: string) =>
         Promise.resolve(
-          pin === attemptId
-            ? groupHistory
-            : sessionHistory([], {
-                attempts: [attemptHeader({ id: next, state: 'running', session_state: 'running' })],
-              }),
+          pin === attemptId ? pinned : sessionHistory([], { attempts: [nextHeader] }),
         ),
     )
     const moved: ProcessingSnapshotDto = {
@@ -2678,6 +2690,12 @@ test.each(['the Processing read', 'the history'])(
     expect(within(drawer).getByRole('list', { name: 'Lots in this session' })).toBeVisible()
     expect(client.history).not.toHaveBeenCalledWith(batchId, jobId, undefined, next)
     expect(within(drawer).getByDisplayValue('Yes, a reel')).toBeVisible()
+    // The later session isn't one of this session's earlier attempts, and the full page is this one.
+    expect(within(drawer).queryByText(/earlier/)).toBeNull()
+    expect(within(drawer).getByRole('link', { name: 'Open full session' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/sessions/${jobId}/${attemptId}`),
+    )
     await user.type(
       within(drawer).getByRole('textbox', { name: /^Message/ }),
       'Still there?{Enter}',

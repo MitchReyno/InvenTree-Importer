@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { IntakeRequestError } from '@invimport/contracts/client'
 import styled from 'styled-components'
 import { space } from '#/theme/generated/tokens'
 import type { SessionStateDto } from '@invimport/contracts'
@@ -19,8 +20,10 @@ interface Props {
   storeKey: string
   batchId: string
   jobId: string
+  /** The session every send names; `send` must name the same one. */
+  attemptId: string
   state: SessionStateDto
-  /** Queues one message; the same key is reused only to retry that exact message. */
+  /** Queues one message to `attemptId`; the same key is reused only to retry that exact message. */
   send: (text: string, key: string) => Promise<{ seq: string }>
   /** Reads the history again, once the receipt is recorded, so that read counts as after it. */
   refresh?: () => void
@@ -36,12 +39,16 @@ interface Props {
   sendUnavailable?: string
 }
 
+/** The session said it isn't reading the lot's messages now, so nothing was queued. */
+const notReading = (error: unknown) =>
+  error instanceof IntakeRequestError && error.code === 'session_not_reading'
+
 async function deliver(
   session: PendingSendSession,
   item: Pick<PendingSend, 'text' | 'key' | 'after'>,
   send: Props['send'],
   refresh: Props['refresh'],
-): Promise<boolean> {
+): Promise<'saved' | 'refused' | 'unconfirmed'> {
   const { text, key, after } = item
   startPendingSend(session, { text, key, after, status: 'sending' })
   try {
@@ -56,10 +63,15 @@ async function deliver(
       savedOrder: nextHistoryOrder(),
     })
     refresh?.()
-    return true
-  } catch {
+    return 'saved'
+  } catch (error) {
+    if (notReading(error)) {
+      dropPendingSend(session.storeKey, key)
+      refresh?.()
+      return 'refused'
+    }
     settlePendingSend(session.storeKey, { text, key, after, status: 'unconfirmed' })
-    return false
+    return 'unconfirmed'
   }
 }
 
@@ -85,6 +97,7 @@ export function SessionChatPanel({
   storeKey,
   batchId,
   jobId,
+  attemptId,
   state,
   send,
   refresh,
@@ -96,6 +109,7 @@ export function SessionChatPanel({
   sendUnavailable,
 }: Props) {
   const [message, setMessage] = useState('')
+  const [refused, setRefused] = useState<string | null>(null)
   // Only an unconfirmed send needs the box's attention; the history shows the rest.
   const pending = usePendingSends(storeKey).find((send) => send.status === 'unconfirmed')
   if (state === 'cancelled') {
@@ -117,9 +131,14 @@ export function SessionChatPanel({
     )
   }
 
-  const confirmed = () => setMessage(chatConfirmation(state))
+  const session = { storeKey, batchId, jobId, attemptId }
 
-  const session = { storeKey, batchId, jobId }
+  const settled = (text: string, outcome: Awaited<ReturnType<typeof deliver>>) => {
+    setRefused(outcome === 'refused' ? text : null)
+    if (outcome === 'saved') {
+      setMessage(chatConfirmation(state))
+    }
+  }
 
   const submit = (text: string) => {
     if (hasPendingSend(storeKey) || sendUnavailable) {
@@ -131,7 +150,7 @@ export function SessionChatPanel({
       { text, key: crypto.randomUUID(), after: newestInboxSeq },
       send,
       refresh,
-    ).then((ok) => ok && confirmed())
+    ).then((outcome) => settled(text, outcome))
   }
 
   return (
@@ -157,7 +176,9 @@ export function SessionChatPanel({
               type="button"
               disabled={sendUnavailable !== undefined}
               onClick={() =>
-                void deliver(session, pending, send, refresh).then((ok) => ok && confirmed())
+                void deliver(session, pending, send, refresh).then((outcome) =>
+                  settled(pending.text, outcome),
+                )
               }
             >
               Retry this message
@@ -178,6 +199,11 @@ export function SessionChatPanel({
       />
       {pending?.status === 'unconfirmed' && (
         <Small>Retry or discard the unconfirmed message before sending another.</Small>
+      )}
+      {refused !== null && (
+        <Small role="alert">
+          “{refused}” wasn’t sent: this session isn’t reading this lot’s messages now.
+        </Small>
       )}
       {sendUnavailable && <Small>{sendUnavailable}</Small>}
       {message && <Small role="status">{message}</Small>}

@@ -36,7 +36,7 @@ export function SessionDrawerTop({
   return (
     <SessionDrawerHeader
       session={session}
-      fullSession={sessionPageHref(batchId, processingStepFor(job.stage), job.id)}
+      fullSession={sessionPageHref(batchId, processingStepFor(job.stage), job.id, attemptId)}
       lots={shownLots(groupLots(drawerAttemptOf(session, job), subjectLabel))}
       paused={paused}
     />

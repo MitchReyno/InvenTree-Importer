@@ -128,7 +128,11 @@ function client(pages: SessionHistoryDto | ((before?: string) => Promise<Session
   } satisfies ProcessingClient
 }
 
-function mount(processing: ProcessingClient, cache = createServerQueryClient()) {
+function mount(
+  processing: ProcessingClient,
+  cache = createServerQueryClient(),
+  attemptId?: string,
+) {
   const onSaved = vi.fn().mockResolvedValue(undefined)
   render(
     <ServerStateProvider scope={scope} client={cache}>
@@ -137,6 +141,7 @@ function mount(processing: ProcessingClient, cache = createServerQueryClient()) 
         client={processing}
         view="research"
         sessionPageJobId={H.job}
+        sessionPageAttemptId={attemptId}
         navigate={vi.fn()}
         onDirtyChange={vi.fn()}
         onSaved={onSaved}
@@ -509,10 +514,26 @@ test('the message box sends once to the session’s inbox, and the message shows
   expect(processing.chat.mock.calls[0].slice(0, 3)).toEqual([
     H.batch,
     H.job,
-    expect.objectContaining({ text: 'Check the Microchip PB datasheet first' }),
+    // It names the session the verified Processing read shows the lot in.
+    expect.objectContaining({
+      text: 'Check the Microchip PB datasheet first',
+      attempt_id: H.attempt,
+    }),
   ])
   const bubble = await within(conversationOf()).findByText('Check the Microchip PB datasheet first')
   expect(bubble.closest('[data-mine]')).toHaveAttribute('data-mine', 'true')
+})
+
+test('a page a link pinned to an earlier session reads that session and can’t message it', async () => {
+  const user = userEvent.setup()
+  const earlier = attemptHeader({ id: H.attempt2, number: 1, queued_at: at(0), state: 'failed' })
+  const processing = client(history([status(1, 1, 'Working')], { attempts: [earlier] }))
+  mount(processing, undefined, H.attempt2)
+  const box = await screen.findByRole('textbox', { name: 'Message Research' })
+  expect(processing.history).toHaveBeenCalledWith(H.batch, H.job, undefined, H.attempt2)
+  await user.type(box, 'Still there?{Enter}')
+  expect(processing.chat).not.toHaveBeenCalled()
+  expect(screen.getByText(/moved on from this session/)).toBeVisible()
 })
 
 test('an open question is answered in place through the session question path', async () => {

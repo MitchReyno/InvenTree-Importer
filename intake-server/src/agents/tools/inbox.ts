@@ -19,6 +19,7 @@ import { processingAttemptLots, processingJobs } from '#/processing/schema.ts'
 import { agentSessionAcks, agentSessionCursors, agentSessionInbox } from '#/agents/schema.ts'
 import type { CaptureBinding } from '#/capture/model.ts'
 import { applyAcknowledgedModes } from '#/processing/match/modes.ts'
+import { ownItemInSession, sessionSpans } from './session-spans.ts'
 
 export const INBOX_READ_LIMIT = 20
 
@@ -145,7 +146,11 @@ export async function appendSessionInbox(
       existing[0].kind === submission.kind &&
       canonicalRecord(existing[0].payload) === canonicalRecord(submission.payload) &&
       existing[0].actorId === submission.actorId
-    if (!same) {
+    // A send that names its session replays only to that session's item.
+    const sameSession =
+      !submission.attemptId ||
+      (await inSession(client, submission.lineageId, submission.attemptId, existing[0].createdAt))
+    if (!same || !sameSession) {
       // An outdated tab gets only an exact receipt; anything else tells it to reload.
       fail(submission.receiptOnly ? 'update_required' : 'idempotency_conflict', 409)
     }
@@ -483,4 +488,14 @@ async function readsLot(client: PoolClient, jobId: string, attemptId: string) {
   const row = rows[0]
 
   return row !== undefined && (!row.grouped || (row.membership === 'active' && !row.held))
+}
+
+/** Whether the lot's own item, created at `createdAt`, belongs to session `attemptId`. */
+async function inSession(client: PoolClient, jobId: string, attemptId: string, createdAt: Date) {
+  const rows = await client.query<{ held: boolean }>(
+    `WITH spans AS (${sessionSpans('$1::uuid')})
+     SELECT ${ownItemInSession('spans', '$1::uuid', '$2::uuid', '$3::timestamptz')} AS held`,
+    [jobId, attemptId, createdAt],
+  )
+  return rows.rows[0].held
 }

@@ -605,6 +605,9 @@ export function Batch({
         step={batchRoute.step}
         questionId={'questionId' in batchRoute ? batchRoute.questionId : undefined}
         sessionPageJobId={'sessionJobId' in batchRoute ? batchRoute.sessionJobId : undefined}
+        sessionPageAttemptId={
+          'sessionJobId' in batchRoute ? batchRoute.sessionAttemptId : undefined
+        }
         sessionId={parsed.kind === 'route' ? sessionFromQuery(parsed.query) : null}
         focusLotId={parsed.kind === 'route' ? lotFromQuery(parsed.query) : null}
         attention={attentionForRevision}

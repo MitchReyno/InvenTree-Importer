@@ -119,6 +119,8 @@ interface Props {
   sessionId?: string | null
   /** A job whose session page this step shows instead of its usual content. */
   sessionPageJobId?: string
+  /** The one session of the page's job its link names, if any. */
+  sessionPageAttemptId?: string
   sharperRequests?: SharperRequestStore
   /** Brings an open session drawer back after an answer's reload remounts Processing. */
   drawerRestore?: DrawerRestoreStore
@@ -177,6 +179,7 @@ export function ProcessingWorkspace({
   instructions,
   sessionId = null,
   sessionPageJobId,
+  sessionPageAttemptId,
   sharperRequests,
   drawerRestore,
   answerOutcomes: batchOutcomes,
@@ -1023,6 +1026,7 @@ export function ProcessingWorkspace({
     <SessionPage
       batchId={batch.id}
       jobId={sessionPageJobId}
+      attemptId={sessionPageAttemptId}
       step={view}
       client={{ history: client.history, chat: client.chat, brief: client.brief }}
       loadFailure={client.failure}
@@ -1155,6 +1159,7 @@ export function ProcessingWorkspace({
                 <JobEarlierAttempts
                   batchId={batch.id}
                   jobId={job.id}
+                  attemptId={job.attempt_id ?? undefined}
                   count={job.earlier_sessions ?? 0}
                   history={client.history}
                 />

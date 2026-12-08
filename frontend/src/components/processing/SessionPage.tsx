@@ -42,6 +42,8 @@ const FILTERS: { id: ConversationFilter; label: string }[] = [
 type Props = {
   batchId: string
   jobId: string
+  /** One session of the job's to show, as a drawer's link names it; every session when absent. */
+  attemptId?: string
   step: ProcessingStep
   client: Required<Pick<ProcessingClient, 'history' | 'chat'>> & Pick<ProcessingClient, 'brief'>
   loadFailure?: FailureLoader
@@ -75,7 +77,12 @@ const isNotFound = (error: unknown) =>
  */
 export function SessionPage(props: Props) {
   const { batchId, jobId, step, client } = props
-  const { query, loadOlder, older } = useSessionPageHistory(client.history, batchId, jobId)
+  const { query, loadOlder, older } = useSessionPageHistory(
+    client.history,
+    batchId,
+    jobId,
+    props.attemptId,
+  )
   const [filter, setFilter] = useState<ConversationFilter>('all')
   // An entry to bring into view once the filter that showed it has been cleared.
   const [reveal, setReveal] = useState<string | null>(null)
@@ -92,7 +99,9 @@ export function SessionPage(props: Props) {
   }, [reveal])
   const held = query.data
   const questions = useQuestionsWithDrafts(held, props.isAnswerDirty)
-  const storeKey = usePendingSendKey(batchId, jobId)
+  // The session a message goes to: the one shown, or the job's newest the history reads as current.
+  const sendAttempt = props.attemptId ?? query.data?.session.current_attempt_id ?? undefined
+  const storeKey = usePendingSendKey(batchId, jobId, sendAttempt ?? 'unpinned')
   const pending = usePendingSends(storeKey)
   // A definite "not found" wins over history read earlier, which may belong to another scope.
   if (isNotFound(query.error)) {
@@ -188,14 +197,26 @@ export function SessionPage(props: Props) {
             storeKey={storeKey}
             batchId={batchId}
             jobId={jobId}
+            attemptId={sendAttempt ?? 'unpinned'}
             state={sessionState}
             label={`Message ${stepLabel}`}
             newestInboxSeq={newestInboxSeq(entries)}
-            send={(text, key) => client.chat(batchId, jobId, { idempotency_key: key, text }, key)}
+            send={(text, key) =>
+              client.chat(
+                batchId,
+                jobId,
+                { idempotency_key: key, text, attempt_id: sendAttempt! },
+                key,
+              )
+            }
             refresh={() => void query.refetch()}
             startFresh={props.startFresh}
             freshReason={freshReason}
-            sendUnavailable={props.sendUnavailable ?? sessionSendReason(session)}
+            sendUnavailable={
+              props.sendUnavailable ??
+              pageSendReason(sendAttempt, props.job?.attempt_id, props.attemptId !== undefined) ??
+              sessionSendReason(session)
+            }
             freshDisabled={
               props.freshDisabled || session.current_attempt_id !== props.job?.attempt_id
             }
@@ -248,3 +269,21 @@ const Controls = styled.div`
   align-items: center;
   gap: ${space[3]};
 `
+
+/**
+ * Why the page can't message the session it would send to: the Processing read, verified before
+ * any send, must show the lot in that session now.
+ */
+function pageSendReason(
+  sendAttempt: string | undefined,
+  lotAttempt: string | null | undefined,
+  pinned: boolean,
+) {
+  if (sendAttempt !== undefined && sendAttempt === lotAttempt) {
+    return undefined
+  }
+
+  return pinned
+    ? 'This lot has moved on from this session. Open its newest session to send a message.'
+    : 'This session has changed. Wait for its history to refresh before sending.'
+}

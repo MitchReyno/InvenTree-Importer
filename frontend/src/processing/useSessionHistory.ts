@@ -64,19 +64,32 @@ export function useNewestHistory(
 }
 
 /**
- * The session page's history: each read of the newest page merges into the entries already held,
+ * The session page's history, of every session of the job or of `attemptId`'s: each read of the newest page merges into the entries already held,
  * which live in the cache so an answer's remount keeps the older pages loaded.
  */
-export function useSessionPageHistory(read: HistoryRead, batchId: string, jobId: string) {
+export function useSessionPageHistory(
+  read: HistoryRead,
+  batchId: string,
+  jobId: string,
+  attemptId?: string,
+) {
   const scope = useServerScope()
   const pollInterval = useRetainedPollInterval()
   const queryClient = useQueryClient()
-  const queryKey = serverQueryKey(scope, 'processing', batchId, 'history', jobId, 'page')
+  const queryKey = serverQueryKey(
+    scope,
+    'processing',
+    batchId,
+    'history',
+    jobId,
+    'page',
+    attemptId ?? 'all',
+  )
   const [older, setOlder] = useState<'idle' | 'loading' | 'failed'>('idle')
   const query = useQuery({
     queryKey,
     queryFn: async () => {
-      const page = await readNewestHistory(read, batchId, jobId)
+      const page = await readNewestHistory(read, batchId, jobId, attemptId)
       // Merged with what is held when the page lands, so an older page loaded meanwhile stays.
       const merged = mergeNewestPage(queryClient.getQueryData<HeldHistory>(queryKey), page)
       return { ...merged, readOrder: page.readOrder }
@@ -92,7 +105,9 @@ export function useSessionPageHistory(read: HistoryRead, batchId: string, jobId:
     }
     setOlder('loading')
     try {
-      const page = await read(batchId, jobId, cursor)
+      const page = await (attemptId
+        ? read(batchId, jobId, cursor, attemptId)
+        : read(batchId, jobId, cursor))
       queryClient.setQueryData<HeldHistory>(queryKey, (held) =>
         held ? appendOlderPage(held, page, cursor) : held,
       )

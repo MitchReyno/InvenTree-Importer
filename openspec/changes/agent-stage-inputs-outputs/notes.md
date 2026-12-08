@@ -691,6 +691,24 @@ Review round 7 kept finding blockers in the group model's lifecycle edges, so Mi
 - `sessionSendReason` (was `leftSessionReason`) is read by the page and the drawer's panel; it now also refuses a lot Match holds while another lot works on.
 - `setSessionJobId` has two callers: the row opener, which pins only from a verified read, and the close. The in-render pin waits for a verified read too, and `drawerRestore` carries only a pin set that way.
 
+**Round 9 (Codex, on d3d57af7): five Important, the same class.** The attempt still dropped out of navigation, retries and some projections. Fixed, each test first with a negative control:
+- "Open full session" opened the lot's next session: the page route takes an attempt (`…/sessions/<job>/<attempt>`); the drawer's links name its pinned session, and that page reads only that session's newest and older pages.
+- The page sent without naming a session, and the drawer could send before it pinned: every send now names its session. The page sends to the session it shows (the route's, or the history's current one) only while the verified Processing read shows the lot in it; the drawer sends only once pinned. A `session_not_reading` refusal says the message wasn't sent instead of leaving it unconfirmed.
+- A retry could send a lost message to the lot's next session, and a session's pending text could show in another's drawer: pending sends are kept per session (`pendingSendKey` takes the attempt), so a retry replays the same request and only reads of that session, or of all the job's sessions, show or retire it. Rows are numbered per lot, so the matching floor stays the lot's. On the server, a replay that names a session returns the receipt only when the saved item belongs to that session, by the history's own-item rule (`session-spans.ts`), derived rather than stored.
+- A kept drawer counted the lot's next session as an earlier attempt: `earlierAttemptsOf` takes the shown attempt and returns only those before it; the step card counts from its own attempt.
+- A failed ungrouped session replaced by Start fresh keeps an open membership (`supersedeJobAttempts` ends only live ones), which hid the new session's messages from its pinned history: a membership without an end ends when the lot's next one began (`sessionSpans`), for own and peer items alike.
+
+Limits left: a replay without `attempt_id` of a message sent naming a session still returns its receipt, as before; the job-level page shows only the current session's unconfirmed send, so one left from an earlier session is retried from that session's drawer or page.
+
+Found while checking: KI-073, an App test of Settings' back link that fails since 2026-12-08 on `d3d57af7` too, likely time-dependent; not part of this change.
+
+**Round 10 impact check.** Searched `pendingSendKey(`, `usePendingSendKey(`, `SessionChatPanel`, `sessionPageHref(`, `'page'`, `earlierAttemptsOf(`, `historyRows(`, `sessionSpans(`, `ownItemInSession(` and `appendSessionInbox(`.
+- `usePendingSendKey` has two callers, the drawer's panel and the page, both now passing the session; `pendingSendKey`'s other caller is its test. `retireCoveredSends` reads the session from the store and filters reads by the key segment after `newest`/`page`; a key without one counts as all sessions.
+- `sessionPageHref`'s other callers (rows, step cards, Images, answered items, history links) pass no attempt, so they open the job-level page as before; only the drawer's two links name one.
+- The `'page'` key is read only by `useSessionPageHistory` and `settledReads`.
+- `earlierAttemptsOf` has two callers, the drawer header and the step card, both changed.
+- `historyRows` has one caller; `sessionSpans`/`ownItemInSession` are used by it and by the inbox replay. Of the six `appendSessionInbox` callers only the HTTP route sets `attemptId`, so answers, revisions and notices replay as before.
+
 **Execution.** Each fix's test was written first and failed; each fix, removed again from a backup copy, made its test fail, and the file was restored from the backup and checked with `cmp`.
 
 ### Open items

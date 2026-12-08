@@ -26,9 +26,12 @@ export type HistoryReadOrder = { readOrder?: number }
  * operator retries or discards it, and a saved one until every held history read covers it.
  */
 const pendingSends = new Map<string, readonly PendingSend[]>()
-/** Each store key's batch and job, so a held send can find that session's history reads. */
-const sessions = new Map<string, { batchId: string; jobId: string }>()
-/** The newest row each session's sends were saved as, kept after those sends retire. */
+/** Each store key's batch, job and session, so a held send can find the reads that cover it. */
+const sessions = new Map<string, { batchId: string; jobId: string; attemptId: string }>()
+/**
+ * The newest row each lot's sends were saved as, kept after those sends retire. Rows are numbered
+ * per lot, so the floor is the lot's, across its sessions.
+ */
 const floors = new Map<string, number>()
 let order = 0
 const listeners = new Set<() => void>()
@@ -50,7 +53,8 @@ function publish(storeKey: string, sends: readonly PendingSend[]) {
   }
   const savedSeqs = sends.flatMap((send) => (send.seq === undefined ? [] : [send.seq]))
   if (savedSeqs.length) {
-    floors.set(storeKey, Math.max(floors.get(storeKey) ?? 0, ...savedSeqs))
+    const lot = lotKey(storeKey)
+    floors.set(lot, Math.max(floors.get(lot) ?? 0, ...savedSeqs))
   }
   listeners.forEach((listener) => listener())
 }
@@ -69,9 +73,22 @@ function scopeKey(scope: ServerScope) {
   return [scope.origin, scope.actorId, scope.targetId, scope.targetContextId].join('|')
 }
 
-/** One session's sends within one server scope, so another origin or account never sees them. */
-export function pendingSendKey(scope: ServerScope, batchId: string, jobId: string) {
-  return [scopeKey(scope), batchId, jobId].join('|')
+/**
+ * One session's sends through one lot, within one server scope, so another origin or account never
+ * sees them, and another session of the lot never shows or retries them.
+ */
+export function pendingSendKey(
+  scope: ServerScope,
+  batchId: string,
+  jobId: string,
+  attemptId: string,
+) {
+  return [scopeKey(scope), batchId, jobId, attemptId].join('|')
+}
+
+/** The lot a store key's sends go through, whichever session they name. */
+function lotKey(storeKey: string) {
+  return storeKey.slice(0, storeKey.lastIndexOf('|'))
 }
 
 /** Discards a server scope's sends when that scope ends, as its private cache is. */
@@ -90,12 +107,17 @@ export function dropScopeSends(scope: ServerScope) {
 }
 
 /** The current scope's key for a session's sends. */
-export function usePendingSendKey(batchId: string, jobId: string) {
-  return pendingSendKey(useServerScope(), batchId, jobId)
+export function usePendingSendKey(batchId: string, jobId: string, attemptId: string) {
+  return pendingSendKey(useServerScope(), batchId, jobId, attemptId)
 }
 
 /** The session a store key names, as `pendingSendKey` built it. */
-export type PendingSendSession = { storeKey: string; batchId: string; jobId: string }
+export type PendingSendSession = {
+  storeKey: string
+  batchId: string
+  jobId: string
+  attemptId: string
+}
 
 /**
  * Starts a send, or a retry of one, with this delivery key. A new send's row is newer than every
@@ -110,8 +132,12 @@ export function startPendingSend(session: PendingSendSession, send: PendingSend)
   )
   const after = known
     ? known.after
-    : Math.max(send.after, floors.get(session.storeKey) ?? 0, ...savedSeqs)
-  sessions.set(session.storeKey, { batchId: session.batchId, jobId: session.jobId })
+    : Math.max(send.after, floors.get(lotKey(session.storeKey)) ?? 0, ...savedSeqs)
+  sessions.set(session.storeKey, {
+    batchId: session.batchId,
+    jobId: session.jobId,
+    attemptId: session.attemptId,
+  })
   const started = { ...send, after }
   publish(
     session.storeKey,
@@ -234,19 +260,24 @@ export function unreadPendingSends(sends: readonly PendingSend[], read: HeldRead
  * null while one is being read: a request in flight may have started before a receipt, so its
  * result is unknown until it lands.
  */
-function settledReads(client: QueryClient, scope: ServerScope, batchId: string, jobId: string) {
+function settledReads(
+  client: QueryClient,
+  scope: ServerScope,
+  { batchId, jobId, attemptId }: { batchId: string; jobId: string; attemptId: string },
+) {
   const reads: HeldRead[] = []
-  // The newest reads, every `newestHistoryKey` under this prefix (one per session a drawer showed,
-  // and the job's), and the page's one read.
-  const queries = [
-    ...client.getQueryCache().findAll({
-      queryKey: serverQueryKey(scope, 'processing', batchId, 'history', jobId, 'newest'),
-    }),
-    ...client.getQueryCache().findAll({
-      queryKey: serverQueryKey(scope, 'processing', batchId, 'history', jobId, 'page'),
-      exact: true,
-    }),
-  ]
+  // The newest and page reads of the send's session, or of all the job's sessions; a read of
+  // another session never shows it.
+  const prefix = serverQueryKey(scope, 'processing', batchId, 'history', jobId)
+  const queries = (['newest', 'page'] as const).flatMap((which) =>
+    client
+      .getQueryCache()
+      .findAll({ queryKey: [...prefix, which] })
+      .filter((query) => {
+        const shown = query.queryKey[prefix.length + 1]
+        return shown === undefined || shown === 'all' || shown === attemptId
+      }),
+  )
   for (const query of queries) {
     if (query.state.fetchStatus === 'fetching') {
       return null
@@ -271,7 +302,7 @@ export function retireCoveredSends(client: QueryClient, scope: ServerScope) {
     if (!storeKey.startsWith(prefix) || !session) {
       continue
     }
-    const reads = settledReads(client, scope, session.batchId, session.jobId)
+    const reads = settledReads(client, scope, session)
     if (!reads) {
       continue
     }

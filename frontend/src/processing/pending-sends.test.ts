@@ -29,7 +29,12 @@ const scope: ServerScope = {
   targetId: 'target',
   targetContextId: 'context',
 }
-const session = { storeKey: pendingSendKey(scope, 'batch', 'job'), batchId: 'batch', jobId: 'job' }
+const session = {
+  storeKey: pendingSendKey(scope, 'batch', 'job', 'attempt'),
+  batchId: 'batch',
+  jobId: 'job',
+  attemptId: 'attempt',
+}
 
 const historyKey = (which: 'newest' | 'page') =>
   serverQueryKey(scope, 'processing', 'batch', 'history', 'job', which)
