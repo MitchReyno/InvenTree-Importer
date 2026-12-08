@@ -241,13 +241,23 @@ Repository Markdown is uneven. Some documents are long unbroken paragraphs, head
 
 #### BI-035 — Faster VM agent turns
 
-Every VM agent turn starts its guest containers from cold, and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. First, the runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports. Then the coordinator keeps one prepared guest connected and idle per tool route, with its validators compiled, so a claimed turn skips container and Node start-up. Every turn still runs in containers of its own.
+Every VM agent turn starts its guest containers from cold, and the guest loads its TypeScript through `tsx` on each start, including database code it never uses and a schema compile on its first check. The runner image gets the guest's code prebuilt as bundles, with the database layer out of the guest's imports, so a turn's guest loads in about half the time. Keeping a guest ready ahead of demand is BI-036.
 
 - Change: `faster-vm-agent-turns`
 - Status: Proposed
-- Size: M — a build step, then an import split in the guest, then a prepared connection per tool route in the coordinator: three PRs after the plan.
+- Size: S — a build step, then an import split in the guest: two PRs after the plan.
 - Prerequisites: None. Coordinate with BI-022 (`agent-stage-inputs-outputs`) PR-G2, which changes the same guest files.
 - OpenSpec: [faster-vm-agent-turns](../openspec/changes/faster-vm-agent-turns/)
+
+#### BI-036 — Prepared VM guests
+
+Even with prebuilt code, a VM turn still waits for its three containers and Node to start. Keep one guest per tool route started, connected and idle, so a turn takes it instead of starting one; every turn still gets containers of its own. A draft design (the coordinator owns the prepared guest as an idle connection) came out of BI-035's planning with four open review findings: probes at relay capacity 1, refresh races on the generation check, dead worker or egress containers while idle, and memory reused before removal is confirmed. Plan it when picked up, starting from BI-035's measured timings.
+
+- Change: `prepared-vm-guests`
+- Status: Proposed — captured as a follow-up with a draft design; planned in full when picked up.
+- Size: M — coordinator state, a memory reserve and VM evidence, with the open findings resolved first.
+- Prerequisites: [BI-035](#bi-035--faster-vm-agent-turns) (`faster-vm-agent-turns`), for the bundles and its timings; not yet satisfied.
+- OpenSpec: [prepared-vm-guests](../openspec/changes/prepared-vm-guests/)
 
 ### Unassessed
 

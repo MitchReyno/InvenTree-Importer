@@ -1,4 +1,7 @@
-# Capability delta
+# Draft spec delta (not reviewed)
+
+Moved unchanged from `faster-vm-agent-turns`. When this change is planned, it becomes `specs/shared-vm-execution/spec.md`.
+
 
 ## MODIFIED Requirements
 

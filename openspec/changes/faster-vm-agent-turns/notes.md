@@ -1,10 +1,10 @@
 # Implementation notes
 
-Planned in PR-0. Nothing is implemented yet: PR-1 and PR-2 deliver prebuilt guest code, PR-3 delivers prepared guests, and PR-Z archives the change.
+Planned in PR-0. Nothing is implemented yet: PR-1 and PR-2 deliver prebuilt guest code, and PR-Z archives the change.
 
 ## Changes to the plan
 
-None.
+- Option 2 (prepared guests) moved to `prepared-vm-guests` (BI-036) during planning; see the decision under "Plan review".
 
 ## Unexpected challenges
 
@@ -100,7 +100,30 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
     Finding 4 is the same class as rounds 1–4 (removal treated as done before it is confirmed). The stopping rule applies: five plan rounds have run, and option 2's findings still block. Option 2 goes back to Mitch for a decision.
 
+- **2026-12-08T18:05+11:00, decision (Mitch): option 2 moves out.** This change delivers option 1 only. The option 2 design, spec draft, round 5 findings and tasks 3–4 moved unchanged to `prepared-vm-guests` (BI-036), which is not reviewed again until it is picked up. With no spec delta left, the `catch-version-skew-early` overlap moves with it. BI-035 is now size S.
+
+- **2026-12-08T18:40+11:00, round 6 (GPT-6.2 Sol), option 1 only: 3 blocking findings, all fixed in the plan; 2 minors fixed.** `skip_specs` was confirmed as justified.
+  1. **Timing samples.** Each `runTurn` invocation now gets its own sample ID. `vm_turn_admitted` is logged once from the first validated provider-session frame, with the route and peer. Go and greeting events say whether a turn or a probe asked for the guest. A regression covers retry and probe interleaving.
+  2. **Smoke proof.** Each case asserts the command its containers actually ran. The real paired process tests run with their settings and fail on a skip.
+  3. **Lifecycle target.** It keeps the source-path fixture beside the bundled one, so an old launcher still runs the fixture. The smoke script runs both launches there.
+
+  Minors:
+  - the README and PR-1 row are corrected;
+  - task 3 repoints BI-036's links and checks overlap before archive;
+  - the Codex lock source is now `child.ts`.
+- **Impact check before round 7.**
+  - **Sample ID.** Search `context.identity.turn`: the sample ID is new and only the log lines read it, so requeue and retry behaviour is unchanged.
+  - **Lifecycle target.** It now carries the fixture at both paths. Only `controlled-lifecycle` builds it; the personal target is unaffected.
+
+- **2026-12-08T19:20+11:00, round 7 (GPT-6.2 Sol), option 1 only: 3 blocking findings, all fixed; 2 minors fixed.**
+  - **Not converging.** Two of the three findings (the admission end marker, and the smoke test's skip rule) repeat round 6's classes. The shared cause was that the plan invented its own evidence mechanics instead of reusing what the code already has.
+  - **Design change, not another patch:**
+    - admission is logged where the startup gate already admits the provider, including Claude's effort frame, and only for that admission;
+    - the smoke gate selects named offline cases and fails if a selected case doesn't run;
+    - live subscription and tool cases use the existing `live-tools.sh` qualification.
+  - **Image pruned mid-launch.** The launcher re-inspects once if its image ID disappears before any container is created.
+  - **Minors.** PR-2 owns the database guard; the Ajv decision is left to BI-036; the PR-Z subject is the standard one; BI-036 links to the evidence rather than copying it.
+
 ## Open items
 
-- **Option 2 after round 5: decision needed (Mitch).** See round 5 above.
-- `catch-version-skew-early` modifies "Relays start guests only on demand"; the sync order is settled at PR-Z (task 5.2).
+- **Prepared guests:** moved to `prepared-vm-guests` (BI-036) with round 5's four open findings; not reviewed until it is picked up.

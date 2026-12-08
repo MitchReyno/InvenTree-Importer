@@ -13,14 +13,14 @@ The proposal's measurements show where the time goes. A cold `tsx` load of the t
 
 **Complexity.**
 
-- **Option 1** is a build-and-launch change plus a pure module move. It adds a build stage, but no new architecture.
-- **Option 2** adds coordinator state: a prepared start, a prepared connection and a backoff per tool route. That needs a state table, a sequence test and a spec change. The relay and the guest launcher don't change.
+- **This change** is a build-and-launch change plus a pure module move. It adds a build stage, but no new architecture.
+- **Prepared guests** (keeping a guest ready ahead of demand) are not part of this change. They moved to their own change, `prepared-vm-guests` (BI-036), to be planned once this change's measurements show what start-up time is left.
 
 ## Goals and constraints
 
 - [Proposal](proposal.md): shorten the time from a turn asking for its guest to its provider being admitted, with turn behaviour, isolation and authority unchanged.
-- [Spec delta](specs/shared-vm-execution/spec.md): "Relays carry concurrent turns" and "Relays start guests only on demand" now let the coordinator keep one prepared guest per tool route, connected and idle, holding no credential or policy.
-- **Unchanged contracts.** The lane protocol, startup gate, claim, removal proofs and probe rules are unchanged. The coordinator gains the prepare rule and the idle exemption, and `ALWAYS_ON_MIB` grows by the prepared-guest reserve; the capacity formula and its spec stay as written.
+- **No spec change.** Guest behaviour is unchanged, so the main specs stay as written.
+- **Unchanged contracts.** The lane protocol, startup gate, claim, removal proofs, probe rules and turn capacity are unchanged. The coordinator gains only timing log lines.
 - **Unchanged containers.** Container flags, mounts, memory ceilings and network isolation are unchanged.
 - **BI-022.** BI-022 is changing some of the same files; see "Coordination with BI-022".
 
@@ -60,6 +60,7 @@ The proposal's measurements show where the time goes. A cold `tsx` load of the t
   - It copies the fixture to `src/agents/shared-vm/vm-lifecycle-worker.mjs`, beside `frames.ts`, where its `./frames.ts` import resolves as it does today. The runner dockerignore already admits the fixture.
   - It runs `build-guest.cjs --entry` on that path.
   - It copies the bundle over `dist/guest/tool-worker.mjs` in the `controlled-lifecycle` target.
+  - It also keeps today's replacement of `src/agents/shared-vm/tool-worker.ts` with the fixture, so an old launcher on the new target still runs the fixture. The smoke script runs the cancellation qualification with both the new and the old launch on this target.
 
   The personal target never contains the fixture. The fixture is checked the way it is used: through the cancellation qualification in `tooling/deployment/README.md` (`tests/dispatch/smoke.sh` with `INTAKE_TEST_VM_LIFECYCLE=controlled`), not by a bare import, because it starts a socket server and waits for a peer.
 - **`controlled-provider`** only sets provider executables and needs no change.
@@ -76,72 +77,6 @@ The proposal's measurements show where the time goes. A cold `tsx` load of the t
 - **The guard.** A test bundles each guest entry with esbuild's metafile. It fails if any bundle imports `drizzle-orm`, `pg`, `#/db/*`, or any other path on a short deny-list kept in the test.
 - **Alternative rejected: esbuild tree-shaking.** It cannot drop these imports, because the code it keeps still calls them. The probe bundle still imported `pg` and `drizzle-orm` by name.
 
-### The coordinator keeps one prepared connection per tool route
-
-Mitch chose this owner on 2026-12-08, after three plan review rounds on a relay-owned design kept finding cases where the relay's view of a prepared guest disagreed with the VM's or the coordinator's. Here the coordinator, which already owns lane offers, idle connections, claims, deadlines and capacity, owns the prepared guest too. The relay and the guest launcher don't change.
-
-**Shape.**
-
-- **Asking for a guest ahead of demand.** For each tool route (`claude:tools`, `codex:tools`), the coordinator asks one of the route's lane offers for a guest without a waiter, when all of these hold:
-  - the route has an open offer;
-  - the route has no prepared connection, starting or idle;
-  - nothing holds the route back: the failed-start hold, a prepare backoff, the teardown wait after a prepared connection closed, or the bridge closing;
-  - the VM's reported memory fits ("Capacity and memory").
-- **What happens next.** The relay starts the guest as it does today and opens its next offer. The guest connects, greets and is admitted into the idle pool, marked *prepared*.
-- **Nothing changes for turns.** A turn takes an idle connection exactly as today (`idlePeer`), so a prepared one serves the next turn of its route. Once taken it is an ordinary turn connection, inside the turn's session slot.
-- **Probes don't take it.** A terminal probe skips the prepared connection and gets a guest as today. A probe's memory is outside the session slots today; leaving prepared connections out of probes keeps that unchanged, instead of letting a probe consume a reserved set while the route prepares another.
-- **Replenishing.** When the prepared connection is taken or closes, the coordinator prepares again on the next poll, subject to the same conditions.
-- **Plain routes** (`none:plain`, subscription-only plain relays) are never prepared.
-
-**What changes in the coordinator.**
-
-| Piece | Today | With prepared connections |
-| --- | --- | --- |
-| `LaneOffers` | Starts a guest only while a route's waiters outnumber its starting guests. | New `prepare(route)`: takes an offer for a guest with no waiter, recorded as the route's *prepared start*. A prepared start counts as a starting guest, so a turn arriving while it starts waits for it instead of starting another. A waiter leaving (`wait()`'s release) never stops the prepared start. A prepared start that closes before admission still sets the existing failed-start hold, and also starts a 5-minute prepare backoff for its route, so a broken route can't keep imposing holds. |
-| Idle pool | A guest started for a waiter that has gone is closed after 30 s (`closeIfUnclaimed`). | A prepared connection is exempt from that close. Instead it is closed when it has been idle for 10 minutes, after which the route is prepared again. |
-| After a prepared connection closes unclaimed | Nothing. | The route is *draining*: it isn't prepared again until the relay's teardown bound (90 s: `GUEST_EXIT_MS` 60 s, then `GUEST_REMOVE_MS` 10 s, plus a margin) has passed. By then the relay has either seen the launcher exit or run its overdue removal, so the old set and a new one never both count against the route's share of the reserve. A turn of that route that finds no offer while it drains is requeued, never failed as `agent_vm_unavailable` (see below). |
-| Polling | Waiters call `demand` every 100 ms. | A 1 s bridge timer, and every new offer, call `prepareRoutes()`. |
-| Connection limits | `MAX_TURN_PEERS` (16) bounds turn connections. | Unchanged. A prepared guest uses one of its relay's lanes, so two relays of at most 8 lanes still fit. |
-| Capacity | `turnCapacity()` from the reported memory. | Unchanged formula. `ALWAYS_ON_MIB` grows by a reserve for the prepared connections (below). |
-
-**Readiness and validators.**
-
-- **Why there is no separate signal.** The greeting is the readiness signal. A guest greets only after its supervisor is up and, on the tool route, after `tool-turn.sh` has seen the worker's socket.
-- **Warming first.** The worker calls a new `warmContracts(names)` before it listens, and the supervisor calls it before it greets. So an admitted prepared connection has its validators compiled.
-- **On a cold start** the compile moves earlier but costs the same.
-
-**Authority.**
-
-- **What it holds.** A prepared connection is an admitted guest waiting for a command: TLS with the pairing identity, plus its route's mounts.
-- **What it doesn't hold.** The Claude token is read after the manifest arrives, Codex takes its lock when the app-server starts, and the turn's web policy is written after the claim. So it holds no credential or policy.
-- **Compared with today.** This is the authority a guest started for a waiter already has for up to 30 s while idle. The change is the duration: up to 10 minutes instead of 30 s. Mitch accepted that trade with this option.
-
-**Generation.**
-
-- **The problem.** `pnpm vm:setup` can retag the runner or replace the browser seccomp profile while `pnpm dev`'s relays run. It doesn't restart them; it tells the developer to restart `pnpm dev`. A prepared guest started before the refresh would otherwise carry the old image and profile into a turn taken after it.
-- **The stamp.** Whenever `vm:setup` changes the runner or the profile, it writes a new generation stamp: first to a file in the VM, then to a host file under the VM's state directory. Its path reaches the worker as `INTAKE_VM_GENERATION_FILE`, through `tooling/dev/environment.cjs`. Writing the VM first means a guest started after the host stamp changes always has the new image and profile.
-- **The check.** When the coordinator asks for a prepared guest, it records the host stamp it read just before. When a turn would take that prepared connection, the coordinator reads the stamp again. If it differs, the coordinator closes the prepared connection (the route then drains) and the turn gets a guest as if none were prepared.
-- **Safe in both directions.** A refresh landing between the recorded read and the guest's start makes a new guest look stale. It is closed needlessly, which is safe.
-- **No stamp, no preparing.** With no stamp file, the coordinator prepares nothing.
-- **Cold guests.** The relay passes the runner tag, so a guest started cold after a retag already gets the new image. That is today's behaviour and is unchanged.
-
-**Capacity and memory.**
-
-- **Two at most.** The coordinator prepares at most one connection per tool route, so two VM-wide, and it counts them itself.
-- **The reserve.** The always-on allowance grows by a reserve covering one set per tool route, at that set's measured peak RSS during start-up (its idle RSS is lower), plus a margin. Each route's share covers either its prepared set or, while the route drains, the old set being removed; the draining wait keeps the two from overlapping. A turn's set is inside the turn's slot, and probes are unchanged.
-- **Only while on.** The reserve is added only while prepared guests are on. With `INTAKE_VM_PREPARED_GUESTS=0`, `turnCapacity()` uses today's `ALWAYS_ON_MIB`, so rollback restores today's capacity.
-- **The memory condition.** A route is prepared only when the reported `MemTotal` covers the grown allowance plus one turn's ceilings. With no report yet (`vmMemory` undefined), nothing is prepared.
-- **The 4 GiB target.** It is checked against the `MemTotal` a 4 GiB Lima VM actually reports, not 4096 MiB. If the reserve would drop that VM below 3 turns, PR-3 stops and the plan is amended.
-
-**Off switch.** `INTAKE_VM_PREPARED_GUESTS=0`, read by the session worker that runs the coordinator, makes the coordinator prepare nothing: exactly today's behaviour. `tooling/dev/environment.cjs` passes it to the worker. `pnpm dev` leaves it on.
-
-**Alternatives rejected.**
-
-- **Relay-owned prepared guests (the earlier design in this plan).** The relay held its own state for each guest (preparing, ready, removing), with a VM sweep and a start line. Three review rounds found the relay, launcher and sweep each holding part of a run's state: lanes at capacity 1, the coordinator's real deadline, lost removal acknowledgements, undispatched claims, and memory held by guests being removed. The coordinator already owns each of these.
-- **A run ledger in the VM.** It would fix the relay design's root cause, but add a persisted store, and it still can't see the coordinator's deadline.
-- **No prepared guests, with parallel container start.** It saves less, because container and Node start stay on the turn's path.
-- **Several prepared connections per route.** They cost memory with the startup gate starting one turn at a time. Concurrent bursts beyond the first turn start cold, as today.
-
 ### Runner digest
 
 `tooling/dev/runner-digest.cjs` follows the stages a runner build runs and their `COPY` sources. The new `guest-build` stage and its script copy are therefore digest inputs without new code, once the dockerignore admits the script. A case in `tooling/tests/dev-runner-digest.test.cjs` asserts that changing `build-guest.cjs` changes the digest, and that a runner image from before the change is refreshed. The esbuild version is covered through the lockfile the app stage already copies.
@@ -153,95 +88,42 @@ Mitch chose this owner on 2026-12-08, after three plan review rounds on a relay-
   - **Only small edits to BI-022's files.** In `native-turn.ts` and `tool-worker.ts`, this change only adds imports and changes import paths.
   - **The module split is a pure move**, made in its own commit so a rebase can redo it mechanically.
   - **In the relay**, this change only switches launch commands.
-  - **In the coordinator**, PR-3's prepare logic sits in `LaneOffers` and a small `prepareRoutes()` beside `demand()`. The changes to the claim and idle paths are the exemption and the 10-minute close.
+  - **In the coordinator**, this change only adds four log lines.
 - **Merge order.** Whichever change lands second rebases. Before each PR here, the implementer checks BI-022's open PRs for these files and records the result in `notes.md`.
 
 ## State, authority and failure behavior
 
-### Prepared connection state (coordinator process memory, not persisted)
-
-| Field | Meaning | Set by | Cleared by | Read by | Invariant |
-| --- | --- | --- | --- | --- | --- |
-| `LaneOffers` prepared start, per route | The offer the coordinator asked for a guest with no waiter, until its guest is admitted or closes. | `prepare(route)` | Admission, when it becomes the prepared connection; close before admission (→ failed-start hold and prepare backoff); bridge close. | `next()` (counts as starting); `wait()` release (never stops it); `prepareRoutes()`. | At most one per route, and only for a tool route. |
-| Prepared connection, per route | The admitted idle connection started by the prepared start. | Admission of the prepared start's peer. | A turn or probe taking it from `idle`; its close; the 10-minute idle close. | `prepareRoutes()`; the idle close; the coordinator's logs. | At most one per route. Starting plus admitted prepared guests number at most one per route. It is never closed by the 30 s unclaimed rule. |
-| Prepare backoff until, per route | No prepared start for the route before this time. | A prepared start closing before admission (+5 min); a prepared connection closing unclaimed (+90 s, the draining wait). | Time. | `prepareRoutes()`; `noConnection`'s classification. | No prepared start during it. While draining, a turn of that route that finds no offer is requeued. |
-| Generation stamp, per prepared start | The host stamp read just before the prepared start was asked for. | `prepare(route)`. | With the prepared start or connection. | The claim of a prepared connection, which re-reads the host stamp. | A prepared connection is used only when its recorded stamp equals a fresh read. |
-| `vmMemory` (existing) | The latest reported `MemTotal`. | A turn greeting. | — | `vmTurnCapacity`, `prepareRoutes()`. | No prepared start without a report, or when the memory condition fails. |
-
-Nothing is persisted. A coordinator restart forgets the prepared state; the relays' guests lose their connections and are torn down as any guest is today.
-
-**Authority.** A prepared connection holds the pairing session and its route's mounts. It holds no provider credential and no turn policy, because the Claude token is read after the manifest, Codex takes its lock at app-server start, and egress has no policy until the claim. It runs no provider. It is today's idle started guest, for longer.
-
-**Failures.**
-
-| Event | Result |
-| --- | --- |
-| Prepared start closes before greeting | Today's failed-start hold (30 s, all routes). That route then gets a 5-minute prepare backoff. Waiters are unaffected apart from the hold, as today. |
-| A turn arrives while the prepared guest is still starting | It counts that start as its route's starting guest and waits for its greeting, within the turn's existing deadline. If the start fails, the turn's existing handling applies: requeue, or `agent_vm_unavailable` when no guest of the route greeted during its wait. |
-| Prepared connection drops while idle | Removed from the pool. The relay tears its guest down as for any closed guest. The route drains for 90 s. |
-| 10 minutes idle | The coordinator closes it; the same as above. |
-| A turn takes it | Today's claim path; its slot, removal proof and teardown are today's. The route is prepared again on the next poll. |
-| A turn would take it, but the stamp has changed | The coordinator closes it and the route drains. The turn waits for a guest as if none were prepared. |
-| A turn finds no offer while its route drains (relay capacity 1, or every lane busy) | The turn is requeued, as for busy connections, never failed as unavailable. |
-| Teardown outlasts the relay's bound | The relay's overdue removal runs, as today for any guest; a removal that still fails is today's abandoned-guest case, not new to prepared guests. |
-| Relay restarts or dies | Its connections close, so the prepared connection goes, then the same as above. Today's relay and launcher cleanup applies to its guest. |
-| Bridge closes | No prepared start after `lifetime` aborts; open connections close as today. |
-| Memory report shrinks below the condition | No new prepared start. An existing prepared connection stays until taken or closed, and is covered by the reserve. |
-
-**Sequence test.** A seeded random sequence test drives `LaneOffers` and the prepare logic through these events, between any two:
-
-- offers opening and closing;
-- a prepared start greeting or failing;
-- waiters arriving and leaving;
-- a turn or probe taking an idle connection;
-- an idle prepared connection closing;
-- the idle timer and the end of a draining wait;
-- a generation stamp change;
-- a terminal probe looking for a connection;
-- memory reports;
-- bridge close.
-
-After each event it checks the invariants in the table. It also checks that a waiter never loses the prepared start through `wait()`'s release, that no prepared start happens during a hold, backoff or drain, that a probe never takes a prepared connection, that a turn never takes one whose stamp is stale, and that a turn waiting while its route drains is requeued, not failed. It prints the seed and sequence on failure.
+- **No new state.** The bundles and the import split add no stored or persisted state, and change no contract or database.
+- **No change to authority.** Each guest runs the same code with the same mounts, credentials and policy reads as today.
+- **Failures.** A bundle that can't load fails the guest before it greets, the same way a broken `tsx` load does today. The build's resolution and TypeScript checks and the smoke script catch this before merge.
 
 ## Verification strategy
 
 | Outcome or risk | Check | Boundary it establishes |
 | --- | --- | --- |
 | Every bundle loads without TypeScript and resolves its packages | `build-guest.cjs` fails the build if any external import does not resolve from `dist/guest`, or if any output imports a TypeScript path. The smoke script below runs every entry point with `--no-experimental-strip-types`. | The real image's module resolution. |
-| Real guest paths on the bundles | New `tooling/deployment/tests/guest-bundle-smoke.sh`. It builds and loads both test targets itself (`docker build --target controlled-provider` and `--target controlled-lifecycle`), because `pnpm vm:setup` builds only `personal`. Against `controlled-provider` it runs each entry point as it is really used, with `--no-experimental-strip-types`, its own fixture peer and store, a time limit and teardown: <ul><li>a tool turn through `tool-turn.sh` on each route, driven by the existing paired test peer, which asserts the greeting and a finished turn;</li><li>a plain-route supervisor turn, the same way;</li><li>`credential-main` and `catalog-main` against fixture stores, asserting their status and catalogue replies.</li></ul> Against `controlled-lifecycle` it runs the cancellation qualification. Every step has a time limit, so a hang fails the script; nothing is skipped. | The launch commands and every entry point on the real image. |
+| Real guest paths on the bundles | New `tooling/deployment/tests/guest-bundle-smoke.sh`. It builds and loads both test targets itself (`docker build --target controlled-provider` and `--target controlled-lifecycle`), because `pnpm vm:setup` builds only `personal`. Against `controlled-provider` it runs each entry point as it is really used, with `--no-experimental-strip-types`, its own fixture peer and store, a time limit and teardown: <ul><li>a tool turn through `tool-turn.sh` on each route, driven by the existing paired test peer, which asserts the greeting and a finished turn;</li><li>a plain-route supervisor turn, the same way;</li><li>`credential-main` and `catalog-main` against fixture stores, asserting their status and catalogue replies.</li></ul> Against `controlled-lifecycle` it runs the cancellation qualification. Every step has a time limit, so a hang fails the script; nothing is skipped. <ul><li>**Proof the bundle ran.** On a labelled image, each case reads the running containers' commands (`docker inspect`) and asserts the `dist/guest/*.mjs` entry with no `--import tsx` loader; `--no-experimental-strip-types` is passed in the container's own `node` command, not only the shell's. On an unlabelled image, it asserts the `tsx` fallback instead.</li><li>**Offline paired cases.** It runs the paired process cases that need no linked account: the controlled-provider case of `tests/process/shared-vm.test.ts` (with `INTAKE_VM_PAIR`) and `shared-vm-cancellation.test.ts` (with `INTAKE_TEST_VM_LIFECYCLE=controlled`). It selects them by name and fails if a selected case does not run; cases it didn't select may skip.</li><li>**Live qualification is separate.** Subscription turns and the tool cases of `shared-vm-tools.test.ts` (one provider per run) need linked accounts and the staged visual fixture, so they run through the existing `live-tools.sh` qualification on the personal image, once per provider, recorded on the PR.</li></ul> | The launch commands and every entry point on the real image. |
 | No database layer in the guest | Bundle import guard test (esbuild metafile, deny-list) | Static import graph of each entry point. |
 | Moved helpers behave the same | Existing session runner and native-turn unit tests, unchanged | Behaviour preserved by the move. |
 | Launch commands | `test_tool_turn.py` updated | Launcher arguments. |
 | Digest covers the build | `tooling/tests/dev-runner-digest.test.cjs` | Image refresh on build-input change. |
-| Prepared start rules and invariants | `LaneOffers` unit tests for the spec's scenarios, and the seeded sequence test above | Coordinator offer state. |
-| Prepared connections through the bridge | Bridge tests in `shared-vm-startup.test.ts` with the existing fake relay: an idle tool route gets one prepared connection, a plain route none, the off switch none. A turn takes the prepared connection and the route is prepared again. The 30 s unclaimed close skips it and the 10-minute close takes it. A failed prepared start causes the hold and the backoff. No memory report means no prepare. | Coordinator behaviour with real TLS framing, fake guests. |
-| Capacity | `shared-vm-turn-capacity.test.ts` cases for the grown allowance at the real `MemTotal` of the 2 GiB and 4 GiB VM settings | The allowance and the memory condition. |
-| Validator warm-up | Contracts test that `warmContracts` compiles each name once and a later `validate` reuses it; a guest test that the supervisor greets only after warming | Cache path and greeting order. |
-| Credential read after the manifest | Existing native-turn credential tests, plus one case that changes the store after the worker starts but before its manifest | Credential freshness on a long-idle guest. |
-| Latency saved | Manual VM evidence on each PR, for several turns per route, before and after. The measure is the same for cold and prepared turns, on the coordinator's clock: from the turn starting to look for a connection (`vm_turn_acquiring`) to its provider admission (`vm_turn_admitted`). Both lines carry the turn ID, and `vm_turn_admitted` says whether the connection was prepared, started for the turn, or already idle. Probes log neither, so they can't join a turn's sample. Only turns that reach admission count; a turn released from the startup gate by a failure or cleanup is not a sample. The cold start's share is reported separately, also on the coordinator's clock: from `startGuest` writing `go` (`vm_guest_go`) to the guest's validated greeting (`vm_guest_greeted`), both keyed by the offer's peer, since the relay sees only encrypted TLS. The harness is a live run through `pnpm dev`; the fake-Lima process tests are regressions only. | Real VM; attached to the PR, not committed. |
-| Memory under load | Manual VM evidence for PR-3: idle RSS of a prepared set per route; then the VM at its turn capacity, from its real `MemTotal`, with both routes' prepared connections replenishing and a terminal probe running, at the 2 GiB and 4 GiB settings, with no OOM kill | Real VM. |
-| Cleanup | Manual VM run: a relay restart and a coordinator restart with prepared connections open, then `docker ps -a` showing no leftover turn containers once teardown has run | Real Docker cleanup. |
+| Latency saved | Manual VM evidence on each PR, for several turns per route, before and after. The measure is on the coordinator's clock: from a turn attempt starting to look for a connection (`vm_turn_acquiring`) to its provider admission (`vm_turn_admitted`). Each `runTurn` invocation gets its own sample ID, because the turn's identity counter is restored on requeue; a retried turn is a new sample, and an attempt with no admission is reported as a miss, not paired. `vm_turn_admitted` is logged once, at the point the startup gate already admits the provider: its first validated provider frame, which for Claude with a non-default effort is the `sentEffort` frame before the session frame. It is logged only for that admission, never for a gate release caused by failure, timeout or cleanup, and carries the sample ID, route, the peer it ran on, and whether that connection was started for the attempt or already idle. The cold start's share is also on the coordinator's clock: `vm_guest_go` when `startGuest` writes `go`, and `vm_guest_greeted` at the validated greeting, keyed by the offer's peer and labelled with whether a turn or a probe asked for it. A turn's cold-start time is the pair whose peer matches its admission; probe-started guests are excluded. Unit regressions cover a failed acquisition, a retry and a probe in between, and an effort frame before the session frame. The harness is a live run through `pnpm dev`; the fake-Lima process tests are regressions only. | Real VM; attached to the PR, not committed. |
 
 ## Migration, rollout and recovery
 
 - **No data migration.** The change touches no database, contract version or persisted guest state.
 - **Rollout.** Rollout is the runner image refresh `pnpm dev` already does when the digest changes, plus restarting `pnpm dev`.
 - **Launcher and image in either order (PR-1).** A relay or provider service script can be restarted from a new checkout before the new runner is loaded, or rolled back after it. Both orders keep working:
-  - **New launcher, old image.** The runner image gets a label, `org.invimport.guest-format=bundle-1`. Each launcher (`tool-turn.sh`, `relay.mjs` `guestArgs`, `personal-claude.sh`, `personal-codex.sh`) resolves the tag once, with one `docker image inspect` that returns the image ID and the label together, and starts every container of the set by that image ID. A retag between the inspect and the launch therefore can't mix images, or pair the bundle command with an image that lacks the bundles. Without the label, it launches through `tsx` as today. The smoke script retags between the inspect and the launch to check this.
+  - **New launcher, old image.** The runner image gets a label, `org.invimport.guest-format=bundle-1`. Each launcher (`tool-turn.sh`, `relay.mjs` `guestArgs`, `personal-claude.sh`, `personal-codex.sh`) resolves the tag once, with one `docker image inspect` that returns the image ID and the label together, and starts every container of the set by that image ID. A retag between the inspect and the launch therefore can't mix images, or pair the bundle command with an image that lacks the bundles. If `vm:setup` prunes that image before the first container is created, the first `docker run` reports the image missing; the launcher then re-inspects the tag once and launches by the new ID. Any other failure, or a second miss, fails the guest as today. Without the label, it launches through `tsx` as today. The smoke script retags, and separately retags and prunes, between the inspect and the launch to check this.
   - **Old launcher, new image.** The image still contains `src`, `tsx` and the workspace packages, because it is built `FROM` the app stage. An old launcher's `node --import tsx src/…` therefore still runs.
-  - **Removal.** The `tsx` fallback is removed once no supported image lacks the label. This change does not remove it; task 5 records the follow-up.
+  - **Removal.** The `tsx` fallback is removed once no supported image lacks the label. This change does not remove it; task 3 records the follow-up.
   - **Tests.** `test_tool_turn.py` covers both branches of the label check, and the smoke script runs the new launchers against an image without the label.
-- **Rollback.**
-  - **Prepared connections:** `INTAKE_VM_PREPARED_GUESTS=0`, or reverting PR-3.
-  - **Bundles:** reverting PR-1 restores the `tsx` launches. The image refresh follows the digest.
+- **Rollback.** Reverting PR-1 restores the `tsx` launches, and the image refresh follows the digest. Reverting PR-2 restores the imports.
 - **Observability.**
-  - **Coordinator events.** The coordinator logs `vm_turn_acquiring` and `vm_turn_admitted` with the turn ID, and `vm_guest_go` and `vm_guest_greeted` with the offer's peer (PR-1), and `vm_prepared_started`, `vm_prepared_ready`, `vm_prepared_taken`, `vm_prepared_closed` and `vm_prepared_backoff` with the route (PR-3).
+  - **Coordinator events.** The coordinator logs `vm_turn_acquiring` and `vm_turn_admitted` with a per-attempt sample ID, and `vm_guest_go` and `vm_guest_greeted` with the offer's peer and who asked for it (PR-1).
 
 ## Risks and open decisions
 
-- **Idle memory.** Two prepared connections hold their idle footprint permanently. PR-3 measures it first. If the reserve would drop a 4 GiB VM (at its reported `MemTotal`) below 3 turns, PR-3 stops and the plan is amended before the constant changes.
-- **Longer-lived idle guests.** A prepared connection holds the pairing session for up to 10 minutes rather than 30 s. Mitch accepted this with option A.
 - **Bundling surprises.** A dynamic import or path-relative read added later to the guest graph could break in the bundle. The build's resolution check and the smoke script catch it before merge.
-- **BI-022 conflicts.** See "Coordination with BI-022". PR-3 now edits `coordinator.ts` and `lane-offers.ts`, which BI-022 PR-G2 also changes. The cost is a rebase, not a design conflict.
-- **Spec sync order.** `catch-version-skew-early` (Planned) modifies "Relays start guests only on demand" and the idle-connection eligibility rule. A prepared connection is an ordinary idle connection to that rule, so the two compose. Whichever change syncs second rewrites its modified block onto the other's synced text. `pnpm openspec:overlap` reports the conflict until then.
-- **Bursts.** Concurrent turns beyond the first still start cold. That is accepted; see the rejected alternatives.
+- **BI-022 conflicts.** See "Coordination with BI-022". The cost is a rebase, not a design conflict.
+- **Prepared guests deferred.** Container and Node start-up stay on the turn's path. `prepared-vm-guests` (BI-036) owns that, with the findings its draft still has to resolve.
