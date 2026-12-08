@@ -167,6 +167,8 @@ Negative controls, each restoring `synthetic-lead.ts` from a copy taken before t
 - Splitting `forgetIfHidden`'s stale list into one save each: the `/6` removal and refused-estimate sweeps fail.
 - Dropping the `noticesApplied` save: every sweep and the no-op count fail.
 
+Checks: lead tests (`synthetic-lead`, `-resume`, `-state`) 184/184; fast suite 1016/1016; typecheck, `lint:readability`, `format:check` clean; `test:known-issues` 38/38; `openspec validate --strict` valid.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
