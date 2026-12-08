@@ -330,7 +330,8 @@ test(
           assert.equal(child.exitCode, null, output)
           return output
         },
-        (value) => value.includes('"web_ready"'),
+        // The supervisor prints the standard log line. The API process still emits the JSON event.
+        (value) => value.includes('web ready'),
       )
       const response = await fetch(`${origin}/api/v1/bootstrap`)
       assert.equal(response.status, 200)

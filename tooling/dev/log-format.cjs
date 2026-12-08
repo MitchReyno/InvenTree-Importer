@@ -1,0 +1,387 @@
+/**
+ * One terminal line for the development launcher's service and command logs.
+ *
+ * Children keep writing their own text (`DEV_UI_READY`, JSON events, Lima logfmt). Startup watches
+ * that text. This module only renders a copy for the terminal: local time, level, service, message,
+ * then `key=value` fields. Colour follows the terminal, `NO_COLOR` and `FORCE_COLOR`.
+ */
+const LEVEL_WIDTH = 5
+const SERVICE_WIDTH = 15
+const LEVELS = new Set(['debug', 'info', 'warn', 'error'])
+/** Level and time are the columns, so they are not repeated as fields. */
+const COLUMN_FIELDS = new Set(['level', 'lvl', 'time', 'ts', 'timestamp'])
+const LEVEL_COLOR = { debug: '2', info: '36', warn: '33', error: '31' }
+const SERVICE_COLOR = {
+  api: '36',
+  ui: '34',
+  media: '35',
+  agents: '32',
+  inventory: '33',
+  processing: '34',
+  apply: '32',
+  tailnet: '36',
+  'tailscale-serve': '36',
+  limactl: '33',
+  setup: '37',
+  docker: '34',
+}
+
+/** Ready tokens are signals, not sentences. The service column already names the process. */
+const READY_MESSAGE = new Map([
+  ['DEV_UI_READY', 'ready'],
+  ['DEV_MEDIA_READY', 'ready'],
+  ['DEV_FAKE_READY', 'ready'],
+  ['DEV_PROCESSING_READY', 'ready'],
+  ['DEV_TAILNET_READY', 'ready'],
+  ['FIGURE_RENDER_READY', 'figure render ready'],
+])
+
+/** A non-empty `NO_COLOR` wins, including over `FORCE_COLOR`. An empty value leaves colour alone. */
+function useColor(stream, env = process.env) {
+  if (typeof env.NO_COLOR === 'string' && env.NO_COLOR !== '') {
+    return false
+  }
+  if (env.FORCE_COLOR === '0') {
+    return false
+  }
+  if (typeof env.FORCE_COLOR === 'string' && env.FORCE_COLOR !== '') {
+    return true
+  }
+  return stream?.isTTY === true
+}
+
+function normalizeLevel(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    return null
+  }
+  const level = String(value).toLowerCase()
+  if (level === 'warning') {
+    return 'warn'
+  }
+  if (level === 'fatal' || level === 'panic' || level === 'dpanic') {
+    return 'error'
+  }
+  return LEVELS.has(level) ? level : null
+}
+
+function inferLevel(event, fields) {
+  if (/_(failed|refused|stopped)$/.test(event)) {
+    return 'error'
+  }
+  if (/_retrying$/.test(event)) {
+    return 'warn'
+  }
+  if (fields.outcome === 'unreachable' || fields.outcome === 'failed') {
+    return 'warn'
+  }
+  return 'info'
+}
+
+function humanizeEvent(event) {
+  return event.replaceAll('_', ' ')
+}
+
+/** The last segment of a carriage-return progress update is the line worth showing. */
+function visibleLine(line) {
+  const withoutReturn = line.endsWith('\r') ? line.slice(0, -1) : line
+  const splitAt = withoutReturn.lastIndexOf('\r')
+  return splitAt === -1 ? withoutReturn : withoutReturn.slice(splitAt + 1)
+}
+
+function stripAnsi(text) {
+  return text.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+}
+
+/**
+ * Logfmt, or null when the line is not only `key=value` pairs. Quoted values keep their spaces
+ * and `\"` escapes, which is how Lima nests a host-agent line inside `msg`.
+ */
+function parseLogfmt(line) {
+  const values = {}
+  const order = []
+  let index = 0
+  while (index < line.length) {
+    while (line[index] === ' ') {
+      index += 1
+    }
+    if (index >= line.length) {
+      break
+    }
+    const equals = line.indexOf('=', index)
+    if (equals <= index) {
+      return null
+    }
+    const key = line.slice(index, equals)
+    if (!/^[A-Za-z_][\w.-]*$/.test(key)) {
+      return null
+    }
+    index = equals + 1
+    let value = ''
+    if (line[index] === '"') {
+      index += 1
+      let closed = false
+      while (index < line.length) {
+        const char = line[index]
+        if (char === '\\') {
+          if (index + 1 >= line.length) {
+            return null
+          }
+          value += line[index + 1]
+          index += 2
+          continue
+        }
+        if (char === '"') {
+          closed = true
+          index += 1
+          break
+        }
+        value += char
+        index += 1
+      }
+      if (!closed) {
+        return null
+      }
+    } else {
+      const start = index
+      while (index < line.length && line[index] !== ' ') {
+        index += 1
+      }
+      value = line.slice(start, index)
+    }
+    if (!(key in values)) {
+      order.push(key)
+    }
+    values[key] = value
+  }
+  return order.length === 0 ? null : { order, values }
+}
+
+function fieldsFrom(order, values, usedAsMessage) {
+  const fields = {}
+  for (const key of order) {
+    if (COLUMN_FIELDS.has(key) || key === usedAsMessage) {
+      continue
+    }
+    fields[key] = values[key]
+  }
+  return fields
+}
+
+function logfmtRecord(parsed) {
+  const level = normalizeLevel(parsed.values.level ?? parsed.values.lvl)
+  const message = parsed.values.msg ?? parsed.values.message
+  if (!level || typeof message !== 'string') {
+    return null
+  }
+  const usedAsMessage = typeof parsed.values.msg === 'string' ? 'msg' : 'message'
+  return { level, message, fields: fieldsFrom(parsed.order, parsed.values, usedAsMessage) }
+}
+
+/** Lima puts a second logfmt line, prefixed with `[hostagent]`, inside the outer `msg`. */
+function unwrapEmbedded(message, fields) {
+  const bracket = /^(\[[^\]]+\]\s+)(.*)$/.exec(message)
+  if (!bracket) {
+    return { message, fields }
+  }
+  const parsed = parseLogfmt(bracket[2])
+  const inner = parsed ? logfmtRecord(parsed) : null
+  if (!inner) {
+    return { message, fields }
+  }
+  return { message: `${bracket[1]}${inner.message}`, fields: { ...fields, ...inner.fields } }
+}
+
+function jsonRecord(line) {
+  if (!line.startsWith('{') || !line.endsWith('}')) {
+    return null
+  }
+  let value
+  try {
+    value = JSON.parse(line)
+  } catch {
+    return null
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return null
+  }
+  const event = typeof value.event === 'string' ? value.event : null
+  let message = null
+  let usedAsMessage = null
+  if (event !== null) {
+    message = humanizeEvent(event)
+    usedAsMessage = 'event'
+  } else if (typeof value.message === 'string') {
+    message = value.message
+    usedAsMessage = 'message'
+  } else if (typeof value.msg === 'string') {
+    message = value.msg
+    usedAsMessage = 'msg'
+  }
+  if (message === null) {
+    return null
+  }
+  const fields = fieldsFrom(Object.keys(value), value, usedAsMessage)
+  const explicit = normalizeLevel(value.level ?? value.lvl)
+  return { level: explicit ?? inferLevel(event ?? '', fields), message, fields }
+}
+
+function proseRecord(line) {
+  const level = /\b(failed|refused|failure|error)\b/i.test(line) ? 'error' : 'info'
+  return { level, message: line, fields: {} }
+}
+
+function parseRecord(line) {
+  const ready = READY_MESSAGE.get(line)
+  if (ready) {
+    return { level: 'info', message: ready, fields: {} }
+  }
+  const json = jsonRecord(line)
+  if (json) {
+    return json
+  }
+  const parsed = parseLogfmt(line)
+  const logfmt = parsed ? logfmtRecord(parsed) : null
+  if (logfmt) {
+    const unwrapped = unwrapEmbedded(logfmt.message, logfmt.fields)
+    return { level: logfmt.level, message: unwrapped.message, fields: unwrapped.fields }
+  }
+  return proseRecord(line)
+}
+
+function renderValue(value) {
+  if (value === undefined || value === null || value === '') {
+    return null
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') {
+    return String(value)
+  }
+  if (typeof value === 'string') {
+    return value
+  }
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return null
+  }
+}
+
+function renderField(key, value) {
+  const text = renderValue(value)
+  if (text === null || text === '') {
+    return null
+  }
+  const bare = /^[A-Za-z0-9_./:@+-]+$/.test(text)
+  const shown = bare ? text : `"${escapeField(text)}"`
+  return `${key}=${shown}`
+}
+
+/** A field stays inside its quotes, so a stack trace cannot open a second terminal line. */
+function escapeField(text) {
+  return text
+    .replaceAll('\\', '\\\\')
+    .replaceAll('\r', '\\r')
+    .replaceAll('\n', '\\n')
+    .replaceAll('"', '\\"')
+}
+
+/** The message column is not quoted, so a carriage return there would erase the prefix. */
+function flattenMessage(text) {
+  return text.replaceAll('\r', '\\r').replaceAll('\n', '\\n')
+}
+
+function renderFields(fields) {
+  const parts = []
+  for (const [key, value] of Object.entries(fields)) {
+    const rendered = renderField(key, value)
+    if (rendered) {
+      parts.push(rendered)
+    }
+  }
+  return parts.join(' ')
+}
+
+function paint(text, code, color) {
+  if (!color || text.length === 0) {
+    return text
+  }
+  return `\u001b[${code}m${text}\u001b[0m`
+}
+
+function formatClock(date) {
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  const seconds = String(date.getSeconds()).padStart(2, '0')
+  return `${hours}:${minutes}:${seconds}`
+}
+
+/** Blank once ANSI and carriage returns are removed, so a progress wipe does not become a line. */
+function formatLogLine(line, { service, color = false, now = () => new Date() } = {}) {
+  const visible = stripAnsi(visibleLine(line)).trim()
+  if (visible.length === 0 || !service) {
+    return ''
+  }
+  const record = parseRecord(visible)
+  const levelName = record.level
+  const levelPad = ' '.repeat(LEVEL_WIDTH - levelName.length)
+  const servicePad = ' '.repeat(Math.max(0, SERVICE_WIDTH - service.length))
+  const fields = renderFields(record.fields)
+  const fieldText = fields.length > 0 ? `  ${paint(fields, '2', color)}` : ''
+  const head = [
+    paint(formatClock(now()), '2', color),
+    `${paint(levelName, LEVEL_COLOR[levelName], color)}${levelPad}`,
+    `${paint(service, `1;${SERVICE_COLOR[service] ?? '37'}`, color)}${servicePad}`,
+  ].join(' ')
+  return `${head} ${flattenMessage(record.message)}${fieldText}`
+}
+
+/** Holds a chunk that ends mid-line. A line with no newline is shown once the stream ends. */
+function createLineWriter(onLine, { maxPending = 8192 } = {}) {
+  let pending = ''
+  function take(line) {
+    if (line.length > 0) {
+      onLine(line)
+    }
+  }
+  return {
+    push(chunk) {
+      pending += chunk
+      let newline = pending.indexOf('\n')
+      while (newline !== -1) {
+        take(pending.slice(0, newline))
+        pending = pending.slice(newline + 1)
+        newline = pending.indexOf('\n')
+      }
+      if (pending.length > maxPending) {
+        take(pending)
+        pending = ''
+      }
+    },
+    flush() {
+      if (pending.length > 0) {
+        take(pending)
+        pending = ''
+      }
+    },
+  }
+}
+
+/** A command's own lines, in the same shape as service logs. No writer means the caller discards them. */
+function commandLogger(write, service) {
+  if (!write) {
+    return undefined
+  }
+  const color = useColor(process.stderr)
+  return (line) => {
+    const rendered = formatLogLine(line, { service, color })
+    if (rendered.length > 0) {
+      write.err(`${rendered}\n`)
+    }
+  }
+}
+
+module.exports = {
+  commandLogger,
+  createLineWriter,
+  formatLogLine,
+  useColor,
+}

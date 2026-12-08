@@ -11,7 +11,7 @@ The intended outcome: a lot whose readings were hidden by a removal stays pendin
 
 ## Change identity and linked items
 
-Change name `synthetic-lead-removal-and-notes`; branch `fix/synthetic-lead-removal-and-notes`; subjects `fix(synthetic-lead-removal-and-notes): …`. No BI entry: this follows the open items in `openspec/changes/synthetic-lead-review-edits/notes.md`.
+Change name `synthetic-lead-removal-and-notes`; branch `fix/synthetic-lead-removal-and-notes`; subjects `fix(synthetic-lead-removal-and-notes): …`. No BI entry: this follows the open items in `openspec/changes/archive/2026-12-08-synthetic-lead-review-edits/notes.md`.
 
 ## Current behavior and evidence
 

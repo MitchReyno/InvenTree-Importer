@@ -6,6 +6,7 @@ const { spawn } = require('node:child_process')
 const { constants } = require('node:os')
 const { join, posix } = require('node:path')
 const { lstat: fsLstat } = require('node:fs/promises')
+const { commandLogger } = require('./log-format.cjs')
 const { DevelopmentSettingsError, validGuestDirectory } = require('./settings.cjs')
 const { setTimeout: delay } = require('node:timers/promises')
 
@@ -96,9 +97,9 @@ const STANDARD_WRITE = {
   err: (text) => process.stderr.write(text),
 }
 
-/** Lima's own messages, so a failed or slow boot shows its cause and progress. */
+/** Lima's own messages, in the same line as the app services, so a slow boot shows its cause. */
 function limaMessages(write) {
-  return (line) => write.err(`[limactl] ${line}\n`)
+  return commandLogger(write, 'limactl')
 }
 
 async function vmRunning(plan, { exec = runCommand, signal, env, write = STANDARD_WRITE } = {}) {

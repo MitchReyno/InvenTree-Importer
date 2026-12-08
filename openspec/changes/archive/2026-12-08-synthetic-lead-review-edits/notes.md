@@ -1,6 +1,6 @@
 # Implementation notes
 
-In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and makes its identities cite only active lot members.
+Merged in #334 and archived. PR-A re-plans the synthetic lead after a `stale` `propose_lot` and makes its identities cite only active lot members.
 
 ## Changes to the plan
 
@@ -85,3 +85,7 @@ In progress: PR-A re-plans the synthetic lead after a `stale` `propose_lot` and 
 - **Undo before the first identity (follow-up PR):** if Review removes a lot's only photo after `propose_lot` but before publication, the lead settles the lot and marks its readings published, although no identity was sent. Undo restores the membership, but the photo is already examined, so the lot is never published. Readings hidden by removal should be tracked apart from suggested or moved ones, and requeued on restore without recording them again.
 - **`/7` readings from unsealed notes (follow-up PR):** a reading from a photo delivered after the input was sealed is checked against its live note, but the identity cites only sealed notes. A later edit to that note does not make the identity stale. Such readings should stay pending until their note can be cited, or the delivery contract should let the lead cite that note.
 - Operation IDs for agent write tools remain open in `openspec/changes/archive/2026-12-06-harden-validation-follow-ups/notes.md`. They are outside this change's scope.
+
+## Archive
+
+2026-12-08T13:18+1100 — Archived; the change has no delta specs. The three delivery checkboxes are now checked from #334: it was opened against `interactive-app` with no reviewers, its CI passed on the head `85b7c9c8`, and it merged as `4c0ca4e3`. Of the two follow-up PR items, `synthetic-lead-removal-and-notes` fixed Undo before the first identity. For readings from unsealed notes it made such readings settle uncited for the operator; letting a session cite a note delivered after sealing stays open as KI-004. The other open items are KI-001 (`/6` stale identities), KI-002 (estimates from removed photos), KI-003 (operation IDs) and KI-005 (the `agent-child.test.ts` hang).

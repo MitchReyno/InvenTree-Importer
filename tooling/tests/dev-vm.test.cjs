@@ -348,14 +348,16 @@ test('command errors are forwarded line by line', async () => {
   assert.deepEqual(lines, ['instance not found', 'second line'])
 })
 
-test('booting forwards limactl messages with a prefix', async () => {
+test('booting forwards limactl messages as log lines', async () => {
   const { lines, write } = recordingWrites()
   const exec = async (command, args, options) => {
     options.stderr?.(`starting ${args[0]}`)
     return args[0] === 'list' ? 'Stopped\n' : ''
   }
   await ensureVmRunning(PLAN, { exec, write, onBoot: () => {} })
-  assert.deepEqual(lines.err, ['[limactl] starting list\n', '[limactl] starting start\n'])
+  const plain = (line) => line.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+  assert.match(plain(lines.err[0]), /^\d{2}:\d{2}:\d{2} info {2}limactl\s+starting list\n$/)
+  assert.match(plain(lines.err[1]), /^\d{2}:\d{2}:\d{2} info {2}limactl\s+starting start\n$/)
 })
 
 function signalSource() {
