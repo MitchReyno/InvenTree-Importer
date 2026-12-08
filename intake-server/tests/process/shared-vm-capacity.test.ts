@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { smokeWorld, type SmokeSession } from '../support/vm-smoke-world.ts'
 import {
   failureCodes,
-  guestContainers,
+  noGuestLeft,
   heldSlot,
   progress,
   relayLanes,
@@ -75,10 +75,6 @@ async function releaseAll(
   }
   await noGuestLeft()
 }
-
-/** Waits for every guest container of the case to be removed. */
-const noGuestLeft = () =>
-  within(async () => (await guestContainers()).length === 0, 'no guest container left', 60_000)
 
 test(
   'with VM capacity binding, an extra session stays queued without claiming',

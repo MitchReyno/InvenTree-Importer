@@ -8,6 +8,7 @@ import {
   createdBetween,
   failureCodes,
   guestContainers,
+  noGuestLeft,
   progress,
   sessionFileExists,
   sessionLimit,
@@ -53,6 +54,7 @@ test(
     // Each attempt's delayed request reached the fake CLI, so none was refused before it.
     const requests = await controlRequests(session.job)
     assert.equal(requests.filter((each) => each === 'initialize').length, MAX_STARTUP_RETRIES + 1)
+    await noGuestLeft()
   },
 )
 
@@ -69,6 +71,7 @@ test(
     progress('slow once: driving the requeued session')
     assert.equal(await world.run(session), 'finished')
     assert.deepEqual(await failureCodes(world.pool, session.attempt), [])
+    await noGuestLeft()
   },
 )
 
@@ -122,6 +125,7 @@ test(
       await writeSessionFile(first.job, 'release-admission')
       await writeSessionFile(first.job, 'release-turn')
       await Promise.allSettled([firstRun, secondRun])
+      await noGuestLeft()
       return
     }
     assert.deepEqual(early, [], 'no guest of the second turn while the first is held')
@@ -146,10 +150,6 @@ test(
     await writeSessionFile(first.job, 'release-turn')
     assert.equal(await firstRun, 'finished')
     assert.equal(await secondRun, 'finished')
-    await within(
-      async () => (await guestContainers()).length === 0,
-      'no guest container left',
-      60_000,
-    )
+    await noGuestLeft()
   },
 )

@@ -4,6 +4,7 @@ import { smokeWorld } from '../support/vm-smoke-world.ts'
 import {
   containerLogs,
   guestContainers,
+  noGuestLeft,
   heldSlot,
   progress,
   sessionLimit,
@@ -97,5 +98,6 @@ test(
     await setGreetingHold(false)
     finishSibling = true
     assert.equal(await siblingRun, 'finished')
+    await noGuestLeft()
   },
 )

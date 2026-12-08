@@ -207,6 +207,15 @@ export async function within(check: () => Promise<boolean> | boolean, what: stri
   }
 }
 
+/** Waits for every guest container in the VM to be removed. */
+export function noGuestLeft() {
+  return within(
+    async () => (await guestContainers()).length === 0,
+    'no guest container left',
+    60_000,
+  )
+}
+
 /** A progress line for the smoke watchdog, which ends a step that prints nothing for too long. */
 export function progress(text: string) {
   process.stderr.write(`smoke: ${text}\n`)

@@ -7,6 +7,7 @@ import {
   controlRequests,
   createdBetween,
   guestContainers,
+  noGuestLeft,
   heldSlot,
   progress,
   sessionFileExists,
@@ -85,6 +86,7 @@ test(
       await writeSessionFile(first.job, 'release-turn')
       await secondRun
       assert.equal(await firstRun, 'finished')
+      await noGuestLeft()
       return
     }
 
@@ -113,10 +115,6 @@ test(
     )
     await writeSessionFile(first.job, 'release-turn')
     assert.equal(await firstRun, 'finished')
-    await within(
-      async () => (await guestContainers()).length === 0,
-      'no guest container left',
-      60_000,
-    )
+    await noGuestLeft()
   },
 )
