@@ -17,8 +17,17 @@ RUN { printf '#!/usr/bin/env node\n'; cat /opt/fixture/provider.cjs; } > /opt/fi
 USER node
 ENV INTAKE_CLAUDE_EXECUTABLE=/opt/fixture/provider INTAKE_CODEX_EXECUTABLE=/opt/fixture/provider
 ENV ANTHROPIC_API_KEY=fixture-only OPENAI_API_KEY=fixture-only
+# Each controlled target names itself, so a smoke mode refuses an image built for another.
+LABEL bench.fixture-target=controlled-provider
 
 FROM runner AS controlled-lifecycle
 COPY intake-server/tests/fixtures/vm-lifecycle-worker.mjs /app/intake-server/src/agents/shared-vm/tool-worker.ts
+LABEL bench.fixture-target=controlled-lifecycle
+
+# Holds a turn's greeting peer before it greets, while the VM-side hold marker exists.
+FROM controlled-lifecycle AS controlled-greeting
+COPY --chmod=0555 intake-server/tests/fixtures/held-guest-main.sh /opt/fixture/held-guest-main.sh
+ENTRYPOINT ["/opt/fixture/held-guest-main.sh"]
+LABEL bench.fixture-target=controlled-greeting
 
 FROM runner AS personal

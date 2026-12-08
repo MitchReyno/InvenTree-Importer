@@ -15,6 +15,28 @@ relay=''
 sibling=''
 lifecycle=${INTAKE_TEST_VM_LIFECYCLE:-}
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
+# Each scenario mode runs on the one controlled runner target its tests are written for.
+case $lifecycle in
+  '' | controlled) target='' ;;
+  capacity) target=controlled-lifecycle deadline=900 ;;
+  admission) target=controlled-provider deadline=1200 ;;
+  gate-cancel) target=controlled-provider deadline=420 ;;
+  greeting-cancel) target=controlled-greeting deadline=420 ;;
+  *) echo "smoke: unknown INTAKE_TEST_VM_LIFECYCLE $lifecycle" >&2; exit 2 ;;
+esac
+if [[ -n $target ]]; then
+  # The scenario tests read the VM's container events and markers with limactl themselves.
+  if [[ -n "$app_image" ]]; then
+    echo "smoke: mode $lifecycle runs from the checkout only, without an app image" >&2
+    exit 2
+  fi
+  label=$(guest docker image inspect --format '{{ index .Config.Labels "bench.fixture-target" }}' "$image")
+  if [[ $label != "$target" ]]; then
+    echo "smoke: mode $lifecycle needs the $target runner; $image is labelled '${label}'" >&2
+    exit 2
+  fi
+  echo "smoke: mode $lifecycle on $image ($(guest docker image inspect --format '{{.Id}}' "$image"), $label)"
+fi
 cleanup() {
   if [[ -n "$sibling" ]]; then kill "$sibling" 2>/dev/null || true; fi
   if [[ -n "$relay" ]]; then kill "$relay" 2>/dev/null || true; fi
@@ -26,11 +48,106 @@ cleanup() {
   rm -rf "$state"
 }
 trap cleanup EXIT
+# Starts the relay with the given lanes, replacing a running one.
+start_relay() {
+  if [[ -n "$relay" ]]; then
+    kill "$relay" 2>/dev/null || true
+    wait "$relay" 2>/dev/null || true
+  fi
+  export INTAKE_TEST_VM_RELAY_TURNS=$1
+  INTAKE_VM_RELAY_TURNS=$1 "${relay_command[@]}" &
+  relay=$!
+}
+# Runs one scenario step under the mode's deadline and a stall watchdog: the step is ended, in
+# its own process group, once it runs past the deadline or prints nothing for the stall time.
+watched() {
+  local step=$1 stall=${INTAKE_TEST_VM_STALL:-150} log size last started now
+  shift
+  log="$state/$step.log"
+  : > "$log"
+  set -m
+  "$@" > >(tee -a "$log") 2>&1 &
+  local pid=$!
+  set +m
+  started=$SECONDS last=$SECONDS size=0
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    now=$(wc -c < "$log")
+    if ((now != size)); then size=$now last=$SECONDS; fi
+    if ((SECONDS - started > ${INTAKE_TEST_VM_DEADLINE:-$deadline})); then
+      echo "smoke: $lifecycle step $step passed its ${INTAKE_TEST_VM_DEADLINE:-$deadline}s deadline" >&2
+    elif ((SECONDS - last > stall)); then
+      echo "smoke: $lifecycle step $step stalled: no output for ${stall}s" >&2
+    else
+      continue
+    fi
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    sleep 5
+    kill -KILL -- "-$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    return 124
+  done
+  wait "$pid"
+}
+test_file() { node --import tsx --test --test-concurrency=1 "$@"; }
+# The scenario modes: each step is one process test, or one case of it, against fresh relays.
+scenarios() {
+  # The tests' session limit; the relay control raises the lanes to it.
+  export INTAKE_TEST_VM_SESSION_LIMIT=4
+  case $lifecycle in
+    capacity)
+      # VM capacity binds below the default lanes; then the relay's lanes bind below both.
+      start_relay 8
+      watched vm-bound test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
+      start_relay 2
+      watched relay-bound test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
+      # Each control lifts its case's limit, so the case's first assertion must fail.
+      start_relay 8
+      INTAKE_TEST_VM_CONTROL=1 watched vm-control test_file --test-name-pattern='VM capacity' tests/process/shared-vm-capacity.test.ts
+      start_relay "$INTAKE_TEST_VM_SESSION_LIMIT"
+      INTAKE_TEST_VM_CONTROL=1 watched relay-control test_file --test-name-pattern='relay lanes' tests/process/shared-vm-capacity.test.ts
+      ;;
+    admission)
+      start_relay 8
+      watched admission test_file tests/process/shared-vm-admission.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched admission-bypass test_file --test-name-pattern='gate' tests/process/shared-vm-admission.test.ts
+      ;;
+    gate-cancel)
+      start_relay 8
+      watched gate-cancel test_file tests/process/shared-vm-gate-cancel.test.ts
+      INTAKE_TEST_VM_CONTROL=1 watched gate-bypass test_file tests/process/shared-vm-gate-cancel.test.ts
+      ;;
+    greeting-cancel)
+      start_relay 8
+      watched greeting-cancel test_file tests/process/shared-vm-greeting-cancel.test.ts
+      ;;
+  esac
+  local left
+  left=$(guest docker ps -aq --filter name=bench-tool- | wc -l)
+  if ((left != 0)); then
+    echo "smoke: $left guest containers left in the VM after $lifecycle" >&2
+    return 1
+  fi
+  echo "smoke: $lifecycle passed"
+}
 cd "$state"
 "$root/tooling/deployment/bridge/pair.sh" "$vm" "$state/host" "$remote"
-if [[ $lifecycle == controlled ]]; then
+if [[ $lifecycle == controlled || -n $target ]]; then
   export INTAKE_VM_BUILTIN_TOOLS=1 INTAKE_VM_CLAUDE_SUBSCRIPTION=1
   guest install -m 0444 /dev/stdin "$remote/browser-seccomp.json" < "$root/tooling/deployment/guest/browser-seccomp.json"
+fi
+if [[ $lifecycle == admission || $lifecycle == gate-cancel ]]; then
+  # The subscription tool worker refuses a turn before its CLI starts without a stored token, so
+  # the run gets an inert sentinel one. No real account or token is read or copied.
+  mkdir "$state/claude-store"
+  (cd "$root/intake-server" && node --import tsx --input-type=module -e '
+    import { credentialStore } from "#/agents/shared-vm/claude-credential.ts"
+    const store = credentialStore(process.argv[1])
+    store.change(store.status().revision, "sk-ant-oat01-smoke-sentinel-token")
+    store.close()
+  ' "$state/claude-store")
+  guest install -d -o 1000 -g 1000 -m 0700 "$remote/claude-store"
+  guest install -o 1000 -g 1000 -m 0600 /dev/stdin "$remote/claude-store/claude.sqlite" < "$state/claude-store/claude.sqlite"
 fi
 pw=$(openssl rand -hex 32)
 if [[ -n "$app_image" ]]; then
@@ -63,6 +180,12 @@ else
   export INTAKE_VM_PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
   relay_command=(node "$root/tooling/deployment/bridge/relay.mjs" "$vm" "$INTAKE_VM_PORT" "$remote" "$image")
   test_node=(node)
+fi
+if [[ -n $target ]]; then
+  export INTAKE_TEST_VM_NAME="$vm" INTAKE_TEST_VM_GUEST="$remote"
+  cd "$root/intake-server"
+  scenarios
+  exit
 fi
 "${relay_command[@]}" &
 relay=$!
