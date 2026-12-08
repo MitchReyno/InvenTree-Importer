@@ -221,6 +221,9 @@ export class AgentChild {
       case 'wake':
         this.wake?.()
         return
+      case 'followUp':
+        this.apply(effect.event)
+        return
     }
   }
 

@@ -468,7 +468,7 @@ Every row fits a sub-state, event or effect of the design; nothing needed the de
 | `spawn` listener (`providerIsChild` only) | `spawned` → `recordStarted` |
 | abort listener, removed at `close` | `abort` → `fail('agent_cancelled')`, a no-op once the output has closed; the interpreter still removes the listener first at `close` |
 | `close` listener: `json` body, unterminated line, `ended`, `recordExitFailure`, wake | `close` → `enqueue` or a failure with no tap, `recordUnterminated`, `closed`, `exitFailure`, `wake` |
-| `exit` listener: sample, `exitSeen`, `endedEarly`, deadline, wake or timer | the interpreter samples when `needsOomSample` says so, then `exit` → `recordEndedEarly`, `draining`, `armDrainWake` or `wake` |
+| `exit` listener: sample, `exitSeen`, `endedEarly`, deadline, wake or timer | the interpreter samples when `needsOomSample` says so, then `exit` → `recordEndedEarly`, then the follow-ups `drainStarted` (`draining`, from its own clock reading) and `drainWake` (`armDrainWake` or `wake`, from another) |
 | spawn `error`, stdin `error` | `spawnError`, `inputError` → `fail()` |
 | `receive` discard check | `stdout` → `recordDiscarded` after a failure or past the deadline |
 | `receive` counting, output limit, line loop, tail frame limit | `recordRead`, then `frameChunk`: output limit, then per line the frame limit, UTF-8, the queue limit, JSON, then the tail frame limit; `recordAccepted` and `enqueue` per line, then the refusal's tap and `fail()` |
@@ -487,7 +487,7 @@ Every row fits a sub-state, event or effect of the design; nothing needed the de
 - **Framing state in the lifecycle record.** The design's record lists the lifecycle fields only, and gives framing to the pure `frameChunk`. To keep `transition` pure, the unterminated buffer and the byte counts are a `stream` field of the state, and the framing and limits a `config` field. The parsed frames stay in the interpreter, as `readStep(state, queued, now)` implies; the bytes they hold reach `frameChunk` on the `stdout` event.
 - **More recorder effects than the design lists.** The design names `recordStarted`, `recordRead`, `recordAccepted`, `recordStderr`, `recordRefused`, `recordPartialLine` and `recordUnterminated`. BI-029's merged code also taps `stdoutDiscarded`, `stdoutInvalidLine` and `endedEarly`, so those are effects too, at their existing points. "`recordRead` first" holds as: each chunk is counted first, by exactly one of `recordRead` or `recordDiscarded`, as today.
 - **Three app events beside the design's inputs.** `escalationDue` carries whether the group was there when the timer ran, so the kill and `killSent` stay conditional as today; `closeRequested` is `close()`'s own early-end tap and `SIGTERM`; `spawned` is the provider-start tap.
-- **One clock reading per event.** Today the exit read `performance.now()` for the deadline and again for the wake timer's delay. Both now use the event's stamp, so the first timer is `Math.ceil(200)` instead of `Math.ceil(200 − ε)`: the same 200 ms unless the two readings were a millisecond apart.
+- **A follow-up event where today's code read the clock after an effect.** The memory exit's drain starts as its own event, `drainStarted`, which the exit's last effect applies after the early-end tap has run, and its first wake check is a second follow-up, `drainWake`, so each of today's two clock readings has its own event. Round 1 corrected the earlier "one clock reading per event", which had moved the cutoff before the tap (see below).
 - **Events Node does not deliver.** Output after `close`, and a second `exit`, cannot arrive. `transition` handles them without a special case; for output after `close` that means the open path, where today a passed drain deadline would have discarded it.
 - **A cancellation after the close is ignored twice.** The interpreter removes the abort listener at `close`, as today, and `transition` also ignores `abort` once the output has closed. A mutation of either alone passes the process-level case; the transition test fails the second.
 
@@ -534,12 +534,61 @@ Each was applied to `child-lifecycle.ts` at `2c40ac7e`'s content, run against `c
 | Linux `--init` loop: 30 runs of the two child test files in `node:24.22.2-bookworm` under `docker run --init`, each under `timeout 60`, fresh install from a copy without `node_modules` | 30 runs, 30 passed (42 tests each), 0 failed, 0 hung; 8.6–15.7 s a run |
 | Process files: `session-worker`, `shared-vm-terminal`, `shared-vm-cancellation` | 6 tests: 5 passed, 1 skipped (needs the VM lifecycle environment) |
 | Process files: `sessions`, `shared-vm-tools` | 47 tests: 45 passed, 2 skipped (paired subscriptions) |
-| `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, eslint on the changed tests, `pnpm format:check` | passed |
+| `pnpm typecheck:intake`, `pnpm lint:readability`, `pnpm lint:unused`, `pnpm format:check` (the eslint config covers `src`, not the tests) | passed |
 | `pnpm test:known-issues`, `openspec validate explicit-agent-turn-state --strict`, remark on the changed docs | passed |
 
 Left to CI: the full intake PostgreSQL and process tiers.
 
 **VM guest turn.** The app image built from `2c40ac7e` and the runner's `controlled-provider` target (on `bench-intake-personal-guest:dev`, the base `pnpm vm:setup` uses) were loaded into `bench-agent-m1-local`, and `tooling/deployment/tests/dispatch/smoke.sh` run against it: a disposable pairing directory and database, fixture providers with fixture-only keys. The sealed Claude and Codex sessions through Processing and the synthetic session that asks, waits and resumes passed, and four sessions finished in the guest; the two paired-subscription cases skipped, as they need a real account. The VM's five personal `bench-*` services were up and unchanged before and after, its personal pairing directory was not touched, and the test image was removed from the guest afterwards.
+
+### PR-C review round 1
+
+**2026-12-08.** Reviewed `8186ec9d`: two Important findings and two Low, all fixed.
+
+1. **Important: the memory drain's cutoff moved before the recorder tap.** Today's exit handler records `endedEarly()`, then reads the clock for the deadline, then reads it again for the wake timer's delay. The machine took the deadline from the exit event's stamp, before the tap ran, so output a slow tap pushed past `exit + 200 ms` was discarded where today it was read. This came from the "one clock reading per event" departure. Fix: the exit's last effect is a `followUp` that applies `drainStarted` with a fresh clock reading, which sets the deadline; that event's own `followUp` applies `drainWake` with another reading, as today's second read. Regressions: the machine test "a memory exit drains for 200 ms by the clock from after its early end is recorded", and the process-level "the drain is timed from after the memory exit is recorded, so output just past 200 ms of the exit is read", whose tap moves the mocked clock 2 ms, then checks that output at `exit + 201` is read and output at `exit + 203` is discarded.
+2. **Important: no case told parsing the json body apart from classifying the exit first.** The non-zero json case had a valid body, and the malformed bodies exited 0. The process-level case is now "a CLI that exits non-zero fails after its output: queued frames are dropped, and a malformed body is still invalid": each output is held by a marker until it is witnessed, then the CLI exits 1 or 0. The malformed body gives `agent_protocol_invalid` with either exit, the valid body is the control (`agent_process_failed` on exit 1, the frame on exit 0), and the same case gained an unterminated line (`agent_process_failed` on exit 1, `agent_truncated_frame` on exit 0). The machine's close test has the malformed and valid bodies with `close` code 1.
+3. **Low: the sequence generator could deliver events no process can.** It is now reachable-only: `spawned` or `spawnError` first and once; output, input errors and the exit only after `spawned`; the exit once, with a code or a signal, never both, and an out-of-memory count only when `needsOomSample` asks for one; `close` once, after the exit or the spawn error, with the exit's code; `abort` once and only before the close; `escalationDue` only while armed, and once; `drainWake` only for an armed timer, or as the drain's follow-up; `reapTick` only after `closeRequested`. Follow-ups are applied at once, with the clock moved by 0, 0.5 or 2 ms before each, and each is checked against the invariants. New invariants: the drain starts only on `drainStarted`, its deadline is 200 ms from that event's clock, and a `followUp` is the last effect of its result.
+4. **Low: KI-042's location.** Its area now names `invalidLine` in `child-lifecycle.ts`, where its TODO sits.
+
+**Clock audit.** Every place today's `child.ts` reads a clock, and whether an effect runs before it:
+
+| Today | Read after an effect? | Now |
+| --- | --- | --- |
+| `exit`: deadline, after the `endedEarly` tap | yes | `drainStarted` follow-up, after the tap |
+| `exit`: `wakeAfterMemoryDrain`'s remaining time, after the deadline | yes (no effect between, but its own read) | `drainWake` follow-up, its own read |
+| drain timer: `wakeAfterMemoryDrain` | no, first thing | `drainWake` event's stamp |
+| stdout `data` and stderr `data`: `memoryDrainOver()` | no, before any tap | the event's stamp; no second read in either |
+| `next()`: `memoryDrainOver()` each pass | no | `readStep`'s `performance.now()` each pass |
+| `close()`: `Date.now()` for the reap deadline and the 250 ms force point, after the `endedEarly` tap and `SIGTERM` | yes | `closeRequested` applied first, then the same two `Date.now()` reads |
+| reap tick: `Date.now() >= forceAt` before the kill, `Date.now() >= deadline` after it | the second, yes | `force` read before `reapTick`, the deadline read after its `killGroup` |
+| escalation timer, `armEscalation` and `armDrainWake` start their timers at the effect | — | the same points in the effect order |
+
+The other events (`spawn`, spawn `error`, stdin `error`, `abort`, `close`) read no clock, today or now. Only the exit moved, and it is fixed.
+
+**Failure-precedence sweep (design rule 4).** The pairs where two causes meet, and the case that tells each order apart, with a mutation of the other order:
+
+| Pair | Wins | Case | Mutation that fails it |
+| --- | --- | --- | --- |
+| any two failure events | the first | "each failure event fails the turn with its own code, and the first failure wins" | — (an identity check on the stored failure) |
+| failure, then queued frames | the failure | process: non-zero exit with frames; machine: `readStep` | L2 |
+| failure, then memory exit | the failure | "a failure followed by a memory exit keeps the failure"; machine drain cases | L3 |
+| refused write, then memory exit | the memory exit, at the close | "a write refused by a CLI the kernel then kills for memory…"; machine exit-failure table | — (pinned in PR-B) |
+| malformed json body, then non-zero exit | the invalid body | process: the new non-zero case; machine: close test | R2: classify the exit before parsing (2 fail) |
+| non-zero exit, then an unterminated line | the exit | process: the new non-zero case; machine: `readStep` | R3: truncated before the failure (3 fail) |
+| memory exit, then an unterminated line | the memory exit | machine: `readStep` (no process case: the kill leaves no partial line in the helpers) | R4: truncated before the memory exit (1 fails) |
+| memory exit, then queued frames | the frames | "frames a CLI completed before its memory kill are read…"; machine `readStep` | L2 family |
+| cancellation after the close | nothing | "a cancellation after the output has closed is ignored" | L1 |
+
+R1, today's single clock reading restored, fails 3: both new drain cases and the sequence test. Each mutation ran against `child-lifecycle.test.ts`, `agent-child-lifecycle.test.ts` and `agent-child.test.ts` (72 tests), restored from a copy with `cmp` clean after.
+
+**Impact check of the fixes.**
+
+- Readers of `output.kind === 'draining'`: `drainOver` (stdout, stderr, `readStep`), `drainWake`, `drainStarted`. Between the exit and its follow-up the state is `exited` for memory with the output still `open`; nothing runs between them, as the interpreter applies the follow-up within the same `apply`. In that state `readStep` waits and `sendCheck` refuses, the same as while draining before the deadline.
+- Sibling events found by `grep -n "now" src/agents/child-lifecycle.ts` and the clock audit above: only the exit read the clock after an effect without its own event. `close()` and the reap read `Date.now()` in the interpreter, after the effects.
+- What moved: the deadline and the first wake check now run after the `endedEarly` tap, where they ran before the machine. `armDrainWake` still uses the global `setTimeout`.
+- Where the drain is set and cleared: set only by `drainStarted`, which leaves a closed or already-draining output alone; ended only by `close`. A memory exit after a spawn error cannot happen (no exit follows it).
+
+**Adversarial pass.** The exit now makes three `transition` calls in one synchronous `apply`: no process, stream or timer event can land between them, and a recorder tap that throws is caught by `tap`, so the follow-ups still run. A recorder that takes time only moves the clock, which the new process case covers.
 
 ## Register rule pass
 

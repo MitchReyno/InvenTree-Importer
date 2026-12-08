@@ -17,8 +17,8 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 
 /**
  * The `AgentChild` lifecycle without a process or timers: each event in each reachable state, the
- * read and send decisions, stdout framing, and a seeded sequence of random events checked against
- * the invariants after every step. `agent-child-lifecycle.test.ts` drives the same orderings
+ * read and send decisions, stdout framing, and seeded random sequences of the events a real process
+ * and its timers can deliver, checked against the invariants after every step. `agent-child-lifecycle.test.ts` drives the same orderings
  * through real processes.
  */
 
@@ -30,14 +30,22 @@ function fresh(framing: 'lines' | 'json' = 'lines', counted = true) {
   return initialLifecycle({ framing, limits: LIMITS, oomKillsAtStart: counted ? 0 : undefined })
 }
 
-/** Applies `events` in order at `now`, returning the last state and every effect. */
+/**
+ * Applies `events` in order at `now`, each followed by its follow-ups as the interpreter applies
+ * them, returning the last state and every effect.
+ */
 function run(state: ChildLifecycle, events: ChildEvent[], now = T0) {
   const effects: ChildEffect[] = []
   let current = state
-  for (const event of events) {
-    const result = transition(current, event, now)
+  const pending = [...events]
+  while (pending.length) {
+    const result = transition(current, pending.shift()!, now)
     current = result.state
     effects.push(...result.effects)
+    const followUp = result.effects.find((effect) => effect.kind === 'followUp')
+    if (followUp) {
+      pending.unshift(followUp.event)
+    }
   }
   return { state: current, effects }
 }
@@ -94,14 +102,29 @@ test('an exit records how the CLI ended, and an early end only when it failed', 
   assert.deepEqual(kinds(signalled.effects), ['recordEndedEarly'])
 })
 
-test('a memory exit drains for 200 ms by the clock and arms its wake', () => {
-  const result = transition(fresh(), memoryExit, T0)
-  assert.deepEqual(result.state.process, { kind: 'exited', forMemory: true })
-  assert.deepEqual(result.state.output, { kind: 'draining', deadline: T0 + MEMORY_EXIT_DRAIN_MS })
-  assert.deepEqual(result.effects, [
+test('a memory exit drains for 200 ms by the clock from after its early end is recorded', () => {
+  const exit = transition(fresh(), memoryExit, T0)
+  assert.deepEqual(exit.state.process, { kind: 'exited', forMemory: true })
+  assert.deepEqual(exit.state.output, { kind: 'open' }, 'no deadline before the tap has run')
+  assert.deepEqual(exit.effects, [
     { kind: 'recordEndedEarly' },
-    { kind: 'armDrainWake', ms: MEMORY_EXIT_DRAIN_MS },
+    { kind: 'followUp', event: { kind: 'drainStarted' } },
   ])
+  // The clock moved on while the tap ran, and again before the first wake check.
+  const started = transition(exit.state, { kind: 'drainStarted' }, T0 + 2)
+  assert.deepEqual(started.state.output, {
+    kind: 'draining',
+    deadline: T0 + 2 + MEMORY_EXIT_DRAIN_MS,
+  })
+  assert.deepEqual(started.effects, [{ kind: 'followUp', event: { kind: 'drainWake' } }])
+  assert.deepEqual(transition(started.state, { kind: 'drainWake' }, T0 + 3).effects, [
+    { kind: 'armDrainWake', ms: MEMORY_EXIT_DRAIN_MS - 1 },
+  ])
+  // Output between the exit's 200 ms and the drain's is still read.
+  const late = transition(started.state, stdout('{"a":1}\n'), T0 + 201)
+  assert.deepEqual(kinds(late.effects), ['recordRead', 'recordAccepted', 'enqueue', 'wake'])
+  const past = transition(started.state, stdout('{"a":1}\n'), T0 + 202)
+  assert.deepEqual(kinds(past.effects), ['recordDiscarded'])
 })
 
 test('a SIGKILL is a memory exit only when the count rose and the app did not send it', () => {
@@ -120,27 +143,27 @@ test('a SIGKILL is a memory exit only when the count rose and the app did not se
     const result = transition(state, event, T0)
     assert.deepEqual(result.state.process, { kind: 'exited', forMemory: false }, name)
     assert.deepEqual(result.state.output, state.output, name)
-    assert.ok(!kinds(result.effects).includes('armDrainWake'), name)
+    assert.ok(!kinds(result.effects).includes('followUp'), name)
   }
 })
 
 test('a memory exit after a failure keeps the failure and arms no wake', () => {
   const failed = run(fresh(), [{ kind: 'abort' }]).state
-  const result = transition(failed, memoryExit, T0)
+  const result = run(failed, [memoryExit])
   assert.deepEqual(result.state.process, { kind: 'exited', forMemory: true })
   assert.equal(failureCode(result.state), 'agent_cancelled')
-  assert.deepEqual(kinds(result.effects), ['recordEndedEarly'])
+  assert.deepEqual(kinds(result.effects), ['recordEndedEarly', 'followUp', 'followUp'])
 })
 
 test('a memory exit after the output closed wakes the reader at once', () => {
   const closed = run(fresh(), [{ kind: 'close', code: 0 }]).state
-  const result = transition(closed, memoryExit, T0)
+  const result = run(closed, [memoryExit])
   assert.deepEqual(result.state.output, { kind: 'closed', code: 0 })
-  assert.deepEqual(kinds(result.effects), ['recordEndedEarly', 'wake'])
+  assert.deepEqual(kinds(result.effects), ['recordEndedEarly', 'followUp', 'followUp', 'wake'])
 })
 
 test('the drain wake ends the drain at its deadline, and an early one waits again for the rest', () => {
-  const draining = transition(fresh(), memoryExit, T0).state
+  const draining = run(fresh(), [memoryExit]).state
   const deadline = T0 + MEMORY_EXIT_DRAIN_MS
   assert.deepEqual(transition(draining, { kind: 'drainWake' }, deadline - 0.5).effects, [
     { kind: 'armDrainWake', ms: 1 },
@@ -188,6 +211,15 @@ test('the close parses a json body, and refuses one that is not UTF-8 without a 
     assert.equal(failureCode(refused.state), 'agent_protocol_invalid')
     assert.equal(refused.state.stopping, false, 'the group has already closed its output')
   }
+  // The body is parsed before the exit code is classified: a malformed body is invalid output
+  // whatever the exit, and a valid one still fails a non-zero exit.
+  const malformed = run(fresh('json'), [stdout('{"ok":')]).state
+  assert.equal(
+    failureCode(transition(malformed, { kind: 'close', code: 1 }, T0).state),
+    'agent_protocol_invalid',
+  )
+  const validFailed = transition(body, { kind: 'close', code: 1 }, T0)
+  assert.equal(failureCode(validFailed.state), 'agent_process_failed')
   const afterFailure = run(fresh('json'), [stdout('{}'), { kind: 'abort' }]).state
   assert.deepEqual(kinds(transition(afterFailure, { kind: 'close', code: 0 }, T0).effects), [
     'wake',
@@ -255,7 +287,7 @@ test('output after a failure, or past the drain deadline, is discarded and count
   const discarded = transition(failed, stdout('{"a":1}\n'), T0)
   assert.deepEqual(discarded.effects, [{ kind: 'recordDiscarded', bytes: 8 }])
   assert.deepEqual(discarded.state, failed)
-  const draining = transition(fresh(), memoryExit, T0).state
+  const draining = run(fresh(), [memoryExit]).state
   const deadline = T0 + MEMORY_EXIT_DRAIN_MS
   assert.deepEqual(kinds(transition(draining, stdout('{"a":1}\n'), deadline - 1).effects), [
     'recordRead',
@@ -368,7 +400,7 @@ test('error output is counted to its limit, and recorded as refused after a fail
     { kind: 'recordStderr', chunk: bytes('oops'), accepted: false },
   ])
   assert.equal(afterFailure.state.stream.errorBytes, 4)
-  const draining = transition(fresh(), memoryExit, T0).state
+  const draining = run(fresh(), [memoryExit]).state
   const late = transition(
     draining,
     { kind: 'stderr', chunk: bytes('oops') },
@@ -496,6 +528,15 @@ test('a read takes the failure first, then queued frames, then the memory exit o
     truncatedStep.kind === 'failure' && truncatedStep.error.code,
     'agent_truncated_frame',
   )
+  // An unterminated line is truncated only when nothing earlier decided the read.
+  for (const [name, events, code] of [
+    ['failed exit', [{ kind: 'close', code: 1 }], 'agent_process_failed'],
+    ['memory exit', [memoryExit, { kind: 'close', code: null }], 'agent_memory_exhausted'],
+  ] as [string, ChildEvent[], string][]) {
+    const state = run(fresh(), [stdout('{"a"'), ...events]).state
+    const step = readStep(state, false, T0)
+    assert.equal(step.kind === 'failure' && step.error.code, code, name)
+  }
   const failedExit = run(fresh(), [stdout('{"a":1}\n'), { kind: 'close', code: 1 }]).state
   const failedStep = readStep(failedExit, true, T0)
   assert.equal(failedStep.kind === 'failure' && failedStep.error.code, 'agent_process_failed')
@@ -560,47 +601,99 @@ const CHUNKS = [
 ]
 
 /**
- * One random event the real process could deliver next: the CLI's exit at most once, the close
- * only after the exit or a spawn error, output only before the close, and the app's own events
- * (cancellation, timers, close requests and reap ticks) at any time.
+ * What the process, its streams and the timers can still deliver: Node's `spawn` or spawn `error`
+ * first, the CLI's `exit` once, then `close` once with the exit's code; output only before the
+ * close; the abort listener until the close; each timer only once it is armed, and once.
  */
+interface Reach {
+  started: boolean
+  spawnError: boolean
+  exit: { code: number | null } | undefined
+  aborted: boolean
+  closeRequested: boolean
+  escalationArmed: boolean
+  drainTimers: number
+}
+
+const unreached = (): Reach => ({
+  started: false,
+  spawnError: false,
+  exit: undefined,
+  aborted: false,
+  closeRequested: false,
+  escalationArmed: false,
+  drainTimers: 0,
+})
+
+/** One random event that can be delivered next, given what has been delivered so far. */
 function randomEvent(
   random: ReturnType<typeof seeded>,
   state: ChildLifecycle,
-  seen: { exit: boolean; spawnError: boolean },
+  reach: Reach,
 ): ChildEvent {
   const open = state.output.kind !== 'closed'
-  const choices: (() => ChildEvent)[] = [
-    () => ({ kind: 'abort' }),
-    () => ({ kind: 'drainWake' }),
-    () => ({ kind: 'escalationDue', groupAlive: random.below(2) === 0 }),
-    () => ({ kind: 'closeRequested' }),
-    () => ({ kind: 'reapTick', force: random.below(2) === 0 }),
-  ]
-  if (open) {
+  const choices: (() => ChildEvent)[] = [() => ({ kind: 'closeRequested' })]
+  if (reach.closeRequested) {
+    choices.push(() => ({ kind: 'reapTick', force: random.below(2) === 0 }))
+  }
+  if (reach.escalationArmed) {
+    choices.push(() => ({ kind: 'escalationDue', groupAlive: random.below(2) === 0 }))
+  }
+  if (reach.drainTimers > 0) {
+    choices.push(() => ({ kind: 'drainWake' }))
+  }
+  if (open && !reach.aborted) {
+    choices.push(() => ({ kind: 'abort' }))
+  }
+  if (!reach.started && !reach.spawnError) {
+    choices.push(
+      () => ({ kind: 'spawned' }),
+      () => ({ kind: 'spawnError' }),
+    )
+  }
+  if (reach.started && open) {
     choices.push(
       () => stdout(random.pick(CHUNKS), random.pick([0, 8, 30])),
       () => stdout(Buffer.from([0x22, 0xff, 0x22, 0x0a])),
       () => ({ kind: 'stderr', chunk: Buffer.alloc(random.pick([10, 70 * 1024])) }),
       () => ({ kind: 'inputError' }),
-      () => ({ kind: 'spawned' }),
     )
-    if (!seen.exit) {
-      choices.push(() => ({
-        kind: 'exit',
-        code: random.pick([0, 1, null]),
-        signal: random.pick([null, 'SIGKILL', 'SIGTERM'] as const),
-        oomKills: random.pick([undefined, 0, 1]),
-      }))
-    }
-    if (!seen.exit && !seen.spawnError) {
-      choices.push(() => ({ kind: 'spawnError' }))
-    }
-    if (seen.exit || seen.spawnError) {
-      choices.push(() => ({ kind: 'close', code: random.pick([0, 1, null]) }))
+    if (!reach.exit) {
+      choices.push(() => {
+        const signal = random.pick([null, 'SIGKILL', 'SIGTERM'] as const)
+        const code = signal ? null : random.pick([0, 1])
+        const oomKills = needsOomSample(state, signal) ? random.pick([0, 1]) : undefined
+        return { kind: 'exit', code, signal, oomKills }
+      })
     }
   }
+  if (open && (reach.exit || reach.spawnError)) {
+    choices.push(() => ({ kind: 'close', code: reach.exit ? reach.exit.code : -2 }))
+  }
   return random.pick(choices)()
+}
+
+/** Records what an event and its effects make deliverable next. */
+function reached(reach: Reach, event: ChildEvent, effects: ChildEffect[], followUp: boolean) {
+  reach.started ||= event.kind === 'spawned'
+  reach.spawnError ||= event.kind === 'spawnError'
+  reach.aborted ||= event.kind === 'abort'
+  reach.closeRequested ||= event.kind === 'closeRequested'
+  if (event.kind === 'exit') {
+    reach.exit = { code: event.code }
+  }
+  if (event.kind === 'escalationDue') {
+    reach.escalationArmed = false
+  }
+  if (event.kind === 'drainWake' && !followUp) {
+    reach.drainTimers -= 1
+  }
+  for (const effect of effects) {
+    reach.escalationArmed ||= effect.kind === 'armEscalation'
+    if (effect.kind === 'armDrainWake') {
+      reach.drainTimers += 1
+    }
+  }
 }
 
 /** Checks one step against the invariants, returning what broke. */
@@ -640,10 +733,19 @@ function brokenInvariants(
   if (names.includes('armEscalation') !== (!before.stopping && after.stopping)) {
     broken.push('stopping and the escalation disagree')
   }
-  if (event.kind === 'exit' && after.output.kind === 'draining') {
+  if (event.kind === 'drainStarted' && after.output.kind === 'draining') {
     if (after.output.deadline !== now + MEMORY_EXIT_DRAIN_MS) {
-      broken.push('the drain deadline is not 200 ms after the exit')
+      broken.push('the drain deadline is not 200 ms after the drain started')
     }
+  }
+  if (before.output.kind !== 'draining' && after.output.kind === 'draining') {
+    if (event.kind !== 'drainStarted') {
+      broken.push(`the drain started on ${event.kind}`)
+    }
+  }
+  const followUps = names.filter((name) => name === 'followUp').length
+  if (followUps > 1 || (followUps === 1 && names.at(-1) !== 'followUp')) {
+    broken.push('a follow-up that is not the last effect')
   }
   if (event.kind === 'stdout') {
     const first = names[0]
@@ -677,7 +779,7 @@ function brokenInvariants(
   return broken
 }
 
-test('random event sequences keep every invariant, step by step', () => {
+test('reachable event sequences keep every invariant, step by step', () => {
   const sequences = 2000
   for (let seed = 1; seed <= sequences; seed += 1) {
     const random = seeded(seed)
@@ -686,27 +788,34 @@ test('random event sequences keep every invariant, step by step', () => {
     let now = T0
     let queued = 0
     let armed = false
-    const seen = { exit: false, spawnError: false }
+    const reach = unreached()
     const trail: string[] = []
     for (let step = 0; step < 40; step += 1) {
       now += random.pick([0, 0.5, 1, 50, 199, 200, 300])
-      const event = randomEvent(random, state, seen)
-      seen.exit ||= event.kind === 'exit'
-      seen.spawnError ||= event.kind === 'spawnError'
-      trail.push(`${now - T0}: ${JSON.stringify(event)}`)
-      const { state: next, effects } = transition(state, event, now)
-      const broken = brokenInvariants(state, event, now, next, effects, armed)
-      assert.deepEqual(broken, [], `seed ${seed}, after\n${trail.join('\n')}`)
-      for (const effect of effects) {
-        if (effect.kind === 'enqueue') {
-          queued += 1
+      let event: ChildEvent | undefined = randomEvent(random, state, reach)
+      let followUp = false
+      // An event, then its follow-ups at once, with the clock moved by the effects before each.
+      while (event) {
+        trail.push(`${now - T0}: ${followUp ? 'then ' : ''}${JSON.stringify(event)}`)
+        const { state: next, effects } = transition(state, event, now)
+        const broken = brokenInvariants(state, event, now, next, effects, armed)
+        assert.deepEqual(broken, [], `seed ${seed}, after\n${trail.join('\n')}`)
+        for (const effect of effects) {
+          if (effect.kind === 'enqueue') {
+            queued += 1
+          }
+          if (effect.kind === 'discardQueued') {
+            queued = 0
+          }
         }
-        if (effect.kind === 'discardQueued') {
-          queued = 0
-        }
+        armed ||= effects.some((effect) => effect.kind === 'armEscalation')
+        reached(reach, event, effects, followUp)
+        state = next
+        const then = effects.find((effect) => effect.kind === 'followUp')
+        event = then?.event
+        followUp = true
+        now += random.pick([0, 0.5, 2])
       }
-      armed ||= effects.some((effect) => effect.kind === 'armEscalation')
-      state = next
       // A read now and then, as the adapter takes frames between events.
       if (random.below(3) === 0) {
         const read = readStep(state, queued > 0, now)

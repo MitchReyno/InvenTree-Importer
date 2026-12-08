@@ -76,7 +76,12 @@ export type ChildEvent =
   /** The input stream's `error` event: a write the CLI refused. */
   | { kind: 'inputError' }
   | { kind: 'abort' }
-  /** The memory drain's wake timer ran. */
+  /**
+   * A memory exit's drain starts, once the exit's own effects have run: the deadline is taken
+   * from this event's clock reading.
+   */
+  | { kind: 'drainStarted' }
+  /** The memory drain's wake check: once as the drain starts, then each time its timer runs. */
   | { kind: 'drainWake' }
   /** The escalation timer ran, with whether the group was still there then. */
   | { kind: 'escalationDue'; groupAlive: boolean }
@@ -108,6 +113,11 @@ export type ChildEffect =
   | { kind: 'killGroup' }
   | { kind: 'armDrainWake'; ms: number }
   | { kind: 'wake' }
+  /**
+   * Applies `event` next, with a fresh clock reading, after every effect before it has run. Always
+   * the last effect of its result.
+   */
+  | { kind: 'followUp'; event: ChildEvent }
 
 export interface ChildTransition {
   state: ChildLifecycle
@@ -163,13 +173,15 @@ export function transition(state: ChildLifecycle, event: ChildEvent, now: number
       }
       return fail(state, 'agent_cancelled')
     case 'exit':
-      return exited(state, event, now)
+      return exited(state, event)
     case 'close':
       return closed(state, event.code)
     case 'stdout':
       return received(state, event, now)
     case 'stderr':
       return receivedError(state, event.chunk, now)
+    case 'drainStarted':
+      return drainStarted(state, now)
     case 'drainWake':
       return { state, effects: drainWake(state, now) }
     case 'escalationDue':
@@ -227,7 +239,6 @@ function fail(state: ChildLifecycle, code: string): ChildTransition {
 function exited(
   state: ChildLifecycle,
   event: Extract<ChildEvent, { kind: 'exit' }>,
-  now: number,
 ): ChildTransition {
   const sampled = needsOomSample(state, event.signal) ? event.oomKills : undefined
   const forMemory =
@@ -237,15 +248,27 @@ function exited(
     // A failed exit can end the CLI partway through writing a secret, whatever the cause.
     effects.push({ kind: 'recordEndedEarly' })
   }
-  let output = state.output
-  if (forMemory && output.kind !== 'closed') {
-    output = { kind: 'draining', deadline: now + MEMORY_EXIT_DRAIN_MS }
-  }
-  const next: ChildLifecycle = { ...state, process: { kind: 'exited', forMemory }, output }
   if (forMemory) {
-    effects.push(...drainWake(next, now))
+    // The drain is timed from after the early end is recorded, as its own event.
+    effects.push({ kind: 'followUp', event: { kind: 'drainStarted' } })
   }
-  return { state: next, effects }
+  return { state: { ...state, process: { kind: 'exited', forMemory } }, effects }
+}
+
+/**
+ * The drain lasts 200 ms by the clock from here. Its first wake check reads the clock again, as a
+ * follow-up of its own.
+ */
+function drainStarted(state: ChildLifecycle, now: number): ChildTransition {
+  const forMemory = state.process.kind === 'exited' && state.process.forMemory
+  const output: OutputState =
+    forMemory && state.output.kind === 'open'
+      ? { kind: 'draining', deadline: now + MEMORY_EXIT_DRAIN_MS }
+      : state.output
+  return {
+    state: { ...state, output },
+    effects: [{ kind: 'followUp', event: { kind: 'drainWake' } }],
+  }
 }
 
 /**
