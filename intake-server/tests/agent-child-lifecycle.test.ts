@@ -140,6 +140,17 @@ async function settled(promise: Promise<unknown>) {
   return done
 }
 
+/** Fails unless `promise` is still pending after `ms` of real time. */
+async function stillPending(promise: Promise<unknown>, what: string, ms = 100) {
+  let done = false
+  promise.then(
+    () => (done = true),
+    () => (done = true),
+  )
+  await delay(ms)
+  assert.equal(done, false, `${what} settled early`)
+}
+
 /** A temporary directory for release markers, removed after the test. */
 async function markers(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'bench-child-'))
@@ -176,10 +187,14 @@ function assertRefusedInFlight(log: string[]) {
   assert.ok(callback !== -1 && callback < event && event < log.indexOf('exit'), log.join(', '))
 }
 
-/** Sends without waiting until the input is backed up, as a delivery to a stalled CLI would. */
+/**
+ * Sends without waiting until the input is backed up, as a delivery to a stalled CLI would, and
+ * fails after 64 sends (4 MiB) if the stream never shows it.
+ */
 function sendUntilBackedUp(child: AgentChild) {
   const sends: Promise<void>[] = []
   while (!inputOf(child).writableNeedDrain) {
+    assert.ok(sends.length < 64, `the input never backed up after ${sends.length} sends`)
     const send = child.send({ type: 'user', text: 'x'.repeat(64 * 1024) })
     send.catch(() => undefined)
     sends.push(send)
@@ -187,12 +202,22 @@ function sendUntilBackedUp(child: AgentChild) {
   return sends
 }
 
-test('a CLI that exits after its last frame is read to the end', async () => {
+test('a CLI that exits after its last frame is read to the end', async (t) => {
+  const { path, release } = await markers(t)
   const log: string[] = []
-  const child = spawned(`${line({ a: 1 })}${line({ b: 2 })}`, { log })
+  const child = spawned(
+    `${line({ a: 1 })}${line({ b: 2 })} ${onRelease(path('exit'), 'process.exit(0)')}`,
+    {
+      log,
+    },
+  )
   try {
+    // Both frames are queued and unread, and the CLI holds its exit until released.
+    await until(() => log.includes('line {"b":2}'), 'the last frame')
+    assert.ok(!log.includes('exit'), log.join(', '))
+    await release('exit')
+    await until(() => log.includes('close'), 'the close')
     assert.deepEqual(await readAll(child), { frames: [{ a: 1 }, { b: 2 }], ended: 'end' })
-    assert.ok(log.indexOf('exit') > log.indexOf('line {"b":2}'), log.join(', '))
   } finally {
     await child.close()
   }
@@ -226,10 +251,23 @@ test('an unterminated last line is a truncated frame', async () => {
   }
 })
 
-test('json framing parses the trailing body at close, and refuses a malformed one', async () => {
-  const body = spawned(`process.stdout.write('{"loggedIn":true}')`, { framing: 'json' })
+test('json framing parses the trailing body at close, and refuses a malformed one', async (t) => {
+  const { path, release } = await markers(t)
+  const log: string[] = []
+  // The whole body arrives and the CLI exits, while a descendant holds the output open.
+  const body = spawned(
+    `${holdingOutput(onRelease(path('close'), 'process.exit(0)'))} process.stdout.write('{"loggedIn":true}'); process.exit(0)`,
+    { framing: 'json', log },
+  )
   try {
-    assert.deepEqual(await readAll(body), { frames: [{ loggedIn: true }], ended: 'end' })
+    await until(() => log.includes('stdout 17') && log.includes('exit'), 'the body and the exit')
+    const read = body.next()
+    read.catch(() => undefined)
+    await stillPending(read, 'a read before the close')
+    await release('close')
+    assert.deepEqual(await within(read), { loggedIn: true })
+    assert.ok(log.includes('close'), log.join(', '))
+    assert.equal(await within(body.next()), undefined)
   } finally {
     await body.close()
   }
@@ -402,7 +440,7 @@ test('the reap sends SIGKILL every tick until the group is gone', async (t) => {
       return kill(pid, signal)
     })
     const started = Date.now()
-    await child.close()
+    await within(child.close(), 5000)
     assert.ok(groupKills >= 4, `${groupKills} kills`)
     assert.ok(Date.now() - started < 2000)
   } finally {
@@ -434,15 +472,19 @@ test('a group still there at the reap deadline is reported pending, and reaped b
   assert.ok(child.exited)
 })
 
-test('a send after the output has closed, and after close, is refused as closed input', async () => {
-  const child = spawned(line({ a: 1 }))
+test('a send after the output has closed, and after close, is refused without a write', async () => {
+  const log: string[] = []
+  const child = spawned(line({ a: 1 }), { log })
   try {
     assert.deepEqual(await readAll(child), { frames: [{ a: 1 }], ended: 'end' })
-    await assert.rejects(child.send({ type: 'user' }), /agent_input_closed/)
+    assert.ok(log.includes('close'), log.join(', '))
+    await assert.rejects(within(child.send({ type: 'user' })), /agent_input_closed/)
   } finally {
     await child.close()
   }
-  await assert.rejects(child.send({ type: 'user' }), /agent_input_closed/)
+  await assert.rejects(within(child.send({ type: 'user' })), /agent_input_closed/)
+  // Refused before the input: no write was attempted, so none reported its callback.
+  assert.ok(!log.some((entry) => entry.startsWith('write')), log.join(', '))
 })
 
 // TODAY'S REFUSED WRITE: task 5 changes the next two cases for the Claude adapter's operator
@@ -503,11 +545,17 @@ test('today a write refused by a CLI that fails keeps the closed input, not the 
   await assert.rejects(child.next(), /agent_input_closed/)
 })
 
-test('a write refused by a CLI the kernel then kills for memory reports the memory exit', async (t) => {
+test('a write refused by a CLI the kernel then kills for memory reports the memory exit at close', async (t) => {
   const { path, release } = await markers(t)
   const log: string[] = []
+  // A descendant holds the output, but not the input, open until released, so the close waits.
+  // The refusal stops the group; those kills are held back so only the release ends it.
+  const kill = process.kill.bind(process)
+  t.mock.method(process, 'kill', (pid: number, signal?: string | number) =>
+    pid < 0 && signal ? true : kill(pid, signal),
+  )
   const child = spawned(
-    `${line({ ready: true })} ${onRelease(path('kill'), "process.kill(process.pid, 'SIGKILL')")}`,
+    `${holdingOutput(onRelease(path('close'), 'process.exit(0)'))} ${line({ ready: true })} ${onRelease(path('kill'), "process.kill(process.pid, 'SIGKILL')")}`,
     { counts: [0, 1], log },
   )
   try {
@@ -519,12 +567,17 @@ test('a write refused by a CLI the kernel then kills for memory reports the memo
       outcomes.some((outcome) => outcome.status === 'rejected'),
       'a write was refused',
     )
-    await until(() => log.includes('close'), 'the close')
-    // The refusal is recorded first, then replaced by the memory exit at close.
+    await until(() => log.includes('exit'), 'the exit')
     assertRefusedInFlight(log)
     assert.equal(child.killedForMemory, true)
+    // Between the exit and the held close the refusal stands.
+    await assert.rejects(within(child.next()), /agent_input_closed/)
+    assert.ok(!log.includes('close'), log.join(', '))
+    await release('close')
+    await until(() => log.includes('close'), 'the close')
     await assert.rejects(within(child.next()), /agent_memory_exhausted/)
   } finally {
+    t.mock.restoreAll()
     await child.close()
   }
 })

@@ -71,10 +71,10 @@
 | abort after output, with a frame queued; escalation of a group ignoring `SIGTERM` | a cancelled group … loses its queued output and is killed by the escalation |
 | `close()` reap needing several kills | the reap sends `SIGKILL` every tick until the group is gone |
 | `close()` reap deadline reached with the group still there | a group still there at the reap deadline is reported pending, and reaped by a later close |
-| `send()` after the output closed and after `close()` | a send after the output has closed, and after close, is refused |
+| `send()` after the output closed and after `close()` | a send after the output has closed, and after close, is refused without a write |
 | stdin `error` (EPIPE) after a result, clean exit | today a write refused by a CLI that exits cleanly after its result discards the result |
 | stdin `error` (EPIPE), failing exit: `close` keeps `agent_input_closed` | today a write refused by a CLI that fails keeps the closed input |
-| stdin `error` (EPIPE), then a memory exit: `close` replaces `agent_input_closed` with `agent_memory_exhausted` | a write refused by a CLI the kernel then kills for memory reports the memory exit |
+| stdin `error` (EPIPE), then a memory exit: `close` replaces `agent_input_closed` with `agent_memory_exhausted` | a write refused by a CLI the kernel then kills for memory reports the memory exit at close |
 | `send()` after `exit` was seen | a send once the CLI has exited fails only in its callback and does not fail the turn |
 | last queued frames read after the deadline by the clock, timer not run; memory exit on the next read | queued frames are read after the drain deadline has passed by the clock |
 | stdout past the deadline, before the timer | output past the drain deadline is discarded before the timer runs |
@@ -85,7 +85,7 @@
 
 The two refused-write cases task 5 changes are marked `TODAY'S REFUSED WRITE` in the file.
 
-**Finding: a callback-only refusal.** Node destroys the child's stdin at its `exit`. A write started after that fails only in its callback, with `ERR_STREAM_DESTROYED`. No stdin `error` follows, so `AgentChild` records no failure and keeps reading the output, while `send()` still rejects with `agent_input_closed`. A write in flight when the CLI exits reaches the other sequence: its callback fails with `EPIPE`, then the stdin `error` event, then the exit, on macOS and on Linux. The Claude adapter never starts a write after an observed exit: its delivery checks `child.exited` with no `await` before `child.send()` (`session-adapters.ts:267–281`), so for Claude only the in-flight sequence matters. The Codex adapter's delivery has no exit guard, so its rejected steer reaches `failDelivery` and aborts the turn (`session-adapters.ts:83–115,449–455,621–635`). Round 1 corrected this note, which first said the callback-only path loses Claude turns too; the design, task 5 and KI-035 now tell the two sequences apart. The case "a send once the CLI has exited" pins the callback-only sequence.
+**Finding: a callback-only refusal.** Node destroys the child's stdin at its `exit`. A write started after that, while the output is still open, fails only in its callback, with `ERR_STREAM_DESTROYED`. No stdin `error` follows, so `AgentChild` records no failure and keeps reading the output, while `send()` still rejects with `agent_input_closed`. A write in flight when the CLI exits reaches the other sequence: its callback fails with `EPIPE`, then the stdin `error` event, then the exit, on macOS and on Linux. The Claude adapter never starts a write after an observed exit: its delivery checks `child.exited` with no `await` before `child.send()` (`session-adapters.ts:267–281`), so for Claude only the in-flight sequence matters. The Codex adapter's delivery has no exit guard, so its rejected steer reaches `failDelivery` and aborts the turn (`session-adapters.ts:83–115,449–455,621–635`). Round 1 corrected this note, which first said the callback-only path loses Claude turns too; the design, task 5 and KI-035 now tell the two sequences apart. The case "a send once the CLI has exited" pins the callback-only sequence.
 
 **Task 3.3: discrimination.** Each mutation was made in `child.ts` after copying it aside, and restored from the copy (diff empty after):
 
@@ -147,15 +147,71 @@ Pre-review impact check:
 
 - Readers of the changed code: the file is test-only, and `agent-child.test.ts` is unchanged. The private `child` field and `process.kill`, `spawn` and `performance.now` are mocked per case and restored in `finally` or `t.after`.
 - Siblings: `grep -n "setTimeout(resolve\|await new Promise((resolve) => setTimeout" tests/agent-child-lifecycle.test.ts` finds none left; every wait is `until`, `within` or a release.
-- Mocked timers are on only in the drain cases, which reset them before `close()`; `close()`'s own waits use `timers/promises`, which the mock does not cover.
+- Mocked timers are on only in the drain cases. They stay on for the operation under test, including the two cases whose `close()` is that operation, and are reset in `finally` before cleanup's `close()`; `close()`'s own waits use `timers/promises`, which the mock does not cover.
 
 Checks after the round: the 3.4 runs below (macOS once, Linux 30 of 30); intake-server fast suite 989/989; typecheck, `lint:readability`, `format:check` and `lint:markdown` clean; `test:known-issues` 38/38; `openspec validate --strict` valid.
+
+### PR-B review round 2
+
+**2026-12-08.** Reviewed `f9f58259`: five blocking findings and a Low. All hold. Findings 1 to 4 are design rule 2 again, and finding 5 rule 1 again. Because this is the second round in a row on the same class, the rule is now a checklist that every case in the file is held to, and that every later case must meet:
+
+- **(a) Every ordering a case claims is forced, not observed.** The test holds the output, the exit or the close with a marker until it has asserted the state before it, and asserts that state, including a read still pending over a bounded window, before releasing it. The Node-reported sequence of a refused in-flight write (callback, then `error`, then `exit`) is the one exception: it is the platform's order, which the cases record and assert, not an order they claim `AgentChild` imposes.
+- **(b) Every "nothing happened" claim is witnessed.** No write attempted is shown by the write-callback log having no entry; no spawn by the spawn spy's call count; no input error by the log at the witnessed `close`.
+- **(c) Every loop waiting on a stream state is bounded and fails with a diagnostic.** `until` (3 s), `within` (3 s by default, 5 s for `close()` under a reap mock), `stillPending` (100 ms) and `sendUntilBackedUp` (at most 64 sends) each fail naming what never happened, inside the `try` whose `finally` closes the child.
+- **(d) Each case's negative control is named in the table below.**
+
+Fixes:
+
+1. **JSON parse at close, and the exit after the last frame.** The JSON case writes the whole body, exits, and keeps the output open through a descendant; with the body and the exit witnessed, a read stays pending for 100 ms, and only the release returns the body. The exit case queues both frames, asserts no exit yet, then releases the exit and reads after the witnessed close.
+2. **No write after close.** The post-close send case records the CLI's events and asserts no write callback after Node's `close` or after `AgentChild.close()`; the callback-only case stays as its contrast.
+3. **The memory replacement happens at close.** A descendant that does not inherit the input holds the output open, and the refusal's group kills are held back by a `process.kill` mock (as the reap-deadline case does), so the close waits for the release. Between the witnessed exit and the held close, `next()` reports `agent_input_closed` and no close is logged; after the release and the witnessed close it reports `agent_memory_exhausted`.
+4. **Backpressure is bounded.** `sendUntilBackedUp` fails after 64 sends if the stream never sets `writableNeedDrain`.
+5. **KI-035 and task 5.** Task 5's KI bullet now keeps both Codex paths (a steer in flight at the exit, and one written between the exit and the output's close). KI-035's Reached by and Impact name that window, and say a send after the output closes is refused by `send()` before any write (`child.ts:349–360`). The design's callback-only paragraph says the same. The register note above no longer says the post-exit case reaches both adapters.
+
+Low: the impact check from round 1 now says the drain cases keep their mocked timers on for the operation under test, `close()` included, and reset them before cleanup.
+
+Mutations, each in `child.ts` after copying it aside and restored from the copy (`cmp` clean after), with the cases each fails. Every case names at least one:
+
+| Case | Mutations that fail it |
+| --- | --- |
+| a CLI that cannot be spawned fails the turn as unavailable | spawn `error` ignored |
+| a CLI that exits after its last frame is read to the end | `exit` drops the queued frames |
+| a cancelled group that ignores SIGTERM loses its queued output and is killed by the escalation | abort listener not added; no escalation timer |
+| a drain timer that fires just before its deadline waits again, then ends the waiting read | `exit` ends the output; timer-only drain cutoff; drain timer not re-armed |
+| a failure followed by a memory exit keeps the failure | abort listener not added; memory exit replaces any failure |
+| a group still there at the reap deadline is reported pending, and reaped by a later close | no reap deadline; reap kills once only |
+| a send after the output has closed, and after close, is refused without a write | `exit` ends the output; `send()` without its closed-output guard |
+| a send once the CLI has exited fails only in its callback and does not fail the turn | `exit` ends the output; `send()` refuses once `exit` is seen; `exit` drops the queued frames |
+| a turn cancelled before any output stays cancelled, and output after it is discarded | abort listener not added |
+| a turn cancelled before the CLI starts never spawns it | spawn before the abort check |
+| a write refused by a CLI the kernel then kills for memory reports the memory exit at close | stdin `error` ignored; memory exit does not replace `agent_input_closed`; memory replacement at `exit`, not `close` |
+| an unterminated last line is a truncated frame | partial last line read as the end |
+| close before or after the drain deadline still reads the queued frames, then the memory exit | `close()` drops the queue; `exit` drops the queued frames |
+| each output limit refuses the turn with its own code | no queue limit; no frame limit; no output limit; no error-output limit; invalid lines skipped |
+| error output past the drain deadline is discarded before the timer runs | no stderr drain guard; timer-only drain cutoff; `exit` drops the queued frames |
+| json framing parses the trailing body at close, and refuses a malformed one | `exit` ends the output; `json` body parsed as soon as it parses |
+| output past the drain deadline is discarded before the timer runs | no stdout drain guard; timer-only drain cutoff; `exit` drops the queued frames |
+| output that arrives after the CLI exited cleanly is still read | `exit` ends the output |
+| queued frames are read after the drain deadline has passed by the clock, then the memory exit | timer-only drain cutoff; `exit` drops the queued frames |
+| the reap sends SIGKILL every tick until the group is gone | reap kills once only |
+| today a write refused by a CLI that exits cleanly after its result discards the result | stdin `error` ignored |
+| today a write refused by a CLI that fails keeps the closed input, not the process failure | stdin `error` ignored |
+
+The two reap mutations leave the group unreaped, so the run then waits for its 120 s bound; the cases fail within 5 s, before that.
+
+Pre-review impact check:
+
+- Readers: the file is test-only. The renamed cases ("refused without a write", "reports the memory exit at close") are named in the 3.1 table, updated; `grep -rn "is refused as closed input\|reports the memory exit'" openspec docs intake-server/tests` finds no other reference.
+- Siblings of each fix: `grep -n "sendUntilBackedUp(\|holdingOutput(\|t.mock.method(process, 'kill'" tests/agent-child-lifecycle.test.ts` lists the three refused-write cases (all share the bounded helper), the four cases holding output through a descendant (each with a release in `finally`'s reach), and the four `process.kill` mocks (each restored in `finally`).
+- Leftovers: a mutation that leaves a group unreaped (`reap kills once`) leaves a process behind once the runner's timeout kills the run; the loop's processes were cleaned up after it.
+
+Checks: the new file and `agent-child.test.ts` on macOS, 38/38; the Linux `--init` loop, 30 runs in `node:24.22.2-bookworm` under `timeout 60` each, 30 passed, 0 failed, 0 hung, 7.0 to 8.5 s a run; the fast suite (`pnpm test`), 989/989; `tsc --noEmit`, readability lint, format check, `pnpm test:known-issues` (38/38), `openspec validate --strict` and the markdown lint, all clean. The full PostgreSQL and process tiers are left to CI.
 
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
 
-- KI-041 became KI-035. Today `AgentChild` records `agent_input_closed` when a write to an exited CLI fails (`child.ts:120,273–277`), on both adapters, so a finished turn is stored as failed. Task 5 fixes Claude and narrows the entry to Codex.
+- KI-041 became KI-035. Today `AgentChild` records `agent_input_closed` when a write in flight at the CLI's exit is refused (`child.ts:120,273–277`), on both adapters, so a finished turn is stored as failed; a Codex steer written between the exit and the output's close fails its delivery too. Task 5 fixes Claude's in-flight case and narrows the entry to Codex's two paths.
 - KI-042 became KI-036. The memory kill is merged (`child.ts:110–117,184–197`, `container-memory.ts`), and no mode of `tooling/deployment/tests/dispatch/smoke.sh` exercises it.
 
 No entry was a limit of this plan, so none was dropped or deferred.
