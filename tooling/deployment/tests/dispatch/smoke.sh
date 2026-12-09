@@ -168,15 +168,17 @@ if ((signalled)); then exit "$signalled"; fi
 
 guest() { limactl shell --workdir=/ "$vm" sudo "$@"; }
 
-# Puts a guard in front of limactl for the scenario modes. It refuses any `docker exec` in the VM
-# and any command naming one of the VM's other containers or the personal pairing directory,
-# recording it, and records the run ID of each tool turn a relay launches, for cleanup.
+# Puts a guard in front of limactl for every mode. It refuses any `docker exec` in the VM and any
+# command naming one of the VM's other containers or the personal pairing directory, recording
+# it, and records the run ID of each tool turn a relay launches, for cleanup. An inventory that
+# cannot be read stops the run.
 guard_vm() {
-  local real
+  local real names
   real=$limactl_bin
   mkdir -m 700 "$state/bin"
   # Every container in the VM now except guests: the personal services and anything else.
-  guest docker ps -a --format '{{.Names}}' | grep -v '^bench-tool-' > "$state/personal" || true
+  names=$(guest docker ps -a --format '{{.Names}}')
+  grep -v '^bench-tool-' <<< "$names" | grep -v '^$' > "$state/personal" || true
   cat > "$state/bin/limactl" <<EOF
 #!/bin/bash
 args=("\$@")
@@ -352,9 +354,19 @@ run_body() {
   set +m
   relay=''
   sibling=''
+  guard_vm
+  # Status and catalogue forwarding starts processes in the provider's containers. A VM that
+  # already holds containers (a personal installation's services) gets none: forwarding is off,
+  # and a run that asks for it is refused before anything reaches those containers.
+  if [[ -s $state/personal ]]; then
+    if [[ ${INTAKE_VM_STATUS_FORWARDING:-} == 1 ]]; then
+      echo "smoke: $vm already runs other containers ($(tr '\n' ' ' < "$state/personal")); a run with status forwarding (INTAKE_VM_STATUS_FORWARDING=1) needs a dedicated VM" >&2
+      exit 2
+    fi
+    export INTAKE_VM_STATUS_FORWARDING=0
+  fi
   if [[ -n $target ]]; then
-    guard_vm
-    # Status and catalogue forwarding would start processes in the personal services.
+    # The scenario modes never forward, whatever the VM holds.
     export INTAKE_VM_STATUS_FORWARDING=0
     label=$(guest docker image inspect --format '{{ index .Config.Labels "bench.fixture-target" }}' "$image")
     if [[ $label != "$target" ]]; then
