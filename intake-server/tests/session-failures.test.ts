@@ -8,10 +8,12 @@ import { validate, type SessionFailureDto, type SessionStateDto } from '@invimpo
 import {
   NativeSessionError,
   providerError,
+  recoveryFor,
   retainedCause,
   retainedProviderError,
   sessionFailure,
 } from '#/agents/failure-model.ts'
+import { decideContinuation } from '#/agents/session/continuation.ts'
 import { nativeTurnOutcome } from '#/agents/shared-vm/native-outcome.ts'
 
 const context = {
@@ -382,34 +384,40 @@ const INTERRUPTED_ADVICE: Record<SessionStateDto, string> = {
     'Wait until the process is confirmed stopped. The session then shows how to continue it.',
   cancelling:
     'Wait until the process is confirmed stopped. The session then shows how to continue it.',
-  interrupted: 'Send the session a message to continue it, or start a fresh session.',
+  interrupted: 'Send the session a message to continue it.',
   waiting_input: 'Send the session a message to continue it.',
   finished: 'Send the session a message to continue it.',
   failed: "This session can't continue. Start a fresh session.",
   resume_unavailable: "This session can't be resumed. Start a fresh session.",
-  waiting_for_login: 'Sign the agent in again, then start a fresh session.',
-  cancelled:
-    "This session was cancelled, so it won't continue. Start a fresh session to run the step again.",
+  waiting_for_login:
+    "This session can't continue. The agent is signed out. Sign the agent in again, then start a fresh session.",
+  cancelled: "This session was cancelled, so it won't continue. Start a fresh session.",
 }
 
-/** A paused batch wakes nothing (`wakePendingSessions`), so what a message or the queue would do waits. */
-const PAUSED_ADVICE =
-  "The batch's agents are paused. Press Resume to continue the session; a message sent meanwhile waits until then."
-const PAUSED_STATES = new Set([
-  'queued',
-  'waiting_for_capacity',
-  'interrupted',
-  'waiting_input',
-  'finished',
-])
-/** `queueSessionResume` wakes only a lineage's newest session. */
+/** A paused batch wakes and claims nothing (`wakePendingSessions`) until its agents resume. */
+const PAUSED_ADVICE: Partial<Record<SessionStateDto, string>> = {
+  queued:
+    "The batch's agents are paused. Resume the batch's agents, then the queued session continues.",
+  waiting_for_capacity:
+    "The batch's agents are paused. Resume the batch's agents, then the queued session continues.",
+  interrupted:
+    "The batch's agents are paused. Resume the batch's agents, then send the session a message to continue it.",
+  waiting_input:
+    "The batch's agents are paused. Resume the batch's agents, then send the session a message to continue it.",
+  finished:
+    "The batch's agents are paused. Resume the batch's agents, then send the session a message to continue it.",
+}
 const REPLACED_ADVICE = "A newer session took over from this one, so this one won't continue."
-/** An archived batch takes no messages and wakes nothing until it is resumed. */
-const ARCHIVED_ADVICE = 'The batch is archived. Resume the batch to continue.'
+/** Unarchiving clears only the archive; a paused batch's agents still need Resume. */
+const ARCHIVED_AND_PAUSED =
+  "The batch's agents are paused. The batch is archived. Resume the batch's agents, then press Resume archived batch, then send the session a message to continue it."
+/** Start fresh is refused in an archived batch (`start-fresh-eligibility.ts`). */
+const ARCHIVED_FRESH =
+  "This session can't continue. The batch is archived. Press Resume archived batch, then start a fresh session."
 
 /**
  * A message resumes only the states `RESUMABLE` lists in `session-runner.ts`, and these need a
- * fresh session. The session page's copy follows the same rule (`SessionChatPanel.test.tsx`).
+ * fresh session.
  */
 const RESUMES_ON_MESSAGE = new Set(['interrupted', 'waiting_input', 'finished'])
 const NEEDS_FRESH_SESSION = new Set([
@@ -419,12 +427,19 @@ const NEEDS_FRESH_SESSION = new Set([
   'cancelled',
 ])
 
-const live = (state: SessionStateDto) => ({ state, current: true, paused: false, archived: false })
+type Batch = { paused?: boolean; archived?: boolean; job?: 'current' | 'moved_on' | 'unclaimed' }
 
-/** The read's advice for a failure in a session state, imported where each test needs it. */
-async function loadRecoveryFor() {
-  const { recoveryFor } = await import('#/agents/failure-model.ts')
-  return recoveryFor
+/** The continuation of a session of one job, as `continuation.ts` decides it. */
+function continuationOf(state: SessionStateDto, batch: Batch = {}) {
+  return decideContinuation({
+    sessionState: state,
+    attemptState: 'running',
+    job: batch.job ?? 'current',
+    paused: batch.paused ?? false,
+    archived: batch.archived ?? false,
+    group: null,
+    freshRefusal: null,
+  })
 }
 
 /** Fails when advice offers resuming a session that can't, or only says it might. */
@@ -440,8 +455,7 @@ function assertHonestResumeAdvice(advice: string, state: SessionStateDto, label:
   }
 }
 
-test("each changed failure's guidance is its own category's and offers resuming only where it can happen", async () => {
-  const recoveryFor = await loadRecoveryFor()
+test("each changed failure's guidance is its own category's and offers resuming only where it can happen", () => {
   for (const row of SETTLEMENT_ROWS) {
     const error =
       row.route === 'host'
@@ -458,59 +472,62 @@ test("each changed failure's guidance is its own category's and offers resuming 
         assert.notDeepEqual(guidance(diagnostic), text, `${label} has ${other} guidance`)
       }
     }
-    const shown = recoveryFor(diagnostic, live(row.state as SessionStateDto))
+    const state = row.state as SessionStateDto
+    const shown = recoveryFor(diagnostic, continuationOf(state))
     if (category === 'interrupted') {
-      assert.equal(shown, INTERRUPTED_ADVICE[row.state as SessionStateDto], label)
-      assertHonestResumeAdvice(shown, row.state as SessionStateDto, label)
+      assert.equal(shown, INTERRUPTED_ADVICE[state], label)
+      assertHonestResumeAdvice(shown, state, label)
     } else {
       assert.equal(shown, diagnostic.recovery, label)
     }
   }
 })
 
-test("an interruption's advice follows the session's state, and other categories keep theirs", async () => {
-  const recoveryFor = await loadRecoveryFor()
+test("an interruption's advice follows the session's continuation, and other categories keep theirs", () => {
   const interruption = sessionFailure(new NativeSessionError('agent_worker_interrupted'), context)
   const refusal = sessionFailure(new NativeSessionError('agent_tool_refused'), context)
   for (const state of Object.keys(INTERRUPTED_ADVICE) as SessionStateDto[]) {
-    const advice = recoveryFor(interruption, live(state))
+    const advice = recoveryFor(interruption, continuationOf(state))
     assert.equal(advice, INTERRUPTED_ADVICE[state], state)
     assertHonestResumeAdvice(advice, state, state)
-    assert.equal(recoveryFor(refusal, live(state)), CATEGORY_GUIDANCE.tool_policy.recovery, state)
-  }
-  // A record with no session state keeps what it stored.
-  assert.equal(recoveryFor(interruption, null), CATEGORY_GUIDANCE.interrupted.recovery)
-})
-
-test("an interruption's advice waits for Resume in a paused batch and never offers a replaced session", async () => {
-  const recoveryFor = await loadRecoveryFor()
-  const interruption = sessionFailure(new NativeSessionError('agent_process_failed'), context)
-  for (const state of Object.keys(INTERRUPTED_ADVICE) as SessionStateDto[]) {
-    const paused = recoveryFor(interruption, { ...live(state), paused: true })
     assert.equal(
-      paused,
-      PAUSED_STATES.has(state) ? PAUSED_ADVICE : INTERRUPTED_ADVICE[state],
+      recoveryFor(refusal, continuationOf(state)),
+      CATEGORY_GUIDANCE.tool_policy.recovery,
       state,
     )
-    for (const facts of [
-      { paused: false, archived: false },
-      { paused: true, archived: false },
-      { paused: false, archived: true },
-    ]) {
-      const replaced = recoveryFor(interruption, { state, current: false, ...facts })
+  }
+  // A failure with no continuation keeps what it stored.
+  assert.equal(recoveryFor(interruption, undefined), CATEGORY_GUIDANCE.interrupted.recovery)
+})
+
+test("an interruption's advice names each batch gate in order and never offers a replaced session", () => {
+  const interruption = sessionFailure(new NativeSessionError('agent_process_failed'), context)
+  for (const state of Object.keys(INTERRUPTED_ADVICE) as SessionStateDto[]) {
+    assert.equal(
+      recoveryFor(interruption, continuationOf(state, { paused: true })),
+      PAUSED_ADVICE[state] ?? INTERRUPTED_ADVICE[state],
+      state,
+    )
+    for (const batch of [{}, { paused: true }, { archived: true }]) {
+      const replaced = recoveryFor(
+        interruption,
+        continuationOf(state, { ...batch, job: 'moved_on' }),
+      )
       assert.equal(replaced, REPLACED_ADVICE, `${state} replaced`)
       assert.doesNotMatch(replaced, /send the session a message|start a fresh/i, state)
     }
-    assert.equal(
-      recoveryFor(interruption, { ...live(state), archived: true }),
-      ARCHIVED_ADVICE,
-      state,
-    )
   }
+  assert.equal(
+    recoveryFor(interruption, continuationOf('interrupted', { paused: true, archived: true })),
+    ARCHIVED_AND_PAUSED,
+  )
+  assert.equal(
+    recoveryFor(interruption, continuationOf('failed', { archived: true })),
+    ARCHIVED_FRESH,
+  )
 })
 
-test('a CLI that stopped is an interruption whose guidance names the CLI, not the provider', async () => {
-  const recoveryFor = await loadRecoveryFor()
+test('a CLI that stopped is an interruption whose guidance names the CLI, not the provider', () => {
   const host = sessionFailure(new NativeSessionError('agent_process_failed'), context)
   // The same failure reported by a VM guest, which until this change read as provider_network.
   const vm = sessionFailure(
@@ -527,11 +544,11 @@ test('a CLI that stopped is an interruption whose guidance names the CLI, not th
   assert.equal(vm.code, 'agent_turn_failed')
   // A host session settles interrupted and a message resumes it; a VM one settles failed.
   assert.equal(
-    recoveryFor(host, live('interrupted')),
-    'Send the session a message to continue it, or start a fresh session.',
+    recoveryFor(host, continuationOf('interrupted')),
+    'Send the session a message to continue it.',
   )
   assert.equal(
-    recoveryFor(vm, live('failed')),
+    recoveryFor(vm, continuationOf('failed')),
     "This session can't continue. Start a fresh session.",
   )
 })

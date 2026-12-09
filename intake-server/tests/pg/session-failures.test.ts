@@ -31,17 +31,20 @@ import type {
  * interrupted session on a message, unless its batch is paused or archived or a newer session
  * replaced it; a VM crash settles `failed`.
  */
-const RESUME_BY_MESSAGE = 'Send the session a message to continue it, or start a fresh session.'
+const RESUME_BY_MESSAGE = 'Send the session a message to continue it.'
 const CANNOT_CONTINUE = "This session can't continue. Start a fresh session."
 const SETTLING =
   'Wait until the process is confirmed stopped. The session then shows how to continue it.'
 const QUEUED = 'The session is queued to continue.'
 const PAUSED =
-  "The batch's agents are paused. Press Resume to continue the session; a message sent meanwhile waits until then."
-const ARCHIVED = 'The batch is archived. Resume the batch to continue.'
+  "The batch's agents are paused. Resume the batch's agents, then send the session a message to continue it."
+const ARCHIVED =
+  'The batch is archived. Press Resume archived batch, then send the session a message to continue it.'
+/** Unarchiving clears only the archive flag; the wake sweep still skips a paused batch. */
+const ARCHIVED_AND_PAUSED =
+  "The batch's agents are paused. The batch is archived. Resume the batch's agents, then press Resume archived batch, then send the session a message to continue it."
 const REPLACED = "A newer session took over from this one, so this one won't continue."
-const CANCELLED =
-  "This session was cancelled, so it won't continue. Start a fresh session to run the step again."
+const CANCELLED = "This session was cancelled, so it won't continue. Start a fresh session."
 /** What `failure-model.ts` writes for a CLI crash, kept as stored. */
 const STORED_CLI_CRASH =
   'If the session can be resumed, resume it. Otherwise, run the step again. If the CLI stops the same way, review what the session was doing.'
@@ -386,7 +389,7 @@ test('a newly captured crash keeps its stored advice, and every read gives the a
   }
 })
 
-test('an interruption in an archived batch says to resume the batch, and the sweep agrees', async () => {
+test('an interruption in an archived batch names each batch gate, and the sweep agrees', async () => {
   const fixture = await processingFixture({ profileId: 'synthetic-session/1' })
   const root = await mkdtemp(join(tmpdir(), 'session-advice-'))
   try {
@@ -406,6 +409,9 @@ test('an interruption in an archived batch says to resume the batch, and the swe
     await wake()
     assert.equal(await state(), 'interrupted')
     assert.equal(await advice(), ARCHIVED)
+    // Paused as well: unarchiving alone is not enough, the agents need Resume too.
+    await setBatchPause(fixture.api.pool, fixture.config, capture.batch.id, true)
+    assert.equal(await advice(), ARCHIVED_AND_PAUSED)
   } finally {
     await fixture.dispose()
     await rm(root, { recursive: true, force: true })
@@ -517,6 +523,9 @@ test('cancelling an interrupted session reads as cancelled, not as one a message
       { expected_revision: revision, attempt_id: session.attempt },
     )
     assert.equal(cancelled.status, 200)
+    // The cancel is committed before the worker's sweep writes the session row.
+    assert.equal(await state(), 'interrupted')
+    assert.equal(await advice(), CANCELLED)
     // The sweep settles an idle cancelled session (`settleCancelledIdleSessions`).
     await wake()
     assert.equal(await state(), 'cancelled')
