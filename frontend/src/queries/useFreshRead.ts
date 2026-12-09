@@ -33,6 +33,24 @@ export function recoveryInterval(
     : refetchInterval
 }
 
+/**
+ * `recoveryInterval` for a plain `useQuery` owner: it also re-renders on registry changes, so a
+ * read the registry marks unavailable starts recovering.
+ */
+export function useRecoveryInterval(
+  queryKey: QueryKey,
+  enabled: boolean,
+  refetchInterval: number | false | undefined,
+) {
+  const client = useQueryClient()
+  const registry = freshReads(client)
+  useSyncExternalStore(
+    useCallback((notify: () => void) => registry.subscribe(notify), [registry]),
+    () => registry.version(),
+  )
+  return recoveryInterval(client, queryKey, enabled, refetchInterval)
+}
+
 /** Why a read's commands wait: a read still to land, or one that failed. */
 export type FreshReason = 'Updating…' | 'Status unavailable'
 

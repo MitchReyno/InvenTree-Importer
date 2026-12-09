@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useServerScope, useRetainedPollInterval } from '#/context'
 import { freshReads } from '#/queries/fresh-reads'
+import { useRecoveryInterval } from '#/queries/useFreshRead'
 import { serverQueryKey } from '#/queries/scope'
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
 import type { ProcessingClient } from '#/processing/types'
@@ -30,13 +31,15 @@ export function JobEarlierAttempts({ batchId, jobId, attemptId, count, history }
   // The job's newest page of all its sessions, under its own key: its attempt list follows
   // session changes, not the status lines a drawer's transcript does.
   const queryKey = serverQueryKey(scope, 'processing', batchId, 'history', jobId, 'attempts')
+  // Reconciliation leaves a failed read to this owner, so it retries while failed and open.
+  const refetchInterval = useRecoveryInterval(queryKey, open, open ? pollInterval : false)
   const query = useQuery({
     queryKey,
     queryFn: freshReads(queryClient).track(queryKey, () =>
       readNewestHistory(history, batchId, jobId),
     ),
     enabled: open,
-    refetchInterval: open ? pollInterval : false,
+    refetchInterval: open ? refetchInterval : false,
   })
   // History read before the card's attempt started describes an older state; until a read
   // names that attempt, the Processing count stands and no attempt details are shown.

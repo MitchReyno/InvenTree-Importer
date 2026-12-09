@@ -1,8 +1,8 @@
 import { QueryObserver, type QueryClient, type QueryKey } from '@tanstack/react-query'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { deferred } from '#/test/deferred'
 import { createServerQueryClient } from './client'
-import { freshReads, readReplacingCancels } from './fresh-reads'
+import { cancelVerified, freshReads, readReplacingCancels } from './fresh-reads'
 import { REPLACED_READ_WAIT_MS, ReadUnavailable } from './replaced-reads'
 import type { Relevance } from './live-relevance'
 
@@ -562,32 +562,50 @@ function seededRandom(seed: number) {
   }
 }
 
-type Step = 'hint' | 'status' | 'refetch' | 'settle' | 'fail' | 'reload' | 'advance'
+type Step = 'hint' | 'status' | 'refetch' | 'settle' | 'covered' | 'fail' | 'reload' | 'advance'
 const STEPS: Step[] = [
   'hint',
   'status',
   'refetch',
   'settle',
+  'covered',
   'fail',
   'reload',
   'advance',
   'advance',
 ]
 
-test('seeded sequences: no watched key or awaited reload outlives one deadline after a hint', async () => {
-  for (let seed = 1; seed <= 60; seed += 1) {
+type Cursored = { stream_cursor: { stream_id: string; sequence: string } }
+
+test('seeded sequences: each gate and each reload is met by start order within its own bound', async () => {
+  const stream = 'stream-a'
+  for (let seed = 1; seed <= 80; seed += 1) {
     client.clear()
     freshReads(client).detach()
     client = createServerQueryClient()
     const registry = freshReads(client)
     registry.attach()
     const random = seededRandom(seed)
-    const a = observe(keyA)
+    const pending: ReturnType<typeof deferred<Cursored>>[] = []
+    const observer = new QueryObserver(client, {
+      queryKey: keyA,
+      queryFn: registry.track(keyA, () => {
+        const next = deferred<Cursored>()
+        pending.push(next)
+        return next.promise
+      }),
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
     let next = 0
+    let head = 0n
     const log: string[] = []
-    // When the key's command cutoff first went unmet since it last qualified.
+    // When the mounted gate's command cutoff first went unmet by start order.
     let unmetSince: number | undefined
-    const reloads: { firstHint?: number; outcome?: 'resolved' | 'failed' }[] = []
+    const reloads: { firstHint?: number; outcome?: 'resolved' | 'failed'; at?: number }[] = []
+
+    const answer = (sequence: bigint): Cursored => ({
+      stream_cursor: { stream_id: stream, sequence: String(sequence) },
+    })
 
     try {
       for (let step = 0; step < 50; step += 1) {
@@ -596,29 +614,35 @@ test('seeded sequences: no watched key or awaited reload outlives one deadline a
         log.push(kind)
         switch (kind) {
           case 'hint':
-            registry.noteHint(only(keyA, COMMAND))
-            unmetSince ??= now
-            for (const reload of reloads) {
-              if (reload.outcome === undefined) {
-                reload.firstHint ??= now
+          case 'status':
+            head += 1n
+            registry.noteHint(only(keyA, kind === 'hint' ? COMMAND : DISPLAY), false, {
+              streamId: stream,
+              sequence: head,
+            })
+            if (kind === 'hint') {
+              unmetSince ??= now
+              for (const reload of reloads) {
+                if (reload.outcome === undefined) {
+                  reload.firstHint ??= now
+                }
               }
             }
             break
-          case 'status':
-            registry.noteHint(only(keyA, DISPLAY))
-            break
           case 'refetch':
-            void a.observer.refetch({ cancelRefetch: false })
+            void observer.refetch({ cancelRefetch: false })
             break
           case 'settle':
+          case 'covered':
           case 'fail': {
-            const read = a.pending[next]
+            const read = pending[next]
             if (read) {
               next += 1
-              if (kind === 'settle') {
-                read.resolve(`read ${next}`)
-              } else {
+              if (kind === 'fail') {
                 read.reject(new Error('offline'))
+              } else {
+                // A covered answer's cursor reaches every hint so far: current for display only.
+                read.resolve(answer(kind === 'covered' ? head : 0n))
               }
             }
             break
@@ -631,11 +655,11 @@ test('seeded sequences: no watched key or awaited reload outlives one deadline a
               queryKey: keyA,
               after: registry.nextOrder(),
               read: async () =>
-                (await a.observer.refetch({ throwOnError: true, cancelRefetch: false })).data!,
+                (await observer.refetch({ throwOnError: true, cancelRefetch: false })).data!,
               signal: new AbortController().signal,
             }).then(
-              () => (reload.outcome = 'resolved'),
-              () => (reload.outcome = 'failed'),
+              () => Object.assign(reload, { outcome: 'resolved', at: Date.now() }),
+              () => Object.assign(reload, { outcome: 'failed', at: Date.now() }),
             )
             break
           }
@@ -644,16 +668,24 @@ test('seeded sequences: no watched key or awaited reload outlives one deadline a
             break
         }
         await vi.advanceTimersByTimeAsync(0)
-        if (registry.nonStatusCurrent(keyA)) {
+        if (registry.adoptedAfterCommand(keyA)) {
           unmetSince = undefined
         }
         const at = Date.now()
         if (unmetSince !== undefined && at - unmetSince > REPLACED_READ_WAIT_MS) {
-          expect(registry.unavailableSinceRead(keyA), 'watched key past its deadline').toBe(true)
+          expect(registry.unavailableSinceRead(keyA), 'shown key past its deadline').toBe(true)
         }
         for (const reload of reloads) {
-          if (reload.firstHint !== undefined && at - reload.firstHint > REPLACED_READ_WAIT_MS) {
-            expect(reload.outcome, 'reload past its deadline').toBeDefined()
+          if (reload.firstHint === undefined) {
+            continue
+          }
+          if (at - reload.firstHint > REPLACED_READ_WAIT_MS) {
+            expect(reload.outcome, 'reload past its bound').toBeDefined()
+          }
+          if (reload.outcome === 'resolved') {
+            expect(reload.at! - reload.firstHint, 'reload resolved after its bound').toBeLessThan(
+              REPLACED_READ_WAIT_MS,
+            )
           }
         }
       }
@@ -662,7 +694,7 @@ test('seeded sequences: no watched key or awaited reload outlives one deadline a
         cause: error,
       })
     } finally {
-      a.unsubscribe()
+      unsubscribe()
     }
   }
 })
@@ -677,4 +709,112 @@ test('a key nothing shows or awaits when its deadline ends is not marked unavail
   await vi.advanceTimersByTimeAsync(5_100)
   // A page that mounts it later reads it fresh rather than showing a failure.
   expect(registry.unavailableSinceRead(keyA)).toBe(false)
+})
+
+test('a read whose cursor covers the hints, but started before one, does not end the command deadline', async () => {
+  const registry = freshReads(client)
+  const stream = 'stream-a'
+  const pending: ReturnType<typeof deferred<Cursored>>[] = []
+  const observer = new QueryObserver(client, {
+    queryKey: keyA,
+    queryFn: registry.track(keyA, () => {
+      const next = deferred<Cursored>()
+      pending.push(next)
+      return next.promise
+    }),
+  })
+  const unsubscribe = observer.subscribe(() => undefined)
+  pending[0].resolve({ stream_cursor: { stream_id: stream, sequence: '1' } })
+  await vi.advanceTimersByTimeAsync(0)
+
+  registry.noteHint(only(keyA, COMMAND), false, { streamId: stream, sequence: 2n })
+  void observer.refetch()
+  registry.noteHint(only(keyA, COMMAND), false, { streamId: stream, sequence: 3n })
+  pending[1].resolve({ stream_cursor: { stream_id: stream, sequence: '3' } })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(registry.nonStatusCurrent(keyA)).toBe(true)
+  expect(registry.adoptedAfterCommand(keyA)).toBe(false)
+
+  await vi.advanceTimersByTimeAsync(10_100)
+  expect(registry.unavailableSinceRead(keyA)).toBe(true)
+  // Another covered read that started before the last hint doesn't end it either.
+  void observer.refetch()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(registry.unavailableSinceRead(keyA)).toBe(true)
+  unsubscribe()
+})
+
+test("a reload's own bound expiring leaves a read that met the shown gate in place", async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  registry.noteHint(only(keyA, COMMAND))
+  void a.observer.refetch()
+  await vi.advanceTimersByTimeAsync(0)
+
+  // A retry joins that read, but needs one started after it.
+  let failure: unknown
+  void readReplacingCancels({
+    client,
+    queryKey: keyA,
+    after: registry.nextOrder(),
+    read: async () =>
+      (await a.observer.refetch({ throwOnError: true, cancelRefetch: false })).data!,
+    signal: new AbortController().signal,
+  }).catch((error: unknown) => (failure = error))
+  await vi.advanceTimersByTimeAsync(0)
+  await settle(a.pending[1], 'meets the gate')
+  expect(registry.settledAfterHint(keyA, a.mountOrder)).toBe(true)
+  expect(a.pending).toHaveLength(3)
+
+  await vi.advanceTimersByTimeAsync(10_100)
+  expect(failure).toBeInstanceOf(ReadUnavailable)
+  expect(registry.unavailableSinceRead(keyA)).toBe(false)
+  expect(registry.settledAfterHint(keyA, a.mountOrder)).toBe(true)
+})
+
+test('a reload past its bound fails, even when a qualifying read lands before the timer runs', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  // An earlier hint and its read, so a later hint keeps the reload's read rather than cancelling it.
+  registry.noteHint(only(keyA, COMMAND))
+  void a.observer.refetch()
+  await settle(a.pending[1], 'after the first hint')
+  let failure: unknown
+  let result: unknown
+  void readReplacingCancels({
+    client,
+    queryKey: keyA,
+    after: registry.nextOrder(),
+    read: async () => (await a.observer.refetch({ throwOnError: true })).data!,
+    signal: new AbortController().signal,
+  }).then(
+    (data) => (result = data),
+    (error: unknown) => (failure = error),
+  )
+  await vi.advanceTimersByTimeAsync(0)
+  // A hint overtakes the reload's read: its bound starts now.
+  registry.noteHint(only(keyA, COMMAND))
+  await settle(a.pending[2], 'overtaken')
+  expect(a.pending).toHaveLength(4)
+
+  // A background tab: the clock passes the bound, but the timer hasn't run yet.
+  const now = performance.now()
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(now + 10_001)
+  onTestFinished(() => clock.mockRestore())
+  await settle(a.pending[3], 'qualifying, but late')
+  expect(result).toBeUndefined()
+  expect(failure).toBeInstanceOf(ReadUnavailable)
+})
+
+test('a cancel with no hint leaves a gate whose cutoff is met without a deadline', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  void a.observer.refetch()
+  await cancelVerified(client, { queryKey: keyA }, { silent: true })
+  await vi.advanceTimersByTimeAsync(10_100)
+  expect(registry.unavailableSinceRead(keyA)).toBe(false)
+  expect(registry.settledAfterHint(keyA, a.mountOrder)).toBe(true)
 })

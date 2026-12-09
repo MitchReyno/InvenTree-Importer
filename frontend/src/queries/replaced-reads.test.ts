@@ -291,6 +291,8 @@ test('a replacement that runs out of time leaves the shown read unverified until
 
   const awaited = awaitedRead(observer)
   const outcome = expect(awaited).rejects.toMatchObject({ reason: 'timeout' })
+  // A hint moves the shown key's command cutoff, which no read meets in time.
+  freshReads(client).noteHint()
   await reconcile()
   await vi.advanceTimersByTimeAsync(REPLACED_READ_WAIT_MS)
   await outcome

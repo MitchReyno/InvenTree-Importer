@@ -58,6 +58,26 @@ function cursorOf(data: unknown): StreamCursor | undefined {
 /** Every read is relevant: what an unscoped hint means. */
 const EVERY_READ = (): Relevance => ({ command: true, display: true })
 
+/** An awaited reload: its own cutoff, and its bound once a hint or an ineligible read starts it. */
+interface Waiter {
+  after: number
+  onExpire: () => void
+  /** `performance.now()` deadline; set once, never extended. */
+  dueAt?: number
+  timer?: ReturnType<typeof setTimeout>
+}
+
+/** A reload's handle on its registry-owned bound. */
+export interface ReloadWait {
+  release: () => void
+  /** Whether its bound has passed, whether or not the timer has run yet. */
+  expired: () => boolean
+  /** It started or joined a read: a read that can't qualify starts its bound now. */
+  joined: () => void
+  /** Its read settled without qualifying: its bound starts, if not already running. */
+  unqualified: () => void
+}
+
 interface KeyEntry {
   queryKey: QueryKey
   generations: number
@@ -76,8 +96,6 @@ interface KeyEntry {
   commandStamp: number
   /** The key's one availability deadline while a command cutoff is unsatisfied and it's watched. */
   overdue?: ReturnType<typeof setTimeout>
-  /** The order at which that deadline last expired; awaited reloads begun before it fail. */
-  expiredAt?: number
   /** The deadline expired and no read has met the command cutoff since: the key reads unavailable. */
   overdueExpired?: boolean
   /** The order of the latest hint relevant to what this key displays. */
@@ -126,8 +144,8 @@ export class FreshReadRegistry {
   readonly #client: QueryClient
   readonly #entries = new Map<string, KeyEntry>()
   readonly #listeners = new Set<() => void>()
-  /** Awaited reloads per key hash. */
-  readonly #waiting = new Map<string, number>()
+  /** Awaited reloads per key hash, each with its own cutoff and bound. */
+  readonly #waiters = new Map<string, Set<Waiter>>()
   #order = 0
   #lastLoss = 0
   #version = 0
@@ -154,6 +172,11 @@ export class FreshReadRegistry {
     this.#unsubscribeCache = null
     for (const entry of this.#entries.values()) {
       this.#clearOverdue(entry)
+    }
+    for (const waiters of this.#waiters.values()) {
+      for (const waiter of waiters) {
+        clearTimeout(waiter.timer)
+      }
     }
   }
 
@@ -487,53 +510,57 @@ export class FreshReadRegistry {
     this.#changed()
   }
 
-  /** Registers an awaited reload of the key, which keeps its deadline armed; returns the release. */
-  beginWait(queryKey: QueryKey) {
+  /**
+   * Registers an awaited reload of the key with its own cutoff (`after`) and its own 10 s bound,
+   * which the registry starts and checks. `onExpire` runs if the bound passes first.
+   */
+  beginWait(queryKey: QueryKey, after: number, onExpire: () => void): ReloadWait {
     const hash = hashKey(queryKey)
-    this.#waiting.set(hash, (this.#waiting.get(hash) ?? 0) + 1)
-    return () => {
-      const left = (this.#waiting.get(hash) ?? 1) - 1
-      if (left > 0) {
-        this.#waiting.set(hash, left)
-        return
-      }
-      this.#waiting.delete(hash)
-      const entry = this.#entries.get(hash)
-      if (entry && this.#satisfied(entry)) {
-        this.#clearOverdue(entry)
-      }
+    const waiter: Waiter = { after, onExpire }
+    const waiters = this.#waiters.get(hash) ?? new Set<Waiter>()
+    waiters.add(waiter)
+    this.#waiters.set(hash, waiters)
+    return {
+      release: () => {
+        clearTimeout(waiter.timer)
+        waiters.delete(waiter)
+        if (waiters.size === 0 && this.#waiters.get(hash) === waiters) {
+          this.#waiters.delete(hash)
+        }
+      },
+      // The bound is the due time, not the timer: a late callback can't let a result through.
+      expired: () => waiter.dueAt !== undefined && performance.now() >= waiter.dueAt,
+      joined: () => {
+        const entry = this.#entries.get(hash)
+        const running = entry?.newest
+        const fetching = this.#client.getQueryState(queryKey)?.fetchStatus === 'fetching'
+        if (running && fetching && (running.overtaken || running.startOrder <= after)) {
+          this.#armWaiter(waiter)
+        }
+      },
+      // Every path to an unqualified result has armed the bound already; this keeps the loop bounded.
+      unqualified: () => this.#armWaiter(waiter),
     }
+  }
+
+  /** Starts a reload's bound, once; nothing extends it. */
+  #armWaiter(waiter: Waiter) {
+    if (waiter.dueAt !== undefined) {
+      return
+    }
+    waiter.dueAt = performance.now() + REPLACED_READ_WAIT_MS
+    waiter.timer = setTimeout(waiter.onExpire, REPLACED_READ_WAIT_MS)
   }
 
   /**
-   * An awaited reload just started or joined a read: if the read in flight can't qualify (a hint
-   * already overtook it, or it started before `after`), the key's deadline starts now.
+   * A hint overtook or cancelled the key's reads: the mounted gate's deadline starts, if the key
+   * is shown, its cutoff unmet and none runs, and so does every waiting reload's.
    */
-  noteJoined(queryKey: QueryKey, after: number) {
-    const entry = this.#entries.get(hashKey(queryKey))
-    const running = entry?.newest
-    const fetching = this.#client.getQueryState(queryKey)?.fetchStatus === 'fetching'
-    if (entry && running && fetching && (running.overtaken || running.startOrder <= after)) {
-      this.#armOverdue(entry)
+  #armDeadlines(entry: KeyEntry) {
+    for (const waiter of this.#waiters.get(hashKey(entry.queryKey)) ?? []) {
+      this.#armWaiter(waiter)
     }
-  }
-
-  /** An awaited reload's read settled without qualifying: the key's deadline starts, if none runs. */
-  noteUnqualified(queryKey: QueryKey) {
-    const entry = this.#entries.get(hashKey(queryKey))
-    if (entry) {
-      this.#armOverdue(entry)
-    }
-  }
-
-  /** Whether the key's deadline expired after `order`, failing a reload that began before it. */
-  expiredSince(queryKey: QueryKey, order: number) {
-    return (this.#entries.get(hashKey(queryKey))?.expiredAt ?? 0) > order
-  }
-
-  /** Arms the key's one deadline unless one runs, for an active or awaited key. */
-  #armOverdue(entry: KeyEntry) {
-    if (entry.overdue !== undefined || !this.#watched(entry)) {
+    if (entry.overdue !== undefined || !this.#shown(entry) || this.#commandMet(entry)) {
       return
     }
     entry.overdue = setTimeout(() => this.#expire(entry.queryKey), REPLACED_READ_WAIT_MS)
@@ -544,36 +571,33 @@ export class FreshReadRegistry {
     entry.overdue = undefined
   }
 
-  #awaited(entry: KeyEntry) {
-    return (this.#waiting.get(hashKey(entry.queryKey)) ?? 0) > 0
-  }
-
-  #watched(entry: KeyEntry) {
-    return (
-      this.#awaited(entry) ||
-      this.#client.getQueryCache().get(hashKey(entry.queryKey))?.isActive() === true
-    )
+  #shown(entry: KeyEntry) {
+    return this.#client.getQueryCache().get(hashKey(entry.queryKey))?.isActive() === true
   }
 
   /**
-   * A key's command cutoff is met. An awaited key is met only for its reloads, which each need a
-   * read started after their own save, so only expiry or their release ends its deadline.
+   * The mounted gate's rule, by start order alone: cursor coverage makes a read current for
+   * display, never for commands.
    */
-  #satisfied(entry: KeyEntry) {
-    return !this.#awaited(entry) && this.nonStatusCurrent(entry.queryKey)
+  #commandMet(entry: KeyEntry) {
+    const adopted = entry.adopted
+    return (
+      adopted !== undefined &&
+      adopted.startOrder > entry.commandStamp &&
+      adopted.startOrder > entry.startBoundary
+    )
   }
 
-  /** No read qualified in time: an awaited reload fails, and a watched key reads unavailable. */
+  /** No read met the key's command cutoff in time: a shown key reads unavailable until one does. */
   #expire(queryKey: QueryKey) {
     const entry = this.#entries.get(hashKey(queryKey))
     if (!entry) {
       return
     }
     entry.overdue = undefined
-    if (!this.#watched(entry) || this.#satisfied(entry)) {
+    if (!this.#shown(entry) || this.#commandMet(entry)) {
       return
     }
-    entry.expiredAt = this.nextOrder()
     entry.overdueExpired = true
     this.#clear(entry)
     this.#changed()
@@ -603,7 +627,7 @@ export class FreshReadRegistry {
         this.#fence(entry)
         entry.commandStamp = order
         entry.firstCommandStamp ||= order
-        this.#armOverdue(entry)
+        this.#armDeadlines(entry)
         if (boundary) {
           entry.startBoundary = order
         }
@@ -630,7 +654,7 @@ export class FreshReadRegistry {
     for (const query of this.#client.getQueryCache().findAll(filters)) {
       const entry = this.#entries.get(query.queryHash)
       if (entry?.newest && query.state.fetchStatus !== 'idle') {
-        this.#armOverdue(entry)
+        this.#armDeadlines(entry)
         entry.cancelled.add(entry.newest.generation)
         entry.produced = undefined
         entry.expectRevert = true
@@ -812,10 +836,8 @@ export class FreshReadRegistry {
     entry.adoptedData = state.data
     entry.lastRead = entry.newest?.startOrder
     entry.lastReadData = state.data
-    if (this.nonStatusCurrent(entry.queryKey)) {
+    if (this.#commandMet(entry)) {
       entry.overdueExpired = false
-    }
-    if (this.#satisfied(entry)) {
       this.#clearOverdue(entry)
     }
     // Only the newest request can publish, so older cancelled markers are no longer needed.
@@ -893,53 +915,46 @@ export function freshReads(client: QueryClient) {
  * Awaits a read of a key, waiting through a live update's cancel for the read that replaced it
  * (`awaitReadReplacingCancels`). It resolves only on a tracked read the cache adopted that
  * started after `after` (when given) and after the key's latest command-relevant hint, reading
- * again until one lands within `REPLACED_READ_WAIT_MS`. A key that gets none in time reads as
- * unavailable in the registry until a newer read lands. An untracked key resolves on its read.
+ * again until one lands. Its bound (`REPLACED_READ_WAIT_MS`) is its own, owned by the registry:
+ * it starts when a hint overtakes or cancels the key's read, or the read it joins or gets back
+ * can't qualify. Its expiry fails this reload alone; whether the key reads unavailable is the
+ * mounted gate's own deadline. An untracked key resolves on its read.
  */
 export async function readReplacingCancels<T>(
   options: ReplacedReadOptions<T> & { after?: number },
 ) {
-  const { after, ...read } = options
+  const { after, ...replaced } = options
   const registry = freshReads(options.client)
 
-  // The registry owns the key's one deadline; this wait only fails when it expires after it began.
-  const begun = registry.nextOrder()
-  const release = registry.beginWait(options.queryKey)
-  const inner = new AbortController()
-
-  const abandon = () => inner.abort()
-
-  options.signal.addEventListener('abort', abandon)
-
+  // The registry owns this reload's bound; it fails once that passes, whatever the timer's timing.
   let expire: (error: ReadUnavailable) => void = () => undefined
 
   const expired = new Promise<never>((_, reject) => {
     expire = reject
   })
   expired.catch(() => undefined)
+  const wait = registry.beginWait(options.queryKey, after ?? 0, () =>
+    expire(new ReadUnavailable('timeout')),
+  )
+  const inner = new AbortController()
 
-  const checkExpired = () => {
-    if (registry.expiredSince(options.queryKey, begun)) {
-      expire(new ReadUnavailable('timeout'))
-    }
-  }
+  const abandon = () => inner.abort()
 
-  const stopWatching = registry.subscribe(checkExpired)
+  options.signal.addEventListener('abort', abandon)
   try {
     for (;;) {
       if (options.signal.aborted) {
         throw new ReadAbandoned()
       }
-      const wait = awaitReadReplacingCancels({ ...read, signal: inner.signal })
-      // A wait the deadline ends may still settle or fail later; nothing reads it then.
-      wait.catch(() => undefined)
-      // Joining a read that can't qualify starts the deadline now, not when it returns.
-      registry.noteJoined(options.queryKey, after ?? 0)
-      const data = await Promise.race([wait, expired])
+      const read = awaitReadReplacingCancels({ ...replaced, signal: inner.signal })
+      // A read the bound ends may still settle or fail later; nothing reads it then.
+      read.catch(() => undefined)
+      wait.joined()
+      const data = await Promise.race([read, expired])
       if (!registry.tracked(options.queryKey)) {
         return data
       }
-      if (registry.expiredSince(options.queryKey, begun)) {
+      if (wait.expired()) {
         throw new ReadUnavailable('timeout')
       }
       const qualifying = registry.readSince(options.queryKey, after ?? 0)
@@ -949,11 +964,10 @@ export async function readReplacingCancels<T>(
       if (options.signal.aborted) {
         throw new ReadAbandoned()
       }
-      registry.noteUnqualified(options.queryKey)
+      wait.unqualified()
     }
   } finally {
-    stopWatching()
-    release()
+    wait.release()
     options.signal.removeEventListener('abort', abandon)
     // Ends the inner wait's subscription without cancelling a read others may share.
     inner.abort()

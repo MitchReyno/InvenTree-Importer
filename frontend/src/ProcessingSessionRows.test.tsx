@@ -14,7 +14,7 @@ import {
 import { ProcessingWorkspace } from './components/processing/ProcessingWorkspace'
 import { ServerStateProvider } from './components/query/ServerStateProvider'
 import { createServerQueryClient } from './queries/client'
-import type { ServerScope } from './queries/scope'
+import { serverQueryKey, type ServerScope } from './queries/scope'
 import type { ProcessingClient, ProcessingView } from './processing/types'
 import { ApiClientsProvider, RetainedPollIntervalContext } from './context'
 import { agentSettings } from '#/test/agent-settings'
@@ -777,6 +777,74 @@ test('an open earlier-attempts fold polls at the retained interval on a truncate
       await vi.advanceTimersByTimeAsync(15_000)
     })
     expect(api.processing.history).toHaveBeenCalledTimes(4)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('an open earlier-attempts fold whose refresh fails retries on its own with routine polling off', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const attempt4Id = 'ac000000-0000-4000-8000-00000000000d'
+    const replacementSnapshot = snapshotWith({
+      ...failedJob(),
+      attempt_id: attempt4Id,
+      attempt_number: '4',
+      earlier_sessions: 3,
+      state: 'running',
+      session_state: 'running',
+    })
+    const api = clients(failedJob(), sessionList({ next_before: 'bW9yZQ' }))
+    const cache = createServerQueryClient()
+    // A healthy live channel: routine polling is off.
+    render(
+      <RetainedPollIntervalContext.Provider value={false}>
+        <ServerStateProvider scope={scope} client={cache}>
+          <ApiClientsProvider value={{ agents: api.agents }}>
+            <ProcessingWorkspace
+              batch={batch}
+              client={api.processing}
+              view="research"
+              navigate={vi.fn()}
+              onDirtyChange={vi.fn()}
+              onSaved={vi.fn().mockResolvedValue(undefined)}
+            />
+          </ApiClientsProvider>
+        </ServerStateProvider>
+      </RetainedPollIntervalContext.Provider>,
+    )
+    const outputs = await screen.findByRole('region', { name: 'Outputs' })
+    const details = (await within(outputs).findByText('2 earlier attempts')).closest('details')!
+    act(() => {
+      details.open = true
+      details.dispatchEvent(new Event('toggle'))
+    })
+    await within(details).findByText('2 earlier attempts failed')
+
+    // A session transition refreshes Processing and the fold; the history read fails once.
+    api.processing.read.mockResolvedValue(replacementSnapshot)
+    api.processing.history.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => {
+      await cache.invalidateQueries({ queryKey: serverQueryKey(scope) })
+    })
+    expect(await within(details).findByRole('alert')).toHaveTextContent(
+      'Earlier attempts couldn’t be loaded.',
+    )
+
+    // No further frame: the fold reads again on its own.
+    api.processing.history.mockResolvedValue(
+      history([], {
+        attempts: [
+          attemptHeader({ id: attempt4Id, number: 4, state: 'running', session_state: 'running' }),
+          ...threeAttempts().session!.attempts,
+        ],
+      }),
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000)
+    })
+    expect(await within(details).findByText('3 earlier attempts failed')).toBeInTheDocument()
+    expect(within(details).queryByRole('alert')).toBeNull()
   } finally {
     vi.useRealTimers()
   }
