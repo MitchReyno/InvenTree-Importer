@@ -5,7 +5,7 @@
 - Proposal: [proposal.md](proposal.md). Design: [design.md](design.md). Reuse recommendation: extend the existing greeting, contracts, CI and tool wrappers; no new dependency and no migration.
 - Specs: [shared-vm-execution](specs/shared-vm-execution/spec.md) and [processing-agent-sessions](specs/processing-agent-sessions/spec.md) deltas. The client-level test has no delta.
 - Change name: `catch-version-skew-early`. Every branch and commit/PR subject includes it.
-- Linked item: BI-034 in `docs/PLANNED_FUNCTIONALITY.md`; the [technical debt register](../../../docs/tech-debt.md#5-version-skew-between-components-fails-late)'s item 5 links here. Operation IDs are the [KI-003](../../../docs/known-issues/KI-003.md) follow-up, not part of this change. PR-E fixes [KI-001](../../../docs/known-issues/KI-001.md). Deferred: the lead's unreconciled uncertain writes, registered by task 7.6. Found in review, in today's code: [KI-049](../../../docs/known-issues/KI-049.md).
+- Linked item: BI-034 in `docs/PLANNED_FUNCTIONALITY.md`; the [technical debt register](../../../docs/tech-debt.md#5-version-skew-between-components-fails-late)'s item 5 links here. Operation IDs are the [#388](https://github.com/MitchReyno/InvenTree-Importer/issues/388) follow-up, not part of this change. PR-E fixes [#386](https://github.com/MitchReyno/InvenTree-Importer/issues/386). Deferred: the lead's unreconciled uncertain writes, registered by task 7.6. Found in review, in today's code: [#434](https://github.com/MitchReyno/InvenTree-Importer/issues/434).
 - Read before any code or review: `AGENTS.md`, `CODE_GUIDELINES.md`, `intake-server/CODE_GUIDELINES.md`, `intake-server/TESTING.md`, `intake-server/ARCHITECTURE.md` and `intake-server/src/agents/ARCHITECTURE.md`; for the failure text, `frontend/CODE_GUIDELINES.md` and `frontend/ARCHITECTURE.md`.
 
 ## Completion and commit ordering
@@ -176,7 +176,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Acceptance: spec "Write tools report what is known about their outcome", "Outcome reports reach the agent through the host response" and "The synthetic lead does not resend an uncertain write", all scenarios.
 - TDD approach: flip task 3's expectations (RED); add the uncommitted case, the constraint rejection, `08007` and connection-class cases, and the publication guard; GREEN with the wrapper, the post-commit reporting and the guard.
 - Verification: `pnpm test:intake`, `pnpm contracts:check`, `pnpm db:intake test` recorded.
-- Risks and decisions: a write that landed while the lead treated it as final stays in Review as an extra observation, an unused lot or an unfollowed proposal. That limit is deferred and task 7.6 registers it. The guard and the proxy change reach VM routes only with a refreshed image, and older images and lost checkpoints can still resend (KI-003).
+- Risks and decisions: a write that landed while the lead treated it as final stays in Review as an extra observation, an unused lot or an unfollowed proposal. That limit is deferred and task 7.6 registers it. The guard and the proxy change reach VM routes only with a refreshed image, and older images and lost checkpoints can still resend (#388).
 
 - [ ] 7.1 List every durable effect a tool writes (each `transaction(` call in `handlers.ts`, `fetch_evidence`'s photo-view receipt, `withBriefRead`'s retained view, `ask`'s render requests), which steps run after each commit, and the lead's handling of each write's errors against the design.
 - [ ] 7.2 RED: classification cases.
@@ -193,7 +193,7 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - [ ] 7.3 RED: the lead's publication guard: a lot `propose` formed this turn answering `outcome_uncertain` is dropped, and a replacement attempt that reuses the checkpoint does not publish it again; task 3's `record_observation` and `propose_lot` cases still pass.
 - [ ] 7.4 GREEN: the wrapper, the post-commit reporting, the contract field and the guard.
 - [ ] 7.5 Update `intake-server/src/agents/ARCHITECTURE.md` for the outcome answers.
-- [ ] 7.6 Add the register entry for the lead's unreconciled uncertain writes (Low, a fixture agent), which this PR's guard leaves until the KI-003 follow-up.
+- [ ] 7.6 Add the register entry for the lead's unreconciled uncertain writes (Low, a fixture agent), which this PR's guard leaves until the #388 follow-up.
 - [ ] 7.7 Run the checks above and record results.
 
 ## 8. `/6` proposals stored stale
@@ -208,10 +208,10 @@ PR-A and PR-B can proceed in parallel. PR-C1 follows PR-A; PR-C2 needs PR-B and 
 - Risks and decisions: the stale marker and notice must accept a proposal stored stale in its own publishing transaction; 8.1 confirms it before the split.
 
 - [ ] 8.1 Confirm the stale marker and revision notice accept a proposal stored stale in its own transaction, and where `publish`'s effects start; find or add the `/7` check-2 test through real `/7` publication.
-- [ ] 8.2 RED: the four reachable reliance cases on a `/6` session stored stale with `source_superseded` and a notice; a `/6` lot-session proposal on a moved observation set gets `source_superseded`, a notice and no publication effects; a lead identity on a moved set keeps `lot_regrouped`. KI-001's Undo case, driven through the synthetic lead: after the lead publishes an identity, Review removes a cited photo and Undo restores it between the lead's calls, before the estimate's final read; the lead's actual estimate request is stored stale (check 1) and Review's stage plan does not list it.
+- [ ] 8.2 RED: the four reachable reliance cases on a `/6` session stored stale with `source_superseded` and a notice; a `/6` lot-session proposal on a moved observation set gets `source_superseded`, a notice and no publication effects; a lead identity on a moved set keeps `lot_regrouped`. #386's Undo case, driven through the synthetic lead: after the lead publishes an identity, Review removes a cited photo and Undo restores it between the lead's calls, before the estimate's final read; the lead's actual estimate request is stored stale (check 1) and Review's stage plan does not list it.
 - [ ] 8.3 RED: no successor queued or revised for a stale lead identity, and no stale proposal in Review's stage plan; a current proposal unchanged.
 - [ ] 8.4 GREEN: the decision under the Capture lock and the gated effects.
-- [ ] 8.5 Close KI-001: remove `TODO(KI-001)` from `requireCurrentReliance` and mark the entry Fixed. KI-028, which would have blocked this, is already Fixed.
+- [ ] 8.5 Close #386: remove `TODO(#386)` from `requireCurrentReliance` and mark the entry Fixed. #413, which would have blocked this, is already Fixed.
 - [ ] 8.6 Run the checks above and record results.
 
 ## 9. Sync specs and archive

@@ -36,7 +36,7 @@ function displayJob(job: ProcessingJob, standIn: (attemptId: string) => string):
   return {
     ...job,
     // A lot waiting for a session has no attempt, and keeps none.
-    // TODO(KI-077): rows link with this stand-in, which the history read doesn't know.
+    // TODO(#462): rows link with this stand-in, which the history read doesn't know.
     ...(job.attempt_id === undefined ? {} : { attempt_id: standIn(job.attempt_id) }),
     // A proposal that relied on a session inbox message is left out of the display, so its
     // message ID is never stored and the rest of the snapshot stays valid.

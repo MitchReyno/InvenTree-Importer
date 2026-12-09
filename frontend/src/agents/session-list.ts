@@ -30,7 +30,7 @@ export type EarlierAttempt = {
  * The other lot's session page that lists a folded attempt. The row's own page needs no link, and
  * the earlier native runner's record, with no session state, is on no page.
  */
-// TODO(KI-063): the link opens the page at its newest history, not at the attempt.
+// TODO(#448): the link opens the page at its newest history, not at the attempt.
 function foldedPageHref(
   session: AgentSessionDto,
   attempt: AgentSessionDto['earlier_attempts'][number],
