@@ -1,4 +1,9 @@
-import type { BatchAttentionDto, HeaderWorkDto, ProcessingJobDto } from '@invimport/contracts'
+import type {
+  BatchAttentionDto,
+  HeaderWorkDto,
+  ProcessingJobDto,
+  SessionStateDto,
+} from '@invimport/contracts'
 import { WORK_STATE, type ProgressStep, type WorkState } from '#/components/ui'
 
 type WorkItem = HeaderWorkDto['work'][number]
@@ -50,7 +55,8 @@ const RETAINED: Record<RetainedState, WorkState> = {
   confirmed: 'done',
   settled_complete: 'done',
   failed: 'failed',
-  interrupted: 'failed',
+  // A message or a fresh session continues it, and only the operator can give either.
+  interrupted: 'waiting_for_you',
   resume_unavailable: 'failed',
   settled_incomplete: 'failed',
   recovery_required: 'failed',
@@ -82,6 +88,28 @@ export function workState(
   }
 
   return context.paused && own === 'queued' ? 'paused' : own
+}
+
+/** A pill's state, and its own word where the shared one would say less. */
+export type WorkPill = { state: WorkState; label?: string }
+
+/**
+ * An attempt's or session's pill. An interrupted one reads Interrupted, since a message or a fresh
+ * session continues it; an interrupted attempt whose session can't resume has failed.
+ */
+export function workPill(
+  state: RetainedState,
+  sessionState: SessionStateDto | null = null,
+  context: { occupiesLane?: boolean; paused?: boolean } = {},
+): WorkPill {
+  if (state !== 'interrupted') {
+    return { state: workState(state, context) }
+  }
+  if (sessionState === 'resume_unavailable') {
+    return { state: workState(sessionState, context) }
+  }
+
+  return { state: workState(state, context), label: 'Interrupted' }
 }
 
 const PRESSING: WorkState[] = [

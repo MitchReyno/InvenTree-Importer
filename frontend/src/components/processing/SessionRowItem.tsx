@@ -17,7 +17,7 @@ import {
   type FailureLoader,
 } from '#/components/agents/SessionFailureDetails'
 import { NEEDS_RECOVERY } from '#/agents/session-list'
-import { workState } from '#/header/workSegments'
+import { workPill } from '#/header/workSegments'
 import { color, size, space, type, typeVar } from '#/theme/generated/tokens'
 import { STEP_LABEL } from './ProcessingParts'
 import { SessionLots } from './SessionLots'
@@ -72,7 +72,7 @@ export function SessionRowItem({ session, paused, onOpen, pageHref, recovery }: 
           <b>{session.subject}</b>
         </SessionLabel>
         <span id={`session-${session.jobId}-state`}>
-          <StatePill state={workState(session.state, { paused })} />
+          <StatePill {...workPill(session.state, null, { paused })} />
         </span>
         {line && <SessionStatus id={`session-${session.jobId}-status`}>{line}</SessionStatus>}
       </SessionRow>

@@ -376,3 +376,40 @@ Every other match is about pausing batches, archived batches, uploads or executo
 The Processing fixture page (`frontend/tests/fixtures/processing.html`) takes `?images=interrupted` (a host CLI crash, settled `interrupted`) or `?images=vm-crash` (the same crash on a VM, settled `failed`), so both states can be shown without an agent; the default page is unchanged.
 
 No test compares the server's text with the frontend's directly: that would need one package to import the other's source (the frontend resolves `#/` through Vite, the server through `package.json` imports). Instead both test files keep the same hand-written rule table, citing each other, so a text that offers resuming where the runner can't, or misses a fresh session where one is needed, fails on its own side.
+
+## 2026-12-09T17:37+11:00 — Pills and unread answers follow the same rule ([#490](https://github.com/MitchReyno/InvenTree-Importer/issues/490))
+
+The first pass left two more places that contradicted what a session state allows; both are the same class as the advice: page copy written for "stopped means failed".
+
+### An unread answer's note
+
+`processing/answered-line.ts` said "‹step› will read it when it resumes" for every session that wasn't running, including ones that never run again. Start fresh keeps the job's lineage and its inbox cursor (`replaceSession`, `processing/session-replacement.ts`; `tests/pg/session-replacement.test.ts` checks the pending item survives), so the fresh session reads what the old one didn't.
+
+| Session state | Before | After |
+| --- | --- | --- |
+| `running` | waiting for ‹step› to read it | (unchanged) |
+| `interrupted`, `waiting_input`, `finished`, `queued`, `waiting_for_capacity` | ‹step› will read it when it resumes | (unchanged) |
+| `failed`, `resume_unavailable`, `waiting_for_login`, `cancelling`, `cancelled` | ‹step› will read it when it resumes | ‹step› reads it once a fresh session starts |
+
+### State pills
+
+`workState` read `interrupted` as Failed, so the page header, the job card, the session row and the step summary said Failed beside "Send a message to continue it". It now reads `interrupted` as waiting for the operator (a message or a fresh session continues it, and only the operator gives either), as it already reads `waiting_for_login`. `workPill` (`header/workSegments.ts`) gives a single attempt's or session's pill the word Interrupted, and reads an interrupted attempt whose session is `resume_unavailable` as Failed. The Processing overview's own step counts (`processing/source.ts`) count `interrupted` as waiting rather than failed, matching the step page.
+
+Search: `git grep -n -E "workState\(|workPill\(|jobState\(|'interrupted'" -- 'frontend/src/**/*.ts' 'frontend/src/**/*.tsx'`, leaving out tests and fixtures. Matches and what each does now:
+
+- `SessionPageHeader.tsx`, `SessionDrawerHeader.tsx`, `ProcessingJobCard.tsx`, `SessionRowItem.tsx`, `LotStatusPill.tsx`: pills through `workPill`, reading Interrupted (or Failed for `resume_unavailable`).
+- `processing/lot-steps.ts` (step summary and lot cells), `AgentSessionTable.tsx` (Agents page), `operator/AgentLine.tsx`, `masthead/ActivityPopover.tsx`, `header/workSummary.ts`, `header/workSegments.ts` (`jobState`, `retainedState`, `batchState`): through `workState`, now Waiting for you. None says Failed for an interrupted job.
+- `processing/source.ts`: the overview's counts, changed as above.
+- `EarlierAttempts.tsx`: an earlier attempt's failure headline, not a state word; unchanged.
+- `agents/session-list.ts` (`NEEDS_RECOVERY`), `AgentSessionCell.tsx` (`ENDED`), `SessionFailureDetails.tsx` (`FAILED_SESSION_STATES`), `ProcessingWorkspace.tsx` (`RECOVERABLE`), `ProcessingJobCard.tsx` (cancellable states): groupings that decide what's offered, not words; unchanged.
+- Job states that are failed (`failed`, and `resume_unavailable` sessions) still read Failed.
+
+Left as it is: the masthead's counted stage segments and the attention counts come from the server's `countStageWork` (`processing/steps.ts`), which counts `interrupted` among `failed`, so the masthead can still say "An attempt failed" for an interrupted job; the server's Needs-you item already says "attempt was interrupted". Changing those counts changes the attention contract's meaning, so it's reported for follow-up rather than changed here.
+
+### Sweep re-wakes a crashing session
+
+Checked, not changed (reported for the register). `wakePendingSessions` (`agents/session/session-execution.ts`) runs every worker pass (about 500 ms, `session-worker-main.ts`) and queues the latest session of any lineage in `waiting_input`, `finished` or `interrupted` with inbox items after its cursor. The runner acknowledges a turn's delivered items only when the turn settles `finished` (`runSessionTurn`, `session-runner.ts`), so a turn that crashes leaves them pending, and the next pass queues the session again with no new message. Nothing bounds this: the turn deadline is per turn, `MAX_STARTUP_RETRIES` counts only startup timeouts and a started turn resets it, and there's no backoff. Only pausing or archiving the batch, cancelling or Start fresh stop it. A scratch PG test (not committed) ran four crash-and-wake rounds from one message: each pass re-queued the session, the cursor stayed unset, four failures were retained on one attempt; with the batch paused the session stayed `interrupted`.
+
+### Tests
+
+`answered-line.test.ts` pins every session state's note; `SessionPageHeader.test.tsx`, `ProcessingJobCard.test.tsx` and `workSegments.test.ts` pin the pills, and `source.test.ts` the overview count, all with hand-written expectations.

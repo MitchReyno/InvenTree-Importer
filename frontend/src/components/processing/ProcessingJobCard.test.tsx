@@ -169,17 +169,24 @@ it.each([
     'interrupted',
     'interrupted',
     'Attempt 1 · Interrupted. Send the session a message to continue it, or start fresh.',
+    'Interrupted',
   ],
   [
     'interrupted',
     'resume_unavailable',
     "Attempt 1 · Interrupted and can't be resumed. Start fresh to continue.",
+    'Failed',
   ],
-  ['interrupted', undefined, 'Attempt 1 · Interrupted. Start a new attempt to continue.'],
-  ['failed', 'failed', 'Attempt 1'],
+  [
+    'interrupted',
+    undefined,
+    'Attempt 1 · Interrupted. Start a new attempt to continue.',
+    'Interrupted',
+  ],
+  ['failed', 'failed', 'Attempt 1', 'Failed'],
 ] as const)(
-  'a %s attempt whose session is %s says what continues it',
-  (state, sessionState, line) => {
+  'a %s attempt whose session is %s says what continues it, and reads %s',
+  (state, sessionState, line, word) => {
     const props = { batch, disabled: false, cancel: vi.fn(), chooseQuestion: vi.fn() }
     render(
       <ProcessingJobCard
@@ -194,5 +201,6 @@ it.each([
       />,
     )
     expect(screen.getByText(line)).toBeVisible()
+    expect(screen.getByText(word, { selector: 'span' })).toBeVisible()
   },
 )

@@ -18,7 +18,7 @@ import {
   Pill,
   StatePill,
 } from '#/components/ui'
-import { workState } from '#/header/workSegments'
+import { workPill } from '#/header/workSegments'
 import { ProcessingSources } from './ProcessingSources'
 
 type Job = ProcessingJobDto
@@ -123,7 +123,7 @@ export function ProcessingJobCard({
             />
           )}
         </Title>
-        <StatePill state={workState(job.state, { paused })} />
+        <StatePill {...workPill(job.state, job.session_state ?? null, { paused })} />
       </Row>
       <Small>{attemptLine}</Small>
       {earlier}

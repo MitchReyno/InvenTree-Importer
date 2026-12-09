@@ -135,9 +135,10 @@ export type ProcessingSource = {
   paused?: boolean
 }
 
-const WAITING = new Set(['waiting_for_user', 'waiting_for_login'])
+// An interrupted job waits for the operator's message or fresh session, as `workState` reads it.
+const WAITING = new Set(['waiting_for_user', 'waiting_for_login', 'interrupted'])
 const QUEUED = new Set(['unclaimed', 'queued', 'waiting_for_capacity'])
-const FAILED = new Set(['failed', 'interrupted'])
+const FAILED = new Set(['failed'])
 
 function workStep(job: Job): WorkStep {
   const step = processingStepFor(job.stage)

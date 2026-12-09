@@ -49,14 +49,31 @@ function answerWords(question: ProcessingQuestionDto, values: AnswerValueLine[])
   return { verb: choice ? ('You chose' as const) : ('You answered' as const), text }
 }
 
+/**
+ * Session states that never run again. Start fresh keeps the session's inbox, so the fresh session
+ * reads what this one didn't.
+ */
+const NEEDS_FRESH_SESSION: ReadonlySet<SessionStateDto> = new Set([
+  'failed',
+  'resume_unavailable',
+  'waiting_for_login',
+  'cancelling',
+  'cancelled',
+])
+
 function deliveryWords(delivery: AnswerDeliveryDto, stage: string, sessionState?: SessionStateDto) {
   if (delivery.state === 'read') {
     return `${stage} read it`
   }
-  // A session reads its inbox while it runs; otherwise only once it is resumed.
-  return sessionState === 'running'
-    ? `waiting for ${stage} to read it`
-    : `${stage} will read it when it resumes`
+  // A session reads its inbox while it runs; a stopped one once a message or the queue resumes it.
+  if (sessionState === 'running') {
+    return `waiting for ${stage} to read it`
+  }
+  if (sessionState && NEEDS_FRESH_SESSION.has(sessionState)) {
+    return `${stage} reads it once a fresh session starts`
+  }
+
+  return `${stage} will read it when it resumes`
 }
 
 function deliveryIcon(delivery: AnswerDeliveryDto | null): AnsweredIcon {

@@ -86,7 +86,7 @@ An `interrupted` failure's recovery SHALL say what continues the session in the 
 
 ### Requirement: The session page says what continues a stopped session
 
-The session page and a session job's card SHALL follow the same rule as the failure's recovery: a message continues an `interrupted` session, which a fresh session can also replace, and a `failed`, `resume_unavailable` or `waiting_for_login` session needs a fresh one.
+The session page, a session job's card, their state pills and an unread answer's note SHALL follow the same rule as the failure's recovery: a message continues an `interrupted` session, which a fresh session can also replace, and a `failed`, `resume_unavailable` or `waiting_for_login` session needs a fresh one. An `interrupted` session's pill SHALL NOT read Failed.
 
 #### Scenario: An interrupted session's page
 
@@ -99,6 +99,18 @@ The session page and a session job's card SHALL follow the same rule as the fail
 - **GIVEN** a `failed`, `resume_unavailable` or `waiting_for_login` session
 - **WHEN** its page is shown
 - **THEN** it says the session needs a fresh one and offers Start a fresh session, without offering a message to continue it
+
+#### Scenario: An interrupted session's pill
+
+- **GIVEN** an `interrupted` session, and another whose interrupted attempt can't resume (`resume_unavailable`)
+- **WHEN** its page header, its job's card or its row in the step's sessions is shown
+- **THEN** the first reads Interrupted, and the second reads Failed
+
+#### Scenario: An answer a stopped session hasn't read
+
+- **GIVEN** an answer the asking session hasn't read
+- **WHEN** the session is `interrupted`, `waiting_input` or `finished`, or is `failed`, `resume_unavailable`, `waiting_for_login` or cancelled
+- **THEN** the answer's note says the session reads it when it resumes, or once a fresh session starts, since Start fresh keeps the session's inbox
 
 ### Requirement: A delivery failure doesn't replace an earlier result
 

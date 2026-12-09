@@ -2,7 +2,7 @@ import styled from 'styled-components'
 import type { SessionHistoryDto } from '@invimport/contracts'
 import { EventTime, Link, StatePill } from '#/components/ui'
 import { EarlierAttempts } from '#/components/agents/EarlierAttempts'
-import { workState } from '#/header/workSegments'
+import { workPill } from '#/header/workSegments'
 import { modelName } from '#/processing/model-name'
 import { attemptsOldestFirst, earlierAttemptsOf } from '#/processing/session-history'
 import type { SessionLot } from '#/processing/source'
@@ -38,7 +38,8 @@ const OWN_WORDS: Partial<Record<string, string>> = {
 /** The pill for the attempt shown: its work state, in the session's own words where they differ. */
 function attemptPill(attempt: Attempt) {
   const own = attempt.session_state === 'cancelling' ? 'cancelling' : attempt.state
-  return { state: workState(own), label: OWN_WORDS[own] }
+  const pill = workPill(own, attempt.session_state)
+  return { state: pill.state, label: OWN_WORDS[own] ?? pill.label }
 }
 
 function sameDay(a: string, b: string) {

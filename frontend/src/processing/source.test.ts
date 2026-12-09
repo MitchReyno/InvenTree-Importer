@@ -81,7 +81,11 @@ describe('retainedJobsSource', () => {
       failed: 1,
     })
     expect(source.steps.find((step) => step.step === 'research')).toMatchObject({ waiting: 1 })
-    expect(source.steps.find((step) => step.step === 'inventory')).toMatchObject({ failed: 1 })
+    // An interrupted job waits for the operator's message or fresh session; it hasn't failed.
+    expect(source.steps.find((step) => step.step === 'inventory')).toMatchObject({
+      waiting: 1,
+      failed: 0,
+    })
   })
 
   it('reports no sessions for the fixture profile', () => {

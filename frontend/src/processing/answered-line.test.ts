@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { SessionStateDto } from '@invimport/contracts'
 import {
   answered,
   choiceQuestion,
@@ -23,16 +24,34 @@ describe('answeredLine', () => {
     expect(line.status).toBe('waiting for Examine to read it')
   })
 
-  it('says a session that isn’t running reads it when it resumes', () => {
-    for (const sessionState of ['waiting_input', 'queued', 'finished'] as const) {
+  // Written out by hand, so a change to the wording shows here. A message resumes interrupted,
+  // waiting_input and finished sessions, and the queue a queued one; the stopped states never run
+  // again, and Start fresh keeps the inbox for the fresh session (`session-replacement.ts`).
+  const UNREAD_STATUS: Record<SessionStateDto, string> = {
+    running: 'waiting for Examine to read it',
+    cancelling: 'Examine reads it once a fresh session starts',
+    queued: 'Examine will read it when it resumes',
+    waiting_for_capacity: 'Examine will read it when it resumes',
+    waiting_input: 'Examine will read it when it resumes',
+    finished: 'Examine will read it when it resumes',
+    interrupted: 'Examine will read it when it resumes',
+    failed: 'Examine reads it once a fresh session starts',
+    resume_unavailable: 'Examine reads it once a fresh session starts',
+    waiting_for_login: 'Examine reads it once a fresh session starts',
+    cancelled: 'Examine reads it once a fresh session starts',
+  }
+
+  it.each(Object.entries(UNREAD_STATUS) as [SessionStateDto, string][])(
+    'says when a %s session reads an unread answer',
+    (sessionState, status) => {
       const line = answeredLine({
         question: answered(choiceQuestion(), fullAnswer('Contents verified')),
         sessionState,
         stage,
       })
-      expect(line.status).toBe('Examine will read it when it resumes')
-    }
-  })
+      expect(line.status).toBe(status)
+    },
+  )
 
   it('turns the clock into a tick once read, with its time when one was kept', () => {
     const read = answeredLine({
