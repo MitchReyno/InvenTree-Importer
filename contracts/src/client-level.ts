@@ -1,0 +1,15 @@
+/**
+ * The write contract a browser build speaks. Every Intake API request names it, and a server
+ * refuses a write from any level it doesn't support, older or newer, before changing anything.
+ * A PR that changes what a write means moves it, so a tab left open across a deploy or a rollback
+ * of the same live protocol can't send a write the server reads differently.
+ */
+export const CLIENT_LEVEL = 3
+export const CLIENT_LEVEL_HEADER = 'x-intake-client-level'
+/**
+ * The database history a response came from, or `none` without a database. A browser sends back
+ * the one its state was built on with every write, and a write naming another one is refused.
+ */
+export const HISTORY_HEADER = 'x-intake-history'
+/** Marks a refusal of an unsupported client level, so the browser latches update-required. */
+export const UPDATE_REQUIRED_HEADER = 'x-intake-update-required'

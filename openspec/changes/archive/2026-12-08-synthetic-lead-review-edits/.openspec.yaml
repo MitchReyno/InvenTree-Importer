@@ -1,0 +1,4 @@
+schema: bench-intake
+created: 2026-12-06
+# Behavior of the synthetic-session/1 fixture agent only; no spec-level requirement changes.
+skip_specs: true

@@ -1,0 +1,403 @@
+import { HISTORY_HEADER, UPDATE_REQUIRED_HEADER } from '@invimport/contracts'
+
+/**
+ * Why this page may no longer write: the server speaks a newer live protocol, so this build's
+ * requests may no longer mean what the server expects; or it runs without a database. Until the
+ * page adopts a restored history, `history_changed` stops every request, reads included.
+ */
+export type WriteBlock = 'update_required' | 'no_database' | 'history_changed'
+
+/** Whether a block stops dismissal without explicit discard because writes can no longer reach the current view. */
+export function isBoundaryBlock(reason: WriteBlock | null) {
+  return reason === 'history_changed' || reason === 'update_required'
+}
+
+/** The response header naming the database history, or `none` for a server without a database. */
+export const NO_DATABASE_HEADER = HISTORY_HEADER
+
+/** Thrown, at dispatch, by a mutating request this page may no longer send. */
+export class WritesBlocked extends Error {
+  constructor(readonly reason: WriteBlock) {
+    super(`writes_blocked:${reason}`)
+  }
+}
+
+/**
+ * Thrown in place of a response to a request sent before the page saw another database history.
+ * Its outcome on the earlier history is unknown and must never be applied to the new one.
+ */
+export class HistoryChanged extends WritesBlocked {
+  constructor(
+    readonly status: number | null = null,
+    readonly dispatched = status !== null,
+  ) {
+    super('history_changed')
+  }
+}
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const INTAKE_API = /^\/api\/v1\//
+const HISTORY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** Statuses whose responses can't carry a body. */
+const NULL_BODY_STATUS = new Set([101, 204, 205, 304])
+
+/** Whether a string is a canonical database history UUID. */
+export function isValidHistoryUuid(value: unknown): value is string {
+  return typeof value === 'string' && HISTORY_UUID.test(value)
+}
+
+/**
+ * Thrown when an Intake API response carries no history header after the page already observed
+ * a history, keeping unmarked rollback or proxy responses out of history-owned views.
+ */
+export class UnqualifiedHistory extends Error {
+  constructor(readonly status: number) {
+    super('unqualified_history')
+  }
+}
+
+/** Whether an error came from the history/write gate and must not be treated as an ordinary failure. */
+export function isWriteGateError(error: unknown): error is WritesBlocked | UnqualifiedHistory {
+  return error instanceof WritesBlocked || error instanceof UnqualifiedHistory
+}
+
+/** The audited POSTs that only read: the Records existing-record lookup. */
+const READ_ONLY_POSTS = [/^\/api\/v1\/batches\/[^/]+\/records\/existing\/lookup$/]
+
+/**
+ * Whether a request may still be sent once writes are blocked. After update-required the
+ * read-only POSTs stop too: the server's CSRF token may have changed, and the latch outlasts any
+ * bootstrap refresh, so only a reload reopens them.
+ */
+export function readsOnly(method: string, url: URL, reason: WriteBlock | null = null) {
+  if (READ_METHODS.has(method.toUpperCase())) {
+    return true
+  }
+
+  return (
+    reason !== 'update_required' &&
+    method.toUpperCase() === 'POST' &&
+    READ_ONLY_POSTS.some((path) => path.test(url.pathname))
+  )
+}
+
+function requestOf(input: RequestInfo | URL, init: RequestInit | undefined) {
+  if (input instanceof Request) {
+    return { method: init?.method ?? input.method, url: new URL(input.url) }
+  }
+
+  return { method: init?.method ?? 'GET', url: new URL(String(input), location.origin) }
+}
+
+type ObservedHistory = { kind: 'unobserved' } | { kind: 'none' } | { kind: 'history'; id: string }
+
+/**
+ * The page's write latch. Once latched it stays latched for the page's lifetime, across batch
+ * navigation and token rotation, and its `fetch` refuses every mutating request at dispatch:
+ * queued saves, retries and the runner's direct calls included.
+ */
+export function createWriteGate(
+  transport: typeof fetch = (...args) => fetch(...args),
+  onUnqualified?: () => void,
+) {
+  let blocked: WriteBlock | null = null
+
+  const isUpdateRequired = () => blocked === 'update_required'
+
+  const listeners = new Set<() => void>()
+  // Whether this page has observed no history yet, explicit `none` (no DB), or a history UUID.
+  let observed: ObservedHistory = { kind: 'unobserved' }
+  // The replacement target observed during a pending boundary, or undefined for a same-id head regression.
+  let pendingCandidate: { kind: 'history'; id: string } | { kind: 'none' } | undefined
+  // Set from the moment another history (or a head moving backwards) is seen until it is adopted.
+  let boundary = false
+  // Bumped at each boundary or update_required latch so pre-event responses are fenced.
+  let generation = 0
+  // Bumped only on restore boundaries so bootstrap restarts independently without resetting cold update_required.
+  let boundaryGeneration = 0
+  // Bumped at each adoption, so the page's server state remounts even for the same history.
+  let epoch = 0
+
+  const notify = () => {
+    for (const listener of listeners) {
+      listener()
+    }
+  }
+
+  /** Earlier reads, queued writes and waiters belong to the history before this point. */
+  const markBoundary = (candidate?: { kind: 'history'; id: string } | { kind: 'none' }) => {
+    generation += 1
+    boundaryGeneration += 1
+    boundary = true
+    pendingCandidate = candidate
+    notify()
+  }
+
+  /** Records a history a response, bootstrap or `ready` named; any change from observed state is a boundary. */
+  const observeHistory = (id: string) => {
+    if (!boundary) {
+      if (observed.kind === 'unobserved') {
+        observed = { kind: 'history', id }
+        notify()
+        return
+      }
+      if (observed.kind !== 'history' || observed.id !== id) {
+        markBoundary({ kind: 'history', id })
+      }
+      return
+    }
+    if (pendingCandidate === undefined) {
+      if (observed.kind !== 'history' || observed.id !== id) {
+        markBoundary({ kind: 'history', id })
+      } else {
+        pendingCandidate = { kind: 'history', id }
+      }
+      return
+    }
+    if (pendingCandidate.kind !== 'history' || pendingCandidate.id !== id) {
+      markBoundary({ kind: 'history', id })
+    }
+  }
+
+  /** Records an explicit no-database header; after a configured history this starts a boundary to none. */
+  const observeNoDatabase = () => {
+    if (!boundary) {
+      if (observed.kind === 'unobserved') {
+        observed = { kind: 'none' }
+        latch('no_database')
+        return
+      }
+      if (observed.kind === 'history') {
+        markBoundary({ kind: 'none' })
+      } else {
+        latch('no_database')
+      }
+      return
+    }
+    if (pendingCandidate?.kind !== 'none') {
+      markBoundary({ kind: 'none' })
+    }
+  }
+
+  /**
+   * The page starts again on this history (none from a server without a database, or from an
+   * earlier build): its server state remounts and requests resume.
+   */
+  const adoptHistory = (id: string | undefined) => {
+    observed = id === undefined ? { kind: 'none' } : { kind: 'history', id }
+    pendingCandidate = undefined
+    boundary = false
+    epoch += 1
+    notify()
+  }
+
+  /** Latches writes off; update-required replaces no-database, invalidates in-flight responses, and stays latched. */
+  const latch = (reason: WriteBlock) => {
+    if (blocked === reason || blocked === 'update_required') {
+      return
+    }
+    blocked = reason
+    if (reason === 'update_required') {
+      generation += 1
+    }
+    notify()
+  }
+
+  const fenceResponse = (
+    target: Response,
+    dispatched: number,
+    status: number,
+    owner?: number,
+  ): Response => {
+    const check = () => {
+      if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
+        throw new HistoryChanged(status)
+      }
+    }
+
+    const baseClone = target.clone.bind(target)
+    const baseJson = target.json.bind(target)
+    const baseText = target.text.bind(target)
+    const baseBuffer = target.arrayBuffer.bind(target)
+    target.clone = () => fenceResponse(baseClone(), dispatched, status, owner)
+    target.json = async () => {
+      check()
+      let decoded: unknown
+      try {
+        decoded = await baseJson()
+      } catch (error) {
+        check()
+        throw error
+      }
+      check()
+      return decoded
+    }
+    target.text = async () => {
+      check()
+      let text: string
+      try {
+        text = await baseText()
+      } catch (error) {
+        check()
+        throw error
+      }
+      check()
+      return text
+    }
+    target.arrayBuffer = async () => {
+      check()
+      let buffer: ArrayBuffer
+      try {
+        buffer = await baseBuffer()
+      } catch (error) {
+        check()
+        throw error
+      }
+      check()
+      return buffer
+    }
+    return target
+  }
+
+  const sendGated = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+    owner?: number,
+  ): Promise<Response> => {
+    if (owner !== undefined && owner !== epoch) {
+      throw new HistoryChanged()
+    }
+    const request = requestOf(input, init)
+    if (blocked !== null && !readsOnly(request.method, request.url, blocked)) {
+      throw new WritesBlocked(blocked)
+    }
+    if (boundary) {
+      throw new HistoryChanged()
+    }
+
+    const dispatched = generation
+    const currentHistory = observed.kind === 'history' ? observed.id : undefined
+    const intake = request.url.origin === location.origin && INTAKE_API.test(request.url.pathname)
+    let response: Response
+    try {
+      if (intake && currentHistory !== undefined && input instanceof Request) {
+        const stamped = new Request(input, init)
+        stamped.headers.set(HISTORY_HEADER, currentHistory)
+        response = await transport(stamped)
+      } else if (intake && currentHistory !== undefined) {
+        const headers = new Headers(init?.headers)
+        headers.set(HISTORY_HEADER, currentHistory)
+        response = await transport(input, { ...init, headers: Object.fromEntries(headers) })
+      } else {
+        response = await transport(input, init)
+      }
+    } catch (error) {
+      if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
+        throw new HistoryChanged(null, true)
+      }
+      throw error
+    }
+    // Sent under an earlier history: neither its body, its refusal nor its history header
+    // describes this one, and a history it names must not start another boundary.
+    if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
+      throw new HistoryChanged(response.status)
+    }
+    const named = intake ? response.headers.get(HISTORY_HEADER) : null
+    if (named === 'none') {
+      observeNoDatabase()
+    } else if (named !== null) {
+      if (isValidHistoryUuid(named)) {
+        observeHistory(named)
+      } else {
+        latch('update_required')
+        throw new WritesBlocked('update_required')
+      }
+    }
+    if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
+      throw new HistoryChanged(response.status)
+    }
+    // The server refused this build's write contract before changing anything.
+    if (response.headers.get(UPDATE_REQUIRED_HEADER) !== null) {
+      latch('update_required')
+      throw new WritesBlocked('update_required')
+    }
+    // Once history is observed, unmarked Intake responses cannot enter history-owned views;
+    // ask bootstrap to distinguish a rollback from a transient proxy failure.
+    if (intake && observed.kind !== 'unobserved' && named === null) {
+      onUnqualified?.()
+      if (isUpdateRequired()) {
+        throw new WritesBlocked('update_required')
+      }
+      throw new UnqualifiedHistory(response.status)
+    }
+    const sameOriginRunner =
+      request.url.origin === location.origin && request.url.pathname.startsWith('/personal-runner/')
+    if (!intake && !sameOriginRunner) {
+      return response
+    }
+
+    // The body is read here, and decoding is fenced, so nothing decoded after a boundary returns.
+    let body: ArrayBuffer | null = null
+    if (!NULL_BODY_STATUS.has(response.status)) {
+      try {
+        body = await response.arrayBuffer()
+      } catch (error) {
+        if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
+          throw new HistoryChanged(response.status, true)
+        }
+        throw error
+      }
+    }
+    if (generation !== dispatched || (owner !== undefined && owner !== epoch)) {
+      throw new HistoryChanged(response.status)
+    }
+
+    return fenceResponse(
+      new Response(body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      }),
+      dispatched,
+      response.status,
+      owner,
+    )
+  }
+
+  const gatedFetch: typeof fetch = (input, init) => sendGated(input, init)
+
+  /**
+   * A fetch for one server-state mount: once the page adopts another history it refuses to
+   * send, so a continuation left from the earlier mount can't write to the new history.
+   */
+  const bound = (owner = epoch): typeof fetch => {
+    return (input, init) => sendGated(input, init, owner)
+  }
+
+  return {
+    blocked: () =>
+      blocked === 'update_required' ? 'update_required' : boundary ? 'history_changed' : blocked,
+    latch,
+    history: () => (observed.kind === 'history' ? observed.id : undefined),
+    hasObserved: () => observed.kind !== 'unobserved',
+    boundary: () => boundary,
+    epoch: () => epoch,
+    generation: () => generation,
+    boundaryGeneration: () => boundaryGeneration,
+    bound,
+    observeHistory,
+    observeNoDatabase,
+    markBoundary,
+    adoptHistory,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    fetch: gatedFetch,
+  }
+}
+
+export type WriteGate = ReturnType<typeof createWriteGate>

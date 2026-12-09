@@ -1,0 +1,388 @@
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient, type QueryKey } from '@tanstack/react-query'
+import {
+  LIVE_PROTOCOL,
+  validate,
+  type LiveFrameDto,
+  type LiveReadyCursorDto,
+} from '@invimport/contracts'
+import { strictJson } from '@invimport/contracts/json'
+import { RETAINED_POLL_INTERVAL_MS } from '#/queries/client'
+import { serverQueryKey } from '#/queries/scope'
+import { cancelVerified, freshReads } from '#/queries/fresh-reads'
+import {
+  RetainedPollIntervalContext,
+  ServerScopeContext,
+  UpdateHealthContext,
+  useWriteGate,
+  useWritesBlocked,
+  type LiveConnection,
+} from '#/context'
+import { Small } from '#/components/ui'
+import { useOnForeground } from '#/browser/useOnForeground'
+
+export const LIVE_UPDATE_FRESH_MS = 30_000
+
+interface Props {
+  csrfToken: string | null
+  refreshBootstrap: () => void
+  children: ReactNode
+  showStatus?: boolean
+}
+
+/** Socket frames invalidate reads only. Drafts and domain command lifecycles stay with their owners. */
+export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus = true }: Props) {
+  const scope = useContext(ServerScopeContext)
+  const queryClient = useQueryClient()
+  const [health, setHealth] = useState<{ state: LiveConnection; observedAt: number | null }>({
+    state: 'connecting',
+    observedAt: null,
+  })
+  const gate = useWriteGate()
+  // A latched update stands for the page's lifetime, whatever socket or route comes next. A server
+  // without a database blocks writes too, but needs no update and serves no live route.
+  const blocked = useWritesBlocked()
+  const updateRequired = blocked === 'update_required'
+  // Another history was seen: this socket's cursors and bindings belong to the earlier one, so it
+  // retires and the page polls until it remounts on the restored history.
+  const historyChanged = blocked === 'history_changed'
+  const shownHealth: typeof health = updateRequired
+    ? { state: 'update_required', observedAt: health.observedAt }
+    : historyChanged
+      ? { state: 'polling', observedAt: health.observedAt }
+      : health
+  const connection = shownHealth.state
+  const [truncated, setTruncated] = useState(false)
+  // The latest `ready` cursors, each with its batch, advanced by each accepted `changed` frame.
+  const cursors = useRef<LiveReadyCursorDto[]>([])
+  // The live connection's foreground work: check the last-frame deadline, then reconcile.
+  const onForeground = useRef<() => void>(() => undefined)
+  // Set when a subscription is replaced locally; its successor reconciles at once.
+  const replaced = useRef(false)
+  useOnForeground(() => onForeground.current())
+  useEffect(() => {
+    if (!scope || updateRequired || historyChanged) {
+      return
+    }
+    let stopped = false
+    let socket: WebSocket | undefined
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let deadline: ReturnType<typeof setInterval> | undefined
+    let invalidate: ReturnType<typeof setTimeout> | undefined
+    // Keys being reconciled, each with whether another hint arrived since its pass began.
+    const reconciling = new Map<string, { queued: boolean }>()
+    let attempt = 0
+    let lastFrame = Date.now()
+    const registry = freshReads(queryClient)
+    // A socket of an earlier history no longer speaks for the page, even to require an update.
+    const generation = gate?.generation()
+
+    const sameHistory = () => gate === undefined || gate.generation() === generation
+
+    /** The server speaks a newer protocol: stop for good and refuse every write from now on. */
+    const requireUpdate = () => {
+      if (!sameHistory()) {
+        return
+      }
+      setHealth({ state: 'update_required', observedAt: Date.now() })
+      stopped = true
+      clearInterval(deadline)
+      registry.noteCoverageLost()
+      gate?.latch('update_required')
+    }
+
+    /**
+     * A retired socket's close: it no longer reconnects or covers anything, but a protocol
+     * mismatch still latches the page, which the replacement may not report before a write.
+     */
+    const retiredClose = (event: { code: number }) => {
+      if (event.code === 1002 && sameHistory()) {
+        gate?.latch('update_required')
+      }
+    }
+
+    // A frame says saved state changed: commands with no revision wait for a read started after it,
+    // from now, not from when reconciliation gets to run.
+    const hinted = () => {
+      if (!stopped) {
+        registry.noteHint()
+      }
+      reconcile()
+    }
+
+    /**
+     * The socket stopped covering this scope: every read is stamped, so nothing verified before
+     * the loss lets a revisionless command through, and polling starts before a new socket.
+     */
+    const lost = () => {
+      clearInterval(deadline)
+      socket = undefined
+      registry.noteCoverageLost()
+      refreshBootstrap()
+      schedule()
+      reconcile()
+    }
+
+    /** Retires a socket that missed its last-frame deadline, without waiting for its close. */
+    const expire = (current: WebSocket) => {
+      current.onmessage = null
+      current.onclose = retiredClose
+      current.onerror = null
+      current.close()
+      lost()
+    }
+
+    /** True once the live socket has gone `LIVE_UPDATE_FRESH_MS` with no frame; it is then retired. */
+    const checkDeadline = () => {
+      const current = socket
+      if (stopped || !current || Date.now() - lastFrame <= LIVE_UPDATE_FRESH_MS) {
+        return false
+      }
+      expire(current)
+      return true
+    }
+
+    const reconcile = () => {
+      if (stopped || invalidate !== undefined) {
+        return
+      }
+      invalidate = setTimeout(() => {
+        invalidate = undefined
+        refreshRetainedReads()
+      }, 100)
+    }
+
+    // Each key is reconciled on its own, so a slow read never holds back another key's refresh.
+    const refreshRetainedReads = () => {
+      for (const query of queryClient
+        .getQueryCache()
+        .findAll({ queryKey: serverQueryKey(scope) })) {
+        // A read with a server-side effect is refreshed only by its owner.
+        if (query.meta?.liveReconcile !== false) {
+          refreshRetainedRead(query.queryKey, query.queryHash)
+        }
+      }
+    }
+
+    const refreshRetainedRead = (queryKey: QueryKey, hash: string) => {
+      const running = reconciling.get(hash)
+      if (running) {
+        running.queued = true
+        return
+      }
+      const pass = { queued: true }
+      reconciling.set(hash, pass)
+      void (async () => {
+        try {
+          while (pass.queued && !stopped) {
+            pass.queued = false
+            // Invalidation alone can adopt an initial read that predates the hint. Cancelling
+            // through the registry keeps a cancelled request from ever verifying a command.
+            await cancelVerified(queryClient, { queryKey, exact: true }, { silent: true })
+            if (!stopped) {
+              await queryClient.invalidateQueries({ queryKey, exact: true })
+            }
+          }
+        } finally {
+          reconciling.delete(hash)
+        }
+      })()
+    }
+
+    /**
+     * The cursor a frame advances: its stream must be in this socket's latest `ready`, bound to
+     * the same batch, and the frame must be ahead of it. Anything else is an invalid frame.
+     */
+    const boundCursor = (
+      bindings: LiveReadyCursorDto[] | undefined,
+      frame: { batch_id: string; stream_id: string; sequence: string },
+    ) => {
+      const cursor = bindings?.find((candidate) => candidate.stream_id === frame.stream_id)
+      if (!cursor) {
+        throw new Error('unknown_stream')
+      }
+      if (cursor.batch_id !== frame.batch_id) {
+        throw new Error('stream_batch_mismatch')
+      }
+      if (BigInt(frame.sequence) <= BigInt(cursor.sequence)) {
+        throw new Error('cursor_not_ahead')
+      }
+      return cursor
+    }
+
+    const connect = () => {
+      if (stopped || !csrfToken || typeof WebSocket === 'undefined') {
+        setHealth({ state: 'polling', observedAt: Date.now() })
+        return
+      }
+      setHealth({ state: 'connecting', observedAt: Date.now() })
+      try {
+        const url = new URL('/api/v1/live', scope.origin)
+        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+        socket = new WebSocket(url)
+      } catch {
+        schedule()
+        return
+      }
+      const current = socket
+      // Bindings this socket's own `ready` accepted; the resume cursors don't check its frames.
+      let bindings: LiveReadyCursorDto[] | undefined
+      lastFrame = Date.now()
+      current.onopen = () => {
+        if (stopped) {
+          current.close()
+          return
+        }
+        current.send(
+          JSON.stringify({
+            type: 'subscribe',
+            protocol: LIVE_PROTOCOL,
+            csrf_token: csrfToken,
+            cursors: cursors.current.map(({ stream_id, sequence }) => ({ stream_id, sequence })),
+          }),
+        )
+      }
+      current.onmessage = (event) => {
+        // A frame after the deadline arrives on a socket that no longer covers the scope, and
+        // one after a boundary describes the earlier history.
+        if (stopped || !sameHistory() || gate?.boundary() || checkDeadline()) {
+          return
+        }
+        try {
+          if (typeof event.data !== 'string' || event.data.length > 65536) {
+            throw new Error('invalid_frame')
+          }
+          const value = strictJson(event.data)
+          validate('LiveFrame', value)
+          const frame = value as LiveFrameDto
+          lastFrame = Date.now()
+          setHealth((previous) =>
+            previous.state === 'live' ? { state: 'live', observedAt: lastFrame } : previous,
+          )
+          if (frame.type === 'ready') {
+            if (
+              new Set(frame.cursors.map((cursor) => cursor.stream_id)).size !== frame.cursors.length
+            ) {
+              throw new Error('duplicate_cursor')
+            }
+            if (frame.history_id) {
+              gate?.observeHistory(frame.history_id)
+            }
+            // This page's cursors only ever come from this server, so a lower head means the
+            // stream's history moved backwards even under the same id.
+            if (!gate?.boundary()) {
+              const regressed = frame.cursors.some((cursor) => {
+                const held = cursors.current.find((known) => known.stream_id === cursor.stream_id)
+                return held !== undefined && BigInt(cursor.sequence) < BigInt(held.sequence)
+              })
+              if (regressed) {
+                gate?.markBoundary()
+              }
+            }
+            if (gate?.boundary()) {
+              // The Effect retires this socket; its frames no longer describe this page's state.
+              stopped = true
+              return
+            }
+            // A replacement can drop a stream or move one past a window no frame described,
+            // so nothing read under the earlier bindings stays proven.
+            if (bindings) {
+              registry.noteCoverageLost()
+            }
+            bindings = frame.cursors
+            cursors.current = frame.cursors
+            setTruncated(frame.truncated)
+            setHealth({ state: 'live', observedAt: Date.now() })
+            attempt = 0
+            hinted()
+          } else if (frame.type === 'changed') {
+            const previous = boundCursor(bindings, frame)
+            previous.sequence = frame.sequence
+            hinted()
+          } else if (frame.type === 'progress') {
+            // Display-only, and nothing shows it yet: checked like its window's hint, then dropped.
+            boundCursor(bindings, frame)
+          }
+        } catch {
+          requireUpdate()
+          current.close(3002, 'invalid_frame')
+        }
+      }
+      current.onerror = () => current.close()
+      current.onclose = (event) => {
+        if (stopped) {
+          retiredClose(event)
+          return
+        }
+        clearInterval(deadline)
+        if (event.code === 1002) {
+          requireUpdate()
+          return
+        }
+        lost()
+      }
+      // Background tabs throttle this timer; frames, the foreground and dispatch check it too.
+      deadline = setInterval(checkDeadline, 5000)
+    }
+
+    const schedule = () => {
+      if (stopped) {
+        return
+      }
+      setHealth({ state: 'polling', observedAt: Date.now() })
+      clearTimeout(retry)
+      retry = setTimeout(
+        connect,
+        Math.min(30000, 1000 * 2 ** Math.min(attempt++, 5)) + Math.random() * 250,
+      )
+    }
+
+    onForeground.current = () => {
+      if (!checkDeadline()) {
+        reconcile()
+      }
+    }
+    const unwatch = registry.watchCoverage(checkDeadline)
+    connect()
+    if (replaced.current) {
+      // Fallback reads start now, so a read after the replacement can verify before its ready.
+      replaced.current = false
+      reconcile()
+    }
+    return () => {
+      stopped = true
+      clearTimeout(retry)
+      clearTimeout(invalidate)
+      clearInterval(deadline)
+      onForeground.current = () => undefined
+      unwatch()
+      socket?.close()
+      // A replacement (a rotated token or scope change) covers nothing until its own ready.
+      registry.noteCoverageLost()
+      replaced.current = true
+    }
+  }, [scope, csrfToken, queryClient, refreshBootstrap, gate, updateRequired, historyChanged])
+  let status = 'Connecting live updates…'
+  if (connection === 'live') {
+    status = 'Live updates connected'
+  }
+  if (connection === 'polling') {
+    status = 'Live updates unavailable; checking saved state periodically'
+  }
+  if (connection === 'update_required') {
+    status = 'Application update required. Save or discard unsaved work before reloading.'
+  }
+  const interval = connection === 'live' ? (truncated ? 15000 : false) : RETAINED_POLL_INTERVAL_MS
+  return (
+    <RetainedPollIntervalContext.Provider value={interval}>
+      <UpdateHealthContext.Provider value={{ ...shownHealth, truncated }}>
+        {showStatus && csrfToken && (
+          <Small role="status" aria-live="polite">
+            {status}
+          </Small>
+        )}
+        {children}
+      </UpdateHealthContext.Provider>
+    </RetainedPollIntervalContext.Provider>
+  )
+}

@@ -1,0 +1,734 @@
+import { performance } from 'node:perf_hooks'
+import { setImmediate as nextTask } from 'node:timers/promises'
+import { strictJson } from '@invimport/contracts/json'
+import { assertRawOutputCapture, type RawOutputCaptureDto } from '@invimport/contracts'
+import {
+  frameText,
+  sizeMarker,
+  STEP_MAX_BYTES,
+  utf8Bytes,
+  withinWalkLimits,
+  type RawOutputProvider,
+  type WorkBudget,
+} from './raw-output-frames.ts'
+import {
+  decodedFully,
+  Redactor,
+  tooDeeplyEscaped,
+  type KnownSecret,
+} from './raw-output-redaction.ts'
+
+export type { RawOutputProvider } from './raw-output-frames.ts'
+
+/** Every bound the recorder applies, in one place. Sizes are UTF-8 bytes. */
+export const RAW_OUTPUT_LIMITS = {
+  /** Stdout's first whole lines, markers included. */
+  headBytes: 32 * 1024,
+  /** Stdout's last whole lines, the gap and closing markers included. */
+  tailBytes: 224 * 1024,
+  /** Stderr's last bytes, markers included. */
+  stderrBytes: 64 * 1024,
+  /** Decoded text walked while the turn runs, for frames that still fit in the head. */
+  liveWalkBytes: 8 * 1024 * 1024,
+  /** Raw line bytes held for the tail until the CLI closes, oldest dropped first. */
+  ringBytes: 8 * 1024 * 1024,
+  ringLines: 4096,
+  /** Text walked at close, newest line first. */
+  closeWalkBytes: 8 * 1024 * 1024,
+  /** All scanning, parsing, redaction and serialization for one turn. */
+  workBytes: 16 * 1024 * 1024,
+  /** The work backstop: finalization past it keeps what it has and is marked incomplete. */
+  finalizeMs: 500,
+  /** The longest the final credential-store read may take. */
+  storeReadMs: 200,
+  /** How long a caller waits for a pending capture once its result is latched. */
+  waitMs: 500,
+} as const
+
+/** Room kept in the tail for the gap marker and the closing marker. */
+const TAIL_MARKER_RESERVE_BYTES = 256
+/** Room kept in stderr's tail for its omission marker. */
+const STDERR_MARKER_RESERVE_BYTES = 64
+/** Close-time lines processed between yields, so an abort or a timer can run. */
+/**
+ * The longest finalization runs before it yields, so the capture wait's timer and a discard
+ * are seen within this much of their time, plus at most one line's walk.
+ */
+const SLICE_MS = 4
+
+export type StdoutRefusal = 'output limit' | 'frame limit' | 'queue limit'
+
+/**
+ * What `AgentChild` reports about one turn's output. Every call is cheap while the turn runs:
+ * only frames that still fit in the head are walked; later lines are kept as raw bytes.
+ */
+export interface ChildOutputTap {
+  /** The provider CLI itself is known to be running. */
+  providerStarted(): void
+  /** A stdout chunk, counted before anything else is decided about it. */
+  stdoutChunk(bytes: number): void
+  /** A whole line `AgentChild` accepted, with the frame it parsed. `line` may be a view. */
+  stdoutLine(line: Buffer, frame: unknown): void
+  /** A whole line that wasn't valid JSON. */
+  stdoutInvalidLine(bytes: number): void
+  /** Bytes `AgentChild` refused, with the limit they passed. */
+  stdoutRefused(bytes: number, reason: StdoutRefusal): void
+  /** A partial line still buffered when the turn failed or was cancelled. */
+  stdoutPartialLine(bytes: number): void
+  /** Output read after a failure, counted and never kept. */
+  stdoutDiscarded(bytes: number): void
+  /** The last line had no newline when the CLI closed. */
+  stdoutUnterminated(bytes: number): void
+  /** A stderr chunk; `accepted` is false once it passed the limit or followed a failure. */
+  stderrChunk(chunk: Buffer, accepted: boolean): void
+  /** The output ended early: a refusal, another failure, cancellation or a reap. */
+  endedEarly(): void
+}
+
+/** Where the record's text may come from, decided by the turn's credential route. */
+export type RawOutputRoute =
+  | { kind: 'text' }
+  | {
+      kind: 'claude_vm_subscription'
+      /** Reads the store's current token at finalization, giving up after `timeoutMs`. */
+      readStore: (timeoutMs: number, signal?: AbortSignal) => Promise<string | undefined>
+    }
+  | { kind: 'withheld' }
+
+export interface RawOutputRecorderOptions {
+  provider: RawOutputProvider
+  route: RawOutputRoute
+  /** Values known to be secret: the capability, credentials and secret-named environment values. */
+  secrets: readonly KnownSecret[]
+  /** Home directories, each shown as `~`: the CLI's and the runtime's own. */
+  homes?: readonly string[]
+  now?: () => number
+}
+
+type StdoutEntry =
+  | { kind: 'line'; raw: Buffer }
+  /** A line too long to inspect, kept as its size alone without copying its bytes. */
+  | { kind: 'sized'; bytes: number }
+  | { kind: 'marker'; text: string }
+
+/** The bytes of stdout an entry stands for. */
+function entryBytes(entry: StdoutEntry) {
+  return entry.kind === 'line' ? entry.raw.length : entry.kind === 'sized' ? entry.bytes : 0
+}
+
+/** Work charged before each step against the turn's budget, refusing any step over 1 MiB. */
+class TurnBudget implements WorkBudget {
+  private spent = 0
+
+  constructor(private readonly total: number) {}
+
+  charge(bytes: number) {
+    if (bytes > STEP_MAX_BYTES || this.spent + bytes > this.total) {
+      return false
+    }
+    this.spent += bytes
+    return true
+  }
+}
+
+/** Yields when a slice of work has run; false once the capture is lost. */
+type Slicer = () => Promise<boolean>
+
+function slicer(lost: () => boolean): Slicer {
+  let since = performance.now()
+  return async () => {
+    if (performance.now() - since >= SLICE_MS) {
+      await nextTask()
+      since = performance.now()
+    }
+    return !lost()
+  }
+}
+
+/** A view that can't be decoded; the last check treats it as a leak. */
+const TOO_DEEP = '\u0000too deeply escaped'
+
+/** Every string and property name in a parsed value, each also with its escapes undone. */
+function collectStrings(value: unknown, into: string[]) {
+  if (typeof value === 'string') {
+    into.push(value, decodedFully(value) ?? TOO_DEEP)
+  } else if (Array.isArray(value)) {
+    value.forEach((item) => collectStrings(item, into))
+  } else if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      into.push(key, decodedFully(key) ?? TOO_DEEP)
+      collectStrings(item, into)
+    }
+  }
+}
+
+/** The last `budget` bytes of `text`, starting on a UTF-8 character boundary. */
+function utf8Tail(text: string, budget: number) {
+  const bytes = Buffer.from(text, 'utf8')
+  let start = Math.max(0, bytes.length - budget)
+  while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) {
+    start += 1
+  }
+  return bytes.subarray(start).toString('utf8')
+}
+
+/** The first `budget` bytes of `text`, ending on a UTF-8 character boundary. */
+function utf8Head(text: string, budget: number) {
+  const bytes = Buffer.from(text, 'utf8')
+  let end = Math.min(bytes.length, budget)
+  while (end > 0 && end < bytes.length && (bytes[end]! & 0xc0) === 0x80) {
+    end -= 1
+  }
+  return bytes.subarray(0, end).toString('utf8')
+}
+
+/**
+ * One turn's bounded, redacted record of what its CLI printed. `AgentChild` feeds it through
+ * `ChildOutputTap`; `finalize` builds the record after the turn's result is latched.
+ */
+export class RawOutputRecorder implements ChildOutputTap {
+  private readonly redactor: Redactor
+  private readonly budget = new TurnBudget(RAW_OUTPUT_LIMITS.workBytes)
+  private readonly now: () => number
+  private readonly withheld: boolean
+  private started = false
+  private detached = false
+  private incomplete = false
+  private early = false
+
+  private readonly head: string[] = []
+  private headBytes = 0
+  private headOpen = true
+  private liveWalked = 0
+  private readonly ring: StdoutEntry[] = []
+  private ringBytes = 0
+
+  private stdoutReadBytes = 0
+  private stdoutRefusedBytes = 0
+  private stdoutOmittedBytes = 0
+  private linesRead = 0
+  private linesOmitted = 0
+  private discardedBytes = 0
+
+  private readonly stderr: Buffer[] = []
+  private stderrReadBytes = 0
+  private stderrRefusedBytes = 0
+
+  constructor(private readonly options: RawOutputRecorderOptions) {
+    this.redactor = new Redactor(options.secrets, options.homes)
+    this.now = options.now ?? (() => performance.now())
+    this.withheld = options.route.kind === 'withheld'
+  }
+
+  /** Runs one tap's work; an exception detaches the recorder and marks the record incomplete. */
+  private guarded(work: () => void) {
+    if (this.detached) {
+      return
+    }
+    try {
+      work()
+    } catch {
+      this.detached = true
+      this.incomplete = true
+    }
+  }
+
+  providerStarted() {
+    this.started = true
+  }
+
+  stdoutChunk(bytes: number) {
+    this.started = true
+    this.stdoutReadBytes += bytes
+  }
+
+  stdoutLine(line: Buffer, frame: unknown) {
+    this.linesRead += 1
+    if (this.withheld) {
+      return
+    }
+    this.guarded(() => this.acceptLine(line, frame))
+  }
+
+  stdoutInvalidLine(bytes: number) {
+    this.linesRead += 1
+    this.stdoutRefusedBytes += bytes
+    this.marker(sizeMarker(bytes, 'invalid'))
+  }
+
+  stdoutRefused(bytes: number, reason: StdoutRefusal) {
+    this.stdoutRefusedBytes += bytes
+    this.marker(`[raw-output: ${bytes} bytes refused: ${reason}]`)
+  }
+
+  stdoutPartialLine(bytes: number) {
+    this.stdoutRefusedBytes += bytes
+    this.marker(`[raw-output: ${bytes} bytes refused: partial line]`)
+  }
+
+  stdoutDiscarded(bytes: number) {
+    this.stdoutReadBytes += bytes
+    this.stdoutRefusedBytes += bytes
+    this.discardedBytes += bytes
+  }
+
+  stdoutUnterminated(bytes: number) {
+    this.linesRead += 1
+    this.stdoutRefusedBytes += bytes
+    this.marker(`[raw-output: unterminated line: ${bytes} bytes]`)
+  }
+
+  stderrChunk(chunk: Buffer, accepted: boolean) {
+    this.stderrReadBytes += chunk.length
+    if (!accepted) {
+      this.stderrRefusedBytes += chunk.length
+      // What was kept may end partway through a secret this chunk would have finished.
+      this.early = true
+      return
+    }
+    if (this.withheld) {
+      return
+    }
+    this.guarded(() => {
+      const owned = Buffer.allocUnsafeSlow(chunk.length)
+      chunk.copy(owned)
+      this.stderr.push(owned)
+    })
+  }
+
+  endedEarly() {
+    this.early = true
+  }
+
+  private marker(text: string) {
+    if (this.withheld) {
+      return
+    }
+    this.guarded(() => {
+      if (this.headOpen && this.fitsHead(text)) {
+        this.keepInHead(text)
+        return
+      }
+      this.headOpen = false
+      this.pushRing({ kind: 'marker', text })
+    })
+  }
+
+  private fitsHead(text: string) {
+    return this.headBytes + utf8Bytes(text) + 1 <= RAW_OUTPUT_LIMITS.headBytes
+  }
+
+  private keepInHead(text: string) {
+    this.head.push(text)
+    this.headBytes += utf8Bytes(text) + 1
+  }
+
+  /** A line walked now while it can still fit in the head; otherwise its bytes join the ring. */
+  private acceptLine(line: Buffer, frame: unknown) {
+    const liveRoom = this.liveWalked + line.length <= RAW_OUTPUT_LIMITS.liveWalkBytes
+    if (this.headOpen && liveRoom) {
+      this.liveWalked += line.length
+      const text = this.lineText(line.length, frame)
+      if (this.fitsHead(text)) {
+        this.keepInHead(text)
+        return
+      }
+      if (!this.head.length) {
+        this.keepInHead(this.cutLine(text, RAW_OUTPUT_LIMITS.headBytes))
+        return
+      }
+    }
+    this.headOpen = false
+    if (line.length > STEP_MAX_BYTES) {
+      this.pushRing({ kind: 'sized', bytes: line.length })
+      return
+    }
+    const owned = Buffer.allocUnsafeSlow(line.length)
+    line.copy(owned)
+    this.pushRing({ kind: 'line', raw: owned })
+  }
+
+  private lineText(bytes: number, frame: unknown) {
+    if (bytes > STEP_MAX_BYTES) {
+      return sizeMarker(bytes, 'frame')
+    }
+    return frameText(this.options.provider, frame, bytes, this.redactor, this.budget)
+  }
+
+  /** A line longer than its part's whole budget, cut on a character boundary with a marker. */
+  private cutLine(text: string, budget: number) {
+    const marker = `[raw-output: line cut, ${utf8Bytes(text)} bytes before the cut]`
+    return `${utf8Head(text, budget - utf8Bytes(marker) - 2)}\n${marker}`
+  }
+
+  private pushRing(entry: StdoutEntry) {
+    this.ring.push(entry)
+    this.ringBytes += entry.kind === 'line' ? entry.raw.length : 0
+    while (
+      this.ringBytes > RAW_OUTPUT_LIMITS.ringBytes ||
+      this.ring.length > RAW_OUTPUT_LIMITS.ringLines
+    ) {
+      const dropped = this.ring.shift()!
+      if (dropped.kind === 'line') {
+        this.ringBytes -= dropped.raw.length
+      }
+      this.omitLine(dropped)
+    }
+  }
+
+  /**
+   * Builds the record once the turn's result is latched. Returns undefined when the provider
+   * never started, the capture cutoff passes, or `stop` aborts. Bounded by the work budget and
+   * the 500 ms backstop, past which the rest is size markers and the record is incomplete.
+   */
+  async finalize(stop: AbortSignal, cutoff: number): Promise<RawOutputCaptureDto | undefined> {
+    const started = this.now()
+
+    const lost = () => stop.aborted || this.now() >= cutoff
+
+    if (!this.started || lost()) {
+      return undefined
+    }
+    if (this.withheld) {
+      return this.withheldRecord()
+    }
+    const learned = await this.learnFinalToken(started, stop, cutoff)
+    if (lost()) {
+      return undefined
+    }
+
+    const overBackstop = () => this.now() - started > RAW_OUTPUT_LIMITS.finalizeMs
+
+    const slice = slicer(lost)
+
+    const tail = await this.buildTail(overBackstop, slice)
+    const head = tail && learned ? await this.rescannedHead(slice) : this.head
+    const checkedStdout = head && tail && (await this.checked([...head, ...tail], slice))
+    if (!checkedStdout || !(await slice())) {
+      return undefined
+    }
+    const stdoutText = checkedStdout.join('\n')
+    const stderr = this.stderrText()
+    const checkedStderr = await this.checked(stderr.text.split('\n'), slice)
+    if (!checkedStderr) {
+      return undefined
+    }
+    stderr.text = checkedStderr.join('\n')
+    const record: RawOutputCaptureDto = {
+      stdout: {
+        text: stdoutText,
+        bytes_read: this.stdoutReadBytes,
+        bytes_kept: utf8Bytes(stdoutText),
+        bytes_omitted: this.stdoutOmittedBytes,
+        bytes_refused: this.stdoutRefusedBytes,
+        lines_read: this.linesRead,
+        lines_omitted: this.linesOmitted,
+      },
+      stderr: {
+        text: stderr.text,
+        bytes_read: this.stderrReadBytes,
+        bytes_kept: utf8Bytes(stderr.text),
+        bytes_omitted: stderr.omitted,
+        bytes_refused: this.stderrRefusedBytes,
+      },
+      redactions: this.redactor.replacements,
+      incomplete: this.incomplete,
+    }
+    assertRawOutputCapture(record)
+    return record
+  }
+
+  private withheldRecord(): RawOutputCaptureDto {
+    return {
+      stdout: {
+        text: '',
+        bytes_read: this.stdoutReadBytes,
+        bytes_kept: 0,
+        bytes_omitted: 0,
+        bytes_refused: this.stdoutRefusedBytes,
+        lines_read: this.linesRead,
+        lines_omitted: 0,
+      },
+      stderr: {
+        text: '',
+        bytes_read: this.stderrReadBytes,
+        bytes_kept: 0,
+        bytes_omitted: 0,
+        bytes_refused: this.stderrRefusedBytes,
+      },
+      redactions: 0,
+      incomplete: this.incomplete,
+      withheld: 'credentials_unestablished',
+    }
+  }
+
+  /**
+   * The Claude VM route's second store read, for a token saved during the turn. A read that
+   * fails or is abandoned leaves the tokens already known and the patterns, and an incomplete
+   * record.
+   */
+  private async learnFinalToken(started: number, stop: AbortSignal, cutoff: number) {
+    const route = this.options.route
+    if (route.kind !== 'claude_vm_subscription') {
+      return false
+    }
+    const now = this.now()
+    const remaining = Math.min(RAW_OUTPUT_LIMITS.finalizeMs - (now - started), cutoff - now)
+    const timeoutMs = Math.max(0, Math.min(RAW_OUTPUT_LIMITS.storeReadMs, remaining))
+    try {
+      const token = await route.readStore(timeoutMs, stop)
+      const known = this.redactor.knownForms().length
+      if (token) {
+        this.redactor.add([{ value: token, label: 'claude token' }])
+      }
+      return this.redactor.knownForms().length !== known
+    } catch {
+      this.incomplete = true
+      return false
+    }
+  }
+
+  /**
+   * The head, walked before the final token was known, redacted again for it. Past the budget
+   * its lines keep only their size.
+   */
+  private async rescannedHead(slice: Slicer) {
+    if (!this.budget.charge(this.headBytes)) {
+      this.incomplete = true
+      return this.head.map((line) => `[raw-output: line not rescanned, ${utf8Bytes(line)} bytes]`)
+    }
+    const lines: string[] = []
+    for (const line of this.head) {
+      if (!(await slice())) {
+        return undefined
+      }
+      lines.push(this.redactor.redactValues(line))
+    }
+    return lines
+  }
+
+  /** The tail, newest line first, then put back in order with the gap marker before it. */
+  private async buildTail(overBackstop: () => boolean, slice: Slicer) {
+    const budget = RAW_OUTPUT_LIMITS.tailBytes - TAIL_MARKER_RESERVE_BYTES
+    const kept: string[] = []
+    let keptBytes = 0
+    let walked = 0
+    let index = this.ring.length - 1
+    for (; index >= 0; index -= 1) {
+      if (!(await slice())) {
+        return undefined
+      }
+      const entry = this.ring[index]!
+      const text = this.closeEntryText(entry, walked, overBackstop)
+      walked += entry.kind === 'line' ? entry.raw.length : 0
+      const size = utf8Bytes(text) + 1
+      if (keptBytes + size > budget) {
+        if (!kept.length) {
+          kept.push(this.cutLine(text, budget))
+          index -= 1
+        }
+        break
+      }
+      kept.push(text)
+      keptBytes += size
+    }
+    for (; index >= 0; index -= 1) {
+      this.omitLine(this.ring[index]!)
+    }
+    kept.reverse()
+    if (this.stdoutOmittedBytes > 0) {
+      kept.unshift(
+        `[raw-output: ${this.linesOmitted} lines, ${this.stdoutOmittedBytes} bytes omitted]`,
+      )
+    }
+    if (this.discardedBytes > 0) {
+      kept.push(`[raw-output: ${this.discardedBytes} bytes read after the failure, not kept]`)
+    }
+    return kept
+  }
+
+  private omitLine(entry: StdoutEntry) {
+    if (entry.kind !== 'marker') {
+      this.stdoutOmittedBytes += entryBytes(entry)
+      this.linesOmitted += 1
+    }
+  }
+
+  /** One ring entry at close: scanned, then parsed and walked if it is within every limit. */
+  private closeEntryText(entry: StdoutEntry, walked: number, overBackstop: () => boolean) {
+    if (entry.kind === 'marker') {
+      return entry.text
+    }
+    if (entry.kind === 'sized') {
+      return sizeMarker(entry.bytes, 'frame')
+    }
+    const bytes = entry.raw.length
+    if (this.detached || overBackstop()) {
+      this.incomplete = true
+      return sizeMarker(bytes, 'frame')
+    }
+    const withinWalk = walked + bytes <= RAW_OUTPUT_LIMITS.closeWalkBytes
+    // The scan and the parse are each charged before they run.
+    if (!withinWalk || !this.budget.charge(bytes) || !withinWalkLimits(entry.raw)) {
+      return sizeMarker(bytes, 'frame')
+    }
+    if (!this.budget.charge(bytes)) {
+      return sizeMarker(bytes, 'frame')
+    }
+    let frame: unknown
+    try {
+      frame = strictJson(entry.raw.toString('utf8'), STEP_MAX_BYTES)
+    } catch {
+      return sizeMarker(bytes, 'frame')
+    }
+    try {
+      return frameText(this.options.provider, frame, bytes, this.redactor, this.budget)
+    } catch {
+      this.incomplete = true
+      return sizeMarker(bytes, 'frame')
+    }
+  }
+
+  /**
+   * Stderr redacted whole, then its tail. Output that ended early has its unresolved suffix,
+   * which could be the start of a secret, replaced by a cut marker first.
+   */
+  /**
+   * The record's last check, whatever path a line took: each kept line, as written, with its
+   * escapes undone, and as the strings and keys it parses to, must hold no piece of a known
+   * value and no credential pattern. A line that does keeps only its size. Bounded by the
+   * record's own size, so it runs outside the work budget.
+   */
+  private async checked(lines: string[], slice: Slicer) {
+    const result: string[] = []
+    for (const line of lines) {
+      if (!(await slice())) {
+        return undefined
+      }
+      if (!line || !this.leaksIn(line)) {
+        result.push(line)
+        continue
+      }
+      // The marker is checked too; one that would itself match keeps nothing.
+      const marker = `[raw-output: line withheld, ${utf8Bytes(line)} bytes]`
+      result.push(this.leaksIn(marker) ? '' : marker)
+    }
+    return result
+  }
+
+  private leaksIn(line: string) {
+    const views = [line, decodedFully(line) ?? TOO_DEEP]
+    try {
+      collectStrings(JSON.parse(line), views)
+    } catch {
+      /* Not JSON: its text views are enough. */
+    }
+    return views.some((view) => view === TOO_DEEP || this.redactor.leaks(view))
+  }
+
+  private stderrText() {
+    // Decoded first, so the cut and redaction read the one form the record keeps.
+    const raw = Buffer.concat(this.stderr).toString('utf8')
+    const decoded = decodedFully(raw)
+    if (decoded === undefined) {
+      this.incomplete = true
+      return { text: tooDeeplyEscaped(raw), omitted: utf8Bytes(raw) }
+    }
+    let text = decoded
+    // Charged once for the suffix scan and once for redaction, before either runs.
+    if (!this.budget.charge(Math.min(2 * utf8Bytes(text), STEP_MAX_BYTES))) {
+      this.incomplete = true
+      return { text: '', omitted: utf8Bytes(text) }
+    }
+    let cut = ''
+    if (this.early) {
+      const start = this.redactor.cutStart(text)
+      if (start < text.length) {
+        cut = `[raw-output: cut: ${utf8Bytes(text.slice(start))} bytes]`
+        text = text.slice(0, start)
+      }
+    }
+    const redacted = this.redactor.redact(text) + cut
+    const total = utf8Bytes(redacted)
+    if (total <= RAW_OUTPUT_LIMITS.stderrBytes) {
+      return { text: redacted, omitted: 0 }
+    }
+    const tail = utf8Tail(redacted, RAW_OUTPUT_LIMITS.stderrBytes - STDERR_MARKER_RESERVE_BYTES)
+    const omitted = total - utf8Bytes(tail)
+    return { text: `[raw-output: ${omitted} bytes omitted]\n${tail}`, omitted }
+  }
+}
+
+/**
+ * One turn's hand-off point for its record, owned by the outermost caller in the process.
+ * Finalization starts only when the caller takes the record, after it has settled the turn, and
+ * `take` bounds the wait.
+ */
+export class RawOutputSink {
+  private recorder: RawOutputRecorder | undefined
+  /** Set by the first `take`: the sink hands over at most one record. */
+  private taken = false
+  private readonly stop = new AbortController()
+
+  constructor(
+    /** The capture cutoff, on the `performance.now()` clock: the turn's deadline minus 2 s. */
+    readonly cutoff: number,
+    private readonly now: () => number = () => performance.now(),
+  ) {}
+
+  /** Holds the turn's recorder; nothing runs until `take`. */
+  collect(recorder: RawOutputRecorder) {
+    if (this.recorder || this.taken || this.stop.signal.aborted) {
+      return
+    }
+    this.recorder = recorder
+  }
+
+  /** The finished record, waiting at most `waitMs` and never past the cutoff. */
+  async take(waitMs: number = RAW_OUTPUT_LIMITS.waitMs): Promise<RawOutputCaptureDto | undefined> {
+    // A later take leaves the first one's wait alone.
+    if (this.taken) {
+      return undefined
+    }
+    this.taken = true
+    const recorder = this.recorder
+    this.recorder = undefined
+    const limit = Math.min(waitMs, this.cutoff - this.now())
+    if (!recorder || limit <= 0 || this.stop.signal.aborted) {
+      this.discard()
+      return undefined
+    }
+    const pending = nextTask()
+      .then(() => recorder.finalize(this.stop.signal, this.cutoff))
+      .catch(() => undefined)
+    const until = this.now() + limit
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let onDiscard: (() => void) | undefined
+    // Ends the wait at the limit, or at once when the capture is discarded.
+    const given = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), limit)
+      onDiscard = () => resolve(undefined)
+      this.stop.signal.addEventListener('abort', onDiscard, { once: true })
+    })
+    try {
+      const record = await Promise.race([pending, given])
+      // Finalization can hold the thread past the timer, so a record that wins the race after
+      // the wait, the cutoff or a discard is still dropped.
+      const late = this.now() > until || this.now() >= this.cutoff
+      if (record === undefined || this.stop.signal.aborted || late) {
+        this.discard()
+        return undefined
+      }
+      return record
+    } finally {
+      clearTimeout(timer)
+      this.stop.signal.removeEventListener('abort', onDiscard!)
+    }
+  }
+
+  /** Drops the capture, as on worker shutdown; the turn's latched result is unaffected. */
+  discard() {
+    this.recorder = undefined
+    this.stop.abort()
+  }
+}

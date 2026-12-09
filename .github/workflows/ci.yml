@@ -2,31 +2,73 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, interactive-app]
   pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  test:
+  changes:
+    name: Changed paths
     runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.paths.outputs.backend }}
+      backend-lint: ${{ steps.paths.outputs.backend_lint }}
+      frontend: ${{ steps.paths.outputs.frontend }}
+      markdown: ${{ steps.paths.outputs.markdown }}
+      workflow-sync: ${{ steps.paths.outputs.workflow_sync }}
+      intake: ${{ steps.paths.outputs.intake }}
+      formatting: ${{ steps.paths.outputs.formatting }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v5
         with:
-          enable-cache: true
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test path selection
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
+      # Runs on every change, since a register entry or a TODO can be added in any path.
+      - name: Check the known-issues register and its TODOs
+        run: node --test tooling/tests/known-issues.test.cjs tooling/tests/known-issue-claims.test.cjs
+      - name: Select checks
+        id: paths
+        run: python3 .github/scripts/ci_paths.py
 
-      # Python comes from .python-version. The scanner extra is left out: it
-      # wants radio and input libraries a runner has no use for, and the TUI
-      # tests skip themselves without it.
-      - name: Install
-        run: uv sync --locked
+  test:
+    name: Test
+    needs: changes
+    uses: ./.github/workflows/test.yml
+    with:
+      backend: ${{ needs.changes.outputs.backend == 'true' }}
+      frontend: ${{ needs.changes.outputs.frontend == 'true' }}
+      workflow-sync: ${{ needs.changes.outputs.workflow-sync == 'true' }}
+      intake: ${{ needs.changes.outputs.intake == 'true' }}
 
-      - name: Lint
-        run: uv run ruff check .
+  # The Actions list only collapses a workflow this file calls. Calling it from
+  # inside Test leaves the shards flat under Test. Always call it: the shard
+  # jobs skip themselves, and a rollup that never reports would block a merge
+  # once it is required.
+  intake-database:
+    name: Intake database
+    needs: changes
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/intake-database.yml
+    with:
+      intake: ${{ needs.changes.outputs.intake == 'true' }}
 
-      - name: Test
-        run: uv run pytest
+  lint:
+    name: Lint
+    needs: changes
+    uses: ./.github/workflows/lint.yml
+    with:
+      backend: ${{ needs.changes.outputs.backend-lint == 'true' }}
+      frontend: ${{ needs.changes.outputs.frontend == 'true' }}
+      markdown: ${{ needs.changes.outputs.markdown == 'true' }}
+      intake: ${{ needs.changes.outputs.intake == 'true' }}
+      formatting: ${{ needs.changes.outputs.formatting == 'true' }}

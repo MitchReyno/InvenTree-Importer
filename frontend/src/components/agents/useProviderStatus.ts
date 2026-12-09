@@ -1,0 +1,492 @@
+import { useState } from 'react'
+import {
+  isCancelledError,
+  useIsFetching,
+  useQuery,
+  useQueryClient,
+  type Query,
+} from '@tanstack/react-query'
+import type {
+  AgentProviderId,
+  ProviderSignInFailuresDto,
+  ProviderStatusDto,
+} from '@invimport/contracts'
+import { useServerScope } from '#/context'
+import { serverQueryKey } from '#/queries/scope'
+import {
+  checkingPill,
+  confirmedPill,
+  providerPill,
+  READ_FAILED,
+  TIMED_OUT,
+  type ProviderPill,
+  type ProviderState,
+} from './provider-status'
+
+/** How often the status is read while the VM's Codex check runs. */
+export const POLL_MS = 1000
+
+/**
+ * How long a run of reads waits for a Codex check: the VM stops a check after 10 s, so this is
+ * that and a margin. The first read asked for after it ends the run.
+ */
+export const POLL_LIMIT_MS = 15_000
+
+const CHECKING_CODEX = 'Checking Codex sign-in…'
+
+/** What a provider card shows of its sign-in. */
+export type ProviderCardStatus = {
+  pill: ProviderPill
+  /** When the Claude token was saved, where the VM recorded it. */
+  savedAt: string | null
+  /** When the VM last checked Codex's sign-in; Claude is read on every request. */
+  checkedAt: string | null
+  /** A check the card is waiting for is running. */
+  refreshing: boolean
+  /** What a screen reader hears of the check: that it runs, then its outcome. */
+  announcement: string
+  /** When the provider's latest session couldn't sign in, if it was the latest. */
+  failedAt: string | null
+}
+
+type KnownState = Exclude<ProviderState, 'unknown'>
+
+/**
+ * A sign-in change the card shows until the run of reads its own fresh read starts has an
+ * answer, or a read fails. `freshAt` identifies that run; once `settled`, the entry stays only as
+ * history for late dialog answers.
+ */
+type Settling = { at: number; state?: KnownState; freshAt: number; settled: boolean }
+
+type SettlingState = {
+  changes: Partial<Record<AgentProviderId, Settling>>
+  /** The newest fresh read asked for; each one gets a larger number, even within a millisecond. */
+  latestFresh: number
+  /** Fresh reads still out, kept with the scope so a remounted section still sees them. */
+  freshOut: number
+}
+
+const NONE_SETTLING: SettlingState = { changes: {}, latestFresh: 0, freshOut: 0 }
+
+/** Fresh reads a cancellation or a joined older read cost before they give up. */
+const FRESH_ATTEMPTS = 3
+
+type StatusSource = {
+  providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusDto>
+  /** The last-session lines from stored state alone, so live updates can refresh them. */
+  signInFailures?: () => Promise<ProviderSignInFailuresDto>
+}
+
+/**
+ * The reads waiting for one Codex check: started by a fresh read, or by a first read that found
+ * a check running. `from` identifies it; `until` is its monotonic deadline.
+ */
+type Run = { from: number; until: number; ended: boolean; expired: boolean; failed?: boolean }
+
+/** A status read, with when it was asked for, since an answer can't be newer than its request. */
+type StatusRead = { status: ProviderStatusDto; requestedAt: number; run?: Run }
+
+/** Whether the VM has no Codex check running that the card waits for. */
+function codexSettled(status: ProviderStatusDto) {
+  const codex = status.codex
+  if (codex.state === 'unknown') {
+    return codex.reason !== 'checking'
+  }
+  return !codex.refreshing
+}
+
+/** The run this read belongs to: a fresh read's own, the one it carries on, or a new one. */
+function runFor(
+  status: ProviderStatusDto,
+  previous: StatusRead | undefined,
+  asked: { at: number; monotonic: number; freshAt?: number },
+): Run | undefined {
+  const settled = codexSettled(status)
+  const carried = previous?.run && !previous.run.ended ? previous.run : undefined
+  if (asked.freshAt !== undefined) {
+    const until = asked.monotonic + POLL_LIMIT_MS
+    return { from: asked.freshAt, until, ended: settled, expired: false }
+  }
+  if (carried) {
+    const expired = asked.monotonic >= carried.until
+    return { ...carried, ended: settled || expired, expired }
+  }
+  if (settled) {
+    return undefined
+  }
+  return { from: asked.at, until: asked.monotonic + POLL_LIMIT_MS, ended: false, expired: false }
+}
+
+async function readStatus(
+  client: StatusSource,
+  previous: StatusRead | undefined,
+  freshAt?: number,
+): Promise<StatusRead> {
+  const asked = { at: Date.now(), monotonic: performance.now(), freshAt }
+  const refresh = freshAt !== undefined
+  const status = await client.providerStatus(refresh ? { refresh: true } : undefined)
+  return { status, requestedAt: asked.at, run: runFor(status, previous, asked) }
+}
+
+/** Reads again each second while a run waits; a failed read ends it. */
+function pollInterval(query: Pick<Query<StatusRead>, 'state'>) {
+  const run = query.state.data?.run
+  if (query.state.status === 'error' || !run || run.ended) {
+    return false
+  }
+  return POLL_MS
+}
+
+/**
+ * The read-only sign-in status of both providers: read when Settings › Agents opens, freshly on
+ * Check again and after a sign-in change, and again each second while the VM's Codex check runs,
+ * never with the management key.
+ */
+export function useProviderStatus(client: StatusSource) {
+  const scope = useServerScope()
+  const queryClient = useQueryClient()
+  const queryKey = serverQueryKey(scope, 'provider-status')
+  const settleKey = serverQueryKey(scope, 'provider-status', 'settling')
+  // Each fresh read's own key, below the status read's, so cancelling that cancels them too.
+  const freshKey = serverQueryKey(scope, 'provider-status', 'fresh')
+  const freshFetching = useIsFetching({ queryKey: freshKey }) > 0
+  const query = useQuery({
+    queryKey,
+    queryFn: () => readAndRecord(),
+    retry: false,
+    // A fresh read owns the status while it runs; plain polling resumes once it lands.
+    refetchInterval: (current) => (freshOut() > 0 ? false : pollInterval(current)),
+    // A read can start a Codex account check in the VM, so only this UI refreshes it.
+    meta: { liveReconcile: false },
+  })
+  // Sign-in changes are kept with the status read, not this section, so a change made just
+  // before leaving still holds when Settings › Agents opens again.
+  const settlingQuery = useQuery({
+    queryKey: settleKey,
+    queryFn: () => NONE_SETTLING,
+    enabled: false,
+    initialData: NONE_SETTLING,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  })
+  const settling = settlingQuery.data
+  const failures = useQuery({
+    queryKey: serverQueryKey(scope, 'provider-sign-in-failures'),
+    queryFn: () => client.signInFailures!(),
+    enabled: client.signInFailures !== undefined,
+    retry: false,
+  })
+  const [checking, setChecking] = useState(false)
+
+  /** The newest fresh read asked for. */
+  function latestFresh() {
+    return queryClient.getQueryData<SettlingState>(settleKey)?.latestFresh ?? 0
+  }
+
+  /** How many fresh reads are out. */
+  function freshOut() {
+    return queryClient.getQueryData<SettlingState>(settleKey)?.freshOut ?? 0
+  }
+
+  function updateSettling(update: (current: SettlingState) => SettlingState) {
+    queryClient.setQueryData<SettlingState>(settleKey, (current = NONE_SETTLING) => update(current))
+  }
+
+  /** Settles each change this read answers: its own run's read, ended for Codex. */
+  function settleBy(read: StatusRead) {
+    const run = read.run
+    if (!run) {
+      return
+    }
+    updateSettling((current) => {
+      const changes = { ...current.changes }
+      for (const provider of ['claude', 'codex'] as const) {
+        const change = changes[provider]
+        const answered = change && !change.settled && run.from >= change.freshAt
+        if (answered && (provider === 'claude' || run.ended)) {
+          changes[provider] = { ...change, settled: true }
+        }
+      }
+      return { ...current, changes }
+    })
+  }
+
+  /**
+   * A failed read ends the wait for every change asked for up to `generation`, the newest fresh
+   * read asked for when it was sent, and the run it was in.
+   */
+  function settleByFailure(generation: number) {
+    updateSettling((current) => {
+      const changes = { ...current.changes }
+      for (const provider of ['claude', 'codex'] as const) {
+        const change = changes[provider]
+        if (change && !change.settled && change.freshAt <= generation) {
+          changes[provider] = { ...change, settled: true }
+        }
+      }
+      return { ...current, changes }
+    })
+    queryClient.setQueryData<StatusRead>(queryKey, (current) => {
+      if (!current?.run) {
+        return current
+      }
+      return { ...current, run: { ...current.run, ended: true, failed: true } }
+    })
+  }
+
+  /**
+   * A status read that records what it settles, or that it failed. A read a newer fresh read
+   * overtook records nothing: a plain read that started while a fresh read was out, or before a
+   * newer one was asked for, ends as the status read stands, its answer or its failure, since it
+   * may carry the run that fresh read replaced; an older fresh read leaves its outcome to the
+   * newer.
+   */
+  async function readAndRecord(freshAt?: number) {
+    const freshBefore = latestFresh()
+    const startedDuringFresh = freshOut() > 0
+
+    const overtakenRead = () =>
+      freshAt === undefined ? startedDuringFresh || latestFresh() > freshBefore : overtaken(freshAt)
+
+    const held = () => queryClient.getQueryData<StatusRead>(queryKey)
+
+    /** How an overtaken plain read ends: as the status read stands, never with its own result. */
+    function asStanding(own: { read: StatusRead } | { error: unknown }): StatusRead {
+      const standing = queryClient.getQueryState<StatusRead>(queryKey)
+      if (standing?.status === 'error') {
+        throw standing.error
+      }
+      if (standing?.data) {
+        return standing.data
+      }
+      if ('read' in own) {
+        return own.read
+      }
+      throw own.error
+    }
+
+    try {
+      const read = await readStatus(client, held(), freshAt)
+      if (overtakenRead()) {
+        return freshAt === undefined ? asStanding({ read }) : read
+      }
+      settleBy(read)
+      return read
+    } catch (error) {
+      if (overtakenRead()) {
+        if (freshAt === undefined) {
+          return asStanding({ error })
+        }
+        throw error
+      }
+      if (!isCancelledError(error)) {
+        settleByFailure(freshAt ?? freshBefore)
+      }
+      throw error
+    }
+  }
+
+  /** The next fresh read's number: now, or one more than the newest when that is later. */
+  function nextFresh() {
+    const freshAt = Math.max(Date.now(), latestFresh() + 1)
+    updateSettling((current) => ({ ...current, latestFresh: freshAt }))
+    return freshAt
+  }
+
+  /** Whether a fresh read newer than `freshAt` has been asked for. */
+  function overtaken(freshAt: number) {
+    return latestFresh() > freshAt
+  }
+
+  /**
+   * A fresh read, identified by `freshAt`: the server skips its reused read and asks Codex for a
+   * new check. It runs under its own key, so no refetch of the status read can repeat it, and its
+   * answer becomes the status read unless a newer fresh read was asked for. A plain read still
+   * running may have been asked for before it, so it is cancelled; when this read is cancelled
+   * itself (by another fresh read or a sign-in change) it asks again, unless a newer fresh read has
+   * taken over. It runs through the query client, so it completes after leaving too.
+   */
+  async function readAfresh(freshAt: number) {
+    updateSettling((current) => ({ ...current, freshOut: current.freshOut + 1 }))
+    try {
+      await readAfreshAttempts(freshAt)
+    } finally {
+      updateSettling((current) => ({ ...current, freshOut: Math.max(0, current.freshOut - 1) }))
+    }
+  }
+
+  /**
+   * Makes a fresh read's outcome the status read's, unless a newer fresh read was asked for. A
+   * plain read still out started before this outcome, so it is cancelled first: its result, even
+   * one it took from the cache, is never published after this one.
+   */
+  async function publishFresh(freshAt: number, publish: () => void) {
+    if (overtaken(freshAt)) {
+      return
+    }
+    await queryClient.cancelQueries({ queryKey, exact: true })
+    if (!overtaken(freshAt)) {
+      publish()
+    }
+  }
+
+  async function readAfreshAttempts(freshAt: number) {
+    for (let attempt = 0; attempt < FRESH_ATTEMPTS; attempt++) {
+      await queryClient.cancelQueries({ queryKey, exact: true })
+      try {
+        const read = await queryClient.fetchQuery({
+          queryKey: [...freshKey, String(freshAt)],
+          queryFn: () => readAndRecord(freshAt),
+          retry: false,
+          gcTime: 0,
+          meta: { liveReconcile: false },
+        })
+        await publishFresh(freshAt, () => queryClient.setQueryData(queryKey, read))
+        return
+      } catch (error) {
+        if (!isCancelledError(error)) {
+          // The status read takes the failure, which the cards show.
+          await publishFresh(freshAt, () =>
+            queryClient
+              .getQueryCache()
+              .find<StatusRead>({ queryKey, exact: true })
+              ?.setState({ status: 'error', error: error as Error, errorUpdatedAt: Date.now() }),
+          )
+          return
+        }
+      }
+      if (overtaken(freshAt)) {
+        return
+      }
+    }
+  }
+
+  /** Check again: a fresh read, then the reads until the VM's check lands. */
+  async function checkAgain() {
+    setChecking(true)
+    try {
+      await readAfresh(nextFresh())
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  /**
+   * A sign-in change: the card shows `state`, what the VM just confirmed, or "Checking…" when
+   * the outcome is the VM's to report, until its own fresh read and the run it starts answer.
+   */
+  function signInChanged(
+    provider: AgentProviderId,
+    state?: KnownState,
+    { late = false }: { late?: boolean } = {},
+  ) {
+    const freshAt = nextFresh()
+    updateSettling((current) => {
+      // A late answer to an older change restarts the wait but keeps a newer confirmation.
+      const kept = late ? current.changes[provider]?.state : state
+      const change = { at: Date.now(), state: kept, freshAt, settled: false }
+      return { ...current, changes: { ...current.changes, [provider]: change } }
+    })
+    void readAfresh(freshAt)
+  }
+
+  const read = query.data
+  // A fresh read runs under its own key, so the status read alone doesn't say a check is out.
+  const fetching = query.isFetching || freshFetching
+  const waiting = read?.run !== undefined && !read.run.ended && !query.isError
+
+  /**
+   * A change is shown until the run its own fresh read starts answers (ended, for Codex), or a
+   * read fails. A later Check again starts another run, which never brings it back.
+   */
+  function changeShown(provider: AgentProviderId) {
+    const change = settling.changes[provider]
+    return change && !change.settled ? change : undefined
+  }
+
+  /** Codex's outcome once a run of reads ends: what the VM said, or that the check timed out. */
+  function codexPill(answer: ProviderStatusDto['codex']) {
+    const unfinished = answer.state === 'unknown' && answer.reason === 'checking'
+    return unfinished && read?.run?.expired ? TIMED_OUT : providerPill(answer)
+  }
+
+  /**
+   * The last-session line: from its own read once that answers, shown whatever the status read
+   * did and hidden while its latest refresh failed; until then, from the status read.
+   */
+  function failedAtFor(
+    provider: AgentProviderId,
+    answer: ProviderStatusDto[AgentProviderId] | undefined,
+  ) {
+    if (failures.isError) {
+      return null
+    }
+    if (failures.data) {
+      return failures.data[provider]?.failed_at ?? null
+    }
+    return query.isError ? null : (answer?.last_sign_in_failure?.failed_at ?? null)
+  }
+
+  function cardStatus(provider: AgentProviderId): ProviderCardStatus {
+    const answer = read?.status[provider]
+    const failedAt = failedAtFor(provider, answer)
+    const savedAt = answer?.state === 'saved' ? answer.saved_at : null
+    // Only Codex has a check that runs in the VM; Claude is read on every request.
+    const checks = provider === 'codex'
+    const quiet = { savedAt: null, checkedAt: null, announcement: '', failedAt }
+    const change = changeShown(provider)
+    if (change) {
+      const pill = change.state ? confirmedPill(change.state) : checkingPill()
+      const refreshing = checks && change.state !== undefined
+      return { ...quiet, pill, refreshing, announcement: refreshing ? CHECKING_CODEX : '' }
+    }
+    if (query.isError || !answer) {
+      const pill = query.isError && !fetching ? READ_FAILED : checkingPill()
+      const announcement = announce(checks, false, pill)
+      return { ...quiet, pill, refreshing: false, announcement }
+    }
+    const pill = checks ? codexPill(answer as ProviderStatusDto['codex']) : providerPill(answer)
+    const known = answer.state !== 'unknown'
+    const checkedAt = checks && known ? answer.checked_at : null
+    // Check again keeps the known pill and says beside it that a check runs.
+    const refreshing = checks && known && ((checking && fetching) || waiting)
+    return {
+      pill,
+      savedAt,
+      checkedAt,
+      refreshing,
+      announcement: announce(checks, refreshing, pill),
+      failedAt,
+    }
+  }
+
+  /**
+   * Codex's check, as a screen reader hears it: that it runs, then the outcome its card shows,
+   * including a failed read or a run that stopped waiting.
+   */
+  function announce(checks: boolean, refreshing: boolean, pill: ProviderPill) {
+    if (!checks) {
+      return ''
+    }
+    if (query.isError) {
+      return `Codex: ${READ_FAILED.word}`
+    }
+    if (refreshing || waiting) {
+      return CHECKING_CODEX
+    }
+    if (read?.run?.expired) {
+      return 'Codex check didn’t finish in time'
+    }
+    return read?.run?.ended ? `Codex checked: ${pill.word}` : ''
+  }
+
+  return {
+    claude: cardStatus('claude'),
+    codex: cardStatus('codex'),
+    checking: checking && fetching,
+    checkAgain,
+    signInChanged,
+  }
+}
+
+export type ProviderStatusState = ReturnType<typeof useProviderStatus>
