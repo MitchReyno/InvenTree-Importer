@@ -11,6 +11,7 @@ import {
   stopEventLine,
   stopReport,
   stopSummary,
+  type StopReport,
 } from '#/media/stop-report.ts'
 
 /** C0, DEL and C1 controls: none may reach the terminal raw in a summary line. */
@@ -247,6 +248,20 @@ test('an escaped control character in a name is kept when the name is the label'
   )
 })
 
+test('a summary falls back for fields that are not strings at runtime', () => {
+  const report = {
+    name: 404,
+    message: { text: 'not a string' },
+    code: 7,
+    errcode: 1.5,
+  } as unknown as StopReport
+
+  assert.equal(
+    stopSummary(report),
+    'Development decoder stopped: unreadable error name: unreadable message. Inspect retained commands.',
+  )
+})
+
 interface DecoderRun {
   code: unknown
   stdout: string
@@ -348,32 +363,93 @@ test(
   },
 )
 
-test(
-  'the development decoder prints the whole stack in its event and none in its summary',
-  { timeout: 20_000 },
-  async () => {
-    const run = await runDevelopmentDecoder({ INTAKE_APP_STATE: join(tmpdir(), 'decoder-state') }, [
-      'decoder-stop-realpath.ts',
-    ])
+const EVENT = '{"event":"development_decoder_stopped",'
 
-    const { report, summary } = stopLines(run)
-    assert.deepEqual(report, {
-      event: 'development_decoder_stopped',
-      name: 'Error',
-      message: 'state read failed',
-      code: 'E_FIXTURE_STATE',
-      stack:
-        'Error: state read failed\n' +
-        '    at readState (fixture-state.ts:10:3)\n' +
-        '    at loadDecoder (fixture-decoder.ts:20:5)\n' +
-        '    at startDecoder (fixture-main.ts:30:7)',
-    })
-    assert.equal(
-      summary,
-      'Development decoder stopped: E_FIXTURE_STATE: state read failed. Inspect retained commands.',
-    )
+/**
+ * Each kind of value the preload makes `realpath` reject with, and the exact standard error the
+ * real stop handler must write for it. Both lines are written out by hand: JSON escapes C0
+ * controls (`\b`, `\n`, `\r`, `\u0001`) and leaves DEL and C1 raw; the summary escapes all three.
+ */
+const STOP_OUTPUTS: { fixture: string; event: string; summary: string }[] = [
+  {
+    fixture: 'code',
+    event:
+      EVENT +
+      '"name":"Error","message":"socket hang up","code":"ECONNRESET",' +
+      '"stack":"Error: fixture\\n    at reserve (pool.ts:1:1)"}',
+    summary: 'Development decoder stopped: ECONNRESET: socket hang up. Inspect retained commands.',
   },
-)
+  {
+    fixture: 'errcode',
+    event:
+      EVENT +
+      '"name":"Error","message":"database disk image is malformed","errcode":11,' +
+      '"stack":"Error: fixture\\n    at step (owner.ts:2:2)"}',
+    summary:
+      'Development decoder stopped: 11: database disk image is malformed. Inspect retained commands.',
+  },
+  {
+    fixture: 'name',
+    event:
+      EVENT +
+      '"name":"TypeError","message":"decoder_state_invalid",' +
+      '"stack":"TypeError: fixture\\n    at parse (state.ts:3:3)"}',
+    summary:
+      'Development decoder stopped: TypeError: decoder_state_invalid. Inspect retained commands.',
+  },
+  {
+    fixture: 'stack',
+    event:
+      EVENT +
+      '"name":"Error","message":"state read failed","code":"E_FIXTURE_STATE",' +
+      '"stack":"Error: fixture\\n' +
+      '    at readState (fixture-state.ts:10:3)\\n' +
+      '    at loadDecoder (fixture-decoder.ts:20:5)\\n' +
+      '    at startDecoder (fixture-main.ts:30:7)"}',
+    summary:
+      'Development decoder stopped: E_FIXTURE_STATE: state read failed. Inspect retained commands.',
+  },
+  {
+    fixture: 'controls',
+    event:
+      EVENT +
+      '"name":"Error","message":"a\\u0001b\\u0007c\\bd\\ne\\rf\\u001bg\u007fh\u0085i\u009bj",' +
+      '"stack":"Error: fixture\\n    at read (controls.ts:4:4)"}',
+    summary:
+      'Development decoder stopped: Error: ' +
+      'a\\u0001b\\u0007c\\u0008d\\u000ae\\u000df\\u001bg\\u007fh\\u0085i\\u009bj' +
+      '. Inspect retained commands.',
+  },
+  {
+    fixture: 'string',
+    event: EVENT + '"name":"unknown","message":"unknown"}',
+    summary: 'Development decoder stopped for an unknown reason. Inspect retained commands.',
+  },
+  {
+    fixture: 'malformed',
+    event:
+      EVENT +
+      '"name":"Error","message":42,' +
+      '"stack":"Error: fixture\\n    at read (malformed.ts:5:5)"}',
+    summary: 'Development decoder stopped: Error: unreadable message. Inspect retained commands.',
+  },
+]
+
+for (const expected of STOP_OUTPUTS) {
+  test(
+    `the development decoder's stop handler writes the exact lines for a ${expected.fixture} stop`,
+    { timeout: 20_000 },
+    async () => {
+      const run = await runDevelopmentDecoder({ DECODER_STOP_FIXTURE: expected.fixture }, [
+        'decoder-stop-realpath.ts',
+      ])
+
+      assert.equal(run.code, 1)
+      assert.equal(run.stdout, '')
+      assert.equal(run.stderr, `${expected.event}\n${expected.summary}\n`)
+    },
+  )
+}
 
 test(
   'the local decoder owner sends its exception on the message channel',

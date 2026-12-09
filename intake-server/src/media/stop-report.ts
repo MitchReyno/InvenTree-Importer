@@ -76,12 +76,23 @@ function isUnknownStop(report: StopReport) {
   )
 }
 
+/**
+ * A summary field, escaped. `StopReport`'s types are not checked at runtime: an `Error` can carry
+ * a non-string `message` or `name`, which then gets a fixed fallback, and the JSON event keeps it.
+ */
+function summaryText(value: unknown, fallback: string) {
+  if (typeof value !== 'string') {
+    return fallback
+  }
+  return escapeControls(value)
+}
+
 /** The code if there is one, then the sqlite errcode, then the error's name. */
-function stopLabel(report: StopReport) {
-  if (report.code !== undefined) {
+function stopLabel(report: StopReport): unknown {
+  if (typeof report.code === 'string') {
     return report.code
   }
-  if (report.errcode !== undefined) {
+  if (Number.isSafeInteger(report.errcode)) {
     return String(report.errcode)
   }
   return report.name
@@ -95,8 +106,9 @@ export function stopSummary(report: StopReport) {
   if (isUnknownStop(report)) {
     return 'Development decoder stopped for an unknown reason. Inspect retained commands.'
   }
-  const cause = `${escapeControls(stopLabel(report))}: ${escapeControls(report.message)}`
-  return `Development decoder stopped: ${cause}. Inspect retained commands.`
+  const label = summaryText(stopLabel(report), 'unreadable error name')
+  const message = summaryText(report.message, 'unreadable message')
+  return `Development decoder stopped: ${label}: ${message}. Inspect retained commands.`
 }
 
 export interface OwnerFailureMessage extends StopReport {
