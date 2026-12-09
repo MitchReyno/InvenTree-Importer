@@ -47,9 +47,9 @@ The development launcher SHALL select the processing profile from `INTAKE_USE_MO
 
 #### Scenario: VM credential management
 
-- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true`
+- **GIVEN** `INTAKE_RUN_AGENTS_IN_VM=true` or the VM switch off
 - **WHEN** the UI process starts
-- **THEN** it serves the personal credential management proxy; with the VM switch off it does not.
+- **THEN** it proxies no `/personal-runner` path; credential changes go through the intake API.
 
 #### Scenario: Children share the route
 

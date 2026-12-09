@@ -222,10 +222,10 @@ Carry the refined design and design system into the app: a calmer masthead and b
 Settings › Agents asks for the personal runner management key because the sign-in dialogs post straight to the guest, through a dev proxy and an SSH tunnel, instead of the intake API. That is the only programmatic request the frontend sends outside `/api/v1`. Claude token save and removal, and ChatGPT sign-in, cancel and disconnect, become intake API commands that the paired session worker carries to the guest. The dialogs stop asking for the key. The dev proxy, the credential-port tunnel and the guest's browser-facing management listener go away, and every fetch and WebSocket the frontend opens stays on the intake API. Links the operator clicks, such as InvenTree, the ChatGPT device page and agent-cited web pages, stay ordinary navigation.
 
 - Change: `route-frontend-through-intake-api`
-- Status: Planned
+- Status: Done — PR-A to PR-C merged in #380, #483 and #511. Open items are #403, #475, #476, #495, #496, #497, #500, #502, #505 and #519.
 - Size: L — a paired credential-command channel, intake API commands, the Settings dialogs, and removal of the proxy, tunnel and guest management listener, in three delivery PRs and a final sync-and-archive PR.
 - Prerequisites: The paired provider-status path from BI-020 (`polish-ui-styling-and-loading`) is merged. None otherwise.
-- OpenSpec: [route-frontend-through-intake-api](../openspec/changes/route-frontend-through-intake-api/)
+- OpenSpec: [route-frontend-through-intake-api](../openspec/changes/archive/2026-12-09-route-frontend-through-intake-api/)
 
 ### Medium
 
