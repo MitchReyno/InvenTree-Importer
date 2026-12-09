@@ -497,22 +497,18 @@ test('a VM failed turn with a provider error stays a provider failure; an untype
 
 test('an untyped error in the guest is stored as an internal failure, without its text', async () => {
   const sentinel = `guest-sentinel ${randomUUID()}`
-  let reportedCause: string | undefined
   // The guest maps the turn's failure, here an ordinary Error from its policy setup.
-  const outcome = await nativeTurnOutcome({
+  const end = await nativeTurnOutcome({
     publishPolicy: async () => {
       throw new Error(sentinel)
     },
     run: async () => {},
-    onCause: (code) => {
-      reportedCause = code
-    },
   })
-  assert.equal(outcome, 'agent_turn_failed')
-  assert.equal(reportedCause, 'agent_unknown')
+  assert.equal(end.outcome, 'agent_turn_failed')
+  assert.equal(end.cause, 'agent_unknown')
   // The coordinator rebuilds the failure from the final frame's fields as it does for any turn.
   const untyped = sessionFailure(
-    new NativeSessionError(outcome, { cause: retainedCause(reportedCause) }),
+    new NativeSessionError(end.outcome, { cause: retainedCause(end.cause) }),
     context,
   )
   validate('SessionFailure', untyped)

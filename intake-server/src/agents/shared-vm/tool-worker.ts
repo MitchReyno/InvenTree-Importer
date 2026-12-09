@@ -13,7 +13,7 @@ import { providerProxy } from './provider-proxy.ts'
 import { nativeTurn } from './native-turn.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import type { SessionTurn } from '#/agents/session/session-adapters.ts'
-import { workerFailure } from './worker-outcome.ts'
+import { workerFailure } from './turn-end.ts'
 
 const provider = process.env.INTAKE_VM_CODEX_SUBSCRIPTION === '1' ? 'codex' : 'claude'
 const delivery = evidenceDelivery(process.env.INTAKE_VM_EVIDENCE_DELIVERY)

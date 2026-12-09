@@ -24,7 +24,7 @@ import { NativeSessionError } from '#/agents/failure-model.ts'
 import { SessionResumeUnavailable, type SessionTurn } from '#/agents/session/session-adapters.ts'
 import type { SessionDriverContext } from '#/agents/session/session-runner.ts'
 import { sessionInputV6, sessionLotInputManifest } from '#/processing/session-input.ts'
-import { workerFailure } from '#/agents/shared-vm/worker-outcome.ts'
+import { workerFailure } from '#/agents/shared-vm/turn-end.ts'
 
 // The tool worker's encoder runs in its entrypoint, so this binding is the one line rebound when
 // the encoder moves. Every other hop is driven through its real connection code.

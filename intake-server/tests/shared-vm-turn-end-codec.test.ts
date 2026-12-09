@@ -1,0 +1,354 @@
+// Table tests of the turn-end codec: one fact per turn end, and per envelope what is sent and
+// what is kept on receipt. The hops' wire behaviour is characterized in shared-vm-turn-end.test.ts.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { NativeSessionError } from '#/agents/failure-model.ts'
+import { SessionResumeUnavailable } from '#/agents/session/session-adapters.ts'
+import {
+  finalFrame,
+  probeAnswer,
+  readFinalFrame,
+  readProbeAnswer,
+  readWorkerFrame,
+  turnEndError,
+  turnEndOf,
+  workerFrame,
+  type FieldDrop,
+  type TurnEnd,
+} from '#/agents/shared-vm/turn-end.ts'
+
+const listed = { kind: 'invalid_request', result: 'error_during_execution', http_status: 400 }
+
+function nse(code: string, options?: ConstructorParameters<typeof NativeSessionError>[1]) {
+  return new NativeSessionError(code, options)
+}
+
+test('turnEndOf maps each error to one turn end', () => {
+  const cases: [string, unknown, TurnEnd][] = [
+    ['an unavailable resume', new SessionResumeUnavailable(), { outcome: 'resume_unavailable' }],
+    ['a login failure', nse('agent_login_required'), { outcome: 'agent_login_required' }],
+    [
+      'a login failure with a provider error',
+      nse('agent_login_required', { providerError: listed }),
+      { outcome: 'agent_login_required', providerError: listed },
+    ],
+    [
+      'a failed turn with a provider error',
+      nse('agent_turn_failed', { providerError: listed }),
+      { outcome: 'agent_turn_failed', providerError: listed },
+    ],
+    [
+      'a wrapped cause',
+      nse('agent_turn_failed', { cause: nse('agent_memory_exhausted') }),
+      { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
+    ],
+    [
+      'a specific code',
+      nse('agent_protocol_invalid'),
+      { outcome: 'agent_turn_failed', cause: 'agent_protocol_invalid' },
+    ],
+    [
+      'an untyped error',
+      new Error('secret detail'),
+      { outcome: 'agent_turn_failed', cause: 'agent_unknown' },
+    ],
+    [
+      'an untyped error named like a login',
+      new Error('agent_login_required'),
+      { outcome: 'agent_turn_failed', cause: 'agent_unknown' },
+    ],
+    ['a tool refusal', nse('agent_tool_refused'), { outcome: 'agent_tool_refused' }],
+    ['a policy refusal', nse('agent_policy_refused'), { outcome: 'agent_policy_refused' }],
+    // The fact keeps the refusal's provider error; each envelope decides whether to send it.
+    [
+      'a refusal with a provider error and a cause',
+      nse('agent_tool_refused', { providerError: listed, cause: nse('agent_timeout') }),
+      { outcome: 'agent_tool_refused', providerError: listed, cause: 'agent_timeout' },
+    ],
+  ]
+  for (const [name, error, expected] of cases) {
+    assert.deepEqual(turnEndOf(error), expected, name)
+  }
+})
+
+test('the worker and final envelopes send the same fields under their own keys', () => {
+  const cases: [string, TurnEnd, Record<string, unknown>, Record<string, unknown>][] = [
+    ['done', { outcome: 'done' }, { outcome: 'done' }, { done: true }],
+    [
+      'an unavailable resume',
+      { outcome: 'resume_unavailable' },
+      { outcome: 'resume_unavailable' },
+      { failure: 'resume_unavailable' },
+    ],
+    [
+      'a failed turn with both fields',
+      { outcome: 'agent_turn_failed', providerError: listed, cause: 'agent_timeout' },
+      { outcome: 'agent_turn_failed', provider_error: listed, cause: 'agent_timeout' },
+      { failure: 'agent_turn_failed', provider_error: listed, cause: 'agent_timeout' },
+    ],
+    [
+      'a login failure with a provider error',
+      { outcome: 'agent_login_required', providerError: listed },
+      { outcome: 'agent_login_required', provider_error: listed },
+      { failure: 'agent_login_required', provider_error: listed },
+    ],
+    [
+      'a refusal sends its cause but not its provider error',
+      { outcome: 'agent_tool_refused', providerError: listed, cause: 'agent_timeout' },
+      { outcome: 'agent_tool_refused', cause: 'agent_timeout' },
+      { failure: 'agent_tool_refused', cause: 'agent_timeout' },
+    ],
+    [
+      'a cause equal to the outcome is not sent',
+      { outcome: 'agent_turn_failed', cause: 'agent_turn_failed' },
+      { outcome: 'agent_turn_failed' },
+      { failure: 'agent_turn_failed' },
+    ],
+  ]
+  for (const [name, end, worker, final] of cases) {
+    assert.deepEqual(workerFrame(end), worker, name)
+    assert.deepEqual(finalFrame(end), final, name)
+  }
+  assert.deepEqual(probeAnswer('agent_turn_failed'), { terminalOutcome: 'agent_turn_failed' })
+})
+
+type Reader = (
+  frame: Record<string, unknown>,
+  report: (drop: FieldDrop) => void,
+) => TurnEnd | undefined
+
+const READERS: Record<'worker' | 'final', { key: string; read: Reader }> = {
+  worker: { key: 'outcome', read: (frame, report) => readWorkerFrame(frame, 'claude', report) },
+  final: { key: 'failure', read: (frame, report) => readFinalFrame(frame, 'claude', report) },
+}
+
+/** Reads `fields` under the envelope's outcome key, returning the end and the drops reported. */
+function read(envelope: 'worker' | 'final', outcome: string, fields: Record<string, unknown>) {
+  const drops: FieldDrop[] = []
+  const { key, read: reader } = READERS[envelope]
+  const end = reader({ [key]: outcome, ...fields }, (drop) => drops.push(drop))
+  return { end, drops }
+}
+
+test('each provider error shape is kept, normalized or dropped with its reason', () => {
+  for (const envelope of ['worker', 'final'] as const) {
+    const cases: [string, unknown, TurnEnd, FieldDrop[]][] = [
+      ['listed', listed, { outcome: 'agent_turn_failed', providerError: listed }, []],
+      // An unlisted kind is normalized to unknown, not dropped.
+      [
+        'unlisted kind',
+        { kind: 'API Error: secret', result: 'x', http_status: 7 },
+        {
+          outcome: 'agent_turn_failed',
+          providerError: { kind: 'unknown', result: null, http_status: null },
+        },
+        [],
+      ],
+      [
+        'a string',
+        'rate_limit',
+        { outcome: 'agent_turn_failed' },
+        [{ hop: envelope, field: 'provider_error', reason: 'not_an_object' }],
+      ],
+      [
+        'an array',
+        [listed],
+        { outcome: 'agent_turn_failed' },
+        [{ hop: envelope, field: 'provider_error', reason: 'not_an_object' }],
+      ],
+      [
+        'null',
+        null,
+        { outcome: 'agent_turn_failed' },
+        [{ hop: envelope, field: 'provider_error', reason: 'not_an_object' }],
+      ],
+    ]
+    for (const [name, value, end, drops] of cases) {
+      assert.deepEqual(
+        read(envelope, 'agent_turn_failed', { provider_error: value }),
+        { end, drops },
+        `${envelope}: ${name}`,
+      )
+    }
+    assert.deepEqual(
+      read(envelope, 'agent_turn_failed', {}),
+      { end: { outcome: 'agent_turn_failed' }, drops: [] },
+      `${envelope}: absent`,
+    )
+  }
+})
+
+test('a provider error is dropped on a route with no provider', () => {
+  for (const [envelope, reader, key] of [
+    ['worker', readWorkerFrame, 'outcome'],
+    ['final', readFinalFrame, 'failure'],
+  ] as const) {
+    const drops: FieldDrop[] = []
+    const end = reader({ [key]: 'agent_turn_failed', provider_error: listed }, undefined, (drop) =>
+      drops.push(drop),
+    )
+    assert.deepEqual(end, { outcome: 'agent_turn_failed' })
+    assert.deepEqual(drops, [{ hop: envelope, field: 'provider_error', reason: 'no_provider' }])
+  }
+})
+
+test('each cause is kept or dropped with its reason', () => {
+  for (const envelope of ['worker', 'final'] as const) {
+    const unregistered: FieldDrop[] = [{ hop: envelope, field: 'cause', reason: 'unregistered' }]
+    const cases: [string, unknown, TurnEnd, FieldDrop[]][] = [
+      [
+        'registered',
+        'agent_memory_exhausted',
+        { outcome: 'agent_turn_failed', cause: 'agent_memory_exhausted' },
+        [],
+      ],
+      [
+        'the untyped code',
+        'agent_unknown',
+        { outcome: 'agent_turn_failed', cause: 'agent_unknown' },
+        [],
+      ],
+      [
+        'equal to the outcome',
+        'agent_turn_failed',
+        { outcome: 'agent_turn_failed', cause: 'agent_turn_failed' },
+        [],
+      ],
+      ['unregistered', 'agent_invented_code', { outcome: 'agent_turn_failed' }, unregistered],
+      ['exception text', 'API Error: secret', { outcome: 'agent_turn_failed' }, unregistered],
+      ['not a string', 7, { outcome: 'agent_turn_failed' }, unregistered],
+    ]
+    for (const [name, value, end, drops] of cases) {
+      assert.deepEqual(
+        read(envelope, 'agent_turn_failed', { cause: value }),
+        { end, drops },
+        `${envelope}: ${name}`,
+      )
+    }
+  }
+})
+
+test('each envelope accepts fields only on the outcomes it carries them for', () => {
+  const both = { provider_error: listed, cause: 'agent_timeout' }
+  const kept = { providerError: listed, cause: 'agent_timeout' }
+
+  const refused = (hop: 'worker' | 'final'): FieldDrop[] => [
+    { hop, field: 'provider_error', reason: 'not_accepted' },
+    { hop, field: 'cause', reason: 'not_accepted' },
+  ]
+
+  const cases: ['worker' | 'final', string, TurnEnd, FieldDrop[]][] = [
+    ['worker', 'agent_login_required', { outcome: 'agent_login_required', ...kept }, []],
+    ['final', 'agent_login_required', { outcome: 'agent_login_required', ...kept }, []],
+    // The supervisor drops a refusal's fields; the coordinator keeps them.
+    ['worker', 'agent_tool_refused', { outcome: 'agent_tool_refused' }, refused('worker')],
+    ['worker', 'agent_policy_refused', { outcome: 'agent_policy_refused' }, refused('worker')],
+    ['final', 'agent_tool_refused', { outcome: 'agent_tool_refused', ...kept }, []],
+    ['final', 'agent_policy_refused', { outcome: 'agent_policy_refused', ...kept }, []],
+    ['worker', 'resume_unavailable', { outcome: 'resume_unavailable' }, refused('worker')],
+    ['final', 'resume_unavailable', { outcome: 'resume_unavailable' }, refused('final')],
+    ['worker', 'done', { outcome: 'done' }, refused('worker')],
+  ]
+  for (const [envelope, outcome, end, drops] of cases) {
+    assert.deepEqual(read(envelope, outcome, both), { end, drops }, `${envelope}: ${outcome}`)
+  }
+  const drops: FieldDrop[] = []
+  assert.deepEqual(
+    readFinalFrame({ done: true, ...both }, 'claude', (drop) => drops.push(drop)),
+    { outcome: 'done' },
+  )
+  assert.deepEqual(drops, refused('final'))
+})
+
+test('a frame that is not a turn end reads as none, with nothing dropped', () => {
+  const drops: FieldDrop[] = []
+
+  const report = (drop: FieldDrop) => drops.push(drop)
+
+  assert.equal(readWorkerFrame({ request: { mcp: '{}' } }, 'claude', report), undefined)
+  assert.equal(
+    readWorkerFrame({ outcome: 'agent_timeout', cause: 'x' }, 'claude', report),
+    undefined,
+  )
+  assert.equal(readFinalFrame({ progress: true }, 'claude', report), undefined)
+  assert.equal(readFinalFrame({ failure: 'done', cause: 'x' }, 'claude', report), undefined)
+  assert.equal(readProbeAnswer({ terminalOutcome: 'worker_removed' }, report), undefined)
+  assert.equal(readProbeAnswer({}, report), undefined)
+  assert.deepEqual(drops, [])
+})
+
+test('a probe answer carries the outcome alone', () => {
+  for (const outcome of [
+    'done',
+    'resume_unavailable',
+    'agent_login_required',
+    'agent_turn_failed',
+    'agent_tool_refused',
+    'agent_policy_refused',
+  ] as const) {
+    const drops: FieldDrop[] = []
+    assert.deepEqual(
+      readProbeAnswer({ terminalOutcome: outcome }, (drop) => drops.push(drop)),
+      { outcome },
+    )
+    assert.deepEqual(drops, [])
+  }
+  const drops: FieldDrop[] = []
+  assert.deepEqual(
+    readProbeAnswer(
+      { terminalOutcome: 'agent_turn_failed', provider_error: listed, cause: 'agent_timeout' },
+      (drop) => drops.push(drop),
+    ),
+    { outcome: 'agent_turn_failed' },
+  )
+  assert.deepEqual(drops, [
+    { hop: 'probe', field: 'provider_error', reason: 'not_accepted' },
+    { hop: 'probe', field: 'cause', reason: 'not_accepted' },
+  ])
+})
+
+test('a dropped field is logged as a fixed event without its value', (t) => {
+  const written: string[] = []
+  const write = process.stderr.write
+  process.stderr.write = ((chunk: string) => {
+    written.push(String(chunk))
+    return true
+  }) as typeof process.stderr.write
+  t.after(() => {
+    process.stderr.write = write
+  })
+  const end = readFinalFrame(
+    { failure: 'agent_turn_failed', cause: 'API Error: secret-value' },
+    'claude',
+  )
+  process.stderr.write = write
+  assert.deepEqual(end, { outcome: 'agent_turn_failed' })
+  assert.equal(written.length, 1)
+  assert.ok(written[0].endsWith('\n'))
+  assert.deepEqual(JSON.parse(written[0]), {
+    event: 'turn_end_field_dropped',
+    hop: 'final',
+    field: 'cause',
+    reason: 'unregistered',
+  })
+  assert.equal(written[0].includes('secret-value'), false)
+})
+
+test('turnEndError rebuilds the error each end stands for', () => {
+  assert.equal(turnEndError({ outcome: 'done' }), undefined)
+  assert.ok(turnEndError({ outcome: 'resume_unavailable' }) instanceof SessionResumeUnavailable)
+  const failed = turnEndError({
+    outcome: 'agent_tool_refused',
+    providerError: listed,
+    cause: 'agent_timeout',
+  })
+  assert.ok(failed instanceof NativeSessionError)
+  assert.equal(failed.code, 'agent_tool_refused')
+  assert.deepEqual(failed.providerError, listed)
+  assert.ok(failed.cause instanceof NativeSessionError)
+  assert.equal(failed.cause.code, 'agent_timeout')
+  const bare = turnEndError({ outcome: 'agent_turn_failed' })
+  assert.ok(bare instanceof NativeSessionError)
+  assert.equal(bare.providerError, undefined)
+  assert.equal(bare.cause, undefined)
+})
