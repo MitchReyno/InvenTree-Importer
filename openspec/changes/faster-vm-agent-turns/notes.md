@@ -221,6 +221,10 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
 
 - **2026-12-09T09:00+11:00, decision (Mitch): manual cleanup check; automatic cleanup deferred to BI-037.** A failed or timed-out row stops qualification on that VM until the operator checks it by hand. The row-label scheme, the `INTAKE_QUALIFICATION_ROW` setting and the dropped-log regression moved unbuilt to `automatic-qualification-cleanup` (BI-037), together with round 21's two open findings. The production launchers change only their launch command.
 
+- **2026-12-09, plan review round 22 (GPT-6.2 Sol, on 48e3c779): 1 blocker, 1 minor, both fixed.**
+  - **Blocker:** a row that times out during `pnpm vm:setup` can leave a detached provider script running, so the manual check could pass just before it starts another service. Fix: the operator first confirms setup and provisioning have finished, stays stopped while they run or their outcome is unknown, and after L3 checks the provider services run on the candidate image. Impact check: only the matrix preamble and task 1.4 describe the check (`grep -n "by hand" design.md tasks.md`); both updated.
+  - **Minor:** archive task 3.2 now also repoints BI-037's links.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.

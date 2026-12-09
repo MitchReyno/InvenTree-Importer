@@ -79,7 +79,7 @@
   - [ ] 1.3.2 Add the `guest-build` stage, the dockerignore exception, the `runner` copy and the `controlled-lifecycle` override.
   - [ ] 1.3.3 Switch every guest launch command, and update the dispatch smoke matchers.
   - [ ] 1.3.4 Add the `vm_guest_go`, `vm_guest_greeted`, `vm_turn_acquiring` and `vm_turn_admitted` events, and measure the baseline with them before the bundles are switched on.
-- [ ] 1.4 Rebuild the runner with `pnpm vm:setup`. Run every qualification matrix row (O1, O2, L1–L3) under its outer deadline. A failed or timed-out row stops qualification on that VM until the operator has checked by hand that its relays exited and no container it started remains, removed any leftover, and recorded it on the PR. Record each row's result, with its `guest_launch` lines, for the PR.
+- [ ] 1.4 Rebuild the runner with `pnpm vm:setup`. Run every qualification matrix row (O1, O2, L1–L3) under its outer deadline. A failed or timed-out row stops qualification on that VM until the operator has checked by hand that its `pnpm vm:setup` and provisioning scripts have finished, its relays exited, no container it started remains and the provider services run on the candidate image, removed any leftover, and recorded it on the PR. Record each row's result, with its `guest_launch` lines, for the PR.
 - [ ] 1.5 Update the deployment README and agents architecture. In the README, cover the matched-version rules, the one version-switch order for every switch, in place or across checkouts (drain, stop the relays, refresh or restore the image and provider services, start the matching launchers, confirm one turn), and the "Verify a release or roll back the image pair" section's matching launcher checkout and provider reprovision.
 - [ ] 1.6 Measure from `vm_turn_acquiring` to `vm_turn_admitted` by sample ID, and `vm_guest_go` to `vm_guest_greeted`, before and after, for each route. Attach the results to the PR, and record any departure from the design in `notes.md`.
 - [ ] 1.7 Review PR-1 at its exact head until a round finds nothing blocking, then publish it.
@@ -127,7 +127,7 @@
   - No unchecked box left in `tasks.md`
 
 - [ ] 3.1 Reconcile `tasks.md` so every box outside this task is checked. Check each unchecked line whose action has already been done, in this PR. Do not check work that has not been done: finish it first, or stop and ask the user how to handle it.
-- [ ] 3.2 Record the final open items in `notes.md`. Link PR-1 and PR-2's timing evidence from `prepared-vm-guests` (BI-036), so its planning starts from it, and repoint its links to this change at the archived path.
+- [ ] 3.2 Record the final open items in `notes.md`. Link PR-1 and PR-2's timing evidence from `prepared-vm-guests` (BI-036), so its planning starts from it, and repoint the links to this change from `prepared-vm-guests` (BI-036) and `automatic-qualification-cleanup` (BI-037) at the archived path.
 - [ ] 3.3 Run `pnpm openspec:overlap --change faster-vm-agent-turns` and confirm no delta is pending. Archive the change, update BI-035's link and status in the index, and check that the index links resolve.
 
 ## Delivery evidence and lifecycle follow-up
