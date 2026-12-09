@@ -232,6 +232,15 @@ test('a remove the store fails is unavailable: the revision stays and no output 
   assert.equal(store.status().revision, revision)
   assert.equal(readClaudeToken(directory), token)
   assert.equal(output.includes(token), false)
+
+  // The failed write left nothing open: the same remove now succeeds.
+  db.exec('DROP TRIGGER fixture_error')
+  const removed = await bridge.credentialCommand(
+    { provider: 'claude', action: 'remove', revision },
+    2000,
+  )
+  assert.ok(removed.outcome === 'removed')
+  assert.equal(readClaudeToken(directory), undefined)
 })
 
 test('only the paired coordinator gets a command through, and nothing changes otherwise', async (t) => {

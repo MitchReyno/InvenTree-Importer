@@ -307,4 +307,4 @@ Agent history and Processing session panels share `SessionFailureDetails`. Summa
 
 Personal Claude credential entry in Settings › Agents uses an uncontrolled password input and the intake API's credential command, outside the ordinary settings autosave and the React Query cache. Only the saved flag and revision return to the browser, held in `usePersonalClaudeCredential`. [Personal runner setup](../tooling/deployment/README.md#personal-claude-subscription)
 
-Settings › Agents starts the Codex device login through the paired guest management endpoint. The panel polls the current login ID, displays the OpenAI verification URL and temporary code, and supports cancellation and disconnect. The browser only keeps the challenge in component memory.
+Settings › Agents starts the Codex device login through the intake API's credential command, which the coordinator passes to the paired guest. The panel polls the current login ID, displays the OpenAI verification URL and temporary code, and supports cancellation and disconnect. The browser only keeps the challenge in component memory.
