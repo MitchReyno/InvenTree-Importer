@@ -1175,50 +1175,47 @@ test('the scripted process behaves as a real child does', async (t) => {
         }
       })
     },
-    cancelledAfterClose(closeNow: boolean) {
+    /**
+     * A write in flight when the CLI exits while a descendant holds its stdio. The descendant's
+     * exit closes the output; the group answers the probe until it is reaped, so the close can see
+     * it either way. With the output closed early, the cancellation can land on either side of it.
+     */
+    cancelled(order: 'cancelFirst' | 'closeNow' | 'closeFirst', goneAtClose: boolean) {
       return scripted.run({}, async (world, _proc, stdin, seen) => {
         stdin.write(Buffer.alloc(1 << 20), (error) => seen.push(`write in flight ${code(error)}`))
         await settle()
-        // The output closes with the CLI, the descendant keeps the group, and the cancelled
-        // write comes after the close.
-        await perform(world, world.plan, SMALL_CHUNKS, {
-          kind: 'exit',
-          code: 0,
-          signal: null,
-          oomKills: 0,
-          closeNow,
-        })
-        await settle()
-        if (!closeNow) {
+        const close = async () => {
+          if (goneAtClose) {
+            await perform(world, world.plan, SMALL_CHUNKS, { kind: 'groupGone' })
+          }
           await perform(world, world.plan, SMALL_CHUNKS, { kind: 'close' })
           await settle()
         }
-        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'writeCancelled' })
-      })
-    },
-    cancelledAtExit() {
-      return scripted.run({}, async (world, _proc, stdin, seen) => {
-        stdin.write(Buffer.alloc(1 << 20), (error) => seen.push(`write in flight ${code(error)}`))
-        await settle()
-        // The descendant keeps the group and the output: the exit comes first, then the
-        // cancelled write, and the close only once the descendant has gone.
         await perform(world, world.plan, SMALL_CHUNKS, {
           kind: 'exit',
           code: 0,
           signal: null,
           oomKills: 0,
+          closeNow: order === 'closeNow',
         })
         await settle()
+        if (order === 'closeFirst') {
+          await close()
+        }
         await perform(world, world.plan, SMALL_CHUNKS, { kind: 'writeCancelled' })
         await settle()
-        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'groupGone' })
-        await perform(world, world.plan, SMALL_CHUNKS, { kind: 'close' })
+        if (order === 'cancelFirst') {
+          await close()
+        }
       })
     },
   }
 
   // Node emits the close in the exit's tick or a later one, as the output's end is read; the
   // scripted process does either, and the real one must match one of them.
+  const cancellations = (['cancelFirst', 'closeNow', 'closeFirst'] as const).flatMap((order) =>
+    [false, true].map((gone) => () => scripted.cancelled(order, gone)),
+  )
   const cases: [string, () => Promise<Observed>, (() => Promise<Observed>)[]][] = [
     ['failedSpawn', real.failedSpawn, [scripted.failedSpawn]],
     ['writeAfterEnd', real.writeAfterEnd, [scripted.writeAfterEnd]],
@@ -1227,12 +1224,8 @@ test('the scripted process behaves as a real child does', async (t) => {
       real.refusedInFlight,
       [() => scripted.refusedInFlight(true), () => scripted.refusedInFlight(false)],
     ],
-    ['cancelledAtExit', real.cancelledAtExit, [scripted.cancelledAtExit]],
-    [
-      'cancelledAfterClose',
-      real.cancelledAfterClose,
-      [() => scripted.cancelledAfterClose(true), () => scripted.cancelledAfterClose(false)],
-    ],
+    ['cancelledAtExit', real.cancelledAtExit, cancellations],
+    ['cancelledAfterClose', real.cancelledAfterClose, cancellations],
   ]
   for (const [name, observeReal, alternatives] of cases) {
     const observed = await observeReal()

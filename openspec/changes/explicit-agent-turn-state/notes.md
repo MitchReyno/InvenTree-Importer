@@ -773,7 +773,7 @@ Left to CI: the full PG and process tiers.
 | `next()` returns `this.queue.shift() ?? undefined` | `app read 1 ok null`, then `app read 1 eof` |
 | `send()` takes `ECANCELED` as success | `send 5 !! NativeSessionError agent_input_closed`, then `send 5 ok` |
 
-**The fake world, behaviour by behaviour.** A "probe" is a case in the real-child comparison, which runs each case on a real Node 24.22.2 child and on the scripted process and requires the same observations. Where Node orders an event either way, the real child must match one of the orderings the script produces.
+**The fake world, behaviour by behaviour.** A "probe" is a case in the real-child comparison, which runs each case on a real Node 24.22.2 child and on the scripted process and requires the same observations. Where Node orders an event either way, the real child must match one of the orderings the script produces: the two cancellation cases are checked against all six orders of the close, the cancellation and the group's end that the generator can produce.
 
 | Area | Behaviour modelled | Citation |
 | --- | --- | --- |
@@ -786,7 +786,7 @@ Left to CI: the full PG and process tiers.
 | stdin | a failed spawn's writes fail with `EPIPE`, callback only | probe `failedSpawn` |
 | stdin | a write refused while the CLI runs calls back with `EPIPE`, then errors the stream | probe `refusedInFlight`; `lib/internal/stream_base_commons.js`, `onWriteComplete`; `writable.js`, `onwrite` |
 | stdin | `exit` destroys stdin before its listeners run | probes `refusedInFlight`, `cancelledAtExit`; `child_process.js`, `onexit` |
-| stdin | a write in flight at the exit gets `ECANCELED`, callback only, before or after the close | probes `cancelledAtExit` (before) and `cancelledAfterClose` (after) |
+| stdin | a write in flight at the exit gets `ECANCELED`, callback only, before or after the close | probes `cancelledAtExit` (before) and `cancelledAfterClose` (after on macOS; before in 1 of 30 Linux runs) |
 | stdout, stderr | `data` delivers Buffers of any size, a single write's many lines in one chunk | real process: "a 60,000-byte chunk of short lines at the production limits is read whole" (at least one chunk of 16 KiB or more) |
 | stdout, stderr | output can arrive after the exit, until the close | real process: "output that arrives after the CLI exited cleanly is still read" |
 | stdout, stderr | no output after the close | `child_process.js`, `maybeClose`: `close` only once every stdio stream has closed |
@@ -795,7 +795,7 @@ Left to CI: the full PG and process tiers.
 | exit, close | `close` waits for a descendant that holds the output | probe `cancelledAtExit`: the cancelled write before `close` |
 | group | gone already at the exit when the CLI has no descendants | probe `refusedInFlight`: `exit … group ESRCH` |
 | group | alive at the exit, and at the close, while a descendant runs | probes `cancelledAtExit` (`exit … group alive`) and `cancelledAfterClose` (`close 0 group alive`) |
-| group | gone before a close that waited for the descendant | probe `cancelledAtExit`: `close 0 group ESRCH` |
+| group | gone or still alive at a close that waited for the descendant, as the dead descendant may not be reaped yet | probe `cancelledAtExit`: `close 0 group ESRCH` on macOS, `group alive` in 3 of 30 Linux runs under `--init` |
 | probes | signal 0 throws `ESRCH` once the group is gone | probes above |
 | probes | signal 0 can throw `EPERM` | `kill(2)`: `EPERM` when the caller may not signal any member. Observed by the round-4 reviewer on a sandboxed macOS host before the exit; it cannot be produced on an unsandboxed host, so it has no probe here |
 | kills | `SIGTERM` and `SIGKILL` to a gone group throw `ESRCH`, to a refusing one `EPERM`; both implementations catch them | `kill(2)` |
