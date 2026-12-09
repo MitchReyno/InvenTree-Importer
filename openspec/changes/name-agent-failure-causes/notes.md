@@ -99,3 +99,15 @@ Trunk moved the register to one file per entry and took KI-032 to KI-034, and th
 
 The table in the previous entry gives the IDs as they stood then.
 
+
+## 2026-12-09T13:01+11:00 — PR-E: decoder summary decisions
+
+Task 7 was built as planned. Three choices the design left open:
+
+- `stopSummary` escapes DEL (U+007F) as well as the C0 and C1 ranges the design names, since a raw DEL is a control character too.
+- An errcode with no code is printed as the bare number (`11: database disk image is malformed`), as the design's `<code, errcode or name>` reads.
+- The summary takes the report, not the thrown value, so it recognises a thrown non-error by `stopReport`'s fixed `{ name: 'unknown', message: 'unknown' }` with no code, errcode or stack.
+
+The multiline child-process test points `INTAKE_APP_STATE` at a missing directory whose name holds a newline, a carriage return, an escape sequence and a C1 control: `realpath`'s `ENOENT` message quotes the path, which gives the decoder a real multiline error without a test hook in `media-main.ts`.
+
+Open item: the full fast suite on `aeda3e6c` with this change failed once in `child-differential.test.ts` (`failedSpawn`), which this change does not touch; the file alone passed three times. Registered as KI-114.

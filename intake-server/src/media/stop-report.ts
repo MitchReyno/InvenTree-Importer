@@ -53,6 +53,49 @@ export function stopEventLine(event: string, error: unknown) {
   return JSON.stringify({ event, ...stopReport(error) })
 }
 
+/** C0, DEL and C1 controls: a raw one could break the line or drive the terminal. */
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/g
+
+function escapeControls(value: string) {
+  return value.replace(CONTROL_CHARACTER, (character) => {
+    const hex = character.charCodeAt(0).toString(16).padStart(4, '0')
+    return `\\u${hex}`
+  })
+}
+
+function isUnknownStop(report: StopReport) {
+  return (
+    report.name === 'unknown' &&
+    report.message === 'unknown' &&
+    report.code === undefined &&
+    report.errcode === undefined &&
+    report.stack === undefined
+  )
+}
+
+/** The code if there is one, then the sqlite errcode, then the error's name. */
+function stopLabel(report: StopReport) {
+  if (report.code !== undefined) {
+    return report.code
+  }
+  if (report.errcode !== undefined) {
+    return String(report.errcode)
+  }
+  return report.name
+}
+
+/**
+ * The plain-text line after the JSON event. It uses the same bounded fields, never the stack,
+ * and escapes control characters so the summary is always one line.
+ */
+export function stopSummary(report: StopReport) {
+  if (isUnknownStop(report)) {
+    return 'Development decoder stopped for an unknown reason. Inspect retained commands.'
+  }
+  const cause = `${escapeControls(stopLabel(report))}: ${escapeControls(report.message)}`
+  return `Development decoder stopped: ${cause}. Inspect retained commands.`
+}
+
 export interface OwnerFailureMessage extends StopReport {
   failed: true
 }

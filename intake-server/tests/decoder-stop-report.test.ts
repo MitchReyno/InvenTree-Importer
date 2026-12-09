@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { fork, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
@@ -8,7 +10,11 @@ import {
   ownerFailureMessage,
   stopEventLine,
   stopReport,
+  stopSummary,
 } from '#/media/stop-report.ts'
+
+/** C0, DEL and C1 controls: none may reach the terminal raw in a summary line. */
+const RAW_CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 
 test('a stopped decoder reports its name, message, code and stack, and nothing else', () => {
   const error = Object.assign(new Error('socket hang up'), {
@@ -62,42 +68,146 @@ test('an owner message that is not a failure report is not logged', () => {
   assert.equal(ownerFailureLine(null), undefined)
 })
 
+test('a summary names the code and message of the error that stopped the decoder', () => {
+  const error = Object.assign(new Error('socket hang up'), {
+    code: 'ECONNRESET',
+    errcode: 11,
+  })
+  error.stack = 'Error: socket hang up\n    at reserve (private-frame.ts:1:1)'
+
+  const summary = stopSummary(stopReport(error))
+  assert.equal(
+    summary,
+    'Development decoder stopped: ECONNRESET: socket hang up. Inspect retained commands.',
+  )
+  assert.equal(summary.includes('private-frame'), false)
+})
+
+test('a summary names the errcode when the error has no code', () => {
+  const error = Object.assign(new Error('database disk image is malformed'), { errcode: 11 })
+
+  assert.equal(
+    stopSummary(stopReport(error)),
+    'Development decoder stopped: 11: database disk image is malformed. Inspect retained commands.',
+  )
+})
+
+test('a summary names the error name when there is no code or errcode', () => {
+  const error = new TypeError('immutable_decoder_required')
+
+  assert.equal(
+    stopSummary(stopReport(error)),
+    'Development decoder stopped: TypeError: immutable_decoder_required. Inspect retained commands.',
+  )
+})
+
+test('a summary for a thrown non-error gives an unknown reason', () => {
+  assert.equal(
+    stopSummary(stopReport('decoder_interrupted')),
+    'Development decoder stopped for an unknown reason. Inspect retained commands.',
+  )
+})
+
+test('a summary escapes control characters so it stays on one line', () => {
+  const error = Object.assign(new Error('first\nsecond\r\u001b[2J third\u0085 fourth\u007f'), {
+    code: 'E\tCODE',
+  })
+
+  const summary = stopSummary(stopReport(error))
+  assert.equal(
+    summary,
+    'Development decoder stopped: E\\u0009CODE: first\\u000asecond\\u000d\\u001b[2J third\\u0085 fourth\\u007f. Inspect retained commands.',
+  )
+  assert.doesNotMatch(summary, RAW_CONTROL)
+})
+
+test('an escaped control character in a name is kept when the name is the label', () => {
+  const error = new Error('stopped')
+  error.name = 'Bad\u009bName'
+
+  assert.equal(
+    stopSummary(stopReport(error)),
+    'Development decoder stopped: Bad\\u009bName: stopped. Inspect retained commands.',
+  )
+})
+
+interface DecoderRun {
+  code: unknown
+  stdout: string
+  stderr: string
+}
+
+async function runDevelopmentDecoder(env: NodeJS.ProcessEnv): Promise<DecoderRun> {
+  const child = spawn(
+    process.execPath,
+    ['--import', 'tsx', fileURLToPath(new URL('../src/dev/media-main.ts', import.meta.url))],
+    { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', (bytes: Buffer) => {
+    stdout += bytes.toString()
+  })
+  child.stderr.on('data', (bytes: Buffer) => {
+    stderr += bytes.toString()
+  })
+  const timer = setTimeout(() => child.kill('SIGTERM'), 15_000)
+  try {
+    const [code] = await once(child, 'close')
+    return { code, stdout, stderr }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Standard error must be one JSON event line followed by exactly one summary line. */
+function stopLines(run: DecoderRun) {
+  assert.equal(run.code, 1)
+  assert.equal(run.stdout, '')
+  const lines = run.stderr.split('\n')
+  assert.equal(lines.length, 3, run.stderr)
+  assert.equal(lines[2], '')
+  const report = JSON.parse(lines[0] ?? '') as Record<string, unknown>
+  assert.equal(report.event, 'development_decoder_stopped')
+  const summary = lines[1] ?? ''
+  assert.doesNotMatch(summary, RAW_CONTROL)
+  return { report, summary }
+}
+
 test(
   'the development decoder prints the exception that stopped it',
   { timeout: 20_000 },
   async () => {
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', fileURLToPath(new URL('../src/dev/media-main.ts', import.meta.url))],
-      { env: { PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'pipe'] },
+    const { report, summary } = stopLines(await runDevelopmentDecoder({}))
+
+    assert.equal(typeof report.name, 'string')
+    assert.equal(typeof report.message, 'string')
+    assert.equal(report.code, 'ERR_INVALID_ARG_TYPE')
+    assert.match(
+      summary,
+      /^Development decoder stopped: ERR_INVALID_ARG_TYPE: \S.*\. Inspect retained commands\.$/,
     )
-    let output = ''
-    child.stdout.on('data', (bytes: Buffer) => {
-      output += bytes.toString()
-    })
-    child.stderr.on('data', (bytes: Buffer) => {
-      output += bytes.toString()
-    })
-    const timer = setTimeout(() => child.kill('SIGTERM'), 15_000)
-    try {
-      const [code] = await once(child, 'close')
-      assert.equal(code, 1)
-      const report = output
-        .split('\n')
-        .map((line) => {
-          try {
-            return JSON.parse(line) as Record<string, unknown>
-          } catch {
-            return undefined
-          }
-        })
-        .find((line) => line?.event === 'development_decoder_stopped')
-      assert.equal(typeof report?.name, 'string')
-      assert.equal(typeof report?.message, 'string')
-      assert.match(output, /Development decoder stopped; inspect retained commands\./)
-    } finally {
-      clearTimeout(timer)
-    }
+  },
+)
+
+test(
+  'the development decoder summarizes a multiline exception on one line',
+  { timeout: 20_000 },
+  async () => {
+    const root = join(tmpdir(), 'missing-decoder-state\nsecond line\r\u001b[31m\u0085')
+
+    const { report, summary } = stopLines(await runDevelopmentDecoder({ INTAKE_APP_STATE: root }))
+
+    assert.equal(report.code, 'ENOENT')
+    assert.equal(report.message, `ENOENT: no such file or directory, realpath '${root}'`)
+    const escapedRoot = join(
+      tmpdir(),
+      'missing-decoder-state\\u000asecond line\\u000d\\u001b[31m\\u0085',
+    )
+    assert.equal(
+      summary,
+      `Development decoder stopped: ENOENT: ENOENT: no such file or directory, realpath '${escapedRoot}'. Inspect retained commands.`,
+    )
   },
 )
 
