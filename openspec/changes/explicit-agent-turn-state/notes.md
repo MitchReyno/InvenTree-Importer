@@ -654,6 +654,84 @@ Every mutation and swapped file was restored from a copy with `cmp` clean after.
 
 **Checks.** On `9e410a10`: `pnpm test:intake`, 292, 114 and 1111 tests, 0 failed (a first run on `a8105ff7`, alongside the image build, the Linux loop and the VM turn, failed eight tests, among them the differential test past its 60 s timeout at 1,500 seeds; `session-effort` and `raw-output-capture` then passed alone, 46 of 46, and `synthetic-lead` in the quiet run, and the default dropped to 600 seeds); process files `session-worker`, `shared-vm-terminal` and `shared-vm-cancellation`, 5 passed and 1 skipped; `sessions` and `shared-vm-tools`, 45 passed and 2 skipped. On `a8105ff7`, whose two child test files and sources `9e410a10` leaves unchanged: the Linux `--init` loop, 30 runs, 30 passed (45 tests each), 0 failed, 0 hung, 9.2–17.0 s a run; the differential search, 20,000 seeds identical; `pnpm typecheck:intake`, `lint:readability`, `lint:unused`, `format:check`, `test:known-issues`, `openspec validate --strict` and remark passed. VM guest turn, since stdout framing runs in every guest turn: the app and `controlled-provider` runner images rebuilt from `a8105ff7` and the dispatch smoke run on `bench-agent-m1-local` as before (disposable pairing and database, fixture providers): the sealed Claude and Codex sessions and the synthetic ask-and-resume session passed, the two paired-subscription cases skipped; the five personal `bench-*` services were unchanged, and the test image was removed from the guest after.
 
+### PR-C review round 3
+
+**2026-12-08.** Reviewed `29066bc9`: one Critical, three High and one Low finding. All hold. Findings 1 and 2 are runtime differences from the parent; findings 3 and 4 are the harness gaps that let them through, so the harness was rebuilt first and shown to report both on `29066bc9` before any fix.
+
+1. **Critical: a dense stdout chunk overflowed the stack.** The interpreter answered every `followUp` and `takeLine` by calling `apply` again, one stack level per line. On a real child, 60,000 bytes of `{}` lines threw `RangeError` after about 4,900 lines; the parent's loop takes all 20,000. A new stack-depth regression, not another precedence case.
+2. **High: a report that cancels saw state the parent had not stored yet.** Each transition stored its whole change before its first tap ran, so a tap that cancels, reads or closes from inside itself saw buffer and failure changes the parent makes only after the tap. Another case of the round 1–2 effect-order rule, now applied to every tap. The reviewer's three cases: from the chunk report the machine reported a 16-byte partial line and took no lines, where the parent takes both; from the output-limit refusal report the machine failed `agent_output_capacity`, the parent `agent_cancelled`; from the first line's report both took no second line (already the same, now pinned). Listing every tap against the parent's statements found three more of the same cause: the stderr-limit refusal; a failure's own partial-line and early-end reports, before the parent stores the failure; and the close's unterminated-line report, before the parent closes the output, so a `close()` from inside it records an early end.
+3. **High: the fake world invented and excluded process orderings.** A failed spawn kept a PID and a live group; `endInput()` changed no stream state; a refused write could fire with no write pending; the group could not go before the close; timers fired only as the clock advanced.
+4. **High: the trace could miss a changed byte, error class or timer.** It recorded lengths instead of bytes and messages instead of class and code, ignored `ref()`, `unref()` and the signal-0 probes, and inferred coverage from regexes.
+5. **Low:** `design.md` still described `frameChunk`.
+
+**The rule, applied everywhere.** Every recorder report runs against the state today's code has when it makes that report; anything today's code changes after a report is a follow-up transition run after it. The round-2 departure (a cancellation ends the chunk) is gone, and no departure on this point remains.
+
+**The harness** (`tests/child-differential.test.ts`), rebuilt:
+
+- **Process.** The spawn's outcome is fixed at the call; Node's `spawn` event or spawn `error` comes on the next tick, after any app calls in the constructor's tick. A failed spawn has no PID and no group, its stdin is destroyed at the error, its writes fail at once with `EPIPE`, and it closes with code -2 and no `exit`. `exit` destroys stdin before its listeners run, as Node's `onexit` does. The group goes only after the exit, before or after the close.
+- **Stdin** is a real `Writable`, so writes after `end()` and on a destroyed stream behave as Node's do; a script completes or refuses only a write actually held.
+- **Checked against a real child.** "the scripted process behaves as a real child does" runs a failed spawn, a write after `end()`, and a write refused in flight followed by a write after the exit, on a real child and on the scripted one, and requires the same observations; the comment cites the Node source for each.
+- **Timers.** `clock` moves the clocks without firing anything, so the next fire is late; `fire` runs the next timer alone, late or half a millisecond early; `advance` does both, as before. The real-process early-timer test stays.
+- **Taps.** Every tap call can take time and, from inside itself, cancel, read, close or throw. A calm script acts only from one chosen report and mostly reaches the close, so the rare reports are reached too.
+- **Trace.** Structured entries with exact bytes (hex, or a length and SHA-256 prefix past 64 bytes) and every tap argument; errors by class, `.code` and message; timers by handle id, with `ref`, `unref` and every `clearTimeout`; signal-0 probes and kills with their results; after every step, which reads, sends and closes are still pending.
+- **Coverage is asserted.** At 600 seeds the search must reach each ordering in its `REQUIRED` list, so a weaker generator fails the test: every refusal, the memory exit and its read, the escalation and reap kills, a pending reap, a spawn failure, a write after `end()`, on destroyed stdin and refused in flight, a close before the group is gone, an early and a late timer, and each of abort, read, close and throw from five reports, with cancellation or close from the rarer ones.
+- **Production limits.** A second test runs at `DEFAULT_LIMITS` with the dense 60,000-byte chunk, 200–300 KiB lines and four-line 1 MiB chunks (30 seeds in the fast suite).
+- `CHILD_DIFFERENTIAL_SEEDS`, `CHILD_DIFFERENTIAL_PRODUCTION_SEEDS`, `CHILD_DIFFERENTIAL_FIRST_SEED` and `CHILD_DIFFERENTIAL_TAP_ACTIONS` set the search; the last replaces `…_REENTER`.
+
+**It reports both findings on `29066bc9`.** The improved harness with that commit's `child.ts` and `child-lifecycle.ts` swapped in (restored after, `cmp` clean); first mismatches, parent line then machine line:
+
+| Search | First divergences |
+| --- | --- |
+| small limits, 600 seeds | seed 5: `stdoutPartialLine [6]`, then `[12]`; seed 8: `endedEarly`, then `stdoutPartialLine [5]` (finding 2, the chunk report); seed 12: a read fails `agent_cancelled`, then `agent_process_unavailable` (a failure's early-end report) |
+| production limits | seed 5: `stdoutPartialLine [307202]`, then `[614404]`; seed 8: `tap stdoutLine`, then `step threw RangeError: Maximum call stack size exceeded` (finding 1); seed 14: a read from inside a report gets `{}`, then `agent_cancelled` |
+| production limits, tap actions off | seeds 8, 14 and 15: `RangeError` (finding 1 alone) |
+
+The rebuilt trace also catches what the old one missed. Each mutation of the fixed `child.ts` fails the 600-seed search on its first diverging line, restored from a copy after, `cmp` clean: the drain timer without `unref()` (`unref 1` from the parent, nothing from the machine); a refused write rejected with a plain `Error` with the same code (class `NativeSessionError`, then `Error`); error output reported as zeros of the same length (`stderrChunk ["9494…"]`, then `["0000…"]`); the reap loop's two checks swapped (`arm delay`, then a `probe`).
+
+**Fixes.**
+
+1. **Finding 1.** `apply` is a loop: it stores each result, runs its effects, and when the last is a follow-up or line take applies that event next with a fresh `performance.now()`. A report that applies an event from inside itself, such as a cancellation, runs that event's whole loop before the outer one goes on, as today's nested `reject()` does.
+2. **Finding 2.** Each state change today's code makes after a report is a follow-up: `stdout` reports the chunk, then `stdoutCounted` counts it and refuses or buffers it. A refusal reports, then `reject { code, dropBuffer }` drops the refused rest where `refuseOutput` would, and `fail()` reports the partial line and the early end; then `rejected` stores the failure, releases the queue, stops the group, arms the escalation once and wakes the reader. `close` parses a json body or reports an unterminated line, then `outputClosed` closes the output and decides the exit failure. `lineTaken` no longer stops at a failure: as in today's loop, a chunk whose report cancelled still takes its lines, and a read reports the failure first. Today's tail frame refusal wakes the reader twice; the second resolve of the same promise does nothing, so the machine wakes once.
+3. **Findings 3 and 4.** The harness, above.
+4. **Low.** The design's framing paragraph now describes `nextLine`, the follow-ups and the order of reports; the design's test list, task 4's outcome and `agents/ARCHITECTURE.md` say the same.
+
+**Hand-written regressions**, each run on the parent (`support/parent-agent-child.ts` swapped in as `child.ts`: all pass) and on `29066bc9`; the process-level ones drive real children:
+
+| Divergence | Regression | On `29066bc9` |
+| --- | --- | --- |
+| stack depth | "a 60,000-byte chunk of short lines at the production limits is read whole": 20,000 frames and line reports, one chunk of at least 16 KiB | fails, `RangeError` |
+| cancel from the chunk report | "a cancellation from inside a report…", the chunk report: `ended early`, then both lines | fails |
+| cancel from the output-limit refusal | same test, the output limit's refusal: `agent_cancelled` | fails |
+| cancel from the first line's report | same test, the first line's report: partial line, no second line | passes (pinned, unchanged) |
+| cancel from a refusal's early-end report | same test: `agent_cancelled` | fails |
+| cancel from the refused error output | same test: `agent_cancelled` | fails |
+| close from the unterminated-line report | "a close from inside the report of an unterminated last line records the early end" | fails |
+| all of the above, in the machine | "a chunk is reported, then counted…" and "a cancellation from inside a report fails the turn as the parent does, and the chunk runs on" | (tests of the new events) |
+
+The machine's sequence test now injects a read, a cancellation or a close between any two follow-ups or line takes, each running its own follow-ups first; its invariants let a failure be stored by `rejected` or at the close, and expect the close's wake from `outputClosed`.
+
+**Impact check** (written before the checks below).
+
+- **Readers of the moved state.** `failure` is stored by `rejected`, the close's json parse and `outputClosed`, and read by `readStep`, `sendCheck`, `received`, `receivedError`, `closing`, `drainWake`, `exitFailure` and `rejected`. The output's `closed` kind is now set by `outputClosed`, and read by `abort`, `closeRequested`, `close()`'s loop, `readStep`, `sendCheck` and `drainWake`. The buffer is set by `stdoutCounted` and `lineTaken`, dropped by `reject` and `rejected`, cleared by the json parse, and read by `fail()` (the partial line), `closing` and `readStep`. Between an event and its follow-up only that result's reports run, and they now see what today's code shows at the same call.
+- **Siblings.** `grep -n "fail(\|failure:\|output: {\|buffer:" src/agents/child-lifecycle.ts`: `fail(` matches `spawnError`, `inputError`, `abort` and `reject`, all of which now report before `rejected` stores; `failure:` matches `rejected`, `closing`'s json parse and `closed`, and only the json parse stores a failure with no report after it, as today; `output: {` matches `closed` and `drainStarted`, unchanged; `buffer:` matches `counted`, `lineTaken`, `reject`, `rejected` and `closing`, each storing where today's code does. The interpreter's other re-entrant callers, `abort`, `next()`, `send()`, `endInput()` and `close()`, run inside a report through the loop above.
+- **What moved.** The escalation is armed in `rejected`, after the reports, as in today's `reject()`; a cancellation from inside a report arms it first and the outer failure, seeing `stopping`, arms nothing, as today's `??=`. `closeRequested` from inside the unterminated-line report sees the output open and records the early end, as today.
+- **Set and cleared.** Every change above is set and cleared within one synchronous `apply`; no process, stream or timer event can land between an event and its follow-ups.
+
+**Adversarial pass.** One `stdout` event makes these calls: `transition(stdout)`, the chunk report, `transition(stdoutCounted)`, then per line `transition(stdoutLine)`, its report and `enqueue`; a refusal goes on with its report, `transition(reject)`, the partial-line and early-end reports, `transition(rejected)`, `discardQueued`, `SIGTERM`, the escalation timer and the wake. In each gap only a report's own call can land: a cancellation (a nested loop), a read (it may shift the queue, which the next `stdoutLine` counts, as today's `queuedBytes` does), a close (a nested `closeRequested`, probe and reap tick, then its `delay`), a send or `endInput` (they read `sendCheck` or touch stdin only), or a throw (caught by `tap`). The differential generator injects the first three and a throw at every report; it does not inject a send or `endInput`, which read only the state `sendCheck` reads, now the parent's at every report. Recorded as a residual, not a finding.
+
+**Checks.**
+
+On `d130c8b1`, on an idle machine after a reboot (nothing else heavy running; the image build and VM turn came after the timing runs):
+
+- `pnpm test:intake`: 292, 114 and 1122 tests, 0 failed.
+- The differential search: 20,000 seeds at the small limits (four runs of 5,000, 19–23 s each) and 3,000 at the production limits (three runs of 1,000), all identical, every required ordering reached.
+- The Linux `--init` loop in `node:24.22.2-bookworm`, fresh install from the commit's tree: 30 runs of `agent-child-lifecycle`, `agent-child`, `child-lifecycle` and `child-differential` (88 tests each), 30 passed, 0 failed, 0 hung, 9.2–13.7 s a run.
+- Process files `session-worker`, `shared-vm-terminal` and `shared-vm-cancellation`: 5 passed, 1 skipped; `sessions` and `shared-vm-tools`: 45 passed, 2 skipped.
+- `pnpm typecheck:intake`, `lint:readability`, `lint:unused`, `format:check`, `test:known-issues`, `lint:markdown` and `openspec validate --strict` passed.
+- VM guest turn, since the interpreter's loop runs in every guest turn: the app and `controlled-provider` runner images built from `d130c8b1` and the dispatch smoke run on `bench-agent-m1-local` (disposable pairing and database, fixture providers; started after another agent's run on the VM had finished). The sealed Claude and Codex sessions and the synthetic ask-and-resume session passed; the two paired-subscription cases skipped, as they need a real account. The five personal `bench-*` services were the same before and after, and the test image was removed from the guest. The VM was running when this round started, and was left running.
+
+Left to CI: the full PG and process tiers.
+
 ## Register rule pass
 
 The register now holds only defects in merged code, one file per entry. Both entries this change had added describe today's code, so both stay registered, under the next free IDs on `interactive-app` (after KI-034). If another branch takes them first, this one moves to the next free IDs when it merges:
