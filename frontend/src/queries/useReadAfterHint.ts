@@ -48,6 +48,27 @@ export function useReadAfterHint(key: QueryKey | undefined, level: AfterHint) {
   return useSyncExternalStore(subscribe, () => (key ? readAfterHint(client, key, level) : false))
 }
 
+/** `readAfterHint` for each of several reads, in order. */
+export function useReadsAfterHint(keys: readonly QueryKey[], level: AfterHint) {
+  const client = useQueryClient()
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const stopCache = client.getQueryCache().subscribe(notify)
+      const stopHints = freshReads(client).subscribe(notify)
+      return () => {
+        stopCache()
+        stopHints()
+      }
+    },
+    [client],
+  )
+  // A string snapshot, so an unchanged answer is equal between renders.
+  const snapshot = useSyncExternalStore(subscribe, () =>
+    keys.map((key) => (readAfterHint(client, key, level) ? '1' : '0')).join(''),
+  )
+  return [...snapshot].map((flag) => flag === '1')
+}
+
 /** Whether a read's adopted request started after live coverage was last lost (true if never). */
 export function useReadAfterLoss(key: QueryKey) {
   const client = useQueryClient()

@@ -195,11 +195,11 @@ export function LiveUpdates({ csrfToken, refreshBootstrap, children, showStatus 
       }, 100)
     }
 
-    /** Collects every read in scope, for a foreground check or a replaced subscription. */
-    const reconcileAll = () => {
-      collect({ kind: 'boundary' })
-      reconcile()
-    }
+    /**
+     * Reconciles every read in scope, for a foreground check or a replaced subscription. A read
+     * started before it never stands for now, as with `ready`.
+     */
+    const reconcileAll = () => hinted({ kind: 'boundary' })
 
     // Each key is reconciled on its own, so a slow read never holds back another key's refresh.
     const refreshRetainedReads = () => {

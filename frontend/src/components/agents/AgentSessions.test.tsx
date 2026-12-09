@@ -309,6 +309,60 @@ test('a status hint marks status lines updating but not the totals; a session hi
   await waitFor(() => expect(screen.queryByText(/Updating…/)).toBeNull())
 })
 
+test('after a status hint, each row stays updating until the page that supplied it is read again', async () => {
+  vi.useRealTimers()
+  const cache = createServerQueryClient()
+
+  const running = (n: number, text: string) =>
+    sessionRow({
+      attempt_id: S.attempt(n),
+      job_id: S.job(n),
+      batch_id: heyyy,
+      state: 'running',
+      session_state: 'running',
+      occupies_lane: true,
+      latest_status: { text, at: '2026-11-06T01:00:00.000Z' },
+    })
+
+  const first = sessionList({
+    filter: 'needs_attention',
+    counts,
+    totals,
+    sessions: [running(40, 'Reading page one')],
+    next_before: 'b2xkZXI',
+    batches: [batchSummary(heyyy, 2, 2)],
+  })
+  const second = sessionList({
+    ...first,
+    sessions: [running(41, 'Reading page two')],
+    next_before: null,
+  })
+  const api = {
+    ...client(),
+    sessions: vi.fn(async (query?: AgentSessionQueryDto) => (query?.before ? second : first)),
+  }
+  render(<AgentSessions client={api} batches={batches} />, { cache })
+  await screen.findByText('Reading page one')
+  fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+  await screen.findByText('Reading page two')
+
+  act(() => freshReads(cache).noteHint(() => ({ command: false, display: true })))
+
+  const pageOne = (query: { queryKey: readonly unknown[] }) =>
+    query.queryKey.includes('agent-sessions') && !JSON.stringify(query.queryKey).includes('b2xkZXI')
+
+  await act(async () => {
+    await cache.refetchQueries({ predicate: pageOne })
+  })
+  expect(screen.getByText('Reading page one')).toBeInTheDocument()
+  expect(screen.getByText('Reading page two · Updating…')).toBeInTheDocument()
+
+  await act(async () => {
+    await cache.refetchQueries({ predicate: (query) => !pageOne(query) })
+  })
+  await waitFor(() => expect(screen.queryByText(/Updating…/)).toBeNull())
+})
+
 test('waiting sessions do not count as running: 3 of 3 slots, 2 waiting, each holding no slot', async () => {
   const running = (n: number) =>
     sessionRow({

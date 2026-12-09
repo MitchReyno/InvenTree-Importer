@@ -85,6 +85,8 @@ interface Props {
   onQuickEditClosed?: () => void
   /** The lot's latest agent status line, where a session works on it. */
   agent?: LotStatus | null
+  /** The agent line was read after the last status hint. */
+  agentCurrent?: boolean
   onDirtyChange?: DirtyReport
 }
 
@@ -192,6 +194,7 @@ export function DecisionPanel({
   onQuickEditClosed,
   onDirtyChange,
   agent = null,
+  agentCurrent = true,
 }: Props) {
   const { edit, reload } = useBatchCommands()
   const { operator } = useApiClients()
@@ -280,7 +283,7 @@ export function DecisionPanel({
     <>
       <Heading>{lot.label}</Heading>
       <RecordChain links={recordLinks(batch, lot, part, operatorLot, location)} />
-      <AgentLine batchId={batch.id} status={agent} />
+      <AgentLine batchId={batch.id} status={agent} current={agentCurrent} />
       {openQuestion && (
         <Paragraph>
           Processing has an open question about this lot.{' '}

@@ -1,5 +1,6 @@
 import type { LiveTopicDto as LiveTopic } from '@invimport/contracts'
 import { describe, expect, test } from 'vitest'
+import { sessionListKey } from '#/agents/session-list'
 import { classifyKey, refetchable, relevanceOf, type LiveSignal } from './live-relevance'
 import { serverQueryKey, type ServerScope } from './scope'
 
@@ -32,6 +33,8 @@ describe('relevance of a frame on batch A', () => {
     captureStatus: serverQueryKey(scope, 'processing', batchA, 'status', '4'),
     activity: serverQueryKey(scope, 'processing', batchA, 'activity'),
     sessions: serverQueryKey(scope, 'agent-sessions', 'all'),
+    everyBatchSessions: sessionListKey(scope, { filter: 'all' }),
+    batchSessions: sessionListKey(scope, { filter: 'all', batch_id: batchA }),
     headerWork: serverQueryKey(scope, 'header-work', batchB),
     signInFailures: serverQueryKey(scope, 'provider-sign-in-failures'),
     agentSettings: serverQueryKey(scope, 'agent-settings'),
@@ -61,6 +64,10 @@ describe('relevance of a frame on batch A', () => {
     // Scope summaries follow any batch; status traffic moves only their display.
     ['sessions', ['sessions'], [true, true]],
     ['sessions', ['status'], [false, true]],
+    ['everyBatchSessions', ['sessions'], [true, true]],
+    // A list narrowed to batch A follows only A's frames.
+    ['batchSessions', ['sessions'], [true, true]],
+    ['batchSessions', ['status'], [false, true]],
     ['headerWork', ['capture'], [true, true]],
     ['headerWork', ['status'], [false, true]],
     // Summaries with no status text ignore status traffic entirely.
@@ -83,9 +90,17 @@ describe('relevance of a frame on batch A', () => {
 
   test('a frame on another batch leaves batch-scoped reads alone', () => {
     const other = frame(batchB, 'capture', 'media', 'processing', 'sessions', 'status')
-    for (const name of ['capture', 'processing', 'attempts', 'newest', 'brief'] as const) {
+    for (const name of [
+      'capture',
+      'processing',
+      'attempts',
+      'newest',
+      'brief',
+      'batchSessions',
+    ] as const) {
       expect(relevanceOf(keys[name], other)).toEqual({ command: false, display: false })
     }
+    expect(relevanceOf(keys.everyBatchSessions, other)).toEqual({ command: true, display: true })
   })
 
   test('a boundary is relevant to every read but the effectful ones', () => {

@@ -229,8 +229,15 @@ export function Batch({
 
   useSnapshotWriter('batch', id, batch ?? undefined)
 
+  /** Caches a saved value; a read's own result is already cached, and rewriting it drops its proof. */
+  function publishSaved(value: CaptureSnapshotDto) {
+    if (queryClient.getQueryData(queryKey) !== value) {
+      queryClient.setQueryData(queryKey, value)
+    }
+  }
+
   function acceptSavedBatch(value: CaptureSnapshotDto) {
-    queryClient.setQueryData(queryKey, value)
+    publishSaved(value)
     setAccepted({ batch: value, shownAt: Date.now() })
   }
 
@@ -241,10 +248,7 @@ export function Batch({
       if (current && BigInt(current.batch.revision) > BigInt(value.revision)) {
         return current
       }
-      // A read's own result is already cached; writing it again would discard its proof.
-      if (queryClient.getQueryData(queryKey) !== value) {
-        queryClient.setQueryData(queryKey, value)
-      }
+      publishSaved(value)
       return { batch: value, shownAt }
     })
   }

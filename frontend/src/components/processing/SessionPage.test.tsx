@@ -445,6 +445,29 @@ test('filter chips narrow the conversation, and Load older adds the older page a
   expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull()
 })
 
+test('loading older entries after a failed re-read still says the history could not be refreshed', async () => {
+  const user = userEvent.setup()
+  const newest = history([status(3, 3, 'Three')], { before: 'older-1' })
+  const older = history([status(1, 1, 'One')])
+  let fail = false
+  const processing = client((before) =>
+    before
+      ? Promise.resolve(older)
+      : fail
+        ? Promise.reject(new Error('offline'))
+        : Promise.resolve(newest),
+  )
+  const { invalidate } = mount(processing)
+  await screen.findByText('Three')
+  fail = true
+  await invalidate()
+  expect(await screen.findByText(/could not be refreshed/)).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Load older' }))
+  await screen.findByText('One')
+  expect(screen.getByText(/could not be refreshed/)).toBeInTheDocument()
+})
+
 test('a change re-reads the newest page, keeping loaded older entries without duplicates', async () => {
   const user = userEvent.setup()
   let newest = history([status(3, 3, 'Three'), status(2, 2, 'Two')], { before: 'older-1' })

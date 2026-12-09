@@ -26,6 +26,8 @@ type Props = {
   sessionList?: { rows: SourceSession[]; more: MoreSessions }
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
+  /** Jobs whose shown status line was read before the last status hint. */
+  sessionStatusStale?: ReadonlySet<string>
   /** This step's own count and state, as its section below reads them. */
   summary: StepSummary
   /** The lot the address asks to focus, with its state at this step. */
@@ -54,6 +56,7 @@ export function StepPage({
   onOpenSession,
   sessionList,
   sessionRecovery,
+  sessionStatusStale,
   help,
   modelWarning,
   answered,
@@ -102,6 +105,7 @@ export function StepPage({
             sessions={sessions}
             more={sessionList?.more}
             recovery={sessionRecovery}
+            statusStale={sessionStatusStale}
             paused={source.paused}
             onOpen={onOpenSession}
             pageHref={(session) =>

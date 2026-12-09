@@ -80,6 +80,8 @@ interface KeyEntry {
   startBoundary: number
   /** The key's first command-relevant stamp: the fence never cancels a read started after it. */
   firstCommandStamp: number
+  /** The data the last adopted network read returned; a later cache write doesn't replace it. */
+  lastReadData?: unknown
   /** Relevant hints since the adopted read started, for cursor coverage. */
   hints: StampedHint[]
   /** The newest hint dropped from `hints` to bound it: no read started before it is covered. */
@@ -220,15 +222,20 @@ export class FreshReadRegistry {
   }
 
   /**
-   * Whether the key's last adopted network read started after both `after` and the
-   * key's latest command-relevant hint: what an awaited reload may resolve on. A cache write made
-   * since doesn't change it.
+   * The key's last adopted network read, if it started after both `after` and the key's latest
+   * command-relevant hint and boundary: what an awaited reload may resolve on. It returns that
+   * read's own data, so a cache write made since is never returned under the read's proof.
    */
-  readSince(queryKey: QueryKey, after: number) {
+  readSince(queryKey: QueryKey, after: number): { data: unknown } | undefined {
     const entry = this.#entries.get(hashKey(queryKey))
     const lastRead = entry?.lastRead
     // A read started before the key's latest command stamp is the one a hint overtook.
-    return lastRead !== undefined && lastRead > after && lastRead > (entry?.commandStamp ?? 0)
+    const qualifies =
+      lastRead !== undefined &&
+      lastRead > after &&
+      lastRead > entry!.commandStamp &&
+      lastRead > entry!.startBoundary
+    return qualifies ? { data: entry!.lastReadData } : undefined
   }
 
   /**
@@ -603,13 +610,15 @@ export class FreshReadRegistry {
           commandStamp: entry.commandStamp,
           displayStamp: entry.displayStamp,
           startBoundary: entry.startBoundary,
-          firstCommandStamp: entry.firstCommandStamp,
+          // A remounted query's first read replaces nothing, so the next hint fences it again.
+          firstCommandStamp: 0,
           hints: entry.hints,
           hintsLostAt: entry.hintsLostAt,
           generations: entry.generations,
           cancelled: new Set(),
           failedAt: entry.failedAt,
           lastRead: entry.lastRead,
+          lastReadData: entry.lastReadData,
           observers: entry.observers,
           followUpScheduled: false,
         })
@@ -703,6 +712,7 @@ export class FreshReadRegistry {
     }
     entry.adoptedData = state.data
     entry.lastRead = entry.newest?.startOrder
+    entry.lastReadData = state.data
     // Only the newest request can publish, so older cancelled markers are no longer needed.
     entry.cancelled.clear()
     this.#changed()
@@ -795,8 +805,12 @@ export async function readReplacingCancels<T>(
   for (;;) {
     const wait = awaitReadReplacingCancels({ ...read, onTimeout })
     const data = deadline === undefined ? await wait : await beforeDeadline(wait, deadline)
-    if (!registry.tracked(options.queryKey) || registry.readSince(options.queryKey, after ?? 0)) {
+    if (!registry.tracked(options.queryKey)) {
       return data
+    }
+    const qualifying = registry.readSince(options.queryKey, after ?? 0)
+    if (qualifying) {
+      return qualifying.data as T
     }
     if (options.signal.aborted) {
       throw new ReadAbandoned()

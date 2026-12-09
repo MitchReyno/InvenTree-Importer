@@ -143,7 +143,7 @@ export function classifyKey(queryKey: QueryKey): ClassifiedKey | undefined {
   const relevanceClass = refinedClass(family, rest)
   // Processing's own snapshot shows job status lines; its sub-reads are classified apart.
   const showsStatus = SHOWS_STATUS.has(family) && (family !== 'processing' || rest.length === 1)
-  return { family, relevanceClass, batchId: batchOf(relevanceClass, rest), showsStatus }
+  return { family, relevanceClass, batchId: batchOf(family, relevanceClass, rest), showsStatus }
 }
 
 function refinedClass(family: string, rest: string[]): RelevanceClass | undefined {
@@ -151,6 +151,10 @@ function refinedClass(family: string, rest: string[]): RelevanceClass | undefine
     return undefined
   }
   const base = FAMILY_CLASS[family as QueryFamily]
+  // A list narrowed to one batch counts and totals only that batch's sessions.
+  if (family === 'agent-sessions' && rest[1] !== undefined && rest[1] !== 'every-batch') {
+    return 'batch-sessions'
+  }
   if (family === 'processing') {
     const [, part, , view] = rest
     if (part === 'status' || part === 'activity') {
@@ -164,7 +168,7 @@ function refinedClass(family: string, rest: string[]): RelevanceClass | undefine
   return base
 }
 
-function batchOf(relevanceClass: RelevanceClass | undefined, rest: string[]) {
+function batchOf(family: string, relevanceClass: RelevanceClass | undefined, rest: string[]) {
   const batchScoped =
     relevanceClass === 'batch' ||
     relevanceClass === 'batch-sessions' ||
@@ -173,7 +177,8 @@ function batchOf(relevanceClass: RelevanceClass | undefined, rest: string[]) {
   if (!batchScoped) {
     return undefined
   }
-  const [batchId] = rest
+  // The session list's batch filter follows its status filter (`sessionListKey`).
+  const batchId = family === 'agent-sessions' ? rest[1] : rest[0]
   // Settings' catalogue candidates belong to no batch.
   return batchId === undefined || batchId === 'settings' ? undefined : batchId
 }

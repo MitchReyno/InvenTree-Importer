@@ -1171,6 +1171,34 @@ describe('relevance-scoped reconciliation', () => {
     view.unmount()
   })
 
+  test('a foreground check on a healthy socket follows up a read started before it', async () => {
+    const { client, reads, held, keys, view, socket, registry } = twoBatches()
+    await live(socket)
+    const pre = deferred<string>()
+    held.a = pre
+    act(() => {
+      void client.refetchQueries({ queryKey: keys.a })
+    })
+    const started = reads.a.mock.calls.length
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    expect(registry.settledAfterHint(keys.a, 0)).toBe(false)
+    await act(async () => {
+      pre.resolve('before the foreground')
+      await vi.advanceTimersByTimeAsync(10)
+    })
+    expect(registry.adoptedAfterHint(keys.a)).toBe(false)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(reads.a).toHaveBeenCalledTimes(started + 1)
+    expect(registry.adoptedAfterHint(keys.a)).toBe(true)
+    view.unmount()
+  })
+
   /** A tracked Processing read whose responses carry the batch stream cursor the test gives. */
   function processingReader(client: QueryClient, registry: ReturnType<typeof freshReads>) {
     const key = serverQueryKey(fixtureScope, 'processing', batch)

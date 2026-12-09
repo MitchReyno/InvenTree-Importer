@@ -12,6 +12,7 @@ export function SessionRows({
   pageHref,
   more,
   recovery,
+  statusStale,
 }: {
   sessions: SourceSession[]
   /** The batch's agents are paused, so queued sessions read Paused. */
@@ -22,6 +23,8 @@ export function SessionRows({
   more?: MoreSessions
   /** What a failed session's row offers to recover it. */
   recovery?: (session: SourceSession) => RowRecovery
+  /** Jobs whose status line was read before the last status hint. */
+  statusStale?: ReadonlySet<string>
 }) {
   return (
     <>
@@ -34,6 +37,7 @@ export function SessionRows({
             onOpen={onOpen}
             pageHref={pageHref?.(session)}
             recovery={recovery?.(session)}
+            statusCurrent={!statusStale?.has(session.jobId)}
           />
         ))}
       </SessionList>

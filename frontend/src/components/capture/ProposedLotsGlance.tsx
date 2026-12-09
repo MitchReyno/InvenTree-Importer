@@ -52,7 +52,7 @@ export function ProposedLotsGlance({
   leadStatus,
   leadRunning = false,
   leadState = 'current',
-  leadStatusCurrent = true,
+  statusCurrent = true,
   limit,
 }: {
   batchId: string
@@ -62,8 +62,8 @@ export function ProposedLotsGlance({
   leadRunning?: boolean
   /** Whether the lead's running state is known: Sorting and Finding… show only when current. */
   leadState?: LeadState
-  /** The lead's status line comes from a read after the latest hint about it. */
-  leadStatusCurrent?: boolean
+  /** The lead's and lots' status lines come from a read after the latest hint about them. */
+  statusCurrent?: boolean
   /** Shows only the first lots, with a link to all of them in Review. */
   limit?: number
 }) {
@@ -87,11 +87,11 @@ export function ProposedLotsGlance({
           )}
         </Title>
         {leadStatus && (
-          <Lead role="status" aria-busy={!leadStatusCurrent}>
+          <Lead role="status" aria-busy={!statusCurrent}>
             {/* A stopped session's last line stays as text; only running work spins. */}
             {leadRunning && <Spinner />}
             Examine · {leadStatus}
-            {!leadStatusCurrent && ' · Updating…'}
+            {!statusCurrent && ' · Updating…'}
           </Lead>
         )}
       </Head>
@@ -113,7 +113,12 @@ export function ProposedLotsGlance({
                 <Body>
                   <LotLink href={lot.href}>{lot.label}</LotLink>
                   {detail && <Small>{detail}</Small>}
-                  {lot.status && <Small>{lot.status}</Small>}
+                  {lot.status && (
+                    <Small aria-busy={!statusCurrent}>
+                      {lot.status}
+                      {!statusCurrent && ' · Updating…'}
+                    </Small>
+                  )}
                 </Body>
                 <Pills>
                   {lot.origin === 'agent' &&

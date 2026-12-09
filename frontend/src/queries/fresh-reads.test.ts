@@ -127,6 +127,22 @@ test('a replacement started after a hint is never cancelled, and an overtaken on
   expect(registry.settledAfterHint(keyA, a.mountOrder)).toBe(true)
 })
 
+test('after the query is removed, a hint cancels the remounted first read again', async () => {
+  const registry = freshReads(client)
+  const first = observe(keyA)
+  await settle(first.pending[0], 'a1')
+  registry.noteHint(only(keyA, COMMAND))
+  first.unsubscribe()
+  client.removeQueries({ queryKey: keyA, exact: true })
+
+  const again = observe(keyA)
+  registry.noteHint(only(keyA, COMMAND))
+  await settle(again.pending[0], 'overtaken')
+
+  expect(client.getQueryData(keyA)).toBeUndefined()
+  expect(registry.verified(keyA, again.mountOrder)).toBe(false)
+})
+
 test('coverage loss is a boundary for every key', async () => {
   const registry = freshReads(client)
   const a = observe(keyA)
@@ -322,4 +338,29 @@ test('an awaited reload gives up at one deadline after its first overtaken resul
   // A result after the deadline doesn't revive the wait.
   await settle(a.pending[2], 'late')
   expect(failure).toBeInstanceOf(ReadUnavailable)
+})
+
+test('an awaited reload returns its read’s own data, not a receipt written before it resolved', async () => {
+  const registry = freshReads(client)
+  const a = observe(keyA)
+  await settle(a.pending[0], 'a1')
+  // Another view writes its receipt as soon as a read lands.
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (event.type === 'updated' && event.action.type === 'success' && !event.action.manual) {
+      client.setQueryData(keyA, 'receipt')
+    }
+  })
+
+  let resolved: string | undefined
+  void readReplacingCancels({
+    client,
+    queryKey: keyA,
+    after: registry.nextOrder(),
+    read: async () => (await a.observer.refetch()).data!,
+    signal: new AbortController().signal,
+  }).then((value) => (resolved = value))
+  await settle(a.pending[1], 'read after the save')
+  expect(client.getQueryData(keyA)).toBe('receipt')
+  expect(resolved).toBe('read after the save')
+  unsubscribe()
 })

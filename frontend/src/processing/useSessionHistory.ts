@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { freshReads } from '#/queries/fresh-reads'
 import { serverQueryKey, type ServerScope } from '#/queries/scope'
@@ -102,6 +102,10 @@ export function useSessionPageHistory(
     refetchInterval: pollInterval,
   })
   useReportRefreshing(query.data !== undefined && query.isFetching)
+  const registry = freshReads(queryClient)
+  const subscribe = useCallback((notify: () => void) => registry.subscribe(notify), [registry])
+  // Load older writes the cache, which clears the query's error; the registry keeps the failure.
+  const unavailable = useSyncExternalStore(subscribe, () => registry.unavailableSinceRead(queryKey))
 
   async function loadOlder() {
     const cursor = queryClient.getQueryData<HeldHistory>(queryKey)?.before
@@ -123,5 +127,11 @@ export function useSessionPageHistory(
     }
   }
 
-  return { query, loadOlder, older }
+  return {
+    query,
+    loadOlder,
+    older,
+    /** The newest page's last re-read failed or paused; what is shown is the last copy. */
+    refreshFailed: query.isRefetchError || query.fetchStatus === 'paused' || unavailable,
+  }
 }

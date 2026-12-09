@@ -391,6 +391,7 @@ export function ManualWorkspace({
         processing={processingFresh.data}
         processingCurrent={processingFresh.phase === 'current'}
         processingCurrentNow={processingFresh.currentNow}
+        agentLinesCurrent={processingFresh.displayCurrent}
         displayOnly={displayOnly}
         waitReason={
           waitingForFirstRead && !displayOnly && !busy && !connectionLost ? 'Updating…' : undefined

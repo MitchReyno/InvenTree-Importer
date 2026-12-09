@@ -162,7 +162,7 @@ export function AgentSessions({ client, batches }: Props) {
     includeDisplay: true,
     refetchInterval: poll === false ? 10000 : poll,
   })
-  const { fresh, rows } = sessionList
+  const { fresh, rows, statusStale } = sessionList
   // Until the chosen filter's first read lands, the last one keeps the summary and chips in place.
   const selected = sessionList.list
   const list = selected ?? sessionList.previous
@@ -364,7 +364,7 @@ export function AgentSessions({ client, batches }: Props) {
                       rows={batchRows}
                       names={batchNames}
                       loadFailure={client.failure}
-                      statusCurrent={fresh.displayCurrent}
+                      statusStale={statusStale}
                     />
                   )}
                   {batchRows.length < batch.matching && (

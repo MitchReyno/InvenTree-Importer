@@ -52,6 +52,21 @@ describe('ProposedLotsGlance', () => {
     expect(screen.getByRole('listitem', { name: 'ATmega328P' })).not.toHaveTextContent('·')
   })
 
+  it('marks lot status lines updating with the lead’s, but leaves Sorting to the lead state', () => {
+    render(
+      <ProposedLotsGlance
+        batchId="b"
+        lots={[{ ...lots[0], status: 'Research · Checking the datasheet' }, lots[1]]}
+        leadRunning
+        statusCurrent={false}
+      />,
+    )
+    const row = screen.getByRole('listitem', { name: lots[0].label })
+    expect(row).toHaveTextContent('Research · Checking the datasheet · Updating…')
+    expect(within(row).getByText(/Checking the datasheet/)).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByText('Sorting')).toBeInTheDocument()
+  })
+
   it('says when no lots are proposed yet', () => {
     render(<ProposedLotsGlance batchId="b" lots={[]} />)
 
@@ -176,7 +191,7 @@ it('shows Updating… instead of Sorting and Finding… while the lead state awa
       lots={[]}
       leadStatus="Grouping"
       leadState="updating"
-      leadStatusCurrent={false}
+      statusCurrent={false}
     />,
   )
   expect(screen.queryByText('Sorting')).not.toBeInTheDocument()

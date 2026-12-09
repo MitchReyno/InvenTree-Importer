@@ -412,6 +412,20 @@ test('the reload after an answer reads afresh rather than joining a read from be
   noReloadMessage()
 })
 
+test('the reload after an answer keeps its read verified for commands', async () => {
+  const reads: (() => Promise<CaptureSnapshotDto>)[] = [async () => saved]
+  mount(() => (reads.shift() ?? (async () => answered))())
+  expect(await screen.findByRole('heading', { name: 'Packet questions' })).toBeInTheDocument()
+
+  await answerFirstQuestion()
+  expect(
+    await screen.findByRole('heading', { name: 'Packet questions, answered' }),
+  ).toBeInTheDocument()
+  const key = serverQueryKey(fixtureScope, 'capture', batchId)
+  expect(cache.getQueryData(key)).toEqual(answered)
+  expect(freshReads(cache).verified(key, 0)).toBe(true)
+})
+
 test('a read that works at the revision shown clears the notice without remounting the page', async () => {
   const user = userEvent.setup()
   let failing = false

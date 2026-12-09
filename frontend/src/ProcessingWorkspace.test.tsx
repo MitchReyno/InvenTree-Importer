@@ -2332,6 +2332,60 @@ test('the overview bar stops moving while a read from before the last live hint 
   await waitFor(() => expect(animated()).toHaveLength(1))
 })
 
+test('a session row’s status line reads Updating… until the session list is read after a status hint', async () => {
+  const cache = createServerQueryClient()
+  const sessions = vi.fn(async () =>
+    sessionList({
+      sessions: [
+        sessionRow({
+          job_id: jobId,
+          batch_id: batchId,
+          subject_id: subjectId,
+          stage: 'images',
+          state: 'running',
+          session_state: 'running',
+          latest_status: { text: 'Cropping the packet', at: '2026-11-06T01:00:00.000Z' },
+        }),
+      ],
+    }),
+  )
+  render(
+    <ServerStateProvider scope={scope} client={cache}>
+      <ApiClientsProvider
+        value={{
+          agents: {
+            sessions,
+            settings: vi.fn(async () => agentSettings('1', null, { session_concurrency: 1 })),
+            pause: vi.fn(async () => undefined),
+          },
+        }}
+      >
+        <ProcessingWorkspace
+          batch={batch}
+          client={clientFixture() as ProcessingClient}
+          view="overview"
+          navigate={vi.fn()}
+          onDirtyChange={vi.fn()}
+          onSaved={vi.fn().mockResolvedValue(undefined)}
+        />
+      </ApiClientsProvider>
+    </ServerStateProvider>,
+  )
+  expect(await screen.findByText('Cropping the packet')).toBeInTheDocument()
+
+  act(() => freshReads(cache).noteHint(() => ({ command: false, display: true })))
+  const line = screen.getByText(/Cropping the packet/)
+  expect(line).toHaveTextContent('Cropping the packet · Updating…')
+  expect(line).toHaveAttribute('aria-busy', 'true')
+
+  await act(async () => {
+    await cache.refetchQueries({ queryKey: serverQueryKey(scope, 'agent-sessions') })
+  })
+  await waitFor(() =>
+    expect(screen.getByText(/Cropping the packet/)).not.toHaveTextContent('Updating…'),
+  )
+})
+
 /** The fixture batch with a finished Research job for Packet A. */
 function researchClient(
   state: ProcessingSnapshotDto['jobs'][number]['state'],

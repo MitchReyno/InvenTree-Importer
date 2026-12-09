@@ -64,6 +64,8 @@ interface Props {
   processingCurrent?: boolean
   /** `processingCurrent` checked again on the cache when a candidate is accepted. */
   processingCurrentNow?: () => boolean
+  /** The Processing read's agent status lines were read after the last status hint. */
+  agentLinesCurrent?: boolean
   /** Drawn from restored snapshots before Capture's read lands; commands are already disabled. */
   displayOnly?: boolean
   /** Why commands wait for a read still landing; they then stay focusable and say so quietly. */
@@ -187,6 +189,7 @@ export function ReviewWorkspace({
   processing,
   processingCurrent = false,
   processingCurrentNow,
+  agentLinesCurrent = true,
   displayOnly = false,
   waitReason,
   selected,
@@ -585,6 +588,7 @@ export function ReviewWorkspace({
                 answerQuestion={answerQuestion}
                 answerWaitReason={answerWaitReason}
                 agent={agentLines.get(lot.id) ?? null}
+                agentCurrent={agentLinesCurrent}
                 editPart={openEditor}
                 subjectsDisabled={busy || batch.archived || drafts.dirty}
                 openEvidence={() => evidenceRef.current?.focus()}

@@ -30,6 +30,8 @@ type Props = {
   sessionList?: { rows: SourceSession[]; more: MoreSessions }
   /** What a failed session's row offers to recover it. */
   sessionRecovery?: (session: SourceSession) => RowRecovery
+  /** Jobs whose shown status line was read before the last status hint. */
+  sessionStatusStale?: ReadonlySet<string>
   /** The batch instruction field, owned by the workspace that saves it. */
   instructions: ReactNode
   /** The recent activity card's content. */
@@ -104,6 +106,7 @@ export function ProcessingOverview({
   onOpenSession,
   sessionList,
   sessionRecovery,
+  sessionStatusStale,
 }: Props) {
   // The loaded session list is authoritative: it keeps sessions whose lots wait for another claim.
   const sessions = sessionList?.rows ?? source.sessions
@@ -214,6 +217,7 @@ export function ProcessingOverview({
               sessions={sessions}
               more={sessionList?.more}
               recovery={sessionRecovery}
+              statusStale={sessionStatusStale}
               paused={source.paused}
               onOpen={onOpenSession}
               pageHref={(session) =>
