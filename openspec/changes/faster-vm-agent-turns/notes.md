@@ -245,6 +245,8 @@ Scope and bar for plan review: the plan must deliver option 1 before option 2, k
   - **Minor:** the promised remeasure of the first validation now has a task: 1.6 times a cold `ProcessingInputV6` validation with a separately labelled probe.
   - **Loop paused for Mitch:** rounds 22 to 26 each found one blocker in the live qualification steps, not in the design. Asked whether to run another round or mark #373 ready.
 
+- **2026-12-09, merged `main` (46569808) into the plan branch.** Main moved under the plan: `relay.mjs` now writes a `guest_launch` line (`run_id`, `lane_port`); the runner image gained the `controlled-greeting` target, whose `held-guest-main.sh` matches the source path `src/agents/shared-vm/guest-main.ts`; `smoke.sh` gained four scenario modes (`capacity`, `admission`, `gate-cancel`, `greeting-cancel`); and `relay.mjs` gained `INTAKE_VM_STATUS_FORWARDING`. Updated the plan: PR-1 extends the existing launch line, retargets the greeting fixture at the bundle path (otherwise the hold would be skipped silently), the matrix gains O3 for the scenario modes, and rows clear the forwarding setting. Impact check: a script listing every backticked path in the plan against `git ls-files` found only files the plan creates (`build-guest.cjs`, the `.mjs` bundles, `turn-runtime.ts`, the guard test); `grep -n "O1, O2\|O1 and O2" *.md` matched the README task, 1.4 and the PR-1 checks, all updated except the deadline sentence, which keeps O1 and O2's 20 minutes. `synthetic-lead-state.ts`, split out of `synthetic-lead.ts`, imports only `node:fs` and contracts, so PR-2's database edges are unchanged.
+
 ## Open items
 
 - **Automatic qualification cleanup:** deferred to `automatic-qualification-cleanup` (BI-037) with round 21's open findings.
