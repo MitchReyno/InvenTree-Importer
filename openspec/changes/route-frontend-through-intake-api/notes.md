@@ -74,6 +74,11 @@ The dispatched-key guard is read by a later command with that key. The idempoten
   - Declined, Important: closing after an unconfirmed Cancel sends a second Cancel when the final poll still reports the login pending. The guest runs one command at a time, status reads included (`running` in `serveCredentialCommands`, `busy` in `CodexAccount`), so a poll that overlaps the first Cancel is answered busy and ends cleanup. A poll that reports the login pending means the first Cancel had no effect, and a second one aims at the same end state.
   - The seeded Codex test took 5.2 s once under parallel load (2.7 s alone, before and after this change); it now has a 30 s timeout like the App sequence tests.
   - Impact check: the classifier's new `change` flag has three callers. Claude's `changeCredential` passes it; `readCredential` doesn't. In the Codex hook `callCodex` converts `credential_unavailable` on start, cancel and disconnect to `UnconfirmedChange`, so every reader of the error (`startedLogin`, `request`, `finishTrackedOp`, the close path) sees "unknown"; status reads are unchanged. Search: `rg -n "classifyCredentialFailure|refusedBeforeEffect|refusedBeforeSending" frontend/src`. All matches are in the two hooks and `credential-failure.ts`, and each now follows the rule.
+- **2026-12-09T15:10+11:00, PR-B round 2** (GPT-6.2 Sol, read-only, on `6af8459a`): approved, with three Minor findings below the bar.
+  - Fixed: the Claude dialog's unconfirmed message said the status was read again, also when a history boundary skipped the read or the read failed. It now says only that the change may or may not have applied; the status line or its own failure line shows the read.
+  - Recorded, KI-118 (Low): a Codex status poll that may have promoted an approved login, then failed with `credential_unavailable`, counts as a refusal, so the draft lock is not held across a following boundary.
+  - Recorded, KI-119 (Low): the browser check's standalone Vite server has no API, so the Settings and Agents route code never loads.
+  - Impact check: `UNCONFIRMED` is read only by the two unconfirmed branches of `changeCredential`'s failure path in `usePersonalClaudeCredential.ts` (`rg -n UNCONFIRMED frontend/src`); tests match on "may or may not have applied".
 
 ## Task 1.1 confirmation
 
@@ -114,6 +119,8 @@ The review decisions are in `design.md`. These settle what it left open:
 - KI-018 stays: closing a Codex dialog can still cancel another tab's sign-in. Not fixed here.
 - KI-099 (Low): a credential command's receipt write is not bounded by its route deadline.
 - KI-117 (Medium): the guest answers `unavailable`, so the API reports `credential_unavailable`, even after a change applied. The dialogs treat it as unconfirmed for a change.
+- KI-118 (Low): a failed Codex status poll that may have promoted a login counts as a refusal.
+- KI-119 (Low): the browser check never loads the Settings or Agents route code.
 - KI-100 (Low): an idle older guest image reads `credential_unavailable` rather than `credential_guest_outdated` until its first turn.
 - A replay after both a wall-clock step backward and a worker restart is a deferred limit in `design.md`.
 - No live Claude or ChatGPT sign-in is part of this change.

@@ -106,6 +106,7 @@ async function callCodex(
 ): Promise<CodexAnswer> {
   const idempotencyKey = crypto.randomUUID()
   if (action === 'status') {
+    // TODO(KI-118): a failed poll may have promoted an approved login, but counts as a refusal.
     const status = await client.codexSignInStatus(
       loginId === undefined
         ? { idempotency_key: idempotencyKey }

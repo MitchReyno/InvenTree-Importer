@@ -70,8 +70,7 @@ function staleRevision(error: unknown) {
   return failure.kind === 'refused' && failure.code === 'credential_revision_conflict'
 }
 
-const UNCONFIRMED =
-  'The agent VM didn’t confirm the change, so it may or may not have applied. Its status was read again.'
+const UNCONFIRMED = 'The agent VM didn’t confirm the change, so it may or may not have applied.'
 
 /** A token change the VM made whose model list the server couldn't mark as out of date. */
 export function listNotMarked(action: 'save' | 'remove') {
