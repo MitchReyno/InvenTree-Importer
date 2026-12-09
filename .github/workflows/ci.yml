@@ -25,6 +25,8 @@ jobs:
       workflow-sync: ${{ steps.paths.outputs.workflow_sync }}
       intake: ${{ steps.paths.outputs.intake }}
       formatting: ${{ steps.paths.outputs.formatting }}
+      frontend-static: ${{ steps.paths.outputs.frontend_static }}
+      intake-static: ${{ steps.paths.outputs.intake_static }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -75,3 +77,5 @@ jobs:
       markdown: ${{ needs.changes.outputs.markdown == 'true' }}
       intake: ${{ needs.changes.outputs.intake == 'true' }}
       formatting: ${{ needs.changes.outputs.formatting == 'true' }}
+      frontend-static: ${{ needs.changes.outputs.frontend-static == 'true' }}
+      intake-static: ${{ needs.changes.outputs.intake-static == 'true' }}

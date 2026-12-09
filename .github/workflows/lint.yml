@@ -18,6 +18,13 @@ on:
       formatting:
         type: boolean
         required: true
+      # Comment-only code changes: lint and typecheck without the test jobs.
+      frontend-static:
+        type: boolean
+        required: true
+      intake-static:
+        type: boolean
+        required: true
 
 jobs:
   backend:
@@ -37,7 +44,7 @@ jobs:
 
   frontend:
     name: TypeScript
-    if: ${{ inputs.frontend || inputs.intake }}
+    if: ${{ inputs.frontend || inputs.intake || inputs.frontend-static || inputs.intake-static }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -58,8 +65,37 @@ jobs:
       - name: Test the unused-code check
         run: pnpm test:unused
       - name: Lint frontend
-        if: ${{ inputs.frontend }}
+        if: ${{ inputs.frontend || inputs.frontend-static }}
         run: pnpm --filter @invimport/frontend lint
+
+  # The Test jobs typecheck before testing, so this runs only where they are skipped.
+  typecheck:
+    name: Typecheck
+    if: ${{ (inputs.frontend-static && !inputs.frontend) || (inputs.intake-static && !inputs.intake) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v5
+      - name: Frozen workspace install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck frontend
+        if: ${{ inputs.frontend-static && !inputs.frontend }}
+        run: pnpm --filter @invimport/frontend typecheck
+      - name: Contract generation drift
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/contracts check:generated
+      - name: Typecheck contracts
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/contracts typecheck
+      - name: Typecheck media decoder
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/media-decoder typecheck
+      - name: Typecheck server
+        if: ${{ inputs.intake-static && !inputs.intake }}
+        run: pnpm --filter @invimport/intake-server typecheck
 
   markdown:
     name: Markdown

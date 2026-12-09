@@ -9,7 +9,15 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from ci_paths import CHECKS, PRETTIER_SUFFIXES, changed_paths, select_checks
+from ci_paths import (
+    CHECKS,
+    PRETTIER_SUFFIXES,
+    changed_files,
+    changed_paths,
+    comment_only_paths,
+    select_checks,
+)
+from comment_changes import is_comment_only_change
 
 
 class SelectionTests(unittest.TestCase):
@@ -340,6 +348,194 @@ class SelectionTests(unittest.TestCase):
         self.assert_checks(None, *CHECKS)
 
 
+class CommentClassifierTests(unittest.TestCase):
+    def assert_comment_only(self, path, before, after, expected):
+        self.assertEqual(
+            is_comment_only_change(path, before.encode(), after.encode()), expected
+        )
+
+    def test_script_comment_edits_are_exempt(self):
+        for before, after in (
+            ("const a = 1; // old\n", "const a = 1; // new\n"),
+            (
+                "/** Old. */\nexport function f() {}\n",
+                "/** New. */\nexport function f() {}\n",
+            ),
+            ("f();\n", "// Added.\nf();\n"),
+            ("x = a / b; // old\n", "x = a / b; // new\n"),
+            ("x = items[0] / 2; // old\n", "x = items[0] / 2; // new\n"),
+            (
+                "#!/usr/bin/env node\nrun(); // old\n",
+                "#!/usr/bin/env node\nrun(); // new\n",
+            ),
+        ):
+            with self.subTest(before=before):
+                self.assert_comment_only("tooling/script.cjs", before, after, True)
+
+    def test_comment_markers_inside_strings_and_templates_are_code(self):
+        for before, after in (
+            ("s = '// a';\n", "s = '// b';\n"),
+            ('s = "/* a */";\n', 's = "/* b */";\n'),
+            ("s = 'it\\'s // a';\n", "s = 'it\\'s // b';\n"),
+            ("t = `x // a`;\n", "t = `x // b`;\n"),
+            (
+                "t = `${ {a: `// a`}.a } /* a */`;\n",
+                "t = `${ {a: `// a`}.a } /* b */`;\n",
+            ),
+        ):
+            with self.subTest(before=before):
+                self.assert_comment_only("frontend/src/text.ts", before, after, False)
+
+    def test_nested_template_expressions_keep_their_braces(self):
+        source = "t = `a ${ {b: `c ${ {d: 1}.d }`}.b } e`; // {}\n"
+        self.assert_comment_only(
+            "frontend/src/text.ts", source, source.replace("// {}", "// }{"), True
+        )
+
+    def test_a_slash_that_may_start_a_regex_gives_up(self):
+        for code in ("x = /a/;", "f(/a/);", "return /a/;", "if (x) /a/.test(y);"):
+            with self.subTest(code=code):
+                self.assert_comment_only(
+                    "frontend/src/regex.ts",
+                    code + " // old\n",
+                    code + " // new\n",
+                    False,
+                )
+
+    def test_comment_reflow_is_exempt_but_joining_lines_is_not(self):
+        self.assert_comment_only(
+            "intake-server/src/a.ts",
+            "// One long\n// comment.\nf();\n",
+            "// One long comment.\nf();\n",
+            True,
+        )
+        # The removed line break could change automatic semicolon insertion.
+        self.assert_comment_only(
+            "intake-server/src/a.ts",
+            "return /* old\n */ value;\n",
+            "return /* new */ value;\n",
+            False,
+        )
+        self.assert_comment_only(
+            "intake-server/src/a.ts", "a /**/ b\n", "a/**/b\n", True
+        )
+        self.assert_comment_only("intake-server/src/a.ts", "a /**/ b\n", "ab\n", False)
+
+    def test_comment_edit_beside_a_code_edit_is_code(self):
+        for before, after in (
+            ("x = 'a'; // old\n", "x = 'b'; // new\n"),
+            ("x = 1; // old\n", "x = 2; // new\n"),
+            ("x = a + +b;\n", "x = a ++b;\n"),
+            ("#!/usr/bin/env node\nrun();\n", "#!/usr/bin/node\nrun();\n"),
+        ):
+            with self.subTest(before=before):
+                self.assert_comment_only("tooling/script.mjs", before, after, False)
+
+    def test_unterminated_input_and_tool_pragmas_are_code(self):
+        for before, after in (
+            ("x = 1; /* old\n", "x = 1; /* new\n"),
+            ("x = 'a; // old\n", "x = 'a; // new\n"),
+            ("x = `a; // old\n", "x = `a; // new\n"),
+            ("// @vitest-environment node\nx;\n", "// @vitest-environment jsdom\nx;\n"),
+            ("x = /* @__PURE__ */ f();\n", "x = /* */ f();\n"),
+        ):
+            with self.subTest(before=before):
+                self.assert_comment_only("frontend/src/a.test.ts", before, after, False)
+
+    def test_only_understood_suffixes_and_roots_are_exempt(self):
+        for path in (
+            "frontend/src/App.tsx",
+            "frontend/src/legacy.jsx",
+            "frontend/src/styles.css",
+            ".github/scripts/ci_paths.py",
+            "intake-server/migrations/0001_foundation.ts",
+            "contracts/src/index.ts",
+            "tooling/openapi-generator/index.cjs",
+        ):
+            with self.subTest(path=path):
+                self.assert_comment_only(path, "x; // old\n", "x; // new\n", False)
+        for suffix in (".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"):
+            with self.subTest(suffix=suffix):
+                self.assert_comment_only(
+                    f"intake-server/src/a{suffix}", "x; // old\n", "x; // new\n", True
+                )
+
+    def test_python_comments_are_exempt_and_code_is_not(self):
+        self.assert_comment_only(
+            "backend/src/a.py",
+            "x = 1  # old\n\ndef f():\n    # old\n    return x\n",
+            "x = 1  # new\n# added\ndef f():\n    # new\n    return x\n",
+            True,
+        )
+        for before, after in (
+            ('def f():\n    """Old."""\n', 'def f():\n    """New."""\n'),
+            ("#!/usr/bin/env python3\nx = 1\n", "#!/usr/bin/python3\nx = 1\n"),
+            ("# coding: utf-8\nx = 1\n", "# coding: latin-1\nx = 1\n"),
+            ("#\n# coding: utf-8\nx = 1\n", "#\n# coding=utf-8\nx = 1\n"),
+            ("x = (  # old\n", "x = (  # new\n"),
+            ("x = f()  # noqa: E1\n", "x = f()  # noqa: E2\n"),
+            ("x = 1  # old\n", "x = 2  # new\n"),
+        ):
+            with self.subTest(before=before):
+                self.assert_comment_only("backend/src/a.py", before, after, False)
+
+    def test_identical_or_binary_contents_are_not_comment_only(self):
+        self.assert_comment_only("backend/src/a.py", "x = 1\n", "x = 1\n", False)
+        self.assertFalse(
+            is_comment_only_change("frontend/src/a.ts", b"x;\0// a", b"x;\0// b")
+        )
+
+
+class CommentOnlySelectionTests(unittest.TestCase):
+    def selected(self, paths, comment_only=()):
+        return {
+            name
+            for name, wanted in select_checks(paths, frozenset(comment_only)).items()
+            if wanted
+        }
+
+    def test_comment_only_app_code_selects_static_checks_instead_of_tests(self):
+        path = "intake-server/src/api/server.ts"
+        self.assertEqual(self.selected([path], [path]), {"intake_static", "formatting"})
+        path = "frontend/src/main.ts"
+        self.assertEqual(
+            self.selected([path], [path]), {"frontend_static", "formatting"}
+        )
+        path = "eslint.config.mjs"
+        self.assertEqual(
+            self.selected([path], [path]),
+            {"frontend_static", "intake_static", "formatting"},
+        )
+
+    def test_comment_only_python_keeps_lint_and_mirror_checks(self):
+        path = "backend/src/invimport/cli.py"
+        self.assertEqual(self.selected([path], [path]), {"backend_lint"})
+        path = ".claude/skills/company-logos/scripts/scan_logo.py"
+        self.assertEqual(
+            self.selected([path], [path]), {"backend_lint", "workflow_sync"}
+        )
+
+    def test_a_code_change_elsewhere_still_runs_its_tests(self):
+        comment = "intake-server/src/api/server.ts"
+        code = "frontend/src/main.ts"
+        self.assertEqual(
+            self.selected([comment, code], [comment]),
+            {"intake_static", "frontend", "formatting"},
+        )
+        code = "intake-server/src/config.ts"
+        self.assertEqual(
+            self.selected([comment, code], [comment]),
+            {"intake", "intake_static", "formatting"},
+        )
+
+    def test_ci_definitions_and_migrations_are_never_exempt(self):
+        for path in (".github/scripts/ci_paths.py", ".github/workflows/ci.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected([path], [path]), set(CHECKS))
+        path = "intake-server/migrations/0002_backfill.ts"
+        self.assertEqual(self.selected([path], [path]), {"intake", "formatting"})
+
+
 class GitComparisonTests(unittest.TestCase):
     def setUp(self):
         self.directory = TemporaryDirectory()
@@ -371,6 +567,53 @@ class GitComparisonTests(unittest.TestCase):
 
     def pr_event(self, base, head):
         return {"pull_request": {"base": {"sha": base}, "head": {"sha": head}}}
+
+    def selection(self, base, head):
+        changes = changed_files("push", self.push_event(base, head), self.root)
+        paths = [change.path for change in changes]
+        comment_only = comment_only_paths(changes, self.root)
+        return comment_only, {
+            name
+            for name, wanted in select_checks(paths, comment_only).items()
+            if wanted
+        }
+
+    def test_comment_only_and_code_commits_select_different_checks(self):
+        server = "intake-server/src/server.ts"
+        backend = "backend/src/cli.py"
+        self.write(server, "export const port = 1; // Old.\n")
+        self.write(backend, "PORT = 1  # Old.\n")
+        base = self.commit()
+        self.write(server, "// Added.\nexport const port = 1; // New.\n")
+        self.write(backend, "PORT = 1  # New.\n")
+        comments = self.commit()
+        self.assertEqual(
+            self.selection(base, comments),
+            (
+                frozenset({server, backend}),
+                {"intake_static", "formatting", "backend_lint"},
+            ),
+        )
+        self.write(server, "// Added.\nexport const port = 2; // New.\n")
+        code = self.commit()
+        self.assertEqual(
+            self.selection(comments, code),
+            (frozenset(), {"intake", "formatting"}),
+        )
+        self.assertEqual(
+            self.selection(base, code),
+            (frozenset({backend}), {"intake", "formatting", "backend_lint"}),
+        )
+
+    def test_mode_changes_additions_and_deletions_are_code(self):
+        script = "tooling/dev.cjs"
+        self.write(script, "run(); // Old.\n")
+        base = self.commit()
+        self.write(script, "run(); // New.\n")
+        (self.root / script).chmod(0o755)
+        self.write("tooling/added.cjs", "// Only a comment.\n")
+        head = self.commit()
+        self.assertEqual(self.selection(base, head)[0], frozenset())
 
     def test_pr_merge_base_excludes_new_base_only_files(self):
         self.git("checkout", "-qb", "fork-head")
@@ -579,6 +822,8 @@ class GitComparisonTests(unittest.TestCase):
                 "workflow_sync=false",
                 "intake=false",
                 "formatting=true",
+                "frontend_static=false",
+                "intake_static=false",
             ],
         )
 

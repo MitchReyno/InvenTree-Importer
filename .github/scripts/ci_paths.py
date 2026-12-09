@@ -1,10 +1,13 @@
 """Select optional CI jobs using native Git; no API token or path-count limit."""
 
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+
+from comment_changes import is_comment_only_change, may_be_comment_only
 
 
 CHECKS = (
@@ -15,7 +18,15 @@ CHECKS = (
     "workflow_sync",
     "intake",
     "formatting",
+    "frontend_static",
+    "intake_static",
 )
+# A comment-only change keeps lint, typecheck, formatting and mirror checks but no tests.
+STATIC_INSTEAD_OF_TESTS = {
+    "frontend": "frontend_static",
+    "intake": "intake_static",
+    "backend": None,
+}
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdown", ".mkdn", ".mkd", ".mkdown"}
 WORKSPACE_INPUTS = {
     "package.json",
@@ -71,99 +82,131 @@ SHARED_WORKFLOWS = (
 )
 
 
-def select_checks(paths: list[str] | None) -> dict[str, bool]:
+def select_checks(
+    paths: list[str] | None, comment_only: frozenset[str] = frozenset()
+) -> dict[str, bool]:
     """None means an unavailable base: conservatively run every existing check."""
     selected = dict.fromkeys(CHECKS, paths is None)
     for path in paths or []:
-        suffix = PurePosixPath(path).suffix.lower()
-        markdown = suffix in MARKDOWN_SUFFIXES
-        contract_input = not markdown and path.startswith(CONTRACT_INPUT_ROOTS)
-        if not markdown and path.startswith((".github/workflows/", ".github/scripts/")):
-            return dict.fromkeys(CHECKS, True)
-        if (
-            markdown
-            or path in WORKSPACE_INPUTS
-            or path.startswith(".remark")
-            or path == ".gitignore"
-        ):
-            selected["markdown"] = True
-        if not markdown and path.startswith(("backend/", "spikes/")):
-            selected["backend"] = True
-            selected["backend_lint"] = True
-        # The backend stub reads this route contract; it is not prose documentation.
-        if path == "docs/InvenTree API.yaml":
-            selected["backend"] = True
-        if (
-            contract_input
-            or (not markdown and path.startswith("frontend/"))
-            or path in WORKSPACE_INPUTS
-        ):
-            selected["frontend"] = True
-        # Shared readability and unused-code tooling run in the TypeScript job for both apps.
-        if not markdown and (
-            path in ("eslint.config.mjs", "knip.json")
-            or path.startswith(
-                (
-                    "tooling/eslint/",
-                    "tooling/tests/readability",
-                    "tooling/unused-code/",
-                    "tooling/tests/unused-code",
-                )
-            )
-        ):
-            selected["frontend"] = True
-            selected["intake"] = True
-        # Both browser and server consume contracts; intake-server stays independent of Python.
-        if (
-            contract_input
-            or (not markdown and path.startswith(("intake-server/", "media-decoder/")))
-            # A fast test refuses any migrations entry the runner would not apply.
-            or path.startswith("intake-server/migrations/")
-            or path in WORKSPACE_INPUTS
-            or path in ("tooling/dev.cjs", "tooling/codex-login.cjs")
-            or path.startswith(
-                (
-                    "tooling/dev/",
-                    "tooling/tests/dev.",
-                    "tooling/tests/dev-",
-                    "tooling/tests/codex-login",
-                    "tooling/tests/inventree-dev",
-                )
-            )
-            # The OpenSpec sync overlap check runs with the other Node tooling tests.
-            or path.startswith(("tooling/openspec/", "tooling/tests/openspec-"))
-            # Guest egress and tool-turn policy tests run in the intake job.
-            or (not markdown and path.startswith("tooling/deployment/"))
-            or (not markdown and path.startswith("tooling/inventree-dev/"))
-            # The local InvenTree seed fixture is checked against the importer config.
-            or (not markdown and path.startswith("backend/config/"))
-        ):
-            selected["intake"] = True
-        # The TypeScript lint job also checks tooling scripts for undefined names.
-        if not markdown and path.startswith("tooling/") and suffix in (".cjs", ".mjs"):
-            selected["intake"] = True
-        if suffix == ".py" and path.startswith("tooling/inventree-dev/scripts/"):
-            selected["backend_lint"] = True
-        if path.startswith(SHARED_WORKFLOWS):
-            selected["workflow_sync"] = True
-            if suffix == ".py":
-                selected["backend_lint"] = True
-                # Backend crop/logo tests execute skill scripts; mirror equality alone is insufficient.
-                if path.startswith((".agents/skills/", ".claude/skills/")):
-                    selected["backend"] = True
-        if (
-            prettier_formats(path)
-            or configures_prettier(path)
-            or path in WORKSPACE_INPUTS
-        ):
-            selected["formatting"] = True
-        # This targeted backend test also validates the root/frontend command surface.
-        if path in WORKSPACE_INPUTS or path == "frontend/package.json":
-            selected["workflow_sync"] = True
+        checks = path_checks(path)
+        if path in comment_only and may_be_comment_only(path):
+            checks = static_checks(checks)
+        for name in checks:
+            selected[name] = True
     return selected
 
 
+def static_checks(checks: set[str]) -> set[str]:
+    static = checks.difference(STATIC_INSTEAD_OF_TESTS)
+    for tests, replacement in STATIC_INSTEAD_OF_TESTS.items():
+        if tests in checks and replacement:
+            static.add(replacement)
+    return static
+
+
+def path_checks(path: str) -> set[str]:
+    """The checks one changed path needs when its code changed."""
+    selected = dict.fromkeys(CHECKS, False)
+    suffix = PurePosixPath(path).suffix.lower()
+    markdown = suffix in MARKDOWN_SUFFIXES
+    contract_input = not markdown and path.startswith(CONTRACT_INPUT_ROOTS)
+    if not markdown and path.startswith((".github/workflows/", ".github/scripts/")):
+        return set(CHECKS)
+    if (
+        markdown
+        or path in WORKSPACE_INPUTS
+        or path.startswith(".remark")
+        or path == ".gitignore"
+    ):
+        selected["markdown"] = True
+    if not markdown and path.startswith(("backend/", "spikes/")):
+        selected["backend"] = True
+        selected["backend_lint"] = True
+    # The backend stub reads this route contract; it is not prose documentation.
+    if path == "docs/InvenTree API.yaml":
+        selected["backend"] = True
+    if (
+        contract_input
+        or (not markdown and path.startswith("frontend/"))
+        or path in WORKSPACE_INPUTS
+    ):
+        selected["frontend"] = True
+    # Shared readability and unused-code tooling run in the TypeScript job for both apps.
+    if not markdown and (
+        path in ("eslint.config.mjs", "knip.json")
+        or path.startswith(
+            (
+                "tooling/eslint/",
+                "tooling/tests/readability",
+                "tooling/unused-code/",
+                "tooling/tests/unused-code",
+            )
+        )
+    ):
+        selected["frontend"] = True
+        selected["intake"] = True
+    # Both browser and server consume contracts; intake-server stays independent of Python.
+    if (
+        contract_input
+        or (not markdown and path.startswith(("intake-server/", "media-decoder/")))
+        # A fast test refuses any migrations entry the runner would not apply.
+        or path.startswith("intake-server/migrations/")
+        or path in WORKSPACE_INPUTS
+        or path in ("tooling/dev.cjs", "tooling/codex-login.cjs")
+        or path.startswith(
+            (
+                "tooling/dev/",
+                "tooling/tests/dev.",
+                "tooling/tests/dev-",
+                "tooling/tests/codex-login",
+                "tooling/tests/inventree-dev",
+            )
+        )
+        # The OpenSpec sync overlap check runs with the other Node tooling tests.
+        or path.startswith(("tooling/openspec/", "tooling/tests/openspec-"))
+        # Guest egress and tool-turn policy tests run in the intake job.
+        or (not markdown and path.startswith("tooling/deployment/"))
+        or (not markdown and path.startswith("tooling/inventree-dev/"))
+        # The local InvenTree seed fixture is checked against the importer config.
+        or (not markdown and path.startswith("backend/config/"))
+    ):
+        selected["intake"] = True
+    # The TypeScript lint job also checks tooling scripts for undefined names.
+    if not markdown and path.startswith("tooling/") and suffix in (".cjs", ".mjs"):
+        selected["intake"] = True
+    if suffix == ".py" and path.startswith("tooling/inventree-dev/scripts/"):
+        selected["backend_lint"] = True
+    if path.startswith(SHARED_WORKFLOWS):
+        selected["workflow_sync"] = True
+        if suffix == ".py":
+            selected["backend_lint"] = True
+            # Backend crop/logo tests execute skill scripts; mirror equality alone is insufficient.
+            if path.startswith((".agents/skills/", ".claude/skills/")):
+                selected["backend"] = True
+    if prettier_formats(path) or configures_prettier(path) or path in WORKSPACE_INPUTS:
+        selected["formatting"] = True
+    # This targeted backend test also validates the root/frontend command surface.
+    if path in WORKSPACE_INPUTS or path == "frontend/package.json":
+        selected["workflow_sync"] = True
+    return {name for name, wanted in selected.items() if wanted}
+
+
+@dataclass(frozen=True)
+class Change:
+    path: str
+    status: str
+    old_mode: str
+    new_mode: str
+    old_blob: str
+    new_blob: str
+
+
 def changed_paths(event_name: str, event: dict, cwd: Path) -> list[str] | None:
+    changes = changed_files(event_name, event, cwd)
+    return None if changes is None else [change.path for change in changes]
+
+
+def changed_files(event_name: str, event: dict, cwd: Path) -> list[Change] | None:
     """PRs use merge-base..head; pushes use before..after, including force-pushes.
 
     Checkout fetches full history, including the PR merge parents (also for forks).
@@ -190,7 +233,16 @@ def changed_paths(event_name: str, event: dict, cwd: Path) -> list[str] | None:
     revisions = [f"{base}...{head}"] if merge_base else [base, head]
     try:
         result = subprocess.run(
-            ["git", "diff", "--name-only", "--no-renames", "-z", *revisions, "--"],
+            [
+                "git",
+                "diff",
+                "--raw",
+                "--no-abbrev",
+                "--no-renames",
+                "-z",
+                *revisions,
+                "--",
+            ],
             cwd=cwd,
             check=True,
             capture_output=True,
@@ -198,16 +250,89 @@ def changed_paths(event_name: str, event: dict, cwd: Path) -> list[str] | None:
     except subprocess.CalledProcessError:
         print("::warning::Git comparison unavailable; selecting all checks")
         return None
-    return [os.fsdecode(path) for path in result.stdout.split(b"\0") if path]
+    return parse_raw_diff(result.stdout)
+
+
+def parse_raw_diff(output: bytes) -> list[Change]:
+    """`git diff --raw -z`: `:old-mode new-mode old-blob new-blob status` NUL path NUL."""
+    fields = output.removesuffix(b"\0").split(b"\0") if output else []
+    changes = []
+    for header, path in zip(fields[0::2], fields[1::2], strict=True):
+        old_mode, new_mode, old_blob, new_blob, status = (
+            header.decode("ascii").removeprefix(":").split(" ")
+        )
+        changes.append(
+            Change(os.fsdecode(path), status, old_mode, new_mode, old_blob, new_blob)
+        )
+    return changes
+
+
+def comment_only_paths(changes: list[Change], cwd: Path) -> frozenset[str]:
+    """Modified files whose code is unchanged; an unreadable blob counts as code."""
+    candidates = [
+        change
+        for change in changes
+        if change.status == "M"
+        and change.old_mode == change.new_mode
+        and change.new_mode in ("100644", "100755")
+        and may_be_comment_only(change.path)
+    ]
+    if not candidates:
+        return frozenset()
+    blobs = read_blobs(
+        [blob for change in candidates for blob in (change.old_blob, change.new_blob)],
+        cwd,
+    )
+    if blobs is None:
+        print("::warning::Git blobs unavailable; treating every change as code")
+        return frozenset()
+    return frozenset(
+        change.path
+        for change in candidates
+        if is_comment_only_change(
+            change.path, blobs[change.old_blob], blobs[change.new_blob]
+        )
+    )
+
+
+def read_blobs(names: list[str], cwd: Path) -> dict[str, bytes] | None:
+    try:
+        result = subprocess.run(
+            ["git", "cat-file", "--batch"],
+            cwd=cwd,
+            input="".join(f"{name}\n" for name in names).encode("ascii"),
+            check=True,
+            capture_output=True,
+        )
+    except subprocess.CalledProcessError:
+        return None
+    blobs = {}
+    output = result.stdout
+    offset = 0
+    for name in names:
+        header_end = output.index(b"\n", offset)
+        header = output[offset:header_end].split(b" ")
+        if len(header) != 3 or header[1] != b"blob":
+            return None
+        size = int(header[2])
+        start = header_end + 1
+        blobs[name] = output[start : start + size]
+        offset = start + size + 1
+    return blobs
 
 
 def main() -> None:
     event = json.loads(
         Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")
     )
-    selected = select_checks(
-        changed_paths(os.environ["GITHUB_EVENT_NAME"], event, Path.cwd())
-    )
+    changes = changed_files(os.environ["GITHUB_EVENT_NAME"], event, Path.cwd())
+    if changes is None:
+        selected = select_checks(None)
+    else:
+        comment_only = comment_only_paths(changes, Path.cwd())
+        for path in sorted(comment_only):
+            print(f"Comment-only change, static checks only: {path}")
+        selected = select_checks([change.path for change in changes], comment_only)
     output = "".join(
         f"{name}={str(value).lower()}\n" for name, value in selected.items()
     )
